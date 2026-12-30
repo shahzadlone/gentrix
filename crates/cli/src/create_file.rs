@@ -21,18 +21,20 @@ struct Created {
     selection: FileKey,
 }
 
-pub(super) fn run(
-    client: &mut Client,
-    id: &str,
-    confirmation: Option<(&str, &str)>,
-) -> io::Result<()> {
+pub(super) enum Mode<'a> {
+    Review,
+    Create(&'a str, &'a str),
+    Inspect(&'a str, &'a str),
+}
+
+pub(super) fn run(client: &mut Client, id: &str, mode: Mode<'_>) -> io::Result<()> {
     if !client.supports("files.create") {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));
     }
     let instance = client.instance();
     let project = id.parse().map_err(io::Error::other)?;
-    let (operation, review) = match confirmation {
-        Some((id, token))
+    let (operation, review) = match mode {
+        Mode::Create(id, token) | Mode::Inspect(id, token)
             if token.len() == 64
                 && token
                     .bytes()
@@ -43,8 +45,8 @@ pub(super) fn run(
                 Some(token.to_owned()),
             )
         }
-        Some(_) => return print_outcome(Outcome::Refused(Refusal::Invalid)),
-        None => (Client::operation_id()?, None),
+        Mode::Review => (Client::operation_id()?, None),
+        _ => return print_outcome(Outcome::Refused(Refusal::Invalid)),
     };
     // Leave room for JSON escapes (including six bytes per control) and
     // the full directory key, but never let excess input reach the service.
@@ -77,11 +79,21 @@ pub(super) fn run(
         }),
         review,
     };
-    let binding = confirmation.map(|_| {
-        eprintln!("operation {operation} · if unknown, inspect this ID; do not resubmit");
-        gentrix_local::digest(&action)
-    });
-    match client.request(action)? {
+    // Inspection reconstructs the original binding locally. Send only the ID,
+    // never a creation request, even if no reservation exists on this desk.
+    let (request, binding) = match mode {
+        Mode::Review => (action, None),
+        Mode::Create(..) => {
+            eprintln!("operation {operation} · if unknown, inspect this ID; do not resubmit");
+            let binding = gentrix_local::digest(&action);
+            (action, Some(binding))
+        }
+        Mode::Inspect(..) => (
+            Action::Inspect { operation },
+            Some(gentrix_local::digest(&action)),
+        ),
+    };
+    match client.request(request)? {
         Outcome::FileCreateReview {
             instance: owner,
             operation: op,
@@ -112,6 +124,9 @@ pub(super) fn run(
             })
         }
         refused @ Outcome::Refused(_) => print_outcome(refused),
+        _ if matches!(mode, Mode::Inspect(..)) => {
+            print_outcome(Outcome::Refused(Refusal::Conflict))
+        }
         _ => Err(io::Error::other(
             "Unexpected create receipt; inspect the operation",
         )),

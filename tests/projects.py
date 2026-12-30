@@ -87,6 +87,36 @@ class Projects(LocalDesk):
         self.assertEqual(json.loads(self.cli('inspect', plan['operation']))['file_created'], receipt)
         self.assertFalse(path.exists())
 
+    def test_file_create_inspection_only_accepts_the_bound_draft_and_never_dispatches(self):
+        root = self.root / 'receipts'
+        root.mkdir()
+        project = self.add(root)
+        draft = dict(folder=None, name='later removed', text='original text')
+        plan = self.create_request(project, draft)
+        owner = plan['instance']
+        operation = plan['operation']
+        def inspect(value, failure=None, token=plan['review']):
+            return json.loads(self.cli('files-create-inspect', project, operation, token, '--instance',
+                                       owner['boot'], owner['keeper'], data=json.dumps(value).encode(), failure=failure))
+        inspect(draft, 'Missing')
+        self.cli('inspect', operation, failure='Missing')
+        self.assertEqual(list(root.iterdir()), [])
+        created = self.create_request(project, draft, plan)
+        path = root / draft['name']
+        path.unlink()
+        self.restart()
+        inspect(dict(draft, text='altered text'), 'Conflict')
+        inspect(dict(draft, name='another'), 'Conflict')
+        inspect(draft, 'Conflict', 'f' * 64)
+        self.assertEqual(inspect(draft), created)
+        self.assertEqual(list(root.iterdir()), [])
+        path.write_bytes(b'another version')
+        self.assertEqual(inspect(draft), created)
+        self.cli('files-check', project, data=json.dumps(created['selection']).encode(), failure='Stale')
+        self.assertEqual(path.read_bytes(), b'another version')
+        self.restart(cold=True)
+        inspect(draft, 'Stale')
+
     def test_file_create_parent_identity_revision_permissions_and_links(self):
         root = self.root / 'project'
         folder = root / 'notes'

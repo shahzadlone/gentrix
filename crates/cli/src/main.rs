@@ -72,6 +72,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix files-check PROJECT_ID [--instance BOOT KEEPER]  (path and version on stdin; metadata only)\n\
   gentrix files-create-review PROJECT_ID --instance BOOT KEEPER  (folder, name and text on stdin)\n\
   gentrix files-create PROJECT_ID OPERATION REVIEW --instance BOOT KEEPER  (same draft on stdin)\n\
+  gentrix files-create-inspect PROJECT_ID OPERATION REVIEW --instance BOOT KEEPER  (verify receipt against draft on stdin; never create)\n\
   gentrix files-read PROJECT_ID [--instance BOOT KEEPER]  (path and version on stdin; private text)\n\
   gentrix checkout PROJECT_ID [--instance BOOT KEEPER]  (read Git identity and base only)\n\
   gentrix working PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (unstaged and untracked paths, no file contents)\n\
@@ -458,6 +459,7 @@ fn run() -> io::Result<()> {
             | "files-find"
             | "files-check"
             | "files-create-review"
+            | "files-create-inspect"
             | "files-create",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
@@ -740,10 +742,15 @@ fn run() -> io::Result<()> {
         ("files-find", [id]) => files::search(&mut client, id)?,
         ("files-check", [id]) => files::check(&mut client, id)?,
         ("files-create-review", [id]) if expected.is_some() => {
-            create_file::run(&mut client, id, None)?
+            create_file::run(&mut client, id, create_file::Mode::Review)?
         }
+        ("files-create-inspect", [id, operation, token]) if expected.is_some() => create_file::run(
+            &mut client,
+            id,
+            create_file::Mode::Inspect(operation, token),
+        )?,
         ("files-create", [id, operation, token]) if expected.is_some() => {
-            create_file::run(&mut client, id, Some((operation, token)))?
+            create_file::run(&mut client, id, create_file::Mode::Create(operation, token))?
         }
         ("files-read", [id]) => files::preview(&mut client, id)?,
         ("checkout", [id]) => checkout::show(&mut client, id)?,

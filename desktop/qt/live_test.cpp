@@ -10522,6 +10522,63 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(desk));
     }
 
+    static void lostFileReply(QWidget *desk, QToolButton *shelf)
+    {
+        auto *tree = desk->findChild<QTreeWidget *>("filesTree");
+        tree->setCurrentItem(nullptr);
+        desk->findChild<QPushButton *>("filesNew")->click();
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "fileCreate");
+        auto *dialog = modal();
+        auto *draft = dialog->findChild<QPlainTextEdit *>("newFileText");
+        auto *review = dialog->findChild<QPushButton *>("newFileReview");
+        auto *create = dialog->findChild<QPushButton *>("newFileCreate");
+        auto *state = dialog->findChild<QLabel *>("newFileState");
+        dialog->findChild<QLineEdit *>("newFileName")->setText("lost reply");
+        draft->setPlainText("only original\n");
+        review->click();
+        QTRY_VERIFY(create->isEnabled());
+        create->click();
+        const auto operation = state->text().section("Operation: ", 1);
+        QCOMPARE(operation.size(), 32);
+        // Drop only the requesting viewer's stdout, synchronously before
+        // the event loop can deliver it. The real client and node still run.
+        bool dropped = false;
+        for (auto *client : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (client->arguments().value(0) != "files-create" || client->arguments().value(2) != operation) continue;
+            client->closeReadChannel(QProcess::StandardOutput);
+            dropped = true;
+        }
+        QVERIFY(dropped);
+        QTRY_VERIFY(state->text().contains("Do not submit again") && state->text().contains(operation));
+        QVERIFY(!create->isEnabled() && draft->isReadOnly());
+        QCOMPARE(review->text(), "Check receipt");
+        QFile file("Tree A/work/lost reply");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), "only original\n");
+        QVERIFY(file.remove());
+        review->click();
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        QCOMPARE(shelf->menu()->actions().size(), 1);
+        shelf->menu()->actions().first()->trigger();
+        QTRY_COMPARE(modal(), dialog);
+        QVERIFY(!create->isEnabled() && draft->isReadOnly() && review->isEnabled());
+        review->click();
+        QTRY_VERIFY(state->text().contains("Creation recorded for this exact draft"));
+        QVERIFY(state->text().contains(operation) && state->text().contains("sha256:"));
+        QVERIFY(!review->isEnabled() && !create->isEnabled());
+        QCOMPARE(draft->toPlainText(), "only original\n");
+        QVERIFY(!file.exists());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".creation-receipt.png", "PNG"));
+        dialog->findChild<QPushButton *>("discardFileDraft")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "discardFileReview");
+        modal()->findChild<QPushButton *>("discardFileConfirm")->click();
+        QTRY_VERIFY(!modal());
+        QVERIFY(!shelf->isVisible() && !file.exists());
+    }
+
     static void fileCreation(QWidget *desk, QPlainTextEdit *origin)
     {
         const auto modal = [] { return QApplication::activeModalWidget(); };
@@ -10664,6 +10721,8 @@ private slots:
             QCOMPARE(shelf->menu()->actions().size(), 3 - i);
         }
         QVERIFY(!shelf->isVisible() && !QFile::exists("Tree A/work/untouched"));
+        lostFileReply(desk, shelf);
+        if (QTest::currentTestFailed()) return;
         files->click();
         desk->findChild<QPushButton *>("operations")->click();
         QTRY_VERIFY(modal() && modal()->objectName() == "operationsDialog");

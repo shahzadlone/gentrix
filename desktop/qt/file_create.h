@@ -117,7 +117,7 @@ public:
     {
         auto label = visibleMessage(name->text().simplified().left(80));
         if (label.isEmpty()) label = "Unnamed file";
-        return label + " · " + id.left(8) + (uncertain ? " · Result unknown" : "");
+        return label + " · " + id.left(8) + (confirmed ? " · Creation recorded" : uncertain ? " · Result unknown" : "");
     }
 
     void resume(bool sameProject)
@@ -149,6 +149,10 @@ public:
     {
         if (sending) return;
         if (!uncertain) clearReview();
+        else if (check) {
+            delete std::exchange(check, nullptr);
+            showUnknown();
+        }
         QDialog::reject();
     }
 
@@ -160,7 +164,7 @@ private:
     {
         if (sending || !keep()) return;
         auto *prompt = new QMessageBox(QMessageBox::Warning, "Discard this draft?",
-            uncertain ? "The create result is unknown. Discarding this draft also forgets the operation ID here. It cannot cancel a write or delete a file."
+            uncertain && !confirmed ? "The create result is unknown. Discarding this draft also forgets the operation ID here. It cannot cancel a write or delete a file."
                       : "The name and initial text will be lost. No file on disk will change.",
             QMessageBox::Cancel, this);
         prompt->setAttribute(Qt::WA_DeleteOnClose);
@@ -268,6 +272,7 @@ private:
     {
         if (!review->isEnabled()) return;
         review->setEnabled(false);
+        if (uncertain) return checkReceipt();
         input = draft();
         path = QString::fromLatin1((prefix + name->text().toUtf8()).toBase64());
         state->setText("Checking the saved folder and file name…");
@@ -288,6 +293,44 @@ private:
         }, input);
     }
 
+    QJsonObject receipt(const QJsonObject &data) const
+    {
+        const auto key = data["selection"].toObject();
+        if (data.size() != 4 || !sameDesk(data) || data["operation"] != operation || key["path"] != path || !validKey(key)) return {};
+        return key;
+    }
+
+    void showUnknown(const QString &reason = "Creation result unknown.")
+    {
+        review->setText("Check receipt");
+        review->setEnabled(true);
+        state->setText(reason + " Do not submit again. Check the original operation without creating a file:\ngentrix inspect " +
+                       operation + " " + guard.join(' '));
+    }
+
+    void checkReceipt()
+    {
+        state->setText("Checking the original receipt only…\nOperation: " + operation);
+        check = new QObject(this);
+        fetch(check, QStringList{"files-create-inspect", id, operation, token} + guard, [this](const QJsonObject &data) {
+            std::exchange(check, nullptr)->deleteLater();
+            const auto key = receipt(data);
+            if (key.isEmpty()) {
+                const auto reason = data["refused"].toString();
+                showUnknown(reason == "missing" ? "No reservation found here. This does not prove the write never happened."
+                    : reason == "stale" ? "Original desk or request no longer current."
+                    : reason == "conflict" ? "No matching success receipt for this draft."
+                    : "Creation not confirmed.");
+                return;
+            }
+            // Do not imply it is still on disk or discard the only copy of
+            // the draft. An inspection is historical evidence, not a save.
+            confirmed = true;
+            state->setText("Creation recorded for this exact draft. The current file may have changed or been removed."
+                           "\nOperation: " + operation + "\nCreated version: " + key["version"].toString());
+        }, draft());
+    }
+
     void refused(const QJsonObject &data)
     {
         const auto reason = data["refused"].toString();
@@ -297,8 +340,7 @@ private:
             revoked = uncertain = true;
             cancel->setEnabled(true);
             discard->setEnabled(true);
-            state->setText("Creation result unknown. Do not submit again. Inspect this operation on the original desk:\ngentrix inspect " +
-                           operation + " " + guard.join(' '));
+            showUnknown();
             return;
         }
         sending = false;
@@ -332,12 +374,8 @@ private:
         text->setReadOnly(true);
         state->setText("Creating file once…\nOperation: " + operation);
         fetch(this, QStringList{"files-create", id, operation, token} + guard, [this](const QJsonObject &data) {
-            const auto key = data["selection"].toObject();
-            if (data.size() != 4 || !sameDesk(data) || data["operation"] != operation || key["path"] != path || !validKey(key)) {
-                refused(data);
-                return;
-            }
-            created = key;
+            created = receipt(data);
+            if (created.isEmpty()) return refused(data);
             sending = false;
             accept();
         }, input);
@@ -350,7 +388,7 @@ private:
     QByteArray prefix, input;
     QString path, operation, token;
     qsizetype bytes = 0;
-    bool revoked = false, sending = false, validFolder = false, uncertain = false, discarded = false;
+    bool revoked = false, sending = false, validFolder = false, uncertain = false, confirmed = false, discarded = false;
     QObject *check = nullptr;
     QLineEdit *name = new QLineEdit;
     InitialText *text = new InitialText(this);
