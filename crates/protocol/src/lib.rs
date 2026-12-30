@@ -607,6 +607,11 @@ pub enum Action {
     ReleaseCache(CachePin),
     ViewportCache {},
     Open(Launch),
+    OpenManaged {
+        launch: Launch,
+        space: Option<SpaceId>,
+        budget: MemoryBudget,
+    },
     Allocation {
         request: Box<Allocation>,
         check: bool,
@@ -880,6 +885,10 @@ pub enum Outcome {
     CacheReleased(CacheReleased),
     ViewportCache(CacheUsage),
     Inventory(Vec<Status>),
+    PartialInventory {
+        live: Vec<Status>,
+        unavailable: Vec<Target>,
+    },
     Located(Box<Location>),
     Destinations {
         layout: Box<Layout>,

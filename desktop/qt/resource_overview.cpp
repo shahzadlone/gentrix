@@ -35,6 +35,13 @@ public:
         setText(Tab, ticket.tab);
         setText(Pane, ticket.pane());
         setText(Run, ticket.target["run"].toString());
+        if (record["unavailable"] == "owner") {
+            setText(Leader, "Unknown");
+            setText(Output, "Unknown");
+            setText(Observation, "Owner unavailable");
+            for (int column = Rss; column <= Cache; ++column) setText(column, "Unknown");
+            return;
+        }
         const auto exit = record["exit"].toInteger();
         const bool exited = !record["exit"].isNull();
         setText(Leader, !exited ? QString("No exit observed") : exit < 0 ? QString("Signal %1").arg(-exit)
@@ -212,7 +219,7 @@ private:
     void describe()
     {
         const auto *row = selected();
-        details->setEnabled(row != nullptr);
+        details->setEnabled(row && row->text(Observation) != "Owner unavailable");
         if (!row) {
             selection->setText(pin.task.isEmpty() ? "Select a task for details." : "Original task not shown. Select a task for details.");
             return;
@@ -248,7 +255,7 @@ private:
         QString text = QString("%1 of %2 tasks").arg(shown).arg(rows->topLevelItemCount());
         if (incomplete)
             text += " · Incomplete observation";
-        if (rows->topLevelItemCount()) {
+        if (end) {
             timespec now{};
             const bool known = clock_gettime(CLOCK_BOOTTIME, &now) == 0;
             const auto ms = quint64(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
@@ -277,11 +284,16 @@ private:
             const auto last = sample["endMs"].toString().toULongLong(&endOk);
             const int hz = sample["ticksPerSecond"].toInt();
             if (ticket.task.isEmpty() || ticket.pane().isEmpty() || ticket.target["instance"] != instance ||
-                ticket.target["run"].toString().isEmpty() || !startOk || !endOk || last < first || hz <= 0 ||
+                ticket.target["run"].toString().isEmpty()) return false;
+            if (record["unavailable"] == "owner" && incomplete && record["incomplete"].toBool()) {
+                rows->addTopLevelItem(new TaskRow(std::move(ticket), record, 0, {}));
+                continue;
+            }
+            if (!startOk || !endOk || last < first || hz <= 0 ||
                 !record["incomplete"].isBool() || !record["eof"].isBool() || record["processes"].toInteger(-1) < 0 ||
                 (!record["exit"].isNull() && !record["exit"].isDouble()))
                 return false;
-            if (!rows->topLevelItemCount() || first < start)
+            if (!end || first < start)
                 start = first;
             end = qMax(end, last);
             const auto charge = memory->buildCharge(ticket.target["run"].toString());

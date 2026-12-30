@@ -20,12 +20,25 @@ struct Task {
     tab: TabId,
     tab_revision: Revision,
     state: &'static str,
-    exit: Option<i32>,
-    eof: bool,
-    sample: ResourceSample,
     #[serde(flatten)]
-    totals: Totals,
-    retention: Option<Retained>,
+    observation: Observation,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Observation {
+    Available {
+        exit: Option<i32>,
+        eof: bool,
+        sample: ResourceSample,
+        #[serde(flatten)]
+        totals: Totals,
+        retention: Option<Retained>,
+    },
+    Unavailable {
+        unavailable: &'static str,
+        incomplete: bool,
+    },
 }
 
 #[derive(Serialize)]
@@ -229,8 +242,26 @@ pub(super) fn run(client: &mut Client) -> io::Result<()> {
     let retain = client.supports("pane.retention");
     let mut observe = |target: Target, space, tab, tab_revision, state| -> io::Result<()> {
         let task = *bindings.get(&target.run).ok_or_else(invalid)?;
-        let Outcome::Processes(tree) = tabs::checked(client, Action::Resources { target })? else {
-            return Err(invalid());
+        let tree = match client.request(Action::Resources { target })? {
+            Outcome::Processes(tree) => tree,
+            Outcome::Refused(Refusal::Offline) => {
+                report.incomplete = true;
+                report.tasks.push(Task {
+                    task,
+                    target,
+                    space,
+                    tab,
+                    tab_revision,
+                    state,
+                    observation: Observation::Unavailable {
+                        unavailable: "owner",
+                        incomplete: true,
+                    },
+                });
+                return Ok(());
+            }
+            Outcome::Refused(reason) => return Err(io::Error::other(format!("{reason:?}"))),
+            _ => return Err(invalid()),
         };
         if tree.status.target != target {
             return Err(io::Error::other("Stale resource target"));
@@ -253,14 +284,16 @@ pub(super) fn run(client: &mut Client) -> io::Result<()> {
             tab,
             tab_revision,
             state,
-            exit: tree.status.exit,
-            eof: tree.status.eof,
-            sample,
-            totals,
-            retention: if retain {
-                retention(client, target)?
-            } else {
-                None
+            observation: Observation::Available {
+                exit: tree.status.exit,
+                eof: tree.status.eof,
+                sample,
+                totals,
+                retention: if retain {
+                    retention(client, target)?
+                } else {
+                    None
+                },
             },
         });
         Ok(())

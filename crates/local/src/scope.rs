@@ -27,8 +27,7 @@ pub fn budget(high: &str, max: &str, swap: &str) -> io::Result<MemoryBudget> {
     Ok(budget)
 }
 
-pub fn command(unit: &str, description: &str, budget: MemoryBudget) -> io::Result<Command> {
-    budget.validate().map_err(|_| io::ErrorKind::InvalidInput)?;
+fn scope(unit: &str, description: &str) -> Command {
     let mut command = Command::new("/usr/bin/systemd-run");
     command
         .args([
@@ -41,10 +40,24 @@ pub fn command(unit: &str, description: &str, budget: MemoryBudget) -> io::Resul
         ])
         .arg(format!("--unit={unit}"))
         .arg(format!("--description={description}"))
+        .arg("--property=OOMPolicy=kill");
+    command
+}
+
+pub fn supervisor(unit: &str, run: RunId) -> io::Result<Command> {
+    let mut command = scope(unit, &format!("Gentrix terminal owner {run}"));
+    command.arg("--").arg(env::current_exe()?);
+    Ok(command)
+}
+
+pub fn command(unit: &str, description: &str, budget: MemoryBudget) -> io::Result<Command> {
+    budget.validate().map_err(|_| io::ErrorKind::InvalidInput)?;
+    let mut command = scope(unit, description);
+    command
         .arg(format!("--property=MemoryHigh={}", budget.high.0))
         .arg(format!("--property=MemoryMax={}", budget.max.0))
         .arg(format!("--property=MemorySwapMax={}", budget.swap.0))
-        .args(["--property=OOMPolicy=kill", "--"])
+        .arg("--")
         .arg(env::current_exe()?);
     Ok(command)
 }

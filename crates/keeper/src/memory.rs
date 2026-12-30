@@ -31,6 +31,7 @@ pub(super) fn observe(keeper: &Keeper, job: Option<&Job>) -> Result<MemorySample
     }
     Ok(MemorySample {
         instance: keeper.instance,
+        managed: job.and_then(Job::managed),
         builds: Some(builds),
         target: job.map(|j| j.target),
         leader_exited,

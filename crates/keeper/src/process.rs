@@ -31,7 +31,10 @@ pub(super) fn observe(job: &Job, resources: bool) -> Result<ProcessTree, Refusal
         resources,
         ..Scan::default()
     };
-    if before.exit.is_none() && scan.visit(before.pid, std::process::id(), 0).is_none() {
+    let parent = job
+        .managed()
+        .map_or_else(std::process::id, |managed| managed.owner_pid);
+    if before.exit.is_none() && scan.visit(before.pid, parent, 0).is_none() {
         scan.incomplete = true;
     }
 

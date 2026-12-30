@@ -88,22 +88,32 @@ QString scopeLine(const QJsonObject &data)
     const auto scope = data["scope"].toObject();
     const auto groups = scope["groups"].toArray();
     if (groups.isEmpty()) return keeper ? "Keeper group unavailable" : "Leader group unavailable · Isolation unverified";
+    const auto managed = data["managed"].toObject(), leaf = groups.first().toObject();
+    if (!managed.isEmpty()) {
+        const bool original = !scope["keeperInLeaf"].toBool(true) && count(managed["device"]) && count(managed["inode"]) &&
+                              managed["device"] == leaf["device"] && managed["inode"] == leaf["inode"];
+        return (original ? QString("Managed workload · Original group") : QString("Managed workload · Placement changed or unverified")) +
+               " · " + usage(groups);
+    }
     const QString name = keeper ? "Keeper group" : scope["keeperInLeaf"].toBool() ? "Leader shares the keeper group" : "Leader group · Isolation unverified";
     return name + " · " + usage(groups);
+}
+
+QString controls(const QJsonObject &origin, const QJsonArray &groups)
+{
+    const auto requested = origin["requested"].toObject(), leaf = groups.at(0).toObject();
+    return "\nRequested / observed · High " + bytes(count(requested["high"])) + " / " + limit(leaf["high"]) +
+           " · Max " + bytes(count(requested["max"])) + " / " + limit(leaf["max"]) +
+           " · Swap max " + bytes(count(requested["swap"])) + " / " + limit(leaf["swapMax"]);
 }
 
 QString buildLine(const QJsonObject &build)
 {
     const auto origin = build["origin"].toObject();
-    const auto requested = origin["requested"].toObject();
     const auto groups = build["groups"].toArray();
-    const auto leaf = groups.at(0).toObject();
     QString line = "Build " + origin["build"].toString() + " · Run " + origin["run"].toString() + "\n";
     line += groups.isEmpty() ? QString("Group unavailable") : usage(groups);
-    line += "\nRequested / observed · High " + bytes(count(requested["high"])) + " / " + limit(leaf["high"]) +
-            " · Max " + bytes(count(requested["max"])) + " / " + limit(leaf["max"]) +
-            " · Swap max " + bytes(count(requested["swap"])) + " / " + limit(leaf["swapMax"]);
-    return line;
+    return line + controls(origin, groups);
 }
 
 QString age(quint64 end)
@@ -289,7 +299,13 @@ void MemoryStrip::breakdown(QWidget *parent, const QJsonObject &sample, int init
     auto show = [snapshot = sample, host, builds, heading, rows, facts, note](int index) {
         const auto selected = index ? builds.at(index - 1).toObject() : snapshot["scope"].toObject();
         const auto groups = selected["groups"].toArray();
-        heading->setText(index ? buildLine(selected) : hostLine(host) + "\n" + pressure(host) + "\n" + scopeLine(snapshot));
+        auto text = index ? buildLine(selected) : hostLine(host) + "\n" + pressure(host) + "\n" + scopeLine(snapshot);
+        const auto managed = snapshot["managed"].toObject();
+        if (!index && !managed.isEmpty()) {
+            text += QString("\nSeparate PTY owner at launch · PID %1 · Shared parent limits still apply.").arg(managed["ownerPid"].toInt());
+            text += controls(managed, groups);
+        }
+        heading->setText(text);
         rows->clear();
         facts->clear();
         for (int i = 0; i < groups.size(); ++i) {

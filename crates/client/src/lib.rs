@@ -84,11 +84,12 @@ impl Client {
         };
         Ok(target)
     }
-    pub fn list(&mut self) -> io::Result<Vec<Status>> {
-        let Outcome::Inventory(list) = self.checked(Action::List {})? else {
-            return Err(unexpected());
-        };
-        Ok(list)
+    pub fn inventory(&mut self) -> io::Result<(Vec<Status>, Vec<Target>)> {
+        match self.checked(Action::List {})? {
+            Outcome::Inventory(live) => Ok((live, Vec::new())),
+            Outcome::PartialInventory { live, unavailable } => Ok((live, unavailable)),
+            _ => Err(unexpected()),
+        }
     }
     pub fn temporaries(&mut self) -> io::Result<Vec<Temporary>> {
         let Outcome::Temporaries(sessions) = self.checked(Action::Temporaries {})? else {

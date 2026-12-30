@@ -88,6 +88,15 @@ pub struct BuildMemory {
     pub groups: Option<Vec<MemoryGroup>>,
 }
 
+record!(ManagedPlacement {
+    owner_pid: u32,
+    owner_device: Revision,
+    owner_inode: Revision,
+    device: Revision,
+    inode: Revision,
+    requested: MemoryBudget,
+});
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct MemorySample {
@@ -98,6 +107,8 @@ pub struct MemorySample {
     pub end_ms: Revision,
     pub host: HostMemory,
     pub scope: Option<MemoryScope>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed: Option<ManagedPlacement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builds: Option<Vec<BuildMemory>>,
 }

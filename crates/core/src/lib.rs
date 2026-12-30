@@ -170,6 +170,7 @@ impl Control {
 pub enum Phase {
     Reserved,
     Dispatched,
+    Unknown,
     Opened(Target),
     Failed,
     Cancelled,
@@ -224,6 +225,13 @@ impl Reservation {
             Phase::Cancelled => Err(Refusal::Cancelled),
             _ => Err(Refusal::Conflict),
         }
+    }
+    pub fn lose_receipt(&mut self) -> Result<(), Refusal> {
+        if self.phase != Phase::Dispatched {
+            return Err(Refusal::Conflict);
+        }
+        self.phase = Phase::Unknown;
+        Ok(())
     }
     pub fn finish(&mut self, target: Option<Target>) -> Result<(), Refusal> {
         if self.phase != Phase::Dispatched {

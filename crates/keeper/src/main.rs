@@ -36,6 +36,7 @@ fn result(phase: Phase) -> Result<Outcome, Refusal> {
     match phase {
         Phase::Opened(t) => Ok(Outcome::Opened(t)),
         Phase::Failed => Err(Refusal::LaunchFailed),
+        Phase::Unknown => Err(Refusal::Unknown),
         Phase::Reserved | Phase::Dispatched => Err(Refusal::Busy),
         Phase::Cancelled => Err(Refusal::Cancelled),
     }
@@ -89,6 +90,12 @@ impl Keeper {
         }
         let fingerprint = digest(&action);
         let initial = matches!(action, Action::Initialize(_));
+        let managed = if let Action::OpenManaged { budget, .. } = &action {
+            budget.validate()?;
+            Some(*budget)
+        } else {
+            None
+        };
         let (allocation, directory) = if let Action::Allocation { request, .. } = &action {
             (
                 Some((request.layout, request.origin, request.space)),
@@ -110,6 +117,7 @@ impl Keeper {
             }
             Action::Open(launch) | Action::Initialize(launch) => (launch, None, None, None),
             Action::OpenIn { launch, space } => (launch, None, Some(space), None),
+            Action::OpenManaged { launch, space, .. } => (launch, None, space, None),
             Action::OpenProject {
                 launch,
                 space,
@@ -176,19 +184,28 @@ impl Keeper {
                     .map(|expected| gentrix_local::project::pin_directory(&launch.cwd, expected))
                     .transpose()
             }
-            .map_err(|_| io::Error::other("starting directory changed or unavailable"))?;
+            .map_err(|_| Refusal::LaunchFailed)?;
             if let Some(file) = &pinned {
                 launch.cwd = gentrix_local::project::descriptor(file);
             }
-            Job::start(target, task, launch, Some(self.feed.clone()))
+            match managed {
+                Some(budget) => {
+                    job::managed::start(target, task, launch, budget, self.feed.clone())
+                }
+                None => Job::start(target, task, launch, Some(self.feed.clone()))
+                    .map_err(|_| Refusal::LaunchFailed),
+            }
         })();
         let mut state = self.state.lock().unwrap();
         state.release(tab);
-        state
-            .operations
-            .get_mut(&operation)
-            .unwrap()
-            .finish(job.is_ok().then_some(target))?;
+        // A lost acknowledgement after release cannot become a definitive
+        // failed launch receipt. Keep its original reservation unresolved.
+        let reservation = state.operations.get_mut(&operation).unwrap();
+        if matches!(job, Err(Refusal::Unknown)) {
+            reservation.lose_receipt()?;
+            return Err(Refusal::Unknown);
+        }
+        reservation.finish(job.is_ok().then_some(target))?;
         if let Ok((job, start)) = job {
             state.place(tab, placement, space, project.map(|p| p.id), job);
             self.feed.publish(
@@ -319,6 +336,7 @@ impl Keeper {
             }
             Action::TemporaryOpen { .. } => return self.open_temporary(action),
             Action::Open(_)
+            | Action::OpenManaged { .. }
             | Action::Allocation { .. }
             | Action::OpenIn { .. }
             | Action::OpenProject { .. }
@@ -464,11 +482,22 @@ impl Keeper {
             }
             Action::List {} => {
                 let jobs: Vec<_> = self.state.lock().unwrap().jobs.values().cloned().collect();
-                let mut list = Vec::with_capacity(jobs.len());
+                let mut live = Vec::with_capacity(jobs.len());
+                let mut unavailable = Vec::new();
                 for job in jobs {
-                    list.push(job.status()?);
+                    match job.status() {
+                        Ok(status) => live.push(status),
+                        Err(Refusal::Offline | Refusal::Unknown) if job.managed().is_some() => {
+                            unavailable.push(job.target)
+                        }
+                        Err(reason) => return Err(reason),
+                    }
                 }
-                return Ok(Outcome::Inventory(list));
+                return Ok(if unavailable.is_empty() {
+                    Outcome::Inventory(live)
+                } else {
+                    Outcome::PartialInventory { live, unavailable }
+                });
             }
             Action::Attach { target } => {
                 if attached.is_some() {
@@ -534,6 +563,12 @@ impl Drop for ConnectionView {
     }
 }
 fn main() -> io::Result<()> {
+    match std::env::args().nth(1).as_deref() {
+        Some("--pty-owner") => return job::managed::serve(),
+        Some("--pty-exec") => return job::managed::execute(),
+        Some(_) => return Err(io::ErrorKind::InvalidInput.into()),
+        None => (),
+    }
     let socket = Listener::bind(Service::Keeper)?;
     let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")?
         .trim()

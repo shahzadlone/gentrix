@@ -23,6 +23,16 @@ impl Pty {
         grid: Size,
         cell: Option<CellPixels>,
     ) -> io::Result<Self> {
+        let (master, slave) = Self::pair(grid, cell)?;
+        let child = Self::program(program, args, cwd, task)
+            .stdin(slave.try_clone()?)
+            .stdout(slave.try_clone()?)
+            .stderr(slave)
+            .spawn()?;
+        Ok(Self::from_child(master, child))
+    }
+
+    pub(crate) fn pair(grid: Size, cell: Option<CellPixels>) -> io::Result<(File, File)> {
         let size = winsize(grid, cell)?;
         // OpenOptions sets O_CLOEXEC at open time. Only the master is nonblocking.
         let master = OpenOptions::new()
@@ -32,7 +42,10 @@ impl Pty {
             .open("/dev/ptmx")?;
         let slave = open_slave(&master)?;
         set_size(&slave, &size)?;
+        Ok((master, slave))
+    }
 
+    pub(crate) fn program(program: &str, args: &[String], cwd: &Path, task: TaskId) -> Command {
         let mut command = Command::new(program);
         command
             .args(args)
@@ -41,19 +54,19 @@ impl Pty {
             .env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor")
             .env_remove("LINES")
-            .env_remove("COLUMNS")
-            .stdin(slave.try_clone()?)
-            .stdout(slave.try_clone()?)
-            .stderr(slave);
+            .env_remove("COLUMNS");
         // SAFETY: the hook uses only fork-safe operations after stdio setup.
         // Command's close-on-exec error channel reports hook and exec failures
         // synchronously, without reserving an exit code from the program.
         unsafe { command.pre_exec(start_session) };
-        let child = command.spawn()?;
-        Ok(Self {
+        command
+    }
+
+    pub(crate) fn from_child(master: File, child: Child) -> Self {
+        Self {
             master: Some(master),
             child,
-        })
+        }
     }
 
     pub(crate) fn pid(&self) -> u32 {

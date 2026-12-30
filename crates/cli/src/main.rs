@@ -97,6 +97,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix project-add PATH REVIEW [--operation ID] [--instance BOOT KEEPER]\n\
   gentrix project-open PROJECT_ID SPACE_ID [--operation ID] [DISPLAY]\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
+  gentrix managed HIGH_MIB MAX_MIB SWAP_MIB [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] -- /absolute/program [ARGS...]\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
   gentrix address PANE|task:ID|label:TEXT [--target JSON] | jobs PANE [--resources] [--target JSON]\n\
   gentrix resources [--instance BOOT KEEPER]  (compare local task samples without attaching)\n\
@@ -269,6 +270,7 @@ fn launch(
     instance: Instance,
     args: &[String],
     project: Option<&Project>,
+    explicit: bool,
 ) -> io::Result<(Launch, Option<SpaceId>)> {
     let (operation, mut args) = operation(args)?;
     let (mut purpose, mut space) = (None, None);
@@ -294,7 +296,7 @@ fn launch(
         None => env::current_dir()?,
     };
     let (program, args) = match args {
-        [] => (shell(), Vec::new()),
+        [] if !explicit => (shell(), Vec::new()),
         [sep, bin, args @ ..] if sep == "--" => (bin.clone(), args.to_vec()),
         _ => return Err(invalid()),
     };
@@ -416,7 +418,7 @@ fn run() -> io::Result<()> {
     }
     if matches!(
         command.as_str(),
-        "open" | "split" | "project-open" | "allocate"
+        "open" | "managed" | "split" | "project-open" | "allocate"
     ) {
         config::check_host(false)?;
     }
@@ -512,7 +514,7 @@ fn run() -> io::Result<()> {
     };
     let start = matches!(
         command.as_str(),
-        "open" | "project-review" | "project-add" | "project-open"
+        "open" | "managed" | "project-review" | "project-add" | "project-open"
     ) || (command == "space-new"
         && !matches!(rest, [flag, _, ..] if flag == "--review"))
         || (matches!(command.as_str(), "start" | "projects") && rest.is_empty())
@@ -870,6 +872,28 @@ fn run() -> io::Result<()> {
         ("park" | "recover" | "end" | "stop" | "close-pane" | "move" | "arrange", args) => {
             tabs::change(&mut client, command, args)?
         }
+        ("managed", [high, max, swap, args @ ..]) => {
+            let budget = gentrix_local::scope::budget(high, max, swap)?;
+            if !client.supports("run.managed") {
+                return Err(io::Error::other("Unsupported: run.managed; no fallback"));
+            }
+            let (launch, space) = launch(client.instance(), args, None, true)?;
+            eprintln!("operation {}", launch.operation);
+            match client.request(Action::OpenManaged {
+                launch,
+                space,
+                budget,
+            })? {
+                Outcome::Opened(target) => println!("{}", target.pane),
+                Outcome::Refused(Refusal::LaunchFailed) => {
+                    return Err(io::Error::other(
+                        "LaunchFailed: independent PTY owner, verified user scopes and executable required. No fallback.",
+                    ));
+                }
+                Outcome::Refused(reason) => return Err(io::Error::other(format!("{reason:?}"))),
+                _ => return Err(invalid()),
+            }
+        }
         ("open" | "split", args) => {
             let (placement, project, args) = match (command.as_str(), args) {
                 ("open", args) => (None, None, args),
@@ -882,7 +906,7 @@ fn run() -> io::Result<()> {
                 }
                 _ => return Err(invalid()),
             };
-            let (launch, space) = launch(client.instance(), args, project.as_ref())?;
+            let (launch, space) = launch(client.instance(), args, project.as_ref(), false)?;
             if space.is_some() && placement.is_some() {
                 return Err(io::Error::other("A split inherits its tab's space"));
             }
@@ -903,7 +927,11 @@ fn run() -> io::Result<()> {
             };
             println!("{}", target.pane);
         }
-        ("list", []) => println!("{}", serde_json::to_string(&client.list()?)?),
+        ("list", []) => match tabs::checked(&mut client, Action::List {})? {
+            Outcome::Inventory(list) => println!("{}", serde_json::to_string(&list)?),
+            partial @ Outcome::PartialInventory { .. } => print_outcome(partial)?,
+            _ => return Err(invalid()),
+        },
         ("emergency-stop", args) => tabs::emergency(&mut client, args)?,
         ("emergency-inspect", [keeper, pane, review]) => {
             if !client.supports("run.emergency") {

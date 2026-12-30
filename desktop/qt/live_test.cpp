@@ -11030,6 +11030,44 @@ private slots:
         QTRY_VERIFY(!modal());
     }
 
+    void managedResources()
+    {
+        const auto lost = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        const auto live = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        QWidget window;
+        window.show();
+        showResourceOverview(&window, live["instance"].toObject());
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "resourceOverview");
+        auto *overview = modal();
+        QTRY_VERIFY(overview->findChild<QPushButton *>("overviewRefresh")->isEnabled());
+        auto *rows = overview->findChild<QTreeWidget *>("overviewRows");
+        auto *details = overview->findChild<QPushButton *>("overviewDetails");
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        rows->sortItems(2, Qt::DescendingOrder);
+        auto *missing = rows->topLevelItem(1);
+        QCOMPARE(missing->data(0, Qt::UserRole + 1).toJsonObject(), lost);
+        rows->setCurrentItem(missing);
+        QVERIFY(!details->isEnabled());
+        QCOMPARE(missing->text(8), "Owner unavailable");
+        for (int column : {2, 3, 4, 9, 10}) QCOMPARE(missing->text(column), "Unknown");
+        if (!capture.isEmpty()) QVERIFY(overview->grab().save(capture + ".owner-loss.png", "PNG"));
+        rows->setCurrentItem(rows->topLevelItem(0));
+        QVERIFY(details->isEnabled());
+        details->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskResources");
+        auto *memory = modal()->findChild<QPushButton *>("memoryDetails");
+        QTRY_VERIFY(memory && memory->isEnabled());
+        memory->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "memoryBreakdown");
+        const auto text = modal()->findChild<QLabel *>("memoryHeading")->text();
+        QVERIFY(text.contains("Original group") && text.contains("Separate PTY owner at launch"));
+        QVERIFY(text.contains("Shared parent limits") && text.contains("Max 96.0 MiB / 96.0 MiB"));
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".managed.png", "PNG"));
+        overview->close();
+    }
+
     void buildResources()
     {
         const auto target = QJsonDocument::fromJson(panes[1].toUtf8()).object();
@@ -15676,6 +15714,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "separateObserver"});
     if (test.panes.size() == 3 && test.panes.first() == "--build-warning")
         return QTest::qExec(&test, QStringList{app.applicationName(), "buildWarning"});
+    if (test.panes.size() == 3 && test.panes.first() == "--managed-resources")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "managedResources"});
     if (test.panes.size() == 3 && test.panes.first() == "--build-resources")
         return QTest::qExec(&test, QStringList{app.applicationName(), "buildResources"});
     if (test.panes.size() == 6 && test.panes.first() == "--resource-overview")

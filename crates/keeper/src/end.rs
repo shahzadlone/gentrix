@@ -3,7 +3,8 @@
 use super::*;
 use std::os::unix::fs::MetadataExt;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Evidence {
     pub(super) member: Member,
     file: Option<(u64, u64)>,

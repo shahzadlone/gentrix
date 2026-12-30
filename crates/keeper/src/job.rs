@@ -1,5 +1,6 @@
 //! The only thread allowed to parse, resize or write one terminal. Clients
 //! block on their own connection, never on this owner's output path.
+pub(super) mod managed;
 mod mouse;
 mod reading;
 
@@ -70,10 +71,21 @@ pub struct Job {
     pidfd: Weak<File>,
     // One volatile receipt per physical job, independent of catalog capacity.
     pub emergency: Mutex<Option<EmergencyReceipt>>,
-    tx: mpsc::SyncSender<Command>,
-    wake: UnixStream,
+    dispatch: Dispatch,
     done: Arc<Watch>,
 }
+enum Dispatch {
+    Local {
+        tx: mpsc::SyncSender<Command>,
+        wake: UnixStream,
+    },
+    Managed(Box<managed::Remote>),
+}
+enum Reporter {
+    Desk(Arc<crate::events::Feed>),
+    Remote(mpsc::SyncSender<Option<Program>>),
+}
+#[derive(serde::Serialize, serde::Deserialize)]
 enum Order {
     Client(Action),
     CheckPark,
@@ -88,8 +100,18 @@ impl Job {
     pub fn start(
         target: Target,
         task: TaskId,
-        mut launch: Launch,
+        launch: Launch,
         feed: Option<Arc<crate::events::Feed>>,
+    ) -> io::Result<(Self, mpsc::Sender<()>)> {
+        Self::local(target, task, launch, feed.map(Reporter::Desk), None)
+    }
+
+    fn local(
+        target: Target,
+        task: TaskId,
+        mut launch: Launch,
+        feed: Option<Reporter>,
+        prepared: Option<Pty>,
     ) -> io::Result<(Self, mpsc::Sender<()>)> {
         let purpose = launch.purpose.take();
         let (wake, reader) = UnixStream::pair()?;
@@ -105,7 +127,7 @@ impl Job {
         thread::Builder::new()
             .name("pty-owner".into())
             .spawn(move || {
-                let mut owner = match Owner::new(target, task, launch, feed) {
+                let mut owner = match Owner::new(target, task, launch, feed, prepared) {
                     Ok(owner) => owner,
                     Err(e) => {
                         let _ = ready.send(Err(e));
@@ -121,6 +143,7 @@ impl Job {
                     let mut progress = notify.0.lock().unwrap();
                     progress.offline = true;
                     progress.followers.notify();
+                    notify.1.notify_all();
                 }
             })?;
         let (pid, pidfd) = started
@@ -135,8 +158,7 @@ impl Job {
                 pidfd,
                 parked: RwLock::new(false),
                 emergency: Mutex::new(None),
-                tx,
-                wake,
+                dispatch: Dispatch::Local { tx, wake },
                 done,
             },
             start,
@@ -155,6 +177,12 @@ impl Job {
         (unsafe { libc::poll(&mut ready, 1, 0) } == 0).then_some(self.pid)
     }
 
+    pub(super) fn managed(&self) -> Option<ManagedPlacement> {
+        match &self.dispatch {
+            Dispatch::Local { .. } => None,
+            Dispatch::Managed(remote) => Some(remote.placement),
+        }
+    }
     pub fn last_emergency(&self) -> Option<ReviewId> {
         self.emergency.lock().unwrap().as_ref().map(|r| r.review)
     }
@@ -231,9 +259,12 @@ impl Job {
             let progress = lock.lock().unwrap();
             let (progress, wait) = changed
                 .wait_timeout_while(progress, Duration::from_millis(millis.into()), |p| {
-                    p.waiting(&action)
+                    !p.offline && p.waiting(&action)
                 })
                 .unwrap();
+            if progress.offline {
+                return Err(Refusal::Offline);
+            }
             if let Some(frame) = after {
                 if frame > progress.frame {
                     return Err(Refusal::Gap);
@@ -267,18 +298,22 @@ impl Job {
     }
 
     fn submit(&self, order: Order, bytes: Vec<u8>) -> Result<Outcome, Refusal> {
+        let (tx, wake) = match &self.dispatch {
+            Dispatch::Managed(remote) => return remote.call(order, &bytes),
+            Dispatch::Local { tx, wake } => (tx, wake),
+        };
         let (reply, rx) = mpsc::channel();
-        self.tx
-            .try_send(Command {
-                order,
-                bytes,
-                reply,
-            })
-            .map_err(|e| match e {
-                mpsc::TrySendError::Full(_) => Refusal::Busy,
-                _ => Refusal::Offline,
-            })?;
-        match (&self.wake).write(&[1]) {
+        tx.try_send(Command {
+            order,
+            bytes,
+            reply,
+        })
+        .map_err(|e| match e {
+            mpsc::TrySendError::Full(_) => Refusal::Busy,
+            _ => Refusal::Offline,
+        })?;
+        let mut wake = wake;
+        match wake.write(&[1]) {
             Ok(_) => (),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
             Err(_) => return Err(Refusal::Unknown),
@@ -300,9 +335,21 @@ fn write_gesture(pty: &mut Pty, encoded: &[u8]) -> Result<(), Refusal> {
     }
 }
 
+// The parent holds the original child unreaped until both the terminal
+// owner and, for managed tasks, the desk have pinned the process.
+fn pid_handle(pid: u32) -> io::Result<Arc<File>> {
+    // SAFETY: pidfd_open takes a numeric PID and a flags word.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0u32) } as i32;
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: pidfd_open returned a new owned descriptor.
+    Ok(Arc::new(unsafe { File::from_raw_fd(fd) }))
+}
+
 struct Owner {
     target: Target,
-    feed: Option<Arc<crate::events::Feed>>,
+    feed: Option<Reporter>,
     pty: Pty,
     terminal: Terminal,
     projection: crate::viewport::Projection,
@@ -324,7 +371,8 @@ impl Owner {
         target: Target,
         task: TaskId,
         launch: Launch,
-        feed: Option<Arc<crate::events::Feed>>,
+        feed: Option<Reporter>,
+        prepared: Option<Pty>,
     ) -> io::Result<Self> {
         let size = launch.size;
         let cell_pixels = launch.cell_pixels;
@@ -333,21 +381,18 @@ impl Owner {
             size.rows,
             cell_pixels.map(|cell| (cell.width, cell.height)),
         )?;
-        let pty = Pty::spawn(
-            &launch.program,
-            &launch.args,
-            launch.cwd.as_ref(),
-            task,
-            size,
-            cell_pixels,
-        )?;
-        // SAFETY: the owned, unreaped child cannot have its PID reused.
-        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pty.pid(), 0u32) } as i32;
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: pidfd_open returned a new owned descriptor.
-        let pidfd = Some(Arc::new(unsafe { File::from_raw_fd(fd) }));
+        let pty = match prepared {
+            Some(pty) => pty,
+            None => Pty::spawn(
+                &launch.program,
+                &launch.args,
+                launch.cwd.as_ref(),
+                task,
+                size,
+                cell_pixels,
+            )?,
+        };
+        let pidfd = Some(pid_handle(pty.pid())?);
         Ok(Self {
             target,
             feed,
@@ -369,13 +414,18 @@ impl Owner {
         })
     }
     fn lifecycle(&self) {
-        if let Some(feed) = &self.feed {
-            feed.program(Program {
-                target: self.target,
-                size: self.size,
-                exit: self.exit,
-                eof: self.eof,
-            });
+        let program = Program {
+            target: self.target,
+            size: self.size,
+            exit: self.exit,
+            eof: self.eof,
+        };
+        match &self.feed {
+            Some(Reporter::Desk(feed)) => feed.program(program),
+            Some(Reporter::Remote(tx)) => {
+                let _ = tx.send(Some(program));
+            }
+            None => (),
         }
     }
     fn status(&self) -> Status {
@@ -515,6 +565,11 @@ impl Owner {
                 progress.eof = self.eof;
                 progress.parsed = self.projection.parsed;
                 done.1.notify_all();
+                if let Some(Reporter::Remote(tx)) = &self.feed {
+                    // A queued notice will read the latest counters. Never
+                    // wait for a viewer to consume a frame to drain the PTY.
+                    let _ = tx.try_send(None);
+                }
             }
         }
     }

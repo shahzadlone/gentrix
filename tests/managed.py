@@ -1,0 +1,232 @@
+"""Private disposable workloads only. Never exhaust memory or change host policy."""
+import json
+import os
+from pathlib import Path
+import select
+import signal
+import subprocess as sp
+import unittest
+
+import events
+import layout
+from runtime import BIN, LocalDesk, OP, stop, until
+
+
+class Placement(LocalDesk):
+    def test_no_implicit_program_or_unverified_fallback(self):
+        cmd = ('--', '/bin/sh', '-c', 'touch ran')
+        self.cli('managed', '64', '96', '0', failure='Gentrix · local runtime')
+        self.cli('managed', '96', '64', '0', *cmd, failure='HIGH_MIB')
+        self.cli('managed', '64', '96', '0', '--operation', OP, *cmd, failure='LaunchFailed')
+        self.cli('inspect', OP, failure='LaunchFailed')
+        self.assertFalse((self.root / 'ran').exists())
+        self.assertEqual(self.cli('list'), '[]')
+        pane = self.cli('open', '--', '/bin/cat')
+        self.assertNotIn('managed', json.loads(self.cli('memory', pane)))
+        self.cli('send', pane, data=b'ordinary\n')
+        self.cli('wait-output', pane, '3', '--screen', 'ordinary')
+
+
+def leaf(pid):
+    group = Path(f'/proc/{pid}/cgroup').read_text().strip().removeprefix('0::')
+    return Path('/sys/fs/cgroup' + group)
+
+
+@unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1', 'needs a live user systemd manager')
+class Managed(LocalDesk):
+    def setUp(self):
+        super().setUp()
+        manager = self.root / 'systemd'
+        manager.mkdir(mode=0o700)
+        (manager / 'private').symlink_to(Path(os.environ['XDG_RUNTIME_DIR']) / 'systemd/private')
+        self.env['DBUS_SESSION_BUS_ADDRESS'] = os.environ['DBUS_SESSION_BUS_ADDRESS']
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+
+    def launch(self, *args):
+        return self.cli('managed', '64', '96', '0', *args)
+
+    def test_exec_failure_and_fast_exit(self):
+        self.cli('managed', '64', '96', '0', '--operation', OP, '--', '/nonexistent/gentrix', failure='LaunchFailed')
+        self.cli('inspect', OP, failure='LaunchFailed')
+        pane = self.launch('--', '/bin/sh', '-c', 'printf hello; exit 127')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 127)
+        self.assertEqual(self.cli('capture', pane), 'hello')
+        self.assertIsNone(json.loads(self.cli('memory', pane))['scope'])
+
+    def test_real_terminal_grants_replay_park_and_stop(self):
+        space = self.cli('space-new', 'Managed')
+        cwd = self.root / 'working directory'
+        cwd.mkdir()
+        args = ('--operation', OP, '--grid', '90x25', '--space', space, '--purpose', 'Owner', '--cwd', cwd,
+                '--', '/bin/sh', '-c', 'stty size; printf "%s\\n" "$1" "$GENTRIX_TASK" > receipt; exec /bin/cat', 'cmd', '$HOME *')
+        pane = self.launch(*args)
+        self.cli('wait-output', pane, '3', '--screen', '25 90')
+        first = self.status(pane)
+        address = json.loads(self.cli('address', pane))
+        self.assertEqual(address['space'], space)
+        self.assertEqual((cwd / 'receipt').read_text().splitlines(), ['$HOME *', 'task:' + address['task']])
+        tab, = layout.Layout.tabs(self)
+        fd, writer = self.attach(pane)
+        until(fd, b'25 90')
+        self.cli('send', pane, data=b'wrong', failure='Busy')
+        self.cli('park', tab['id'], '1', failure='Conflict')
+        os.write(fd, b'line-before')
+        until(fd, b'line-before')
+        os.write(fd, b'\x1d')
+        self.assertEqual(writer.wait(timeout=3), 0)
+        hold = json.loads(self.cli('park', tab['id'], '1', 'unlimited'))['changed']['hold']
+        self.cli('resize', pane, '92', '26', failure='Busy')
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(self.launch(*args), pane)
+        self.cli('managed', '63', '96', '0', *args, failure='Conflict')
+        self.assertEqual(json.loads(self.cli('inspect', OP))['opened'], first['target'])
+        self.cli('recover', tab['id'], '2', hold['operation'])
+        self.cli('resize', pane, '92', '26')
+        self.cli('send', pane, data=b'-after\n')
+        self.cli('wait-output', pane, '3', '--screen', 'line-before-after')
+        self.assertEqual(self.status(pane)['pid'], first['pid'])
+        tab, = layout.Layout.tabs(self)
+        fd, review, _ = layout.Layout.review(self, tab, pane, command='stop')
+        os.write(fd, f'stop {pane}\n'.encode())
+        receipt = json.loads(review.communicate(timeout=4)[0])
+        self.assertEqual(receipt['changed']['stops'], [dict(pane=pane, state='requested')])
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], -signal.SIGTERM)
+        self.assertGreaterEqual(self.cli('capture', pane).count('line-before-after'), 2)
+        program, = json.loads(self.cli('events'))['snapshot']['programs']
+        self.assertEqual((program['size'], program['exit'], program['eof']), (dict(cols=92, rows=26), -15, True))
+
+    def kill_unit(self, kind, target, pids, build=None):
+        group = leaf(pids[0])
+        self.assertEqual(group.parent.name, 'gentrix.slice')
+        suffix = '' if build is None else '-' + build
+        self.assertEqual(group.name, f"gentrix-{kind}-{target['run']}{suffix}.scope")
+        for pid in (os.getpid(), self.node.pid, self.keeper.pid):
+            self.assertNotEqual(leaf(pid), group)
+        handles = []
+        for pid in pids:
+            self.assertEqual(leaf(pid), group)
+            handle = os.pidfd_open(pid)
+            self.addCleanup(os.close, handle)
+            handles.append(handle)
+        self.assertEqual((group / 'cgroup.stat').read_text().splitlines()[0], 'nr_descendants 0')
+        self.assertEqual(set(map(int, (group / 'cgroup.procs').read_text().split())), set(pids))
+        self.assertFalse(select.select(handles, [], [], 0)[0])
+        sp.run(['systemctl', '--user', 'kill', '--kill-whom=all', '--signal=SIGKILL', group.name], check=True, timeout=3)
+        for fd in handles:
+            self.assertEqual(select.select([fd], [], [], 2)[0], [fd])
+
+    def test_workload_loss_preserves_neighbor_and_owner(self):
+        (self.root / 'agent.py').write_text('''
+import os, signal, subprocess, sys
+from pathlib import Path
+signal.alarm(20)
+assert os.getsid(0) == os.getpid() == os.tcgetpgrp(0)
+assert all(os.isatty(fd) for fd in (0, 1, 2))
+assert not any(int(p.name) > 2 and p.exists() for p in Path('/proc/self/fd').iterdir())
+child = os.fork()
+if not child:
+    signal.alarm(20)
+    signal.pause()
+Path(sys.argv[1]).write_text(str(child))
+print('ready-' + sys.argv[1], flush=True)
+for line in sys.stdin:
+    if line.strip() == 'build':
+        code = subprocess.call([sys.argv[2], 'build', '32', '48', '0', '--', '/usr/bin/python3', 'build.py'])
+        print('finished:' + str(code), flush=True)
+    else:
+        print(str(os.getpid()) + ':' + line.strip()[::-1], flush=True)
+''')
+        (self.root / 'build.py').write_text('''
+import os, time
+from pathlib import Path
+Path('builder').write_text(str(os.getpid()))
+print('build-running', flush=True)
+time.sleep(15)
+''')
+        a, b = [self.launch('--', '/usr/bin/python3', 'agent.py', name, BIN / 'gentrix') for name in ('session-a', 'session-b')]
+        entries = []
+        for name, pane in [('session-a', a), ('session-b', b)]:
+            self.cli('wait-output', pane, '3', '--screen', 'ready-' + name)
+            before = self.status(pane)
+            target, pid = before['target'], before['pid']
+            child = int((self.root / name).read_text())
+            sample = json.loads(self.cli('memory', pane))
+            origin = sample['managed']
+            owner = origin['ownerPid']
+            self.assertEqual(leaf(owner).name, 'gentrix-owner-' + target['run'] + '.scope')
+            self.assertEqual(leaf(child), leaf(pid))
+            self.assertEqual(origin['inode'], str(leaf(pid).stat().st_ino))
+            self.assertEqual(origin['ownerInode'], str(leaf(owner).stat().st_ino))
+            self.assertFalse(sample['scope']['keeperInLeaf'])
+            self.assertEqual(origin['requested'], dict(high=str(64 << 20), max=str(96 << 20), swap='0'))
+            for key, value in origin['requested'].items():
+                self.assertEqual(sample['scope']['groups'][0]['swapMax' if key == 'swap' else key], {'bytes': value})
+            legacy = events.Events.connect(self, ['run.memory'])
+            self.assertNotIn('managed', legacy(memory={'target': target})['memory'])
+            jobs = json.loads(self.cli('jobs', pane, '--resources'))
+            self.assertFalse(jobs['incomplete'])
+            self.assertEqual({p['pid']: p['parent'] for p in jobs['processes']}, {pid: owner, child: pid})
+            entries.append((target, owner, pid, child))
+        self.assertEqual(len({leaf(pid) for _, owner, pid, _ in entries for pid in (owner, pid)}), 4)
+        target, owner, leader, child = entries[0]
+        self.cli('send', a, data=b'build\n')
+        self.cli('wait-output', a, '3', '--screen', 'build-running')
+        build, = json.loads(self.cli('memory', a))['builds']
+        self.assertEqual(build['origin']['run'], target['run'])
+        self.assertEqual(build['groups'][0]['max'], {'bytes': str(48 << 20)})
+        self.kill_unit('build', target, [int((self.root / 'builder').read_text())], build['origin']['build'])
+        self.cli('wait-output', a, '3', '--screen', 'finished:-9')
+        self.cli('send', a, data=b'still-interactive\n')
+        self.cli('wait-output', a, '3', '--screen', str(leader) + ':evitcaretni-llits')
+        self.kill_unit('work', target, [leader, child])
+        result = json.loads(self.cli('wait', a, '3'))
+        self.assertEqual((result['exit'], result['eof']), (-9, True))
+        self.assertIn('ready-session-a', self.cli('capture', a))
+        self.assertEqual(leaf(owner).name, 'gentrix-owner-' + target['run'] + '.scope')
+        self.cli('send', b, data=b'fresh-proof\n')
+        self.cli('wait-output', b, '3', '--screen', str(entries[1][2]) + ':foorp-hserf')
+        self.assertEqual(self.status(b)['pid'], entries[1][2])
+
+    def lose_owner(self):
+        a = self.launch('--', '/bin/cat')
+        b = self.launch('--', '/usr/bin/python3', '-c', 'print(input()[::-1], flush=True); input()')
+        first, second = self.status(a), self.status(b)
+        owner = json.loads(self.cli('memory', a))['managed']['ownerPid']
+        self.kill_unit('owner', first['target'], [owner])
+        return first, second
+
+    def test_owner_loss_never_invents_an_exit(self):
+        first, second = self.lose_owner()
+        a, b = [s['target']['pane'] for s in (first, second)]
+        self.assertTrue(json.loads(self.cli('resources'))['incomplete'])
+        report = json.loads(self.cli('list'))['partial_inventory']
+        self.assertEqual(report['unavailable'], [first['target']])
+        self.assertEqual(report['live'][0]['pid'], second['pid'])
+        self.assertEqual(events.Events.connect(self, ['run.inspect'])(list={}), {'refused': 'unsupported'})
+        self.cli('wait', a, '3', failure='Offline')
+        report = json.loads(self.cli('resources'))
+        self.assertTrue(report['incomplete'])
+        lost = next(t for t in report['tasks'] if t['target'] == first['target'])
+        self.assertEqual(lost['unavailable'], 'owner')
+        self.assertNotIn('exit', lost)
+        self.assertNotIn('eof', lost)
+        self.assertEqual(len(json.loads(self.cli('saved'))['checkpoint']['layout']['tabs']), 2)
+        self.cli('send', b, data=b'live-input\n')
+        self.cli('wait-output', b, '3', '--screen', 'tupni-evil')
+        survivor, = json.loads(self.cli('list'))['partial_inventory']['live']
+        self.assertEqual((survivor['pid'], survivor['target'], survivor['exit']), (second['pid'], second['target'], None))
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
+    def test_native_coverage(self):
+        first, second = self.lose_owner()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(os.environ['GENTRIX_QT_CAPTURE']).resolve()))
+        sp.run([BIN / 'gentrix-qt-test', '--managed-resources', json.dumps(first['target']), json.dumps(second['target'])],
+               cwd=self.root, env=env, check=True, timeout=15)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -155,6 +155,19 @@ fn document_is_a_view_without_terminal_authority() {
     );
 }
 #[test]
+fn lost_launch_acknowledgement_cannot_be_replayed_or_cancelled() {
+    let t = target();
+    let mut op = Reservation::new(t.instance, [1; 32]);
+    op.dispatch().unwrap();
+    op.lose_receipt().unwrap();
+    assert_eq!(op.retry(t.instance, [1; 32]), Ok(Phase::Unknown));
+    assert_eq!(op.cancel(), Err(Refusal::Conflict));
+    assert_eq!(op.dispatch(), Err(Refusal::Conflict));
+    assert_eq!(op.finish(None), Err(Refusal::Conflict));
+    assert_eq!(op.inspect(), Phase::Unknown);
+}
+
+#[test]
 fn cancellation_has_no_authority_after_dispatch() {
     let t = target();
     for cancel_first in [true, false] {

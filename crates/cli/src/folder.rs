@@ -121,7 +121,8 @@ impl Folder {
         }
         let live = |client: &mut Client| -> io::Result<u32> {
             client
-                .list()?
+                .inventory()?
+                .0
                 .iter()
                 .find(|s| s.target == target && s.exit.is_none() && !s.eof)
                 .map(|s| s.pid)
@@ -196,7 +197,7 @@ impl Folder {
             // Inspect only the leader's directory identity, not argv, directory
             // names or descendants. The keeper records exit before PID reuse;
             // bracket the observations so a reused PID can never be a match.
-            let before = client.list()?;
+            let (before, _) = client.inventory()?;
             let observations: HashMap<_, _> = before
                 .iter()
                 .filter(|s| s.exit.is_none())
@@ -207,7 +208,9 @@ impl Folder {
                     (s.target.pane, (s.target, s.pid, same))
                 })
                 .collect();
-            for status in client.list()? {
+            let (after, unavailable) = client.inventory()?;
+            unknown += unavailable.len();
+            for status in after {
                 if status.exit.is_some() {
                     continue;
                 }

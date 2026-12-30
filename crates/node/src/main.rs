@@ -635,12 +635,16 @@ impl Writer {
                 (operation, tx)
             }
             Action::Open(launch)
+            | Action::OpenManaged { launch, .. }
             | Action::OpenIn { launch, .. }
             | Action::OpenProject { launch, .. }
             | Action::SplitProject { launch, .. }
             | Action::Initialize(launch)
             | Action::Split { launch, .. } => {
                 launch.validate()?;
+                if let Action::OpenManaged { budget, .. } = &action {
+                    budget.validate()?;
+                }
                 if launch.instance != peer.instance {
                     return Err(Refusal::Stale);
                 }

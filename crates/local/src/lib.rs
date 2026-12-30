@@ -375,6 +375,8 @@ impl Listener {
 }
 
 pub mod memory;
+mod owner;
+pub use owner::OwnerPipe;
 mod methods;
 pub mod project;
 pub mod scope;
@@ -428,6 +430,7 @@ fn method(action: &Action) -> &'static str {
         Action::WaitExit { .. } => "program.exit",
         Action::WaitOutput { .. } => "output.wait",
         Action::Open(_) => "run.open",
+        Action::OpenManaged { .. } => "run.managed",
         Action::Allocation { .. } => "operation.finish",
         Action::Projects {} | Action::ReviewProject { .. } => "project.inspect",
         Action::AdoptProject { .. } => "project.adopt",
@@ -738,6 +741,11 @@ impl Channel {
                 kind: InputKind::Key | InputKind::Mouse,
                 ..
             }) => self.methods.iter().any(|m| m == "terminal.input"),
+            Action::OpenManaged { launch, space, .. } => {
+                (space.is_none() || self.methods.iter().any(|m| m == "space.open"))
+                    && (launch.cell_pixels.is_none()
+                        || self.methods.iter().any(|m| m == "terminal.cell_pixels"))
+            }
             Action::Open(launch)
             | Action::Initialize(launch)
             | Action::OpenIn { launch, .. }
@@ -856,6 +864,11 @@ impl Channel {
                 _ => unreachable!(),
             }
         }
+        if let Outcome::Memory(sample) = &mut outcome
+            && !supports("run.managed")
+        {
+            sample.managed = None;
+        }
         let incompatible = |layout: &Layout| {
             (layout.retired.is_some() && !supports("pane.transfer"))
                 || (!layout.closed.is_empty() && !supports("pane.close"))
@@ -866,6 +879,7 @@ impl Channel {
                         .any(|tab| tab.splits.first().is_some_and(|b| b.fork.is_some())))
         };
         let unsupported = match &outcome {
+            Outcome::PartialInventory { .. } => !supports("run.managed"),
             Outcome::Tabs { layout, .. } => incompatible(layout),
             Outcome::Destinations { layout, .. } => incompatible(layout),
             Outcome::Saved(Some(saved)) => incompatible(&saved.layout),
@@ -1021,6 +1035,7 @@ impl Peer {
                 Service::Keeper => !matches!(
                     s.as_str(),
                     "storage.temporary"
+                        | "run.managed"
                         | "operation.finish"
                         | "shell.directory"
                         | "shell.split_directory"
@@ -1164,19 +1179,25 @@ impl Peer {
                 (!follow).then(|| Instant::now() + Duration::from_secs(10)),
             )?;
         }
-        let mut response: Response = self.channel.receive()?;
-        if response.call_id != self.call {
+        self.channel.reply(self.call)
+    }
+}
+
+impl Channel {
+    fn reply(&mut self, call: Revision) -> io::Result<Outcome> {
+        let mut response: Response = self.receive()?;
+        if response.call_id != call {
             return Err(invalid(Refusal::Stale));
         }
         if let Outcome::Viewport(cut) = &mut response.outcome {
             cut.validate().map_err(invalid)?;
-            if cut.images.is_some() && !self.supports("viewport.images") {
+            if cut.images.is_some() && !self.methods.iter().any(|m| m == "viewport.images") {
                 return Err(invalid(Refusal::Unsupported));
             }
             cut.packets.reserve(cut.lengths.len());
             for &length in &cut.lengths {
                 let mut row = vec![0; length as usize];
-                self.channel.stream.read_exact(&mut row)?;
+                self.stream.read_exact(&mut row)?;
                 cut.packets.push(Arc::new(row));
             }
             if let Some(ImageUpdate::Draw(scene)) = &mut cut.images {
@@ -1184,7 +1205,7 @@ impl Peer {
                     let len = source.bytes().map_err(invalid)?;
                     let body = Arc::make_mut(&mut source.pixels);
                     body.resize(len, 0);
-                    self.channel.stream.read_exact(body)?;
+                    self.stream.read_exact(body)?;
                 }
             }
         }

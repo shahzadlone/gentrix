@@ -221,7 +221,8 @@ fn locate(client: &mut Client, task: TaskId, target: Target) -> io::Result<Locat
         || location.parked
         || location.closed.is_some()
         || !client
-            .list()?
+            .inventory()?
+            .0
             .iter()
             .any(|s| s.target == target && s.exit.is_none() && !s.eof)
     {

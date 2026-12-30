@@ -30,7 +30,7 @@ fn origin(client: &mut Client, task: TaskId) -> io::Result<Target> {
 }
 
 fn placement(client: &mut Client, target: Target) -> io::Result<Vec<GroupId>> {
-    let mut protected = Vec::with_capacity(2);
+    let mut protected = Vec::with_capacity(3);
     for subject in [None, Some(target)] {
         let sample = resources::read_memory(client, subject)?;
         let leaf = sample
@@ -41,6 +41,9 @@ fn placement(client: &mut Client, target: Target) -> io::Result<Vec<GroupId>> {
                 io::Error::other("Build refused: cannot verify keeper and task placement")
             })?;
         protected.push((leaf.device, leaf.inode));
+        if let Some(managed) = sample.managed {
+            protected.push((managed.owner_device, managed.owner_inode));
+        }
     }
     Ok(protected)
 }
