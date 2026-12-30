@@ -111,6 +111,83 @@ class Projects(LocalDesk):
         self.assertEqual(invoke({}, 'Stale'), {'refused':'stale'})
         self.assertEqual(read(rows[b'full']['key'], 'Stale'), {'refused':'stale'})
 
+    def test_file_lookup_binds_raw_matching_paths_without_following_links_or_reading_contents(self):
+        root = self.root / 'lookup'
+        sub = root / 'Résumé'
+        sub.mkdir(parents=True)
+        project = self.add(root)
+        other = self.root / 'elsewhere'
+        other.mkdir()
+        unrelated = self.add(other)
+        owner = self.layout()['instance']
+        def lookup(term, hidden=False, failure=None):
+            return json.loads(self.cli('files-find', project, '--instance', owner['boot'], owner['keeper'],
+                                       data=json.dumps(dict(query=term, hidden=hidden)).encode(), failure=failure))
+        def read(key, failure=None, target=project):
+            return json.loads(self.cli('files-read', target, data=json.dumps(key).encode(), failure=failure))
+        (sub / 'match.bin').write_bytes(b'not in metadata\0')
+        (sub / 'match.txt').write_text('private text')
+        (other / 'match.txt').write_text('another project')
+        (root / 'also').symlink_to(other)
+        (root / 'match-link').symlink_to(sub / 'match.txt')
+        (root / 'match-hard').hardlink_to(other / 'match.txt')
+        os.mkfifo(root / 'match-fifo')
+        for name in ['.git', '.other']:
+            (sub / name).mkdir()
+            (sub / name / 'match.txt').touch()
+        raw = b'bad\x80\nMATCH'
+        with open(os.fsencode(sub) + b'/' + raw, 'wb') as output:
+            output.write(b'raw name')
+        page = lookup('MaTcH')
+        self.assertEqual((page['project'], page['root'], page['hidden'], page['limited'], page['skipped']),
+                         (project, str(root), False, False, 0))
+        self.assertNotIn('private text', json.dumps(page))
+        self.assertNotIn('metadata', json.dumps(page))
+        hits = {base64.b64decode(row['key']['path']): row for row in page['matches']}
+        prefix = os.fsencode(sub.name) + b'/'
+        self.assertEqual(set(hits), {prefix + b'match.bin', prefix + b'match.txt', prefix + raw})
+        self.assertEqual(read(hits[prefix + raw]['key'])['content'], 'raw name')
+        self.assertEqual(lookup(r'\x80\n')['matches'], [hits[prefix + raw]])
+        self.assertEqual(lookup('RÉSUMÉ/Match.t')['matches'], [hits[prefix + b'match.txt']])
+        self.assertEqual(lookup('private text')['matches'], [])
+        self.assertEqual([v['display'] for v in lookup('match.txt', True)['matches']],
+                         ['Résumé/match.txt', 'Résumé/.other/match.txt'])
+        for term in ['', '  ', 'a\nb', 'a' * 257]:
+            self.assertEqual(lookup(term, failure='Invalid'), {'refused': 'invalid'})
+        key = hits[prefix + b'match.txt']['key']
+        self.assertEqual(read(key)['content'], 'private text')
+        self.assertEqual(read(key, 'Stale', unrelated), {'refused': 'stale'})
+        (sub / 'match.txt').write_text('new version')
+        self.assertEqual(read(key, 'Stale'), {'refused': 'stale'})
+        root.rename(self.root / 'old')
+        root.mkdir()
+        self.assertEqual(lookup('match', failure='Stale'), {'refused': 'stale'})
+
+    def test_file_lookup_reports_partial_folders_and_results(self):
+        root = self.root / 'limited'
+        root.mkdir()
+        project = self.add(root)
+        def lookup(term):
+            return json.loads(self.cli('files-find', project, data=json.dumps(dict(query=term)).encode()))
+        for i in reversed(range(33)):
+            (root / f'hit-{i:02}').touch()
+        result = lookup('hit-')
+        self.assertTrue(result['limited'])
+        self.assertEqual([h['display'] for h in result['matches']], [f'hit-{i:02}' for i in range(32)])
+        (root / 'hit-32').unlink()
+        self.assertFalse(lookup('hit-')['limited'])
+        deep = root.joinpath(*['a'] * 15)
+        deep.mkdir(parents=True)
+        (deep / 'reachable').touch()
+        (deep / 'deeper').mkdir()
+        (deep / 'deeper' / 'unseen').touch()
+        self.assertEqual(lookup('reachable')['matches'][0]['display'], 'a/' * 15 + 'reachable')
+        page = lookup('unseen')
+        self.assertEqual((page['matches'], page['skipped'], page['limited']), ([], 1, False))
+        for i in range(512):
+            (root / f'sub-{i:03}').mkdir()
+        self.assertTrue(lookup('unseen')['limited'])
+
     def test_files_folder_first_pagination_refuses_stale_and_mixed_cursors(self):
         root = self.root / 'pages'
         root.mkdir()

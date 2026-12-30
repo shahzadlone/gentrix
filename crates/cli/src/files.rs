@@ -1,5 +1,6 @@
-//! One directory per request, independent of Git. Never interpret path bytes
+//! Local file metadata and explicit private reads. Never interpret path bytes
 //! as a pathspec, a URL, a shell command or a path outside the saved root.
+mod find;
 use super::*;
 use crate::project_file::{Content, Name, Regular, beneath, request, version};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -91,16 +92,25 @@ pub(super) fn file_version(
     hash(("file", project, path, version(meta)))
 }
 
+fn created(meta: &Metadata) -> Result<std::time::Duration, Refusal> {
+    meta.created()
+        .ok()
+        .and_then(|v| v.duration_since(UNIX_EPOCH).ok())
+        .ok_or(Refusal::Unsupported)
+}
+
 fn stamp(project: &Project, path: &str, meta: &Metadata) -> Result<String, Refusal> {
     if meta.is_dir() {
         // A directory survives ordinary edits. Its identity is distinct from
         // the revision required to continue a particular sorted listing.
-        let created = meta
-            .created()
-            .ok()
-            .and_then(|v| v.duration_since(UNIX_EPOCH).ok())
-            .ok_or(Refusal::Unsupported)?;
-        hash(("folder", project.id, path, meta.dev(), meta.ino(), created))
+        hash((
+            "folder",
+            project.id,
+            path,
+            meta.dev(),
+            meta.ino(),
+            created(meta)?,
+        ))
     } else {
         file_version(project.id, path, meta)
     }
@@ -169,6 +179,35 @@ fn directory(root: &File, path: Option<&CString>) -> Result<File, Refusal> {
     }
 }
 
+type Listing = Vec<(bool, OsString, bool)>;
+
+fn names(dir: &File, hidden: bool, remaining: &mut usize) -> Result<(Listing, usize), Refusal> {
+    let mut names = Vec::new();
+    let mut hidden_count = 0;
+    let stream = fs::read_dir(project::descriptor(dir)).map_err(|_| Refusal::Denied)?;
+    for (n, item) in stream.enumerate() {
+        if n == MAX_ENTRIES || *remaining == 0 {
+            return Err(Refusal::Exhausted);
+        }
+        *remaining -= 1;
+        let item = item.map_err(|_| Refusal::Offline)?;
+        let name = item.file_name();
+        if name == ".git" {
+            continue;
+        }
+        if name.as_bytes().starts_with(b".") {
+            hidden_count += 1;
+            if !hidden {
+                continue;
+            }
+        }
+        let ty = item.file_type().map_err(|_| Refusal::Stale)?;
+        names.push((!ty.is_dir(), name, ty.is_symlink()));
+    }
+    names.sort_unstable();
+    Ok((names, hidden_count))
+}
+
 fn inspect(project: &Project) -> Result<Page<'_>, Refusal> {
     let Query {
         folder,
@@ -213,32 +252,12 @@ fn inspect(project: &Project) -> Result<Page<'_>, Refusal> {
     {
         return Err(Refusal::Stale);
     }
-    let mut names = Vec::new();
-    let mut hidden_count = 0;
-    let stream = fs::read_dir(project::descriptor(&dir)).map_err(|_| Refusal::Denied)?;
-    for (n, item) in stream.enumerate() {
-        if n == MAX_ENTRIES {
-            return Err(Refusal::Exhausted);
-        }
-        let item = item.map_err(|_| Refusal::Offline)?;
-        let name = item.file_name();
-        if name == ".git" {
-            continue;
-        }
-        if name.as_bytes().starts_with(b".") {
-            hidden_count += 1;
-            if !hidden {
-                continue;
-            }
-        }
-        let ty = item.file_type().map_err(|_| Refusal::Stale)?;
-        names.push((!ty.is_dir(), name, ty.is_symlink()));
-    }
+    let mut remaining = MAX_ENTRIES;
+    let (names, hidden_count) = names(&dir, hidden, &mut remaining)?;
     let total = names.len();
     if offset != 0 && offset >= total {
         return Err(Refusal::Stale);
     }
-    names.sort_unstable();
     if let Some(name) = wanted {
         let position = names
             .iter()
@@ -311,6 +330,11 @@ fn publish(
 pub(super) fn list(client: &mut Client, id: &str) -> io::Result<()> {
     let project = projects::resolve(client, id.parse().map_err(io::Error::other)?)?;
     publish(client, &project, inspect(&project))
+}
+
+pub(super) fn search(client: &mut Client, id: &str) -> io::Result<()> {
+    let project = projects::resolve(client, id.parse().map_err(io::Error::other)?)?;
+    publish(client, &project, find::search(&project))
 }
 
 pub(super) fn preview(client: &mut Client, id: &str) -> io::Result<()> {

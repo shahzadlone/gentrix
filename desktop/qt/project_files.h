@@ -1,12 +1,14 @@
 #pragma once
 
 #include "fetch.h"
+#include "file_lookup.h"
 #include "project_preview.h"
 #include "projects.h"
 #include "visible_message.h"
 
 #include <QHeaderView>
 #include <QJsonArray>
+#include <QKeyEvent>
 #include <QScrollBar>
 #include <QTreeWidget>
 
@@ -44,7 +46,16 @@ public:
         open->setObjectName("filesOpen");
         open->setAutoDefault(false);
         open->setEnabled(false);
-        box->addWidget(open);
+        find->setObjectName("findFile");
+        find->setAutoDefault(false);
+        find->setEnabled(false);
+        find->setToolTip("Find a file by path across this project · / or Ctrl+F in the tree");
+        auto *actions = new QHBoxLayout;
+        actions->addWidget(find);
+        actions->addWidget(open, 1);
+        box->addLayout(actions);
+        tree->installEventFilter(this);
+        connect(find, &QPushButton::clicked, this, &ProjectFiles::lookup);
         connect(tree, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem *item) {
             if (!item->childCount()) load(item);
             selection();
@@ -87,6 +98,38 @@ public:
     }
 
 private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object != tree || (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride)) return false;
+        const auto &key = *static_cast<QKeyEvent *>(event);
+        if (layoutCommit(key) || (!(key.key() == Qt::Key_Slash && key.modifiers() == Qt::NoModifier) && !key.matches(QKeySequence::Find))) return false;
+        event->accept();
+        if (event->type() == QEvent::KeyPress && !key.isAutoRepeat()) find->click();
+        return true;
+    }
+
+    void lookup()
+    {
+        auto *dialog = new FileLookup(this, guard, id, root, hidden);
+        connect(dialog, &QDialog::accepted, this, [this, dialog] {
+            // The tree stays intact through cancellation. Only replace it
+            // once the user chooses an exact result and no page owns a row.
+            if (dialog->chosen.isEmpty() || inFlight || invalid) return;
+            remember();
+            expected = dialog->chosen["version"].toString();
+            remaining = QByteArray::fromBase64(dialog->chosen["path"].toString().toLatin1()).split('/');
+            setFocus();
+            tree->setEnabled(false);
+            tree->setCurrentItem(nullptr);
+            tree->clear();
+            tree->invisibleRootItem()->setData(0, Qt::UserRole + 1, QVariant());
+            count = 0;
+            state->setText("Locating the selected path…");
+            load(nullptr);
+        });
+        dialog->open();
+    }
+
     static QString version(const QTreeWidgetItem *item)
     {
         return item ? item->data(0, Qt::UserRole).toJsonObject().value("key").toObject().value("version").toString() : QString{};
@@ -150,6 +193,7 @@ private:
 
     void selection()
     {
+        find->setEnabled(!invalid && !inFlight && !root.isEmpty() && tree->isEnabled());
         auto *item = tree->currentItem();
         if (!item || !item->isSelected()) {
             open->setEnabled(false);
@@ -158,7 +202,7 @@ private:
         }
         const auto row = item->data(0, Qt::UserRole).toJsonObject();
         const bool more = row.contains("offset"), folder = row["kind"] == "folder";
-        open->setEnabled(!invalid && (more || row["key"].isObject()));
+        open->setEnabled(!invalid && tree->isEnabled() && (more || row["key"].isObject()));
         open->setText(more ? (row["earlier"].toBool() ? "Load earlier" : "Load more") :
                       folder ? (item->isExpanded() ? "Collapse folder" : "Expand folder") : "Read private text…");
         QString text = "Local · " + root + "\n" + path(more ? item->parent() : item);
@@ -185,6 +229,7 @@ private:
     void stopReveal(const QString &message)
     {
         invalid = true;
+        find->setEnabled(false);
         tree->setCurrentItem(nullptr);
         tree->setEnabled(false);
         open->setEnabled(false);
@@ -213,6 +258,7 @@ private:
             return;
         }
         ++inFlight;
+        find->setEnabled(false);
         QJsonObject query = cursor;
         const bool earlier = query.take("earlier").toBool();
         if (!wanted.isEmpty()) query["around"] = QString::fromLatin1(wanted);
@@ -252,6 +298,7 @@ private:
                     incomplete = true;
                     advanceRestore();
                 } else if (key.isEmpty() || more || !wanted.isEmpty() || why == "stale" || why == "missing") stopReveal(message);
+                else selection();
                 return;
             }
             if (invalid) return;
@@ -313,6 +360,7 @@ private:
                 tree->setEnabled(true);
                 tree->setCurrentItem(match);
                 tree->scrollToItem(match, QAbstractItemView::PositionAtCenter);
+                if (window()->focusWidget() == this) tree->setFocus();
             } else if (first && (advance || key.isEmpty())) {
                 tree->setCurrentItem(first);
             }
@@ -329,7 +377,7 @@ private:
     bool restoring = false, incomplete = false;
     const bool hidden;
     const std::function<bool(const QString &)> verifyRoot;
-    const QString expected;
+    QString expected;
     QList<QByteArray> remaining;
     bool invalid = false;
     int count = 0, inFlight = 0;
@@ -337,5 +385,6 @@ private:
     QLabel *state = new QLabel("Reading saved root…");
     QTreeWidget *tree = new QTreeWidget;
     QPlainTextEdit *detail = new QPlainTextEdit;
+    QPushButton *find = new QPushButton("Find file…");
     QPushButton *open = new QPushButton("Read private text…");
 };

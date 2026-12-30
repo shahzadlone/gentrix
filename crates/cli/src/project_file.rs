@@ -35,7 +35,14 @@ impl Name {
         {
             return Err(Refusal::Invalid);
         }
-        let display = match std::str::from_utf8(path) {
+        Ok(Self {
+            display: Self::display(path),
+            bytes: STANDARD.encode(path),
+        })
+    }
+
+    pub(crate) fn display(path: &[u8]) -> String {
+        match std::str::from_utf8(path) {
             Ok(s) => {
                 let mut out = String::with_capacity(s.len());
                 for c in s.chars() {
@@ -51,11 +58,7 @@ impl Name {
                 out
             }
             Err(_) => path.escape_ascii().to_string(),
-        };
-        Ok(Self {
-            display,
-            bytes: STANDARD.encode(path),
-        })
+        }
     }
 }
 

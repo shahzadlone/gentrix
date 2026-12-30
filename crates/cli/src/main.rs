@@ -67,6 +67,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (apply new-space preferences)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
   gentrix files PROJECT_ID [--instance BOOT KEEPER]  (directory request on stdin; {} for root)\n\
+  gentrix files-find PROJECT_ID [--instance BOOT KEEPER]  (query and hidden on stdin; file names only)\n\
   gentrix files-read PROJECT_ID [--instance BOOT KEEPER]  (path and version on stdin; private text)\n\
   gentrix checkout PROJECT_ID [--instance BOOT KEEPER]  (read Git identity and base only)\n\
   gentrix working PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (unstaged and untracked paths, no file contents)\n\
@@ -418,7 +419,7 @@ fn run() -> io::Result<()> {
             | "move-pane-review" | "map" | "directory-review" | "search" | "search-output"
             | "arrange-review" | "arrange" | "worktrees" | "worktree-review" | "staged"
             | "staged-read" | "staged-diff" | "working" | "working-read" | "working-diff" | "files"
-            | "files-read",
+            | "files-read" | "files-find",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -697,6 +698,7 @@ fn run() -> io::Result<()> {
         ("space-new", args) => spaces::create(&mut client, args)?,
         ("projects", []) => projects::list(&mut client)?,
         ("files", [id]) => files::list(&mut client, id)?,
+        ("files-find", [id]) => files::search(&mut client, id)?,
         ("files-read", [id]) => files::preview(&mut client, id)?,
         ("checkout", [id]) => checkout::show(&mut client, id)?,
         ("working-diff", [id, pin]) => {
