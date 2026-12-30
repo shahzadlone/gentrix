@@ -40,7 +40,7 @@ pub(super) fn run(
     }
 }
 
-fn publish(
+pub(super) fn publish(
     folder: &str,
     approval: Option<&str>,
     body: &[u8],

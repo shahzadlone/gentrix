@@ -1,5 +1,6 @@
 //! Explicit, device-only terminal text. No hook in launch, attach or shutdown.
 mod capture;
+mod copy;
 mod protection;
 
 use super::*;
@@ -44,30 +45,43 @@ fn revision() -> Result<OperationId, Refusal> {
     Client::operation_id().map_err(|_| Refusal::Offline)
 }
 
+fn unlock(record: &private::Record) -> Result<Option<(Envelope, Protection)>, Refusal> {
+    let Some(header) = storage(record.read::<Envelope>())? else {
+        return if storage(record.is_empty())? {
+            Ok(None)
+        } else {
+            Err(Refusal::StorageBlocked)
+        };
+    };
+    let protection = Protection::unlock(&header)?;
+    Ok(Some((header, protection)))
+}
+
+fn read_slot(
+    record: &mut private::Record,
+    protection: &Protection,
+    name: &'static str,
+) -> Option<(Envelope, Slot)> {
+    record.select(name);
+    let sealed = record.read::<Envelope>().ok()??;
+    let slot = protection.open(name, &sealed).ok()?;
+    Some((sealed, slot))
+}
+
 impl Archive {
     fn load() -> Result<Self, Refusal> {
         let mut record = storage(private::Record::output())?;
-        let Some(header) = storage(record.read::<Envelope>())? else {
-            if !storage(record.is_empty())? {
-                return Err(Refusal::StorageBlocked);
-            }
+        let Some((_, protection)) = unlock(&record)? else {
             return Ok(Self {
                 record,
                 protection: None,
                 slots: Vec::new(),
             });
         };
-        let protection = Protection::unlock(&header)?;
-        let mut slots = Vec::with_capacity(SLOTS.len());
-        for slot in SLOTS {
-            record.select(slot);
-            let value = record
-                .read::<Envelope>()
-                .ok()
-                .flatten()
-                .and_then(|data| protection.open(slot, &data).ok());
-            slots.push(value);
-        }
+        let slots = SLOTS
+            .into_iter()
+            .map(|name| read_slot(&mut record, &protection, name).map(|(_, slot)| slot))
+            .collect();
         Ok(Self {
             record,
             protection: Some(protection),
@@ -171,6 +185,15 @@ fn approval() -> Result<String, Refusal> {
 
 fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
     match args {
+        [group, verb, id, folder]
+            if group == "export" && matches!(verb.as_str(), "review" | "save") =>
+        {
+            let id = id.parse().map_err(|_| Refusal::Invalid)?;
+            copy::export(id, folder, (verb == "save").then(approval).transpose()?)
+        }
+        [verb, file] if matches!(verb.as_str(), "check-copy" | "read-copy") => {
+            copy::inspect(file, (verb == "read-copy").then(approval).transpose()?)
+        }
         [verb, task, flag, exact]
             if matches!(verb.as_str(), "review" | "save") && flag == "--target" =>
         {

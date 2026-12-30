@@ -1,10 +1,14 @@
 #include "saved_output.h"
 #include "fetch.h"
 #include "find.h"
+#include "list_activation.h"
+#include "private_copy.h"
 #include "visible_message.h"
 
 #include <QDateTime>
 #include <QDialog>
+#include <QFileDialog>
+#include <QLineEdit>
 #include <QFontDatabase>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -56,13 +60,15 @@ QLabel *note(const QString &name)
 // No live terminal, command handling, automatic copying or restore actions.
 class Snapshot final : public QDialog {
 public:
-    Snapshot(QWidget *parent, const QJsonObject &selection, bool manage, const OutputAnchor &anchor = {})
-        : QDialog(parent), entry(selection), id(entry["id"].toString()), saving(id.isEmpty())
+    enum Mode { Save, Manage, ReadOnly, Salvage, Copy };
+    Snapshot(QWidget *parent, const QJsonObject &selection, Mode mode, const OutputAnchor &anchor = {}, const QString &file = {})
+        : QDialog(parent), entry(selection), id(entry["id"].toString()), saving(mode == Save)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("outputSnapshot");
-        setWindowTitle(saving ? "Review terminal text · Save locally" : "Saved terminal text · Not live");
+        setWindowTitle(saving ? "Review terminal text · Save locally" :
+                       mode == Copy ? "Encrypted copy · Read only" : "Saved terminal text · Not live");
         resize(820, 585);
         auto *box = new QVBoxLayout(this);
         const auto cut = entry["cut"].toObject();
@@ -72,6 +78,7 @@ public:
         box->addWidget(scope);
         auto *warning = note("snapshotWarning");
         warning->setText(saving ? "Check both tabs for secrets, commands and drafts. Save once, encrypted with a key in your login keyring. No automatic expiry or upload."
+                                : mode == Copy ? "Separate encrypted copy. Nothing restored to the collection. No commands will run."
                                 : "Private local snapshot. This does not verify exit, newer output or backup status. Nothing will run.");
         box->addWidget(warning);
         auto *tabs = new QTabWidget;
@@ -92,10 +99,16 @@ public:
         box->addWidget(boundary);
         box->addWidget(status);
         auto *actions = new QHBoxLayout;
+        copy->setObjectName("snapshotCopy");
+        copy->setAutoDefault(false);
+        copy->setVisible(mode == Manage || mode == Salvage);
+        copy->setEnabled(false);
+        activation.bind(copy, [this] { saveSnapshotCopy(this, entry, scope->text() + "\n\n" + boundary->text()); });
+        actions->addWidget(copy);
         actions->addStretch();
         apply->setObjectName("snapshotApply");
         apply->setAutoDefault(false);
-        apply->setVisible(saving || manage);
+        apply->setVisible(saving || mode == Manage);
         apply->setEnabled(false);
         apply->setText(saving ? "Save encrypted snapshot" : "Review discard…");
         actions->addWidget(apply);
@@ -104,11 +117,13 @@ public:
         actions->addWidget(closeButton);
         box->addLayout(actions);
         connect(closeButton, &QPushButton::clicked, this, &QDialog::reject);
-        connect(apply, &QPushButton::clicked, this, &Snapshot::act);
+        activation.bind(apply, [this] { act(); });
         open();
         closeButton->setFocus();
         status->setText(saving ? "Checking this task and current screen…" : "Checking the selected snapshot…");
-        fetch(this, saving ? command("review") : QStringList{"archive", "read", id}, [this, cut, tabs, anchor](const QJsonObject &data) {
+        const auto args = saving ? command("review") : mode == Copy ? QStringList{"archive", "read-copy", file} :
+                          QStringList{"archive", "read", id};
+        fetch(this, args, [this, cut, tabs, anchor, mode](const QJsonObject &data) {
             const auto text = data["text"].toObject();
             const auto actual = text["cut"].toObject();
             const auto rows = text["history"].toArray();
@@ -117,7 +132,7 @@ public:
             const bool same = saving ? actual["target"] == cut["target"] && actual["task"] == cut["task"] && review.size() == 64
                                      : matches(data, actual);
             if (!same || !text["screen"].isString() || !text["history"].isArray() || actual["savedRows"].toInt(-1) != rows.size()) {
-                status->setText(failure(data));
+                status->setText(mode == Copy ? "Copy changed or unavailable. Close and check the file again. No text loaded." : failure(data));
                 return;
             }
             const bool exact = !anchor.frame.isEmpty() && anchor.frame == actual["frame"];
@@ -167,8 +182,9 @@ public:
             status->setText(!position.isEmpty() ? position :
                 saving ? "Text only. No images or styles. Changes require a new review."
                        : "Read only. Direction and control marks are shown as code points.");
-            apply->setEnabled(true);
-        });
+            apply->setEnabled(saving || mode == Manage);
+            copy->setEnabled(mode == Manage || mode == Salvage);
+        }, mode == Copy ? entry["review"].toString().toLatin1() : QByteArray());
     }
 
     void reject() override
@@ -192,6 +208,7 @@ private:
 
     void act()
     {
+        copy->setEnabled(false);
         apply->setEnabled(false);
         closeButton->setFocus();
         if (!saving && review.isEmpty()) {
@@ -236,7 +253,95 @@ private:
     QByteArray review;
     QLabel *scope = note("snapshotScope"), *boundary = note("snapshotRange"), *status = note("snapshotStatus");
     QPlainTextEdit *screen = new QPlainTextEdit, *history = new QPlainTextEdit;
+    ButtonActivation activation{this};
+    QPushButton *copy = new QPushButton("Save encrypted copy…");
     QPushButton *apply = new QPushButton, *closeButton = new QPushButton("Close");
+};
+
+class CheckCopy final : public QDialog {
+public:
+    explicit CheckCopy(QWidget *parent) : QDialog(parent)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("verifySnapshotCopy");
+        setWindowTitle("Check encrypted copy · Read only");
+        resize(660, 300);
+        auto *box = new QVBoxLayout(this);
+        auto *warning = note("copyWarning");
+        warning->setText("Choose a private copy you trust. Checking requires the original login keyring. It does not change Saved text or verify that this is the latest copy.");
+        box->addWidget(warning);
+        auto *source = new QHBoxLayout;
+        path->setObjectName("copyFile");
+        path->setAccessibleName("Encrypted snapshot file");
+        path->setPlaceholderText("Absolute path to gentrix-saved-text.json");
+        source->addWidget(path, 1);
+        auto *browse = new QPushButton("Browse…");
+        source->addWidget(browse);
+        box->addLayout(source);
+        box->addWidget(status, 1);
+        auto *bar = new QHBoxLayout;
+        auto *close = new QPushButton("Close");
+        check->setObjectName("checkCopy");
+        read->setObjectName("readCopy");
+        for (auto *button : {browse, check, read, close}) button->setAutoDefault(false);
+        bar->addWidget(check);
+        bar->addStretch();
+        bar->addWidget(read);
+        bar->addWidget(close);
+        box->addLayout(bar);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(browse, &QPushButton::clicked, this, [this] {
+            auto *picker = new QFileDialog(this, "Choose an encrypted copy", QDir::homePath());
+            picker->setAttribute(Qt::WA_DeleteOnClose);
+            picker->setFileMode(QFileDialog::ExistingFile);
+            picker->setSupportedSchemes({"file"});
+            picker->setOption(QFileDialog::ReadOnly);
+            picker->setOption(QFileDialog::DontResolveSymlinks);
+            connect(picker, &QFileDialog::fileSelected, path, &QLineEdit::setText);
+            picker->open();
+        });
+        connect(path, &QLineEdit::textChanged, this, [this] { invalidate(); });
+        connect(path, &QLineEdit::returnPressed, check, &QPushButton::click);
+        activation.bind(check, [this] {
+            invalidate();
+            check->setEnabled(false);
+            status->setText("Checking file and keyring…");
+            fetch(this, {"archive", "check-copy", path->text()}, [this, issued = generation](const QJsonObject &data) {
+                if (issued != generation) return;
+                check->setEnabled(true);
+                const auto cut = data["cut"].toObject();
+                if (data["id"].toString().size() != 32 || data["review"].toString().size() != 64 || cut.isEmpty()) {
+                    status->setText("Copy not verified. Check the owner-only file, format and original keyring. No text loaded.");
+                    return;
+                }
+                verified = data;
+                status->setText("Readable copy · Saved " + when(data) + " · Frame " + cut["frame"].toString() +
+                    "\nSnapshot: " + data["id"].toString() + "\ntask:" + cut["task"].toString() +
+                    "\nRun: " + cut["target"].toObject()["run"].toString() + "\nOpen only in private. This may contain secrets or drafts.");
+                read->setEnabled(true);
+            });
+        });
+        activation.bind(read, [this] { new Snapshot(this, verified, Snapshot::Copy, {}, path->text()); });
+        invalidate();
+        open();
+        path->setFocus();
+    }
+private:
+    void invalidate()
+    {
+        ++generation;
+        activation.cancel();
+        verified = {};
+        read->setEnabled(false);
+        check->setEnabled(QDir::isAbsolutePath(path->text()) && !path->text().contains(QChar::Null));
+        status->setText("Check identity and readability before opening the text.");
+    }
+    ButtonActivation activation{this};
+    quint64 generation = 0;
+    QJsonObject verified;
+    QLineEdit *path = new QLineEdit;
+    QLabel *status = note("copyStatus");
+    QPushButton *check = new QPushButton("Check file"), *read = new QPushButton("Read copy…");
 };
 
 class Collection final : public QDialog {
@@ -268,6 +373,13 @@ public:
         refresh->setObjectName("refreshOutput");
         refresh->setAutoDefault(false);
         actions->addWidget(refresh);
+        if (task.isEmpty()) {
+            auto *check = new QPushButton("Check encrypted copy…");
+            check->setObjectName("checkOutputCopy");
+            check->setAutoDefault(false);
+            actions->addWidget(check);
+            activation.bind(check, [this] { new CheckCopy(this); });
+        }
         actions->addStretch();
         view->setObjectName("readOutput");
         view->setAutoDefault(false);
@@ -278,10 +390,16 @@ public:
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(refresh, &QPushButton::clicked, this, &Collection::load);
-        connect(rows, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) { view->setEnabled(item); });
-        connect(view, &QPushButton::clicked, this, [this] {
-            const auto entry = rows->currentItem()->data(0, Qt::UserRole).toJsonObject();
-            auto *snapshot = new Snapshot(this, entry, this->task.isEmpty() && complete, this->anchor);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, [this] {
+            activation.cancel();
+            view->setEnabled(rows->currentItem() && rows->currentItem()->isSelected());
+        });
+        activation.bind(view, [this] {
+            auto *row = rows->currentItem();
+            if (!row || !row->isSelected()) return;
+            const auto entry = row->data(0, Qt::UserRole).toJsonObject();
+            const auto mode = !this->task.isEmpty() ? Snapshot::ReadOnly : complete ? Snapshot::Manage : Snapshot::Salvage;
+            auto *snapshot = new Snapshot(this, entry, mode, this->anchor);
             connect(snapshot, &QDialog::accepted, this, &Collection::load);
         });
         open();
@@ -321,6 +439,7 @@ private:
                 task.isEmpty() ? "No saved terminal text on this device." : "No saved text found for this exact run.");
         });
     }
+    ButtonActivation activation{this};
     const QString task;
     const QJsonObject target;
     const OutputAnchor anchor;
@@ -333,7 +452,7 @@ private:
 
 void reviewOutputSave(QWidget *parent, const QString &task, const QJsonObject &target)
 {
-    new Snapshot(parent, {{"cut", QJsonObject{{"task", task}, {"target", target}}}}, false);
+    new Snapshot(parent, {{"cut", QJsonObject{{"task", task}, {"target", target}}}}, Snapshot::Save);
 }
 
 void manageSavedOutput(QWidget *parent)

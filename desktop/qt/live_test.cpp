@@ -20178,8 +20178,58 @@ private slots:
         auto *collection = modal();
         auto *rows = collection->findChild<QTreeWidget *>("outputRows");
         auto *read = button(collection, "readOutput");
-        QTRY_COMPARE(rows->topLevelItemCount(), fromTree ? 1 : 2);
+        if (mode == "broken-vault") {
+            QTRY_VERIFY(collection->findChild<QPushButton *>("refreshOutput")->isEnabled());
+            QCOMPARE(rows->topLevelItemCount(), 0);
+            QVERIFY(!read->isEnabled());
+        } else {
+            QTRY_COMPARE(rows->topLevelItemCount(), fromTree || mode == "read-copy" || mode == "salvage" ? 1 : 2);
+        }
         QVERIFY(!collection->findChild<QPlainTextEdit *>("snapshotScreen"));
+        auto *checkCopy = button(collection, "checkOutputCopy");
+        QCOMPARE(bool(checkCopy), !fromTree);
+        const auto file = QDir::home().filePath("gentrix-saved-text.json");
+        if (mode == "read-copy" || mode == "broken-vault") {
+            if (mode == "read-copy") QVERIFY(rows->currentItem()->text(3) != task);
+            checkCopy->click();
+            auto *check = modal();
+            QVERIFY(check && check->objectName() == "verifySnapshotCopy");
+            auto *path = check->findChild<QLineEdit *>("copyFile");
+            auto *status = check->findChild<QLabel *>("copyStatus");
+            auto *inspect = button(check, "checkCopy"), *show = button(check, "readCopy");
+            path->setText(file);
+            inspect->click();
+            path->clear();
+            path->setText(file);
+            QVERIFY(!show->isEnabled());
+            QTest::keyClick(path, Qt::Key_Return);
+            QTRY_VERIFY2(show->isEnabled(), qPrintable(status->text()));
+            QVERIFY(status->text().contains(task) && !status->text().contains("private-screen"));
+            QVERIFY(!check->findChild<QPlainTextEdit *>("snapshotScreen"));
+            if (!capture.isEmpty()) QVERIFY(check->grab().save(capture + ".copy-checked.png", "PNG"));
+            QVERIFY(QFile::rename(file, file + ".old"));
+            QVERIFY(QFile::copy(file + ".old", file));
+            show->click();
+            auto *stale = modal();
+            QVERIFY(stale && stale->objectName() == "outputSnapshot");
+            QTRY_VERIFY(stale->findChild<QLabel *>("snapshotStatus")->text().contains("Copy changed"));
+            QVERIFY(stale->findChild<QPlainTextEdit *>("snapshotScreen")->toPlainText().isEmpty());
+            QTest::keyClick(stale, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), check);
+            inspect->click();
+            QTRY_VERIFY(show->isEnabled());
+            QTest::keyClick(show, Qt::Key_Space);
+            auto *copy = modal();
+            QVERIFY(copy && copy->objectName() == "outputSnapshot");
+            auto *screen = copy->findChild<QPlainTextEdit *>("snapshotScreen");
+            QTRY_VERIFY(screen->toPlainText().contains("private-screen"));
+            QVERIFY(screen->isReadOnly() && !screen->toPlainText().contains("other-task-private"));
+            QVERIFY(!button(copy, "snapshotApply")->isEnabled() && !button(copy, "snapshotCopy")->isEnabled());
+            QVERIFY(copy->findChild<QLabel *>("snapshotWarning")->text().contains("Nothing restored"));
+            QCOMPARE(QApplication::clipboard()->text(), "untouched");
+            if (!capture.isEmpty()) QVERIFY(copy->grab().save(capture + ".copy-open.png", "PNG"));
+            return;
+        }
         if (!fromTree && rows->currentItem()->text(3) != task)
             rows->setCurrentItem(rows->topLevelItem(1));
         QCOMPARE(rows->currentItem()->text(3), task);
@@ -20195,8 +20245,38 @@ private slots:
             QTRY_VERIFY2(screen->toPlainText().contains("private-screen"), qPrintable(status->text()));
             QVERIFY(screen->isReadOnly() && !screen->toPlainText().contains("other-task-private"));
             QCOMPARE(QApplication::clipboard()->text(), "untouched");
+            auto *backup = button(dialog, "snapshotCopy");
+            if (mode == "copy" || mode == "salvage") {
+                QCOMPARE(apply->isVisible(), mode == "copy");
+                QVERIFY(backup->isEnabled());
+                QTest::keyClick(backup, Qt::Key_Space);
+                auto *exporter = modal();
+                QVERIFY(exporter && exporter->objectName() == "snapshotExport");
+                auto *report = exporter->findChild<QPlainTextEdit *>("exportReport");
+                QVERIFY(report->toPlainText().contains(task) && report->toPlainText().contains("Earlier history lost"));
+                QVERIFY(!report->toPlainText().contains("private-screen"));
+                auto *review = button(exporter, "exportReview"), *save = button(exporter, "exportSave");
+                auto *destination = exporter->findChild<QLabel *>("exportStatus");
+                review->click();
+                QTRY_VERIFY2(save->isEnabled(), qPrintable(destination->text()));
+                QVERIFY(!QFile::exists(file) && destination->text().contains(file));
+                QTest::mousePress(save, Qt::LeftButton);
+                auto *folder = exporter->findChild<QLineEdit *>("exportFolder");
+                folder->clear();
+                folder->setText(QDir::homePath());
+                QTest::mouseRelease(save, Qt::LeftButton);
+                QVERIFY(!save->isEnabled() && !QFile::exists(file));
+                review->click();
+                QTRY_VERIFY(save->isEnabled());
+                QTest::keyClick(save, Qt::Key_Space);
+                QTRY_VERIFY2(destination->text().contains("Saved locally"), qPrintable(destination->text()));
+                QVERIFY(QFile::exists(file) && !save->isEnabled());
+                QCOMPARE(QApplication::clipboard()->text(), "untouched");
+                if (!capture.isEmpty()) QVERIFY(exporter->grab().save(capture + ".copy-saved.png", "PNG"));
+                return;
+            }
             if (fromTree) {
-                QVERIFY(!apply->isVisible());
+                QVERIFY(!apply->isVisible() && !backup->isVisible());
                 if (observer) QVERIFY(!screen->textCursor().hasSelection());
                 else if (mode == "rectangle") {
                     QVERIFY(status->text().contains("Saved row only"));

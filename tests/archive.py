@@ -273,11 +273,147 @@ os.write(1, b'\r\nnew-cut')
         desk('observer')
         desk('position')
         self.assertEqual(self.files(), original)
+        desk('copy')
+        backup = self.root / 'gentrix-saved-text.json'
+        self.assertEqual(self.archive('check-copy', backup)['id'], first['id'])
+        self.assertEqual(self.files(), original)
         desk('discard')
+        self.assertEqual([entry['id'] for entry in self.archive('list')['entries']], [second])
+        desk('read-copy')
         self.assertEqual([entry['id'] for entry in self.archive('list')['entries']], [second])
         self.assertIn('other-task-private', self.archive('read', second)['text']['screen'])
         self.archive('read', first['id'], failure='Missing')
         self.assertEqual(json.loads(self.cli('list')), [])
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
+    def test_keyboard_salvage_and_independent_check_with_unreadable_collection(self):
+        first = self.save()
+        self.save()
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        for name, mode in [('text-2', 'salvage'), ('vault', 'broken-vault')]:
+            (self.area / name).write_bytes(b'torn')
+            damaged = self.files()
+            sp.run([self.bin / 'gentrix-qt-test', '--saved-output', mode, self.pane, self.scope[0][5:]],
+                   cwd=self.root, env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=24, check=True)
+            self.assertEqual(self.files(), damaged)
+            self.assertEqual(self.archive('check-copy', self.root / 'gentrix-saved-text.json')['id'], first)
+            self.assertEqual(json.loads(self.cli('list')), [])
+
+    def export(self, item, folder):
+        plan = self.archive('export', 'review', item, folder)
+        self.assertFalse((folder / 'gentrix-saved-text.json').exists())
+        self.assertEqual(plan['id'], item)
+        self.assertNotIn('private-', str(plan))
+        self.assertNotIn('text', plan)
+        saved = self.archive('export', 'save', item, folder, review=plan.pop('review'))
+        self.assertEqual(saved, dict(plan, saved=True))
+        path = folder / 'gentrix-saved-text.json'
+        self.assertEqual(saved['path'], str(path))
+        self.assertEqual(path.stat().st_size, plan['bytes'])
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        return path
+
+    def test_encrypted_copy_recovers_only_reviewed_text_without_live_store_or_services(self):
+        first, second = self.save(), self.save()
+        expected = self.archive('read', first)
+        original = self.files()
+        stop(self.node)
+        stop(self.keeper)
+        path = self.export(first, self.root)
+        self.assertEqual(self.files(), original)
+        body = path.read_bytes()
+        for hidden in [b'private-', first.encode(), second.encode(), self.scope[0][5:].encode(), self.pane.encode()]:
+            self.assertNotIn(hidden, body)
+        self.assertNotIn(json.loads(original['text-2'][32:])['ciphertext'].encode(), body)
+        self.archive('discard', first, review=self.archive('discard-review', first)['review'])
+        self.archive('read', first, failure='Missing')
+        self.area.rename(self.root / 'elsewhere')
+        check = self.archive('check-copy', path)
+        self.assertEqual(check['id'], first)
+        self.assertEqual(check['cut'], expected['text']['cut'])
+        self.assertEqual(check['bytes'], len(body))
+        self.assertNotIn('private-', str(check))
+        self.assertNotIn('text', check)
+        self.assertEqual(self.archive('read-copy', path, review=check['review']), expected)
+        self.assertFalse(self.area.exists())
+        self.assertIsNotNone(self.node.poll())
+        self.assertIsNotNone(self.keeper.poll())
+        self.assertEqual(path.read_bytes(), body)
+
+    def test_copy_destination_and_source_replacement_require_new_approval(self):
+        first, second = self.save(), self.save()
+        folder = self.root / 'copies'
+        folder.mkdir()
+        approval = self.archive('export', 'review', first, folder)['review']
+        self.archive('export', 'save', second, folder, review=approval, failure='Stale')
+        folder.rename(self.root / 'previous')
+        folder.mkdir()
+        self.archive('export', 'save', first, folder, review=approval, failure='Stale')
+        folder.chmod(0o777)
+        self.archive('export', 'review', first, folder, failure='Denied')
+        folder.chmod(0o700)
+        path = self.export(first, folder)
+        check = self.archive('check-copy', path)
+        self.archive('export', 'review', second, folder, failure='Conflict')
+        self.archive('read-copy', path, review=approval, failure='Stale')
+        old = path.rename(folder / 'old')
+        self.export(second, folder)
+        self.archive('read-copy', path, review=check['review'], failure='Stale')
+        self.assertEqual(self.archive('check-copy', path)['id'], second)
+        path.write_bytes(old.read_bytes())
+        self.archive('read-copy', path, review=check['review'], failure='Stale')
+        self.assertEqual(self.archive('check-copy', path)['id'], first)
+        pending = self.archive('export', 'review', first, self.root)['review']
+        self.archive('discard', first, review=self.archive('discard-review', first)['review'])
+        self.archive('export', 'save', first, self.root, review=pending, failure='Missing')
+        self.assertFalse((self.root / 'gentrix-saved-text.json').exists())
+
+    def test_copy_refuses_unsafe_or_damaged_files_and_can_salvage_a_sibling(self):
+        self.save()
+        item = self.save()
+        (self.area / 'text-1').write_bytes(b'torn')
+        original = self.files()
+        path = self.export(item, self.root)
+        body = path.read_bytes()
+        link = self.root / 'linked'
+        link.symlink_to(path)
+        self.archive('check-copy', link, failure='Denied')
+        link.unlink()
+        os.mkfifo(link)
+        self.archive('check-copy', link, failure='Denied')
+        link.unlink()
+        os.link(path, link)
+        self.archive('check-copy', path, failure='Denied')
+        link.unlink()
+        path.chmod(0o644)
+        self.archive('check-copy', path, failure='Denied')
+        path.chmod(0o600)
+        copy = json.loads(body)
+        for data, error in [(b'torn', 'Invalid'), (b' ' * (256 * 1024 + 1), 'Exhausted'),
+                            (json.dumps(dict(copy, version=2)).encode(), 'Unsupported'),
+                            (json.dumps(dict(copy, slot='text-1')).encode(), 'StorageBlocked')]:
+            path.write_bytes(data)
+            self.archive('check-copy', path, failure=error)
+        path.write_bytes(body)
+        self.assertEqual(self.archive('check-copy', path)['id'], item)
+        self.assertEqual(self.files(), original)
+
+    def test_copy_check_never_replaces_a_missing_key(self):
+        item = self.save()
+        path = self.export(item, self.root)
+        check = self.archive('check-copy', path)
+        original = self.files()
+        address = self.env.pop('DBUS_SESSION_BUS_ADDRESS')
+        self.archive('check-copy', path, failure='Offline')
+        self.env['DBUS_SESSION_BUS_ADDRESS'] = address
+        reference = json.loads(original['vault'][32:])['vault']
+        sp.run(['secret-tool', 'clear', 'gentrix.output.v1', reference], cwd=self.root, env=self.env, timeout=5, check=True)
+        self.archive('read-copy', path, review=check['review'], failure='Denied')
+        self.archive('check-copy', path, failure='Denied')
+        self.assertEqual(self.files(), original)
 
     def test_removed_or_replaced_device_key_preserves_all_slots(self):
         item = self.save()

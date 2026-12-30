@@ -71,6 +71,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix recovery-focus [save none|REV task:ID --target JSON [--track-output] [--position JSON] | forget REV]  (device only)\n\
   gentrix archive review|save task:ID --target JSON  (local encrypted screen and recent history)\n\
   gentrix archive list | archive read|discard-review|discard ID  (offline)\n\
+  gentrix archive export review|save ID DIRECTORY  (one encrypted copy; save takes review on stdin)\n\
+  gentrix archive check-copy|read-copy FILE  (offline; read-copy takes review on stdin)\n\
       save and discard require the exact review on stdin\n\
   gentrix recovery-history SERIAL ORIGINAL_BOOT ORIGINAL_KEEPER [--remember] --instance BOOT KEEPER\n\
   gentrix recovery-find task:ID --instance BOOT KEEPER\n\
