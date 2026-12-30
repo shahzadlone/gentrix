@@ -18311,6 +18311,37 @@ private slots:
             const auto text = preview->toPlainText();
             QVERIFY(text.contains("Split: right") && text.contains(panes[1]) && text.contains("task:" + panes[2]));
             QVERIFY(!text.contains("private-purpose"));
+            auto *saved = dialog->findChild<QPushButton *>("interruptedOutput");
+            QApplication::clipboard()->setText("untouched");
+            for (auto *button : {copy, check, saved, fresh}) {
+                if (!button->isVisible() || !button->isEnabled()) continue;
+                QTest::mousePress(button, Qt::LeftButton);
+                rows->setCurrentItem(tab->child(0));
+                QVERIFY(button->isEnabled());
+                QTest::mouseRelease(button, Qt::LeftButton);
+                QCOMPARE(QApplication::activeModalWidget(), dialog);
+                QTest::mousePress(button, Qt::LeftButton);
+                rows->setCurrentItem(tab->child(1));
+                rows->setCurrentItem(tab->child(0));
+                QTest::mouseRelease(button, Qt::LeftButton);
+                QCOMPARE(QApplication::activeModalWidget(), dialog);
+                rows->setCurrentItem(tab->child(1));
+                QCOMPARE(QApplication::clipboard()->text(), "untouched");
+            }
+            rows->clearSelection();
+            for (auto *button : {copy, check, saved, fresh}) QVERIFY(!button->isEnabled());
+            QVERIFY(map->pixmap().isNull() && !preview->toPlainText().contains(panes[1]));
+            tab->child(1)->setSelected(true);
+            QVERIFY(copy->isEnabled());
+            copy->setFocus();
+            QTest::keyPress(copy, Qt::Key_Space);
+            tab->setExpanded(false);
+            for (auto *button : {copy, check, saved, fresh}) QVERIFY(!button->isEnabled());
+            tab->setExpanded(true);
+            rows->setCurrentItem(tab->child(1), 0, QItemSelectionModel::ClearAndSelect);
+            QTest::keyRelease(copy, Qt::Key_Space);
+            QCOMPARE(QApplication::clipboard()->text(), "untouched");
+            QVERIFY(copy->isEnabled() && preview->toPlainText().contains(panes[1]));
             QTest::mouseClick(copy, Qt::LeftButton);
             QCOMPARE(QApplication::clipboard()->text(), "task:" + panes[2]);
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");

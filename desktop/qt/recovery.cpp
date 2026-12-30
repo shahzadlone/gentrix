@@ -712,12 +712,9 @@ public:
         inspect->setVisible(!launch.instance.isEmpty());
         auto *checks = new QHBoxLayout;
         checks->addWidget(inspect);
-        connect(inspect, &QPushButton::clicked, this, [this, checkpoint, owner = launch.instance] {
-            const auto *item = static_cast<Evidence *>(rows->currentItem());
-            if (item && !item->task.isEmpty())
-                new RecoveryCard(this, *item, checkpoint, owner);
+        activation.bind(inspect, [this, checkpoint, owner = launch.instance] {
+            new RecoveryCard(this, *selected, checkpoint, owner);
         });
-        auto *output = new QPushButton("Saved text…");
         output->setObjectName("interruptedOutput");
         output->setAutoDefault(false);
         output->setEnabled(false);
@@ -725,13 +722,7 @@ public:
         checks->addWidget(output);
         checks->addStretch();
         card->addLayout(checks);
-        connect(rows, &QTreeWidget::currentItemChanged, this, [output](QTreeWidgetItem *row) {
-            output->setEnabled(row && !static_cast<Evidence *>(row)->task.isEmpty());
-        });
-        connect(output, &QPushButton::clicked, this, [this] {
-            const auto *item = static_cast<Evidence *>(rows->currentItem());
-            inspectSavedOutput(this, item->task, item->target);
-        });
+        activation.bind(output, [this] { inspectSavedOutput(this, selected->task, selected->target); });
         body->addLayout(card, 3);
         box->addLayout(body, 1);
         const auto layout = checkpoint["layout"].toObject();
@@ -754,10 +745,8 @@ public:
         fresh->setVisible(bool(launch.start));
         actions->addWidget(fresh);
         if (launch.start) {
-            connect(fresh, &QPushButton::clicked, this, [this, serial = checkpoint["serial"].toString(), launch = std::move(launch)] {
-                const auto *item = static_cast<Evidence *>(rows->currentItem());
-                if (item && item->canReview())
-                    new NewShell(this, *item, serial, launch);
+            activation.bind(fresh, [this, serial = checkpoint["serial"].toString(), launch = std::move(launch)] {
+                new NewShell(this, *selected, serial, launch);
             });
         }
         auto *close = new QPushButton("Close");
@@ -765,28 +754,13 @@ public:
         actions->addWidget(close);
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(copy, &QPushButton::clicked, this, [this] {
-            const auto *item = static_cast<Evidence *>(rows->currentItem());
-            if (item && !item->task.isEmpty())
-                QApplication::clipboard()->setText("task:" + item->task);
-        });
+        activation.bind(copy, [this] { QApplication::clipboard()->setText("task:" + selected->task); });
         populate(layout, checkpoint["later"].toArray(), checkpoint["observedExits"].toArray(), checkpoint["observedLosses"].toArray());
-        connect(rows, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *current) {
-            const auto *item = static_cast<Evidence *>(current);
-            if (!item)
-                return;
-            copy->setEnabled(!item->task.isEmpty());
-            inspect->setEnabled(!item->task.isEmpty());
-            fresh->setEnabled(item->canReview());
-            preview->setPlainText(item->detail);
-            if (!item->boundary.isEmpty())
-                diagram->setText(item->boundary);
-            else if (item->tab.isEmpty())
-                diagram->setText(item->childCount() ? "Choose a tab to see its splits" : "Empty space at save time");
-            else
-                diagram->setPixmap(this->map(item->tab, item->pane).pixmap(200, 112));
-        });
         rows->expandAll();
+        connect(rows, &QTreeWidget::currentItemChanged, this, &Recovery::describe);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Recovery::describe);
+        connect(rows, &QTreeWidget::itemCollapsed, this, &Recovery::describe);
+        connect(rows, &QTreeWidget::itemExpanded, this, &Recovery::describe);
         auto *initial = rows->topLevelItem(0);
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             if (auto *tab = rows->topLevelItem(i)->child(0); tab && tab->childCount()) {
@@ -813,18 +787,48 @@ public:
                 (found ? "Exact task address · Read only." : "Task unavailable in this snapshot · No substitute selected.") :
                 (found ? "Selected this device’s saved focus · Read only." : "Saved focus unavailable in this snapshot · No substitute selected.");
             facts->setText(facts->text() + "\n" + selection);
-            if (!found) {
-                initial = nullptr;
-                copy->setEnabled(false);
-                preview->setPlainText("Choose a saved item to inspect it.");
-            }
+            if (!found) initial = nullptr;
         }
         rows->setCurrentItem(initial);
+        if (!initial) describe();
         rows->setFocus();
         open();
     }
 
 private:
+    void describe()
+    {
+        activation.cancel();
+        const auto *item = static_cast<Evidence *>(rows->currentItem());
+        // A collapsed ancestor can leave the old current index selected.
+        if (item && item->isSelected()) {
+            for (auto *parent = item->parent(); parent; parent = parent->parent()) {
+                if (parent->isExpanded()) continue;
+                item = nullptr;
+                break;
+            }
+        } else {
+            item = nullptr;
+        }
+        if (item && item == selected) return;
+        selected = item;
+        for (auto *button : {copy, inspect, output})
+            button->setEnabled(item && !item->task.isEmpty());
+        fresh->setEnabled(item && item->canReview());
+        if (!item) {
+            diagram->clear();
+            preview->setPlainText("Choose a saved item to inspect it.");
+            return;
+        }
+        preview->setPlainText(item->detail);
+        if (!item->boundary.isEmpty())
+            diagram->setText(item->boundary);
+        else if (item->tab.isEmpty())
+            diagram->setText(item->childCount() ? "Choose a tab to see its splits" : "Empty space at save time");
+        else
+            diagram->setPixmap(map(item->tab, item->pane).pixmap(200, 112));
+    }
+
     void populate(const QJsonObject &layout, const QJsonArray &later, const QJsonArray &exits, const QJsonArray &losses)
     {
         QHash<QString, QJsonObject> decisions, observations, unavailable;
@@ -939,6 +943,9 @@ private:
     QPushButton *inspect = new QPushButton("Check recovery evidence…");
     QPushButton *copy = new QPushButton("Copy task reference");
     QPushButton *fresh = new QPushButton("Review new shell…");
+    QPushButton *output = new QPushButton("Saved text…");
+    const Evidence *selected = nullptr;
+    ListActivation activation{this, rows, inspect};
 };
 } // namespace
 
