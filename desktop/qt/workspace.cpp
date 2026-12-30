@@ -1773,7 +1773,8 @@ public:
             QStringList order;
             for (const auto &ticket : std::as_const(recent))
                 order.append(ticket.task);
-            searchTasks(search->window(), keeper, scope, order, windowNames(true), this->fence.keys->listKeys("search"),
+            searchTasks(search->window(), snapshot["layout"].toObject()["instance"].toObject(), scope, order,
+                        windowNames(true), this->fence.keys->listKeys("search"),
                         [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedMap,
                         [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab, SearchFilter selection) {
                 const auto layout = snapshot["layout"].toObject();
@@ -2165,7 +2166,8 @@ private:
     LinkedPreview linkedPreview(const std::function<bool()> &current)
     {
         return [this, current](QDialog *source, const QJsonObject &link) {
-            searchLinkedTask(source, keeper, link, windowNames(true), fence.keys->listKeys("search"), previewMap(), savedPreview(),
+            searchLinkedTask(source, snapshot["layout"].toObject()["instance"].toObject(), link, windowNames(true),
+                fence.keys->listKeys("search"), previewMap(), savedPreview(),
                 [this, current, source](Ticket destination) {
                     // Only unwind the dialogs that lead back to this desk.
                     // A new modal opened by a finished handler wins.

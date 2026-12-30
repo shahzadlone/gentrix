@@ -494,10 +494,10 @@ private:
 
 class Search final : public QDialog {
 public:
-    Search(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent, WindowNames names,
+    Search(QWidget *parent, const QJsonObject &instance, const SearchFilter &filter, const QStringList &recent, WindowNames names,
            const QJsonObject &keys, std::function<void(QDialog *)> commands, PreviewMap map, PreviewMap savedMap,
            ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump, const QJsonObject &linked = {})
-        : QDialog(parent), map(std::move(map)), savedMap(std::move(savedMap)), linked(linked)
+        : QDialog(parent), owner(instance), map(std::move(map)), savedMap(std::move(savedMap)), linked(linked)
     {
         setObjectName("taskSearch");
         setAttribute(Qt::WA_DeleteOnClose);
@@ -518,7 +518,10 @@ public:
         returning = filter.position;
         auto *top = new QHBoxLayout;
         top->addWidget(query, 1);
-        auto *output = new QPushButton("Find in output…");
+        refresh->setObjectName("searchRefresh");
+        refresh->setAutoDefault(false);
+        refresh->setToolTip("Refresh local tasks and spaces · F5 in the query or results. Does not read processes or output.");
+        top->addWidget(refresh);
         output->setObjectName("searchOutput");
         output->setAutoDefault(false);
         output->setEnabled(false);
@@ -679,27 +682,80 @@ public:
             auto *previous = this->linked.isEmpty() ? nullptr : qobject_cast<QDialog *>(parentWidget());
             if (acceptLayer(this, previous)) jump(dest, selected);
         });
+        for (auto *choice : {kind, state})
+            connect(choice, &QComboBox::currentIndexChanged, this, &Search::allowOutput);
+        // Names and recency are window-local observations frozen at open.
+        // Only the keeper's inventory is replaced by an explicit refresh.
+        auto load = [this, recent, names = std::move(names), selectedSpace = filter.space]() mutable {
+            if (activation.composing()) return;
+            if (loaded) {
+                selectedSpace = space->currentData().toString();
+                if (this->linked.isEmpty() && !returning) returning = returnPoint().position;
+            }
+            loadInventory(recent, names, selectedSpace);
+        };
+        connect(refresh, &QPushButton::clicked, this, load);
         query->setFocus();
         open();
-        fetch(this, {"search"}, [this, output, keeper, filter, recent, names = std::move(names)](const QJsonObject &data) {
+        load();
+    }
+
+private:
+    void allowOutput()
+    {
+        output->setEnabled(loaded && kind->currentIndex() != SearchFilter::Empty && state->currentData() != "Empty");
+    }
+
+    void loadInventory(const QStringList &recent, const WindowNames &names, const QString &selectedSpace)
+    {
+        loaded = false;
+        if (refresh->hasFocus() || scan->hasFocus() || output->hasFocus() ||
+            kind->hasFocus() || space->hasFocus() || state->hasFocus()) query->setFocus();
+        refresh->setEnabled(false);
+        for (auto *choice : {kind, space, state}) choice->setEnabled(false);
+        allowOutput();
+        delete processLookup;
+        processLookup = nullptr;
+        requested = false;
+        scan->setEnabled(false);
+        scan->setText("Read processes");
+        coverage->setText("Choose Read processes for a new observation. Previous results are not reused.");
+        {
+            const QSignalBlocker block(rows);
+            rows->clear();
+            tasks.clear();
+            tabs.clear();
+            snapshot = {};
+        }
+        selectRow();
+        preview->setPlainText("Looking up local tasks…");
+        guide->setText("Checking the original desk…");
+        // Stop showing a stale diagram, historical match or address while
+        // waiting. There is only one in-flight inventory per dialog.
+        fetch(this, {"search", "--instance", owner["boot"].toString(), owner["keeper"].toString()},
+              [this, recent, names, selectedSpace](const QJsonObject &data) {
+            refresh->setEnabled(true);
             const auto layout = data["layout"].toObject();
-            if (layout["instance"].toObject()["keeper"].toString() != keeper || !data["results"].isArray()) {
+            if (layout["instance"] != owner || !data["results"].isArray()) {
                 preview->setPlainText("Local desk unavailable or replaced. No task was opened.");
+                guide->setText("Refresh to check the original desk again.");
                 return;
             }
-            owner = layout["instance"].toObject();
             revision = layout["revision"].toString();
-            space->addItem("Home", layout["space"].toString());
-            for (const auto &v : layout["spaces"].toArray()) {
-                const auto place = v.toObject();
-                space->addItem(place["name"].toString(), place["id"].toString());
-            }
-            if (!filter.space.isEmpty()) {
+            {
                 const QSignalBlocker initializing(space);
-                space->setCurrentIndex(qMax(0, space->findData(filter.space)));
+                space->clear();
+                space->addItem("All spaces");
+                space->addItem("Home", layout["space"].toString());
+                for (const auto &v : layout["spaces"].toArray()) {
+                    const auto place = v.toObject();
+                    space->addItem(place["name"].toString(), place["id"].toString());
+                }
+                if (!selectedSpace.isEmpty()) {
+                    if (space->findData(selectedSpace) == -1) space->addItem("Unavailable space", selectedSpace);
+                    space->setCurrentIndex(space->findData(selectedSpace));
+                }
             }
-            for (auto *choice : {kind, space, state})
-                choice->setEnabled(true);
             for (const auto &v : layout["tabs"].toArray()) {
                 const auto tab = v.toObject();
                 tabs.insert(tab["id"].toString(), tab);
@@ -712,6 +768,7 @@ public:
                     if (record["task"] != this->linked["task"]) continue;
                     if (record["target"] != this->linked["target"]) {
                         preview->setPlainText("The original occupant no longer matches. No replacement selected.");
+                        guide->setText("Refresh to check this link again or Escape to return.");
                         return;
                     }
                 }
@@ -723,24 +780,24 @@ public:
                     new Destination(rows, v.toObject(), recent, names);
             }
             snapshot = data;
-            auto allowOutput = [this, output] {
-                output->setEnabled(kind->currentIndex() != SearchFilter::Empty && state->currentData() != "Empty");
-            };
-            connect(kind, &QComboBox::currentIndexChanged, this, allowOutput);
-            connect(state, &QComboBox::currentIndexChanged, this, allowOutput);
-            allowOutput();
             loaded = true;
+            for (auto *choice : {kind, space, state}) choice->setEnabled(true);
+            scan->setEnabled(true);
+            allowOutput();
             projectRows();
         });
     }
 
-private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
         if (activation.filter(object, event)) return true;
         if (activation.composing() || event->type() != QEvent::KeyPress) return false;
         const auto *key = static_cast<QKeyEvent *>(event);
         if (layoutCommit(*key)) return false;
+        if (key->key() == Qt::Key_F5 && !key->modifiers()) {
+            if (!key->isAutoRepeat()) refresh->click();
+            return true;
+        }
         if (object == query && key->key() == Qt::Key_Down && !key->modifiers() && !rows->currentItem()) {
             auto *first = rows->topLevelItem(0);
             if (first && !first->isHidden()) {
@@ -788,23 +845,27 @@ private:
             entry->setProcesses({});
         coverage->setText("Reading local process names and PIDs…");
         projectRows();
-        fetch(this, {"processes", "--instance", owner["boot"].toString(), owner["keeper"].toString()},
+        processLookup = new QObject(this);
+        fetch(processLookup, {"processes", "--instance", owner["boot"].toString(), owner["keeper"].toString()},
               [this](const QJsonObject &data) {
+            processLookup->deleteLater();
+            processLookup = nullptr;
             scan->setEnabled(true);
             scan->setText("Refresh processes");
             if (data["instance"] != owner || data["revision"].toString() != revision || !data["results"].isArray()) {
-                coverage->setText("No verified process list. The desk may have changed. Reopen Search to get a new layout.");
-            } else {
-                for (const auto &value : data["results"].toArray()) {
-                    const auto group = value.toObject();
-                    if (auto *entry = tasks.value(group["task"].toString()))
-                        entry->setProcesses(group);
-                }
-                coverage->setText(QString("%1 observed%2 · Jump opens the task, not the sampled PID.")
-                    .arg(data["observed"].toInt())
-                    .arg(data["limited"].toBool() ? " · Scan limit reached" :
-                         data["incomplete"].toBool() ? " · Incomplete observation" : ""));
+                coverage->setText("No verified process list. The desk may have changed. Refresh the list, then read processes again.");
+                // An unavailable sample cannot settle a pending return point.
+                return;
             }
+            for (const auto &value : data["results"].toArray()) {
+                const auto group = value.toObject();
+                if (auto *entry = tasks.value(group["task"].toString()))
+                    entry->setProcesses(group);
+            }
+            coverage->setText(QString("%1 observed%2 · Jump opens the task, not the sampled PID.")
+                .arg(data["observed"].toInt())
+                .arg(data["limited"].toBool() ? " · Scan limit reached" :
+                     data["incomplete"].toBool() ? " · Incomplete observation" : ""));
             // A late result cannot change a selection in another mode.
             if (kind->currentIndex() == SearchFilter::Processes)
                 projectRows();
@@ -913,7 +974,7 @@ private:
                 const auto reason = data["refused"].toString();
                 preview->setPlainText(reason == "missing" ? "No match in the available saved layouts. Older records may have expired." :
                     reason == "ambiguous" ? "More than one saved layout matches this task. No layout selected." :
-                    reason == "stale" ? "The layout changed. Reopen Search to check again." :
+                    reason == "stale" ? "The layout changed. Refresh to check again." :
                     "Saved layouts could not be checked. The host or storage may be unavailable.");
                 return;
             }
@@ -1036,11 +1097,14 @@ private:
 
     QComboBox *kind = new QComboBox, *space = new QComboBox, *state = new QComboBox;
     QComboBox *pane = new QComboBox;
+    QPushButton *refresh = new QPushButton("Refresh");
+    QPushButton *output = new QPushButton("Find in output…");
     QPushButton *scan = new QPushButton("Read processes");
-    QLabel *coverage = new QLabel("Choose Read processes for a new observation. Previous results are not reused.");
+    QLabel *coverage = new QLabel;
+    QObject *processLookup = nullptr;
     bool requested = false, hasNames = false;
     std::optional<SearchFilter::Position> returning;
-    QJsonObject owner;
+    const QJsonObject owner;
     QString revision;
     QHash<QString, Destination *> tasks;
     QJsonObject snapshot;
@@ -1104,19 +1168,19 @@ QWidget *practiceSearch(const QString &query, const QJsonArray &records, const T
     return panel;
 }
 
-void searchTasks(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent,
+void searchTasks(QWidget *parent, const QJsonObject &instance, const SearchFilter &filter, const QStringList &recent,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
                  PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump)
 {
-    new Search(parent, keeper, filter, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap),
+    new Search(parent, instance, filter, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap),
                std::move(parked), std::move(jump));
 }
 
-void searchLinkedTask(QDialog *parent, const QString &keeper, const QJsonObject &link, WindowNames names,
+void searchLinkedTask(QDialog *parent, const QJsonObject &instance, const QJsonObject &link, WindowNames names,
                       const QJsonObject &keys, PreviewMap map, PreviewMap savedMap, std::function<void(Ticket)> jump)
 {
     const SearchFilter filter{"task:" + link["task"].toString(), {}, {}, SearchFilter::Tasks};
-    new Search(parent, keeper, filter, {}, std::move(names), keys, {}, std::move(map), std::move(savedMap), {},
+    new Search(parent, instance, filter, {}, std::move(names), keys, {}, std::move(map), std::move(savedMap), {},
                [jump = std::move(jump)](Ticket ticket, const SearchFilter &) { jump(std::move(ticket)); }, link);
 }
 

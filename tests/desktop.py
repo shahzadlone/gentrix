@@ -2508,6 +2508,27 @@ with open('typed', 'wb', buffering=0) as out:
         incoming = json.loads(self.cli('address', 'label:Incoming'))['target']['pane']
         self.assertEqual(self.status(incoming)['grants']['writer']['generation'], '0')
 
+    def test_refresh_preserves_search_choice_but_never_selects_a_moved_split_or_its_successor(self):
+        from layout import transfer_args
+        origin = self.cli('open', '--', '/bin/cat')
+        space = self.cli('space-new', 'Group')
+        left = self.cli('open', '--space', space, '--purpose', 'Twin', '--', '/bin/cat')
+        moving = self.cli('split', left, 'right', '1', '--purpose', 'Twin', '--', '/bin/cat')
+        target = self.cli('open', '--space', space, '--purpose', 'Twin', '--', '/bin/cat')
+        _, src, dst = json.loads(self.cli('tabs'))['layout']['tabs']
+        change = json.loads(self.cli('move-pane-review', src['id'], '2', moving, 'beside', dst['id'], '1', target, 'left'))
+        before = {p: self.status(p)['grants'] for p in (left, moving, target)}
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--refresh-search', origin, moving, *transfer_args(change['request'])],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(json.loads(self.cli('address', moving))['tab'], dst['id'])
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertEqual({p: self.status(p)['grants'] for p in before}, before)
+        self.assertTrue(all(not self.cli('capture', p) for p in before))
+
     def test_all_tabs_groups_matching_panes_and_rechecks_the_reviewed_split(self):
         from layout import Layout
         origin = self.cli('open', '--purpose', 'Desk', '--', '/bin/sh', '-i')

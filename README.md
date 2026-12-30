@@ -425,6 +425,8 @@ Sustained pressure on the host or the keeper’s own group or ancestors releases
 
 **Search** (`Ctrl+Shift+P`) previews local tasks by purpose, space, project path or ID. It also searches this window’s fixed tab names and the last titles reported by panes already viewed here. These names are frozen when Search opens, even if a program changes its title. They stay out of CLI results. A tab name matches all its panes; a program title matches only that pane.
 
+In **Search** or **All tabs**, choose **Refresh** or press F5 in the query or results to check the original desk again. The query, filters and reading position stay in this window. If the selected pane moved to another tab or space, disappeared or stopped matching, select a result again. A refresh cancels held actions and discards process samples. It never reads processes or terminal output. If the desk is unavailable, retry with **Refresh**; the old results cannot be opened.
+
 Filter by type, space or tab state. **Processes** explicitly reads local executable names and PIDs, including parked work. A row leads to the owning task, not to a PID. The preview distinguishes a matching background job from the foreground group. Choose **Refresh processes** for a new observation. Reopening a saved process filter requires **Read processes**; ordinary Search never walks process trees.
 
 `gentrix processes [QUERY] [--instance BOOT KEEPER]` groups executable name or exact PID matches by task. It excludes arguments, environment, terminal text, zombies and ended tabs. A walk can miss short-lived or detached jobs. `incomplete` reports known gaps; `limited` indicates the 1,024-record budget was reached before the walk finished. A layout change during the walk invalidates the result.
