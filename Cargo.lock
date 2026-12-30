@@ -245,6 +245,7 @@ dependencies = [
 name = "gentrix-local"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "gentrix-protocol",
  "libc",
  "serde",

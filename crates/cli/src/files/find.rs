@@ -1,6 +1,8 @@
 //! On-demand filename lookup. Do not open file contents, follow a link or
 //! persist an index. A result can only be used through a fresh version check.
 use super::*;
+use gentrix_local::project::files::{beneath, created, stamp, version};
+use gentrix_protocol::FileKey as Key;
 
 const MAX_VISITS: usize = 32_768;
 const MAX_FOLDERS: usize = 512;

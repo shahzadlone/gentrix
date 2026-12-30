@@ -595,6 +595,10 @@ pub enum Action {
     ReviewProject {
         path: String,
     },
+    CreateFile {
+        request: Box<CreateFile>,
+        review: Option<String>,
+    },
     AdoptProject {
         operation: OperationId,
         path: String,
@@ -791,6 +795,13 @@ pub enum Outcome {
     },
     Opened(Target),
     ProjectReview(Box<ProjectReview>),
+    FileCreateReview {
+        operation: OperationId,
+        instance: Instance,
+        project: ProjectId,
+        review: String,
+    },
+    FileCreated(Box<FileCreated>),
     Adopted(Project),
     Projects(Vec<Project>),
     CreatedSpace(CreatedSpace),

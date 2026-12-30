@@ -35,6 +35,7 @@ methods! {
     "space.initialize" => ("desk", "Launch once on a pristine host desk", "Opened or Unchanged", true),
     "project.inspect" => ("projects | project-review PATH", "Inspect local roots without reading setup or running commands", "Projects or ProjectReview", true),
     "project.adopt" => ("project-add PATH REVIEW [--operation ID]", "Save this exact local root without launching", "Adopted", true),
+    "files.create" => ("files-create-review PROJECT | files-create PROJECT OPERATION REVIEW (both require --instance BOOT KEEPER and draft JSON on stdin)", "Review and create one private UTF-8 file in an existing project folder. No overwrite or automatic retry", "Review or FileCreated; inspect the operation ID", true),
     "project.open" => ("project-open PROJECT SPACE [--operation ID]", "Open a shell at the verified project root", "Opened; opened event", true),
     "space.list" => ("spaces | move-review TAB REV DEST", "Include additional spaces and per-tab membership in layout inspection", "Named spaces and placement", false),
     "space.create" => ("space-new [--operation ID] NAME", "Create an empty local space without launching a job", "CreatedSpace; space_created event", true),

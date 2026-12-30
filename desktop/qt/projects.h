@@ -42,7 +42,7 @@ struct ChangePosition {
 
 class ProjectInspector final : public QWidget {
 public:
-    ProjectInspector(std::function<void()> close, std::function<void()> showFiles);
+    ProjectInspector(std::function<void()> close, std::function<void()> showFiles, bool writable);
     QSize sizeHint() const override { return {maximumWidth(), QWidget::sizeHint().height()}; }
     QSize minimumSizeHint() const override { return {1, QWidget::minimumSizeHint().height()}; }
     void follow(const QJsonObject &instance, const QString &project, const QString &space, bool browse);
@@ -71,6 +71,7 @@ private:
     ChangeSearch *review = nullptr;
     QCheckBox *pinRoot;
     QLabel *context;
+    const bool writable;
     bool files = false;
     int filesWidth = 340, changesWidth = 390;
     QSlider *divider;

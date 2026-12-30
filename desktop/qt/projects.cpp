@@ -823,7 +823,8 @@ private:
 
 } // namespace
 
-ProjectInspector::ProjectInspector(std::function<void()> close, std::function<void()> showFiles)
+ProjectInspector::ProjectInspector(std::function<void()> close, std::function<void()> showFiles, bool writable)
+    : writable(writable)
 {
     setObjectName("changesPanel");
     setAccessibleName("Files and changes for the active pane’s saved project");
@@ -1007,7 +1008,16 @@ void ProjectInspector::refresh()
             *position = {};
             position->hidden = hiddenNames->isChecked();
         }
-        browser = new ProjectFiles(id, guard, *position, [this](const QString &root) { return verified(root); }, destination, kept);
+        browser = new ProjectFiles(id, guard, *position, [this](const QString &root) { return verified(root); }, destination, kept, writable);
+        browser->created = [this](const QJsonObject &key) {
+            destination = key;
+            destination["created"] = true;
+            const auto raw = QByteArray::fromBase64(key["path"].toString().toLatin1());
+            destination["hidden"] = raw.startsWith('.') || raw.contains("/.");
+            refresh();
+            destination = {};
+            browser->setFocus();
+        };
         scroll->setWidget(browser);
         return;
     }

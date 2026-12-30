@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fetch.h"
+#include "file_create.h"
 #include "file_lookup.h"
 #include "file_trail.h"
 #include "file_tree.h"
@@ -19,8 +20,9 @@
 class ProjectFiles final : public QWidget {
 public:
     ProjectFiles(const QString &project, const QStringList &instance, FilePosition &position, std::function<bool(const QString &)> verify,
-                 const QJsonObject &destination, KeptFiles *kept)
-        : kept(kept), id(project), guard(instance), saved(position), hidden(position.hidden), verifyRoot(std::move(verify)), expected(destination["version"].toString())
+                 const QJsonObject &destination, KeptFiles *kept, bool writable)
+        : kept(kept), id(project), guard(instance), saved(position), hidden(position.hidden), verifyRoot(std::move(verify)),
+          justCreated(destination["created"].toBool()), expected(destination["version"].toString())
     {
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(0, 0, 0, 0);
@@ -54,6 +56,15 @@ public:
         peek->setToolTip("Read the file you select by click or keyboard in this tree · off after refresh");
         previewBar->addWidget(peek);
         previewBar->addStretch();
+        if (writable) {
+            add = new QPushButton("New file…");
+            add->setObjectName("filesNew");
+            add->setAutoDefault(false);
+            add->setEnabled(false);
+            add->setToolTip("Create in the selected folder or beside the selected file. Choose Project root for the top level.");
+            previewBar->addWidget(add);
+            connect(add, &QPushButton::clicked, this, &ProjectFiles::newFile);
+        }
         retain->setObjectName("keepSelection");
         retain->setAutoDefault(false);
         retain->setEnabled(false);
@@ -134,6 +145,8 @@ public:
         load(nullptr);
     }
 
+    std::function<void(const QJsonObject &)> created;
+
     void remember()
     {
         if (root.isEmpty() || invalid || !tree->isEnabled()) return;
@@ -163,6 +176,26 @@ private:
             else find->click();
         }
         return true;
+    }
+
+    void newFile()
+    {
+        if (!add->isEnabled() || !created) return;
+        auto *folder = tree->currentItem();
+        if (folder && !folder->isSelected()) return;
+        if (folder && folder->data(0, Qt::UserRole).toJsonObject()["kind"] == "file") folder = folder->parent();
+        const auto key = folder ? folder->data(0, Qt::UserRole).toJsonObject()["key"].toObject() : QJsonObject{};
+        if (folder && key.isEmpty()) return;
+        auto *dialog = new FileCreate(window(), guard, id, root, path(folder), key);
+        // Changing project, losing storage or replacing the tree must fence
+        // the review without destroying the draft or aborting publication.
+        connect(this, &QObject::destroyed, dialog, &FileCreate::invalidate);
+        connect(dialog, &QDialog::accepted, this, [this, dialog] {
+            if (!dialog->created.isEmpty()) {
+                QTimer::singleShot(0, this, [reveal = created, key = dialog->created] { reveal(key); });
+            }
+        });
+        dialog->open();
     }
 
     void lookup()
@@ -258,6 +291,7 @@ private:
     {
         find->setEnabled(!invalid && !inFlight && !root.isEmpty() && tree->isEnabled());
         auto *item = tree->currentItem();
+        if (add) add->setEnabled(find->isEnabled() && (!item || (item->isSelected() && !version(item).isEmpty())));
         if (!item || !item->isSelected() || invalid || !tree->isEnabled()) {
             open->setEnabled(false);
             trail->select({}, nullptr, {});
@@ -352,7 +386,7 @@ private:
         tree->setCurrentItem(nullptr);
         tree->setEnabled(false);
         selection();
-        state->setText(message);
+        state->setText(justCreated ? "File created. " + message : message);
     }
 
     void load(QTreeWidgetItem *folder, QTreeWidgetItem *more = nullptr)
@@ -378,6 +412,7 @@ private:
         }
         ++inFlight;
         find->setEnabled(false);
+        if (add) add->setEnabled(false);
         QJsonObject query = cursor;
         const bool earlier = query.take("earlier").toBool();
         if (!wanted.isEmpty()) query["around"] = QString::fromLatin1(wanted);
@@ -479,8 +514,15 @@ private:
                 tree->setEnabled(true);
                 tree->setCurrentItem(match);
                 located = true;
-                state->setText("Local · " + root + (expected.isEmpty() ? "\nCurrent path · may differ from the staged version" : "\nLocated the selected working revision"));
+                state->setText("Local · " + root + (justCreated ? "\nCreated · selected the new file revision" :
+                    expected.isEmpty() ? "\nCurrent path · may differ from the staged version" : "\nLocated the selected working revision"));
+                justCreated = false;
                 tree->scrollToItem(match, QAbstractItemView::PositionAtCenter);
+                // Qt centers the whole Name column, including the width of
+                // unrelated long names. Keep this row's disclosure and prefix.
+                int depth = 0;
+                for (auto *item = match; item; item = item->parent()) ++depth;
+                tree->horizontalScrollBar()->setValue(qMax(0, depth * tree->indentation() - tree->viewport()->width() / 3));
                 if (window()->focusWidget() == this) tree->setFocus();
             } else if (first && (advance || key.isEmpty())) {
                 tree->setCurrentItem(first);
@@ -498,6 +540,7 @@ private:
     bool restoring = false, incomplete = false;
     const bool hidden;
     const std::function<bool(const QString &)> verifyRoot;
+    bool justCreated;
     QString expected;
     QList<QByteArray> remaining;
     bool invalid = false, located = false;
@@ -513,6 +556,7 @@ private:
     ProjectPreview::Snapshot snapshot;
     FileTrail *trail = new FileTrail(tree);
     QPlainTextEdit *detail = new QPlainTextEdit;
+    QPushButton *add = nullptr;
     QPushButton *find = new QPushButton("Find file…");
     QPushButton *open = new QPushButton("Read private text…");
 };

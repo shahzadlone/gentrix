@@ -1,5 +1,6 @@
 //! Resolve without entering the directory, enumerating its contents or invoking
 //! project tools. A launch uses the pinned descriptor, never a second path lookup.
+pub mod files;
 use super::*;
 use std::time::UNIX_EPOCH;
 

@@ -40,6 +40,157 @@ class Projects(LocalDesk):
         return sp.check_output(['/usr/bin/git', *args], cwd=root, input=data, timeout=5,
                                env=dict(self.env, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null')).decode().strip()
 
+    def create_request(self, project, draft, plan=None, failure=None):
+        owner = self.layout()['instance'] if plan is None else plan['instance']
+        command = ['files-create', project, plan['operation'], plan['review']] if plan else ['files-create-review', project]
+        data = draft if isinstance(draft, bytes) else json.dumps(draft).encode()
+        return json.loads(self.cli(*command, '--instance', owner['boot'], owner['keeper'], data=data, failure=failure))
+
+    def test_file_create_review_binds_private_contents_and_replays_only_the_receipt(self):
+        root = self.root / 'saved'
+        root.mkdir()
+        project = self.add(root)
+        before = self.layout()
+        draft = dict(folder=None, name='-private-$x;🞄.txt', text='secret line\r\n\u00a0' + 'é' * 32760)
+        path = root / draft['name']
+        plan = self.create_request(project, draft)
+        self.assertFalse(path.exists())
+        self.assertEqual(int(plan['bytes']), len(draft['text'].encode()))
+        self.assertEqual(base64.b64decode(plan['path']), os.fsencode(path.name))
+        self.assertNotIn('secret', json.dumps(plan))
+        self.cli('inspect', plan['operation'], failure='Missing')
+        for edit in [dict(text='newer text'), dict(name='elsewhere')]:
+            self.create_request(project, dict(draft, **edit), plan, 'Stale')
+        self.create_request(project, draft, dict(plan, operation=OP), 'Stale')
+        self.assertEqual(list(root.iterdir()), [])
+        self.restart()
+        result = self.create_request(project, draft, plan)
+        self.assertEqual(result['operation'], plan['operation'])
+        self.assertEqual(result['selection']['path'], plan['path'])
+        self.assertEqual(path.read_bytes(), draft['text'].encode())
+        self.assertEqual(path.stat().st_mode & 0o7777, 0o600)
+        self.assertEqual(path.stat().st_nlink, 1)
+        self.assertEqual(json.loads(self.cli('files-read', project, data=json.dumps(result['selection']).encode()))['content'], draft['text'])
+        receipt = json.loads(self.cli('inspect', plan['operation']))['file_created']
+        self.assertEqual(receipt['version'], result['selection']['version'])
+        self.assertEqual(receipt['project'], project)
+        self.assertNotIn('private', json.dumps(receipt))
+        self.assertNotIn('secret', json.dumps(receipt))
+        self.assertEqual(self.layout(), before)
+        path.unlink()
+        self.restart()
+        self.assertEqual(self.create_request(project, draft, plan), result)
+        self.assertFalse(path.exists())
+        self.create_request(project, dict(draft, text='different'), plan, 'Conflict')
+        self.restart(cold=True)
+        self.create_request(project, draft, plan, 'Stale')
+        self.assertEqual(json.loads(self.cli('inspect', plan['operation']))['file_created'], receipt)
+        self.assertFalse(path.exists())
+
+    def test_file_create_parent_identity_revision_permissions_and_links(self):
+        root = self.root / 'project'
+        folder = root / 'notes'
+        folder.mkdir(parents=True)
+        project = self.add(root)
+        key = json.loads(self.cli('files', project, data=b'{}'))['entries'][0]['key']
+        draft = dict(folder=key, name='.review', text='draft')
+        plan = self.create_request(project, draft)
+        target = folder / draft['name']
+        target.write_text('another writer')
+        self.create_request(project, draft, plan, 'Conflict')
+        self.assertEqual(target.read_text(), 'another writer')
+        target.unlink()
+        # Make the directory metadata change explicit even on coarse clocks.
+        os.utime(folder, (1, 1))
+        self.create_request(project, draft, plan, 'Stale')
+        self.assertFalse(target.exists())
+        for mode in (0o555, 0o770, 0o707):
+            folder.chmod(mode)
+            self.create_request(project, draft, failure='Denied')
+        folder.chmod(0o700)
+        outside = self.root / 'outside'
+        outside.mkdir()
+        plan = self.create_request(project, draft)
+        old = folder.rename(root / 'old')
+        folder.symlink_to(outside)
+        self.create_request(project, draft, plan, 'Stale')
+        self.assertEqual(list(outside.iterdir()), [])
+        folder.unlink()
+        folder.mkdir()
+        self.create_request(project, draft, plan, 'Stale')
+        self.assertFalse(target.exists())
+        self.assertEqual(list(old.iterdir()), [])
+        folder.rmdir()
+        old.rename(folder)
+        plan = self.create_request(project, draft)
+        result = self.create_request(project, draft, plan)
+        self.assertEqual(base64.b64decode(result['selection']['path']), b'notes/.review')
+        self.assertEqual(target.read_bytes(), b'draft')
+        other = dict(draft, name='after')
+        plan = self.create_request(project, other)
+        root.rename(self.root / 'earlier')
+        folder.mkdir(parents=True)
+        self.create_request(project, other, plan, 'Stale')
+        self.assertEqual(list(folder.iterdir()), [])
+        self.assertFalse((self.root / 'earlier/notes/after').exists())
+
+    def test_file_create_rejects_unsafe_names_unavailable_slots_and_invalid_drafts(self):
+        root = self.root / 'plain'
+        root.mkdir()
+        project = self.add(root)
+        draft = dict(folder=None, name='plain', text='')
+        for name in ['', '.', '..', '.git', '.GiT', 'dir/child', '/absolute', 'NUL\0suffix', 'a\n', '\u202ename', 'à' * 128]:
+            self.create_request(project, dict(draft, name=name), failure='Invalid')
+        for data in [dict(draft, extra=True), dict(draft, text='\0'), dict(name='missing', text=''),
+                     b'{"name":"x","name":"y","folder":null,"text":""}', b'{"text":"\xff","name":"x","folder":null}']:
+            self.create_request(project, data, failure='Invalid')
+        for path in [b'.git', b'..', b'link/../actual', b'/absolute', b'a//b', b'a\0b']:
+            folder = dict(path=base64.b64encode(path).decode(), version='fake')
+            self.create_request(project, dict(draft, folder=folder), failure='Invalid')
+        self.create_request(project, dict(draft, text='x' * 65537), failure='Exhausted')
+        self.create_request(project, b' ' * (416 * 1024 + 1), failure='Exhausted')
+        self.assertEqual(list(root.iterdir()), [])
+        (root / 'dir').mkdir()
+        (root / 'broken').symlink_to('absent')
+        (root / 'link').symlink_to(self.root)
+        os.mkfifo(root / 'pipe')
+        for name in ['dir', 'link', 'broken', 'pipe']:
+            self.create_request(project, dict(draft, name=name), failure='Conflict')
+        self.assertFalse((root / 'absent').exists())
+        for name, text in [('empty', ''), ('é' * 127 + 'x', '\x01' * 65536)]:
+            value = dict(draft, name=name, text=text)
+            self.create_request(project, value, self.create_request(project, value))
+            self.assertEqual((root / name).read_bytes(), text.encode())
+        plan = self.create_request(project, draft)
+        (self.root / 'state/gentrix/layouts').chmod(0o750)
+        self.create_request(project, draft, plan, 'StorageBlocked')
+        self.assertFalse((root / 'plain').exists())
+
+    def test_file_create_concurrent_reviewed_writers_cannot_replace_each_other(self):
+        root = self.root / 'contended'
+        root.mkdir()
+        project = self.add(root)
+        drafts = [dict(name='one file', folder=None, text=str(i) * 65536) for i in range(5)]
+        plans = [self.create_request(project, draft) for draft in drafts]
+        def submit(i):
+            plan = plans[i]
+            owner = plan['instance']
+            outcome = sp.run([self.bin / 'gentrix', 'files-create', project, plan['operation'], plan['review'],
+                              '--instance', owner['boot'], owner['keeper']], input=json.dumps(drafts[i]).encode(),
+                             cwd=self.root, env=self.env, capture_output=True, timeout=10)
+            return json.loads(outcome.stdout)
+        with ThreadPoolExecutor(max_workers=len(plans)) as pool:
+            outcomes = list(pool.map(submit, range(len(plans))))
+        winners = [i for i, result in enumerate(outcomes) if 'selection' in result]
+        self.assertEqual(len(winners), 1, outcomes)
+        winner = winners[0]
+        for i, result in enumerate(outcomes):
+            if i != winner:
+                self.assertIn(result['refused'], ['stale', 'conflict'])
+        self.assertEqual([p.name for p in root.iterdir()], ['one file'])
+        self.assertEqual((root / 'one file').read_text(), drafts[winner]['text'])
+        self.assertEqual(submit(winner), outcomes[winner])
+
     def test_files_plain_project_escaped_paths_and_physical_revision_guards(self):
         root = self.root / 'plain'
         folder = root / 'nested'

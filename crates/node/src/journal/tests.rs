@@ -435,6 +435,47 @@ fn interrupted_receipt_requires_a_unique_published_exact_opening() {
 }
 
 #[test]
+fn interrupted_file_creation_remains_unknown_without_a_keeper_or_a_layout() {
+    use NativePhase::{Lookup, Reserve};
+    let dir = Temp::new();
+    let instance = parked().1.instance;
+    let mut storage = dir.open(instance);
+    let (review, identity) =
+        gentrix_local::project::review(dir.0.to_string_lossy().into_owned()).unwrap();
+    let id = ProjectId::new(23).unwrap();
+    let saved = Project {
+        id,
+        root: review.root,
+        identity,
+    };
+    let adopt = Transaction::Adopt(op(1), [1; 32], Ok(saved));
+    assert!(matches!(
+        known(&mut storage, instance, adopt),
+        Outcome::Adopted(_)
+    ));
+    let file = |phase| Transaction::FileCreate(op(2), [7; 32], id, phase);
+    assert!(matches!(
+        transact(&mut storage, instance, file(Reserve)).unwrap(),
+        Decision::Dispatch(_)
+    ));
+    drop(storage);
+    let mut reopened = dir.open(instance);
+    for tx in [file(Lookup), file(Reserve), Transaction::Inspect(op(2))] {
+        assert_eq!(
+            known(&mut reopened, instance, tx),
+            Outcome::Refused(Refusal::Unknown)
+        );
+    }
+    let different = Transaction::FileCreate(op(2), [8; 32], id, Lookup);
+    assert_eq!(
+        known(&mut reopened, instance, different),
+        Outcome::Refused(Refusal::Conflict)
+    );
+    assert_eq!(reopened.pending.len(), 1);
+    assert_eq!(reopened.db.remaining(), CAPACITY - 2);
+}
+
+#[test]
 fn pending_reorder_is_never_dispatched_twice_or_reconciled() {
     use NativePhase::*;
     let dir = Temp::new();

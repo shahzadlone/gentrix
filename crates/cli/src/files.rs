@@ -2,27 +2,22 @@
 //! as a pathspec, a URL, a shell command or a path outside the saved root.
 mod find;
 use super::*;
-use crate::project_file::{Name, Regular, beneath, request, version};
+use crate::project_file::{Name, Regular, request};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use gentrix_local::project;
+use gentrix_local::project::{
+    self,
+    files::{beneath, decode, hash, stamp, version},
+};
+use gentrix_protocol::FileKey as Key;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     ffi::{CString, OsString},
-    fs::{self, File, Metadata},
+    fs::{self, File},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
-    time::UNIX_EPOCH,
 };
 
 const PAGE: usize = 128;
 const MAX_ENTRIES: usize = 8192;
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Key {
-    path: String,
-    version: String,
-}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,56 +59,6 @@ struct Observation<T> {
     selection: Key,
     #[serde(flatten)]
     evidence: T,
-}
-
-fn decode(key: &Key) -> Result<CString, Refusal> {
-    let raw = STANDARD.decode(&key.path).map_err(|_| Refusal::Invalid)?;
-    if raw.len() >= 4096
-        || raw
-            .split(|c| *c == b'/')
-            .any(|part| matches!(part, b"" | b"." | b".." | b".git"))
-    {
-        return Err(Refusal::Invalid);
-    }
-    CString::new(raw).map_err(|_| Refusal::Invalid)
-}
-
-fn hash(value: impl Serialize) -> Result<String, Refusal> {
-    let mut hash = Sha256::new();
-    serde_json::to_writer(&mut hash, &value).map_err(|_| Refusal::Invalid)?;
-    Ok(format!("sha256:{:x}", hash.finalize()))
-}
-
-pub(super) fn file_version(
-    project: ProjectId,
-    path: &str,
-    meta: &Metadata,
-) -> Result<String, Refusal> {
-    hash(("file", project, path, version(meta)))
-}
-
-fn created(meta: &Metadata) -> Result<std::time::Duration, Refusal> {
-    meta.created()
-        .ok()
-        .and_then(|v| v.duration_since(UNIX_EPOCH).ok())
-        .ok_or(Refusal::Unsupported)
-}
-
-fn stamp(project: &Project, path: &str, meta: &Metadata) -> Result<String, Refusal> {
-    if meta.is_dir() {
-        // A directory survives ordinary edits. Its identity is distinct from
-        // the revision required to continue a particular sorted listing.
-        hash((
-            "folder",
-            project.id,
-            path,
-            meta.dev(),
-            meta.ino(),
-            created(meta)?,
-        ))
-    } else {
-        file_version(project.id, path, meta)
-    }
 }
 
 fn entry(

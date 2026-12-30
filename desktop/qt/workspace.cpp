@@ -1766,7 +1766,7 @@ public:
             connect(button, &QPushButton::clicked, this, [this, body, button](bool open) {
                 if (!panel) {
                     panel = new ProjectInspector([this] { (files->isChecked() ? files : changes)->click(); },
-                                                 [this] { files->click(); });
+                                                 [this] { files->click(); }, !this->readOnly);
                     body->addWidget(panel);
                 }
                 inspectorViews.insert(currentSpace, open ? button : nullptr);

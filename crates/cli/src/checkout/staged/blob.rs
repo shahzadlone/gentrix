@@ -1,6 +1,7 @@
 //! A path and side select an object from a fresh comparison. Never interpret
 //! a caller's path as a pathspec or their object ID as a Git revision.
 use super::*;
+use gentrix_local::project::files::MAX_TEXT;
 use serde::Deserialize;
 
 #[derive(Serialize, Deserialize)]

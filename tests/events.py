@@ -84,6 +84,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['layout.interrupted']['blocked'])
         self.assertTrue(methods['shell.split_directory']['blocked'])
         self.assertTrue(methods['gents.reorder']['blocked'])
+        self.assertTrue(methods['files.create']['blocked'])
         self.assertFalse(methods['gents.queue']['blocked'])
         self.assertFalse(methods['gents.inbox']['blocked'])
         self.assertFalse(methods['gents.questions']['blocked'])
@@ -826,6 +827,30 @@ raise SystemExit(13)
         (self.root / 'state/gentrix/layouts').chmod(0o750)
         self.assertEqual(rpc(transfer_pane=request), {'refused': 'storage_blocked'})
         self.assertEqual(rpc(observe=dict(tab=None))['observation'], cut)
+
+    def test_file_creation_requires_negotiation_and_an_installed_review_client(self):
+        root = self.root / 'saved'
+        root.mkdir()
+        review = json.loads(self.cli('project-review', root))
+        project = self.cli('project-add', root, review['review'])
+        owner = self.events()['snapshot']['layout']['instance']
+        draft = dict(folder=None, name='one', text='private')
+        request = dict(instance=owner, operation=OP, project=project, draft=draft)
+        with self.assertRaises(EOFError):
+            self.connect(['project.inspect'])(create_file=dict(request=request, review=None))
+        rpc = self.connect(['files.create', 'run.inspect'])
+        for token in [None, 'a' * 64]:
+            self.assertEqual(rpc(create_file=dict(request=request, review=token)), {'refused': 'denied'})
+        self.assertEqual(list(root.iterdir()), [])
+        self.cli('inspect', OP, failure='Missing')
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        data = json.dumps(draft).encode()
+        plan = json.loads(self.cli('files-create-review', project, *guard, data=data))
+        op = plan['operation']
+        self.cli('files-create', project, op, plan['review'], *guard, data=data)
+        for client in [self.connect(['run.inspect']), rpc]:
+            self.assertEqual(client(inspect=dict(operation=op)), {'refused': 'unsupported'})
+        self.assertEqual((root / 'one').read_text(), 'private')
 
     def test_project_launch_requires_exact_catalog_record_and_preserves_old_clients(self):
         root = self.root / 'adopted'

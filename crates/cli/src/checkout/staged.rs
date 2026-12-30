@@ -3,8 +3,9 @@ mod blob;
 mod diff;
 mod working;
 use super::*;
-use crate::project_file::{Content, MAX_TEXT, Name, Regular, request, version};
+use crate::project_file::{Content, Name, Regular, request};
 use base64::{Engine, engine::general_purpose::STANDARD};
+use gentrix_local::project::files::version;
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, fs::Metadata};
 

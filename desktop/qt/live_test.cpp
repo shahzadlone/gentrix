@@ -10472,6 +10472,115 @@ private slots:
         tree->setFocus();
     }
 
+    static void fileCreation(QWidget *desk, QPlainTextEdit *origin)
+    {
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *files = desk->findChild<QPushButton *>("files");
+        files->click();
+        auto *tree = desk->findChild<QTreeWidget *>("filesTree");
+        QTRY_VERIFY(tree && tree->isEnabled() && !tree->findItems("notes", Qt::MatchExactly).isEmpty());
+        tree->setCurrentItem(tree->findItems("notes", Qt::MatchExactly).first());
+        auto *add = desk->findChild<QPushButton *>("filesNew");
+        QTRY_VERIFY(add && add->isEnabled());
+        QTest::keyClick(add, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "fileCreate");
+        auto *dialog = modal();
+        auto *name = dialog->findChild<QLineEdit *>("newFileName");
+        auto *draft = dialog->findChild<QPlainTextEdit *>("newFileText");
+        auto *review = dialog->findChild<QPushButton *>("newFileReview");
+        auto *create = dialog->findChild<QPushButton *>("newFileCreate");
+        auto *state = dialog->findChild<QLabel *>("newFileState");
+        const auto destination = dialog->findChild<QPlainTextEdit *>("newFileDestination")->toPlainText();
+        QVERIFY(destination.contains("Tree A/work") && destination.contains("Folder: notes"));
+        QVERIFY(!create->isEnabled() && !review->isEnabled());
+        name->setText("../unsafe");
+        QVERIFY(!review->isEnabled());
+        name->setText("shared.txt");
+        draft->setPlainText(QString(32769, QChar(0xe9)));
+        QVERIFY(!review->isEnabled());
+        const QString text = "first line\nprivate\u00a0draft\n";
+        draft->setPlainText(text);
+        QTest::keyClick(review, Qt::Key_Space);
+        QTRY_VERIFY(create->isEnabled());
+        QTest::keyClick(name, Qt::Key_Return);
+        QVERIFY(create->isEnabled() && !QFile::exists("Tree A/work/notes/shared.txt"));
+        draft->insertPlainText("new");
+        QVERIFY(!create->isEnabled() && review->isEnabled());
+        draft->undo();
+        QVERIFY(!create->isEnabled());
+        QTest::keyClick(review, Qt::Key_Space);
+        QTRY_VERIFY(create->isEnabled());
+        QFile racing("Tree A/work/notes/shared.txt");
+        QVERIFY(racing.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+        QCOMPARE(racing.write("other writer"), 12);
+        racing.close();
+        QTest::keyClick(create, Qt::Key_Space);
+        QTRY_VERIFY(state->text().contains("already exists"));
+        QVERIFY(review->isEnabled() && !create->isEnabled() && !draft->isReadOnly());
+        QVERIFY(racing.open(QIODevice::ReadOnly));
+        QCOMPARE(racing.readAll(), "other writer");
+        QCOMPARE(name->text(), "shared.txt");
+        name->setText(".my notes.txt");
+        QTest::keyClick(review, Qt::Key_Space);
+        QTRY_VERIFY(create->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".create.png", "PNG"));
+        QTest::keyClick(create, Qt::Key_Space);
+        const auto operation = state->text().section("Operation: ", 1);
+        QCOMPARE(operation.size(), 32);
+        QVERIFY(!create->isEnabled() && draft->isReadOnly());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        auto *panel = desk->findChild<QWidget *>("changesPanel");
+        QTRY_VERIFY(panel->findChild<QLabel *>("filesState")->text().contains("Created ·"));
+        tree = panel->findChild<QTreeWidget *>("filesTree");
+        QVERIFY(tree->currentItem() && tree->currentItem()->parent());
+        QCOMPARE(tree->currentItem()->text(0), ".my notes.txt");
+        QCOMPARE(tree->currentItem()->parent()->text(0), "notes");
+        QVERIFY(tree->visualItemRect(tree->currentItem()).left() >= 0);
+        QVERIFY(panel->findChild<QCheckBox *>("filesHidden")->isChecked());
+        QVERIFY(!panel->findChild<QPlainTextEdit *>("selectionText")->isVisible());
+        QFile result("Tree A/work/notes/.my notes.txt");
+        QVERIFY(result.open(QIODevice::ReadOnly));
+        QCOMPARE(result.readAll(), text.toUtf8());
+        QVERIFY(!QFile::exists("Tree B/work/notes/.my notes.txt"));
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".created.png", "PNG"));
+        tree->setFocus();
+        QTest::keyClick(tree, Qt::Key_Up, Qt::AltModifier);
+        QTest::keyClick(tree, Qt::Key_Up, Qt::AltModifier);
+        QVERIFY(!tree->currentItem());
+        panel->findChild<QPushButton *>("filesNew")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "fileCreate");
+        dialog = modal();
+        QVERIFY(dialog->findChild<QPlainTextEdit *>("newFileDestination")->toPlainText().contains("Project root"));
+        dialog->findChild<QLineEdit *>("newFileName")->setText("untouched");
+        draft = dialog->findChild<QPlainTextEdit *>("newFileText");
+        draft->setPlainText("retain me");
+        dialog->findChild<QPushButton *>("newFileReview")->click();
+        QTRY_VERIFY(dialog->findChild<QPushButton *>("newFileCreate")->isEnabled());
+        panel->findChild<QPushButton *>("changesRefresh")->click();
+        QTRY_VERIFY(!dialog->findChild<QPushButton *>("newFileCreate")->isEnabled());
+        QVERIFY(!dialog->findChild<QPushButton *>("newFileReview")->isEnabled());
+        QCOMPARE(draft->toPlainText(), "retain me");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        QVERIFY(!QFile::exists("Tree A/work/untouched"));
+        files->click();
+        desk->findChild<QPushButton *>("operations")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "operationsDialog");
+        auto *id = modal()->findChild<QLineEdit *>("operationId");
+        QTRY_VERIFY(id->isEnabled());
+        id->setText(operation);
+        modal()->findChild<QPushButton *>("inspectOperation")->click();
+        auto *details = modal()->findChild<QPlainTextEdit *>("operationDetails");
+        QTRY_VERIFY(details->toPlainText().contains("File creation recorded"));
+        QVERIFY(!details->toPlainText().contains(".my notes.txt"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QTRY_VERIFY(origin->hasFocus() && origin->toPlainText().contains("echo source-draft"));
+    }
+
     void projectOriginals()
     {
         const bool move = panes[5] == "move";
@@ -11130,6 +11239,9 @@ private slots:
             QTRY_VERIFY(other->findChild<QTreeWidget *>("stagedRows") && other->findChild<QTreeWidget *>("stagedRows")->currentItem());
             QCOMPARE(other->findChild<QTreeWidget *>("stagedRows")->currentItem()->text(1), "selected-A");
             QVERIFY(!other->findChild<QCheckBox *>("hideTests")->isChecked());
+            observer->findChild<QPushButton *>("files")->click();
+            QTRY_VERIFY(other->findChild<QTreeWidget *>("filesTree") && other->findChild<QTreeWidget *>("filesTree")->currentItem());
+            QVERIFY(!other->findChild<QPushButton *>("filesNew"));
             QVERIFY(panel->findChild<QCheckBox *>("hideTests")->isChecked());
             QCOMPARE(selected("stagedRows", 1), "zy-conflict");
         }
@@ -11150,6 +11262,7 @@ private slots:
         QTRY_VERIFY(!panel->isVisible() && !changes->isChecked());
         QVERIFY(!panel->findChild<QTreeWidget *>("stagedRows"));
         QTRY_VERIFY(origin->hasFocus());
+        if (!move) fileCreation(desk.get(), origin);
     }
 
     static void compareLayouts(QWidget *dialog, QPlainTextEdit *unified, const QString &capture)

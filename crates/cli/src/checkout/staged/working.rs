@@ -1,6 +1,7 @@
 //! Porcelain v2 with renames disabled. A working-tree observation is neither
 //! an atomic file snapshot nor permission to overwrite any of these paths.
 use super::*;
+use gentrix_local::project::files::{file_version, version};
 use std::ffi::CString;
 mod compare;
 
@@ -283,11 +284,8 @@ pub(super) fn read<'a>(
                 {
                     let token = stamp(pin, &index, row, file.as_ref())?;
                     if let Some(file) = file {
-                        row.file_version = Some(crate::files::file_version(
-                            project,
-                            &row.path.bytes,
-                            &file.before,
-                        )?);
+                        row.file_version =
+                            Some(file_version(project, &row.path.bytes, &file.before)?);
                         row.version = Some(token);
                     } else {
                         row.deletion = Some(token);

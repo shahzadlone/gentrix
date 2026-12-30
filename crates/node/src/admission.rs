@@ -193,6 +193,7 @@ pub(super) fn open_at(
     let mut needs_checkpoint = false;
     let mut has_layout_intent = false;
     let mut node_only = HashSet::new();
+    let mut file_projects = HashSet::new();
     let mut projects = Vec::new();
     let mut rescues = journal::Rescues::new();
     let mut pending = Vec::new();
@@ -219,13 +220,18 @@ pub(super) fn open_at(
             // outstanding hold, or explain the presence of a layout.
             node_only.insert(operation);
         }
+        if let Some(project) = intent.file_create {
+            file_projects.insert(project);
+        }
         if let Some(body) = record.receipt {
             match decode_receipt(&body, &intent, operation)? {
                 Outcome::Adopted(p) => {
                     projects::check(&projects, &p).map_err(|_| damaged())?;
                     projects.push(p);
                 }
-                Outcome::Refused(_) | Outcome::GentsReordered(_) => return Ok(()),
+                Outcome::Refused(_) | Outcome::GentsReordered(_) | Outcome::FileCreated(_) => {
+                    return Ok(());
+                }
                 Outcome::Opened(target) if Some(target.instance) == prior => {
                     needs_checkpoint = true;
                     openings
@@ -253,6 +259,9 @@ pub(super) fn open_at(
         Ok(())
     })?;
     if !missing.is_empty()
+        || file_projects
+            .iter()
+            .any(|id| !projects.iter().any(|p| p.id == *id))
         || rescues
             .keys()
             .any(|key| !db.contains(key.hold()) || node_only.contains(&key.hold()))

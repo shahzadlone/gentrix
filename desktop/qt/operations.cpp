@@ -37,6 +37,10 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance, const QStr
         return "Refused: " + refusal + ". No retry was sent.";
     if (data["adopted"].isObject())
         return "Project adoption recorded.\nProject: " + data["adopted"].toObject()["id"].toString();
+    const auto file = data["file_created"].toObject();
+    if (file["operation"] == operation && file["instance"] == instance)
+        return "File creation recorded. This does not confirm the current file or its contents."
+            "\nProject: " + file["project"].toString() + "\nCreated version: " + file["version"].toString();
     const auto reordered = data["gents_reordered"].toObject();
     if (reordered["instance"] == instance && reordered["operation"] == operation) {
         QByteArray binding;

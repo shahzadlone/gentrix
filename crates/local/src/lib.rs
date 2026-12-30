@@ -360,6 +360,7 @@ fn node_only(name: &str) -> bool {
         "operation.pending"
             | "layout.interrupted"
             | "storage.footprint"
+            | "files.create"
             | "gents.read"
             | "gents.requests"
             | "gents.inbox"
@@ -398,6 +399,7 @@ fn method(action: &Action) -> &'static str {
         Action::Allocation { .. } => "operation.finish",
         Action::Projects {} | Action::ReviewProject { .. } => "project.inspect",
         Action::AdoptProject { .. } => "project.adopt",
+        Action::CreateFile { .. } => "files.create",
         Action::OpenProject { .. } | Action::SplitProject { .. } => "project.open",
         Action::OpenIn { .. } => "space.open",
         Action::CreateSpace { .. } => "space.create",
@@ -818,6 +820,7 @@ impl Channel {
             Outcome::Changed(c) if c.closed.is_some() => !supports("pane.close"),
             Outcome::Located(l) if l.closed.is_some() => !supports("pane.close"),
             Outcome::GentsReordered(_) => !supports("gents.reorder") || !self.review_client()?,
+            Outcome::FileCreated(_) => !supports("files.create") || !self.review_client()?,
             Outcome::TransferredPane(_) => !supports("pane.transfer"),
             Outcome::MovedTabs(_) => !supports("tab.move_many"),
             Outcome::ParkedTabs(_) => !supports("tab.park_many"),

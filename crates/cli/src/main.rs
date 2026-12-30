@@ -3,6 +3,7 @@ mod arrange;
 mod attention;
 mod checkout;
 mod config;
+mod create_file;
 mod describe;
 mod events;
 mod files;
@@ -69,6 +70,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix files PROJECT_ID [--instance BOOT KEEPER]  (directory request on stdin; {} for root)\n\
   gentrix files-find PROJECT_ID [--instance BOOT KEEPER]  (query and hidden on stdin; file names only)\n\
   gentrix files-check PROJECT_ID [--instance BOOT KEEPER]  (path and version on stdin; metadata only)\n\
+  gentrix files-create-review PROJECT_ID --instance BOOT KEEPER  (folder, name and text on stdin)\n\
+  gentrix files-create PROJECT_ID OPERATION REVIEW --instance BOOT KEEPER  (same draft on stdin)\n\
   gentrix files-read PROJECT_ID [--instance BOOT KEEPER]  (path and version on stdin; private text)\n\
   gentrix checkout PROJECT_ID [--instance BOOT KEEPER]  (read Git identity and base only)\n\
   gentrix working PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (unstaged and untracked paths, no file contents)\n\
@@ -413,14 +416,49 @@ fn run() -> io::Result<()> {
             }),
         ),
         (
-            "pending" | "inspect" | "projects" | "checkout" | "project-review" | "project-add"
-            | "processes" | "resources" | "temporary" | "finish-review" | "finish" | "health"
-            | "footprint" | "cache" | "events" | "recovery-evidence" | "recovery-review"
-            | "recovery-shell" | "route" | "describe" | "gents" | "park-review"
-            | "move-pane-review" | "map" | "directory-review" | "search" | "search-output"
-            | "arrange-review" | "arrange" | "worktrees" | "worktree-review" | "staged"
-            | "staged-read" | "staged-diff" | "working" | "working-read" | "working-diff" | "files"
-            | "files-read" | "files-find" | "files-check",
+            "pending"
+            | "inspect"
+            | "projects"
+            | "checkout"
+            | "project-review"
+            | "project-add"
+            | "processes"
+            | "resources"
+            | "temporary"
+            | "finish-review"
+            | "finish"
+            | "health"
+            | "footprint"
+            | "cache"
+            | "events"
+            | "recovery-evidence"
+            | "recovery-review"
+            | "recovery-shell"
+            | "route"
+            | "describe"
+            | "gents"
+            | "park-review"
+            | "move-pane-review"
+            | "map"
+            | "directory-review"
+            | "search"
+            | "search-output"
+            | "arrange-review"
+            | "arrange"
+            | "worktrees"
+            | "worktree-review"
+            | "staged"
+            | "staged-read"
+            | "staged-diff"
+            | "working"
+            | "working-read"
+            | "working-diff"
+            | "files"
+            | "files-read"
+            | "files-find"
+            | "files-check"
+            | "files-create-review"
+            | "files-create",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -701,6 +739,12 @@ fn run() -> io::Result<()> {
         ("files", [id]) => files::list(&mut client, id)?,
         ("files-find", [id]) => files::search(&mut client, id)?,
         ("files-check", [id]) => files::check(&mut client, id)?,
+        ("files-create-review", [id]) if expected.is_some() => {
+            create_file::run(&mut client, id, None)?
+        }
+        ("files-create", [id, operation, token]) if expected.is_some() => {
+            create_file::run(&mut client, id, Some((operation, token)))?
+        }
         ("files-read", [id]) => files::preview(&mut client, id)?,
         ("checkout", [id]) => checkout::show(&mut client, id)?,
         (command @ ("working-diff" | "staged-diff"), [id, pin, options @ ..]) => {

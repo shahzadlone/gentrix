@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 mod admission;
+mod create_file;
 mod gents;
 mod journal;
 mod projects;
@@ -31,6 +32,8 @@ struct Intent {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     gents_reorder: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    file_create: Option<ProjectId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     adoption: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rescue: Option<journal::Rescue>,
@@ -44,6 +47,7 @@ impl Intent {
             digest,
             transfer: false,
             gents_reorder: false,
+            file_create: None,
             adoption: None,
             rescue: None,
         }
@@ -54,6 +58,7 @@ impl Intent {
         let markers = [
             intent.transfer,
             intent.gents_reorder,
+            intent.file_create.is_some(),
             intent.adoption.is_some(),
             intent.rescue.is_some(),
         ];
@@ -64,7 +69,7 @@ impl Intent {
     }
 
     fn for_keeper(&self) -> bool {
-        !self.gents_reorder && self.adoption.is_none()
+        !self.gents_reorder && self.adoption.is_none() && self.file_create.is_none()
     }
 }
 
@@ -85,6 +90,7 @@ enum Transaction {
         edit: Option<Edit>,
     },
     Native(OperationId, [u8; 32], NativePhase),
+    FileCreate(OperationId, [u8; 32], ProjectId, NativePhase),
     Journal,
     Pending,
     Adopt(OperationId, [u8; 32], Result<Project, Refusal>),
@@ -96,6 +102,7 @@ enum Transaction {
     Publish(OperationId, String, Box<Outcome>, Option<Layout>),
 }
 enum Decision {
+    FileScope(Project),
     Dispatch(String),
     Reconcile(OperationId, String),
     Known(Outcome),
@@ -117,6 +124,7 @@ fn lookup(
             || intent.digest != expected.digest
             || intent.transfer != expected.transfer
             || intent.gents_reorder != expected.gents_reorder
+            || intent.file_create != expected.file_create
             || intent.adoption != expected.adoption
         {
             return Ok(Decision::Known(Outcome::Refused(Refusal::Conflict)));
@@ -129,9 +137,9 @@ fn lookup(
         Ok(Decision::Known(decode_receipt(
             &receipt, &intent, operation,
         )?))
-    } else if intent.gents_reorder {
-        // The keeper cannot witness a native dispatch. Absence of a signed
-        // result is ambiguous even if the issuer now shows another order.
+    } else if intent.gents_reorder || intent.file_create.is_some() {
+        // Neither a current file nor the current native queue can prove
+        // the effect of an interrupted reservation. Never redispatch it.
         Ok(Decision::Known(Outcome::Refused(Refusal::Unknown)))
     } else if intent.for_keeper() {
         Ok(Decision::Reconcile(operation, record.intent))
@@ -186,6 +194,13 @@ fn validate_receipt(result: &Outcome, intent: &Intent, operation: OperationId) -
     }
     let instance = intent.instance;
     let valid = match result {
+        Outcome::FileCreated(receipt) => intent
+            .file_create
+            .is_some_and(|project| receipt.valid(instance, operation, project, intent.digest)),
+        Outcome::Refused(reason) if intent.file_create.is_some() => {
+            create_file::definitive(*reason)
+        }
+        _ if intent.file_create.is_some() => false,
         Outcome::GentsReordered(receipt) => {
             intent.gents_reorder && receipt.valid(instance, operation, intent.digest)
         }
@@ -302,6 +317,29 @@ fn transact(
         }
         Transaction::Adopt(operation, digest, candidate) => {
             projects::adopt(storage, instance, operation, digest, candidate)
+        }
+        Transaction::FileCreate(operation, digest, project, phase) => {
+            let intent = Intent {
+                file_create: Some(project),
+                ..Intent::new(instance, digest)
+            };
+            if matches!(phase, NativePhase::Lookup) {
+                if storage.db.contains(operation) {
+                    return lookup(&mut storage.db, instance, operation, Some(&intent));
+                }
+                return Ok(match storage.projects.iter().find(|p| p.id == project) {
+                    Some(saved) => Decision::FileScope(saved.clone()),
+                    None => Decision::Known(Outcome::Refused(Refusal::Missing)),
+                });
+            }
+            journal::admit(
+                storage,
+                operation,
+                intent,
+                false,
+                matches!(phase, NativePhase::Check),
+                None,
+            )
         }
         Transaction::Native(operation, digest, phase) => {
             let intent = Intent {
@@ -687,6 +725,7 @@ impl Writer {
             _ => return call(peer, action, bytes),
         };
         let (intent, outcome) = match self.apply(txn)? {
+            Decision::FileScope(_) => unreachable!(),
             Decision::Known(outcome) => return Ok(outcome),
             Decision::Dispatch(intent) => (intent, call(peer, action, &[])?),
             Decision::Reconcile(operation, intent) => {
@@ -813,6 +852,7 @@ fn main() -> io::Result<()> {
             if matches!(
                 request.action,
                 Action::ReviewEnd { .. }
+                    | Action::CreateFile { .. }
                     | Action::ReviewStop { .. }
                     | Action::ReviewEmergency(_)
                     | Action::EmergencyStop { .. }
@@ -827,6 +867,10 @@ fn main() -> io::Result<()> {
                 continue;
             }
             let outcome = match request.action {
+                Action::CreateFile { request, review } => {
+                    create_file::run(&writer, instance, request, review)
+                        .unwrap_or_else(Outcome::Refused)
+                }
                 Action::GentsReorder { request, check } => {
                     if client.review_client()? {
                         gents::reorder(&client, &writer, peer.instance, request, check)
