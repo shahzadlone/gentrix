@@ -464,6 +464,96 @@ private slots:
         QTRY_VERIFY(!QApplication::activeModalWidget());
     }
 
+    void lostTransfer()
+    {
+        const auto mode = panes[1];
+        auto desk = makeDesk({}, false);
+        desk->resize(1360, 770);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[3]));
+        auto *survivor = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        auto *leaf = desk->findChild<QWidget *>(panes[3]);
+        auto *input = leaf->findChild<QPlainTextEdit *>();
+        auto *operations = desk->findChild<QPushButton *>("operations");
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QTRY_VERIFY(input->testAttribute(Qt::WA_InputMethodEnabled) && survivor->testAttribute(Qt::WA_InputMethodEnabled));
+        input->setFocus();
+        QTest::keyClicks(input, "draft");
+        QTRY_COMPARE(input->document()->firstBlock().text(), "draft");
+        leaf->findChild<QAction *>("moveFromPane")->trigger();
+        auto *review = QApplication::activeModalWidget();
+        QVERIFY(review && review->objectName() == "transferDialog");
+        auto *apply = review->findChild<QPushButton *>("moveApply");
+        QTRY_VERIFY(apply->isEnabled());
+        apply->click();
+        desk->activateWindow();
+        auto *commit = holdClient(desk.get(), "move-pane");
+        QVERIFY(commit);
+        const auto args = commit->arguments();
+        QCOMPARE(args[8], "new");
+        const auto operation = args.last(), destination = args[9];
+        const QStringList guard{"--instance", args[1], args[2]};
+        commit->closeReadChannel(QProcess::StandardOutput);
+        bool inspected = false, pinned = false;
+        connect(commit, &QProcess::finished, desk.get(), [&, operation, guard] {
+            auto *lookup = holdClient(qApp, "inspect");
+            QVERIFY(lookup);
+            QCOMPARE(lookup->arguments(), QStringList({"inspect", operation}) + guard);
+            inspected = true;
+            if (mode == "unknown") {
+                lookup->closeReadChannel(QProcess::StandardOutput);
+                return;
+            }
+            connect(lookup, &QProcess::finished, desk.get(), [&, guard] {
+                auto *tabs = holdClient(desk.get(), "tabs");
+                QVERIFY(tabs);
+                QCOMPARE(tabs->arguments(), QStringList{"tabs"} + guard);
+                pinned = true;
+            });
+            if (mode == "changed") {
+                QProcess split;
+                split.start(QCoreApplication::applicationDirPath() + "/gentrix", {"split", panes[3], "right", "1", "--", "/bin/cat"});
+                QVERIFY(split.waitForFinished(5000) && !split.exitCode());
+            } else if (mode == "input") {
+                survivor->setFocus();
+                QTest::keyClicks(survivor, "newer");
+            }
+        });
+        QTRY_VERIFY(inspected && operations->isEnabled());
+        QCOMPARE(pinned, mode != "unknown");
+        QTRY_VERIFY(desk->findChild<QWidget *>(destination) && desk->findChild<QWidget *>(destination)->isAncestorOf(input));
+        QCOMPARE(desk->findChildren<QWidget *>(panes[3]).size(), 1);
+        QCOMPARE(input->isVisible(), mode == "lost");
+        if (mode == "lost") {
+            QTRY_VERIFY(input->hasFocus() && notice->text().contains("Pane moved"));
+            QTest::keyClicks(input, "-after");
+            QTRY_COMPARE(input->document()->firstBlock().text(), "draft-after");
+        } else if (mode == "input") {
+            QTRY_VERIFY(survivor->hasFocus());
+            QTRY_COMPARE(survivor->document()->firstBlock().text(), "newer");
+        } else if (mode == "unknown") {
+            QVERIFY2(notice->isVisible() && notice->text().contains("Move not confirmed") && notice->text().contains(operation) &&
+                     notice->text().contains("No retry sent"), qPrintable(notice->text()));
+        } else {
+            QVERIFY(notice->text().contains("Pane move recorded"));
+        }
+        operations->click();
+        auto *history = QApplication::activeModalWidget();
+        QVERIFY(history && history->objectName() == "operationsDialog");
+        auto *rows = history->findChild<QListWidget *>("pendingOperations");
+        QTRY_VERIFY(rows->isEnabled() && rows->count() == 1);
+        QCOMPARE(rows->item(0)->data(Qt::UserRole).toString(), operation);
+        QVERIFY(rows->item(0)->text().contains("Move pane"));
+        rows->setCurrentRow(0);
+        history->findChild<QPushButton *>("inspectOperation")->click();
+        auto *details = history->findChild<QPlainTextEdit *>("operationDetails");
+        QTRY_VERIFY(details->toPlainText().contains("To tab: " + destination + " · Revision: 1"));
+        QVERIFY(details->toPlainText().contains("From tab: " + args[4]) && details->toPlainText().contains(panes[3]));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (mode == "unknown" && !capture.isEmpty()) QVERIFY(history->grab().save(capture + ".pane-move-lookup.png", "PNG"));
+    }
+
     void transferPane()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -19585,6 +19675,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "rearrangeExisting"});
     }
+    if (test.panes.size() == 4 && test.panes.first() == "--lost-transfer")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "lostTransfer"});
     if (test.panes.size() == 2 && test.panes.first() == "--migration")
         return QTest::qExec(&test, QStringList{app.applicationName(), "agentMigration"});
     if (test.panes.size() == 2 && test.panes.first() == "--profile-export")

@@ -194,6 +194,8 @@ private:
         else
             args << "beside" << target["id"].toString() << target["revision"].toString()
                  << anchor->currentData().toString() << side->currentData().toString();
+        const auto owner = layout["instance"].toObject();
+        args << "--instance" << owner["boot"].toString() << owner["keeper"].toString();
         fetch(this, args, [this, ticket = generation](const QJsonObject &result) {
             if (ticket != generation)
                 return;

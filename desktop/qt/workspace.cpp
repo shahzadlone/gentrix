@@ -1999,9 +1999,10 @@ public:
         });
         connect(reload, &QPushButton::clicked, this, std::move(refreshReminders));
         connect(operations, &QPushButton::clicked, this, [this] {
-            if (!this->fence.composing)
-                inspectOperations(operations->window(), snapshot["layout"].toObject()["instance"].toObject(),
-                                  storageBlocked, this->readOnly, recentLayout);
+            if (this->fence.composing) return;
+            unconfirmedLayout.clear();
+            inspectOperations(operations->window(), snapshot["layout"].toObject()["instance"].toObject(),
+                              storageBlocked, this->readOnly, recentLayout);
         });
         connect(create, &QPushButton::clicked, this, &Workspace::pickTool);
         reloadProfile = watchProfile(this, [this] {
@@ -3055,6 +3056,7 @@ private:
 
     void rememberLayout(const QString &operation, const QString &action)
     {
+        unconfirmedLayout.clear();
         if (recentLayout.size() == 16) recentLayout.removeLast();
         recentLayout.prepend({operation, action});
     }
@@ -3362,11 +3364,12 @@ private:
         browsingAllowed = automatic || navigation;
         controls();
         const auto owner = snapshot["layout"].toObject()["instance"].toObject();
-        const auto operation = HoldReceipt::address(args, owner);
+        const auto operation = transfer && args.first() == "move-pane" ? transfer->request["operation"].toString()
+                                                                         : HoldReceipt::address(args, owner);
         if (!operation.isEmpty())
-            rememberLayout(operation, args.first() == "recover" ? "Recover" : "Park");
+            rememberLayout(operation, transfer ? "Move pane" : args.first() == "recover" ? "Recover" : "Park");
         auto *proc = new QProcess(this);
-        if (!operation.isEmpty() || !receipt.operation.isEmpty() || !moved.isEmpty())
+        if (!operation.isEmpty() || !receipt.operation.isEmpty() || transfer || !moved.isEmpty())
             QTimer::singleShot(8000, proc, &QProcess::kill);
         proc->setWorkingDirectory(QDir::homePath());
         connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError e) {
@@ -3385,42 +3388,46 @@ private:
             }
             const auto out = proc->readAllStandardOutput();
             const auto diagnostic = QString::fromUtf8(proc->readAllStandardError()).trimmed();
-            if (transfer && args[0] == "move-pane") {
-                const auto result = QJsonDocument::fromJson(out).object();
-                if (code || status != QProcess::NormalExit || !transfer->accepted(result["transferred_pane"].toObject())) {
-                    error("Move not confirmed. Refresh and inspect operation " + transfer->request["operation"].toString() +
-                          (diagnostic.isEmpty() ? QString() : "\n" + diagnostic));
-                    return;
-                }
-                run({"tabs"}, select, intent, {}, false, {}, {}, launch, transfer);
-                return;
-            }
             if (!operation.isEmpty()) {
                 const auto before = snapshot["layout"].toObject();
-                const auto instance = before["instance"].toObject();
+                const auto instance = (transfer ? transfer->request : before)["instance"].toObject();
                 const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
-                const auto reconcile = [this, guard, select, issued, destination, route](const HoldReceipt &accepted) {
+                const auto reconcile = [this, guard, args, operation, before, select, issued, destination, route, launch, transfer]
+                                       (const QJsonObject &result) {
+                    HoldReceipt accepted;
+                    if (transfer) {
+                        if (!transfer->accepted(result["transferred_pane"].toObject())) return false;
+                    } else {
+                        accepted = HoldReceipt::read(args, operation, result, before);
+                        if (accepted.operation.isEmpty()) return false;
+                    }
                     busy = false;
-                    run(QStringList{"tabs"} + guard, select, issued, accepted, false, destination, route);
+                    if (transfer) {
+                        notice->setText("Pane move recorded. Checking current placement · Operation " + operation);
+                        notice->show();
+                    }
+                    run(QStringList{"tabs"} + guard, select, issued, accepted, false, destination, route, launch, transfer);
+                    return true;
                 };
-                if (!code && status == QProcess::NormalExit) {
-                    const auto accepted = HoldReceipt::read(args, operation, QJsonDocument::fromJson(out).object(), before);
-                    if (!accepted.operation.isEmpty()) return reconcile(accepted);
-                }
+                if (!code && status == QProcess::NormalExit && reconcile(QJsonDocument::fromJson(out).object()))
+                    return;
                 // A missing reply can follow a successful commit. Look up the
                 // original reservation once; never send a second layout edit.
                 busy = true;
                 notice->setText("Checking operation " + operation + " on the original keeper…");
                 notice->show();
-                fetch(this, QStringList{"inspect", operation} + guard, [this, operation, args, reconcile, diagnostic](const QJsonObject &data) {
-                    const auto accepted = HoldReceipt::read(args, operation, data, snapshot["layout"].toObject());
-                    if (!accepted.operation.isEmpty()) return reconcile(accepted);
-                    error("Result not confirmed. Check Operations for " + operation + ". No retry sent." +
-                          (diagnostic.isEmpty() ? QString() : "\n" + diagnostic));
+                const QString subject = transfer ? "Move" : "Result";
+                fetch(this, QStringList{"inspect", operation} + guard, [this, operation, reconcile, diagnostic, subject](const QJsonObject &data) {
+                    if (reconcile(data)) return;
+                    unconfirmedLayout = subject + " not confirmed. Check Operations for " + operation + ". No retry sent.";
+                    error(unconfirmedLayout + (diagnostic.isEmpty() ? QString() : "\n" + diagnostic));
                 });
                 return;
             }
             if (code || status != QProcess::NormalExit) {
+                if (transfer)
+                    return error("Pane move recorded. Current layout unavailable. Check Operations for " +
+                                 transfer->request["operation"].toString());
                 if (!receipt.operation.isEmpty())
                     return error("Operation " + receipt.operation + " recorded. Current layout unavailable. Refresh to inspect it.");
                 error(diagnostic.isEmpty() ? "No confirmed result. Refresh before trying again." : diagnostic);
@@ -3557,11 +3564,9 @@ private:
                         allocate({"--cwd", folder["source"].toString(), "--review", folder["review"].toString()});
                 });
             }
-            if (transfer) {
-                notice->setText((follow ? QString("Pane moved · ") : QString("Pane move recorded. Check its current location · ")) +
-                                "Operation " + transfer->request["operation"].toString());
-                notice->show();
-            }
+            if (transfer)
+                addNotice((follow ? QString("Pane moved · ") : QString("Pane move recorded. Check its current location · ")) +
+                          "Operation " + transfer->request["operation"].toString());
             if (lifecycle && follow) {
                 pages->window()->layout()->activate();
                 if (receipt.recovering && active() && active()->id == receipt.tab())
@@ -3882,6 +3887,15 @@ private:
             notice->setText("The focused pane left this tab. Input paused here. Select a pane or press F6 to choose a tab.");
             notice->show();
         }
+        // A membership broadcast can arrive just after a lost reply. It
+        // cannot settle the request, nor should it erase the lookup ID.
+        if (!unconfirmedLayout.isEmpty())
+            addNotice(unconfirmedLayout);
+    }
+    void addNotice(const QString &message)
+    {
+        notice->setText(notice->isHidden() ? message : notice->text() + "\n" + message);
+        notice->show();
     }
     QWidget *rail;
     QToolButton *toggle;
@@ -3917,6 +3931,7 @@ private:
     QJsonObject prior;
     QList<Visit> past, future;
     QList<LayoutRequest> recentLayout;
+    QString unconfirmedLayout;
     QTimer swipeIdle;
     QPointer<QPushButton> armed;
     const QPointingDevice *swipeDevice = nullptr;

@@ -1993,6 +1993,43 @@ with open('typed', 'wb', buffering=0) as record:
             self.assertEqual(new['grants']['writer']['generation'], '1')
             self.assertEqual(self.cli('capture', pane), text)
 
+    def lost_transfer(self, mode):
+        first = self.cli('open', '--', '/bin/cat')
+        moving = self.cli('split', first, 'right', '1', '--', '/bin/cat')
+        original = self.status(moving)
+        source, = json.loads(self.cli('tabs'))['layout']['tabs']
+        cursor = json.loads(self.cli('events'))['resume']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--lost-transfer', mode, first, moving], env=env,
+               cwd=self.root, timeout=25, check=True)
+        current, destination = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(current, dict(source, splits=[], revision='3'))
+        self.assertEqual(destination['root'], original['target'])
+        self.assertEqual(destination['revision'], '2' if mode == 'changed' else '1')
+        events = json.loads(self.cli('events', '--after', cursor))['events']
+        left, right = [e for e in events if 'transferred' in e['activity']]
+        self.assertEqual([left['tab'], right['tab']], [current['id'], destination['id']])
+        self.assertEqual(left['activity']['transferred'], right['activity']['transferred'])
+        live = self.status(moving)
+        self.assertEqual((live['pid'], live['target']), (original['pid'], original['target']))
+        self.assertEqual(live['grants']['writer']['generation'], '1')
+        self.assertEqual(self.cli('capture', moving), 'draft-after' if mode == 'lost' else 'draft')
+        self.assertEqual(self.cli('capture', first), 'newer' if mode == 'input' else '')
+
+    def test_lost_pane_move_follows_only_the_original_receipt(self):
+        self.lost_transfer('lost')
+
+    def test_lost_pane_move_and_lookup_preserve_manual_inspection(self):
+        self.lost_transfer('unknown')
+
+    def test_lost_pane_move_does_not_follow_after_another_split(self):
+        self.lost_transfer('changed')
+
+    def test_lost_pane_move_does_not_steal_newer_terminal_input(self):
+        self.lost_transfer('input')
+
     def test_transfer_keeps_the_original_widget_draft_and_private_observer(self):
         source = self.cli('open', '--', '/bin/cat')
         moving = self.cli('split', source, 'right', '1', '--', '/bin/cat')

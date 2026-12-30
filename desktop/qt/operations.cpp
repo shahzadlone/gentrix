@@ -145,7 +145,7 @@ public:
         title->addWidget(reload);
         box->addLayout(title);
         rows->setObjectName("pendingOperations");
-        rows->setAccessibleName("Private launch reminders, pending reservations and recent Park, Recover and Move requests");
+        rows->setAccessibleName("Private launch reminders, pending reservations and recent Park, Recover, tab and pane moves");
         box->addWidget(rows, 1);
         auto *note = new QLabel("Reminders track launches. Pending means a reservation had no published receipt. "
                                "Neither proves success or failure. Inspect checks an operation ID without retrying it.");
