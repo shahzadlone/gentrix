@@ -1,5 +1,5 @@
 """Linux AT-SPI events and fresh state on the shipping client, never the user's display."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 import os
 from pathlib import Path
@@ -32,7 +32,7 @@ with open('delivered', 'wb', buffering=0) as record:
         self.cli('wait-output', source, '3', '--screen', 'ready')
         tab = json.loads(self.cli('address', source))['tab']
         before = [self.status(pane) for pane in (source, other)]
-        self.run_reader(source, other, tab)
+        self.run_reader('split', source, tab, other)
         self.assertEqual((self.root / 'delivered').read_bytes(), b'ab')
         self.assertEqual(self.cli('capture', other), '')
         for initial, pane in zip(before, (source, other)):
@@ -49,10 +49,25 @@ with open('delivered', 'wb', buffering=0) as record:
             dict(id=f'{i:032x}', kind='local', name='Duplicate', order=i) for i in range(10000, 0, -1)])))
         token = json.loads(self.cli('map', 'preview', path))['review']
         self.cli('map', 'import', path, token)
-        self.run_reader(source)
+        self.run_reader('map', source)
         self.assertEqual(self.cli('capture', source), 'ab')
         self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
         self.assertEqual(json.loads(self.cli('map', 'list'))['bindings'], {})
+
+    def test_park_retires_the_tab_and_preserves_the_review_selection(self):
+        source = self.cli('open', '--', '/bin/cat')
+        tab = json.loads(self.cli('address', source))['tab']
+        before = self.status(source)
+        self.run_reader('park', source, tab)
+        self.assertEqual(self.cli('capture', source), 'abcd')
+        after = self.status(source)
+        for key in ('target', 'pid', 'size'):
+            self.assertEqual(before[key], after[key])
+        self.assertEqual(after['grants']['writer']['generation'], '2')
+        self.assertEqual(after['grants']['size'], before['grants']['size'])
+        recovered, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual((recovered['id'], recovered['revision']), (tab, '3'))
+        self.assertIsNone(recovered.get('hold'))
 
     def run_reader(self, *args):
         env = dict(self.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON='1', QT_QPA_PLATFORM='xcb', LIBGL_ALWAYS_SOFTWARE='1',
@@ -92,8 +107,44 @@ def private_screen():
             server.terminate()
 
 
-def map_journey(screen, desk, bus, events, source, wait_for):
+def wait_for(check, what):
+    deadline = time.monotonic() + 4
+    while True:
+        result = check()
+        if result:
+            return result
+        if time.monotonic() >= deadline:
+            raise AssertionError(what)
+        time.sleep(0.02)
+
+
+def focus_modal(screen, prefix):
     from Xlib import X, error
+    title = screen.conn.intern_atom('_NET_WM_NAME')
+
+    def new_window():
+        for window in reversed(screen.root.query_tree().children):
+            try:
+                name = window.get_full_property(title, X.AnyPropertyType)
+                if name and name.value.decode().startswith(prefix) and window.get_attributes().map_state == X.IsViewable:
+                    return window
+            except error.BadWindow:  # previous modal unmapped between X requests
+                continue
+    window = wait_for(new_window, prefix)
+    window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+    screen.conn.sync()
+
+
+def capture_desktop(screen, suffix):
+    if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+        from PIL import Image
+        from Xlib import X
+        pixels = screen.root.get_image(0, 0, 1440, 900, X.ZPixmap, 0xffffffff)
+        Image.frombytes('RGB', (1440, 900), pixels.data, 'raw', 'BGRX').save(capture + suffix)
+
+
+def map_journey(screen, desk, bus, events, source):
+    from Xlib import X
     from input.probe import type_keys
     from observer import prop, read_node, scan
 
@@ -104,29 +155,15 @@ def map_journey(screen, desk, bus, events, source, wait_for):
     wait_for(lambda: 'Input enabled' in prop(read_node(bus, terminal).obj, 'Accessible', 'Description'), 'writer grant')
     type_keys(screen, ['a'])
     wait_for(lambda: 'a' in read_node(bus, terminal).text, 'original input')
-    title = screen.conn.intern_atom('_NET_WM_NAME')
-
-    def modal(prefix):
-        def new_window():
-            for window in reversed(screen.root.query_tree().children):
-                try:
-                    name = window.get_full_property(title, X.AnyPropertyType)
-                    if name and name.value.decode().startswith(prefix) and window.get_attributes().map_state == X.IsViewable:
-                        return window
-                except error.BadWindow:  # previous modal unmapped between X requests
-                    continue
-        window = wait_for(new_window, prefix)
-        window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
-        screen.conn.sync()
 
     type_keys(screen, ['Control_L+Shift_L+p'])
-    modal('Search · Local')
+    focus_modal(screen, 'Search · Local')
     type_keys(screen, ['Shift_L+period'])
-    modal('Actions and settings')
+    focus_modal(screen, 'Actions and settings')
     type_keys(screen, ['m', 'a', 'p'])
     events.drain()
     type_keys(screen, ['Return'])
-    modal('Search · Import map')
+    focus_modal(screen, 'Search · Import map')
     wait_for(lambda: any(kind == 'selected' for _, kind in events.drain()), 'initial map selection')
 
     def move(key, number, position, count):
@@ -151,10 +188,7 @@ def map_journey(screen, desk, bus, events, source, wait_for):
     type_keys(screen, ['Control_L+f', *'1388'])  # hexadecimal ID of entry 5,000
     move('Return', 5000, 1, 1)
     move('Escape', 5000, 5000, 10000)
-    if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
-        from PIL import Image
-        pixels = screen.root.get_image(0, 0, 1440, 900, X.ZPixmap, 0xffffffff)
-        Image.frombytes('RGB', (1440, 900), pixels.data, 'raw', 'BGRX').save(capture + '.map.png')
+    capture_desktop(screen, '.map.png')
     type_keys(screen, ['Escape'])
     desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
     screen.conn.sync()
@@ -163,7 +197,84 @@ def map_journey(screen, desk, bus, events, source, wait_for):
     wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
 
 
-def reader(binary, source, other=None, tab=None):
+def park_journey(screen, desk, bus, events, source, tab):
+    import dbus
+    from Xlib import X
+    from input.probe import AT, Atspi, type_keys
+    from observer import prop, read_node, scan
+
+    def find(name):
+        def match():
+            matches = [a for a, n in scan(bus)[0].items() if n.showing and n.name == name]
+            if len(matches) == 1:
+                return matches[0]
+        return wait_for(match, name)
+
+    def press(name):
+        node = read_node(bus, find(name))
+        access = dbus.Interface(node.obj, AT + 'Accessible')
+        wait_for(lambda: access.GetState(timeout=1)[0] & (1 << int(Atspi.StateType.ENABLED)), name + ' enabled')
+        actions = dbus.Interface(node.obj, AT + 'Action')
+        names = [a[0].lower() for a in actions.GetActions(timeout=1)]
+        assert 'press' in names, (name, names)
+        assert actions.DoAction(names.index('press'), timeout=1), name
+
+    def return_to_desk():
+        # Supply the X window manager's role only, never choose a child.
+        desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+        screen.conn.sync()
+
+    terminal = find('Terminal ' + source)
+    label = 'Terminal · ' + tab[:6]
+    button = find(label)
+    def current():
+        return read_node(bus, terminal)
+    def mode():
+        return prop(current().obj, 'Accessible', 'Description')
+    wait_for(lambda: current().focused and 'Input enabled' in mode(), 'writer ready')
+    type_keys(screen, list('abc'))
+    wait_for(lambda: current().text.startswith('abc'), 'terminal draft')
+    type_keys(screen, ['Control_L+Shift_L+s'])
+    wait_for(lambda: 'Output held' in mode(), 'held reader')
+    events.drain()
+    type_keys(screen, ['Shift_L+Left'])
+    wait_for(lambda: (terminal, 'range') in events.drain(), 'keyboard selection event')
+    assert current().selection() == [2, 3], current().selection()
+    events.drain()
+    result = current().select('abc', 0, 2)
+    assert result.get('verified'), result
+    wait_for(lambda: (terminal, 'range') in events.drain(), 'reader selection event')
+
+    press('Park tab')
+    focus_modal(screen, 'Park whole tab')
+    press('Park whole tab')
+    wait_for(lambda: not current().showing, 'hidden parked terminal')
+    return_to_desk()
+    parked = find('Parked · 1')
+    assert button not in scan(bus)[0] and not current().focused
+    assert read_node(bus, parked).showing
+    press('Parked · 1')
+    focus_modal(screen, 'Parked tabs · Local')
+    preview = find('Selected tab and terminal observations')
+    wait_for(lambda: source in read_node(bus, preview).text and 'No exit reported' in read_node(bus, preview).text,
+             'verified original parked terminal')
+    capture_desktop(screen, '.parked.png')
+    events.drain()
+    press('Recover selected tab')
+    wait_for(lambda: current().showing, 'restored original terminal')
+    return_to_desk()
+    wait_for(lambda: (terminal, 'focused') in events.drain(), 'recovered terminal focus event')
+    assert current().focused and current().selection() == [0, 2]
+    assert find(label) != button and button not in scan(bus)[0]
+    assert 'Output held' in mode()
+    capture_desktop(screen, '.recovered.png')
+    type_keys(screen, ['Escape'])
+    wait_for(lambda: 'Input enabled' in mode(), 'recovered writer ready')
+    type_keys(screen, ['d'])
+    wait_for(lambda: current().text.startswith('abcd'), 'continuation without replay')
+
+
+def reader(binary, journey, source, tab=None, other=None):
     if (not __debug__ or 'DISPLAY' in os.environ or 'WAYLAND_DISPLAY' in os.environ or
             Path.cwd() != Path.home() or Path(os.environ['XDG_RUNTIME_DIR']) != Path.cwd()):
         raise RuntimeError('run through the isolated test launcher')
@@ -180,21 +291,11 @@ def reader(binary, source, other=None, tab=None):
             else:
                 super().record(detail, first, *args, sender=sender, path=path, member=member)
 
-    def wait_for(check, what):
-        deadline = time.monotonic() + 4
-        while True:
-            result = check()
-            if result:
-                return result
-            if time.monotonic() >= deadline:
-                raise AssertionError(what)
-            time.sleep(0.02)
-
     with private_screen() as screen, service_process('/usr/lib/at-spi-bus-launcher', '--launch-immediately'), accessibility() as bus:
         events = Events()
         registry = dbus.Interface(events.bus.get_object(REGISTRY[0], '/org/a11y/atspi/registry'), REGISTRY[0])
         registry.RegisterEvent('object:property-change:accessible-value', [], '', timeout=2)
-        with service_process(binary):
+        with closing(events.bus), service_process(binary):
             # No window manager on Xvfb. Give only the desk X focus, then
             # traverse its real input path without calling any widget methods.
             window = wait_for(lambda: next((w for w in screen.root.query_tree().children
@@ -202,10 +303,11 @@ def reader(binary, source, other=None, tab=None):
             window.configure(width=1340, height=800)
             window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
             screen.conn.sync()
-            if other is None:
-                map_journey(screen, window, bus, events, source, wait_for)
-                events.bus.close()
-                return
+            if journey == 'map':
+                return map_journey(screen, window, bus, events, source)
+            if journey == 'park':
+                return park_journey(screen, window, bus, events, source, tab)
+            assert journey == 'split'
             names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']
 
             def find():
@@ -257,7 +359,6 @@ def reader(binary, source, other=None, tab=None):
             key('Escape', original)
             type_keys(screen, ['b'])
             wait_for(lambda: 'readyab' in read_node(bus, original).text, 'returned PTY echo')
-        events.bus.close()
 
 
 if __name__ == '__main__':
