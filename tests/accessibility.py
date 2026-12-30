@@ -69,6 +69,20 @@ with open('delivered', 'wb', buffering=0) as record:
         self.assertEqual((recovered['id'], recovered['revision']), (tab, '3'))
         self.assertIsNone(recovered.get('hold'))
 
+    def test_guide_and_end_announce_once_without_reading_the_terminal(self):
+        source = self.cli('open', '--', '/bin/cat')
+        past = self.cli('open', '--', '/bin/sh', '-c', 'echo private-output; exit 23')
+        self.cli('wait', past, '3')
+        tab = json.loads(self.cli('address', past))['tab']
+        self.cli('park', tab, '1', 'unlimited')
+        self.run_reader('end', source, tab, past)
+        self.assertEqual(json.loads(self.cli('guide'))['position'], 'pair')
+        ended, = [t for t in json.loads(self.cli('tabs'))['layout']['tabs'] if t['id'] == tab]
+        receipt = json.loads(self.cli('inspect', ended['end']))['changed']
+        self.assertEqual(receipt['stops'], [dict(pane=past, state='exited')])
+        self.assertEqual(self.cli('capture', source), '')
+        self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
+
     def run_reader(self, *args):
         env = dict(self.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON='1', QT_QPA_PLATFORM='xcb', LIBGL_ALWAYS_SOFTWARE='1',
                    GSETTINGS_BACKEND='memory', DBUS_SYSTEM_BUS_ADDRESS='unix:path=' + str(self.root / 'no-system'),
@@ -118,7 +132,7 @@ def wait_for(check, what):
         time.sleep(0.02)
 
 
-def focus_modal(screen, prefix):
+def focus_window(screen, prefix):
     from Xlib import X, error
     title = screen.conn.intern_atom('_NET_WM_NAME')
 
@@ -128,11 +142,12 @@ def focus_modal(screen, prefix):
                 name = window.get_full_property(title, X.AnyPropertyType)
                 if name and name.value.decode().startswith(prefix) and window.get_attributes().map_state == X.IsViewable:
                     return window
-            except error.BadWindow:  # previous modal unmapped between X requests
+            except error.BadWindow:  # transient window disappeared between X requests
                 continue
     window = wait_for(new_window, prefix)
     window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
     screen.conn.sync()
+    return window
 
 
 def capture_desktop(screen, suffix):
@@ -157,13 +172,13 @@ def map_journey(screen, desk, bus, events, source):
     wait_for(lambda: 'a' in read_node(bus, terminal).text, 'original input')
 
     type_keys(screen, ['Control_L+Shift_L+p'])
-    focus_modal(screen, 'Search · Local')
+    focus_window(screen, 'Search · Local')
     type_keys(screen, ['Shift_L+period'])
-    focus_modal(screen, 'Actions and settings')
+    focus_window(screen, 'Actions and settings')
     type_keys(screen, ['m', 'a', 'p'])
     events.drain()
     type_keys(screen, ['Return'])
-    focus_modal(screen, 'Search · Import map')
+    focus_window(screen, 'Search · Import map')
     wait_for(lambda: any(kind == 'selected' for _, kind in events.drain()), 'initial map selection')
 
     def move(key, number, position, count):
@@ -197,7 +212,7 @@ def map_journey(screen, desk, bus, events, source):
     wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
 
 
-def park_journey(screen, desk, bus, events, source, tab):
+def review_journey(screen, desk, bus, events, source, tab, ended_pane=None):
     import dbus
     from Xlib import X
     from input.probe import AT, Atspi, type_keys
@@ -210,28 +225,65 @@ def park_journey(screen, desk, bus, events, source, tab):
                 return matches[0]
         return wait_for(match, name)
 
-    def press(name):
+    def press(name, action='press'):
         node = read_node(bus, find(name))
         access = dbus.Interface(node.obj, AT + 'Accessible')
         wait_for(lambda: access.GetState(timeout=1)[0] & (1 << int(Atspi.StateType.ENABLED)), name + ' enabled')
         actions = dbus.Interface(node.obj, AT + 'Action')
         names = [a[0].lower() for a in actions.GetActions(timeout=1)]
-        assert 'press' in names, (name, names)
-        assert actions.DoAction(names.index('press'), timeout=1), name
+        assert action in names, (name, names)
+        assert actions.DoAction(names.index(action), timeout=1), name
 
     def return_to_desk():
         # Supply the X window manager's role only, never choose a child.
         desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
         screen.conn.sync()
 
+    def announcements():
+        events.drain()
+        return [message for _, message in events.announcements]
+
+    def expect(messages):
+        wait_for(lambda: len(announcements()) >= len(messages), messages)
+        assert announcements() == messages, events.announcements
+        address, message = events.announcements[-1]
+        assert message in read_node(bus, address).name, (address, message)
+
     terminal = find('Terminal ' + source)
-    label = 'Terminal · ' + tab[:6]
-    button = find(label)
     def current():
         return read_node(bus, terminal)
     def mode():
         return prop(current().obj, 'Accessible', 'Description')
     wait_for(lambda: current().focused and 'Input enabled' in mode(), 'writer ready')
+    if ended_pane:
+        press('Guided setup')
+        focus_window(screen, 'Guided setup')
+        steps = ['Preview a split', 'Two panes, one tab']
+        expect(steps[:1])
+        press('Next')
+        expect(steps)
+        type_keys(screen, ['Escape'])
+        wait_for(lambda: not any(n.showing and n.name == 'Pause' for n in scan(bus)[0].values()), 'guide closed')
+        return_to_desk()
+        press('Parked · 1')
+        focus_window(screen, 'Parked tabs · Local')
+        preview = find('Selected tab and terminal observations')
+        wait_for(lambda: ended_pane in read_node(bus, preview).text, 'reviewed original finished pane')
+        press('Review End now for selected tab')
+        focus_window(screen, 'End parked tab now?')
+        press('I checked every pane and saved the work I need.', 'toggle')
+        assert announcements() == steps
+        press('End now')
+        result = steps + ['Tab ended. A requested signal does not prove exit. Use gentrix wait for each pane.']
+        expect(result)
+        capture_desktop(screen, '.ended.png')
+        press('Close')
+        wait_for(lambda: not any(n.showing and n.name == 'Parked · 1' for n in scan(bus)[0].values()), 'hold retired')
+        assert announcements() == result
+        return
+
+    label = 'Terminal · ' + tab[:6]
+    button = find(label)
     type_keys(screen, list('abc'))
     wait_for(lambda: current().text.startswith('abc'), 'terminal draft')
     type_keys(screen, ['Control_L+Shift_L+s'])
@@ -246,15 +298,17 @@ def park_journey(screen, desk, bus, events, source, tab):
     wait_for(lambda: (terminal, 'range') in events.drain(), 'reader selection event')
 
     press('Park tab')
-    focus_modal(screen, 'Park whole tab')
+    focus_window(screen, 'Park whole tab')
     press('Park whole tab')
     wait_for(lambda: not current().showing, 'hidden parked terminal')
     return_to_desk()
     parked = find('Parked · 1')
+    receipts = ['Parked tab ' + tab[:8], 'Recovered tab ' + tab[:8]]
+    expect(receipts[:1])
     assert button not in scan(bus)[0] and not current().focused
     assert read_node(bus, parked).showing
     press('Parked · 1')
-    focus_modal(screen, 'Parked tabs · Local')
+    focus_window(screen, 'Parked tabs · Local')
     preview = find('Selected tab and terminal observations')
     wait_for(lambda: source in read_node(bus, preview).text and 'No exit reported' in read_node(bus, preview).text,
              'verified original parked terminal')
@@ -267,11 +321,13 @@ def park_journey(screen, desk, bus, events, source, tab):
     assert current().focused and current().selection() == [0, 2]
     assert find(label) != button and button not in scan(bus)[0]
     assert 'Output held' in mode()
+    expect(receipts)
     capture_desktop(screen, '.recovered.png')
     type_keys(screen, ['Escape'])
     wait_for(lambda: 'Input enabled' in mode(), 'recovered writer ready')
     type_keys(screen, ['d'])
     wait_for(lambda: current().text.startswith('abcd'), 'continuation without replay')
+    assert announcements() == receipts
 
 
 def reader(binary, journey, source, tab=None, other=None):
@@ -285,8 +341,14 @@ def reader(binary, journey, source, tab=None, other=None):
     from observer import Signals, prop, read_node, scan
 
     class Events(Signals):
+        def __init__(self):
+            self.announcements = []
+            super().__init__()
+
         def record(self, detail, first, *args, sender, path, member):
-            if member == 'PropertyChange' and detail == 'accessible-value':
+            if member == 'Announcement':
+                self.announcements.append(((sender, path), str(args[1])))
+            elif member == 'PropertyChange' and detail == 'accessible-value':
                 self.events.append(((sender, path), 'value'))
             else:
                 super().record(detail, first, *args, sender=sender, path=path, member=member)
@@ -295,18 +357,17 @@ def reader(binary, journey, source, tab=None, other=None):
         events = Events()
         registry = dbus.Interface(events.bus.get_object(REGISTRY[0], '/org/a11y/atspi/registry'), REGISTRY[0])
         registry.RegisterEvent('object:property-change:accessible-value', [], '', timeout=2)
+        registry.RegisterEvent('object:announcement', [], '', timeout=2)
         with closing(events.bus), service_process(binary):
             # No window manager on Xvfb. Give only the desk X focus, then
             # traverse its real input path without calling any widget methods.
-            window = wait_for(lambda: next((w for w in screen.root.query_tree().children
-                              if w.get_attributes().map_state == X.IsViewable and w.get_geometry().width >= 800), None), 'desk')
+            window = focus_window(screen, 'Gentrix · ')
             window.configure(width=1340, height=800)
-            window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
             screen.conn.sync()
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
-            if journey == 'park':
-                return park_journey(screen, window, bus, events, source, tab)
+            if journey in ('park', 'end'):
+                return review_journey(screen, window, bus, events, source, tab, other)
             assert journey == 'split'
             names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']
 

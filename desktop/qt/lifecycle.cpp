@@ -1,7 +1,7 @@
 #include "lifecycle.h"
+#include "announce.h"
 #include "scene.h"
 
-#include <QAccessible>
 #include <QEvent>
 #include <QHash>
 #include <QJsonDocument>
@@ -133,8 +133,7 @@ void ShelfMotion::reflect(const HoldReceipt &receipt, const QRect &priorAnchor, 
     positionLabel();
     label->show();
     clear.start(5000);
-    QAccessibleEvent alert(label, QAccessible::Alert);
-    QAccessible::updateAccessibility(&alert);
+    announce(label, summary);
 
     const auto motion = scene->effectiveMotion();
     shape.target = recover ? priorAnchor : anchor();

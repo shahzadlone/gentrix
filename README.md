@@ -809,7 +809,9 @@ target/debug/gentrix-qt
 
 Run `gentrix-qt` without arguments to start the local desk. A clean first start opens one host shell at home. A previous checkpoint is not an instruction to relaunch. **New tab** opens another host shell. **Parked** recovers a held layout. These launch controls currently support host shells only.
 
-For the Linux accessibility check, run `GENTRIX_TEST_ATSPI=1 python3 -B tests/accessibility.py`. It uses a private Xvfb display, session bus and AT-SPI registry. It checks focus events, divider adjustments, 10,000-entry map navigation, terminal selection, park and recovery, not speech output or Wayland. Requires Xvfb with XTest, xauth, the Qt xcb plugin, dbus-run-session, gdbus, AT-SPI services under `/usr/lib`, and Python dbus, GI/Atspi, Xlib and Pillow.
+On Qt 6.8 or newer, Guided setup steps and Park, Recover and End results request a screen-reader announcement. Operation IDs remain available on the receipt rather than being read aloud automatically. Earlier Qt clients still show the text.
+
+For the Linux accessibility check, run `GENTRIX_TEST_ATSPI=1 python3 -B tests/accessibility.py`. It uses a private Xvfb display, session bus and AT-SPI registry. It checks announcement and focus events, divider adjustments, 10,000-entry map navigation, terminal selection, park, recovery and End, not speech output or Wayland. Requires a Qt xcb client with AT-SPI announcements, Xvfb with XTest, xauth, dbus-run-session, gdbus, AT-SPI services under `/usr/lib`, and Python dbus, GI/Atspi, Xlib and Pillow.
 
 The first local desk offers **Quiet start** and **Guided setup** without blocking the terminal. Quiet start shows dismissible hints using this window’s shortcuts. Guided setup uses sample panes and tabs to show a split, a search among similar results, a return to the original pane and a shortcut import preview. It never starts a sample program or applies the example. Agent requests, Changes, remote machines and Bays aren’t part of the local walkthrough.
 

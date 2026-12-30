@@ -1,3 +1,4 @@
+#include "announce.h"
 #include "colors.h"
 #include "park.h"
 #include "terminal.h"
@@ -201,6 +202,7 @@ private:
         cancel->setText("Close");
         cancel->setEnabled(true);
         cancel->setFocus();
+        announce(status, message);
     }
 
     QString lookup() const

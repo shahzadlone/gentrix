@@ -1,10 +1,10 @@
 #include "guide.h"
+#include "announce.h"
 #include "colors.h"
 #include "fetch.h"
 #include "keys.h"
 #include "search.h"
 
-#include <QAccessible>
 #include <QDialog>
 #include <QJsonArray>
 #include <QLabel>
@@ -188,8 +188,7 @@ private:
         loading(false);
         next->setAccessibleDescription(heading->text() + ". " + caption->text());
         next->setFocus();
-        QAccessibleEvent changed(heading, QAccessible::Alert);
-        QAccessible::updateAccessibility(&changed);
+        announce(heading, heading->text());
     }
 
     const QStringList steps{"split", "pair", "search", "return", "shortcuts"};
