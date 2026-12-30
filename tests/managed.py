@@ -324,17 +324,8 @@ x = bytearray(40 * 1024 * 1024)
         import ctypes
         import dbus
         import time
-        # Put all peers in the same user namespace: each verifies the
-        # other's executable through /proc. Never mount in the caller's.
-        namespaces = [os.readlink('/proc/self/ns/' + kind) for kind in ('mnt', 'user')]
-        if 'GENTRIX_TEST_PARENT_NS' not in os.environ:
-            sp.run(['unshare', '--map-current-user', '--mount', '--propagation', 'private', '--keep-caps',
-                    '/usr/bin/python3', '-B', __file__, 'Managed.' + self._testMethodName],
-                   env=dict(os.environ, GENTRIX_TEST_PARENT_NS=json.dumps(namespaces)), check=True, timeout=45)
+        if not self.private_mount_child(__file__):
             return
-        for parent, child in zip(json.loads(os.environ['GENTRIX_TEST_PARENT_NS']), namespaces, strict=True):
-            self.assertNotEqual(parent, child)
-        self.assertNotEqual(os.getuid(), 0)
         stop(self.node)
         stop(self.keeper)
         socket = self.root / 'private-bus'

@@ -3,6 +3,7 @@
 #include "search.h"
 
 QString savedThrough(const QJsonObject &checkpoint);
+QString bootComparison(const QJsonObject &original, const QJsonObject &current);
 QString scopeEvidence(const QJsonObject &record);
 void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &program);
 void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate = {}, const OutputAnchor &held = {});

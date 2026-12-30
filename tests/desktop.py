@@ -273,6 +273,49 @@ class OperationDesk(ReceiptDesk):
         self.assertEqual(self.cli('capture', job), '')
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
 
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_PRIVATE_MOUNTS') == '1', 'requires private user/mount namespaces')
+    def test_changed_boot_keeps_original_focus_and_reminder_for_inspection_only(self):
+        import ctypes
+        import uuid
+        if not self.private_mount_child(__file__):
+            return
+        pane = self.cli('open', '--operation', runtime.OP, '--', '/bin/sh', '-c', 'echo once >> runs; exec cat')
+        self.cli('send', pane, data=b'private-draft')
+        self.cli('wait-output', pane, '3', '--screen', 'private-draft')
+        address = json.loads(self.cli('address', pane))
+        self.cli('recovery-focus', 'save', 'none', 'task:' + address['task'], '--target', json.dumps(address['target']))
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        ticket = interrupt_before_dispatch(self, 'allocate', owner['boot'], owner['keeper'], layout['space'], layout['revision'])
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        # Change only what new local processes read as boot identity. There
+        # is no reboot and no change to system time, host mounts or sysctls.
+        boot = uuid.uuid4()
+        fixture = self.root / 'boot-id'
+        fixture.write_text(str(boot) + '\n')
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.mount(os.fsencode(fixture), b'/proc/sys/kernel/random/boot_id', None, 4096, None):
+            raise OSError(ctypes.get_errno(), 'private boot ID bind mount')
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        live = json.loads(self.cli('tabs'))['layout']['instance']
+        self.assertEqual(live['boot'], boot.hex)
+        self.assertNotEqual(live['boot'], owner['boot'])
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        for mode in ('cold', 'earlier'):
+            if mode == 'earlier':
+                self.cli('space-new', 'Work since restart')
+            before = self.cli('saved'), self.cli('pending'), self.cli('journal'), self.cli('recovery-focus')
+            sp.run([self.bin / 'gentrix-qt-test', '--boot-boundary', mode, owner['boot'], live['boot'], pane,
+                    address['task'], ticket['operation']], cwd=self.root, env=env, timeout=15, check=True)
+            self.assertEqual((self.cli('saved'), self.cli('pending'), self.cli('journal'), self.cli('recovery-focus')), before)
+            self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
+            self.assertEqual(json.loads(self.cli('list')), [])
+            self.assertEqual((self.root / 'runs').read_text(), 'once\n')
+
     def test_cold_landing_does_not_substitute_a_pane_for_missing_saved_focus(self):
         self.cold_landing('missing')
 

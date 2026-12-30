@@ -264,8 +264,8 @@ private:
             const QString kind = reserved ? (tickets.contains(operation) ? "Reminder + pending" : "Pending") :
                                  entry["recoveryTask"].isString() ? "Independent shell reminder" :
                                  entry["placement"].isObject() ? "Split reminder" : "New tab reminder";
-            auto *row = new QListWidgetItem(operation + "   ·   " + kind +
-                (owner == instance ? "   ·   Current keeper" : "   ·   Earlier keeper"), rows);
+            const QString origin = owner == instance ? "Current keeper" : "Earlier keeper · " + bootComparison(owner, instance);
+            auto *row = new QListWidgetItem(operation + "   ·   " + kind + "   ·   " + origin, rows);
             row->setData(Qt::UserRole, operation);
             if (id->text() == operation)
                 rows->setCurrentItem(row);
@@ -315,6 +315,8 @@ private:
         copy->setEnabled(valid);
         dismiss->setEnabled(!ticket.isEmpty() && !conflict && id->isEnabled());
         authority = "Keeper: " + owner["keeper"].toString() + "\nBoot: " + owner["boot"].toString() + "\n";
+        if (owner != instance)
+            authority += bootComparison(owner, instance) + " · Current boot: " + instance["boot"].toString() + "\n";
         if (!ticket.isEmpty()) {
             const auto placement = ticket["placement"].toObject();
             authority += "Original space: " + ticket["space"].toString() + " · Layout " + ticket["layout"].toString() + "\n";

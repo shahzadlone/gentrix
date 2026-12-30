@@ -18892,6 +18892,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("inspect-ready"), 10000);
         if (cold) {
             QVERIFY(details->toPlainText().contains("Earlier keeper"));
+            QVERIFY(details->toPlainText().contains("Same boot ID"));
             QVERIFY(!inspect->isEnabled());
         } else {
             QTest::mouseClick(inspect, Qt::LeftButton);
@@ -19952,6 +19953,66 @@ private slots:
         QVERIFY(!desk->findChild<QWidget *>(panes[2]));
     }
 
+    void bootBoundary()
+    {
+        const bool earlier = panes[1] == "earlier";
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1380, 790);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *operations = desk->findChild<QPushButton *>("operations");
+        QTRY_VERIFY(operations && operations->isEnabled());
+        QVERIFY(!desk->findChild<QWidget *>(panes[4]) && !desk->findChild<QPlainTextEdit *>());
+        operations->click();
+        auto *history = QApplication::activeModalWidget();
+        QVERIFY(history && history->objectName() == "operationsDialog");
+        auto *rows = history->findChild<QListWidget *>("pendingOperations");
+        QTRY_VERIFY(rows->count() == 1 && rows->isEnabled());
+        QCOMPARE(rows->item(0)->data(Qt::UserRole).toString(), panes[6]);
+        QVERIFY(rows->item(0)->text().contains("Different boot ID"));
+        const auto info = history->findChild<QPlainTextEdit *>("operationDetails")->toPlainText();
+        QVERIFY(info.contains(panes[2]) && info.contains(panes[3]) && info.contains("Do not replay"));
+        QVERIFY(!history->findChild<QPushButton *>("inspectOperation")->isEnabled());
+        QVERIFY(!history->findChild<QPushButton *>("finishRequest")->isVisible());
+        if (!capture.isEmpty()) QVERIFY(history->grab().save(capture + ".boot-reminder.png", "PNG"));
+        QTest::keyClick(history, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        if (earlier) {
+            auto *show = desk->findChild<QPushButton *>("earlierLayouts");
+            QTRY_VERIFY(show->isVisible());
+            show->click();
+            auto *picker = QApplication::activeModalWidget();
+            QVERIFY(picker && picker->objectName() == "earlierDialog");
+            QVERIFY(picker->findChild<QLabel *>("earlierStatus")->text().contains("Different boot ID"));
+            picker->findChild<QPushButton *>("inspectEarlier")->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() != picker);
+        } else {
+            auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+            QVERIFY2(notice->text().contains("Different boot ID"), qPrintable(notice->text()));
+            auto *pane = desk->findChild<QPushButton *>("coldPane");
+            QVERIFY(pane && pane->property("savedFocus").toBool() && pane->property("pane") == panes[4]);
+            QVERIFY(pane->text().contains("Process unknown"));
+            pane->click();
+        }
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "recoveryDialog");
+        QVERIFY(dialog->findChild<QLabel *>("recoveryBoundary")->text().contains("Different boot ID"));
+        const auto text = dialog->findChild<QPlainTextEdit *>("recoveryDetails")->toPlainText();
+        QVERIFY(text.contains(panes[4]) && text.contains("task:" + panes[5]) && !text.contains("private-draft"));
+        dialog->findChild<QPushButton *>("checkRecovery")->click();
+        auto *card = QApplication::activeModalWidget();
+        QVERIFY(card && card->objectName() == "recoveryCard");
+        auto *evidence = card->findChild<QPlainTextEdit *>("recoveryEvidence");
+        QTRY_VERIFY2(evidence->toPlainText().contains("Different boot ID"), qPrintable(evidence->toPlainText()));
+        const auto receipt = evidence->toPlainText();
+        QVERIFY(receipt.contains("Saved boot: " + panes[2]) && receipt.contains("Current boot: " + panes[3]));
+        QVERIFY(receipt.contains("Leader exit and final output: unknown") && receipt.contains("Launch recorded"));
+        QVERIFY(!receipt.contains("private-draft"));
+        if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".boot-evidence.png", "PNG"));
+    }
+
     void coldDecision()
     {
         const auto mode = panes[1];
@@ -20026,6 +20087,7 @@ private slots:
             QCOMPARE(tabs->count(), 3);
             QVERIFY(tabs->currentText().contains("Équipe A") && tabs->currentText().contains("Parked"));
             QCOMPARE(recovery->text(), ended ? "Saved layout" : "Interrupted layout");
+            QVERIFY(desk->findChild<QLabel *>("workspaceNotice")->text().contains("Same boot ID"));
             const auto cards = desk->findChildren<QPushButton *>("coldPane");
             QCOMPARE(cards.size(), 2);
             QTRY_VERIFY(cards[0]->geometry().right() < cards[1]->x());
@@ -20183,6 +20245,7 @@ private slots:
             }
             auto *dialog = QApplication::activeModalWidget();
             QCOMPARE(dialog->objectName(), "recoveryDialog");
+            if (!pass) QVERIFY(dialog->findChild<QLabel *>("recoveryBoundary")->text().contains("Same boot ID"));
             const auto stamp = dialog->findChild<QLabel *>("recoveryTime")->text();
             QVERIFY2(stamp.startsWith("Saved through " + panes[5]), qPrintable(stamp));
             QVERIFY2(stamp.endsWith(" · Generation " + panes[4]), qPrintable(stamp));
@@ -20276,6 +20339,7 @@ private slots:
                 const auto receipt = details->toPlainText();
                 QVERIFY2(receipt.contains("Launch recorded · Operation " + QString(32, '1')), qPrintable(receipt));
                 QVERIFY(receipt.contains("Parked at save time"));
+                QVERIFY(receipt.contains("Same boot ID"));
                 QVERIFY(receipt.contains(ended ? "Leader ended by signal 15 · Output drained" : "Leader exit and final output: unknown"));
                 if (ended) {
                     QVERIFY(receipt.contains("Process · End recorded") && receipt.contains(QString(32, '2')));
@@ -20503,6 +20567,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFile"});
     if (test.panes.size() == 5 && test.panes.first() == "--cold-removal")
         return QTest::qExec(&test, QStringList{app.applicationName(), "coldRemoval"});
+    if (test.panes.size() == 7 && test.panes.first() == "--boot-boundary")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "bootBoundary"});
     if (test.panes.size() == 4 && test.panes.first() == "--cold-decision")
         return QTest::qExec(&test, QStringList{app.applicationName(), "coldDecision"});
     if (test.panes.size() == 7 && test.panes.first() == "--interrupted") {

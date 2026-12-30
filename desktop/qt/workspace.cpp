@@ -3952,7 +3952,9 @@ private:
         if (storageBlocked) {
             notice->setText(QString("Private storage blocked (%1) · No saved launches. Repair storage and restart the node, not the keeper.").arg(fault));
         } else if (data.contains("interrupted")) {
-            notice->setText(savedThrough(prior) + " · " + recovery->text() + " · No jobs restarted.");
+            const auto origin = prior["layout"].toObject()["instance"].toObject();
+            notice->setText(savedThrough(prior) + " · " + recovery->text() + " · " +
+                            bootComparison(origin, layout["instance"].toObject()) + " · No jobs restarted.");
         } else if (first && data["initialBlocked"].toBool()) {
             notice->setText("First shell skipped · Nothing started. Review Settings → Workspace.");
         } else if (!focus.isEmpty()) {

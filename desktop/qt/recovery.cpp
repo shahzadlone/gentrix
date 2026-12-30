@@ -34,6 +34,13 @@ QString savedThrough(const QJsonObject &checkpoint)
         + (checkpoint["historyFallback"].toBool() ? " · Earlier layouts incomplete" : "");
 }
 
+QString bootComparison(const QJsonObject &original, const QJsonObject &current)
+{
+    const auto before = original["boot"].toString(), now = current["boot"].toString();
+    if (!destinationId(before) || !destinationId(now)) return "Boot comparison unavailable";
+    return before == now ? "Same boot ID" : "Different boot ID";
+}
+
 QString scopeEvidence(const QJsonObject &record)
 {
     QString text;
@@ -544,7 +551,10 @@ private:
             const QString state = !later.isEmpty() ? laterStatus(later) : !removal.isEmpty() ? "Removed" :
                                   placement.contains("ended") ? "End recorded" : !observed.isEmpty() ? "Exit observed" :
                                   !loss.isEmpty() ? "Unknown after owner loss" : "Interrupted";
-            QString text = "Process · " + state + " · Not attached\nOriginal keeper: " + key["target"].toObject()["instance"].toObject()["keeper"].toString();
+            const auto original = key["target"].toObject()["instance"].toObject();
+            QString text = "Process · " + state + " · Not attached\n" + bootComparison(original, instance) +
+                           "\nOriginal keeper: " + original["keeper"].toString() +
+                           "\nSaved boot: " + original["boot"].toString() + "\nCurrent boot: " + instance["boot"].toString();
             text += op.isEmpty() ? "\nLaunch receipt: unknown. No unique matching record." : "\nLaunch recorded · Operation " + op;
             if (!removal.isEmpty()) {
                 text += QString("\nLeader exit: %1 · Output drained before removal\nRemoval: ").arg(removal["exit"].toInt())
@@ -724,8 +734,10 @@ public:
         time->setObjectName("recoveryTime");
         time->setWordWrap(true);
         box->addWidget(time);
-        auto *boundary = new QLabel("Different keeper · No jobs restarted. A recorded leader exit does not prove what its children did. "
-                                    "Check external actions with their issuer before repeating them.");
+        auto *boundary = new QLabel(bootComparison(layout["instance"].toObject(), launch.instance) +
+            " · Different keeper · No jobs restarted. Times since boot refer to the saved boot. "
+            "A leader exit does not prove what its children did. Verify external actions before repeating them.");
+        boundary->setObjectName("recoveryBoundary");
         boundary->setWordWrap(true);
         box->addWidget(boundary);
         auto *body = new QHBoxLayout;
@@ -1047,17 +1059,20 @@ void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const Q
     };
     auto *activation = new Activation(rows, inspect);
     rows->installEventFilter(activation);
-    const auto select = [rows, status, inspect, activation] {
+    const auto describe = [instance](const QJsonObject &original) {
+        return bootComparison(original, instance) + " · Original boot: " + original["boot"].toString();
+    };
+    const auto select = [rows, status, inspect, activation, describe] {
         activation->choice.cancel();
         const auto *item = rows->currentItem();
         const bool chosen = item && item->isSelected() && !item->isHidden();
         inspect->setEnabled(chosen && rows->isEnabled());
-        status->setText(chosen ? "Original boot: " + item->data(0, Qt::UserRole).toJsonObject()["instance"].toObject()["boot"].toString() : QString());
+        status->setText(chosen ? describe(item->data(0, Qt::UserRole).toJsonObject()["instance"].toObject()) : QString());
     };
     QObject::connect(rows, &QTreeWidget::currentItemChanged, dialog, select);
     QObject::connect(rows, &QTreeWidget::itemSelectionChanged, dialog, select);
     QObject::connect(rows, &QTreeWidget::itemDoubleClicked, dialog, [inspect] { inspect->click(); });
-    activation->choice.bind(inspect, [dialog, rows, status, inspect, instance, map, remember] {
+    activation->choice.bind(inspect, [dialog, rows, status, inspect, instance, map, remember, describe] {
         const auto entry = rows->currentItem()->data(0, Qt::UserRole).toJsonObject();
         const auto original = entry["instance"].toObject();
         QStringList args{"recovery-history", entry["serial"].toString(), original["boot"].toString(), original["keeper"].toString()};
@@ -1066,7 +1081,7 @@ void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const Q
         rows->setEnabled(false);
         inspect->setEnabled(false);
         status->setText("Checking the selected layout…");
-        fetch(dialog, args, [dialog, rows, status, inspect, instance, original, map, entry](const QJsonObject &data) {
+        fetch(dialog, args, [dialog, rows, status, inspect, instance, original, map, entry, describe](const QJsonObject &data) {
             if (!dialog->isVisible()) return;
             rows->setEnabled(true);
             const auto *item = rows->currentItem();
@@ -1084,7 +1099,7 @@ void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const Q
                 status->setText("Layout unavailable. Refresh the desk and select it again. No other layout was opened.");
                 return;
             }
-            status->setText("Original boot: " + original["boot"].toString());
+            status->setText(describe(original));
             cut["earlier"] = true;
             cut["recoveryFocus"] = data["recoveryFocus"];
             inspectRecovery(dialog, cut, map, {instance, {}});

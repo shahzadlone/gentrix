@@ -48,6 +48,20 @@ class LocalDesk(unittest.TestCase):
         self.keeper = self.service('gentrix-keeper')
         self.node = self.service('gentrix-node')
 
+    def private_mount_child(self, script):
+        # All peers must see the same /proc for executable identity. Only
+        # the non-root child may bind fixtures, never the calling namespace.
+        namespaces = [os.readlink('/proc/self/ns/' + kind) for kind in ('mnt', 'user')]
+        if 'GENTRIX_TEST_PARENT_NS' not in os.environ:
+            sp.run(['unshare', '--map-current-user', '--mount', '--propagation', 'private', '--keep-caps',
+                    '/usr/bin/python3', '-B', script, type(self).__name__ + '.' + self._testMethodName],
+                   env=dict(os.environ, GENTRIX_TEST_PARENT_NS=json.dumps(namespaces)), check=True, timeout=45)
+            return False
+        for parent, child in zip(json.loads(os.environ['GENTRIX_TEST_PARENT_NS']), namespaces, strict=True):
+            self.assertNotEqual(parent, child)
+        self.assertNotEqual(os.getuid(), 0)
+        return True
+
     def service(self, name):
         service = sp.Popen([self.bin / name], stdin=sp.DEVNULL, stdout=sp.PIPE, env=self.env,
                            cwd=self.root, start_new_session=True)
