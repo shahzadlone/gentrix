@@ -371,6 +371,7 @@ fn node_only(name: &str) -> bool {
             | "gents.message"
             | "gents.reply"
             | "gents.usage"
+            | "gents.tools"
     )
 }
 
@@ -388,6 +389,7 @@ fn method(action: &Action) -> &'static str {
         Action::GentsMessage(_) => "gents.message",
         Action::GentsReply(_) => "gents.reply",
         Action::GentsUsage(_) => "gents.usage",
+        Action::GentsTools(_) => "gents.tools",
         Action::Observe { .. } | Action::Events { .. } => "events.subscribe",
         Action::FollowEvents { .. } => "events.follow",
         Action::WaitExit { .. } => "program.exit",

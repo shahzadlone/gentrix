@@ -266,6 +266,7 @@ impl Keeper {
             | Action::GentsMessage(_)
             | Action::GentsReply(_)
             | Action::GentsUsage(_)
+            | Action::GentsTools(_)
             | Action::Projects {}
             | Action::ReviewProject { .. }
             | Action::AdoptProject { .. } => return Err(Refusal::Unsupported),

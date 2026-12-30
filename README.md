@@ -433,6 +433,8 @@ In **Request history**, **Read private reply** (`gentrix gents reply SCOPE_JSON 
 
 A pending request can have no output. A finished request can still be loading or have no selected message. Live text, intermediate publications and retained fragments do not count as final replies. Refresh and check the same request again; the reader does not wait for completion, send input or substitute a newer turn.
 
+**Tool activity** (`gentrix gents tools SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]`) shows recorded tools for one request. Open it from **Request history** or an accepted question response. Select a tool to inspect its document, status, lifecycle, mode, failure class and timestamps. No arguments, commands or output are fetched. A saved state is not a live process check or proof of success. An empty list means no records were observed. More than 64 records, duplicate documents or incomplete pages return no snapshot.
+
 **Request usage** (`gentrix gents usage SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]`) shows the model, call attempts and reported counters for that request, not the entire session. It excludes work such as title generation on another request. Close and reopen for a new observation. More than 64 calls, duplicate call IDs or incomplete pages return no snapshot.
 
 `observedTokens` is input plus output for the calls observed, and is unknown when there are no calls or counters are incomplete. Cache reads and writes are part of input; reasoning tokens are part of output. Do not add the provider total or sum overlapping limit windows. A missing counter is not zero, a backend is not an account, and tokens do not establish cost or who pays.

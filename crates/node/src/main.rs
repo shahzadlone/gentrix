@@ -795,6 +795,7 @@ fn main() -> io::Result<()> {
                     | Action::GentsMessage(_)
                     | Action::GentsReply(_)
                     | Action::GentsUsage(_)
+                    | Action::GentsTools(_)
             ) {
                 let outcome = if !client.review_client()? {
                     Outcome::Refused(Refusal::Denied)

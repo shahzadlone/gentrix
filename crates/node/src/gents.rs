@@ -1,5 +1,6 @@
 //! Explicit adapter for the published Gents Linux rc8 CLI. One operation at
 //! a time outside the catalog and terminal owner. Reads never require edits.
+mod activity;
 mod history;
 mod message;
 mod questions;
@@ -7,6 +8,7 @@ mod queue;
 mod reader;
 mod reorder;
 mod reply;
+mod tools;
 mod usage;
 pub(super) use reorder::reorder;
 
@@ -97,7 +99,10 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
                 scope,
                 limit: 1..=GENTS_REQUEST_LIMIT,
             } => Some(scope.as_ref()),
-            Action::GentsMessage(key) | Action::GentsReply(key) | Action::GentsUsage(key)
+            Action::GentsMessage(key)
+            | Action::GentsReply(key)
+            | Action::GentsUsage(key)
+            | Action::GentsTools(key)
                 if identifier(&key.request_id)
                     && identifier(&key.created_at)
                     && key.document_id.as_deref().is_none_or(identifier) =>
@@ -135,6 +140,10 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
                 let session = view.sessions.pop().ok_or(SessionUnavailable)?;
                 let page = history::requests(&reader, session, limit)?;
                 Ok(Outcome::GentsHistory(Box::new(page)))
+            }
+            Action::GentsTools(key) => {
+                let tools = tools::read(&reader, *key)?;
+                Ok(Outcome::GentsTools(Box::new(tools)))
             }
             Action::GentsUsage(key) => {
                 let usage = usage::read(&reader, *key)?;

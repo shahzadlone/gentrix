@@ -3803,6 +3803,9 @@ private slots:
         auto *input = question->findChild<QPushButton *>("gentsWinningInput");
         auto *output = question->findChild<QPushButton *>("gentsWinningOutput");
         auto *usage = question->findChild<QPushButton *>("gentsWinningUsage");
+        auto *tools = question->findChild<QPushButton *>("gentsWinningTools");
+        QVERIFY(tools && !tools->isVisible());
+        QJsonObject expected;
         QVERIFY(!input->isVisible() && !output->isVisible() && !usage->isVisible());
 
         // Only the external issuer changes the mailbox.
@@ -3813,7 +3816,7 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("check-response"), 85000);
             QFile file("linked-request");
             QVERIFY(file.open(QIODevice::ReadOnly));
-            const auto expected = QJsonDocument::fromJson(file.readAll()).object();
+            expected = QJsonDocument::fromJson(file.readAll()).object();
             check->click();
             QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
             QVERIFY2(resolution->text().contains("accepted a response"), qPrintable(resolution->text()));
@@ -3843,7 +3846,16 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(details->toPlainText().contains(expected["call"].toString()), 9000);
             QTest::keyClick(modal(), Qt::Key_Escape);
             QTRY_COMPARE(modal(), question);
+            QVERIFY(tools->isVisible());
+            QTest::keyClick(tools, Qt::Key_Space);
+            QTRY_VERIFY(modal() && modal()->objectName() == "gentsTools");
+            auto *summary = modal()->findChild<QLabel *>("gentsToolsStatus");
+            QTRY_VERIFY_WITH_TIMEOUT(summary->text().contains("Observed:"), 9000);
+            QCOMPARE(modal()->findChild<QTreeWidget *>("gentsToolRows")->topLevelItemCount(), expected["tools"].toInt());
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_COMPARE(modal(), question);
             check->click();
+            QVERIFY(!tools->isVisible());
             QVERIFY(!input->isVisible() && !output->isVisible() && !usage->isVisible());
             QTRY_VERIFY_WITH_TIMEOUT(input->isVisible(), 9000);
         } else {
@@ -3872,6 +3884,54 @@ private slots:
         QVERIFY2(status->text().contains("No open questions"), qPrintable(status->text()));
         QVERIFY(!read->isEnabled() && rows->topLevelItemCount() == 0 && rows->selectedItems().isEmpty());
         list->close();
+        if (answered) {
+            QTRY_COMPARE(modal(), work);
+            work->findChild<QPushButton *>("gentsHistory")->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "gentsRequests");
+            auto *history = modal();
+            auto *records = history->findChild<QTreeWidget *>("gentsRequestRows");
+            auto *inspect = history->findChild<QPushButton *>("gentsReadTools");
+            auto *reload = history->findChild<QPushButton *>("gentsRequestRefresh");
+            QTRY_VERIFY_WITH_TIMEOUT(reload->isEnabled(), 9000);
+            QVERIFY(!inspect->isEnabled());
+            for (const auto &id : {request, expected["latest"].toString()}) {
+                const auto matches = records->findItems(id, Qt::MatchExactly, 4);
+                QCOMPARE(matches.size(), 1);
+                records->setCurrentItem(matches.first());
+                QVERIFY(inspect->isEnabled());
+                reload->click();
+                QVERIFY(!inspect->isEnabled());
+                QTRY_VERIFY_WITH_TIMEOUT(inspect->isEnabled(), 9000);
+                QVERIFY(!history->findChild<QPlainTextEdit *>("gentsToolDetails"));
+                QTest::keyClick(inspect, Qt::Key_Space);
+                QTRY_VERIFY(modal() && modal()->objectName() == "gentsTools");
+                auto *summary = modal()->findChild<QLabel *>("gentsToolsStatus");
+                QTRY_VERIFY_WITH_TIMEOUT(summary->text().contains("Observed:"), 9000);
+                auto *table = modal()->findChild<QTreeWidget *>("gentsToolRows");
+                auto *detail = modal()->findChild<QPlainTextEdit *>("gentsToolDetails");
+                QVERIFY(detail && detail->isReadOnly());
+                if (id == request) {
+                    QCOMPARE(table->topLevelItemCount(), 1);
+                    QVERIFY(table->currentItem());
+                    QCOMPARE(table->currentItem()->text(1), "mailbox");
+                    auto *view = QAccessible::queryAccessibleInterface(detail);
+                    QVERIFY(view && view->textInterface());
+                    const auto contents = view->textInterface()->text(0, detail->toPlainText().size());
+                    QVERIFY(contents.contains(expected["sourceTool"].toString()));
+                    QVERIFY(!contents.contains("Which file?") && !contents.contains("Local review"));
+                    if (!capture.isEmpty())
+                        QVERIFY(modal()->grab().save(capture + ".tools.png", "PNG"));
+                } else {
+                    QCOMPARE(table->topLevelItemCount(), 0);
+                    QVERIFY(summary->text().contains("No tool records observed") && detail->toPlainText().isEmpty());
+                }
+                QTest::keyClick(modal(), Qt::Key_Escape);
+                QTRY_VERIFY(modal() == history && !history->findChild<QPlainTextEdit *>("gentsToolDetails"));
+                QCOMPARE(records->currentItem()->text(4), id);
+                QCOMPARE(QApplication::clipboard()->text(), before);
+            }
+            history->close();
+        }
         work->close();
     }
 

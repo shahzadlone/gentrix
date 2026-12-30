@@ -16,6 +16,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
+#include <type_traits>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -34,6 +35,8 @@ QString repair(const QString &issue)
         return "The queue changed during inspection. Refresh to see the current order. No old position was reused.";
     if (issue == "request_unavailable")
         return "The selected physical request or its text is unavailable. Refresh history and verify it in Gents.";
+    if (issue == "tools_changed")
+        return "The request changed while reading tool activity. Check the same request again for a fresh snapshot.";
     if (issue == "usage_changed")
         return "The request changed during the usage read. Check the same request again for a fresh snapshot.";
     if (issue == "reply_changed")
@@ -164,18 +167,31 @@ QString usageDetail(const QJsonObject &call)
         " · Window (minutes): " + value("limitMinutes") + "\nLimit resets: " + value("limitResetsAt");
 }
 
-void showUsage(QWidget *parent, const QJsonObject &scope, const QStringList &guard, const QString &id,
-               const QString &created, const QString &document)
+QString toolDetail(const QJsonObject &tool)
 {
+    const auto value = [&](const char *field) { return visibleMessage(tool[field].toString("Unknown")); };
+    return "Tool: " + value("name") + " · Message sequence: " + value("sequence") +
+        "\nTool document: " + value("documentId") + "\nCall ID: " + value("callId") +
+        "\n\nStatus: " + value("status") + " · Lifecycle: " + value("lifecycle") + " · Mode: " + value("awaitMode") +
+        "\nFailure class: " + value("failureClass") + "\nStarted: " + value("startedAt") +
+        "\nCompleted: " + value("completedAt") + "\nDeadline: " + value("deadlineAt");
+}
+
+enum class Activity { Usage, Tools };
+
+void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &guard, const QString &id,
+                  const QString &created, const QString &document, Activity kind)
+{
+    const bool tools = kind == Activity::Tools;
     auto *dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setObjectName("gentsUsage");
-    dialog->setWindowTitle("Work · Gents request usage");
+    dialog->setObjectName(tools ? "gentsTools" : "gentsUsage");
+    dialog->setWindowTitle(tools ? "Work · Gents tool activity" : "Work · Gents request usage");
     dialog->resize(920, 585);
     auto *layout = new QVBoxLayout(dialog);
     auto *origin = new QLabel("Session: " + scope["sessionId"].toString() + " · Request: " + id + "\nCreated: " + created);
-    auto *status = new QLabel("Checking the request and reading call counters…");
-    status->setObjectName("gentsUsageStatus");
+    auto *status = new QLabel(tools ? "Checking the request and reading tool records…" : "Checking the request and reading call counters…");
+    status->setObjectName(tools ? "gentsToolsStatus" : "gentsUsageStatus");
     for (auto *label : {origin, status}) {
         label->setTextFormat(Qt::PlainText);
         label->setWordWrap(true);
@@ -183,22 +199,29 @@ void showUsage(QWidget *parent, const QJsonObject &scope, const QStringList &gua
         layout->addWidget(label);
     }
     auto *calls = new QTreeWidget;
-    calls->setObjectName("gentsCalls");
-    calls->setAccessibleName("Inference calls in queue time order. Select a call for source, token subsets and limits.");
+    calls->setObjectName(tools ? "gentsToolRows" : "gentsCalls");
+    calls->setAccessibleName(tools ? "Tool documents by message sequence. Select a record for IDs and timing."
+                                   : "Inference calls in queue time order. Select a call for source, token subsets and limits.");
     calls->setRootIsDecorated(false);
-    calls->setHeaderLabels({"Sequence", "Attempt", "Kind", "State", "Coverage", "Input", "Output", "Model"});
+    if (tools)
+        calls->setHeaderLabels({"Sequence", "Tool", "Status", "Lifecycle", "Mode", "Failure class", "Started"});
+    else
+        calls->setHeaderLabels({"Sequence", "Attempt", "Kind", "State", "Coverage", "Input", "Output", "Model"});
     calls->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     layout->addWidget(calls, 1);
     auto *details = new QPlainTextEdit;
-    details->setObjectName("gentsCallDetails");
+    details->setObjectName(tools ? "gentsToolDetails" : "gentsCallDetails");
     details->setReadOnly(true);
     details->setTabChangesFocus(true);
-    details->setAccessibleName("Selected model call and reported provider counters");
+    details->setAccessibleName(tools ? "Selected tool identity, recorded state and timing" : "Selected model call and reported provider counters");
     layout->addWidget(details, 2);
-    QObject::connect(calls, &QTreeWidget::currentItemChanged, details, [details](QTreeWidgetItem *item) {
-        details->setPlainText(item ? usageDetail(item->data(0, Qt::UserRole).toJsonObject()) : QString());
+    QObject::connect(calls, &QTreeWidget::currentItemChanged, details, [details, tools](QTreeWidgetItem *item) {
+        const auto describe = tools ? toolDetail : usageDetail;
+        details->setPlainText(item ? describe(item->data(0, Qt::UserRole).toJsonObject()) : QString());
     });
-    auto *note = new QLabel("One request, not a session bill. Input plus output counts each observed call once. "
+    auto *note = new QLabel(tools
+        ? "Recorded state, not a live process check or proof of success. No arguments, commands or output. Close and reopen to refresh."
+        : "One request, not a session bill. Input plus output counts each observed call once. "
         "Provider totals and limit windows are separate. Price, account and payer are unknown. Close and reopen to refresh.");
     note->setWordWrap(true);
     layout->addWidget(note);
@@ -208,33 +231,39 @@ void showUsage(QWidget *parent, const QJsonObject &scope, const QStringList &gua
     dialog->open();
     const auto pin = QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact));
     QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}};
-    QStringList args{"gents", "usage", pin, id, created};
+    QStringList args{"gents", tools ? "tools" : "usage", pin, id, created};
     if (!document.isEmpty()) {
         args << "--document" << document;
         key["documentId"] = document;
     }
-    fetch(dialog, args + guard, [key, status, origin, calls](const QJsonObject &data) {
+    fetch(dialog, args + guard, [key, status, origin, calls, tools](const QJsonObject &data) {
+        const auto records = data[tools ? "tools" : "calls"];
         bool valid = false;
         const auto observed = data["observedUnixMs"].toString().toLongLong(&valid);
         if (data["key"] != key || data["documentId"].toString().isEmpty() || !valid ||
-            !data["lifecycle"].isString() || !data["calls"].isArray()) {
+            !data["lifecycle"].isString() || !records.isArray()) {
             status->setText(repair(data["refused"].toString()));
             return;
         }
         origin->setText(origin->text() + " · Document: " + data["documentId"].toString());
-        const auto rows = data["calls"].toArray();
+        const auto rows = records.toArray();
+        const QStringList columns = tools
+            ? QStringList{"sequence", "name", "status", "lifecycle", "awaitMode", "failureClass", "startedAt"}
+            : QStringList{"sequence", "attempt", "kind", "state", "coverage", "input", "output", "model"};
         for (const auto &value : rows) {
             const auto call = value.toObject();
             QStringList fields;
-            for (const auto *field : {"sequence", "attempt", "kind", "state", "coverage", "input", "output", "model"})
+            for (const auto &field : columns)
                 fields << visibleMessage(call[field].toString("Unknown"));
             auto *row = new QTreeWidgetItem(calls, fields);
             row->setData(0, Qt::UserRole, call);
         }
         const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);
-        status->setText("Observed: " + when + " · Request: " + data["lifecycle"].toString() + "\n" +
-            (rows.isEmpty() ? QString("No calls observed.") : QString("Calls: %1.").arg(rows.size())) +
-            " Input + output tokens: " + data["observedTokens"].toString("Unknown"));
+        const auto summary = tools
+            ? (rows.isEmpty() ? QString("No tool records observed.") : QString("Tool records: %1.").arg(rows.size()))
+            : (rows.isEmpty() ? QString("No calls observed.") : QString("Calls: %1.").arg(rows.size())) +
+                " Input + output tokens: " + data["observedTokens"].toString("Unknown");
+        status->setText("Observed: " + when + " · Request: " + data["lifecycle"].toString() + "\n" + summary);
         if (!rows.isEmpty()) {
             calls->setCurrentItem(calls->topLevelItem(0));
             calls->setFocus();
@@ -304,16 +333,21 @@ public:
         message->setObjectName("gentsReadMessage");
         message->setEnabled(false);
         if (!queued) {
-            usage = new QPushButton("Request usage…");
-            usage->setObjectName("gentsReadUsage");
-            usage->setAutoDefault(false);
-            usage->setEnabled(false);
-            bar->addWidget(usage);
-            connect(usage, &QPushButton::clicked, this, [this] {
-                const auto *row = rows->currentItem();
-                if (row && row->isSelected())
-                    showUsage(this, this->scope, guard, row->text(4), row->text(0), {});
-            });
+            const auto activity = [this, bar](const QString &label, const QString &name, Activity kind) {
+                auto *button = new QPushButton(label);
+                button->setObjectName(name);
+                button->setAutoDefault(false);
+                button->setEnabled(false);
+                bar->addWidget(button);
+                connect(button, &QPushButton::clicked, this, [this, kind] {
+                    const auto *row = rows->currentItem();
+                    if (row && row->isSelected())
+                        showActivity(this, this->scope, guard, row->text(4), row->text(0), {}, kind);
+                });
+                return button;
+            };
+            tools = activity("Tool activity…", "gentsReadTools", Activity::Tools);
+            usage = activity("Request usage…", "gentsReadUsage", Activity::Usage);
             reply = new QPushButton("Read private reply");
             reply->setObjectName("gentsReadReply");
             reply->setAutoDefault(false);
@@ -368,6 +402,7 @@ private:
         message->setEnabled(rows->isEnabled() && row && row->isSelected());
         if (reply) reply->setEnabled(message->isEnabled());
         if (usage) usage->setEnabled(message->isEnabled());
+        if (tools) tools->setEnabled(message->isEnabled());
         if (earlier) {
             earlier->setVisible(!snapshot.isEmpty());
             later->setVisible(!snapshot.isEmpty());
@@ -576,6 +611,7 @@ private:
     QPushButton *message = new QPushButton("Read private message");
     QPushButton *reply = nullptr;
     QPushButton *usage = nullptr;
+    QPushButton *tools = nullptr;
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *refresh = new QPushButton("Refresh");
     QLabel *status = new QLabel;
@@ -963,10 +999,12 @@ private:
         auto *answer = new QPushButton("Read private response");
         auto *reply = new QPushButton("Read assistant reply");
         auto *usage = new QPushButton("Request usage…");
+        auto *tools = new QPushButton("Tool activity…");
+        tools->setObjectName("gentsWinningTools");
         answer->setObjectName("gentsWinningInput");
         reply->setObjectName("gentsWinningOutput");
         usage->setObjectName("gentsWinningUsage");
-        for (auto *button : {answer, reply, usage}) {
+        for (auto *button : {answer, reply, usage, tools}) {
             button->setAutoDefault(false);
             links->addWidget(button);
         }
@@ -977,20 +1015,21 @@ private:
         bar->addWidget(close);
         box->addLayout(bar);
         const QJsonObject key{{"scope", data["scope"]}, {"item", item}, {"sourceHash", data["sourceHash"]}};
-        const auto inspect = [this, dialog, evidence, owner = data["scope"].toObject()](std::optional<RequestText> field) {
+        const auto inspect = [this, dialog, evidence, owner = data["scope"].toObject()](auto field) {
             const auto request = evidence->property("response").toJsonObject();
             if (request.isEmpty())
                 return;
             const auto id = request["requestId"].toString(), created = request["createdAt"].toString();
             const auto document = request["documentId"].toString();
-            if (field)
-                readText(dialog, owner, guard, id, created, document, *field);
+            if constexpr (std::is_same_v<decltype(field), RequestText>)
+                readText(dialog, owner, guard, id, created, document, field);
             else
-                showUsage(dialog, owner, guard, id, created, document);
+                showActivity(dialog, owner, guard, id, created, document, field);
         };
         connect(answer, &QPushButton::clicked, dialog, [inspect] { inspect(RequestText::Input); });
         connect(reply, &QPushButton::clicked, dialog, [inspect] { inspect(RequestText::Reply); });
-        connect(usage, &QPushButton::clicked, dialog, [inspect] { inspect(std::nullopt); });
+        connect(usage, &QPushButton::clicked, dialog, [inspect] { inspect(Activity::Usage); });
+        connect(tools, &QPushButton::clicked, dialog, [inspect] { inspect(Activity::Tools); });
         connect(check, &QPushButton::clicked, dialog, [this, dialog, check, outcome, key, evidence] {
             evidence->hide();
             evidence->setProperty("response", {});

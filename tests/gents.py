@@ -584,8 +584,38 @@ class Gents(runtime.LocalDesk):
         self.assertIn('Notes', message)
         self.assertEqual(output['selection'], 'terminal_message')
         self.assertTrue(usage['calls'])
+        # The original prompt invoked a tool. Neither a response nor the latest
+        # request may borrow rows from a different physical request in focus.
+        source, = [r for r in history if r['requestId'] == item['request_id']]
+        fields = ('_docID', 'request_doc_id', 'tool_call_id', 'tool_name', 'message_sequence', 'status',
+                  'lifecycle_state', 'await_mode', 'tool_failure_class', 'started_at', 'completed_at', 'deadline_at')
+        tool, = self.query('utils', 'data', 'query', 'find', '--collection', 'AgentToolCall',
+                           '--filter', json.dumps({'request_id': {'_eq': item['request_id']}}),
+                           *[arg for key in fields for arg in ('--field', key)])['results']
+        self.assertEqual(tool['tool_name'], 'mailbox')
+        tool_doc = tool['request_doc_id']
+        command = ['gents', 'tools', read[2], item['request_id'], source['createdAt'], '--document', tool_doc]
+        start = time.time_ns() // 1_000_000
+        page = json.loads(self.cli(*command, '--instance', owner['boot'], owner['keeper']))
+        observed = int(page.pop('observedUnixMs'))
+        self.assertLessEqual(start, observed)
+        self.assertLessEqual(observed, time.time_ns() // 1_000_000)
+        self.assertEqual(page, dict(key=dict(scope=pin['scope'], requestId=item['request_id'],
+            createdAt=source['createdAt'], documentId=tool_doc), documentId=tool_doc, lifecycle='completed',
+            tools=[dict(documentId=tool['_docID'], callId=tool['tool_call_id'], name='mailbox',
+                sequence=str(tool['message_sequence']), status=tool['status'], lifecycle=tool['lifecycle_state'],
+                awaitMode=tool['await_mode'], failureClass=tool['tool_failure_class'], startedAt=tool['started_at'],
+                completedAt=tool['completed_at'], deadlineAt=tool['deadline_at'])]))
+        for wrong in (command[:-1] + [expected['documentId']], command[:4] + [source['createdAt'] + 'x'],
+                      command[:2] + [json.dumps(dict(pin['scope'], requesterDid='other'))] + command[3:]):
+            self.assertEqual(json.loads(self.cli(*wrong, failure='IdentityChanged')), {'refused': 'identity_changed'})
+        latest, = [r for r in history if r['requestId'] == later['request_id']]
+        self.assertEqual(json.loads(self.cli('gents', 'tools', read[2], later['request_id'], latest['createdAt']))['tools'], [])
+        winner_tools = json.loads(self.cli('gents', 'tools', *args))
+        self.assertNotIn(tool['_docID'], str(winner_tools))
         (self.root / 'linked-request').write_text(json.dumps(dict(expected, message=message,
-            reply=output['message']['content'], call=usage['calls'][0]['callId'])))
+            reply=output['message']['content'], call=usage['calls'][0]['callId'], tools=len(winner_tools['tools']),
+            sourceTool=tool['_docID'], latest=later['request_id'])))
         (self.root / 'check-response').touch()
         self.assertEqual(ui.wait(timeout=40), 0)
         self.assertEqual(self.resolution(dict(pin, sourceHash='sha256:' + '0' * 64), failure='QuestionChanged'),

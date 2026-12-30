@@ -1,9 +1,7 @@
 //! InferenceCall carries no requester. Never aggregate it by session: even
 //! the title audit can use the same agent and session under a different DID.
 use super::*;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-const LIMIT: usize = 64;
 const FIELDS: &[&str] = &[
     "_docID",
     "node_did",
@@ -35,13 +33,7 @@ const FIELDS: &[&str] = &[
     "provider_limit_resets_at",
 ];
 
-#[derive(Deserialize)]
-struct Page {
-    collection: String,
-    returned_count: usize,
-    truncated: bool,
-    results: Vec<Call>,
-}
+type Page = activity::Page<Call>;
 
 #[derive(Deserialize)]
 struct Call {
@@ -160,15 +152,10 @@ impl Call {
 }
 
 fn project(page: Page, key: &GentsMessageKey, doc: &str) -> Result<Vec<GentsCall>, GentsIssue> {
-    if page.collection != "InferenceCall" || page.returned_count != page.results.len() {
-        return Err(InvalidResponse);
-    }
-    if page.truncated || page.returned_count > LIMIT {
-        return Err(Limit);
-    }
-    let mut docs = HashSet::with_capacity(page.returned_count);
-    let mut calls = HashSet::with_capacity(page.returned_count);
-    for row in &page.results {
+    let rows = page.checked("InferenceCall")?;
+    let mut docs = HashSet::with_capacity(rows.len());
+    let mut calls = HashSet::with_capacity(rows.len());
+    for row in &rows {
         if row.node_did != key.scope.node_did
             || row.agent_did != key.scope.agent_did
             || row.session_id != key.scope.session_id
@@ -181,7 +168,7 @@ fn project(page: Page, key: &GentsMessageKey, doc: &str) -> Result<Vec<GentsCall
             return Err(InvalidResponse);
         }
     }
-    page.results.into_iter().map(Call::into_call).collect()
+    rows.into_iter().map(Call::into_call).collect()
 }
 
 fn observed_tokens(calls: &[GentsCall]) -> Option<Revision> {
@@ -203,55 +190,13 @@ fn observed_tokens(calls: &[GentsCall]) -> Option<Revision> {
 }
 
 pub(super) fn read(reader: &Reader, key: GentsMessageKey) -> Result<GentsUsage, GentsIssue> {
-    let before = message::resolve(reader, &key)?;
-    let filter = serde_json::json!({
-        "node_did":{"_eq":key.scope.node_did}, "agent_did":{"_eq":key.scope.agent_did},
-        "session_id":{"_eq":key.scope.session_id}, "request_id":{"_eq":key.request_id},
-        "request_doc_id":{"_eq":before.doc},
-    })
-    .to_string();
-    let limit = (LIMIT + 1).to_string();
-    let mut args = vec![
-        "utils",
-        "data",
-        "query",
-        "find",
-        "--collection",
-        "InferenceCall",
-        "--allow-collection",
-        "InferenceCall",
-        "--filter",
-        &filter,
-        "--limit",
-        &limit,
-        "--order",
-        r#"[{"queued_at":"ASC"},{"call_id":"ASC"}]"#,
-    ];
-    args.reserve(FIELDS.len() * 2);
-    for &field in FIELDS {
-        args.extend(["--field", field]);
-    }
-    let page = reader.query(&args, RuntimeUnavailable)?;
-    let observed_unix_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| RuntimeUnavailable)?
-        .as_millis()
-        .try_into()
-        .map_err(|_| RuntimeUnavailable)?;
-    let calls = project(page, &key, &before.doc)?;
-    let after = message::resolve(reader, &key)?;
-    if after.doc != before.doc {
-        return Err(IdentityChanged);
-    }
-    if after.lifecycle_state != before.lifecycle_state {
-        return Err(UsageChanged);
-    }
-    exact(reader, &key.scope)?;
-    reader.recheck()?;
+    let (page, after, observed_unix_ms) =
+        activity::observe(reader, &key, activity::Source::Usage, FIELDS)?;
+    let calls = project(page, &key, &after.doc)?;
     Ok(GentsUsage {
         key,
         document_id: after.doc,
-        observed_unix_ms: Revision(observed_unix_ms),
+        observed_unix_ms,
         lifecycle: after.lifecycle_state,
         observed_tokens: observed_tokens(&calls),
         calls,

@@ -61,6 +61,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertIn('gents.message', names)
         self.assertIn('gents.reply', names)
         self.assertIn('gents.usage', names)
+        self.assertIn('gents.tools', names)
         self.assertIn('gents.queue', names)
         self.assertIn('gents.inbox', names)
         self.assertIn('gents.questions', names)

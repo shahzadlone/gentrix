@@ -312,6 +312,33 @@ pub struct GentsMessage {
     pub content: String,
 }
 
+/// Persisted tool metadata only. An observed row is not execution authority.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsTools {
+    pub key: GentsMessageKey,
+    pub document_id: String,
+    pub observed_unix_ms: Revision,
+    pub lifecycle: String,
+    pub tools: Vec<GentsTool>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsTool {
+    pub document_id: String,
+    pub call_id: String,
+    pub name: String,
+    pub sequence: Option<Revision>,
+    pub status: String,
+    pub lifecycle: Option<String>,
+    pub await_mode: Option<String>,
+    pub failure_class: Option<String>,
+    pub started_at: Option<String>,
+    pub completed_at: Option<String>,
+    pub deadline_at: Option<String>,
+}
+
 /// Inference calls scoped to one request document, not a session bill.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -412,6 +439,7 @@ pub enum GentsIssue {
     QuestionChanged,
     ReplyChanged,
     UsageChanged,
+    ToolsChanged,
     IdentityChanged,
     InvalidResponse,
     TimedOut,
