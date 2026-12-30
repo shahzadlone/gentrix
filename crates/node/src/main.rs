@@ -544,6 +544,17 @@ impl Writer {
         thread::Builder::new()
             .name("catalog".into())
             .spawn(move || {
+                // Even empty catalog/layout directories count as prior state.
+                // Verify the kit before creating either, and don't start a late
+                // initialization after the node has entered rescue mode.
+                if gentrix_catalog::prepare_runtime().is_err() {
+                    eprintln!("Cannot load the pinned DefraDB runtime. Repair the installation and restart gentrix-node.");
+                    let _ = fault.set(StorageFault::Unavailable);
+                    return;
+                }
+                if fault.get().is_some() {
+                    return;
+                }
                 let mut storage = match admission::open(instance, operations) {
                     Ok(storage) => storage,
                     Err(error) => {

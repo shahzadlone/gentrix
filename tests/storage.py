@@ -6,10 +6,12 @@ import fcntl
 import hashlib
 import json
 import os
+from pathlib import Path
 import select
 import shutil
 import socket
 import subprocess as sp
+import tempfile
 import unittest
 
 from runtime import BIN, LocalDesk, OP, stop, until
@@ -1306,6 +1308,66 @@ while True: signal.pause()
         self.restart()
         self.blocked('damaged')
         self.assertEqual((self.catalog / 'format').read_text(), 'gentrix-catalog-v99\n')
+
+    def test_missing_or_invalid_runtime_cannot_turn_first_start_into_partial_state(self):
+        stop(self.node)
+        self.state.rename(self.root / 'held')
+        # Use a real installed layout, never modify the kit used by other nodes.
+        temporary = tempfile.TemporaryDirectory(dir=self.bin.parent)
+        self.addCleanup(temporary.cleanup)
+        install = Path(temporary.name)
+        node = install / 'bin/gentrix-node'
+        kit = install / 'native/defra/libdefra_ffi.so'
+        node.parent.mkdir(parents=True)
+        kit.parent.mkdir(parents=True)
+        for name in ('gentrix', 'gentrix-node', 'gentrix-keeper'):
+            (node.parent / name).hardlink_to(self.bin / name)
+        source = self.bin.parent / 'native/defra/libdefra_ffi.so'
+        for kind in ('missing', 'wrong digest', 'pipe'):
+            with self.subTest(kind=kind):
+                if kind == 'wrong digest':
+                    shutil.copy2(source, kit)
+                    with kit.open('r+b') as file:
+                        file.write(b'broken')
+                elif kind == 'pipe':
+                    os.mkfifo(kit)
+                self.node = self.service(node)
+                self.blocked('unavailable')
+                self.assertFalse(self.state.exists())
+                stop(self.node)
+                kit.unlink(missing_ok=True)
+        shutil.copy2(source, kit)
+        self.node = self.service(node)
+        self.assertEqual(json.loads(self.cli('saved'))['evidence'], 'absent')
+        pane = self.cli('open', '--operation', OP, '--', '/bin/cat')
+        before = self.status(pane)
+        checkpoint = self.cli('saved')
+        stop(self.node)
+        kit.unlink()
+        self.node = self.service(node)
+        self.blocked('unavailable', pane)
+        self.cli('send', pane, data=b'kept\n')
+        observer, _ = self.attach(pane, '--read-only')
+        until(observer, b'kept\r\nkept')
+        shutil.copy2(source, kit)
+        self.assertEqual(json.loads(self.cli('storage'))['storage']['fault'], 'unavailable')
+        stop(self.node)
+        self.node = self.service(node)
+        self.assertEqual(self.cli('saved'), checkpoint)
+        self.assertEqual(self.status(pane)['pid'], before['pid'])
+        self.assertEqual(json.loads(self.cli('inspect', OP))['opened'], before['target'])
+
+    def test_empty_halves_without_a_format_are_not_a_first_launch(self):
+        stop(self.node)
+        self.state.rename(self.root / 'held')
+        self.state.mkdir(mode=0o700)
+        for part in (self.layouts, self.catalog):
+            part.mkdir(mode=0o700)
+            self.restart()
+            self.blocked('damaged')
+            self.assertEqual(list(part.iterdir()), [])
+            self.assertFalse((self.catalog / 'format').exists())
+            stop(self.node)
 
     def test_no_space_on_first_open(self):
         stop(self.node)

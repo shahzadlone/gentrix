@@ -7,6 +7,7 @@ use std::ffi::{CStr, c_char, c_int};
 use std::fs::File;
 use std::io::{self, Error, ErrorKind};
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::ptr::null;
 use std::sync::LazyLock;
 
@@ -79,7 +80,19 @@ struct Api {
     request: unsafe extern "C" fn(usize, Input, Input, Input, Input, Input, Input) -> Reply,
 }
 
+/// Verify and load the pinned kit without opening or creating private storage.
+/// A failed load is final for this process, just like a successful one.
+pub fn prepare_runtime() -> io::Result<()> {
+    Api::get().map(|_| ())
+}
+
 impl Api {
+    fn get() -> io::Result<&'static Self> {
+        static API: LazyLock<io::Result<Api>> = LazyLock::new(Api::load);
+        API.as_ref()
+            .map_err(|e| Error::new(e.kind(), e.to_string()))
+    }
+
     fn load() -> io::Result<Self> {
         // Both target/{debug,release} and the installed bin directory sit
         // beside native/. Cargo test harnesses can be several levels deeper.
@@ -93,12 +106,19 @@ impl Api {
         .ok_or(ErrorKind::InvalidInput)?;
         let kit = root.join("native/defra/libdefra_ffi.so");
         const SHA256: &str = "64ee011709b74e688352456a0ebf6f2ac28b0f6b110ca9e101fb7393ea1cd934";
-        let mut file = File::open(kit).map_err(|e| {
-            Error::new(
-                e.kind(),
-                "DefraDB unavailable; run tools/bootstrap-defra.sh",
-            )
-        })?;
+        let mut file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(kit)
+            .map_err(|e| {
+                Error::new(
+                    e.kind(),
+                    "DefraDB unavailable; run tools/bootstrap-defra.sh",
+                )
+            })?;
+        if !file.metadata()?.is_file() {
+            return Err(Error::other("DefraDB kit is not a regular file"));
+        }
         let mut hash = Sha256::new();
         io::copy(&mut file, &mut hash)?;
         if format!("{:x}", hash.finalize()) != SHA256 {
@@ -185,10 +205,7 @@ pub(super) struct Node {
 
 impl Node {
     pub(super) fn open(path: &CStr) -> io::Result<Self> {
-        static API: LazyLock<io::Result<Api>> = LazyLock::new(Api::load);
-        let api = API
-            .as_ref()
-            .map_err(|e| Error::new(e.kind(), e.to_string()))?;
+        let api = Api::get()?;
         let options = Options {
             db_path: path.as_ptr(),
             datastore_backend: c"regolith".as_ptr(),

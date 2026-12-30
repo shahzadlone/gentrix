@@ -8,6 +8,7 @@ mod directory;
 pub mod footprint;
 mod payload;
 
+pub use defra::prepare_runtime;
 use defra::{Node, Transaction};
 use gentrix_protocol::{
     ObservedExit, ObservedLoss, OperationId, Outcome, OwnerLoss, ScopeOom, Target,
