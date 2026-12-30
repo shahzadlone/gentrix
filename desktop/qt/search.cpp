@@ -435,7 +435,8 @@ class Search final : public QDialog {
 public:
     Search(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent, WindowNames names,
            const QJsonObject &keys, std::function<void(QDialog *)> commands, PreviewMap map, PreviewMap savedMap,
-           std::function<void(Ticket, SearchFilter)> jump) : QDialog(parent), map(std::move(map)), savedMap(std::move(savedMap))
+           std::function<void(Ticket, SearchFilter)> jump, const QJsonObject &linked = {})
+        : QDialog(parent), map(std::move(map)), savedMap(std::move(savedMap)), linked(linked)
     {
         setObjectName("taskSearch");
         setAttribute(Qt::WA_DeleteOnClose);
@@ -584,10 +585,18 @@ public:
         connect(query, &QLineEdit::textChanged, this, &Search::filterRows);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Search::describe);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Search::describe);
+        if (!linked.isEmpty()) {
+            setWindowTitle("Search · Linked task");
+            query->setReadOnly(true);
+            query->setAccessibleName("Linked task address, read only");
+            for (auto *button : {palette, output, observer}) button->hide();
+            for (auto *choice : {kind, space, state}) choice->hide();
+        }
         activation.bind(go, [this, jump = std::move(jump)] {
             const auto dest = current;
             const auto selected = returnPoint();
-            if (acceptLayer(this)) jump(dest, selected);
+            auto *previous = this->linked.isEmpty() ? nullptr : qobject_cast<QDialog *>(parentWidget());
+            if (acceptLayer(this, previous)) jump(dest, selected);
         });
         query->setFocus();
         open();
@@ -614,12 +623,24 @@ public:
                 const auto tab = v.toObject();
                 tabs.insert(tab["id"].toString(), tab);
             }
+            // A saved link follows the occupant across moves, never a new
+            // target at the same task address. Don't populate unrelated rows.
             for (const auto &v : data["results"].toArray()) {
-                auto *entry = new Destination(rows, v.toObject(), recent, names);
+                const auto record = v.toObject();
+                if (!this->linked.isEmpty()) {
+                    if (record["task"] != this->linked["task"]) continue;
+                    if (record["target"] != this->linked["target"]) {
+                        preview->setPlainText("The original occupant no longer matches. No replacement selected.");
+                        return;
+                    }
+                }
+                auto *entry = new Destination(rows, record, recent, names);
                 tasks.insert(entry->record["task"].toString(), entry);
             }
-            for (const auto &v : data["emptySpaces"].toArray())
-                new Destination(rows, v.toObject(), recent, names);
+            if (this->linked.isEmpty()) {
+                for (const auto &v : data["emptySpaces"].toArray())
+                    new Destination(rows, v.toObject(), recent, names);
+            }
             snapshot = data;
             auto allowOutput = [this, output] {
                 output->setEnabled(kind->currentIndex() != SearchFilter::Empty && state->currentData() != "Empty");
@@ -763,6 +784,7 @@ private:
                 const auto pane = entry.toObject();
                 const auto target = pane["target"].toObject();
                 if (target["run"] != binding.toObject()["run"]) continue;
+                if (!linked.isEmpty() && target != linked["target"]) continue;
                 removed = {pane["space"].toString(), pane["tab"].toString(), task, target, pane["revision"].toString()};
                 preview->setPlainText("Pane removed · " + removed.pane() + "\nOutput drained · No other pane selected.");
                 history->setText("Read retained output…");
@@ -808,6 +830,10 @@ private:
                     "Saved layouts could not be checked. The host or storage may be unavailable.");
                 return;
             }
+            if (!linked.isEmpty() && match["target"] != linked["target"]) {
+                preview->setPlainText("The saved occupant does not match this link. No layout selected.");
+                return;
+            }
             cut["earlier"] = data["earlier"];
             cut["historyFallback"] = data["historyFallback"];
             cut["searchMatch"] = match;
@@ -844,9 +870,10 @@ private:
         const bool historical = !history->isHidden();
         if (historical && rows->hasFocus()) query->setFocus();
         rows->setVisible(!historical);
-        for (auto *action : {resources, copy, observer, go})
-            action->setVisible(!historical);
-        guide->setText(historical ? "No live destination · Read only · Escape returns to the workspace" :
+        for (auto *action : {resources, copy, go}) action->setVisible(!historical);
+        observer->setVisible(!historical && linked.isEmpty());
+        guide->setText(!linked.isEmpty() ? "Exact linked task · Escape returns to linked tasks" :
+                       historical ? "No live destination · Read only · Escape returns to the workspace" :
                        "Down to browse · Release Enter to jump · No launch or input request");
         preview->setMaximumHeight(historical ? QWIDGETSIZE_MAX : 160);
         if (!selected) return;
@@ -915,6 +942,7 @@ private:
     QHash<QString, QJsonObject> tabs;
     Ticket current;
     PreviewMap map, savedMap;
+    const QJsonObject linked;
     QPushButton *history = new QPushButton;
     QObject *lookup = nullptr;
     QJsonObject saved;
@@ -956,6 +984,14 @@ void searchTasks(QWidget *parent, const QString &keeper, const SearchFilter &fil
                  PreviewMap map, PreviewMap savedMap, std::function<void(Ticket, SearchFilter)> jump)
 {
     new Search(parent, keeper, filter, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap), std::move(jump));
+}
+
+void searchLinkedTask(QDialog *parent, const QString &keeper, const QJsonObject &link, WindowNames names,
+                      const QJsonObject &keys, PreviewMap map, PreviewMap savedMap, std::function<void(Ticket)> jump)
+{
+    const SearchFilter filter{"task:" + link["task"].toString(), {}, {}, SearchFilter::Tasks};
+    new Search(parent, keeper, filter, {}, std::move(names), keys, {}, std::move(map), std::move(savedMap),
+               [jump = std::move(jump)](Ticket ticket, const SearchFilter &) { jump(std::move(ticket)); }, link);
 }
 
 QString restoreOutputAnchor(QPlainTextEdit *view, const OutputAnchor &anchor, int base)

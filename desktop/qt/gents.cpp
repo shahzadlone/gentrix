@@ -1,6 +1,7 @@
 #include "palette.h"
 #include "fetch.h"
 #include "guide.h"
+#include "list_activation.h"
 #include "visible_message.h"
 #include "private_watch.h"
 #include "request_marks.h"
@@ -1097,9 +1098,117 @@ QTreeWidgetItem *questionRow(QTreeWidget *rows, const QJsonObject &entry, bool i
     return row;
 }
 
+class QuestionOrigin final : public QDialog {
+public:
+    QuestionOrigin(QDialog *parent, const QJsonObject &result, const QString &keeper, const LinkedPreview &preview)
+        : QDialog(parent)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("gentsOrigin");
+        setWindowTitle("Work · Linked tasks");
+        resize(880, 515);
+        auto *box = new QVBoxLayout(this);
+        const auto request = result["request"].toObject(), item = result["question"].toObject();
+        const auto links = result["links"].toArray();
+        const auto checked = QDateTime::fromMSecsSinceEpoch(result["observedUnixMs"].toString().toLongLong());
+        auto *status = new QLabel;
+        status->setTextFormat(Qt::PlainText);
+        status->setWordWrap(true);
+        status->setObjectName("originStatus");
+        status->setText((links.isEmpty() ? QString("No task linked to this request.") :
+            QString("Linked tasks: %1. Select a task to check its current location.").arg(links.size())) +
+            " Question open at " + checked.toString(Qt::ISODate) + ".");
+        box->addWidget(status);
+        auto *body = new QPlainTextEdit;
+        body->setObjectName("originRequest");
+        body->setAccessibleName("Verified question and originating request, metadata only");
+        body->setReadOnly(true);
+        body->setTabChangesFocus(true);
+        body->setPlainText(visibleMessage("Session: " + request["scope"].toObject()["sessionId"].toString() +
+            "\nQuestion document: " + item["documentId"].toString() + " · Updated: " + item["updatedAt"].toString() +
+            "\nRequest: " + request["requestId"].toString() + " · Created: " + request["createdAt"].toString() +
+            "\nRequest document: " + request["documentId"].toString()));
+        box->addWidget(body, 1);
+        rows->setObjectName("originTasks");
+        rows->setAccessibleName("Saved task links, not evidence of running programs");
+        rows->setRootIsDecorated(false);
+        rows->setHeaderLabels({"Task address", "Original pane", "Keeper"});
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        for (const auto &value : links) {
+            const auto link = value.toObject(), target = link["target"].toObject();
+            const bool here = target["instance"].toObject()["keeper"] == keeper;
+            auto *row = new QTreeWidgetItem(rows, {"task:" + link["task"].toString(), target["pane"].toString(),
+                                                   here ? "Current" : "Earlier"});
+            row->setData(0, Qt::UserRole, link);
+        }
+        rows->setCurrentItem(nullptr);
+        rows->setVisible(!links.isEmpty());
+        box->addWidget(rows, 1);
+        auto *details = new QPlainTextEdit;
+        details->setObjectName("originDetails");
+        details->setReadOnly(true);
+        details->setTabChangesFocus(true);
+        details->setAccessibleName("Selected link at review, not current placement");
+        details->setPlaceholderText("These are saved return points. A link does not prove which program created the request.");
+        details->setVisible(!links.isEmpty());
+        box->addWidget(details, 1);
+        auto *bar = new QHBoxLayout;
+        auto *close = new QPushButton("Close");
+        auto *copy = new QPushButton("Copy task address");
+        copy->setObjectName("originCopy");
+        inspect->setObjectName("originPreview");
+        copy->setEnabled(false);
+        inspect->setEnabled(false);
+        copy->setVisible(!links.isEmpty());
+        inspect->setVisible(!links.isEmpty() && bool(preview));
+        bar->addStretch();
+        for (auto *button : {close, copy, inspect}) {
+            button->setAutoDefault(false);
+            bar->addWidget(button);
+        }
+        box->addLayout(bar);
+        const auto select = [this, copy, details] {
+            activation.cancel();
+            const auto link = selected();
+            copy->setEnabled(!link.isEmpty());
+            inspect->setEnabled(!link.isEmpty());
+            const auto target = link["target"].toObject();
+            details->setPlainText(link.isEmpty() ? QString() : "At review · Space: " + link["space"].toString() +
+                " · Tab: " + link["tab"].toString() + "\nRun: " + target["run"].toString() +
+                " · Attempt: " + target["attempt"].toString() + "\nKeeper: " + target["instance"].toObject()["keeper"].toString() +
+                " · Occupant: " + target["occupant"].toString() + "\nLink operation: " + link["operation"].toString());
+        };
+        connect(rows, &QTreeWidget::currentItemChanged, this, select);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, select);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        activation.bind(copy, [this] { QApplication::clipboard()->setText("task:" + selected()["task"].toString()); });
+        activation.bind(inspect, [this, preview] { preview(this, selected()); });
+        rows->installEventFilter(this);
+        open();
+        close->setFocus();
+    }
+
+private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        return activation.filter(object, event) || QDialog::eventFilter(object, event);
+    }
+
+    QJsonObject selected() const
+    {
+        const auto *row = rows->currentItem();
+        return row && row->isSelected() ? row->data(0, Qt::UserRole).toJsonObject() : QJsonObject{};
+    }
+
+    QTreeWidget *rows = new QTreeWidget;
+    QPushButton *inspect = new QPushButton("Preview in Search…");
+    ListActivation activation{this, rows, inspect};
+};
+
 class Questions final : public QDialog {
 public:
-    Questions(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope)
+    Questions(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview)
         : QDialog(parent), scope(scope), inbox(scope.isEmpty()),
           guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}
     {
@@ -1143,9 +1252,10 @@ public:
         auto *close = new QPushButton("Close");
         close->setObjectName("gentsQuestionClose");
         read->setObjectName("gentsReadQuestion");
+        originTasks->setObjectName("gentsOriginTasks");
         refresh->setObjectName("gentsQuestionRefresh");
         bar->addStretch();
-        for (auto *button : {read, refresh, close}) {
+        for (auto *button : {originTasks, read, refresh, close}) {
             button->setAutoDefault(false);
             bar->addWidget(button);
         }
@@ -1154,7 +1264,8 @@ public:
         connect(refresh, &QPushButton::clicked, this, [this] { load(false); });
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Questions::controls);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Questions::controls);
-        connect(read, &QPushButton::clicked, this, &Questions::readSelected);
+        activation.bind(read, [this] { readSelected(); });
+        activation.bind(originTasks, [this, preview] { checkOrigin(preview); });
         open();
         load(true);
     }
@@ -1170,7 +1281,9 @@ private:
     {
         const auto selection = selected();
         const bool verified = !selection.isEmpty() && !rows->currentItem()->data(0, UnverifiedQuestion).toBool();
+        activation.cancel();
         read->setEnabled(rows->isEnabled() && verified);
+        originTasks->setEnabled(read->isEnabled());
         if (!route)
             return;
         attention->select(verified ? selection : QJsonObject{});
@@ -1272,6 +1385,40 @@ private:
     static QString encoded(const QJsonObject &owner)
     {
         return QString::fromUtf8(QJsonDocument(owner).toJson(QJsonDocument::Compact));
+    }
+
+    void checkOrigin(const LinkedPreview &preview)
+    {
+        const auto entry = selected();
+        busy(true);
+        status->setText("Checking the original question, request document and saved task links…");
+        fetch(this, QStringList{"gents", "origin"} + guard, [this, entry, preview](const QJsonObject &data) {
+            if (!isVisible()) return;
+            if (selected() != entry || QApplication::activeModalWidget() != this) {
+                busy(false);
+                status->setText("Selection changed. No linked tasks opened.");
+                return;
+            }
+            const auto request = data["request"].toObject();
+            if (data["question"] != entry["item"] || request["scope"] != entry["scope"] ||
+                request["requestId"] != entry["item"].toObject()["requestId"] || request["documentId"].toString().isEmpty() ||
+                !data["links"].isArray() || !data["observedUnixMs"].isString()) {
+                const auto issue = data["refused"].toString();
+                if (issue == "storage_blocked" || issue == "unsupported" || issue == "limit") {
+                    busy(false);
+                    status->setText(issue == "storage_blocked" ? "Task links unavailable. Check local storage." : repair(issue));
+                    return;
+                }
+                return failed(data, rows->currentItem());
+            }
+            busy(false);
+            status->setText("Checked the selected question and request. Refresh for a new list.");
+            auto *dialog = new QuestionOrigin(this, data, guard.last(), preview);
+            connect(dialog, &QDialog::rejected, this, [this, entry] {
+                if (QApplication::activeModalWidget() == this && selected() == entry && originTasks->isEnabled())
+                    originTasks->setFocus(Qt::OtherFocusReason);
+            });
+        }, QJsonDocument(entry).toJson(QJsonDocument::Compact));
     }
 
     void readSelected()
@@ -1464,13 +1611,16 @@ private:
     QuestionAttention *attention = nullptr;
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *read = new QPushButton("Read private question");
+    QPushButton *originTasks = new QPushButton("Find linked tasks…");
+    ListActivation activation{this, rows, read};
     QPushButton *refresh = new QPushButton("Refresh");
     QLabel *status = new QLabel;
 };
 
 class Work final : public QDialog {
 public:
-    Work(QWidget *parent, const QJsonObject &owner, const QJsonObject &verified, bool writable, const Ticket &origin)
+    Work(QWidget *parent, const QJsonObject &owner, const QJsonObject &verified, bool writable, const Ticket &origin,
+         const LinkedPreview &preview)
         : QDialog(parent), instance(owner)
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -1544,8 +1694,8 @@ public:
             new Requests(this, instance, scope, encoded(), Requests::History, writable, origin);
         });
         connect(queue, &QPushButton::clicked, this, [this, writable] { new Requests(this, instance, scope, encoded(), Requests::Queue, writable); });
-        connect(questions, &QPushButton::clicked, this, [this] { new Questions(this, instance, scope); });
-        connect(inbox, &QPushButton::clicked, this, [this] { showGentsInbox(this, instance); });
+        connect(questions, &QPushButton::clicked, this, [this, preview] { new Questions(this, instance, scope, preview); });
+        connect(inbox, &QPushButton::clicked, this, [this, preview] { showGentsInbox(this, instance, preview); });
         connect(rows, &QTreeWidget::itemActivated, inspect, &QPushButton::click);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Work::select);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Work::select);
@@ -1703,14 +1853,15 @@ QWidget *practiceInbox(const QJsonArray &questions, const QJsonObject &chosen)
     return rows;
 }
 
-void showGentsInbox(QWidget *parent, const QJsonObject &instance)
+void showGentsInbox(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview)
 {
-    new Questions(parent, instance, {});
+    new Questions(parent, instance, {}, preview);
 }
 
-void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified, bool writable, const Ticket *origin)
+void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified, bool writable,
+               const Ticket *origin, const LinkedPreview &preview)
 {
-    new Work(parent, instance, verified, writable, origin ? *origin : Ticket{});
+    new Work(parent, instance, verified, writable, origin ? *origin : Ticket{}, preview);
 }
 
 void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QString &task, const QJsonObject &target)

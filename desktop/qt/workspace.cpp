@@ -12,6 +12,7 @@
 #include "pane_transfer.h"
 #include "pane_tray.h"
 #include "lifecycle.h"
+#include "list_activation.h"
 #include "park.h"
 #include "pressure.h"
 #include "profile.h"
@@ -1753,7 +1754,7 @@ public:
             for (const auto &ticket : std::as_const(recent))
                 order.append(ticket.task);
             searchTasks(search->window(), keeper, filter, order, windowNames(true), this->fence.keys->listKeys("search"),
-                        [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedMap, [this](Ticket ticket, SearchFilter selection) {
+                        [this, savedMap](QDialog *dialog) { commands(dialog, savedMap); }, previewMap(), savedMap, [this](Ticket ticket, SearchFilter selection) {
                 travel({std::move(ticket), std::move(selection)}, Direction::Jump);
             });
         });
@@ -2068,7 +2069,7 @@ private:
         });
     }
 
-    void commands(QDialog *dialog)
+    void commands(QDialog *dialog, const PreviewMap &savedMap)
     {
         QList<DeskCommand> items;
         const auto space = currentSpace;
@@ -2100,8 +2101,27 @@ private:
                       {}, create->isEnabled() && !readOnly, false, [this, layout, ticket, space] {
             chooseFolder(layout, space, ticket);
         }});
+        const LinkedPreview linked = [this, current, savedMap](QDialog *source, const QJsonObject &link) {
+            searchLinkedTask(source, keeper, link, windowNames(true), fence.keys->listKeys("search"), previewMap(), savedMap,
+                [this, current, source](Ticket destination) {
+                    // Only unwind the dialogs that lead back to this desk.
+                    // A new modal opened by a finished handler wins.
+                    QPointer<QDialog> layer(source);
+                    while (layer) {
+                        auto *parent = layer->parentWidget();
+                        QPointer<QDialog> next(qobject_cast<QDialog *>(parent));
+                        if ((!next && parent != pages->window()) || !acceptLayer(layer, next)) return;
+                        layer = next;
+                    }
+                    if (current()) travel({std::move(destination), filter}, Direction::Jump);
+                    else {
+                        notice->setText("The original desk changed. Check the linked task again.");
+                        notice->show();
+                    }
+                });
+        };
         items.append({"map", "Import map", "Preview a Session Map or focus a saved local bookmark without starting a program.",
-                      {}, !layout.isEmpty(), false, [this, current, ticket, space, owner = layout["instance"].toObject()] {
+                      {}, !layout.isEmpty(), false, [this, current, ticket, space, linked, owner = layout["instance"].toObject()] {
             auto origin = ticket;
             origin.space = space;
             if (current())
@@ -2112,17 +2132,17 @@ private:
                         notice->setText("The original desk changed. Review the bookmark again.");
                         notice->show();
                     }
-                });
+                }, linked);
         }});
         items.append({"gents.read", "Gents sessions", "Work · Inspect an existing local session and its pending queue. No messages sent.",
-                      {}, !layout.isEmpty(), false, [this, current, ticket, owner = layout["instance"].toObject()] {
+                      {}, !layout.isEmpty(), false, [this, current, ticket, linked, owner = layout["instance"].toObject()] {
             if (current())
-                showGents(pages->window(), owner, {}, !readOnly && !storageBlocked, &ticket);
+                showGents(pages->window(), owner, {}, !readOnly && !storageBlocked, &ticket, linked);
         }});
         items.append({"gents.inbox", "Question Inbox", "Work · Check open questions across all local Gents sessions. Metadata only.",
-                      {}, !layout.isEmpty(), false, [this, current, owner = layout["instance"].toObject()] {
+                      {}, !layout.isEmpty(), false, [this, current, linked, owner = layout["instance"].toObject()] {
             if (current())
-                showGentsInbox(pages->window(), owner);
+                showGentsInbox(pages->window(), owner, linked);
         }});
         add(projects, "projects", "Review local projects and their roots without starting a program.");
         add(files, "files.open", "Toggle Files for the pinned or active project. Read private text only by explicit selection.", true);

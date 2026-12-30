@@ -849,6 +849,58 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(origin(failure='RuntimeUnavailable'), {'refused': 'runtime_unavailable'})
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_question_task_preview_follows_only_the_exact_occupant_and_returns_to_draft(self):
+        import layout
+        question, _ = self.ask(dict(version=1, prompt='Which file?',
+                                    options=[dict(id='one', label='Notes'), dict(id='two', label='Index')]))
+        route, = json.loads(self.cli('gents', 'inbox'))['questions']
+        page = json.loads(self.cli('gents', 'updates', json.dumps(route['scope'])))
+        turn, = page['requests']
+        key = dict(scope=page['scope'], requestId=turn['requestId'], createdAt=turn['createdAt'],
+                   documentId=turn['update']['documentId'])
+        def shell():
+            return self.cli('open', '--purpose', 'Same', '--', '/bin/sh', '-i')
+        origin, moved, parked = shell(), shell(), shell()
+        removed = self.cli('split', parked, 'right', '1', '--purpose', 'Same', '--', '/bin/sh', '-i')
+        owner = self.status(origin)['target']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        for pane in (moved, parked, removed):
+            self.link_task(json.loads(self.cli('address', pane)), key, guard)
+        self.cli('send', removed, data=b'echo private-removed; exit\n')
+        self.cli('wait', removed, '3')
+        place = json.loads(self.cli('address', parked))
+        tab = next(t for t in json.loads(self.cli('tabs'))['layout']['tabs'] if t['id'] == place['tab'])
+        terminal, process, _ = layout.Layout.review(self, tab, removed, command='close-pane')
+        os.write(terminal, f'close {removed}\n'.encode())
+        change = json.loads(process.communicate(timeout=4)[0])['changed']
+        self.assertEqual(change['closed'], removed)
+        self.cli('park', place['tab'], change['revision'], 'unlimited')
+        place = json.loads(self.cli('address', moved))
+        dest = self.cli('space-new', 'Moved')
+        plan = json.loads(self.cli('move-review', place['tab'], place['tabRevision'], dest))
+        self.cli('move', place['tab'], place['tabRevision'], place['space'], dest, plan['layout'])
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        def visit(source, mode):
+            sp.run([self.bin / 'gentrix-qt-test', '--gents-origin', source, mode, moved, parked, removed,
+                    question['_docID'], key['documentId']], cwd=self.root, env=env, timeout=35, check=True)
+            self.assertEqual(self.mailbox('list'), [question])
+            self.assertEqual(json.loads(self.cli('gents', 'read-state', data=json.dumps(page).encode()))['unread'], 1)
+        before = [self.status(p)['grants'] for p in (moved, parked)]
+        visit(origin, 'live')
+        self.assertEqual((self.root / 'origin-proof').read_text(), 'kept-draft\n')
+        self.assertEqual([self.status(p)['grants'] for p in (moved, parked)], before)
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        new = shell()
+        visit(new, 'earlier')
+        only, = json.loads(self.cli('list'))
+        self.assertEqual(only['target']['pane'], new)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
     def test_question_inbox_preserves_only_exact_routes_across_sessions(self):
         first, _ = self.ask(dict(version=1, prompt='Which file?',
                                  options=[dict(id='one', label='Notes'), dict(id='two', label='Index')]))

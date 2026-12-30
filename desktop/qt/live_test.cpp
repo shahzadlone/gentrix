@@ -4149,6 +4149,127 @@ private slots:
         work->close();
     }
 
+    void questionTasks()
+    {
+        const bool earlier = panes[2] == "earlier";
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo kept");
+        QTRY_VERIFY(terminal->toPlainText().contains("echo kept"));
+        QTest::keyClick(terminal, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(modal());
+        modal()->findChild<QPushButton *>("searchActions")->click();
+        auto *field = modal()->findChild<QLineEdit *>("paletteQuery");
+        field->setText(earlier ? "Question Inbox" : "Gents sessions");
+        QTest::keyClick(field, Qt::Key_Return);
+        if (!earlier) {
+            QTRY_VERIFY(modal() && modal()->objectName() == "gentsWork");
+            modal()->findChild<QPushButton *>("gentsInboxOpen")->click();
+        }
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsInbox");
+        auto *inbox = modal();
+        auto *check = inbox->findChild<QPushButton *>("gentsOriginTasks");
+        QVERIFY(check && !check->isEnabled());
+        auto *questions = inbox->findChild<QTreeWidget *>("gentsQuestionRows");
+        QTRY_COMPARE_WITH_TIMEOUT(questions->topLevelItemCount(), 1, 9000);
+        QTest::keyClick(questions, Qt::Key_Home);
+        QTRY_VERIFY(check->isEnabled());
+        QTest::keyClick(check, Qt::Key_Space);
+        QVERIFY(!check->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(modal() && modal()->objectName() == "gentsOrigin", 9000);
+        auto *dialog = modal();
+        const auto metadata = dialog->findChild<QPlainTextEdit *>("originRequest")->toPlainText();
+        QVERIFY(metadata.contains(panes[6]) && metadata.contains(panes[7]) && !metadata.contains("Which file?"));
+        auto *rows = dialog->findChild<QTreeWidget *>("originTasks");
+        auto *inspect = dialog->findChild<QPushButton *>("originPreview");
+        auto *copy = dialog->findChild<QPushButton *>("originCopy");
+        QCOMPARE(rows->topLevelItemCount(), 3);
+        QVERIFY(!inspect->isEnabled() && !copy->isEnabled());
+        rows->setFocus();
+        QTest::keyClick(rows, Qt::Key_Home);
+        QTRY_VERIFY(inspect->isEnabled());
+        QTest::keyPress(rows, Qt::Key_Return);
+        QTest::keyClick(rows, Qt::Key_Down);
+        QTest::keyClick(rows, Qt::Key_Up);
+        QTest::keyRelease(rows, Qt::Key_Return);
+        QCOMPARE(modal(), dialog);
+        const auto choose = [&](const QString &pane) {
+            rows->setFocus();
+            QTest::keyClick(rows, Qt::Key_Home);
+            for (int i = 0; i < 2 && rows->currentItem()->text(1) != pane; ++i)
+                QTest::keyClick(rows, Qt::Key_Down);
+            QCOMPARE(rows->currentItem()->text(1), pane);
+            QCOMPARE(rows->currentItem()->text(2), earlier ? "Earlier" : "Current");
+            const auto task = rows->currentItem()->text(0);
+            QTest::keyClick(copy, Qt::Key_Space);
+            QCOMPARE(QApplication::clipboard()->text(), task);
+            if (!capture.isEmpty() && !earlier && pane == panes[3])
+                QVERIFY(dialog->grab().save(capture + ".origin-tasks.png", "PNG"));
+            QTest::keyClick(rows, Qt::Key_Return);
+            QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+            auto *query = modal()->findChild<QLineEdit *>("searchQuery");
+            QVERIFY(query->isReadOnly() && query->text() == task);
+            QVERIFY(!modal()->findChild<QPushButton *>("searchActions")->isVisible());
+            QVERIFY(!modal()->findChild<QPushButton *>("searchOutput")->isVisible());
+        };
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        const auto preview = [&] { return modal()->findChild<QPlainTextEdit *>("searchPreview")->toPlainText(); };
+        if (earlier) {
+            choose(panes[3]);
+            auto *history = modal()->findChild<QPushButton *>("searchHistory");
+            QTRY_VERIFY(history->isVisible() && history->isEnabled());
+            QVERIFY(!modal()->findChild<QPushButton *>("searchJump")->isEnabled());
+            QTest::keyClick(history, Qt::Key_Space);
+            QTRY_VERIFY(preview().contains(panes[3]) && history->text().contains("Inspect saved layout"));
+            if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".origin-saved.png", "PNG"));
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_COMPARE(modal(), dialog);
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), inbox);
+            QVERIFY(questions->currentItem()->text(3) == panes[6]);
+            QTest::keyClick(inbox, Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+            QVERIFY(!back->isEnabled());
+            return;
+        }
+        choose(panes[5]);
+        QTRY_VERIFY(preview().contains("Pane removed") && preview().contains(panes[5]));
+        QVERIFY(!preview().contains("private-removed") && !modal()->findChild<QPushButton *>("searchJump")->isEnabled());
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        QCOMPARE(rows->currentItem()->text(1), panes[5]);
+        choose(panes[4]);
+        QTRY_VERIFY(preview().contains("Parked") && preview().contains(panes[4]));
+        QVERIFY(!modal()->findChild<QPushButton *>("searchJump")->isEnabled());
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        choose(panes[3]);
+        QTRY_VERIFY(preview().contains("Moved") && preview().contains(panes[3]));
+        QCOMPARE(modal()->findChild<QTreeWidget *>("searchResults")->topLevelItemCount(), 1);
+        QVERIFY(!back->isEnabled() && terminal->isVisible());
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".origin-moved.png", "PNG"));
+        QTest::keyClick(modal()->findChild<QLineEdit *>("searchQuery"), Qt::Key_Return);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(back->isEnabled() && desk->findChild<QWidget *>(panes[3]));
+        auto *moved = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(moved->hasFocus());
+        QVERIFY(!moved->testAttribute(Qt::WA_InputMethodEnabled));
+        back->click();
+        QTRY_VERIFY(terminal->hasFocus() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(terminal, "-draft > origin-proof");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("origin-proof"));
+    }
+
     void gentsInbox()
     {
         auto desk = makeDesk({}, false);
@@ -4189,6 +4310,23 @@ private slots:
         QVERIFY2(address.contains(panes[5]) && !address.contains(panes[4]), qPrintable(address));
         QVERIFY(!address.contains("Which file?") && !address.contains("Local review"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto *links = dialog->findChild<QPushButton *>("gentsOriginTasks");
+        QVERIFY(links && links->isEnabled());
+        QTest::mousePress(links, Qt::LeftButton);
+        QTest::keyClick(rows, Qt::Key_Home);
+        QTest::keyClick(rows, Qt::Key_End);
+        QTest::mouseRelease(links, Qt::LeftButton);
+        QVERIFY(links->isEnabled() && modal() == dialog);
+        QTest::keyClick(links, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(modal() && modal()->objectName() == "gentsOrigin", 9000);
+        QVERIFY(modal()->findChild<QLabel *>("originStatus")->text().contains("No task linked"));
+        QVERIFY(!modal()->findChild<QPushButton *>("originPreview")->isVisible());
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        dialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
+        QTRY_VERIFY(links->hasFocus());
+        QCOMPARE(route->toPlainText(), address);
         auto *snooze = dialog->findChild<QPushButton *>("gentsSnooze");
         auto *restore = dialog->findChild<QPushButton *>("gentsRestore");
         auto *notice = dialog->findChild<QLabel *>("gentsAttention");
@@ -4208,6 +4346,7 @@ private slots:
         QTRY_VERIFY(notice->text().contains("Active: 1 · Snoozed: 0 · Unverified: 1"));
         QCOMPARE(rows->currentItem()->text(4), "Unverified");
         QCOMPARE(route->toPlainText(), address);
+        QVERIFY(!links->isEnabled());
         QVERIFY(!read->isEnabled() && !snooze->isEnabled() && !restore->isEnabled() && oldest->isEnabled());
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".inbox-unverified.png", "PNG"));
         refresh->click();
@@ -17129,6 +17268,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "sessionMap"});
     if (test.panes.size() == 4 && test.panes.first() == "--gents-reply")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsReply"});
+    if (test.panes.size() == 8 && test.panes.first() == "--gents-origin")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "questionTasks"});
     if (test.panes.size() == 6 && test.panes.first() == "--gents-inbox")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsInbox"});
     if ((test.panes.size() == 6 && test.panes.first() == "--gents-questions") ||
