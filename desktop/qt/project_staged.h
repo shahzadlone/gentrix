@@ -160,7 +160,7 @@ public:
             bar->addStretch();
             bar->addWidget(close);
         }
-        connect(compare, &QPushButton::clicked, this, [this, rows, pair, id, pin, guard, root] {
+        connect(compare, &QPushButton::clicked, this, [this, rows, pair, id, pin, guard, root, search] {
             const auto *item = rows->currentItem();
             if (!item || !item->isSelected() || pair->currentIndex() < 0)
                 return;
@@ -169,7 +169,7 @@ public:
             const QJsonObject selection{{"index", index}, {"path", row["path"].toObject()["bytes"]},
                                         {"comparison", versions["comparison"]}};
             const auto names = item->text(2).isEmpty() ? item->text(1) : item->text(2) + " → " + item->text(1);
-            new ProjectDiff(this, guard, id, pin, visibleMessage(root) + "\nPath: " + names, selection, versions);
+            new ProjectDiff(this, guard, id, pin, visibleMessage(root) + "\nPath: " + names, selection, versions, search->folds());
         });
         connect(read, &QPushButton::clicked, this, [this, rows, side, id, pin, guard, root] {
             const auto *item = rows->currentItem();

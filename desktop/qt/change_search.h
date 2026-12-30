@@ -24,6 +24,7 @@ class ChangeSearch final : public QWidget {
 public:
     QTreeWidget *const rows = new QTreeWidget;
     bool embedded() const { return saved != nullptr; }
+    ReviewFolds &folds() { return saved ? saved->folds : localFolds; }
 
     explicit ChangeSearch(ChangePosition *position) : saved(position)
     {
@@ -271,6 +272,7 @@ private:
     }
 
     ChangePosition *const saved;
+    ReviewFolds localFolds{16};
     QComboBox *side = nullptr, *pair = nullptr;
     QString pin, index;
     QLineEdit *query = new QLineEdit;

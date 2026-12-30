@@ -2,6 +2,7 @@
 
 #include "search.h"
 #include <QCache>
+#include <QSet>
 #include <QString>
 #include <QWidget>
 #include <QJsonObject>
@@ -27,11 +28,14 @@ struct FilePosition {
     bool hidden = false, limited = false;
 };
 
+using ReviewFolds = QCache<QJsonValue, QSet<QString>>;
+
 struct ChangePosition {
     QString filter, pin, index, top;
     QJsonObject selection, side, comparison;
     int horizontal = 0;
     bool hideTests = false, hideGenerated = false;
+    ReviewFolds folds{16};
 };
 
 class ProjectInspector final : public QWidget {

@@ -2,12 +2,14 @@
 
 #include "fetch.h"
 #include "patch_hunks.h"
+#include "projects.h"
 #include "visible_message.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QGridLayout>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QStackedWidget>
 #include <QDialog>
 #include <QFontDatabase>
@@ -21,7 +23,8 @@
 class ProjectDiff final : public QDialog {
 public:
     ProjectDiff(QWidget *parent, const QStringList &guard, const QString &id, const QString &pin,
-                const QString &source, const QJsonObject &selection, const QJsonObject &pair) : QDialog(parent)
+                const QString &source, const QJsonObject &selection, const QJsonObject &pair, ReviewFolds &memory)
+        : QDialog(parent), memory(memory)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Projects · Private diff");
@@ -86,9 +89,29 @@ public:
         auto *bar = new QHBoxLayout;
         previous->setObjectName("previousHunk");
         next->setObjectName("nextHunk");
-        previous->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F3));
-        next->setShortcut(QKeySequence(Qt::Key_F3));
-        for (auto *button : {previous, next}) {
+        fold->setObjectName("foldHunk");
+        fold->setToolTip("Fold or expand the selected hunk · Ctrl+.");
+        fold->setAccessibleDescription(fold->toolTip());
+        // Button shortcuts animate clicks on timers. Route these in key
+        // order so rapid F3 and Ctrl+. cannot fold the previous range.
+        const auto bind = [this](QPushButton *button, QKeySequence sequence) {
+            auto *key = new QShortcut(sequence, this, button, &QPushButton::click);
+            key->setAutoRepeat(false);
+        };
+        bind(previous, QKeySequence(Qt::SHIFT | Qt::Key_F3));
+        bind(next, QKeySequence(Qt::Key_F3));
+        bind(fold, QKeySequence(Qt::CTRL | Qt::Key_Period));
+        expand->setObjectName("expandHunks");
+        connect(fold, &QPushButton::clicked, this, [this] {
+            const auto &range = model.hunks.at(current).range;
+            if (!folded.remove(range)) folded.insert(range);
+            applyFolds();
+        });
+        connect(expand, &QPushButton::clicked, this, [this] {
+            folded.clear();
+            applyFolds();
+        });
+        for (auto *button : {previous, next, fold, expand}) {
             button->setAutoDefault(false);
             button->setEnabled(false);
             bar->addWidget(button);
@@ -140,7 +163,15 @@ public:
                 state->setText("Could not verify the diff line ranges. No partial comparison shown.");
                 return;
             }
-            for (const auto &hunk : std::as_const(model.hunks)) ranges->addItem(hunk.range);
+            original = std::move(text);
+            identity = QJsonObject{{"pin", pin}, {"selection", selection}, {"spacing", data["spacing"]}};
+            const auto *saved = this->memory.object(identity);
+            for (const auto &hunk : std::as_const(model.hunks)) {
+                ranges->addItem(hunk.range);
+                if (saved && saved->contains(hunk.range)) folded.insert(hunk.range);
+            }
+            if (!folded.isEmpty()) patch->setPlainText(model.project(original, folded));
+            fold->setEnabled(true);
             totals->setText(QString("+%1 added · −%2 removed").arg(model.additions).arg(model.deletions));
             spacing->setEnabled(true);
             ranges->show();
@@ -155,6 +186,10 @@ public:
             spacing->setEnabled(false);
             previous->setEnabled(false);
             next->setEnabled(false);
+            fold->setEnabled(false);
+            expand->setEnabled(false);
+            folded.clear();
+            original.clear();
             ranges->clear();
             totals->clear();
             patch->clear();
@@ -212,6 +247,25 @@ private:
         pages->addWidget(page);
     }
 
+    void applyFolds()
+    {
+        if (folded.isEmpty()) memory.remove(identity);
+        else memory.insert(identity, new QSet<QString>(folded));
+        const auto replace = [](QPlainTextEdit *view, const QString &text) {
+            const auto x = view->horizontalScrollBar()->value();
+            view->setPlainText(text);
+            view->horizontalScrollBar()->setValue(x);
+        };
+        replace(patch, model.project(original, folded));
+        if (left) {
+            QString before, after;
+            model.align(patch->document(), before, after);
+            replace(left, before);
+            replace(right, after);
+        }
+        jump(current);
+    }
+
     static void highlight(QPlainTextEdit *view, int block)
     {
         const int horizontal = view->horizontalScrollBar()->value();
@@ -242,7 +296,11 @@ private:
         }
         previous->setEnabled(current > 0);
         next->setEnabled(current + 1 < model.hunks.size());
-        state->setText(QString("Hunk %1 of %2").arg(current + 1).arg(model.hunks.size()));
+        fold->setText(folded.contains(hunk.range) ? "Expand hunk" : "Fold hunk");
+        expand->setEnabled(!folded.isEmpty());
+        auto summary = QString("Hunk %1 of %2").arg(current + 1).arg(model.hunks.size());
+        if (!folded.isEmpty()) summary += QString(" · %1 folded").arg(folded.size());
+        state->setText(summary);
     }
 
     QStackedWidget *pages = new QStackedWidget;
@@ -251,6 +309,11 @@ private:
     QLabel *state = new QLabel("Checking both versions and the index…");
     QPushButton *previous = new QPushButton("Previous hunk · Shift+F3");
     QPushButton *next = new QPushButton("Next hunk · F3");
+    QPushButton *fold = new QPushButton("Fold hunk"), *expand = new QPushButton("Expand all");
+    ReviewFolds &memory;
+    QJsonValue identity;
+    QString original;
+    QSet<QString> folded;
     PatchHunks model;
     int current = 0;
 };

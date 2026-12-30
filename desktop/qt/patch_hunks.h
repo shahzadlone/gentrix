@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QRegularExpression>
+#include <QSet>
 #include <QTextBlock>
 #include <QTextDocument>
 
@@ -9,7 +10,7 @@
 struct PatchHunks {
     struct Hunk {
         QString range;
-        int unified;
+        int start, original, unified;
         int split = 0;
     };
     QList<Hunk> hunks;
@@ -26,7 +27,7 @@ struct PatchHunks {
                 if (left || right || !match.hasMatch()) return false;
                 left = match.capturedStart(2) < 0 ? 1 : match.captured(2).toInt();
                 right = match.capturedStart(3) < 0 ? 1 : match.captured(3).toInt();
-                hunks.append({match.captured(1), block.blockNumber()});
+                hunks.append({match.captured(1), block.position(), block.blockNumber(), block.blockNumber()});
             } else if (sign == '+') {
                 ++additions;
                 --right;
@@ -45,7 +46,29 @@ struct PatchHunks {
         return !hunks.isEmpty() && !left && !right;
     }
 
-    // Build only on first use. A real empty line still carries a prefix;
+    // Hiding QTextBlocks leaves the underlying lines selectable and copyable.
+    // Instead expose only the folded projection to the editor and accessibility.
+    QString project(const QString &full, const QSet<QString> &folded)
+    {
+        QString text;
+        int start = 0, omitted = 0;
+        for (int i = 0; i < hunks.size(); ++i) {
+            auto &hunk = hunks[i];
+            hunk.unified = hunk.original - omitted;
+            if (!folded.contains(hunk.range)) continue;
+            text.append(QStringView(full).mid(start, hunk.start - start));
+            text += "@@ " + hunk.range + " @@  [folded]\n";
+            if (i + 1 == hunks.size()) return text;
+            const auto &next = hunks.at(i + 1);
+            omitted += next.original - hunk.original - 1;
+            start = next.start;
+        }
+        if (!start) return full;
+        text.append(QStringView(full).mid(start));
+        return text;
+    }
+
+    // Build on demand. A real empty line still carries a prefix;
     // an empty row is padding. End-of-file notices belong to the preceding
     // side and do not participate in replacement pairing or line counts.
     void align(const QTextDocument *document, QString &before, QString &after)

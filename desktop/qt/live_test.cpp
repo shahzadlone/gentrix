@@ -10307,6 +10307,16 @@ private slots:
         auto *diff = QApplication::activeModalWidget()->findChild<QPlainTextEdit *>("workingPatch");
         QVERIFY(diff);
         QTRY_VERIFY(diff->toPlainText().contains("-index A\n+working bytes A"));
+        QTest::keyClick(diff, Qt::Key_Period, Qt::ControlModifier);
+        QTRY_VERIFY(diff->toPlainText().contains("[folded]") && !diff->toPlainText().contains("working bytes"));
+        QTest::keyClick(diff, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget() && panel->isVisible());
+        refresh->click();
+        QTRY_COMPARE(selected("workingRows", 3), "selected-A");
+        panel->findChild<QPushButton *>("workingCompare")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        diff = QApplication::activeModalWidget()->findChild<QPlainTextEdit *>("workingPatch");
+        QTRY_VERIFY(diff->toPlainText().contains("[folded]") && !diff->toPlainText().contains("working bytes"));
         QTest::keyClick(diff, Qt::Key_Escape);
         QTRY_VERIFY(!QApplication::activeModalWidget() && panel->isVisible());
         desk->activateWindow();
@@ -10502,6 +10512,14 @@ private slots:
         QVERIFY(!workingRows->currentItem());
         workingRows->setCurrentItem(workingRows->findItems("selected-A", Qt::MatchExactly, 3).value(0));
         QVERIFY(!drifted("workingState") && reveal->isEnabled());
+        panel->findChild<QPushButton *>("workingCompare")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        diff = QApplication::activeModalWidget()->findChild<QPlainTextEdit *>("workingPatch");
+        QTRY_VERIFY(diff->toPlainText().contains("+changed after listing") && !diff->toPlainText().contains("[folded]"));
+        QTest::keyClick(diff, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         filter()->setText("absent selection");
         refresh->click();
         QTRY_VERIFY(filter() && filter()->isVisible());
@@ -10767,6 +10785,39 @@ private slots:
         unified->horizontalScrollBar()->setValue(0);
         QTest::keyClick(unified, Qt::Key_F3, Qt::ShiftModifier);
         QTRY_COMPARE(ranges->currentIndex(), 0);
+        auto *fold = dialog->findChild<QPushButton *>("foldHunk");
+        auto *expand = dialog->findChild<QPushButton *>("expandHunks");
+        QVERIFY(fold && fold->isEnabled() && expand && !expand->isEnabled());
+        const auto full = unified->toPlainText();
+        QTest::keyClick(unified, Qt::Key_Period, Qt::ControlModifier);
+        QTRY_VERIFY(expand->isEnabled() && unified->toPlainText().startsWith("@@ -1,4 +1,39 @@  [folded]\n@@ -11,4"));
+        QVERIFY(!unified->toPlainText().contains("extra"));
+        if (dialog->objectName() == "workingDiff") {
+            unified->selectAll();
+            unified->copy();
+            const auto copied = QApplication::clipboard()->text();
+            QVERIFY(copied.contains("[folded]") && copied.contains("-last") && !copied.contains("extra"));
+        }
+        mode->setCurrentIndex(1);
+        QVERIFY(!left->toPlainText().contains("-first") && !right->toPlainText().contains("+changed"));
+        QTest::keyClick(left, Qt::Key_F3);
+        QTRY_COMPARE(ranges->currentIndex(), 1);
+        QCOMPARE(left->textCursor().blockNumber(), 1);
+        QCOMPARE(right->textCursor().blockNumber(), 1);
+        QVERIFY(right->toPlainText().contains("No newline"));
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".folded.png", "PNG"));
+        QTest::mouseClick(fold, Qt::LeftButton);
+        QVERIFY(!right->toPlainText().contains("No newline") && !left->toPlainText().contains("-last"));
+        QCOMPARE(right->toPlainText().count("[folded]"), 2);
+        QTest::keyClick(left, Qt::Key_F3, Qt::ShiftModifier);
+        QCOMPARE(fold->text(), "Expand hunk");
+        QTest::keyClick(left, Qt::Key_Period, Qt::ControlModifier);
+        QVERIFY(left->toPlainText().contains("-first") && !left->toPlainText().contains("-last"));
+        QCOMPARE(totals->text(), "+37 added · −2 removed");
+        QTest::keyClick(expand, Qt::Key_Space);
+        QVERIFY(!expand->isEnabled());
+        mode->setCurrentIndex(0);
+        QCOMPARE(unified->toPlainText(), full);
     }
 
     void registeredWorktrees()
@@ -11015,9 +11066,13 @@ private slots:
         QTest::keyClick(patch, Qt::Key_F3, Qt::ShiftModifier);
         QTRY_COMPARE(patch->textCursor().position(), start);
         spacing = diff->findChild<QCheckBox *>("diffIgnoreSpacing");
+        QTest::keyClick(patch, Qt::Key_Period, Qt::ControlModifier);
+        QVERIFY(patch->toPlainText().contains("[folded]"));
         QTest::keyClick(spacing, Qt::Key_Space);
         QTRY_VERIFY(spacing->isChecked() && spacing->isEnabled() && position->text() == "Hunk 1 of 2");
-        QVERIFY(patch->toPlainText().contains("+@@ -not-a-hunk⟨U+001B⟩"));
+        QVERIFY(patch->toPlainText().contains("+@@ -not-a-hunk⟨U+001B⟩") && patch->toPlainText().contains("-first"));
+        QTest::keyClick(spacing, Qt::Key_Space);
+        QTRY_VERIFY(position->text().contains("1 folded") && !patch->toPlainText().contains("-first"));
         QTest::keyClick(diff, Qt::Key_Escape);
         QTRY_VERIFY(modal() == comparison && !comparison->findChild<QPlainTextEdit *>("stagedPatch"));
         QCOMPARE(QApplication::clipboard()->text(), clipboard);

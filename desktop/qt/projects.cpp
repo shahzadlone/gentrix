@@ -370,14 +370,14 @@ public:
             if (!key["version"].isString()) return;
             new ProjectPreview(dialog, guard, id, pin, visibleMessage(root) + "\nWorking file: " + item->text(3), key, ProjectPreview::Working);
         });
-        connect(compare, &QPushButton::clicked, dialog, [guard, dialog, rows, id, root, pin] {
+        connect(compare, &QPushButton::clicked, dialog, [guard, dialog, rows, id, root, pin, search] {
             const auto *item = rows->currentItem();
             if (!item || !item->isSelected()) return;
             const auto pair = item->data(0, Qt::UserRole + 1).toJsonObject();
             if (pair.isEmpty()) return;
             const auto key = item->data(0, Qt::UserRole).toJsonObject();
             const QJsonObject choice{{"path", key["path"]}, {"version", pair["version"]}};
-            new ProjectDiff(dialog, guard, id, pin, visibleMessage(root) + "\nPath: " + item->text(3), choice, pair);
+            new ProjectDiff(dialog, guard, id, pin, visibleMessage(root) + "\nPath: " + item->text(3), choice, pair, search->folds());
         });
         box->addWidget(note(embedded ? "Working files only · No ignored files or edits inside submodules."
             : "Git observation, not a clean-checkout guarantee. XY is index then working state, ?? is untracked. "
