@@ -148,6 +148,10 @@ impl Folder {
         Ok(directory)
     }
 
+    pub fn matches(&self, request: &Allocation) -> bool {
+        request.directory == Some(self.identity) && request.launch.cwd == self.root
+    }
+
     pub fn apply(&self, launch: &mut Launch) {
         launch.cwd.clone_from(&self.root);
     }

@@ -53,6 +53,32 @@ class OperationDesk(ReceiptDesk):
         self.assertEqual((self.root / 'proof').read_text(), 'before-after\n')
         self.assertEqual(len(json.loads(self.cli('list'))), 2)
 
+    def test_finish_independent_shell_rechecks_startup_after_confirmation_and_never_attaches(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        original = json.loads(self.cli('address', pane))
+        source = ('task:' + original['task'], json.loads(self.cli('saved'))['checkpoint']['serial'])
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        scope = ('--target', json.dumps(original['target']), '--instance', owner['boot'], owner['keeper'])
+        plan = json.loads(self.cli('recovery-review', *source, *scope))
+        op = plan['operation']
+        ticket = interrupt_before_dispatch(self, 'recovery-shell', *source, op, plan['review'], *scope)
+        (self.root / '.config/gentrix').mkdir(parents=True, exist_ok=True)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--finish-independent', original['task'], op], cwd=self.root,
+               env=env, timeout=30, check=True)
+        target = json.loads(self.cli('inspect', op))['opened']
+        self.assertNotEqual(original['target']['run'], target['run'])
+        job, = json.loads(self.cli('list'))
+        self.assertEqual(job['target'], target)
+        self.assertEqual(job['grants']['writer']['generation'], '0')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
+
     def test_first_shell_outlives_its_unacknowledged_window(self):
         shell = self.root / 'initial-shell'
         shell.write_text('#!/bin/sh\necho $$ >> launches\necho started > started\nexec /bin/sh -i\n')

@@ -206,13 +206,47 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
     };
     let (operation, confirmation) = match (apply, action) {
         (false, []) => (Client::operation_id()?, None),
-        (true, [id, token]) => (id.parse().map_err(io::Error::other)?, Some(token)),
+        (true, [id, token]) => (id.parse().map_err(io::Error::other)?, Some(token.as_str())),
         _ => return Err(invalid()),
     };
     if flag != "--target" {
         return Err(invalid());
     }
-    let target: Target = serde_json::from_str(exact)?;
+    let selection = (serde_json::from_str(exact)?, serial.as_str());
+    match prepare(client, task, operation, Some(selection), confirmation)? {
+        Plan::Review(report) => print_private(&report),
+        Plan::Launch(request, review) => {
+            reminders::dispatch(client, *request, Some((task, &review)))
+        }
+    }
+}
+
+enum Plan {
+    Review(serde_json::Value),
+    Launch(Box<Allocation>, String),
+}
+
+// A reminder carries the original review digest and source task, not a path
+// or a command. Derive its exact target again only from the current saved tree.
+pub(super) fn finish_request(
+    client: &mut Client,
+    task: TaskId,
+    operation: OperationId,
+    review: &str,
+) -> io::Result<Box<Allocation>> {
+    match prepare(client, task, operation, None, Some(review))? {
+        Plan::Launch(request, _) => Ok(request),
+        Plan::Review(_) => Err(invalid()),
+    }
+}
+
+fn prepare(
+    client: &mut Client,
+    task: TaskId,
+    operation: OperationId,
+    selection: Option<(Target, &str)>,
+    confirmation: Option<&str>,
+) -> io::Result<Plan> {
     let instance = client.instance();
     let stale = || {
         io::Error::other("Stale recovery evidence. Inspect Operations before starting new work.")
@@ -220,8 +254,25 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
     let Outcome::Saved(Some(saved)) = tabs::checked(client, Action::Saved {})? else {
         return Err(stale());
     };
+    let binding = saved
+        .layout
+        .tasks
+        .iter()
+        .find(|b| b.task == task)
+        .ok_or_else(stale)?;
+    let target = saved
+        .layout
+        .tabs
+        .iter()
+        .filter(|tab| tab.end.is_none())
+        .flat_map(Tab::targets)
+        .find(|t| t.run == binding.run)
+        .ok_or_else(stale)?;
     if saved.layout.instance == instance
         || target.instance != saved.layout.instance
+        || selection.is_some_and(|(expected, serial)| {
+            expected != target || saved.serial.0.to_string() != serial
+        })
         || saved.later.iter().any(|decision| decision.target == target)
         || saved
             .observed_losses
@@ -231,21 +282,9 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
             .observed_exits
             .iter()
             .any(|fact| fact.target == target)
-        || saved.serial.0.to_string() != *serial
-        || !saved
-            .layout
-            .tabs
-            .iter()
-            .any(|tab| tab.end.is_none() && tab.targets().any(|t| t == target))
     {
         return Err(stale());
     }
-    let binding = saved
-        .layout
-        .tasks
-        .iter()
-        .find(|b| b.task == task && b.run == target.run)
-        .ok_or_else(stale)?;
     let (live, _) = tabs::tabs(client)?;
     if live.instance != instance || !live.tabs.is_empty() || !live.spaces.is_empty() {
         return Err(stale());
@@ -255,12 +294,11 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
         "instance":instance, "space":live.space, "layout":live.revision, "project":binding.project,
     });
     let blocked = |mut report: serde_json::Value, reason: &str| {
-        if apply {
+        if confirmation.is_some() {
             return Err(io::Error::other(format!("{reason}. Nothing requested.")));
         }
         report["blocked"] = reason.into();
-        println!("{report}");
-        Ok(())
+        Ok(Plan::Review(report))
     };
     if !client.supports("layout.folder") {
         return blocked(report, "This node cannot verify saved folder references");
@@ -321,6 +359,12 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
     if !client.supports("operation.finish") {
         return blocked(report, "This keeper cannot verify a reviewed launch");
     }
+    if !client.supports("shell.first_slot") {
+        return blocked(
+            report,
+            "This keeper cannot exclude competing first launches",
+        );
+    }
     let Ok(policy) = config::workspace() else {
         return blocked(report, "Profile invalid or unavailable");
     };
@@ -376,14 +420,14 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
         &request,
     );
     let review = format!("{:x}", Sha256::digest(serde_json::to_vec(&scope)?));
-    if confirmation.is_some_and(|token| *token != review) {
+    if confirmation.is_some_and(|token| token != review) {
         return Err(stale());
     }
     // The same non-mutating admission check used by Finish verifies both
     // owners, the available slot, directory identity and placement revision.
     reminders::verify_absence(client, &request)?;
-    if apply {
-        return reminders::dispatch(client, request);
+    if confirmation.is_some() {
+        return Ok(Plan::Launch(Box::new(request), review));
     }
     report["operation"] = json!(operation);
     report["review"] = review.into();
@@ -392,6 +436,5 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
     report["args"] = json!(request.launch.args);
     report["environment"] = "Host".into();
     report["startup"] = "Plain shell".into();
-    println!("{report}");
-    Ok(())
+    Ok(Plan::Review(report))
 }

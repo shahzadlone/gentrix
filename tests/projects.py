@@ -1525,6 +1525,44 @@ class Projects(LocalDesk):
         self.assertEqual((root / 'proof').read_text().strip(), str(root))
         self.assertFalse((root / 'never').exists())
 
+    def test_independent_project_finish_rechecks_the_original_root_and_checkpoint(self):
+        from storage import interrupt_before_dispatch
+        root = self.root / 'private root'
+        root.mkdir()
+        project = self.add(root)
+        pane = self.cli('project-open', project, self.layout()['space'])
+        self.cli('wait-output', pane, '3', '--screen', 'gx-ready>')
+        address = json.loads(self.cli('address', pane))
+        serial = json.loads(self.cli('saved'))['checkpoint']['serial']
+        self.restart(cold=True)
+        owner = self.layout()['instance']
+        source = ('task:' + address['task'], serial)
+        scope = ('--target', json.dumps(address['target']), '--instance', owner['boot'], owner['keeper'])
+        plan = json.loads(self.cli('recovery-review', *source, *scope))
+        op = plan['operation']
+        ticket = interrupt_before_dispatch(self, 'recovery-shell', *source, op, plan['review'], *scope)
+        self.assertEqual((ticket['project'], ticket['recoveryTask']), (project, address['task']))
+        self.assertNotIn('needsDirectory', ticket)
+        self.assertNotIn(bytes(root), (self.root / 'state/gentrix-desktop/reminders').read_bytes())
+        review = json.loads(self.cli('finish-review', op))
+        self.assertEqual((review['cwd'], review['recoveryTask']), (str(root), address['task']))
+        finish = ('finish', op, review['review'])
+        self.cli(*finish, '--cwd', root, failure='Stale')
+        moved = root.rename(self.root / 'moved')
+        self.cli('finish-review', op, failure='No Home substitution')
+        root.mkdir()
+        self.cli(*finish, failure='No Home substitution')
+        self.assertEqual(list(root.iterdir()), [])
+        root.rmdir()
+        moved.rename(root)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(json.loads(self.cli('finish-review', op)), review)
+        self.cli('space-new', 'Other client')
+        self.cli('finish-review', op, failure='Stale')
+        self.cli(*finish, failure='Stale')
+        self.cli('inspect', op, failure='Missing')
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_recovery_folder_is_the_leader_directory_not_home_recent_or_another_checkout(self):
         from events import Events
         root = self.root / 'mounted folder'

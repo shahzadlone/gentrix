@@ -22,6 +22,7 @@
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -19173,6 +19174,68 @@ private slots:
         }
     }
 
+    void finishIndependent()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1360, 730);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *show = desk->findChild<QPushButton *>("operations");
+        QTRY_VERIFY(show->isEnabled() && desk->findChild<QPushButton *>("interruptedLayout")->isVisible());
+        show->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        auto *rows = dialog->findChild<QListWidget *>("pendingOperations");
+        auto *details = dialog->findChild<QPlainTextEdit *>("operationDetails");
+        auto *inspect = dialog->findChild<QPushButton *>("inspectOperation");
+        auto *finish = dialog->findChild<QPushButton *>("finishRequest");
+        QTRY_VERIFY(rows->count() == 1 && inspect->isEnabled());
+        QVERIFY(rows->item(0)->text().contains("Independent shell reminder"));
+        QCOMPARE(dialog->findChild<QLineEdit *>("operationId")->text(), panes[2]);
+        QVERIFY(details->toPlainText().contains("Interrupted task:" + panes[1]));
+        const auto check = [&] {
+            inspect->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() != dialog);
+            auto *prompt = QApplication::activeModalWidget();
+            QVERIFY(prompt && prompt->objectName() == "originalDirectory");
+            prompt->findChild<QLineEdit *>()->setText(QDir::homePath());
+            QTest::keyClick(prompt, Qt::Key_Return);
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            QTRY_VERIFY(inspect->isEnabled());
+        };
+        QFile profile(QDir::home().filePath(".config/gentrix/gentrix.toml"));
+        for (bool change : {true, false}) {
+            check();
+            QVERIFY2(finish->isVisible(), qPrintable(details->toPlainText()));
+            finish->click();
+            auto *confirm = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            QVERIFY(confirm && confirm->text().contains("independent local shell"));
+            QVERIFY(confirm->informativeText().contains(panes[1]) && confirm->informativeText().contains("Not a resume"));
+            QVERIFY(QTest::qWaitForWindowExposed(confirm));
+            if (change) {
+                QVERIFY(profile.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+                QVERIFY(profile.write("schema=1\n[workspace]\nstartup=\"Browser\"\n") > 0);
+                profile.close();
+            } else {
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(confirm->grab().save(capture + ".finish-independent.png", "PNG"));
+            }
+            confirm->findChild<QPushButton *>("finishConfirm")->click();
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            QTRY_VERIFY(inspect->isEnabled());
+            if (change) {
+                QVERIFY(details->toPlainText().contains("Launch not confirmed"));
+                check();
+                QVERIFY(!finish->isVisible() && details->toPlainText().contains("could not be verified"));
+                QVERIFY(profile.remove());
+            }
+        }
+        QVERIFY(details->toPlainText().contains("Launch recorded") && !finish->isVisible());
+        inspect->click();
+        QTRY_VERIFY(inspect->isEnabled() && details->toPlainText().contains("Launch recorded"));
+        QVERIFY(!finish->isVisible());
+    }
+
     void independentShell()
     {
         auto desk = makeDesk({}, false);
@@ -20118,6 +20181,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "recordedExit"});
     if (test.panes.size() == 3 && test.panes.first() == "--recovery-folder")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFolder"});
+    if (test.panes.size() == 3 && test.panes.first() == "--finish-independent")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "finishIndependent"});
     if (test.panes.size() == 3 && test.panes.first() == "--independent")
         return QTest::qExec(&test, QStringList{app.applicationName(), "independentShell"});
     if (test.panes.size() == 4 && test.panes.first() == "--recovery-focus")

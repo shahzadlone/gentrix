@@ -262,6 +262,7 @@ private:
             if (reserved)
                 unresolved.insert(operation);
             const QString kind = reserved ? (tickets.contains(operation) ? "Reminder + pending" : "Pending") :
+                                 entry["recoveryTask"].isString() ? "Independent shell reminder" :
                                  entry["placement"].isObject() ? "Split reminder" : "New tab reminder";
             auto *row = new QListWidgetItem(operation + "   ·   " + kind +
                 (owner == instance ? "   ·   Current keeper" : "   ·   Earlier keeper"), rows);
@@ -323,6 +324,9 @@ private:
                     + " · Revision " + placement["expected"].toString() + "\nAnchor: " + target["pane"].toString()
                     + " · Occupant " + target["occupant"].toString() + "\nOriginal run: " + target["run"].toString()
                     + "\nOriginal attempt: " + target["attempt"].toString() + "\n";
+            } else if (ticket["recoveryTask"].isString()) {
+                authority += "Independent shell · Interrupted task:" + ticket["recoveryTask"].toString() +
+                             "\nNew job only. Not a resume or rerun. The original checkpoint and profile must still match.\n";
             } else {
                 authority += "New tab\n";
             }
@@ -407,7 +411,7 @@ private:
             if (operation != id->text() || plan["operation"] != operation || plan["instance"] != instance
                 || plan["space"] != ticket["space"] || plan["layout"] != ticket["layout"]
                 || plan["project"] != ticket["project"] || plan["placement"] != ticket["placement"]
-                || plan["review"].toString().size() != 64) {
+                || plan["recoveryTask"] != ticket["recoveryTask"] || plan["review"].toString().size() != 64) {
                 details->setPlainText(authority + "No reservation found here. The original launch could not be verified. "
                                       "Do not repeat it. Check the original desk, folder and current settings.");
                 return;
@@ -433,7 +437,8 @@ private:
             const auto encoded = QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact);
             return QString::fromUtf8(encoded.mid(1, encoded.size() - 2));
         };
-        confirm->setText("Start the original local host shell?\nOperation: " + operation);
+        confirm->setText((proposal["recoveryTask"].isString() ? "Start an independent local shell?" : "Start the original local host shell?")
+                         + QString("\nOperation: ") + operation);
         confirm->setInformativeText(authority + "Program: " + quoted(proposal["program"]) +
             "\nDirectory: " + quoted(proposal["cwd"]) +
             "\n\nThis can run shell startup files. No previous terminal input will be sent. "

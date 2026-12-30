@@ -1140,6 +1140,7 @@ impl Peer {
                         | "run.oom"
                         | "run.oomd"
                         | "operation.finish"
+                        | "shell.first_slot"
                         | "shell.directory"
                         | "shell.split_directory"
                         | "tab.move_many"

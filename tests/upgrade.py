@@ -88,6 +88,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('pane.styled', names)
         self.assertNotIn('storage.temporary', names)
         self.assertNotIn('operation.finish', names)
+        self.assertNotIn('shell.first_slot', names)
         self.assertNotIn('shell.directory', names)
         self.assertNotIn('shell.split_directory', names)
         desk = json.loads(self.cli('tabs'))['layout']
@@ -164,7 +165,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(legacy['status']['target'], initial['target'])
         self.assertNotIn('sample', legacy)
         self.cli('capture', pane, '--command', failure='Unsupported')
-        for method in ('terminal.maintain', 'pane.transfer', 'shell.directory', 'shell.split_directory',
+        for method in ('terminal.maintain', 'pane.transfer', 'shell.directory', 'shell.split_directory', 'shell.first_slot',
                        'run.stop', 'pane.close', 'run.emergency', 'pane.retention', 'viewport.release', 'pane.arrange_history'):
             with socket.socket(socket.AF_UNIX) as sock:
                 sock.settimeout(3)

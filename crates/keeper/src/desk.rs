@@ -187,6 +187,15 @@ impl State {
         if layout != self.layout.revision || !has_space(&self.layout, space) {
             return Err(Refusal::Stale);
         }
+        // Two independent reviews have different operation and tab IDs.
+        // The first launch owns the empty desk from reserve through place,
+        // including the unlocked interval while its child crosses exec.
+        if self.layout.tabs.is_empty()
+            && self.layout.spaces.is_empty()
+            && !self.launching.is_empty()
+        {
+            return Err(Refusal::Conflict);
+        }
         if origin == ShellOrigin::Initial
             && (space != self.layout.space
                 || !self.operations.is_empty()
@@ -755,6 +764,29 @@ mod tests {
             keeper: KeeperId::new(1).unwrap(),
             boot: BootId::new(2).unwrap(),
         }
+    }
+
+    #[test]
+    fn reviewed_first_shell_owns_the_slot_before_the_layout_is_published() {
+        let space = SpaceId::new(1).unwrap();
+        let mut state = State::new(instance(), space);
+        let check =
+            |desk: &State| desk.check_allocation(Revision(0), ShellOrigin::Manual, space, None);
+        let op = OperationId::new(1).unwrap();
+        let tab = TabId::new(1).unwrap();
+        let pane = PaneId::new(1).unwrap();
+        check(&state).unwrap();
+        state
+            .reserve(op, [1; 32], (tab, pane), None, Some(space), None)
+            .unwrap();
+        assert_eq!(check(&state), Err(Refusal::Conflict));
+        state.operations.get_mut(&op).unwrap().dispatch().unwrap();
+        assert_eq!(check(&state), Err(Refusal::Conflict));
+        // A definitive failed exec does not consume a future manual review.
+        state.operations.get_mut(&op).unwrap().finish(None).unwrap();
+        state.release(tab);
+        check(&state).unwrap();
+        assert_eq!(state.previous(op, None), Some(Err(Refusal::LaunchFailed)));
     }
 
     fn selection() -> (Keeper, MoveTabs) {

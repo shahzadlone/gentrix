@@ -31,6 +31,23 @@ struct Proof {
 // Older desktops can still inspect and dismiss these reminders. Their
 // untagged home-shell fingerprint can never authorize a directory launch.
 const DIRECTORY: &str = "directory:";
+// Older readers can inspect and dismiss a tagged reminder, but cannot
+// mistake an interrupted-layout review for an ordinary manual allocation.
+const RECOVERY: &str = "recovery:";
+const MANUAL: &str = "manual:";
+
+impl Proof {
+    fn scope(&self) -> &str {
+        self.fingerprint
+            .strip_prefix(DIRECTORY)
+            .unwrap_or(&self.fingerprint)
+    }
+
+    fn recovery(&self) -> Option<(TaskId, &str)> {
+        let (task, digest) = self.scope().strip_prefix(RECOVERY)?.split_once(':')?;
+        Some((task.parse().ok()?, digest))
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -93,13 +110,15 @@ pub(super) fn local(args: &[String]) -> io::Result<()> {
                 .v1
                 .into_iter()
                 .map(|mut reminder| {
-                    let directory = reminder
-                        .proof
-                        .take()
-                        .is_some_and(|p| p.fingerprint.starts_with(DIRECTORY));
+                    let proof = reminder.proof.take();
                     let mut entry = serde_json::json!(reminder);
-                    if directory {
-                        entry["needsDirectory"] = true.into();
+                    if let Some(proof) = proof {
+                        if proof.fingerprint.starts_with(DIRECTORY) {
+                            entry["needsDirectory"] = true.into();
+                        }
+                        if let Some((task, _)) = proof.recovery() {
+                            entry["recoveryTask"] = serde_json::json!(task);
+                        }
                     }
                     entry
                 })
@@ -148,14 +167,33 @@ fn fingerprint(request: &Allocation) -> io::Result<String> {
 /// Save before sending. A draining pre-finish keeper still understands
 /// ordinary opens, but its reminders can only be inspected or dismissed.
 pub(super) fn remember(client: &Client, request: Allocation) -> io::Result<Action> {
+    remember_as(client, request, None)
+}
+
+fn remember_as(
+    client: &Client,
+    request: Allocation,
+    recovery: Option<(TaskId, &str)>,
+) -> io::Result<Action> {
     let proof = if client.supports("operation.finish") {
+        let mut fingerprint = if let Some((task, token)) = recovery {
+            format!("{RECOVERY}{task}:{token}")
+        } else {
+            let mut digest = fingerprint(&request)?;
+            if request.origin == ShellOrigin::Manual
+                && request.placement.is_none()
+                && (request.project.is_some() || request.directory.is_some())
+            {
+                digest.insert_str(0, MANUAL);
+            }
+            digest
+        };
+        if request.directory.is_some() {
+            fingerprint.insert_str(0, DIRECTORY);
+        }
         Some(Proof {
             origin: request.origin,
-            fingerprint: if request.directory.is_some() {
-                format!("{DIRECTORY}{}", fingerprint(&request)?)
-            } else {
-                fingerprint(&request)?
-            },
+            fingerprint,
         })
     } else {
         None
@@ -234,8 +272,7 @@ pub(super) fn finish(
         .proof
         .ok_or_else(|| io::Error::other("Earlier reminder: inspection only"))?;
     let stale = || io::Error::other("Stale launch review. Inspect the original operation.");
-    let expected = proof.fingerprint.strip_prefix(DIRECTORY);
-    if expected.is_some() && folder.is_none() {
+    if proof.fingerprint.starts_with(DIRECTORY) && folder.is_none() {
         return Err(io::Error::other(
             "Supply the original starting folder with --cwd PATH. Nothing sent.",
         ));
@@ -243,52 +280,83 @@ pub(super) fn finish(
     if !client.supports("operation.finish") {
         return Err(io::Error::other("Unsupported"));
     }
-    let workspace = config::workspace()?;
-    if workspace["environment"] != "Host"
-        || (proof.origin != ShellOrigin::Manual && workspace["startup"] != "Plain shell")
-        || (proof.origin == ShellOrigin::SpaceStartup && workspace["auto_start"] != true)
-    {
-        return Err(io::Error::other("Startup policy changed. Nothing sent."));
-    }
-    let mut launch = tabs::home_shell(instance, operation)?;
-    let project = ticket
-        .project
-        .map(|id| projects::resolve(client, id))
-        .transpose()?;
-    if let Some(p) = &project {
-        launch.cwd.clone_from(&p.root);
-    }
-    if let Some(folder) = &folder {
-        folder.apply(&mut launch);
-    }
-    let request = Box::new(Allocation {
-        launch,
-        origin: proof.origin,
-        space: ticket.space,
-        layout: ticket.layout,
-        placement: ticket.placement,
-        project,
-        directory: folder.map(|f| f.identity),
-    });
-    let token = fingerprint(&request)?;
-    if token != expected.unwrap_or(&proof.fingerprint) || review.is_some_and(|value| value != token)
-    {
+    let recovery = proof.recovery();
+    let (request, token) = if let Some((task, digest)) = recovery {
+        let request = recovery::finish_request(client, task, operation, digest)?;
+        if request.origin != proof.origin
+            || request.placement != ticket.placement
+            || request.layout != ticket.layout
+            || request.space != ticket.space
+            || request.project.as_ref().map(|p| p.id) != ticket.project
+            || request.directory.is_some() != folder.is_some()
+            || folder.is_some_and(|f| !f.matches(&request))
+        {
+            return Err(stale());
+        }
+        (request, digest)
+    } else {
+        let scope = proof.scope();
+        let expected = scope.strip_prefix(MANUAL);
+        // Untagged project/directory reminders on an interrupted desk may
+        // predate source binding. They cannot prove which review was used.
+        if expected.is_none()
+            && proof.origin == ShellOrigin::Manual
+            && ticket.placement.is_none()
+            && (ticket.project.is_some() || folder.is_some())
+            && !matches!(tabs::checked(client, Action::Saved {})?, Outcome::Saved(Some(saved)) if saved.layout.instance == instance)
+        {
+            return Err(io::Error::other(
+                "Earlier recovery reminder: inspection only",
+            ));
+        }
+        let workspace = config::workspace()?;
+        if workspace["environment"] != "Host"
+            || (proof.origin != ShellOrigin::Manual && workspace["startup"] != "Plain shell")
+            || (proof.origin == ShellOrigin::SpaceStartup && workspace["auto_start"] != true)
+        {
+            return Err(io::Error::other("Startup policy changed. Nothing sent."));
+        }
+        let mut launch = tabs::home_shell(instance, operation)?;
+        let project = ticket
+            .project
+            .map(|id| projects::resolve(client, id))
+            .transpose()?;
+        if let Some(p) = &project {
+            launch.cwd.clone_from(&p.root);
+        }
+        if let Some(folder) = &folder {
+            folder.apply(&mut launch);
+        }
+        let request = Box::new(Allocation {
+            launch,
+            origin: proof.origin,
+            space: ticket.space,
+            layout: ticket.layout,
+            placement: ticket.placement,
+            project,
+            directory: folder.map(|f| f.identity),
+        });
+        let token = expected.unwrap_or(scope);
+        if fingerprint(&request)? != token {
+            return Err(stale());
+        }
+        verify_absence(client, &request)?;
+        (request, token)
+    };
+    if review.is_some_and(|value| value != token) {
         return Err(stale());
     }
-    // A missing inspect reply, local file or pending-list entry is never
-    // enough. Both owners must affirm this exact request is unreserved.
-    verify_absence(client, &request)?;
     if review.is_none() {
-        println!(
-            "{}",
-            serde_json::json!({
-                "operation":operation, "instance":instance, "review":token,
-                "origin":proof.origin, "space":ticket.space, "layout":ticket.layout,
-                "placement":ticket.placement, "project":ticket.project,
-                "program":request.launch.program, "cwd":request.launch.cwd,
-            })
-        );
-        return Ok(());
+        let mut report = serde_json::json!({
+            "operation":operation, "instance":instance, "review":token,
+            "origin":proof.origin, "space":ticket.space, "layout":ticket.layout,
+            "placement":ticket.placement, "project":ticket.project,
+            "program":request.launch.program, "cwd":request.launch.cwd,
+        });
+        if let Some((task, _)) = recovery {
+            report["recoveryTask"] = serde_json::json!(task);
+        }
+        return print_private(&report);
     }
     // Dismissal while reviewing cancels eligibility. Do not hold the
     // private file lock over a dispatch, which may block or lose its reply.
@@ -439,13 +507,18 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
             project: binding,
             directory: folder.map(|f| f.identity),
         },
+        None,
     )
 }
 
-pub(super) fn dispatch(client: &mut Client, request: Allocation) -> io::Result<()> {
+pub(super) fn dispatch(
+    client: &mut Client,
+    request: Allocation,
+    recovery: Option<(TaskId, &str)>,
+) -> io::Result<()> {
     let operation = request.launch.operation;
     let instance = request.launch.instance;
-    let action = remember(client, request).map_err(|e| {
+    let action = remember_as(client, request, recovery).map_err(|e| {
         io::Error::other(format!(
             "Cannot save private reminder. Nothing started. {e}"
         ))

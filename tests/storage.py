@@ -649,6 +649,82 @@ os.write(1, b'finished')
         self.cli('health', failure='cannot connect')
         self.cli('list', failure='cannot connect')
 
+    def test_older_manual_project_proof_cannot_authorize_an_interrupted_desk(self):
+        path = self.root / 'project'
+        path.mkdir()
+        project = self.cli('project-add', path, json.loads(self.cli('project-review', path))['review'])
+        self.cli('open', '--', '/bin/cat')
+        self.restart(cold=True)
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        ticket = interrupt_before_dispatch(self, 'allocate', owner['boot'], owner['keeper'],
+                                           layout['space'], layout['revision'], '--project', project)
+        op = ticket['operation']
+        plan = json.loads(self.cli('finish-review', op))
+        self.assertNotIn('recoveryTask', plan)
+        # Previous releases wrote just the allocation fingerprint for both
+        # independent and regular project shells. Preserve the valid seal.
+        book = self.root / 'state/gentrix-desktop/reminders'
+        record = json.loads(book.read_bytes()[32:])
+        record['v1'][0]['proof']['fingerprint'] = plan['review']
+        body = json.dumps(record).encode()
+        book.write_bytes(hashlib.sha256(body).digest() + body)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
+        self.cli('finish-review', op, failure='inspection only')
+        self.cli('finish', op, plan['review'], failure='inspection only')
+        self.cli('inspect', op, failure='Missing')
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_independent_shell_finish_competes_with_a_second_review_and_recovers_the_lost_result(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        location = json.loads(self.cli('address', pane))
+        checkpoint = json.loads(self.cli('saved'))['checkpoint']
+        self.restart(cold=True)
+        instance = json.loads(self.cli('tabs'))['layout']['instance']
+        guard = ('--instance', instance['boot'], instance['keeper'])
+        source = ('task:' + location['task'], checkpoint['serial'])
+        target = ('--target', json.dumps(location['target']), *guard)
+        def reviewed():
+            plan = json.loads(self.cli('recovery-review', *source, *target))
+            return ('recovery-shell', *source, plan['operation'], plan['review'], *target)
+        original, competitor = reviewed(), reviewed()
+        ticket = interrupt_before_dispatch(self, *original)
+        op = ticket['operation']
+        self.assertNotEqual(op, competitor[3])
+        self.assertEqual(ticket['recoveryTask'], location['task'])
+        self.assertTrue(ticket['needsDirectory'])
+        self.assertNotIn(bytes(self.root), (self.root / 'state/gentrix-desktop/reminders').read_bytes())
+        self.cli('finish-review', op, failure='--cwd PATH')
+        self.cli('finish-review', op, '--cwd', self.state, failure='Stale')
+        folder = ('--cwd', self.root, *guard)
+        plan = json.loads(self.cli('finish-review', op, *folder))
+        self.assertEqual((plan['cwd'], plan['recoveryTask']), (str(self.root), location['task']))
+        command = ('finish', op, plan['review'], *folder)
+        self.cli('finish', op, 'f' * 64, *folder, failure='Stale')
+        self.cli('finish', op, plan['review'], '--cwd', self.state, *guard, failure='Stale')
+        self.env['SHELL'] = '/bin/false'
+        self.cli(*command, failure='Stale')
+        self.env['SHELL'] = '/bin/sh'
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.restart()
+        # Independent approvals, different IDs. Neither caller retains its
+        # launch reply; only the original keeper can say which one started.
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda args: sp.run([self.bin / 'gentrix', *args], env=self.env, cwd=self.root,
+                                                        stdout=sp.DEVNULL, stderr=sp.PIPE, timeout=8), (command, competitor)))
+        self.assertEqual(sum(r.returncode == 0 for r in results), 1, results)
+        self.restart()
+        winner, loser = (op, competitor[3]) if not results[0].returncode else (competitor[3], op)
+        self.assertEqual(json.loads(self.cli('inspect', winner, *guard))['opened'], json.loads(self.cli('list'))[0]['target'])
+        self.cli(*command, failure='Stale')
+        self.cli(*competitor, failure='Stale')
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        self.assertEqual(json.loads(self.cli('list'))[0]['grants']['writer']['generation'], '0')
+        rejected = sp.run([self.bin / 'gentrix', 'inspect', loser, *guard], env=self.env, cwd=self.root,
+                          capture_output=True, timeout=5)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertNotIn(b'opened', rejected.stdout)
+
     def test_finish_initial_directory_requires_the_original_folder_not_a_reused_path(self):
         folder = self.root / 'private launch folder'
         folder.mkdir()
