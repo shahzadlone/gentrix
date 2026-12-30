@@ -1246,35 +1246,40 @@ public:
         connect(inbox, &QPushButton::clicked, this, [this] { showGentsInbox(this, instance); });
         connect(rows, &QTreeWidget::itemActivated, inspect, &QPushButton::click);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Work::select);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Work::select);
         connect(copy, &QPushButton::clicked, this, [this] {
             QApplication::clipboard()->setText(encoded());
             status->setText("Private session identifiers copied. No command or access grant.");
         });
-        select();
+        actionsFor(false);
         open();
         list->setFocus();
         if (!verified.isEmpty()) {
-            scope = verified["sessions"].toArray().at(0).toObject()["scope"].toObject();
-            present(verified, true);
+            const auto key = verified["sessions"].toArray().first().toObject()["scope"].toObject();
+            present(verified, key, true);
         }
     }
 
 private:
     QString encoded() const { return QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact)); }
 
+    void actionsFor(bool verified)
+    {
+        inspect->setEnabled(list->isEnabled() && !scope.isEmpty());
+        for (auto *button : {copy, history, queue, questions}) button->setEnabled(verified);
+    }
+
     void select()
     {
-        auto *row = rows->currentItem();
-        inspect->setEnabled(row);
-        copy->setEnabled(false);
-        history->setEnabled(false);
-        queue->setEnabled(false);
-        questions->setEnabled(false);
-        details->clear();
-        if (!row)
-            return;
-        scope = row->data(0, Qt::UserRole).toJsonObject();
-        details->setPlainText("List preview · Inspect to verify the exact session.\n" + identity(scope));
+        const auto *row = rows->currentItem();
+        const auto next = row && row->isSelected() ? row->data(0, Qt::UserRole).toJsonObject() : QJsonObject{};
+        if (next == scope) return;
+        ++visit;
+        scope = next;
+        actionsFor(false);
+        if (scope.isEmpty()) details->clear();
+        else details->setPlainText("List preview · Inspect to verify the exact session.\n" + identity(scope));
+        if (list->isEnabled()) status->setText("Select an existing session and inspect it to verify its route.");
     }
 
     void read(bool exact)
@@ -1285,57 +1290,72 @@ private:
         else
             args << "list";
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
+        const auto wanted = scope;
         list->setEnabled(false);
         inbox->setEnabled(false);
-        rows->clear();
-        select();
+        actionsFor(false);
+        details->clear();
+        if (!exact) rows->clear();
+        rows->setFocus();
         status->setText("Reading local Gents metadata…");
-        fetch(this, args, [this, exact](const QJsonObject &data) { present(data, exact); });
+        fetch(this, args, [this, exact, wanted, at = visit](const QJsonObject &data) {
+            list->setEnabled(true);
+            inbox->setEnabled(true);
+            actionsFor(false);
+            // A → B → A is not the visit that requested this inspection.
+            if (exact && at != visit) {
+                status->setText("Selection changed during inspection. Inspect the current session again.");
+                return;
+            }
+            present(data, wanted, exact);
+        });
     }
 
-    void present(const QJsonObject &data, bool exact)
+    void present(const QJsonObject &data, const QJsonObject &wanted, bool exact)
     {
-        list->setEnabled(true);
-        inbox->setEnabled(true);
         const auto sessions = data["sessions"].toArray();
         if (!data["sessions"].isArray() || data["exact"] != exact ||
-            (exact && (sessions.size() != 1 || sessions.first().toObject()["scope"] != scope))) {
+            (exact && (wanted.isEmpty() || sessions.size() != 1 || sessions.first().toObject()["scope"] != wanted))) {
             status->setText(repair(data["refused"].toString()));
-            list->setFocus();
             return;
         }
         QTreeWidgetItem *match = nullptr;
         for (const auto &value : sessions) {
             const auto entry = value.toObject();
             const auto key = entry["scope"].toObject();
-            auto *row = new QTreeWidgetItem(rows, {key["sessionId"].toString(), entry["state"].toString(),
-                entry["agent"].toString(), entry["requestCount"].toString(), key["createdAt"].toString()});
-            row->setData(0, Qt::UserRole, key);
-            if (key == scope)
-                match = row;
+            // A bookmark starts with one verified row; an inspection in
+            // the inventory updates just that row, never its neighbours.
+            auto *row = exact ? rows->currentItem() : nullptr;
+            if (!row) {
+                row = new QTreeWidgetItem(rows);
+                row->setData(0, Qt::UserRole, key);
+                row->setText(0, key["sessionId"].toString());
+                row->setText(4, key["createdAt"].toString());
+            }
+            row->setText(1, entry["state"].toString());
+            row->setText(2, entry["agent"].toString());
+            row->setText(3, entry["requestCount"].toString());
+            if (key == wanted) match = row;
         }
-        rows->setCurrentItem(match);
+        if (rows->currentItem() != match) rows->setCurrentItem(match);
         const auto prefix = "Gents rc8 · Runtime: " + data["readiness"].toString() + " · ";
         if (exact) {
-            status->setText(prefix + "Exact session verified · Snapshot only");
+            status->setText(prefix + (rows->topLevelItemCount() > 1
+                ? "Selected session verified · Other rows are from the previous list."
+                : "Exact session verified · Snapshot only"));
             details->setPlainText(identity(scope) + "\nLatest observed request: " +
                 sessions.first().toObject()["latestRequest"].toString("unknown") +
                 "\nRequest counts do not establish turn completion, pending approvals or cost.");
-            copy->setEnabled(true);
-            history->setEnabled(true);
-            queue->setEnabled(true);
-            questions->setEnabled(true);
-            inspect->setFocus();
+            actionsFor(true);
         } else {
             status->setText(prefix + (sessions.isEmpty() ? "No sessions returned."
-                : !scope.isEmpty() && !match ? "Original session not found. Select a session explicitly."
+                : !wanted.isEmpty() && !match ? "Original session not found. Select a session explicitly."
                 : "Select an existing session to inspect it."));
-            if (sessions.isEmpty() || (!scope.isEmpty() && !match)) list->setFocus();
-            else rows->setFocus();
         }
     }
 
     const QJsonObject instance;
+    quint64 visit = 0;
     QJsonObject scope;
     QLabel *status = new QLabel("No provider read yet.");
     QTreeWidget *rows = new QTreeWidget;
