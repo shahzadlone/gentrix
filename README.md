@@ -98,6 +98,10 @@ Read the changes and replace `PLAN` with the returned `plan` value. This replace
 
 Offline, `gentrix config export draft` accepts TOML on stdin. `gentrix config export bindings` accepts JSON with TOML strings `source` (draft) and `incoming` (other profile). Both return JSON with `source` (the copy) and shortcut update counts `added` and `changed`. To save, pass the exact reviewed TOML bytes on stdin to `gentrix config export review DIRECTORY` and then to `gentrix config export save DIRECTORY REVIEW` using the returned `review` value.
 
+**Settings → Migrate with an agent…** is optional. Select the external app, source format and sections. **Generate request** uses built-in choices only. **Copy request** copies instructions, not your profile or the reply. Gentrix does not start an agent, sign in or upload anything. Check billing and privacy in the other app, then separately give it only sanitized lines. Never share credentials or sign-in codes.
+
+Paste plain TOML beginning with `schema = 1` on its own line. **Check reply** rejects unsolicited sections and navigation pins. Review settings and shortcuts separately; both start unchecked. After staging one, you can review the other or cancel the whole migration. **Review in Settings** updates your draft, not the file. For offline CLI checks, `gentrix config migrate request tmux bindings navigation` generates the request and `gentrix config migrate check bindings navigation` checks the reply on stdin without printing its contents.
+
 To bring over **selected settings**, choose **Settings → Import settings…**. Paste or open a schema 1 profile. Review the values, check the groups you want, then choose **Stage selected**. Nothing starts checked. This updates the unsaved draft; **Apply replacement** is still a separate step. Both profiles must be valid.
 
 - **Appearance** imports the whole look. Missing appearance fields reset to the `daily-1` defaults, including type and colors.

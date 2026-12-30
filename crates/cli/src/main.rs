@@ -45,6 +45,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config [--file PATH] plan SOURCE|apply SOURCE PLAN|plan --previous|rollback PLAN\n\
   gentrix config [--file PATH] compare ORIGINAL DRAFT    (three-way source changes against disk)\n\
   gentrix config compare-setups LEFT.json RIGHT.json   (offline route reports)\n\
+  gentrix config migrate request FORMAT SECTION ... | migrate check SECTION ...  (reply TOML on stdin)\n\
+      FORMAT: tmux | rex | t3 | orca | herdr | gentrix | other\n\
+      SECTION: bindings | appearance | workspace | bay | navigation\n\
   gentrix config import stage [GROUP ...]   (stdin JSON: source and incoming TOML; no writes)\n\
   gentrix config [--file PATH] import plan FILE GROUP ...\n\
       GROUP: appearance | auto_start | startup | environment | bay | navigation\n\

@@ -360,6 +360,54 @@ class Config(unittest.TestCase):
         data = json.dumps(dict(source=source, incoming=incoming)).encode()
         return self.config('import', 'stage', *groups, data=data, failure=failure)
 
+    def test_migration_request_uses_only_selected_builtins_and_no_user_data(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text('schema=8\n# private sentinel')
+        for fmt, expected in [('tmux', 'tmux'), ('rex', 'Rex'), ('t3', 'T3 Code'), ('orca', 'Orca v1'),
+                              ('herdr', 'Herdr'), ('gentrix', 'Gentrix TOML'), ('other', 'other configuration')]:
+            result = self.config('migrate', 'request', fmt, 'bindings', data=b'never send this')
+            request = result['request']
+            for present in [expected, 'schema = 1', '[bindings]', 'leader.send', 'tab.all', 'pane.next']:
+                self.assertIn(present, request)
+            for absent in ['[appearance]', '[navigation]', '[workspace]', '[bay]', 'private sentinel',
+                           'never send this', str(self.home)]:
+                self.assertNotIn(absent, request)
+        request = self.config('migrate', 'request', 'other', 'appearance', 'navigation', 'workspace', 'bay')['request']
+        for present in ['[appearance.custom]', 'TokyoNight', 'caret_echo', '[workspace]', 'auto_start', 'Plain shell',
+                        '[bay]', 'suggestions', '[navigation]', 'park_seconds', 'unlimited', 'status_order']:
+            self.assertIn(present, request)
+        for absent in ['[bindings]', 'leader.send', 'pinned', 'route', 'private sentinel']:
+            self.assertNotIn(absent, request)
+        for opts in [(), ('bindings', 'bindings'), ('layout',), ('pinned',)]:
+            self.config('migrate', 'request', 'tmux', *opts, failure='distinct migration sections')
+            self.config('migrate', 'check', *opts, data=b'schema=1', failure='distinct migration sections')
+        self.config('migrate', 'request', 'tmux\nprivate', 'bindings', failure='supported migration source')
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+    def test_migration_reply_checks_the_actual_source_and_never_expands_authority(self):
+        def check(*sections, text, failure=None):
+            return self.config('migrate', 'check', *sections, data=text.encode(), failure=failure)
+        shortcuts = 'schema = 1\r\n[bindings]\r\n"alt+z" = "pane.zoom"\r\n'
+        self.assertEqual(check('bindings', 'workspace', text=shortcuts), {'settings': False, 'shortcuts': True})
+        both = shortcuts + '[workspace]\nauto_start=true\n[bay]\nmode="copy"\n[navigation]\npark_seconds=87\n'
+        self.assertEqual(check('bindings', 'workspace', 'bay', 'navigation', text=both), {'settings': True, 'shortcuts': True})
+        self.assertEqual(check('appearance', text='schema=1\nappearance.custom.base="#001144"'),
+                         {'settings': True, 'shortcuts': False})
+        for extra in ['workspace.auto_start=true', 'navigation={park_seconds=81}', '[appearance]', 'preset="daily-1"',
+                      '[list_keys]', '[layout]', '[attention]', '[bay]\nsuggestions=true']:
+            check('bindings', text='schema=1\n' + extra, failure='not requested')
+        for text in ['```toml\n' + shortcuts + '```', '# schema = 1\n' + shortcuts, 'schema=0x1', 'schema=1 # reply',
+                     'schema=8', '[bindings]', '']:
+            check('bindings', text=text, failure='schema = 1 on its own line')
+        check('navigation', text='schema=1\nnavigation.pinned=[]', failure='pins cannot be migrated')
+        check('bindings', text='schema=1\n[bindings]', failure='empty migration')
+        check('workspace', text='schema=1', failure='no settings or shortcuts')
+        check('bindings', text=shortcuts + '"ALT-Z"="pane.next"', failure='duplicate physical chord')
+        check('bindings', text=shortcuts + '"alt+k"="run-shell touch unexpected"', failure='unknown binding action')
+        check('bindings', text=shortcuts + '#' * (256 * 1024), failure='profile exceeds')
+        check('workspace', text='schema=1\n[workspace]\nstartup="$(touch unexpected)"', failure='one of')
+        self.assertEqual(list(self.home.iterdir()), [])
+
     def test_import_inspection_and_independent_workspace_choices(self):
         source = ('schema=1\r\nworkspace = { auto_start=false, startup="Work", environment="Host" } # draft\r\n'
                   'bay.mode="original"\r\nbay.suggestions=false # keep')

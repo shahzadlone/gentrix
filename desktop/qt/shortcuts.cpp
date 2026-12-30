@@ -116,8 +116,8 @@ private:
 using Staged = std::function<void(const QByteArray &)>;
 class Shortcuts final : public QDialog {
 public:
-    Shortcuts(QWidget *parent, const QByteArray &draft, Staged staged)
-        : QDialog(parent), base(draft), staged(std::move(staged))
+    Shortcuts(QWidget *parent, const QByteArray &draft, Staged staged, const QByteArray &reply = {})
+        : QDialog(parent), base(draft), staged(std::move(staged)), migration(!reply.isEmpty())
     {
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("shortcutDialog");
@@ -235,11 +235,25 @@ public:
             if (current) read();
         });
         connect(source, &ProfileDraft::textChanged, this, [this] { clear(); });
-        connect(source, &ProfileDraft::failed, status, &QLabel::setText);
-        source->hide();
-        file->setEnabled(false);
-        example->setEnabled(false);
-        mode->setCurrentIndex(1);
+        connect(source, &ProfileDraft::failed, this, [this](const QString &message) {
+            clear();
+            status->setText(message);
+        });
+        if (migration) {
+            setWindowTitle("Review shortcuts from agent reply");
+            format->setCurrentText("Gentrix");
+            format->setEnabled(false);
+            source->setReadOnly(true);
+            source->load(QString::fromUtf8(reply), reply);
+            file->hide();
+            example->hide();
+            mode->setEnabled(false);
+        } else {
+            source->hide();
+            file->setEnabled(false);
+            example->setEnabled(false);
+            mode->setCurrentIndex(1);
+        }
         read();
     }
 
@@ -384,13 +398,14 @@ private:
                 // unrelated keys. External excerpts still require opt-in.
                 const bool current = format->currentIndex() == 0;
                 append(row["location"].toString(), row["chord"].toString(), row["action"].toString(),
-                       row["note"].toString(), !current && row["held"].toBool(), current || row["selected"].toBool());
+                       row["note"].toString(), !current && row["held"].toBool(), current || (!migration && row["selected"].toBool()));
             }
             rows->setCurrentItem(rows->topLevelItem(0));
         }
         edit();
         controls();
-        status->setText("Review stages the TOML draft. Only Apply in Settings writes the file.");
+        status->setText(migration ? "Check each suggested mapping. Review stages only selected keys in the migration draft." :
+                                    "Review stages the TOML draft. Only Apply in Settings writes the file.");
     }
 
     void run(QStringList args, const QByteArray &input)
@@ -432,6 +447,7 @@ private:
 
     QByteArray base;
     Staged staged;
+    const bool migration;
     QWidget *form = new QWidget;
     QComboBox *format = new QComboBox, *mode = new QComboBox, *action = new QComboBox;
     ProfileDraft *source = new ProfileDraft;
@@ -445,4 +461,9 @@ private:
 void editShortcuts(QWidget *parent, const QByteArray &source, Staged staged)
 {
     (new Shortcuts(parent, source, std::move(staged)))->open();
+}
+
+void reviewMigratedShortcuts(QWidget *parent, const QByteArray &source, const QByteArray &reply, Staged staged)
+{
+    (new Shortcuts(parent, source, std::move(staged), reply))->open();
 }

@@ -11454,6 +11454,121 @@ private slots:
         QTRY_VERIFY(shell->toPlainText().count("gx-ready>") >= 2);
     }
 
+    void agentMigration()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *screen = desk->findChild<QWidget *>(panes.last())->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(screen, "kept");
+        desk->findChild<QPushButton *>("profileSettings")->click();
+        auto *profile = QApplication::activeModalWidget();
+        QVERIFY(profile && profile->objectName() == "profileDialog");
+        auto *source = profile->findChild<QPlainTextEdit *>("profileSource");
+        auto *start = profile->findChild<QPushButton *>("profileMigrate");
+        auto *apply = profile->findChild<QPushButton *>("profileApply");
+        QTRY_VERIFY(start && start->isEnabled() && source->toPlainText().contains("local-only-marker"));
+        const QString original = source->toPlainText();
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(profile->grab().save(capture + ".profile-actions.png", "PNG"));
+        QApplication::clipboard()->setText("not shared");
+        start->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "migrationDialog");
+        auto *agent = dialog->findChild<QComboBox *>("migrationAgent");
+        auto *format = dialog->findChild<QComboBox *>("migrationSource");
+        auto *nav = dialog->findChild<QCheckBox *>("migration_navigation");
+        auto *generate = dialog->findChild<QPushButton *>("migrationGenerate");
+        auto *prompt = dialog->findChild<QPlainTextEdit *>("migrationRequest");
+        auto *copy = dialog->findChild<QPushButton *>("migrationCopy");
+        auto *reply = dialog->findChild<QPlainTextEdit *>("migrationReply");
+        auto *check = dialog->findChild<QPushButton *>("migrationCheck");
+        auto *settings = dialog->findChild<QPushButton *>("migrationSettings");
+        auto *keys = dialog->findChild<QPushButton *>("migrationKeys");
+        auto *review = dialog->findChild<QPushButton *>("migrationReview");
+        auto *note = dialog->findChild<QLabel *>("migrationStatus");
+        QVERIFY(agent && format && nav && generate && prompt && copy && reply && check && settings && keys && review && note);
+        QVERIFY(prompt->isReadOnly() && !copy->isEnabled() && !check->isEnabled() && !review->isEnabled());
+        agent->setCurrentIndex(1);
+        format->setCurrentText("Rex");
+        reply->setPlainText("schema=1\n# private-reply\n[navigation]\npark_seconds=75");
+        generate->click();
+        QTRY_VERIFY2(copy->isEnabled(), qPrintable(note->text()));
+        QVERIFY(prompt->toPlainText().contains("Rex") && !prompt->toPlainText().contains("[navigation]"));
+        QCOMPARE(QApplication::clipboard()->text(), "not shared");
+        copy->click();
+        const auto request = QApplication::clipboard()->text();
+        QCOMPARE(request, prompt->toPlainText());
+        QVERIFY(!request.contains("local-only-marker") && !request.contains("private-reply"));
+        check->click();
+        QTRY_VERIFY(note->text().contains("not requested"));
+        QVERIFY(!settings->isEnabled() && !keys->isEnabled());
+        nav->click();
+        QVERIFY(!copy->isEnabled() && prompt->toPlainText().isEmpty());
+        generate->click();
+        QTRY_VERIFY(copy->isEnabled() && prompt->toPlainText().contains("[navigation]"));
+        check->click();
+        reply->appendPlainText("[bindings]\n\"alt+z\"=\"pane.zoom\"\n\"alt+k\"=\"tab.close\"");
+        QTRY_VERIFY(check->isEnabled());
+        QVERIFY(!settings->isEnabled() && !keys->isEnabled());
+        check->click();
+        QTRY_VERIFY2(settings->isEnabled() && keys->isEnabled(), qPrintable(note->text()));
+        QApplication::clipboard()->setText(QString(262145, 'x'));
+        reply->paste();
+        QVERIFY(!settings->isEnabled() && !keys->isEnabled() && note->text().contains("256 KiB"));
+        check->click();
+        QTRY_VERIFY(settings->isEnabled() && keys->isEnabled());
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".agent-migration.png", "PNG"));
+        settings->click();
+        auto *groupsDialog = QApplication::activeModalWidget();
+        QVERIFY(groupsDialog && groupsDialog->objectName() == "settingsImport");
+        auto *groups = groupsDialog->findChild<QTreeWidget *>("importGroups");
+        auto *stage = groupsDialog->findChild<QPushButton *>("stageImport");
+        QVERIFY(groupsDialog->findChild<QPlainTextEdit *>("importSource")->isReadOnly());
+        QTRY_COMPARE(groups->topLevelItemCount(), 1);
+        QVERIFY(!stage->isEnabled());
+        QCOMPARE(groups->topLevelItem(0)->text(0), "Navigation");
+        groups->topLevelItem(0)->setCheckState(0, Qt::Checked);
+        stage->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(reply->isReadOnly() && !nav->isEnabled() && review->isEnabled() && !settings->isEnabled());
+        QCOMPARE(source->toPlainText(), original);
+        keys->click();
+        auto *editor = QApplication::activeModalWidget();
+        QVERIFY(editor && editor->objectName() == "shortcutDialog");
+        auto *rows = editor->findChild<QTreeWidget *>("shortcutRows");
+        auto *stageKeys = editor->findChild<QPushButton *>("shortcutStage");
+        QTRY_COMPARE(rows->topLevelItemCount(), 2);
+        QVERIFY(!stageKeys->isEnabled() && editor->findChild<QPlainTextEdit *>("shortcutSource")->isReadOnly());
+        QCOMPARE(rows->topLevelItem(0)->checkState(0), Qt::Unchecked);
+        QCOMPARE(rows->topLevelItem(1)->checkState(0), Qt::Unchecked);
+        editor->findChild<QPushButton *>("shortcutMapped")->click();
+        QCOMPARE(rows->topLevelItem(1)->checkState(0), Qt::Unchecked);
+        stageKeys->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        QCOMPARE(source->toPlainText(), original);
+        QVERIFY(!apply->isEnabled() && !keys->isEnabled());
+        review->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() == profile && apply->isEnabled());
+        const auto proposed = source->toPlainText();
+        QVERIFY(proposed.contains("75 # keep") && proposed.contains("pane.zoom") && proposed.contains("pane.right"));
+        QVERIFY(!proposed.contains("private-reply") && !proposed.contains("tab.close"));
+        start->click();
+        auto *again = QApplication::activeModalWidget();
+        QVERIFY(again && again->objectName() == "migrationDialog");
+        again->findChild<QPlainTextEdit *>("migrationReply")->setPlainText("schema=1\n[bindings]\n\"alt+m\"=\"palette\"");
+        again->findChild<QPushButton *>("migrationCheck")->click();
+        QTest::keyClick(again, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), profile);
+        QCOMPARE(source->toPlainText(), proposed);
+        QTest::keyClick(profile, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+    }
+
     void profileExport()
     {
         auto desk = makeDesk({}, false);
@@ -19470,6 +19585,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "rearrangeExisting"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--migration")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "agentMigration"});
     if (test.panes.size() == 2 && test.panes.first() == "--profile-export")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileExport"});
     if (test.panes.size() == 2 && test.panes.first() == "--key-contexts")

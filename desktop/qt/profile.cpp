@@ -271,6 +271,7 @@ public:
         auto *actions = new QHBoxLayout;
         actions->addWidget(plan);
         actions->addWidget(rollback);
+        actions->addWidget(migrate);
         left->addLayout(actions);
 
         auto *right = new QVBoxLayout;
@@ -329,6 +330,7 @@ public:
             }
         };
         connect(importGroups, &QPushButton::clicked, this, [edit] { edit(importSettings); });
+        connect(migrate, &QPushButton::clicked, this, [edit] { edit(migrateProfile); });
         connect(editKeys, &QPushButton::clicked, this, [edit] { edit(editShortcuts); });
         connect(editLists, &QPushButton::clicked, this, [edit] { edit(editListKeys); });
         connect(workspace, &QPushButton::clicked, this, [edit] { edit(editWorkspace); });
@@ -447,6 +449,7 @@ private:
         source->setReadOnly(!ready || isRollback());
         exportCopy->setEnabled(ready && !isRollback());
         importGroups->setEnabled(ready && !isRollback());
+        migrate->setEnabled(ready && !isRollback());
         importFile->setEnabled(ready && !isRollback());
         editKeys->setEnabled(ready && !isRollback());
         editLists->setEnabled(ready && !isRollback());
@@ -815,6 +818,7 @@ private:
     QLabel *path = label("profilePath"), *digest = label("profileDigest"), *warning = label("profileWarning");
     QLabel *status = label("profileStatus"), *sourceTitle = new QLabel, *count = new QLabel;
     QPushButton *importGroups = button("profileImportSettings", "Import settings…");
+    QPushButton *migrate = button("profileMigrate", "Migrate with an agent…");
     QPushButton *exportCopy = button("profileExport", "Export copy…");
     QPushButton *importFile = button("profileImport", "Import whole file…"), *plan = button("profilePlan", "Review changes");
     QPushButton *rollback = button("profileRollback", "Review rollback"), *apply = button("profileApply", "Apply replacement");

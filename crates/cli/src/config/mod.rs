@@ -374,6 +374,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
     };
     match command.as_str() {
         "compare-setups" => return setup::compare(args),
+        "migrate" if path.is_none() => return model::migration::run(args),
         "export" if path.is_none() && !matches!(args, [flag] if flag == "--exact") => {
             return export::run(args);
         }

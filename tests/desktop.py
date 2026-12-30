@@ -1822,6 +1822,21 @@ while True:
         self.assertEqual(self.cli('capture', pane), 'left日right')
         self.assertIn('ctrl+b', (self.root / 'managed.toml').read_text())
 
+    def test_manual_agent_migration_scopes_replies_and_keeps_every_change_opt_in(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        original = (b'schema=1\r\n# local-only-marker\r\n[navigation]\r\npark_seconds=92 # keep\r\n'
+                    b'[bindings]\r\n"alt+l"="pane.right"\r\n')
+        profile.write_bytes(original)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--migration', pane], env=env, cwd=self.root, timeout=30, check=True)
+        self.assertEqual(profile.read_bytes(), original)
+        self.assertEqual(self.cli('capture', pane), 'kept')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_export_unsaved_profile_and_update_a_copy_without_applying_or_rearming(self):
         pane = self.cli('open', '--', '/bin/cat')
         profile = self.root / '.config/gentrix/gentrix.toml'

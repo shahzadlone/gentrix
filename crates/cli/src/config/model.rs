@@ -2,6 +2,7 @@
 
 pub(super) mod bindings;
 pub(super) mod lists;
+pub(super) mod migration;
 pub(super) mod routes;
 
 use serde_json::{Map, Value};

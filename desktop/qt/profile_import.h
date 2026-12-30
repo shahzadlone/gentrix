@@ -19,3 +19,6 @@ QString displayValue(const QJsonValue &value);
 }
 
 void importSettings(QWidget *parent, const QByteArray &source, std::function<void(const QByteArray &)> staged);
+void migrateProfile(QWidget *parent, const QByteArray &source, std::function<void(const QByteArray &)> staged);
+void reviewMigratedSettings(QWidget *parent, const QByteArray &source, const QByteArray &reply,
+                            std::function<void(const QByteArray &)> staged);

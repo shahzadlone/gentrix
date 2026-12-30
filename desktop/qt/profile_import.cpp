@@ -22,7 +22,7 @@ using Staged = std::function<void(const QByteArray &)>;
 
 class SettingsImport final : public QDialog {
 public:
-    SettingsImport(QWidget *parent, const QByteArray &draft, Staged staged)
+    SettingsImport(QWidget *parent, const QByteArray &draft, Staged staged, const QByteArray &reply = {})
         : QDialog(parent), base(draft), staged(std::move(staged))
     {
         setAttribute(Qt::WA_WindowPropagation);
@@ -80,6 +80,13 @@ public:
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         connect(stage, &QPushButton::clicked, this, [this] { run(selected()); });
         invalidate("Preview compares settings with your draft. Nothing is saved here.");
+        if (!reply.isEmpty()) {
+            setWindowTitle("Review settings from agent reply");
+            incoming->setReadOnly(true);
+            file->hide();
+            incoming->load(QString::fromUtf8(reply), reply);
+            run({});
+        }
         incoming->setFocus();
     }
 
@@ -209,4 +216,9 @@ private:
 void importSettings(QWidget *parent, const QByteArray &source, Staged staged)
 {
     (new SettingsImport(parent, source, std::move(staged)))->open();
+}
+
+void reviewMigratedSettings(QWidget *parent, const QByteArray &source, const QByteArray &reply, Staged staged)
+{
+    (new SettingsImport(parent, source, std::move(staged), reply))->open();
 }
