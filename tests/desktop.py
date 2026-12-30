@@ -1150,6 +1150,18 @@ os.write(1, b'\x1b]2;done\x07complete')
         for pane in panes:
             self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_moving_tabs_during_drag_never_moves_the_new_occupant_or_types_into_it(self):
+        tabs = [self.cli('open', '--', '/bin/cat') for _ in range(6)]
+        dest = self.cli('space-new', 'Studio')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--changing-drag', tabs[0], dest],
+               env=env, cwd=self.root, timeout=35, check=True)
+        layout = json.loads(self.cli('tabs'))['layout']
+        self.assertEqual([t['root']['pane'] for t in layout['tabs'] if t.get('space') == dest],
+                         [tabs[1], tabs[2], tabs[3], tabs[5]])
+        self.assertEqual([self.cli('capture', pane) for pane in tabs], ['draftsafe'] + [''] * 5)
+        self.assertEqual(self.status(tabs[0])['grants']['writer']['generation'], '1')
+
     def test_moving_tabs_does_not_retarget_the_open_chooser(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

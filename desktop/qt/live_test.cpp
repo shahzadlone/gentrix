@@ -1147,6 +1147,7 @@ private slots:
         const int changesDefault = width->value();
         for (auto layout : {Qt::RightToLeft, Qt::LeftToRight}) {
             desk->setLayoutDirection(layout);
+            QCOMPARE(desk->findChild<QToolButton *>("toggleRail")->text(), layout == Qt::RightToLeft ? "›" : "‹");
             for (auto *handle : {navigation, width}) {
                 auto *panel = handle->parentWidget();
                 const bool growsRight = (layout == Qt::LeftToRight) == (handle == navigation);
@@ -1512,6 +1513,11 @@ private slots:
         QTRY_VERIFY(c->hasFocus());
         QTest::keyClicks(c, "-draft");
         QTRY_VERIFY(c->toPlainText().contains("target-draft"));
+        // A long title can put even the previous tab outside the viewport.
+        QTest::keyClick(c, Qt::Key_F6);
+        QTest::keyClick(second, Qt::Key_Home);
+        auto *viewport = desk->findChild<QScrollArea *>("tabStrip")->viewport();
+        QTRY_VERIFY(first->hasFocus() && second->isChecked() && viewport->rect().contains(first->mapTo(viewport, first->rect().center())));
         QTest::mouseClick(first, Qt::LeftButton);
         QTRY_VERIFY(b->hasFocus());
         QTest::mouseClick(a->viewport(), Qt::LeftButton);
@@ -1789,6 +1795,68 @@ private slots:
         QVERIFY(desk->windowTitle().contains(last));
     }
 
+    void changingDrag()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(2340, 640);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *strip = desk->findChild<QScrollArea *>("tabStrip");
+        auto *row = strip->widget()->layout();
+        auto *drop = strip->findChild<QWidget *>("drop");
+        const auto at = [row](int index) { return qobject_cast<QPushButton *>(row->itemAt(index)->widget()); };
+        QTRY_COMPARE(row->count(), 6);
+        auto *screen = desk->findChild<QWidget *>(panes.first())->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(screen, "draft");
+        auto *first = at(0), *held = at(1), *anchor = at(2), *neighbor = at(3), *last = at(4);
+        const auto moveAway = [&](QPointer<QPushButton> tab) {
+            const auto tool = QCoreApplication::applicationDirPath() + "/gentrix";
+            const auto id = tab->accessibleName();
+            QProcess proc;
+            proc.start(tool, {"move-review", id, "1", panes[1]});
+            QVERIFY(proc.waitForFinished(3000) && !proc.exitCode());
+            const auto review = QJsonDocument::fromJson(proc.readAllStandardOutput()).object();
+            proc.start(tool, {"move", id, "1", review["source"].toString(), panes[1], review["layout"].toString()});
+            QVERIFY(proc.waitForFinished(3000) && !proc.exitCode());
+            QTRY_VERIFY(!tab);
+        };
+        const auto point = [held](QWidget *w) { return held->mapFromGlobal(w->mapToGlobal(w->rect().center())); };
+        const auto drag = [&](QPushButton *destination) {
+            QTest::mousePress(held, Qt::LeftButton);
+            QTest::mouseMove(held, point(destination));
+            QTRY_VERIFY(drop->isVisible() && held->hasFocus() && first->isChecked());
+        };
+        drag(anchor);
+        moveAway(at(5));
+        QTRY_VERIFY(drop->isVisible() && drop->x() > anchor->geometry().right());
+        QTest::mouseRelease(held, Qt::LeftButton, {}, point(anchor));
+        QVERIFY(at(0) == first && at(1) == anchor && at(2) == held && first->isChecked());
+        // Departure before the marker slides another tab beneath a still
+        // pointer. Neither layout nor release may nominate the new occupant.
+        drag(neighbor);
+        const auto old = neighbor->mapToGlobal(neighbor->rect().center());
+        moveAway(anchor);
+        QTRY_VERIFY(!drop->isVisible() && last->rect().contains(last->mapFromGlobal(old)));
+        QTest::mouseRelease(held, Qt::LeftButton, {}, held->mapFromGlobal(old));
+        QVERIFY(at(1) == held && at(2) == neighbor && at(3) == last);
+        drag(neighbor);
+        moveAway(neighbor);
+        QTRY_VERIFY(!drop->isVisible());
+        QTest::mouseRelease(held, Qt::LeftButton, {}, point(last));
+        QVERIFY(at(1) == held && at(2) == last);
+        drag(last);
+        moveAway(held);
+        QTRY_VERIFY(!drop->isVisible() && strip->hasFocus());
+        QTest::mouseRelease(last, Qt::LeftButton);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+        QVERIFY(at(0) == first && at(1) == last && first->isChecked() && strip->hasFocus());
+        QTest::keyClick(strip, Qt::Key_Escape);
+        QTRY_VERIFY(screen->hasFocus());
+        QTest::keyClicks(screen, "safe");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "draftsafe");
+    }
+
     void tabOverflow()
     {
         auto desk = makeDesk({}, false);
@@ -1811,6 +1879,33 @@ private slots:
         QTest::keyClicks(screen, "draft");
         QTRY_COMPARE(screen->document()->firstBlock().text(), "draft");
         QVERIFY(first->isChecked() && !before->isEnabled());
+        desk->setLayoutDirection(Qt::RightToLeft);
+        QTRY_VERIFY(before->x() > after->x() && first->x() > last->x() && !before->isEnabled());
+        QVERIFY(after->accessibleName().contains("on the left"));
+        const auto viewport = strip->viewport();
+        const auto inView = [viewport](QWidget *w) { return viewport->rect().contains(w->mapTo(viewport, w->rect().center())); };
+        QCOMPARE(strip->widget()->geometry().right(), viewport->rect().right());
+        QVERIFY(after->geometry().right() < viewport->x() && before->x() > viewport->geometry().right());
+        QVERIFY(inView(first) && !inView(last));
+        QTest::mouseClick(after, Qt::LeftButton);
+        QVERIFY(bar->value() > 0 && before->isEnabled() && screen->hasFocus());
+        QTest::keyClick(screen, Qt::Key_F6);
+        QTest::keyClick(first, Qt::Key_Left);
+        QVERIFY(button(1)->hasFocus() && first->isChecked());
+        QTest::keyClick(button(1), Qt::Key_End);
+        QTRY_VERIFY(last->hasFocus() && inView(last) && !after->isEnabled() && first->isChecked());
+        QTest::keyClick(last, Qt::Key_Right, Qt::ControlModifier);
+        QCOMPARE(button(5), last);
+        QTest::keyClick(last, Qt::Key_Left, Qt::ControlModifier);
+        QCOMPARE(button(6), last);
+        const auto mirror = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!mirror.isEmpty()) QVERIFY(desk->grab().save(mirror + ".rtl-overflow.png", "PNG"));
+        QTest::keyClick(last, Qt::Key_Home);
+        QTRY_VERIFY(first->hasFocus() && inView(first) && !before->isEnabled());
+        QTest::keyClick(first, Qt::Key_Escape);
+        desk->unsetLayoutDirection();
+        QTRY_VERIFY(before->x() < after->x() && inView(first) && !before->isEnabled() && screen->hasFocus());
+        QVERIFY(before->geometry().right() < viewport->x() && after->x() > viewport->geometry().right());
         auto wheel = [&](QPoint pixels, int angle, Qt::ScrollPhase phase = Qt::NoScrollPhase) {
             const auto pos = strip->viewport()->rect().center();
             QWheelEvent event(pos, strip->viewport()->mapToGlobal(pos), pixels, QPoint(0, angle),
@@ -14057,6 +14152,10 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabPins"});
     if (test.panes.size() == 4 && test.panes.first() == "--tab-positions")
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabPositions"});
+    if (test.panes.size() == 3 && test.panes.first() == "--changing-drag") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "changingDrag"});
+    }
     if (test.panes.size() == 3 && test.panes.first() == "--more") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "moreTabs"});

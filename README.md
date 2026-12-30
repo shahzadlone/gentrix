@@ -726,6 +726,8 @@ Workspace tabs follow the last focused pane’s reported title (`App · …`) wh
 
 When tabs overflow, the arrows count partly or fully hidden tabs on each side. Click an arrow, scroll over the strip, or hold a dragged tab over an arrow to reveal more without switching terminals. `F6` then Home or End explores the first or last tab. `F6` then `M` opens **More tabs**. The list keeps its order while open. Tabs that leave the space become unavailable instead of redirecting Enter to another job.
 
+Left and Right follow the displayed tabs, including on a mirrored horizontal strip. During a drag, the marker tracks the tab you pointed to. If another tab takes its place, move the pointer to choose a new destination. If the held tab or marked tab leaves the space, the drag is cancelled.
+
 **Settings → Tabs** previews the strip using the current draft. Choose top, bottom, left or right. Stretch horizontal tabs evenly or use their natural widths. For a vertical strip, set its preferred width (140–400 logical pixels). Tab text can be 75–150% of the system size. Restore defaults changes the preview; **Review changes** and **Apply** publish it.
 
 - Choose a name with its short ID, the name alone or just the tab’s current position. Moving or pinning a tab changes its position, not its identity. **More tabs** and selection reviews retain names and IDs.

@@ -2324,7 +2324,7 @@ private:
             toggle->setFocus();
         rail->setVisible(!hidden);
         compactPlace->setVisible(hidden);
-        toggle->setText(hidden ? "›" : "‹");
+        toggle->setText(hidden != rail->isRightToLeft() ? "›" : "‹");
         const QString name = hidden ? "Show workspace navigation" : "Hide workspace navigation";
         toggle->setAccessibleName(name);
         toggle->setToolTip(name + " · F6 then S");
@@ -2391,15 +2391,18 @@ private:
         return true;
     }
 
-    bool interacting() const
+    bool interacting(bool membershipOnly = false) const
     {
-        return fence.composing || QApplication::activeModalWidget() ||
-               QApplication::activePopupWidget() || QApplication::mouseButtons();
+        // Allow only a passive layout refresh during a local tab reorder.
+        // The strip needs departures before release to invalidate its target.
+        const auto held = QApplication::mouseButtons();
+        return fence.composing || QApplication::activeModalWidget() || QApplication::activePopupWidget() ||
+               (held && !(membershipOnly && held == Qt::LeftButton && strip.reordering()));
     }
 
     void reconcile()
     {
-        if (busy || interacting()) {
+        if (busy || interacting(true)) {
             refresh.start(100);
             return;
         }
@@ -2449,6 +2452,8 @@ private:
     }
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (event->type() == QEvent::LayoutDirectionChange && object == rail)
+            updateNavigation();
         if (event->type() == QEvent::Resize && object == pages && launcher && !launcher->isHidden())
             launcher->setGeometry(pages->contentsRect());
         if (event->type() == QEvent::Resize && object == pages->window()) {
@@ -2986,7 +2991,7 @@ private:
                 error("Local keeper changed or layout is stale. Reopen this window to inspect the new desk.");
                 return;
             }
-            if ((automatic || transfer) && interacting()) {
+            if ((automatic || transfer) && interacting(automatic && !transfer)) {
                 controls();
                 refresh.start(100);
                 return;

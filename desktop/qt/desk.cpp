@@ -26,6 +26,7 @@
 #include <QScrollBar>
 #include <QShortcut>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QHash>
 #include <QTimer>
 #include <QToolButton>
@@ -214,7 +215,7 @@ public:
             active = tab;
             pages->setCurrentWidget(page);
             window()->setWindowTitle("Gentrix · " + id);
-            ensureWidgetVisible(tab, 4, 4);
+            revealTab(tab);
             page->setFocus();
         });
         if (!active) {
@@ -230,7 +231,8 @@ public:
 
     void remove(QPushButton *tab, QWidget *page)
     {
-        cancelDrag();
+        if (pressed == tab || anchor == tab)
+            cancelDrag();
         const auto index = row->indexOf(tab);
         const bool selected = active == tab;
         if (tab->hasFocus())
@@ -274,6 +276,7 @@ public:
     }
 
     QPointer<SpaceDrop> spaceDrop;
+    bool reordering() const { return dragging && rect().contains(mapFromGlobal(pointer)); }
 
     QList<TabButton *> ordered() const
     {
@@ -437,7 +440,7 @@ private:
         switch (event->type()) {
         case QEvent::FocusIn:
             if (static_cast<QFocusEvent *>(event)->reason() != Qt::MouseFocusReason)
-                ensureWidgetVisible(tab, 4, 4);
+                revealTab(tab);
             break;
         case QEvent::Wheel:
             wheelEvent(static_cast<QWheelEvent *>(event));
@@ -466,8 +469,10 @@ private:
                 return true;
             case Qt::Key_Home: next = 0; break;
             case Qt::Key_End: next = row->count() - 1; break;
-            case Qt::Key_Left: case Qt::Key_Up: --next; break;
-            case Qt::Key_Right: case Qt::Key_Down: ++next; break;
+            case Qt::Key_Left: next += mirrored() ? 1 : -1; break;
+            case Qt::Key_Right: next += mirrored() ? -1 : 1; break;
+            case Qt::Key_Up: --next; break;
+            case Qt::Key_Down: ++next; break;
             case Qt::Key_Escape:
             case Qt::Key_Tab:
             case Qt::Key_Backtab:
@@ -545,19 +550,13 @@ private:
                 if (edge && edge->isEnabled())
                     scroll.start(360);
             }
+            pointer = pos;
             anchor = hit(pos);
-            if (anchor && !sameGroup(tab, anchor))
+            if (anchor && (anchor == tab || !sameGroup(tab, anchor)))
                 anchor = nullptr;
             if (spaceDrop)
                 spaceDrop->hover(pos);
-            marker->setVisible(anchor && anchor != tab);
-            if (anchor && anchor != tab) {
-                const auto r = anchor->geometry();
-                if (vertical)
-                    marker->setGeometry(r.x(), anchor->y() > tab->y() ? r.bottom() + 2 : r.top() - 4, r.width(), 3);
-                else
-                    marker->setGeometry(anchor->x() > tab->x() ? r.right() + 2 : r.left() - 4, r.y(), 3, r.height());
-            }
+            showDrop();
             return true;
         }
         case QEvent::MouseButtonRelease: {
@@ -576,7 +575,7 @@ private:
                 break;
             auto *target = hit(mouse->globalPosition().toPoint());
             const bool click = !dragging && target == tab;
-            const bool move = dragging && target && target == anchor && target != tab;
+            const bool move = dragging && target && target == anchor && hit(pointer) == anchor;
             if (dragging && !target && spaceDrop)
                 spaceDrop->release(tab->accessibleName(), mouse->globalPosition().toPoint());
             const bool edit = click && rename && active == tab && window()->isActiveWindow();
@@ -630,8 +629,52 @@ private:
 
     QScrollBar *axis() const { return vertical ? verticalScrollBar() : horizontalScrollBar(); }
     int extent(const QSize &size) const { return vertical ? size.height() : size.width(); }
-    int leading(const QRect &r) const { return vertical ? r.top() : r.left(); }
-    int trailing(const QRect &r) const { return vertical ? r.bottom() : r.right(); }
+    // QScrollArea measures from the leading edge, including in RTL. Keep
+    // order, counts and reveal in that coordinate system; mirror only X.
+    bool mirrored() const { return !vertical && isRightToLeft(); }
+    int leading(const QRect &r) const { return vertical ? r.top() : mirrored() ? widget()->width() - 1 - r.right() : r.left(); }
+    int trailing(const QRect &r) const { return vertical ? r.bottom() : mirrored() ? widget()->width() - 1 - r.left() : r.right(); }
+
+    void changeEvent(QEvent *event) override
+    {
+        QScrollArea::changeEvent(event);
+        if (event->type() == QEvent::LayoutDirectionChange) {
+            cancelDrag();
+            // At offset zero the scrollbar does not signal a change, but
+            // the content origin still moves to the opposite physical edge.
+            scrollContentsBy(0, 0);
+            revealFocus = true;
+            relayout.start(0);
+        }
+    }
+
+    void revealTab(QWidget *tab)
+    {
+        const auto r = tab->geometry();
+        const int span = extent(viewport()->size());
+        auto *bar = axis();
+        // A wide title may exceed the whole viewport. Align Home and End
+        // with the actual ends instead of centering and hiding both edges.
+        if (leading(r) <= 2) bar->setValue(0);
+        else if (trailing(r) >= extent(widget()->size()) - 3) bar->setValue(bar->maximum());
+        else if (extent(r.size()) > span) bar->setValue(leading(r) + (extent(r.size()) - span) / 2);
+        else if (leading(r) < bar->value()) bar->setValue(leading(r) - 2);
+        else if (trailing(r) >= bar->value() + span) bar->setValue(trailing(r) + 3 - span);
+    }
+
+    void showDrop()
+    {
+        // Reflow may move the shown tab away from a stationary pointer.
+        // Only a new pointer move can nominate its replacement, never paint.
+        if (anchor && hit(pointer) != anchor) anchor = nullptr;
+        marker->setVisible(anchor);
+        if (!anchor) return;
+        const auto r = anchor->geometry();
+        if (vertical)
+            marker->setGeometry(r.x(), anchor->y() > pressed->y() ? r.bottom() + 2 : r.top() - 4, r.width(), 3);
+        else
+            marker->setGeometry(anchor->x() > pressed->x() ? r.right() + 2 : r.left() - 4, r.y(), 3, r.height());
+    }
 
     void layoutEdges()
     {
@@ -639,12 +682,12 @@ private:
             return;
         const int lane = vertical ? 36 : 48, menu = vertical ? 0 : 32;
         const bool overflow = extent(row->minimumSize()) > extent(size());
+        const auto margins = !overflow ? QMargins{} : vertical ? QMargins(0, lane, 0, lane)
+                             : mirrored() ? QMargins(lane + menu, 0, lane, 0)
+                                          : QMargins(lane, 0, lane + menu, 0);
+        if (viewportMargins() != margins)
+            setViewportMargins(margins);
         if (overflow == before->isHidden()) {
-            const int margin = overflow ? lane : 0;
-            if (vertical)
-                setViewportMargins(0, margin, 0, margin);
-            else
-                setViewportMargins(margin, 0, overflow ? lane + menu : 0, 0);
             more->setVisible(overflow);
             before->setVisible(overflow);
             after->setVisible(overflow);
@@ -655,19 +698,23 @@ private:
             after->setGeometry(2, height() - lane + 4, width() - 40, lane - 4);
             more->setGeometry(width() - 34, height() - lane + 4, 32, lane - 4);
         } else if (overflow) {
-            before->setGeometry(0, 3, lane - 4, height() - 6);
-            after->setGeometry(width() - lane - menu + 4, 3, lane - 4, height() - 6);
-            more->setGeometry(width() - menu + 4, 3, menu - 4, height() - 6);
+            const auto laneRect = [this](int x, int span) {
+                return QStyle::visualRect(layoutDirection(), rect(), QRect(x, 3, span - 4, height() - 6));
+            };
+            before->setGeometry(laneRect(0, lane));
+            after->setGeometry(laneRect(width() - lane - menu + 4, lane));
+            more->setGeometry(laneRect(width() - menu + 4, menu));
         }
         if (revealFocus) {
             revealFocus = false;
             if (auto *tab = widget()->focusWidget(); tab && tab->hasFocus())
-                ensureWidgetVisible(tab, 4, 4);
+                revealTab(tab);
             else if (active)
-                ensureWidgetVisible(active, 4, 4);
+                revealTab(active);
         }
         if (choices && choices->isVisible())
             choices->place();
+        if (dragging) showDrop();
         counts();
     }
 
@@ -685,6 +732,7 @@ private:
             left += leading(rect) < start;
             right += trailing(rect) >= end;
         }
+        if (mirrored()) std::swap(left, right);
         auto describe = [this](QToolButton *button, int n, bool left) {
             button->setEnabled(n != 0);
             const QString label = vertical ? (left ? "⌃ %1" : "%1 ⌄") : (left ? "‹ %1" : "%1 ›");
@@ -694,8 +742,8 @@ private:
             button->setAccessibleName(name);
             button->setToolTip(name + " · Reveal without switching");
         };
-        describe(before, left, true);
-        describe(after, right, false);
+        describe(mirrored() ? after : before, left, true);
+        describe(mirrored() ? before : after, right, false);
         const QString summary = vertical ? "%1 tabs hidden above, %2 below" : "%1 tabs hidden left, %2 right";
         setAccessibleDescription(summary.arg(left).arg(right) + " · Home and End reveal the first and last");
         more->setAccessibleDescription(accessibleDescription());
@@ -733,7 +781,7 @@ private:
             event->ignore();
             return;
         }
-        const int amount = horizontal ? delta.x() : delta.y();
+        const int amount = horizontal ? (mirrored() ? -delta.x() : delta.x()) : delta.y();
         if (!amount)
             return;
         if (event->phase() == Qt::ScrollBegin || !lastWheel.isValid() || lastWheel.elapsed() > 320 ||
@@ -786,7 +834,7 @@ private:
         row->insertWidget(index, tab, even && !vertical ? 1 : 0);
         refreshPositions(first);
         row->activate();
-        ensureWidgetVisible(tab, 4, 4);
+        revealTab(tab);
         counts();
     }
 
@@ -816,7 +864,7 @@ private:
     QPointer<QPushButton> priorClick, middle;
     QPoint middleOrigin;
     bool rename = false, rememberClick = false;
-    QPoint origin;
+    QPoint origin, pointer;
     bool dragging = false;
 };
 
@@ -952,7 +1000,8 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
                 if (strip)
                     strip->setLegends(labels, held);
             },
-            [tabs] { return tabs->ordered(); }
+            [tabs] { return tabs->ordered(); },
+            [tabs] { return tabs->reordering(); }
         }, directory);
     } else {
         auto *warning = new QLabel;

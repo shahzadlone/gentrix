@@ -22,6 +22,7 @@ struct Strip {
     std::function<bool(const QJsonObject &)> applyAppearance;
     TabLegends legends;
     std::function<QList<TabButton *>()> ordered;
+    std::function<bool()> reordering;
 };
 
 void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,
