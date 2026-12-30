@@ -198,7 +198,7 @@ fn separate_build_alerts_deduplicate_parents_and_never_make_the_caller_a_member(
         build: OperationId::new(n).unwrap(),
         device: Revision(1),
         inode: Revision(n as u64),
-        requested: BuildBudget {
+        requested: MemoryBudget {
             high: Revision(90),
             max: Revision(100),
             swap: Revision(0),

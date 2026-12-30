@@ -148,6 +148,24 @@ pub struct BuildGroup {
     id: GroupId,
 }
 
+fn pin_unit(path: &str, id: GroupId) -> Option<File> {
+    let root = File::open("/sys/fs/cgroup").ok()?;
+    let dir = open_at(
+        &root,
+        &CString::new(path).ok()?,
+        libc::O_PATH | libc::O_DIRECTORY,
+        0,
+    )
+    .ok()?;
+    let meta = dir.metadata().ok()?;
+    if id != (Revision(meta.dev()), Revision(meta.ino()))
+        || read(&dir, c"memory.oom.group", &mut String::new(), 16)?.trim() != "1"
+    {
+        return None;
+    }
+    Some(dir)
+}
+
 impl BuildGroup {
     pub fn pin(pid: u32, origin: BuildOrigin) -> Option<Self> {
         let proc = File::open(format!("/proc/{pid}")).ok()?;
@@ -156,19 +174,8 @@ impl BuildGroup {
         if path.rsplit('/').next()? != build_unit(origin.run, origin.build) {
             return None;
         }
-        let root = File::open("/sys/fs/cgroup").ok()?;
-        let dir = open_at(
-            &root,
-            &CString::new(path).ok()?,
-            libc::O_PATH | libc::O_DIRECTORY,
-            0,
-        )
-        .ok()?;
-        let meta = dir.metadata().ok()?;
-        let id = (Revision(meta.dev()), Revision(meta.ino()));
-        if id != (origin.device, origin.inode) {
-            return None;
-        }
+        let id = (origin.device, origin.inode);
+        let dir = pin_unit(path, id)?;
         let mut buf = String::new();
         let actual = group(&dir, &mut buf, id);
         let requested = origin.requested;
@@ -176,8 +183,7 @@ impl BuildGroup {
         if actual.high != bytes(requested.high)
             || actual.max != bytes(requested.max)
             || actual.swap_max != bytes(requested.swap)
-            || requested.high.0 == 0
-            || requested.high >= requested.max
+            || requested.validate().is_err()
             || read(&dir, c"cgroup.procs", &mut buf, 64)?
                 .trim()
                 .parse::<u32>()
@@ -312,7 +318,11 @@ impl Scan {
         }
         let levels = leaf.levels.clone();
         let path = placement(&self.record)?;
-        (path.rsplit('/').next()? == name).then_some(levels)
+        if path.rsplit('/').next()? != name {
+            return None;
+        }
+        pin_unit(path, levels[0])?;
+        Some(levels)
     }
 
     pub fn scope(&mut self, pid: u32) -> Option<MemoryScope> {

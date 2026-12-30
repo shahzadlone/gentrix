@@ -47,17 +47,30 @@ pub struct MemoryScope {
     pub groups: Vec<MemoryGroup>,
 }
 
-record!(BuildBudget {
+record!(MemoryBudget {
     high: Revision,
     max: Revision,
     swap: Revision,
 });
+impl MemoryBudget {
+    pub fn validate(self) -> Result<(), Refusal> {
+        if self.high.0 == 0
+            || self.high >= self.max
+            || [self.high, self.max, self.swap]
+                .iter()
+                .any(|n| n.0 > i64::MAX as u64 || !n.0.is_multiple_of(1 << 20))
+        {
+            return Err(Refusal::Invalid);
+        }
+        Ok(())
+    }
+}
 record!(BuildOrigin {
     run: RunId,
     build: OperationId,
     device: Revision,
     inode: Revision,
-    requested: BuildBudget,
+    requested: MemoryBudget,
 });
 record!(BuildAdmission {
     target: Target,

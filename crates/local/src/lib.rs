@@ -377,6 +377,7 @@ impl Listener {
 pub mod memory;
 mod methods;
 pub mod project;
+pub mod scope;
 pub use methods::METHODS;
 
 // Node projections with no keeper-side method or execution dependency.

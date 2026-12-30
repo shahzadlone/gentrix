@@ -1,68 +1,8 @@
 //! Explicit local build only. The systemd scope starts this verifier, not
 //! the requested program. No shell, adoption, retry or uncapped fallback.
 use super::*;
-use gentrix_local::memory::{GroupId, Scan};
+use gentrix_local::{memory::GroupId, scope};
 use std::{os::unix::process::CommandExt, process::Command};
-
-const MIB: u64 = 1 << 20;
-
-#[derive(Clone, Copy)]
-struct Budget {
-    high: u64,
-    max: u64,
-    swap: u64,
-}
-
-impl Budget {
-    fn parse(high: &str, max: &str, swap: &str) -> io::Result<Self> {
-        let bytes = |s: &str| {
-            s.parse::<u64>()
-                .ok()
-                .filter(|n| n.to_string() == s)
-                .and_then(|n| n.checked_mul(MIB))
-                .filter(|&n| n <= i64::MAX as u64)
-                .ok_or_else(|| {
-                    io::Error::other("Expected a whole MiB count within the Linux limit")
-                })
-        };
-        let b = Self {
-            high: bytes(high)?,
-            max: bytes(max)?,
-            swap: bytes(swap)?,
-        };
-        if b.high == 0 || b.high >= b.max {
-            return Err(io::Error::other("Build requires 0 < HIGH_MIB < MAX_MIB"));
-        }
-        Ok(b)
-    }
-
-    fn verify(self, group: &MemoryGroup, leaf: bool) -> io::Result<()> {
-        for (name, observed, required) in [
-            ("memory.high", group.high, self.high),
-            ("memory.max", group.max, self.max),
-            ("memory.swap.max", group.swap_max, self.swap),
-        ] {
-            let accepted = match observed {
-                Some(MemoryLimit::Bytes(value)) if leaf => value.0 == required,
-                Some(MemoryLimit::Bytes(value)) => value.0 >= required,
-                Some(MemoryLimit::Max) => !leaf,
-                None => false,
-            };
-            if !accepted {
-                let source = if leaf { "scope" } else { "shared ancestor" };
-                let actual = match observed {
-                    Some(MemoryLimit::Bytes(v)) => v.0.to_string(),
-                    Some(MemoryLimit::Max) => "unlimited".into(),
-                    None => "unknown".into(),
-                };
-                return Err(io::Error::other(format!(
-                    "Build refused: {source} {name} is {actual}; requested {required} bytes"
-                )));
-            }
-        }
-        Ok(())
-    }
-}
 
 fn origin(client: &mut Client, task: TaskId) -> io::Result<Target> {
     let location = client.resolve(Selector::Task(task))?;
@@ -167,7 +107,7 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
     if separator != "--" || !program.starts_with('/') {
         return Err(invalid());
     }
-    let budget = Budget::parse(high, max, swap)?;
+    let budget = scope::budget(high, max, swap)?;
     config::check_host(false)?;
     let task = env::var("GENTRIX_TASK")
         .ok()
@@ -192,23 +132,7 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
     };
     let unit = gentrix_local::memory::build_unit(target.run, build);
     if placed.is_none() {
-        let verifier = env::current_exe()?;
-        let err = Command::new("/usr/bin/systemd-run")
-            .args([
-                "--user",
-                "--scope",
-                "--quiet",
-                "--collect",
-                "--expand-environment=no",
-                "--slice=gentrix.slice",
-            ])
-            .arg(format!("--unit={unit}"))
-            .arg(format!("--description=Gentrix build {build}"))
-            .arg(format!("--property=MemoryHigh={}", budget.high))
-            .arg(format!("--property=MemoryMax={}", budget.max))
-            .arg(format!("--property=MemorySwapMax={}", budget.swap))
-            .args(["--property=OOMPolicy=kill", "--"])
-            .arg(verifier)
+        let err = scope::command(&unit, &format!("Gentrix build {build}"), budget)?
             .args(["build", "--placed"])
             .arg(target.run.to_string())
             .arg(build.to_string())
@@ -218,26 +142,13 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
         return Err(io::Error::other(format!("Build scope unavailable: {err}")));
     }
     let protected = placement(&mut client, target)?;
-    let mut scan = Scan::default();
-    let levels = scan.own_unit(&unit).ok_or_else(|| {
-        io::Error::other("Build refused: no exclusive placement in the requested scope")
-    })?;
-    if levels.len() < 2 || protected.iter().any(|id| levels.contains(id)) {
-        return Err(io::Error::other(
-            "Build refused: scope shares a task or keeper failure boundary",
-        ));
-    }
-    // The last visible level is the root, which has no memory controller
-    // files. Above the leaf, limits apply to siblings' combined charges.
-    for (index, level) in levels[..levels.len() - 1].iter().enumerate() {
-        budget.verify(&scan.groups[level], index == 0)?;
-    }
+    let (device, inode) = scope::verify(&unit, budget, &protected)
+        .map_err(|e| io::Error::other(format!("Build refused: {e}")))?;
     if origin(&mut client, task)? != target {
         return Err(io::Error::other("Build refused: original task changed"));
     }
     // Final admission and registration are one decision. A defer/allow
     // cycle during placement must not release this old request.
-    let (device, inode) = levels[0];
     let request = BuildAdmission {
         target,
         pid: std::process::id(),
@@ -247,11 +158,7 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
             build,
             device,
             inode,
-            requested: BuildBudget {
-                high: Revision(budget.high),
-                max: Revision(budget.max),
-                swap: Revision(budget.swap),
-            },
+            requested: budget,
         },
     };
     match client.request(Action::AdmitBuild(request))? {
@@ -270,46 +177,4 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
         target.run
     );
     Err(Command::new(program).args(argv).exec())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unknown_tighter_or_unenforced_limits_cannot_release_the_build() {
-        let budget = Budget::parse("80", "96", "0").unwrap();
-        let bytes = |n| Some(MemoryLimit::Bytes(Revision(n * MIB)));
-        let mut level = MemoryGroup {
-            device: Revision(1),
-            inode: Revision(2),
-            current_bytes: None,
-            high: bytes(80),
-            max: bytes(96),
-            swap_max: bytes(0),
-            swap_current_bytes: None,
-            stalls: MemoryStalls {
-                some: None,
-                full: None,
-            },
-            high_events: None,
-            oom_events: None,
-            oom_kills: None,
-        };
-        budget.verify(&level, true).unwrap();
-        level.swap_max = None;
-        assert!(budget.verify(&level, true).is_err());
-        assert!(budget.verify(&level, false).is_err());
-        level.swap_max = Some(MemoryLimit::Max);
-        assert!(budget.verify(&level, true).is_err());
-        budget.verify(&level, false).unwrap();
-        level.max = bytes(95);
-        assert!(budget.verify(&level, false).is_err());
-        level.max = bytes(100);
-        level.high = bytes(79);
-        assert!(budget.verify(&level, false).is_err());
-        level.high = Some(MemoryLimit::Max);
-        budget.verify(&level, false).unwrap();
-        assert!(budget.verify(&level, true).is_err());
-    }
 }
