@@ -41,26 +41,17 @@ def offline():
         sec.seccomp_release(ctx)
 
 
-class Package(unittest.TestCase):
-    def setUp(self):
+class IsolatedHome(unittest.TestCase):
+    """No resident services. Stop only the original siblings launched in this home."""
+    def prepare(self, cli):
         home = tempfile.TemporaryDirectory(prefix='gx-package-', dir='/tmp')
         self.addCleanup(home.cleanup)
         self.home = Path(home.name)
-        self.root = self.home / 'moved Gentrix'
         self.env = dict(HOME=home.name, PATH='/usr/bin:/bin', LANG='C.UTF-8', XDG_RUNTIME_DIR=home.name,
                         SHELL='/bin/sh', QT_QPA_PLATFORM='offscreen')
-        self.install('host')
-        self.cli = self.root / 'bin/gentrix'
+        self.cli = self.home / cli
         self.addCleanup(self.shutdown, 'gentrix-keeper')
         self.addCleanup(self.shutdown, 'gentrix-node')
-
-    def install(self, component):
-        with tarfile.open(PACKAGES / f'gentrix-{component}-linux-x86_64.tar') as tar:
-            tar.extractall(self.root, filter='data')
-        inventory = json.loads((self.root / f'{component}.json').read_text())
-        for path, expected in inventory['sha256'].items():
-            with (self.root / path).open('rb') as f:
-                self.assertEqual(hashlib.file_digest(f, 'sha256').hexdigest(), expected)
 
     def shutdown(self, name):
         with socket.socket(socket.AF_UNIX) as s:
@@ -72,7 +63,7 @@ class Package(unittest.TestCase):
             fd = os.pidfd_open(pid)
             try:
                 self.assertEqual(uid, os.getuid())
-                self.assertTrue((self.root / 'bin' / name).samefile(f'/proc/{pid}/exe'))
+                self.assertTrue(self.cli.with_name(name).samefile(f'/proc/{pid}/exe'))
                 signal.pidfd_send_signal(fd, signal.SIGTERM)
                 self.assertTrue(select.select([fd], [], [], 5)[0])
             finally:
@@ -81,6 +72,21 @@ class Package(unittest.TestCase):
     def gx(self, *args):
         return sp.check_output([self.cli, *args], cwd=self.home, env=self.env, timeout=15,
                                stdin=sp.DEVNULL, text=True).strip()
+
+
+class Package(IsolatedHome):
+    def setUp(self):
+        self.prepare('moved Gentrix/bin/gentrix')
+        self.root = self.cli.parent.parent
+        self.install('host')
+
+    def install(self, component):
+        with tarfile.open(PACKAGES / f'gentrix-{component}-linux-x86_64.tar') as tar:
+            tar.extractall(self.root, filter='data')
+        inventory = json.loads((self.root / f'{component}.json').read_text())
+        for path, expected in inventory['sha256'].items():
+            with (self.root / path).open('rb') as f:
+                self.assertEqual(hashlib.file_digest(f, 'sha256').hexdigest(), expected)
 
     def test_desktop_launches_one_real_shell(self):
         self.launch_shell(self.home)

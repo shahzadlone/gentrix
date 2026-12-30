@@ -9,7 +9,8 @@ import time
 import tty
 import unittest
 
-from runtime import LocalDesk, stop
+from package import IsolatedHome, offline
+from runtime import BIN, LocalDesk, stop
 
 HERE = Path(__file__).resolve()
 KEYS = 'asdfghjklqwertyuiopz'
@@ -63,11 +64,11 @@ def sink(load):
                     next_redraw = None
 
 
-def locate(screen):
+def locate(screen, index=0):
     """Locate the solid calibration strip without depending on font or toolbar geometry."""
     from Xlib import X
     pixels = screen.root.get_image(0, 0, 1440, 900, X.ZPixmap, 0xffffffff).data
-    needle = bytes(reversed(color(0)))
+    needle = bytes(reversed(color(index)))
     at = pixels.find(needle)
     while at >= 0:
         # Wider than the tab preview; never time a thumbnail.
@@ -77,25 +78,32 @@ def locate(screen):
         at = pixels.find(needle, at + 1)
 
 
-def drive(binary, pane, load):
-    from accessibility import capture_desktop, focus_window, private_screen, wait_for
+def keyboard(conn, keys):
     from Xlib import X, XK
     from Xlib.ext import xtest
+    codes = {key: conn.keysym_to_keycode(XK.string_to_keysym(key)) for key in keys}
+    assert all(codes.values())
 
-    def snapshot():
-        return json.loads(sp.check_output([binary.with_name('gentrix'), 'list'], timeout=3))[0]
+    def inject(key):
+        actual = NOW()
+        xtest.fake_input(conn, X.KeyPress, codes[key])
+        xtest.fake_input(conn, X.KeyRelease, codes[key])
+        conn.flush()
+        return actual
+    return inject
 
+
+def snapshot(binary):
+    row, = json.loads(sp.check_output([binary.with_name('gentrix'), 'list'], timeout=3))
+    return row
+
+
+def drive(binary, pane, load):
+    from accessibility import capture_desktop, focus_window, private_screen, wait_for
+    from Xlib import X
     with private_screen() as screen:
         conn = screen.conn
-        codes = {key: conn.keysym_to_keycode(XK.string_to_keysym(key)) for key in 'x' + KEYS}
-        assert all(codes.values())
-
-        def inject(key):
-            actual = NOW()
-            xtest.fake_input(conn, X.KeyPress, codes[key])
-            xtest.fake_input(conn, X.KeyRelease, codes[key])
-            conn.flush()
-            return actual
+        inject = keyboard(conn, 'x' + KEYS)
 
         start = NOW()
         desk = sp.Popen([binary], stdin=sp.DEVNULL, stdout=sp.DEVNULL)
@@ -103,7 +111,7 @@ def drive(binary, pane, load):
             window = focus_window(screen, 'Gentrix · ')
             x, y = wait_for(lambda: locate(screen), 'first visible guest marker')
             visible = NOW()
-            wait_for(lambda: snapshot()['grants']['writer']['owner'], 'writer grant')
+            wait_for(lambda: snapshot(binary)['grants']['writer']['owner'], 'writer grant')
             assert conn.get_input_focus().focus == window
             palette = {bytes(reversed(color(i))): i for i in range(len(KEYS) + 1)}
 
@@ -140,7 +148,7 @@ def drive(binary, pane, load):
                 time.sleep(.001)
             capture_desktop(screen, '.' + load + '.png')
             assert desk.poll() is None and conn.get_input_focus().focus == window
-            assert snapshot()['target']['pane'] == pane
+            assert snapshot(binary)['target']['pane'] == pane
             receipts = [line.split() for line in log.read_text().splitlines()]
             delivered = bytes.fromhex(''.join(row[1] for row in receipts))
             assert challenge <= int(receipts[0][0]) <= base
@@ -165,18 +173,25 @@ def drive(binary, pane, load):
             stop(desk)
 
 
-@unittest.skipUnless(os.environ.get('GENTRIX_TEST_PIXELS') == '1', 'requires Xvfb, XTest, xauth and Python Xlib')
+def run_private(home, env, *args):
+    env = dict(env, QT_QPA_PLATFORM='xcb', LIBGL_ALWAYS_SOFTWARE='1', GSETTINGS_BACKEND='memory',
+               TMPDIR=str(home), PATH=os.environ['PATH'], PYTHONPATH=os.environ.get('PYTHONPATH', ''))
+    if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+        env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+    sp.run([sys.executable, '-B', HERE, *args], cwd=home, env=env, timeout=25, check=True)
+
+
+needs_display = unittest.skipUnless(os.environ.get('GENTRIX_TEST_PIXELS') == '1',
+                                    'requires Xvfb, XTest, xauth and Python Xlib')
+
+
+@needs_display
 class VisibleEcho(LocalDesk):
     def exercise(self, load):
         pane = self.cli('open', '--grid', '120x40', '--', sys.executable, '-B', HERE, '--sink', load)
         self.cli('wait-output', pane, '5', '--screen', 'ready')
         before = self.status(pane)
-        env = dict(self.env, QT_QPA_PLATFORM='xcb', LIBGL_ALWAYS_SOFTWARE='1', GSETTINGS_BACKEND='memory',
-                   TMPDIR=str(self.root), PATH=os.environ['PATH'], PYTHONPATH=os.environ.get('PYTHONPATH', ''))
-        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
-            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([sys.executable, '-B', HERE, '--drive', self.bin / 'gentrix-qt', pane, load],
-               cwd=self.root, env=env, timeout=20, check=True)
+        run_private(self.root, self.env, '--drive', self.bin / 'gentrix-qt', pane, load)
         after = self.status(pane)
         for key in ('target', 'pid', 'size'):
             self.assertEqual(after[key], before[key])
@@ -195,8 +210,116 @@ class VisibleEcho(LocalDesk):
         self.exercise('flood')
 
 
+def mapped_window(screen, pid):
+    # The title identifying the current tab is set *after* inventory arrives.
+    # Observe the first top-level map independently of the workspace title.
+    from Xlib import X, Xatom, error
+    prop = screen.conn.intern_atom('_NET_WM_PID')
+    for window in screen.root.query_tree().children:
+        try:
+            owner = window.get_full_property(prop, Xatom.CARDINAL)
+            if owner and owner.value[0] == pid and window.get_attributes().map_state == X.IsViewable:
+                return window
+        except error.BadWindow:
+            continue
+
+
+def startup(binary):
+    from accessibility import capture_desktop, private_screen, wait_for
+    from Xlib import X
+    from threading import Thread
+
+    def answer(n, expression):
+        # Execute in the real interactive /bin/sh, not the harness. Replacing
+        # the first row distinguishes a computed answer from local key echo.
+        return f"printf '\\033[2J{marker(n).decode()}result:%s\\n' \"$(({expression}))\""
+
+    rc = Path.cwd() / 'interactive.sh'
+    os.mkfifo('shell-start', 0o600)
+    rc.write_text(f'''echo "$$" >shell-start
+PS1='probe> '
+a() {{ {answer(1, '11 * 37')}; }}
+b() {{ {answer(2, '29 * 13')}; }}
+printf '{marker(0).decode()}interactive\\n'
+''')
+    marks = {}
+
+    def shell_started():
+        # Existence is a phase marker, not evidence the service can answer.
+        paths = {key: Path('gentrix', file) for key, file in (
+            ('startupLock', 'gentrix-node.startup'), ('keeperSocket', 'gentrix-keeper.sock'),
+            ('nodeSocket', 'gentrix-node.sock'))}
+        with os.fdopen(os.open('shell-start', os.O_RDWR), 'r') as pipe:
+            deadline = NOW() + 10_000 * NS
+            while NOW() < deadline:
+                for key, path in paths.items():
+                    if key not in marks and path.exists():
+                        marks[key] = NOW()
+                if select.select([pipe], [], [], .002)[0]:
+                    marks['pid'] = int(pipe.readline())
+                    marks['shellInit'] = NOW()
+                    return
+
+    with private_screen() as screen:
+        offline()  # This subprocess and its descendants only; X11 uses a Unix socket.
+        inject = keyboard(screen.conn, ['a', 'b', 'Return'])
+        Thread(target=shell_started, daemon=True).start()
+        original = None
+        for i, (mode, command, expected) in enumerate([('cold', 'a', '407'), ('reattach', 'b', '377')]):
+            start = NOW()
+            desk = sp.Popen([binary], env=dict(os.environ, ENV=str(rc)), stdin=sp.DEVNULL, stdout=sp.DEVNULL)
+            try:
+                window = wait_for(lambda: mapped_window(screen, desk.pid), 'first mapped Qt window')
+                mapped = NOW()
+                window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+                screen.conn.sync()
+                x, y = wait_for(lambda: locate(screen, i), 'pre-challenge viewport: ' + mode)
+                viewport = NOW()
+                wait_for(lambda: snapshot(binary)['grants']['writer']['owner'], 'writer grant')
+                row = snapshot(binary)
+                assert row['grants']['writer']['generation'] == str(i + 1)
+                assert row['pid'] == marks['pid'] and Path(f"/proc/{row['pid']}/exe").samefile('/bin/sh')
+                if original is None:
+                    original = row
+                assert all(original[k] == row[k] for k in ('target', 'pid', 'size'))
+                assert screen.conn.get_input_focus().focus == window
+                inject(command)
+                challenge = inject('Return')
+                wanted = bytes(reversed(color(i + 1)))
+                wait_for(lambda: screen.root.get_image(x, y, 1, 1, X.ZPixmap, 0xffffffff).data[:3] == wanted,
+                         'computed answer color: ' + mode)
+                observed = NOW()
+                text = sp.check_output([binary.with_name('gentrix'), 'capture', row['target']['pane']], timeout=3)
+                assert text.strip().splitlines()[0] == ('result:' + expected).encode(), text
+                capture_desktop(screen, '.' + mode + '.png')
+                # Linux stat fields 12,14,15: major faults and userspace/kernel CPU.
+                fields = Path(f'/proc/{desk.pid}/stat').read_bytes().rsplit(b')', 1)[1].split()
+                cpu = (int(fields[11]) + int(fields[12])) * 1_000_000_000 // os.sysconf('SC_CLK_TCK')
+                phases = {} if i else {k: v - start for k, v in marks.items() if k != 'pid'}
+                print(json.dumps(dict(load=mode, unit='ns', windowObserved=mapped-start,
+                                      phases=phases, clientCpu=cpu, majorFaults=int(fields[9]),
+                                      clientToSampledMarker=viewport-start, enter=challenge-start,
+                                      clientToSampledAnswer=observed-start, result=expected)), flush=True)
+            finally:
+                stop(desk)
+            wait_for(lambda: snapshot(binary)['grants']['writer']['owner'] is None, 'writer release')
+
+
+@needs_display
+class Startup(IsolatedHome):
+    def test_first_launch_and_reattach_in_same_home(self):
+        self.prepare(BIN / 'gentrix')
+        run_private(self.home, self.env, '--startup', self.cli.with_name('gentrix-qt'))
+        last, = json.loads(self.gx('list'))
+        self.assertIsNone(last['exit'])
+        self.assertIsNone(last['grants']['writer']['owner'])
+        self.assertEqual(last['grants']['writer']['generation'], '2')
+
+
 if __name__ == '__main__':
-    if sys.argv[1:2] == ['--sink']:
+    if sys.argv[1:2] == ['--startup']:
+        startup(Path(sys.argv[2]))
+    elif sys.argv[1:2] == ['--sink']:
         sink(sys.argv[2])
     elif sys.argv[1:2] == ['--drive']:
         drive(Path(sys.argv[2]), *sys.argv[3:])
