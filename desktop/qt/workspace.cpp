@@ -3364,12 +3364,11 @@ private:
         browsingAllowed = automatic || navigation;
         controls();
         const auto owner = snapshot["layout"].toObject()["instance"].toObject();
-        const auto operation = transfer && args.first() == "move-pane" ? transfer->request["operation"].toString()
-                                                                         : HoldReceipt::address(args, owner);
+        const auto [operation, action] = LayoutRequest::address(args, owner);
         if (!operation.isEmpty())
-            rememberLayout(operation, transfer ? "Move pane" : args.first() == "recover" ? "Recover" : "Park");
+            rememberLayout(operation, action);
         auto *proc = new QProcess(this);
-        if (!operation.isEmpty() || !receipt.operation.isEmpty() || transfer || !moved.isEmpty())
+        if (!operation.isEmpty() || (args.first() == "tabs" && args.contains("--instance")))
             QTimer::singleShot(8000, proc, &QProcess::kill);
         proc->setWorkingDirectory(QDir::homePath());
         connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError e) {
@@ -3395,7 +3394,10 @@ private:
                 const auto reconcile = [this, guard, args, operation, before, select, issued, destination, route, launch, transfer]
                                        (const QJsonObject &result) {
                     HoldReceipt accepted;
-                    if (transfer) {
+                    const bool arranging = args.first() == "arrange";
+                    if (arranging) {
+                        if (!LayoutRequest::arrangementAccepted(args, before["instance"].toObject(), result)) return false;
+                    } else if (transfer) {
                         if (!transfer->accepted(result["transferred_pane"].toObject())) return false;
                     } else {
                         accepted = HoldReceipt::read(args, operation, result, before);
@@ -3406,7 +3408,9 @@ private:
                         notice->setText("Pane move recorded. Checking current placement · Operation " + operation);
                         notice->show();
                     }
-                    run(QStringList{"tabs"} + guard, select, issued, accepted, false, destination, route, launch, transfer);
+                    // A historical arrangement never supplies a live tree or
+                    // a focus target. Refresh passively, even after Undo.
+                    run(QStringList{"tabs"} + guard, select, issued, accepted, arranging, destination, route, launch, transfer);
                     return true;
                 };
                 if (!code && status == QProcess::NormalExit && reconcile(QJsonDocument::fromJson(out).object()))
@@ -3416,7 +3420,7 @@ private:
                 busy = true;
                 notice->setText("Checking operation " + operation + " on the original keeper…");
                 notice->show();
-                const QString subject = transfer ? "Move" : "Result";
+                const QString subject = transfer ? "Move" : args.first() == "arrange" ? "Arrangement" : "Result";
                 fetch(this, QStringList{"inspect", operation} + guard, [this, operation, reconcile, diagnostic, subject](const QJsonObject &data) {
                     if (reconcile(data)) return;
                     unconfirmedLayout = subject + " not confirmed. Check Operations for " + operation + ". No retry sent.";
@@ -3431,10 +3435,6 @@ private:
                 if (!receipt.operation.isEmpty())
                     return error("Operation " + receipt.operation + " recorded. Current layout unavailable. Refresh to inspect it.");
                 error(diagnostic.isEmpty() ? "No confirmed result. Refresh before trying again." : diagnostic);
-                return;
-            }
-            if (args[0] == "arrange") {
-                run({"tabs"}, {}, 0, {}, true);
                 return;
             }
             if (args[0] == "allocate" || args[0] == "recovery-shell") {

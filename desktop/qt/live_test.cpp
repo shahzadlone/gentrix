@@ -11334,6 +11334,111 @@ private slots:
         QTRY_VERIFY(shell->toPlainText().count("gx-ready>") >= 2);
     }
 
+    void lostArrangement()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1350, 810);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *a = desk->findChild<QWidget *>(panes[1]);
+        auto *b = desk->findChild<QWidget *>(panes[2]);
+        auto *first = a->findChild<QPlainTextEdit *>();
+        auto *second = b->findChild<QPlainTextEdit *>();
+        auto *grip = a->findChild<QToolButton *>("paneGrip");
+        auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        auto *action = tab->findChild<QAction *>("arrangePanes");
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QTRY_VERIFY(grip->isEnabled() && first->testAttribute(Qt::WA_InputMethodEnabled) && second->testAttribute(Qt::WA_InputMethodEnabled));
+        first->setFocus();
+        QTest::keyClicks(first, "first");
+        QTRY_COMPARE(first->document()->firstBlock().text(), "first");
+        const QStringList guard{"--instance", panes[3], panes[4]};
+        QStringList operations;
+        auto split = [a] { return qobject_cast<QSplitter *>(a->parentWidget()); };
+        for (const auto &step : QStringList{"swap", "undo", "redo"}) {
+            if (step == "swap") {
+                const auto point = grip->mapFromGlobal(b->mapToGlobal(b->rect().center()));
+                QTest::mousePress(grip, Qt::LeftButton);
+                QTest::mouseMove(grip, point);
+                QTest::mouseRelease(grip, Qt::LeftButton, {}, point);
+            } else {
+                action->trigger();
+                auto *dialog = QApplication::activeModalWidget();
+                QVERIFY(dialog && dialog->objectName() == "arrangeDialog");
+                auto *choice = dialog->findChild<QComboBox *>("arrangeChoice");
+                choice->setCurrentIndex(choice->findData(step));
+                auto *apply = dialog->findChild<QPushButton *>("arrangeApply");
+                QTRY_VERIFY(apply->isEnabled());
+                QVERIFY(dialog->findChild<QLabel *>("arrangeStatus")->text().contains(operations.first()));
+                apply->click();
+                desk->activateWindow();
+            }
+            auto *client = holdClient(desk.get(), "arrange");
+            QVERIFY(client);
+            const auto args = client->arguments();
+            QCOMPARE(args.sliced(args.size() - 3), guard);
+            QCOMPARE(args[1], tabId(tab));
+            QCOMPARE(args[2], QString::number(2 + operations.size()));
+            QCOMPARE(args[3], "--operation");
+            const auto id = args[4];
+            QVERIFY(id.size() == 32 && !operations.contains(id));
+            QCOMPARE(args[5], step);
+            if (step != "swap") QCOMPARE(args[6], operations.first());
+            operations << id;
+            client->closeReadChannel(QProcess::StandardOutput);
+            bool inspected = false, pinned = false;
+            connect(client, &QProcess::finished, desk.get(), [&, step, id] {
+                auto *lookup = holdClient(qApp, "inspect");
+                QVERIFY(lookup);
+                QCOMPARE(lookup->arguments(), QStringList({"inspect", id}) + guard);
+                inspected = true;
+                if (step == "undo") {
+                    lookup->closeReadChannel(QProcess::StandardOutput);
+                    return;
+                }
+                connect(lookup, &QProcess::finished, desk.get(), [&] {
+                    auto *refresh = holdClient(desk.get(), "tabs");
+                    QVERIFY(refresh);
+                    QCOMPARE(refresh->arguments(), QStringList{"tabs"} + guard);
+                    pinned = true;
+                });
+                if (step == "redo") {
+                    QProcess other;
+                    other.start(QCoreApplication::applicationDirPath() + "/gentrix", {"arrange", tabId(tab), "5", "rotate"});
+                    QVERIFY(other.waitForFinished(5000) && !other.exitCode());
+                    second->setFocus();
+                    QTest::keyClicks(second, "newer");
+                }
+            });
+            QTRY_VERIFY(inspected && action->isEnabled() && split()->widget(0) == (step == "undo" ? a : b));
+            QCOMPARE(pinned, step != "undo");
+            if (step == "undo")
+                QVERIFY(notice->isVisible() && notice->text().contains("Arrangement not confirmed") && notice->text().contains(id));
+            if (step == "redo") {
+                QTRY_COMPARE(split()->orientation(), Qt::Vertical);
+                QTRY_VERIFY(second->hasFocus() && second->document()->firstBlock().text() == "newer");
+            }
+        }
+        desk->findChild<QPushButton *>("operations")->click();
+        auto *history = QApplication::activeModalWidget();
+        QVERIFY(history && history->objectName() == "operationsDialog");
+        auto *rows = history->findChild<QListWidget *>("pendingOperations");
+        QTRY_VERIFY(rows->isEnabled() && rows->count() == 3);
+        auto *details = history->findChild<QPlainTextEdit *>("operationDetails");
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(rows->item(i)->data(Qt::UserRole).toString(), operations[2 - i]);
+            rows->setCurrentRow(i);
+            auto *inspect = history->findChild<QPushButton *>("inspectOperation");
+            QTRY_VERIFY(inspect->isEnabled());
+            inspect->click();
+            QTRY_VERIFY(details->toPlainText().contains("Revision: " + QString::number(5 - i)));
+            QVERIFY(details->toPlainText().contains(tabId(tab)));
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (i == 1 && !capture.isEmpty()) QVERIFY(history->grab().save(capture + ".arrange-receipt.png", "PNG"));
+        }
+    }
+
     void rearrangeExisting()
     {
         auto desk = makeDesk({}, false);
@@ -19671,6 +19776,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "directPlacement"});
     }
+    if (test.panes.size() == 5 && test.panes.first() == "--lost-arrange")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "lostArrangement"});
     if (test.panes.size() == 4 && test.panes.first() == "--arrange") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "rearrangeExisting"});

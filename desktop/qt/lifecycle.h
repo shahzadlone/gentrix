@@ -18,7 +18,6 @@ struct HoldReceipt {
     QJsonValue hold;
     bool recovering = false;
 
-    static QString address(QStringList &command, const QJsonObject &owner);
     static HoldReceipt read(const QStringList &command, const QString &operation,
                             const QJsonObject &result, const QJsonObject &before);
     bool matches(const QJsonObject &before, const QJsonObject &live) const;

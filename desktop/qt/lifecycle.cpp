@@ -1,4 +1,5 @@
 #include "lifecycle.h"
+#include "recovery.h"
 #include "announce.h"
 #include "scene.h"
 
@@ -13,17 +14,36 @@
 #include <limits>
 #include <utility>
 
-QString HoldReceipt::address(QStringList &args, const QJsonObject &owner)
+LayoutRequest LayoutRequest::address(QStringList &args, const QJsonObject &owner)
 {
-    const bool group = args.first() == "park-tabs";
-    if (!group && args.first() != "park" && args.first() != "recover")
-        return {};
+    const auto &command = args.first();
+    // Pane transfer review already supplied both its identity and owner.
+    if (command == "move-pane") return {args.last(), "Move pane"};
+    const bool group = command == "park-tabs";
+    QString action;
+    if (group || command == "park") action = "Park";
+    else if (command == "recover") action = "Recover";
+    else if (command == "arrange") action = "Arrange · " + args[3];
+    else return {};
+    // Undo and redo name an earlier edit. This application is a different
+    // operation, including when the earlier edit originated in this window.
     const auto operation = QUuid::createUuid().toString(QUuid::Id128);
     const int at = group ? 6 : 3;
     args.insert(at, "--operation");
     args.insert(at + 1, operation);
-    if (!group) args << "--instance" << owner["boot"].toString() << owner["keeper"].toString();
-    return operation;
+    // The picker pins its preview. Direct grip drops have no CLI preview.
+    if (!group && !args.contains("--instance"))
+        args << "--instance" << owner["boot"].toString() << owner["keeper"].toString();
+    return {operation, action};
+}
+
+bool LayoutRequest::arrangementAccepted(const QStringList &args, const QJsonObject &owner, const QJsonObject &result)
+{
+    const auto revision = args[2].toULongLong();
+    if (!revision || revision == std::numeric_limits<quint64>::max()) return false;
+    const QJsonObject changed{{"instance", owner}, {"tab", args[1]}, {"revision", QString::number(revision + 1)},
+                              {"hold", QJsonValue::Null}};
+    return result.size() == 1 && result["changed"] == changed;
 }
 
 HoldReceipt HoldReceipt::read(const QStringList &args, const QString &op,

@@ -2074,6 +2074,30 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual((split['target']['pane'], split['side'], split['fork']), (source, 'right', '4'))
         self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
 
+    def test_grip_undo_redo_lost_replies_cannot_reapply_or_rewind_a_newer_layout(self):
+        a = self.cli('open', '--', '/bin/cat')
+        b = self.cli('split', a, 'right', '1', '--', '/bin/cat')
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        initial = [self.status(pane) for pane in (a, b)]
+        cursor = json.loads(self.cli('events'))['resume']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--lost-arrange', a, b, owner['boot'], owner['keeper']],
+               env=env, cwd=self.root, timeout=30, check=True)
+        changes = [e['activity']['rearranged'] for e in json.loads(self.cli('events', '--after', cursor))['events']
+                   if 'rearranged' in e['activity']]
+        self.assertEqual([e['revision'] for e in changes], ['3', '4', '5', '6'])
+        self.assertEqual(len({e['operation'] for e in changes}), 4)
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual((tab['revision'], tab['root']['pane'], tab['splits'][0]['side']), ('6', b, 'below'))
+        for previous, text in zip(initial, ('first', 'newer')):
+            pane = previous['target']['pane']
+            live = self.status(pane)
+            self.assertEqual((live['target'], live['pid']), (previous['target'], previous['pid']))
+            self.assertEqual(live['grants']['writer']['generation'], '1')
+            self.assertEqual(self.cli('capture', pane), text)
+
     def test_rearrangement_preserves_live_panes_and_original_draft(self):
         left = self.cli('open', '--', '/bin/cat')
         right = self.cli('split', left, 'right', '1', '--', '/bin/cat')

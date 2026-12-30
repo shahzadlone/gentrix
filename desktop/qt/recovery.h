@@ -15,6 +15,8 @@ void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap 
 void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const QJsonObject &index, PreviewMap map, bool remember);
 struct LayoutRequest {
     QString operation, action;
+    static LayoutRequest address(QStringList &command, const QJsonObject &owner);
+    static bool arrangementAccepted(const QStringList &command, const QJsonObject &owner, const QJsonObject &result);
 };
 void inspectOperations(QWidget *parent, const QJsonObject &instance, bool blocked, bool readOnly, const QList<LayoutRequest> &recent = {});
 std::function<void()> watchReminders(QObject *owner, std::function<void(int, bool)> report);
