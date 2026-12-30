@@ -465,6 +465,10 @@ Select an available root and choose **Inspect checkout…** (`gentrix checkout P
 
 Inspection uses `/usr/bin/git` (2.46 or newer) and `/usr/bin/timeout`. Use a main checkout or a registered linked worktree with owner-controlled Git directories. A symlinked `.git`, unsupported separate Git directory, missing object or inconsistent registration cannot be used as a verified base.
 
+**Projects → Worktrees…** lists up to 64 existing Git registrations, including missing directories. Git’s **Locked** protects registration, not file contents. **Prunable** is a report, not an action. Select an available unsaved worktree and choose **Review as project…**. Review rechecks the directory, registration, branch and base. **Save project** records only the reviewed directory. It never pins a commit, launches a shell or changes Git. Open the saved project separately to work there.
+
+For the same review, use `gentrix worktrees PROJECT_ID`, then `gentrix worktree-review PROJECT_ID PIN` with that row’s `pin`. Both accept `--instance BOOT KEEPER`. Use the returned `source` and `review` with `project-add`. On a stale review, list again and choose the intended registration. Unsupported path bytes are escaped and cannot be adopted from this list. Git output over 256 KiB or more than 64 registrations returns no partial list.
+
 Moving a project tab keeps its binding. New splits in that tab start at the verified project root, not the shell’s current subdirectory. A different `--cwd` is refused. Ordinary tabs remain independent of the project list.
 
 **Projects** also shows original panes across local spaces. It opens on the current project or **No project**, not on a matching folder name. Use **All projects** to compare groups. Filter by folder, host, space, purpose, fixed tab name, layout state or ID. Counts reflect matching original tabs and panes, not agents or pending requests. This is a snapshot; use **Refresh** for a fresh one.

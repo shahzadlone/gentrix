@@ -1,6 +1,7 @@
 //! Explicit, read-only Git evidence. Never discover a parent repository, run
 //! status/filters, contact a remote or treat this snapshot as a write grant.
 use super::*;
+pub(super) mod worktrees;
 use gentrix_local::project;
 use serde::Serialize;
 use std::{
@@ -68,8 +69,8 @@ fn pointer(path: &Path, prefix: &str) -> Result<PathBuf, Refusal> {
 
 // A gitfile by itself is not a worktree. Require both halves of Git's
 // registration, including the backlink to this exact .git, before invoking Git.
-fn layout(project: &Project) -> Result<Option<(Directory, Directory)>, Refusal> {
-    let marker = Path::new(&project.root).join(".git");
+fn layout(root: &str) -> Result<Option<(Directory, Directory)>, Refusal> {
+    let marker = Path::new(root).join(".git");
     let meta = match fs::symlink_metadata(&marker) {
         Ok(meta) => meta,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -99,13 +100,36 @@ fn layout(project: &Project) -> Result<Option<(Directory, Directory)>, Refusal> 
     Ok(Some((directory(&admin)?, directory(&common)?)))
 }
 
-struct Git {
+struct Git<'a> {
     root: File,
+    path: &'a str,
+    identity: DirectoryIdentity,
     deadline: Instant,
 }
 
-impl Git {
+impl<'a> Git<'a> {
+    fn open(
+        path: &'a str,
+        identity: DirectoryIdentity,
+        deadline: Instant,
+    ) -> Result<Self, Refusal> {
+        Ok(Self {
+            root: project::pin_directory(path, identity)?,
+            path,
+            identity,
+            deadline,
+        })
+    }
+
     fn query(&self, args: &[&str]) -> Result<(i32, String), Refusal> {
+        let (code, bytes) = self.bytes(args, 16384)?;
+        Ok((
+            code,
+            String::from_utf8(bytes).map_err(|_| Refusal::Unsupported)?,
+        ))
+    }
+
+    fn bytes(&self, args: &[&str], limit: usize) -> Result<(i32, Vec<u8>), Refusal> {
         let remaining = self
             .deadline
             .checked_duration_since(Instant::now())
@@ -139,16 +163,17 @@ impl Git {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| Refusal::Unsupported)?;
-        let mut output = String::new();
+        let mut output = Vec::new();
         let read = child
             .stdout
             .take()
             .unwrap()
-            .take(16385)
-            .read_to_string(&mut output);
+            .take(limit as u64 + 1)
+            .read_to_end(&mut output);
         let status = child.wait().map_err(|_| Refusal::Offline)?;
-        if read.is_err() || output.len() > 16384 {
-            return Err(Refusal::Unsupported);
+        read.map_err(|_| Refusal::Offline)?;
+        if output.len() > limit {
+            return Err(Refusal::Exhausted);
         }
         match status.code() {
             Some(126 | 127) => Err(Refusal::Unsupported),
@@ -172,9 +197,9 @@ impl Git {
         Ok(Some(out))
     }
 
-    fn observe(&self, project: &Project) -> Result<Option<Checkout>, Refusal> {
-        project::pin(project)?;
-        let Some((worktree, common)) = layout(project)? else {
+    fn observe(&self) -> Result<Option<Checkout>, Refusal> {
+        project::pin_directory(self.path, self.identity)?;
+        let Some((worktree, common)) = layout(self.path)? else {
             return Ok(None);
         };
         let (code, meta) = self.query(&[
@@ -188,7 +213,7 @@ impl Git {
         ])?;
         let mut lines = meta.lines();
         if code != 0
-            || lines.next() != Some(project.root.as_str())
+            || lines.next() != Some(self.path)
             || lines.next() != Some(&worktree.path)
             || lines.next() != Some(&common.path)
         {
@@ -234,12 +259,13 @@ impl Git {
 }
 
 fn inspect(project: &Project) -> Result<Option<Checkout>, Refusal> {
-    let git = Git {
-        root: project::pin(project)?,
-        deadline: Instant::now() + Duration::from_secs(5),
-    };
-    let checkout = git.observe(project)?;
-    if checkout != git.observe(project)? {
+    let git = Git::open(
+        &project.root,
+        project.identity,
+        Instant::now() + Duration::from_secs(5),
+    )?;
+    let checkout = git.observe()?;
+    if checkout != git.observe()? {
         return Err(Refusal::Stale);
     }
     project::pin(project)?;
@@ -260,6 +286,5 @@ pub(super) fn show(client: &mut Client, id: &str) -> io::Result<()> {
         project: Project,
         checkout: Option<Checkout>,
     }
-    println!("{}", serde_json::to_string(&Report { project, checkout })?);
-    Ok(())
+    print_private(&Report { project, checkout })
 }

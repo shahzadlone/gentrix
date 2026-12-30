@@ -10011,6 +10011,71 @@ private slots:
         if (!move) QTRY_VERIFY(origin->hasFocus());
     }
 
+    void registeredWorktrees()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "private draft");
+        QTRY_VERIFY(origin->toPlainText().contains("private draft"));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *open = desk->findChild<QPushButton *>("projects");
+        QTRY_VERIFY(open->isEnabled());
+        QTest::keyClick(open, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "projectsDialog");
+        auto *dialog = modal();
+        auto *projects = dialog->findChild<QTreeWidget *>("projectList");
+        QTRY_COMPARE(projects->topLevelItemCount(), 1);
+        QTest::keyClick(projects, Qt::Key_Home);
+        QTRY_VERIFY(projects->currentItem() && projects->currentItem()->text(3) == panes[2]);
+        auto *worktrees = dialog->findChild<QPushButton *>("projectWorktrees");
+        QVERIFY(worktrees->isEnabled());
+        QTest::keyClick(worktrees, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "worktreesDialog");
+        auto *picker = modal();
+        auto *rows = picker->findChild<QTreeWidget *>("worktreeRows");
+        auto *review = picker->findChild<QPushButton *>("worktreeReview");
+        auto *detail = picker->findChild<QPlainTextEdit *>("worktreeDetails");
+        auto *state = picker->findChild<QLabel *>("worktreeState");
+        QTRY_VERIFY_WITH_TIMEOUT(!state->text().startsWith("Reading"), 7000);
+        QVERIFY2(rows->topLevelItemCount() == 4, qPrintable(state->text()));
+        QVERIFY(rows->selectedItems().isEmpty() && !review->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Home);
+        QVERIFY(!review->isEnabled() && detail->toPlainText().contains(panes[2]));
+        for (int i = 1; i < 4; ++i) {
+            QTest::keyClick(rows, Qt::Key_Down);
+            if (rows->currentItem()->text(4) == panes[3])
+                break;
+            QVERIFY(!review->isEnabled());
+        }
+        QCOMPARE(rows->currentItem()->text(4), panes[3]);
+        QCOMPARE(rows->currentItem()->text(2), "Locked");
+        QVERIFY(review->isEnabled() && detail->isReadOnly());
+        QVERIFY(detail->toPlainText().contains("refs/heads/topic"));
+        QVERIFY(!detail->toPlainText().contains("private"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(picker->grab().save(capture + ".worktrees.png", "PNG"));
+        QTest::keyClick(review, Qt::Key_Space);
+        QVERIFY(!review->isEnabled());
+        QTRY_COMPARE_WITH_TIMEOUT(modal(), dialog, 7000);
+        auto *save = dialog->findChild<QPushButton *>("projectSave");
+        QVERIFY(save->isVisible() && save->isEnabled());
+        QCOMPARE(dialog->findChild<QLineEdit *>("projectPath")->text(), panes[3]);
+        QVERIFY(dialog->findChild<QPlainTextEdit *>("projectPreview")->toPlainText().contains(panes[3]));
+        QCOMPARE(projects->topLevelItemCount(), 1);
+        QTest::keyClick(save, Qt::Key_Space);
+        QTRY_COMPARE(projects->topLevelItemCount(), 2);
+        QTRY_VERIFY(projects->currentItem() && projects->currentItem()->text(1) == panes[3]);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        QVERIFY(origin->isVisible() && origin->toPlainText().contains("private draft"));
+    }
+
     void projectAdoption()
     {
         auto desk = makeDesk({}, false);
@@ -12217,6 +12282,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() >= 6 && test.panes.first() == "--originals")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectOriginals"});
+    if (test.panes.size() == 4 && test.panes.first() == "--worktrees")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "registeredWorktrees"});
     if (test.panes.size() == 2 && test.panes.first() == "--projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectAdoption"});
     if ((test.panes.size() == 1 || test.panes.size() == 3) && test.panes.first() == "--space-launcher")

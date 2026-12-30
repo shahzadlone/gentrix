@@ -97,6 +97,88 @@ class Projects(LocalDesk):
         link.mkdir()
         self.cli('checkout', second, failure='Stale')
 
+    def registrations(self):
+        main = self.root / 'main/work'
+        main.mkdir(parents=True)
+        self.git(main, 'init', '-q', '-b', 'trunk')
+        self.git(main, 'fast-import', '--quiet', data=b'commit refs/heads/trunk\n'
+                 b'committer Test <test@example.invalid> 1000000000 +0000\ndata 4\nbase\n\ndone\n')
+        linked = self.root / 'two trees/work'
+        gone = self.root / 'gone'
+        offline = self.root / 'offline'
+        for name, path in [('topic', linked), ('gone', gone), ('offline', offline)]:
+            self.git(main, 'worktree', 'add', '--quiet', '-b', name, path)
+        for path in [linked, offline]:
+            self.git(main, 'worktree', 'lock', '--reason', 'private\nreason', path)
+        gone.rename(self.root / 'not registered')
+        offline.rename(self.root / 'not mounted')
+        return self.add(main), main, linked
+
+    def test_registration_review_rejects_changed_head_directory_and_membership(self):
+        project, main, link = self.registrations()
+        owner = self.layout()['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        def listing(pid):
+            result = json.loads(self.cli('worktrees', pid, *guard))
+            self.assertNotIn('private', str(result))
+            self.assertEqual(result['project'], pid)
+            return {r['path']: r for r in result['worktrees']}
+        rows = listing(project)
+        self.assertEqual(len(rows), 4)
+        source = rows[str(main)]
+        self.assertTrue(source['current'] and source['main'])
+        self.assertEqual(source['existing'], project)
+        self.assertIsNone(source['pin'])
+        gone, offline = [rows[str(self.root / name)] for name in ['gone', 'offline']]
+        self.assertTrue(gone['prunable'] and not gone['locked'])
+        self.assertTrue(offline['locked'] and not offline['prunable'])
+        for missing in (gone, offline):
+            self.assertEqual(missing['state'], 'missing')
+            self.assertIsNone(missing['pin'])
+        linked = rows[str(link)]
+        self.assertTrue(linked['locked'] and not linked['main'])
+        self.assertEqual(linked['branch'], 'refs/heads/topic')
+        pin = linked['pin']
+        self.assertEqual(json.loads(self.cli('worktree-review', project, pin, *guard)), self.review(link))
+        self.assertEqual(len(self.projects()), 1)
+        self.git(link, 'switch', '-q', '-c', 'elsewhere')
+        self.cli('worktree-review', project, pin, *guard, failure='Stale')
+        current = listing(project)[str(link)]['pin']
+        self.assertNotEqual(current, pin)
+        self.git(link, 'worktree', 'unlock', link)
+        self.cli('worktree-review', project, current, *guard, failure='Stale')
+        current = listing(project)[str(link)]['pin']
+        replacement = self.root / 'old-root'
+        link.rename(replacement)
+        link.mkdir()
+        (link / '.git').write_bytes((replacement / '.git').read_bytes())
+        self.cli('worktree-review', project, current, *guard, failure='Stale')
+        next_pin = listing(project)[str(link)]['pin']
+        self.assertNotEqual(next_pin, current)
+        review = json.loads(self.cli('worktree-review', project, next_pin, *guard))
+        saved = self.cli('project-add', link, review['review'])
+        self.cli('worktree-review', project, next_pin, *guard, failure='Stale')
+        self.assertEqual(listing(project)[str(link)]['existing'], saved)
+        reverse = listing(saved)
+        self.assertEqual(reverse[str(main)]['existing'], project)
+        self.assertTrue(reverse[str(link)]['current'])
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_worktree_keyboard_review_and_save_do_not_start_a_shell(self):
+        project, main, link = self.registrations()
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.layout()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--worktrees', pane, project, link],
+               env=env, cwd=self.root, timeout=25, check=True)
+        self.assertEqual({p['root'] for p in self.projects()}, {str(main), str(link)})
+        self.assertEqual(before, self.layout())
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        self.assertIn('private draft', self.cli('capture', pane))
+        self.assertIn('private', self.git(main, 'worktree', 'list', '--porcelain'))
+
     def test_checkout_never_follows_parent_metadata_links_or_broken_base(self):
         repo = self.root / 'parent'
         child = repo / 'child'

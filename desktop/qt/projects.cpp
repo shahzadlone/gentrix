@@ -143,6 +143,7 @@ public:
         row->addWidget(add);
         row->addWidget(refresh);
         row->addWidget(checkout);
+        row->addWidget(worktrees);
         row->addStretch();
         cancel->setAutoDefault(false);
         row->addWidget(cancel);
@@ -153,6 +154,7 @@ public:
         connect(cancel, &QPushButton::clicked, this, &ProjectsDialog::reject);
         connect(refresh, &QPushButton::clicked, this, [this] { load(selectedId()); });
         connect(checkout, &QPushButton::clicked, this, &ProjectsDialog::inspectCheckout);
+        connect(worktrees, &QPushButton::clicked, this, &ProjectsDialog::listWorktrees);
         connect(list, &QTreeWidget::itemSelectionChanged, this, &ProjectsDialog::selectionChanged);
         connect(add, &QPushButton::clicked, this, [this] {
             setAdding(true);
@@ -258,6 +260,122 @@ private:
         });
     }
 
+    void listWorktrees()
+    {
+        const auto id = selectedId();
+        if (!validId(id))
+            return;
+        const auto root = list->currentItem()->text(1);
+        auto *dialog = new QDialog(this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle("Projects · Existing worktrees");
+        dialog->setObjectName("worktreesDialog");
+        dialog->resize(900, 530);
+        auto *box = new QVBoxLayout(dialog);
+        box->addWidget(note("Registered worktrees for " + visibleMessage(root)));
+        auto *rows = new QTreeWidget;
+        rows->setObjectName("worktreeRows");
+        rows->setAccessibleName("Git worktrees registered with this repository");
+        rows->setHeaderLabels({"Location", "Directory", "Registration", "Branch", "Root"});
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setRootIsDecorated(false);
+        box->addWidget(rows, 2);
+        auto *detail = new QPlainTextEdit;
+        detail->setReadOnly(true);
+        detail->setTabChangesFocus(true);
+        detail->setAccessibleName("Selected worktree root, recorded base and project membership");
+        detail->setObjectName("worktreeDetails");
+        box->addWidget(detail, 1);
+        box->addWidget(note("Git locks protect registrations from removal, not edits. No worktree will be created, unlocked or pruned. File changes are not checked."));
+        auto *state = note("Reading Git registrations…");
+        state->setObjectName("worktreeState");
+        box->addWidget(state);
+        auto *bar = new QHBoxLayout;
+        auto *reviewRoot = button("worktreeReview", "Review as project…");
+        reviewRoot->setEnabled(false);
+        auto *close = button("worktreeClose", "Close");
+        bar->addStretch();
+        bar->addWidget(close);
+        bar->addWidget(reviewRoot);
+        box->addLayout(bar);
+        connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+        connect(rows, &QTreeWidget::itemSelectionChanged, dialog, [this, rows, detail, state, reviewRoot] {
+            const auto *item = rows->currentItem();
+            const auto row = item && item->isSelected() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
+            const auto existing = row["existing"].toString();
+            const bool ready = writable && rows->isEnabled() && !row["pin"].toString().isEmpty();
+            reviewRoot->setEnabled(ready);
+            detail->clear();
+            if (row.isEmpty()) {
+                state->setText("Select a registration for details.");
+                return;
+            }
+            detail->setPlainText("Root: " + item->text(4) + "\nBranch: " + item->text(3) +
+                "\nRecorded base: " + row["commit"].toString("None") +
+                (existing.isEmpty() ? QString() : "\nProject: " + existing));
+            if (!writable)
+                state->setText("Read-only · Adding a project is disabled.");
+            else if (!existing.isEmpty())
+                state->setText("Already saved. Select that project in Projects to open a shell.");
+            else if (!ready)
+                state->setText("This registration cannot be adopted. Check the original root and Git registration.");
+            else
+                state->setText("Review this directory before saving it as a separate project.");
+        });
+        connect(reviewRoot, &QPushButton::clicked, dialog, [this, dialog, id, rows, reviewRoot, state] {
+            const auto *item = rows->currentItem();
+            if (!item || !item->isSelected())
+                return;
+            const auto row = item->data(0, Qt::UserRole).toJsonObject();
+            const auto pin = row["pin"].toString(), source = row["path"].toString();
+            if (!writable || pin.isEmpty())
+                return;
+            reviewRoot->setEnabled(false);
+            rows->setEnabled(false);
+            state->setText("Checking this worktree and its recorded base again…");
+            fetch(dialog, QStringList{"worktree-review", id, pin} + guard, [this, dialog, source, state](const QJsonObject &data) {
+                if (!dialog->isVisible())
+                    return;
+                if (data["source"] != source || data["root"] != source || !data["existing"].isNull()) {
+                    state->setText("Worktree no longer verified. Close and reopen Worktrees before reviewing again.");
+                    return;
+                }
+                dialog->accept();
+                setAdding(true);
+                path->setText(source);
+                presentReview(source, data, {});
+                if (save->isEnabled()) {
+                    status->setText("Verified worktree. Save records the directory only, not a branch or commit. No shell will start.");
+                    preview->setFocus();
+                }
+            });
+        });
+        dialog->open();
+        fetch(dialog, QStringList{"worktrees", id} + guard, [id, root, rows, state](const QJsonObject &data) {
+            if (data["project"] != id || data["root"] != root || data["worktrees"].toArray().isEmpty()) {
+                const auto reason = data["refused"].toString();
+                state->setText(reason == "missing" ? "No checkout at the selected root. Check the original project."
+                    : reason == "exhausted" ? "Git registration list exceeds the read limit. No partial list shown."
+                    : "Could not verify this checkout. Refresh Projects and inspect the original root.");
+                return;
+            }
+            const auto records = data["worktrees"].toArray();
+            for (const auto &entry : records) {
+                const auto row = entry.toObject();
+                const auto kind = row["bare"].toBool() ? QString("Bare") : row["main"].toBool() ? QString("Main") : QString("Linked");
+                const auto registration = row["prunable"].toBool() ? "Prunable" : row["locked"].toBool() ? "Locked" : "Registered";
+                auto *item = new QTreeWidgetItem(rows, {kind + (row["current"].toBool() ? " · Selected project" : ""),
+                    row["state"].toString(), registration, visibleMessage(row["branch"].toString(row["bare"].toBool() ? "None" : "Detached")),
+                    visibleMessage(row["path"].toString())});
+                item->setData(0, Qt::UserRole, row);
+            }
+            rows->setCurrentItem(nullptr);
+            state->setText("Select a registration for details.");
+            rows->setFocus();
+        });
+    }
+
     void setAdding(bool adding)
     {
         setWindowTitle(adding ? "Add project" : "Projects");
@@ -268,6 +386,7 @@ private:
         refresh->setVisible(!adding);
         launch->setVisible(!adding);
         checkout->setVisible(!adding);
+        worktrees->setVisible(!adding);
         save->setVisible(adding);
         cancel->setText(adding ? "Cancel" : "Close");
     }
@@ -298,6 +417,7 @@ private:
         const bool available = selected && list->currentItem()->text(2) == "available";
         launch->setEnabled(writable && validId(space) && available);
         checkout->setEnabled(available);
+        worktrees->setEnabled(available);
         if (!writable)
             status->setText("Read-only · Adding projects and opening shells are disabled.");
         else if (!selected)
@@ -340,6 +460,7 @@ private:
         list->clear();
         launch->setEnabled(false);
         checkout->setEnabled(false);
+        worktrees->setEnabled(false);
         add->setEnabled(writable);
         refresh->setEnabled(false);
         status->setText(receipt + "Checking local project roots…");
@@ -384,27 +505,31 @@ private:
         const auto source = input.startsWith('/') ? input : QDir::homePath() + '/' + input;
         run({"project-review", source}, [this, source](const Reply &reply) {
             review->setEnabled(true);
-            const auto data = QJsonDocument::fromJson(reply.output).object();
-            const auto from = data["source"].toString(), root = data["root"].toString();
-            const auto name = data["name"].toString(), token = data["review"].toString();
-            const auto existing = data["existing"];
-            static const QRegularExpression hash("\\A[0-9a-f]{64}\\z");
-            if (!reply.success || !from.startsWith('/') || components(from) != components(source)
-                || !validRoot(root, name) || !hash.match(token).hasMatch()
-                || (!existing.isNull() && !validId(existing.toString()))) {
-                status->setText("Review unavailable. Check that the directory exists and is accessible.\n" + reply.detail);
-                return;
-            }
-            preview->setPlainText("Source: " + from + "\nCanonical root: " + root + "\nName: " + name);
-            if (!existing.isNull()) {
-                status->setText("Already added · Project ID: " + existing.toString());
-                return;
-            }
-            reviewedPath = source;
-            digest = token;
-            save->setEnabled(true);
-            status->setText("Ready to save this project.");
+            presentReview(source, reply.success ? QJsonDocument::fromJson(reply.output).object() : QJsonObject(), reply.detail);
         });
+    }
+
+    void presentReview(const QString &source, const QJsonObject &data, const QString &detail)
+    {
+        const auto from = data["source"].toString(), root = data["root"].toString();
+        const auto name = data["name"].toString(), token = data["review"].toString();
+        const auto existing = data["existing"];
+        static const QRegularExpression hash("\\A[0-9a-f]{64}\\z");
+        if (!from.startsWith('/') || components(from) != components(source)
+            || !validRoot(root, name) || !hash.match(token).hasMatch()
+            || (!existing.isNull() && !validId(existing.toString()))) {
+            status->setText("Review unavailable. Check that the directory exists and is accessible.\n" + detail);
+            return;
+        }
+        preview->setPlainText("Source: " + from + "\nCanonical root: " + root + "\nName: " + name);
+        if (!existing.isNull()) {
+            status->setText("Already added · Project ID: " + existing.toString());
+            return;
+        }
+        reviewedPath = source;
+        digest = token;
+        save->setEnabled(true);
+        status->setText("Ready to save this project.");
     }
 
     void adopt()
@@ -508,6 +633,7 @@ private:
     QPushButton *review = button("projectReview", "Review");
     QPushButton *save = button("projectSave", "Save project");
     QPushButton *checkout = button("projectCheckout", "Inspect checkout…");
+    QPushButton *worktrees = button("projectWorktrees", "Worktrees…");
     QPushButton *launch = button("projectOpen", "Open shell");
     QPushButton *cancel = button("projectsClose", "Close");
     QString reviewedPath, digest;
