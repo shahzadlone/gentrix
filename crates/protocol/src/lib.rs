@@ -538,6 +538,14 @@ pub enum Action {
     Describe {},
     GentsList {},
     GentsShow(Box<GentsScope>),
+    SaveFolder {
+        request: Box<FolderLink>,
+        check: bool,
+    },
+    SavedFolder {
+        task: TaskId,
+        target: Target,
+    },
     GentsLink {
         request: Box<GentsLink>,
         check: bool,
@@ -805,6 +813,7 @@ pub enum Outcome {
     Gents(Box<GentsView>),
     GentsHistory(Box<GentsHistory>),
     GentsLinked(Box<GentsLink>),
+    SavedFolder(Box<FolderLink>),
     GentsInbox(Box<GentsInbox>),
     GentsQuestions(Box<GentsQuestions>),
     GentsQuestion(Box<GentsQuestion>),

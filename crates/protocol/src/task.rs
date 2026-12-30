@@ -1,5 +1,32 @@
 use super::*;
 
+/// Placement at explicit review. Task and target survive a move. Neither
+/// native history nor a working directory is inferred from the other.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TaskLink<T> {
+    pub operation: OperationId,
+    pub task: TaskId,
+    pub target: Target,
+    pub project: Option<ProjectId>,
+    pub space: SpaceId,
+    pub tab: TabId,
+    pub tab_revision: Revision,
+    pub entry: T,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct RecoveryFolder {
+    pub path: String,
+    pub identity: DirectoryIdentity,
+    pub machine: String,
+    pub filesystem: String,
+    pub checkout: Option<String>,
+}
+
+pub type FolderLink = TaskLink<RecoveryFolder>;
+
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Binding {

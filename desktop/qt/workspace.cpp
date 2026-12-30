@@ -3293,6 +3293,9 @@ private:
                         });
                     };
                     taskAction("Recovery focus…", "recoveryFocus", reviewRecoveryFocus);
+                    taskAction("Recovery folder…", "reviewRecoveryFolder", [](QWidget *owner, const Ticket &ticket) {
+                        inspectRecoveryFolder(owner, ticket.target["instance"].toObject(), ticket, true);
+                    });
                     taskAction("Save terminal text…", "saveTerminalText", [](QWidget *owner, const Ticket &ticket) {
                         reviewOutputSave(owner, ticket.task, ticket.target);
                     });

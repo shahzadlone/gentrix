@@ -380,6 +380,31 @@ class Desktop(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], json.loads(saved)['checkpoint'])
         self.assertIsNone(json.loads(self.cli('recovery-focus'))['focus'])
 
+    def test_review_leader_folder_and_recheck_missing_mount_without_launch(self):
+        folder = self.root / 'earlier folder'
+        folder.mkdir()
+        pane = self.cli('open', '--cwd', folder, '--', '/bin/sh', '-c',
+                        'echo launch >> runs; echo private-output; exec /bin/cat')
+        self.cli('wait-output', pane, '3', '--screen', 'private-output')
+        task = json.loads(self.cli('address', pane))['task']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        def run(mode):
+            sp.run([self.bin / 'gentrix-qt-test', '--recovery-folder', mode, task],
+                   cwd=self.root, env=env, timeout=30, check=True)
+        run('review')
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        folder.rename(self.root / 'unmounted')
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        before = self.cli('saved'), self.cli('journal')
+        run('cold')
+        self.assertEqual(self.cli('list'), '[]')
+        self.assertEqual(before, (self.cli('saved'), self.cli('journal')))
+        self.assertEqual((folder / 'runs').read_text(), 'launch\n')
+
     def test_review_new_home_shell_from_fallback_never_replays_old_job(self):
         folder = self.root / 'previous working directory'
         folder.mkdir()

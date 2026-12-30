@@ -1,0 +1,177 @@
+#include "recovery.h"
+#include "fetch.h"
+#include "visible_message.h"
+
+#include <QDialog>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+namespace {
+QString observation(const QString &state)
+{
+    if (state == "available") return "Matches the saved location. Nothing started.";
+    if (state == "missing") return "Folder missing. Check the mount, then check again. No directory created.";
+    if (state == "filesystem_changed") return "Different filesystem at the saved path. Restore the original mount.";
+    if (state == "machine_changed") return "Different host installation. The saved path was not opened.";
+    if (state == "directory_changed") return "Different directory at the saved path. No substitute selected.";
+    if (state == "checkout_changed") return "The Git checkout or its HEAD changed. No files were reset.";
+    if (state == "checkout_unavailable") return "Cannot verify the Git checkout. No files were reset.";
+    return "Cannot verify this location. Check the host and storage, then check again.";
+}
+
+class RecoveryFolder final : public QDialog {
+public:
+    RecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, bool writable)
+        : QDialog(parent), origin(origin), guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setWindowTitle("Recovery folder · Local host");
+        setObjectName("recoveryFolder");
+        resize(750, 495);
+        auto *box = new QVBoxLayout(this);
+        auto *note = new QLabel("A saved folder records the terminal leader’s location at review, not later directory changes. "
+                               "Checking compares this host, the Linux filesystem and directory, and Git identity at this exact root. "
+                               "It does not check unsaved work, open a shell or resume an agent.");
+        note->setWordWrap(true);
+        box->addWidget(note);
+        facts->setObjectName("folderEvidence");
+        facts->setAccessibleName("Private recovery folder and original task");
+        facts->setReadOnly(true);
+        facts->setTabChangesFocus(true);
+        facts->setPlainText("task:" + origin.task + "\nPane: " + origin.pane());
+        box->addWidget(facts, 1);
+        status->setObjectName("folderObservation");
+        status->setTextFormat(Qt::PlainText);
+        status->setWordWrap(true);
+        box->addWidget(status);
+        auto *bar = new QHBoxLayout;
+        check->setObjectName("checkFolderNow");
+        review->setObjectName("reviewFolderNow");
+        save->setObjectName("saveRecoveryFolder");
+        for (auto *button : {review, save, check}) {
+            button->setAutoDefault(false);
+            button->hide();
+            bar->addWidget(button);
+        }
+        close->setDefault(true);
+        bar->addStretch();
+        bar->addWidget(close);
+        box->addLayout(bar);
+        connect(close, &QPushButton::clicked, this, &RecoveryFolder::reject);
+        connect(check, &QPushButton::clicked, this, [this] {
+            check->setEnabled(false);
+            status->setText("Checking the original location…");
+            fetch(this, command("check"), [this](const QJsonObject &data) {
+                check->setEnabled(true);
+                status->setText(data["request"] == record ? observation(data["state"].toString()) :
+                                "The original reference is no longer available. No substitute selected.");
+            });
+        });
+        connect(review, &QPushButton::clicked, this, &RecoveryFolder::propose);
+        connect(save, &QPushButton::clicked, this, &RecoveryFolder::commit);
+        open();
+        close->setFocus();
+        status->setText("Looking for a saved reference. Not checking the path…");
+        fetch(this, command("show"), [this, writable](const QJsonObject &data) {
+            if (matches(data)) {
+                display(data);
+                status->setText("Saved reference · Location not checked yet.");
+                check->show();
+            } else if (data["refused"] == "missing") {
+                status->setText(writable ? "No saved folder. Review the current leader’s directory and Git identity before saving." :
+                                           "No folder was saved for this task. Nothing inferred from recent folders.");
+                review->setVisible(writable);
+            } else {
+                status->setText("Cannot verify a folder reference for this task. Check host and storage availability.");
+            }
+        });
+    }
+
+private:
+    void reject() override { if (!writing) QDialog::reject(); }
+
+    QStringList command(const QString &verb) const
+    {
+        return QStringList{"recovery-folder", verb, "task:" + origin.task, "--target",
+            QString::fromUtf8(QJsonDocument(origin.target).toJson(QJsonDocument::Compact))} + guard;
+    }
+
+    bool matches(const QJsonObject &data) const
+    {
+        const auto entry = data["entry"].toObject();
+        return data["task"] == origin.task && data["target"] == origin.target && data["operation"].toString().size() == 32 &&
+               entry["path"].toString().startsWith('/') && entry["identity"].isObject() && entry["machine"].isString() && entry["filesystem"].isString();
+    }
+
+    void display(const QJsonObject &data)
+    {
+        record = data;
+        const auto entry = data["entry"].toObject(), identity = entry["identity"].toObject();
+        facts->setPlainText(visibleMessage("Folder: " + entry["path"].toString() + "\n\ntask:" + origin.task + "\nPane: " + origin.pane() +
+            "\nRun: " + origin.target["run"].toString() + "\nAttempt: " + origin.target["attempt"].toString() +
+            "\nSpace at review: " + data["space"].toString() + "\nTab: " + data["tab"].toString() + " · Revision " + data["tabRevision"].toString() +
+            "\n\nHost: " + entry["machine"].toString() + "\nFilesystem: " + entry["filesystem"].toString() +
+            "\nDirectory: device " + identity["device"].toString() + " · inode " + identity["inode"].toString() +
+            "\nGit: " + entry["checkout"].toString("No checkout at this root") + "\nOperation: " + data["operation"].toString()));
+    }
+
+    void propose()
+    {
+        review->hide();
+        status->setText("Reading the current leader’s folder and checking for a Git checkout at its root…");
+        fetch(this, command("review"), [this](const QJsonObject &data) {
+            const auto request = data["request"].toObject();
+            token = data["review"].toString();
+            if (!matches(request) || request["space"] != origin.space || request["tab"] != origin.tab ||
+                request["tabRevision"] != origin.revision || token.size() != 64) {
+                status->setText("Cannot verify this exact task and directory. Reopen the current task to review. Nothing saved.");
+                return;
+            }
+            display(request);
+            status->setText("Save this private path and identity permanently for this task? It will be checked before a new shell proposal. No files are copied.");
+            save->show();
+            close->setText("Cancel");
+            close->setFocus();
+        });
+    }
+
+    void commit()
+    {
+        writing = true;
+        close->setEnabled(false);
+        save->hide();
+        status->setText("Rechecking before saving…");
+        fetch(this, QStringList{"recovery-folder", "save", token} + guard, [this](const QJsonObject &data) {
+            writing = false;
+            close->setText("Close");
+            close->setEnabled(true);
+            close->setFocus();
+            if (data == record) {
+                status->setText("Recovery folder saved. No work started.");
+                check->show();
+            } else if (data.isEmpty() || data["refused"] == "unknown") {
+                status->setText("Result unknown. Reopen the saved reference or inspect the operation. Nothing retried.");
+            } else {
+                status->setText("Save refused. Review the original location and task again. Nothing retried.");
+            }
+        }, QJsonDocument(record).toJson(QJsonDocument::Compact));
+    }
+
+    const Ticket origin;
+    const QStringList guard;
+    QJsonObject record;
+    QString token;
+    bool writing = false;
+    QPlainTextEdit *facts = new QPlainTextEdit;
+    QLabel *status = new QLabel;
+    QPushButton *check = new QPushButton("Check now"), *review = new QPushButton("Review current folder…"),
+                *save = new QPushButton("Save folder"), *close = new QPushButton("Close");
+};
+} // namespace
+
+void inspectRecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, bool writable)
+{
+    new RecoveryFolder(parent, instance, origin, writable);
+}

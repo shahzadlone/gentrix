@@ -104,8 +104,8 @@ enum Transaction {
     },
     Native(OperationId, [u8; 32], NativePhase),
     HistoryLookup(OperationId, [u8; 32]),
-    HistoryLink(Box<GentsLink>, bool),
-    Linked(TaskId, Target),
+    HistoryLink(history_link::Link, bool),
+    Linked(TaskId, Target, history_link::Kind),
     FileCreate(OperationId, [u8; 32], ProjectId, NativePhase),
     Journal,
     Pending,
@@ -199,7 +199,20 @@ fn decode_receipt(receipt: &str, intent: &Intent, operation: OperationId) -> io:
 fn validate_receipt(result: &Outcome, intent: &Intent, operation: OperationId) -> io::Result<()> {
     if intent.history_link {
         return match result {
-            Outcome::GentsLinked(link) if history_link::valid(link, operation, intent) => Ok(()),
+            Outcome::GentsLinked(link)
+                if history_link::valid(link, operation, intent)
+                    && gents::valid_entry(&link.entry)
+                    && gentrix_local::history_binding(link) == intent.digest =>
+            {
+                Ok(())
+            }
+            Outcome::SavedFolder(link)
+                if history_link::valid(link, operation, intent)
+                    && gentrix_local::recovery_folder::valid(&link.entry)
+                    && gentrix_local::recovery_folder::binding(link) == intent.digest =>
+            {
+                Ok(())
+            }
             _ => Err(io::ErrorKind::InvalidData.into()),
         };
     }
@@ -413,7 +426,9 @@ fn transact(
             history_link::prior(storage, instance, operation, hash)
         }
         Transaction::HistoryLink(link, check) => history_link::save(storage, instance, link, check),
-        Transaction::Linked(task, target) => history_link::get(storage, instance, task, target),
+        Transaction::Linked(task, target, kind) => {
+            history_link::get(storage, instance, task, target, kind)
+        }
         Transaction::Inspect(op) => lookup(&mut storage.db, instance, op, None),
         Transaction::Publish(operation, intent, outcome, layout) => {
             // Inspect can finish a pending reservation as well as read a
@@ -582,7 +597,14 @@ impl Writer {
             Action::Saved {} => return catalog_only(Transaction::Saved),
             Action::Interrupted(key) => return catalog_only(Transaction::Interrupted(key)),
             Action::GentsLinked { task, target } => {
-                return catalog_only(Transaction::Linked(task, target));
+                return catalog_only(Transaction::Linked(task, target, history_link::Kind::Gents));
+            }
+            Action::SavedFolder { task, target } => {
+                return catalog_only(Transaction::Linked(
+                    task,
+                    target,
+                    history_link::Kind::Folder,
+                ));
             }
             Action::ReviewProject { path } => {
                 let (review, identity) = gentrix_local::project::review(path)?;
@@ -891,6 +913,8 @@ fn main() -> io::Result<()> {
                     | Action::AdmitBuild(_)
                     | Action::GentsLink { .. }
                     | Action::GentsLinked { .. }
+                    | Action::SaveFolder { .. }
+                    | Action::SavedFolder { .. }
                     | Action::BuildGate {
                         change: Some(_),
                         ..
@@ -917,10 +941,22 @@ fn main() -> io::Result<()> {
                     create_file::run(&writer, instance, request, review)
                         .unwrap_or_else(Outcome::Refused)
                 }
-                Action::GentsLink { request, check } => {
-                    history_link::run(&client, &writer, &mut peer, request, check)
-                        .unwrap_or_else(Outcome::Refused)
-                }
+                Action::GentsLink { request, check } => history_link::run(
+                    &client,
+                    &writer,
+                    &mut peer,
+                    history_link::Link::Gents(request),
+                    check,
+                )
+                .unwrap_or_else(Outcome::Refused),
+                Action::SaveFolder { request, check } => history_link::run(
+                    &client,
+                    &writer,
+                    &mut peer,
+                    history_link::Link::Folder(request),
+                    check,
+                )
+                .unwrap_or_else(Outcome::Refused),
                 Action::GentsReorder { request, check } => {
                     if client.review_client()? {
                         gents::reorder(&client, &writer, peer.instance, request, check)

@@ -278,18 +278,27 @@ impl<'a> Git<'a> {
     }
 }
 
-fn inspect(project: &Project) -> Result<Option<Checkout>, Refusal> {
-    let git = Git::open(
-        &project.root,
-        project.identity,
-        Instant::now() + Duration::from_secs(5),
-    )?;
+fn inspect_directory(path: &str, identity: DirectoryIdentity) -> Result<Option<Checkout>, Refusal> {
+    let git = Git::open(path, identity, Instant::now() + Duration::from_secs(5))?;
     let checkout = git.observe()?;
     if checkout != git.observe()? {
         return Err(Refusal::Stale);
     }
-    project::pin(project)?;
+    project::pin_directory(path, identity)?;
     Ok(checkout)
+}
+
+fn inspect(project: &Project) -> Result<Option<Checkout>, Refusal> {
+    inspect_directory(&project.root, project.identity)
+}
+
+pub(super) fn recovery_pin(
+    path: &str,
+    identity: DirectoryIdentity,
+) -> Result<Option<String>, Refusal> {
+    inspect_directory(path, identity)?
+        .map(|checkout| project::files::hash(("gentrix.v1.recovery.checkout", checkout)))
+        .transpose()
 }
 
 pub(super) fn show(client: &mut Client, id: &str) -> io::Result<()> {

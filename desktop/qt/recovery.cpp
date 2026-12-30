@@ -71,6 +71,13 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
     for (auto *button : {output, history, copy, close}) button->setAutoDefault(false);
     buttons->addWidget(output);
     buttons->addWidget(history);
+    auto *folder = new QPushButton("Recovery folder…");
+    folder->setObjectName("inspectRecoveryFolder");
+    folder->setAutoDefault(false);
+    buttons->addWidget(folder);
+    QObject::connect(folder, &QPushButton::clicked, dialog, [dialog, instance, ticket] {
+        inspectRecoveryFolder(dialog, instance, ticket, false);
+    });
     QObject::connect(history, &QPushButton::clicked, dialog, [dialog, instance, ticket] {
         inspectGentsLink(dialog, instance, ticket.task, ticket.target);
     });
@@ -380,6 +387,13 @@ public:
         connect(history, &QPushButton::clicked, this, [this] {
             inspectGentsLink(this, instance, key["task"].toString(), key["target"].toObject());
         });
+        auto *folder = new QPushButton("Recovery folder…");
+        folder->setObjectName("inspectRecoveryFolder");
+        folder->setAutoDefault(false);
+        actions->addWidget(folder);
+        connect(folder, &QPushButton::clicked, this, [this] {
+            inspectRecoveryFolder(this, instance, {{}, {}, key["task"].toString(), key["target"].toObject(), {}}, false);
+        });
         actions->addStretch();
         file->setObjectName("checkRecoveryFile");
         file->setAutoDefault(false);
@@ -522,9 +536,11 @@ public:
             const auto folder = plan["cwd"].toString();
             QString facts = "Source: task:" + task + " · Generation " + serial +
                 (plan["fallback"].toBool() ? " (fallback)" : "") + "\n";
+            if (plan["folderState"].isString())
+                facts += "Saved working folder: " + plan["folderState"].toString().replace('_', ' ') + "\n";
             if (plan["project"].isString())
-                facts += "Adopted project: " + plan["project"].toString() + "\nRoot identity: " + plan["rootState"].toString() + "\n";
-            else
+                facts += "Adopted project: " + plan["project"].toString() + "\nRoot identity: " + plan["rootState"].toString("not verified") + "\n";
+            else if (!plan["folderState"].isString())
                 facts += "Original folder not recorded. This proposes your current Home folder, not the old working directory.\n";
             if (!folder.isEmpty())
                 facts += "Folder: " + folder + "\n";

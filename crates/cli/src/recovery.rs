@@ -135,8 +135,34 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
         println!("{report}");
         Ok(())
     };
+    if !client.supports("layout.folder") {
+        return blocked(report, "This node cannot verify saved folder references");
+    }
+    let folder = recovery_folder::saved(client, task, target)?;
+    if let Some(link) = &folder {
+        if link.project != binding.project {
+            return Err(stale());
+        }
+        let state = recovery_folder::check(&link.entry);
+        report["folderState"] = state.into();
+        report["cwd"] = link.entry.path.as_str().into();
+        if state != "available" {
+            return blocked(
+                report,
+                "Saved working folder not verified. No Home substitution",
+            );
+        }
+    }
     let project = if let Some(id) = binding.project {
         let root = projects::resolve(client, id)?;
+        if folder.as_ref().is_some_and(|link| {
+            link.entry.path != root.root || link.entry.identity != root.identity
+        }) {
+            return blocked(
+                report,
+                "Saved working folder differs from the project root. No folder substitution",
+            );
+        }
         let state = gentrix_local::project::state(&root);
         report["rootState"] = state.into();
         report["cwd"] = root.root.as_str().into();
@@ -172,6 +198,9 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
     let directory = if let Some(root) = &project {
         launch.cwd.clone_from(&root.root);
         None
+    } else if let Some(link) = &folder {
+        launch.cwd.clone_from(&link.entry.path);
+        Some(link.entry.identity)
     } else {
         if !launch.cwd.starts_with('/') {
             return blocked(report, "No absolute Home folder");
@@ -206,6 +235,7 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
         saved.saved_unix_ms,
         saved.fallback,
         saved.layout.revision,
+        &folder,
         &policy,
         &request,
     );

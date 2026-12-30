@@ -18,10 +18,13 @@ fn valid(path: &str) -> bool {
 }
 
 pub fn valid_record(project: &Project) -> bool {
-    let root = &project.root;
+    valid_directory(&project.root, project.identity)
+}
+
+pub(super) fn valid_directory(root: &str, identity: DirectoryIdentity) -> bool {
     valid(root)
         && (root == "/" || root[1..].split('/').all(|s| !matches!(s, "" | "." | "..")))
-        && project.identity.created_nanos < 1_000_000_000
+        && identity.created_nanos < 1_000_000_000
 }
 
 fn refusal(error: io::Error) -> Refusal {

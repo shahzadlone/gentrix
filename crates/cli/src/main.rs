@@ -20,6 +20,7 @@ mod private;
 mod project_file;
 mod projects;
 mod recovery;
+mod recovery_folder;
 mod reminders;
 mod resources;
 mod screen;
@@ -66,6 +67,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
       save and discard require the exact review on stdin\n\
   gentrix recovery-evidence task:ID SERIAL [--file PROJECT_ID] --target JSON --instance BOOT KEEPER\n\
       --file reads one relative path and optional expected sha256 as JSON on stdin\n\
+  gentrix recovery-folder review|show|check task:ID --target JSON --instance BOOT KEEPER\n\
+  gentrix recovery-folder save REVIEW --instance BOOT KEEPER  (reviewed request on stdin)\n\
   gentrix recovery-review task:ID SERIAL --target JSON --instance BOOT KEEPER\n\
   gentrix recovery-shell task:ID SERIAL OPERATION REVIEW --target JSON --instance BOOT KEEPER\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
@@ -456,6 +459,7 @@ fn run() -> io::Result<()> {
             | "cache"
             | "events"
             | "recovery-evidence"
+            | "recovery-folder"
             | "recovery-review"
             | "recovery-shell"
             | "route"
@@ -556,6 +560,7 @@ fn run() -> io::Result<()> {
         }
         ("directory-review", args) => folder::review(&mut client, args)?,
         ("allocate", args) => reminders::allocate(&mut client, args)?,
+        ("recovery-folder", args) if expected.is_some() => recovery_folder::run(&mut client, args)?,
         ("recovery-evidence", args) => {
             if expected.is_none() {
                 return Err(invalid());

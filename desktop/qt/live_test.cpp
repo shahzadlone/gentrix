@@ -15117,6 +15117,63 @@ private slots:
         QTRY_VERIFY(QFile::exists("proof"));
     }
 
+    void recoveryFolder()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1350, 780);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        if (panes[1] == "cold") {
+            auto *open = desk->findChild<QPushButton *>("interruptedLayout");
+            QTRY_VERIFY(open && open->isVisible());
+            open->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "recoveryDialog");
+            modal()->findChild<QPushButton *>("checkRecovery")->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "recoveryCard");
+            modal()->findChild<QPushButton *>("inspectRecoveryFolder")->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "recoveryFolder");
+            auto *view = modal();
+            auto *status = view->findChild<QLabel *>("folderObservation");
+            QTRY_VERIFY2(status->text().contains("not checked"), qPrintable(status->text()));
+            QVERIFY(!view->findChild<QPushButton *>("reviewFolderNow")->isVisible());
+            QVERIFY(!view->findChild<QPushButton *>("saveRecoveryFolder")->isVisible());
+            auto *check = view->findChild<QPushButton *>("checkFolderNow");
+            check->click();
+            QTRY_VERIFY2(status->text().contains("Folder missing"), qPrintable(status->text()));
+            if (!capture.isEmpty()) QVERIFY(view->grab().save(capture + ".missing-folder.png", "PNG"));
+            QVERIFY(QDir().rename("unmounted", "earlier folder"));
+            check->click();
+            QTRY_VERIFY2(status->text().contains("Matches the saved"), qPrintable(status->text()));
+            return;
+        }
+        QTRY_VERIFY(desk->findChild<QAction *>("reviewRecoveryFolder"));
+        auto *action = desk->findChild<QAction *>("reviewRecoveryFolder");
+        for (int pass = 0; pass < 2; ++pass) {
+            action->trigger();
+            QTRY_VERIFY(modal() && modal()->objectName() == "recoveryFolder");
+            auto *view = modal();
+            auto *status = view->findChild<QLabel *>("folderObservation");
+            auto *review = view->findChild<QPushButton *>("reviewFolderNow");
+            QTRY_VERIFY2(review->isVisible(), qPrintable(status->text()));
+            review->click();
+            auto *save = view->findChild<QPushButton *>("saveRecoveryFolder");
+            QTRY_VERIFY2(save->isVisible(), qPrintable(status->text()));
+            const auto facts = view->findChild<QPlainTextEdit *>("folderEvidence")->toPlainText();
+            QVERIFY(facts.contains(panes[2]) && facts.contains("earlier folder") && !facts.contains("private-output"));
+            QVERIFY(!save->isDefault());
+            if (!pass) {
+                if (!capture.isEmpty()) QVERIFY(view->grab().save(capture + ".review-folder.png", "PNG"));
+                QTest::keyClick(view, Qt::Key_Return);
+                QTRY_VERIFY(!modal());
+            } else {
+                save->click();
+                QTRY_VERIFY2(status->text().contains("folder saved"), qPrintable(status->text()));
+            }
+        }
+    }
+
     void independentShell()
     {
         auto desk = makeDesk({}, false);
@@ -15773,6 +15830,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "dataHealth"});
     }
+    if (test.panes.size() == 3 && test.panes.first() == "--recovery-folder")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFolder"});
     if (test.panes.size() == 3 && test.panes.first() == "--independent")
         return QTest::qExec(&test, QStringList{app.applicationName(), "independentShell"});
     if (test.panes.size() == 4 && test.panes.first() == "--recovery-focus")

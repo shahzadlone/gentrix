@@ -388,6 +388,7 @@ mod owner;
 pub use owner::OwnerPipe;
 mod methods;
 pub mod project;
+pub mod recovery_folder;
 pub mod scope;
 pub use methods::METHODS;
 
@@ -398,6 +399,7 @@ fn node_only(name: &str) -> bool {
         "operation.pending"
             | "layout.interrupted"
             | "layout.later"
+            | "layout.folder"
             | "storage.footprint"
             | "files.create"
             | "gents.read"
@@ -490,6 +492,7 @@ fn method(action: &Action) -> &'static str {
         Action::Edit(_) => "tab.edit",
         Action::Saved {} => "layout.saved",
         Action::Interrupted(_) => "layout.interrupted",
+        Action::SaveFolder { .. } | Action::SavedFolder { .. } => "layout.folder",
         Action::Storage {} | Action::KeeperWitness {} => "storage.status",
         Action::Footprint {} => "storage.footprint",
         Action::Temporaries {} | Action::TemporaryOpen { .. } => "storage.temporary",
@@ -928,6 +931,7 @@ impl Channel {
             Outcome::Changed(c) if c.closed.is_some() => !supports("pane.close"),
             Outcome::Located(l) if l.closed.is_some() => !supports("pane.close"),
             Outcome::GentsLinked(_) => !supports("gents.link") || !self.review_client()?,
+            Outcome::SavedFolder(_) => !supports("layout.folder") || !self.review_client()?,
             Outcome::GentsReordered(_) => !supports("gents.reorder") || !self.review_client()?,
             Outcome::FileCreated(_) => !supports("files.create") || !self.review_client()?,
             Outcome::TransferredPane(_) => !supports("pane.transfer"),

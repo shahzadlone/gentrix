@@ -279,6 +279,8 @@ impl Keeper {
             | Action::GentsShow(_)
             | Action::GentsLink { .. }
             | Action::GentsLinked { .. }
+            | Action::SaveFolder { .. }
+            | Action::SavedFolder { .. }
             | Action::GentsRequests { .. }
             | Action::GentsInbox {}
             | Action::GentsQuestions(_)

@@ -251,7 +251,30 @@ pub(super) fn open_at(
                 Outcome::GentsLinked(link) => {
                     needs_checkpoint = true;
                     if links
-                        .insert((link.target.instance.keeper, link.task), operation)
+                        .insert(
+                            (
+                                link.target.instance.keeper,
+                                link.task,
+                                history_link::Kind::Gents,
+                            ),
+                            operation,
+                        )
+                        .is_some()
+                    {
+                        return Err(damaged());
+                    }
+                }
+                Outcome::SavedFolder(link) => {
+                    needs_checkpoint = true;
+                    if links
+                        .insert(
+                            (
+                                link.target.instance.keeper,
+                                link.task,
+                                history_link::Kind::Folder,
+                            ),
+                            operation,
+                        )
                         .is_some()
                     {
                         return Err(damaged());

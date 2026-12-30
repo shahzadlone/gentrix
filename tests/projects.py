@@ -1512,6 +1512,105 @@ class Projects(LocalDesk):
         self.assertEqual((root / 'proof').read_text().strip(), str(root))
         self.assertFalse((root / 'never').exists())
 
+    def test_recovery_folder_is_the_leader_directory_not_home_recent_or_another_checkout(self):
+        from events import Events
+        root = self.root / 'mounted folder'
+        root.mkdir()
+        self.git(root, 'init', '-q', '-b', 'original')
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        self.cli('wait-output', pane, '3', '--screen', 'gx-ready>')
+        addr = json.loads(self.cli('address', pane))
+        key = ['task:' + addr['task'], '--target', json.dumps(addr['target'])]
+        def guard():
+            owner = self.layout()['instance']
+            return ['--instance', owner['boot'], owner['keeper']]
+        def folder(verb, *args, failure=None):
+            body = self.cli('recovery-folder', verb, *key, *guard(), *args, failure=failure)
+            if not failure:
+                return json.loads(body)
+        def save(plan, failure=None):
+            body = self.cli('recovery-folder', 'save', plan['review'], *guard(),
+                            data=json.dumps(plan['request']).encode(), failure=failure)
+            if not failure:
+                self.assertEqual(json.loads(body), plan['request'])
+        folder('show', failure='Missing')
+        prior = folder('review')
+        self.assertIsNone(prior['request']['entry']['checkout'])
+        self.cli('send', pane, data=b"cd 'mounted folder' && echo 'changed-'$$\n")
+        self.cli('wait-output', pane, '3', '--screen', 'changed-' + str(self.status(pane)['pid']))
+        save(prior, 'Stale')
+        folder('show', failure='Missing')
+        first, other = folder('review'), folder('review')
+        selected = first['request']
+        self.assertEqual(selected['entry']['path'], str(root))
+        self.assertIsNotNone(selected['entry']['checkout'])
+        self.assertNotIn('changed-', str(first))
+        self.git(root, 'symbolic-ref', 'HEAD', 'refs/heads/replacement')
+        save(first, 'Stale')
+        self.git(root, 'symbolic-ref', 'HEAD', 'refs/heads/original')
+        save(dict(first, review='0' * 64), 'Stale')
+        save(first)
+        save(other, 'Conflict')
+        self.assertEqual(folder('show'), selected)
+        self.assertEqual(folder('check')['state'], 'available')
+        self.assertNotIn(str(root), self.cli('saved'))
+        self.assertEqual(json.loads(self.cli('inspect', selected['operation'])), {'saved_folder': selected})
+        legacy = Events.connect(self, ['run.inspect'])
+        self.assertEqual(legacy(inspect=dict(operation=selected['operation'])), {'refused':'unsupported'})
+        serial = json.loads(self.cli('saved'))['checkpoint']['serial']
+        before = self.cli('journal')
+        self.restart()
+        save(first)
+        self.restart(cold=True)
+        source = [key[0], serial]
+        check = ['recovery-review', *source, *key[1:], *guard()]
+        plan = json.loads(self.cli(*check))
+        self.assertEqual((plan['cwd'], plan['folderState']), (str(root), 'available'))
+        command = ['recovery-shell', *source, plan['operation'], plan['review'], *key[1:], *guard()]
+        def blocked(state):
+            self.assertEqual(folder('show'), selected)
+            self.assertEqual(folder('check'), dict(request=selected, state=state))
+            proposal = json.loads(self.cli(*check))
+            self.assertEqual(proposal['folderState'], state)
+            self.assertNotIn('review', proposal)
+            self.cli(*command, failure='No Home substitution')
+            self.assertEqual(json.loads(self.cli('list')), [])
+            self.assertEqual(self.cli('journal'), before)
+        original = root.rename(self.root / 'original')
+        blocked('missing')
+        self.assertFalse(root.exists())
+        root.mkdir()
+        blocked('directory_changed')
+        self.assertEqual(list(root.iterdir()), [])
+        root.rmdir()
+        if os.environ.get('GENTRIX_TEST_PRIVATE_MOUNTS') == '1':
+            root.mkdir()
+            sp.run(['mount', '-t', 'tmpfs', '-o', 'size=1m', 'tmpfs', root], check=True)
+            try:
+                self.assertNotEqual(os.stat(root).st_dev, os.stat(original).st_dev)
+                blocked('filesystem_changed')
+                self.assertEqual(list(root.iterdir()), [])
+            finally:
+                sp.run(['umount', root], check=True)
+            root.rmdir()
+        else:
+            root.symlink_to('/dev/shm')
+            blocked('filesystem_changed' if os.stat('/dev/shm').st_dev != os.stat(original).st_dev else 'directory_changed')
+            root.unlink()
+        original.rename(root)
+        self.git(root, 'symbolic-ref', 'HEAD', 'refs/heads/wrong')
+        blocked('checkout_changed')
+        self.git(root, 'symbolic-ref', 'HEAD', 'refs/heads/original')
+        self.assertEqual(folder('check')['state'], 'available')
+        self.assertEqual(self.cli('journal'), before)
+        new = json.loads(self.cli(*command))['target']['pane']
+        self.assertNotEqual(new, pane)
+        self.cli('send', new, data=b'pwd -P > proof; exit\n')
+        self.cli('wait', new, '3')
+        self.assertEqual((root / 'proof').read_text().strip(), str(root))
+        self.assertFalse((self.root / 'proof').exists())
+        self.assertEqual(folder('show'), selected)
+
     def test_private_allocation_never_substitutes_a_changed_root(self):
         path = self.root / 'private root'
         path.mkdir()

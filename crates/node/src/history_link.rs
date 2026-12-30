@@ -1,23 +1,60 @@
-//! A private, immutable route back to a user-selected Gents document. No
-//! transcript, prompts, launch parameters, approvals or input grants here.
+//! Independent, immutable recovery references on the same reviewed task.
+//! No transcript, prompts, launch parameters, approvals or input grants.
 use super::*;
 use gentrix_local::history_binding;
 use std::collections::HashMap;
 
 // Rebuilt from validated operations. Read the exact receipt from the catalog
 // rather than caching native identifiers or writing another last-session file.
-pub(super) type Index = HashMap<(KeeperId, TaskId), OperationId>;
+pub(super) type Index = HashMap<(KeeperId, TaskId, Kind), OperationId>;
 
-pub(super) fn valid(link: &GentsLink, operation: OperationId, intent: &Intent) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Kind {
+    Gents,
+    Folder,
+}
+
+pub(super) enum Link {
+    Gents(Box<GentsLink>),
+    Folder(Box<FolderLink>),
+}
+
+impl Link {
+    fn placement(&self) -> TaskLink<Kind> {
+        fn address<T>(link: &TaskLink<T>, entry: Kind) -> TaskLink<Kind> {
+            TaskLink {
+                operation: link.operation,
+                task: link.task,
+                target: link.target,
+                project: link.project,
+                space: link.space,
+                tab: link.tab,
+                tab_revision: link.tab_revision,
+                entry,
+            }
+        }
+        match self {
+            Self::Gents(link) => address(link, Kind::Gents),
+            Self::Folder(link) => address(link, Kind::Folder),
+        }
+    }
+
+    fn binding(&self) -> [u8; 32] {
+        match self {
+            Self::Gents(link) => history_binding(link),
+            Self::Folder(link) => gentrix_local::recovery_folder::binding(link),
+        }
+    }
+}
+
+pub(super) fn valid<T>(link: &TaskLink<T>, operation: OperationId, intent: &Intent) -> bool {
     link.operation == operation
         && link.target.instance == intent.instance
         && link.target.occupant.0 != 0
         && link.tab_revision.0 != 0
-        && gents::valid_entry(&link.entry)
-        && history_binding(link) == intent.digest
 }
 
-fn matches(link: &GentsLink, layout: &Layout) -> bool {
+fn matches(link: &TaskLink<Kind>, layout: &Layout) -> bool {
     layout.instance == link.target.instance
         && layout
             .tasks
@@ -38,22 +75,22 @@ pub(super) fn get(
     instance: Instance,
     task: TaskId,
     target: Target,
+    kind: Kind,
 ) -> io::Result<Decision> {
-    let Some(&operation) = storage.links.get(&(target.instance.keeper, task)) else {
+    let Some(&operation) = storage.links.get(&(target.instance.keeper, task, kind)) else {
         return Ok(Decision::Known(Outcome::Refused(Refusal::Missing)));
     };
-    let Decision::Known(Outcome::GentsLinked(link)) =
-        lookup(&mut storage.db, instance, operation, None)?
-    else {
-        return Err(io::ErrorKind::InvalidData.into());
+    let result = lookup(&mut storage.db, instance, operation, None)?;
+    let actual = match (&result, kind) {
+        (Decision::Known(Outcome::GentsLinked(link)), Kind::Gents) => (link.task, link.target),
+        (Decision::Known(Outcome::SavedFolder(link)), Kind::Folder) => (link.task, link.target),
+        _ => return Err(io::ErrorKind::InvalidData.into()),
     };
-    Ok(Decision::Known(
-        if link.task == task && link.target == target {
-            Outcome::GentsLinked(link)
-        } else {
-            Outcome::Refused(Refusal::Stale)
-        },
-    ))
+    Ok(if actual == (task, target) {
+        result
+    } else {
+        Decision::Known(Outcome::Refused(Refusal::Stale))
+    })
 }
 
 pub(super) fn prior(
@@ -78,17 +115,18 @@ pub(super) fn prior(
 pub(super) fn save(
     storage: &mut admission::Storage,
     instance: Instance,
-    link: Box<GentsLink>,
+    record: Link,
     check: bool,
 ) -> io::Result<Decision> {
+    let link = record.placement();
     let operation = link.operation;
-    let key = (instance.keeper, link.task);
+    let key = (instance.keeper, link.task, link.entry);
     let conflict = Decision::Known(Outcome::Refused(Refusal::Conflict));
     if storage.db.contains(operation) {
         return if check {
             Ok(conflict)
         } else {
-            prior(storage, instance, operation, history_binding(&link))
+            prior(storage, instance, operation, record.binding())
         };
     }
     if storage.links.contains_key(&key) {
@@ -111,9 +149,12 @@ pub(super) fn save(
     }
     let intent = Intent {
         history_link: true,
-        ..Intent::new(instance, history_binding(&link))
+        ..Intent::new(instance, record.binding())
     };
-    let outcome = Outcome::GentsLinked(link);
+    let outcome = match record {
+        Link::Gents(link) => Outcome::GentsLinked(link),
+        Link::Folder(link) => Outcome::SavedFolder(link),
+    };
     if !storage.db.decide(
         &operation.to_string(),
         &serde_json::to_string(&intent)?,
@@ -129,9 +170,10 @@ pub(super) fn run(
     client: &Channel,
     writer: &Writer,
     peer: &mut Peer,
-    link: Box<GentsLink>,
+    record: Link,
     check: bool,
 ) -> Result<Outcome, Refusal> {
+    let link = record.placement();
     if link.target.instance != peer.instance {
         return Err(Refusal::Stale);
     }
@@ -142,16 +184,42 @@ pub(super) fn run(
     // An acknowledgement can be lost just before Gents goes offline. Never
     // depend on another issuer read to recover an already committed result.
     if !check {
-        let answer = known(Transaction::HistoryLookup(
-            link.operation,
-            history_binding(&link),
-        ))?;
+        let answer = known(Transaction::HistoryLookup(link.operation, record.binding()))?;
         if !matches!(answer, Outcome::Unreserved { .. }) {
             return Ok(answer);
         }
     }
-    if let Err(issue) = gents::verify_entry(client, &link.entry) {
-        return Ok(Outcome::GentsUnavailable(issue));
+    match &record {
+        Link::Gents(link) => {
+            if let Err(issue) = gents::verify_entry(client, &link.entry) {
+                return Ok(Outcome::GentsUnavailable(issue));
+            }
+        }
+        Link::Folder(link) => {
+            let folder = &link.entry;
+            if !gentrix_local::recovery_folder::valid(folder) {
+                return Err(Refusal::Invalid);
+            }
+            let inventory = peer
+                .call(Action::List {}, &[])
+                .map_err(|_| Refusal::Offline)?;
+            let (Outcome::Inventory(live) | Outcome::PartialInventory { live, .. }) = inventory
+            else {
+                return Err(Refusal::Stale);
+            };
+            let leader = live
+                .iter()
+                .find(|s| s.target == link.target && s.exit.is_none() && !s.eof)
+                .ok_or(Refusal::Stale)?;
+            let current = gentrix_local::recovery_folder::leader(leader.pid)?;
+            if current.path != folder.path
+                || current.identity != folder.identity
+                || current.machine != folder.machine
+                || current.filesystem != folder.filesystem
+            {
+                return Err(Refusal::Stale);
+            }
+        }
     }
     // No writer or keeper lock while querying the issuer. Require both the
     // live observed placement and the serialized checkpoint after that read.
@@ -165,7 +233,7 @@ pub(super) fn run(
                     p.target == link.target && p.exit.is_none() && p.owner_loss.is_none() && !p.eof
                 }) =>
         {
-            known(Transaction::HistoryLink(link, check))
+            known(Transaction::HistoryLink(record, check))
         }
         Outcome::Refused(Refusal::Unsupported) => Err(Refusal::Unsupported),
         _ => Err(Refusal::Stale),

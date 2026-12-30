@@ -317,20 +317,8 @@ impl GentsReordered {
     }
 }
 
-/// A user-selected history reference, not proof that the process created a
-/// session. Placement is the reviewed cut; task and target survive a move.
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct GentsLink {
-    pub operation: OperationId,
-    pub task: TaskId,
-    pub target: Target,
-    pub project: Option<ProjectId>,
-    pub space: SpaceId,
-    pub tab: TabId,
-    pub tab_revision: Revision,
-    pub entry: GentsMessageKey,
-}
+/// A user-selected history reference, not proof that the process created a session.
+pub type GentsLink = TaskLink<GentsMessageKey>;
 
 /// Reading content requires a separate capability and an exact physical request.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
