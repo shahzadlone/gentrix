@@ -3,6 +3,7 @@
 #include "fetch.h"
 #include "visible_message.h"
 
+#include <QComboBox>
 #include <QDialog>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -45,22 +46,49 @@ public:
         details->setReadOnly(true);
         details->setTabChangesFocus(true);
         box->addWidget(details, 1);
-        connect(rows, &QTreeWidget::currentItemChanged, details, [details](QTreeWidgetItem *item) {
+        auto *side = new QComboBox;
+        side->setObjectName("stagedSide");
+        side->setAccessibleName("Index version to read privately");
+        side->setEnabled(false);
+        auto *read = new QPushButton("Read private text…");
+        read->setObjectName("stagedRead");
+        read->setAutoDefault(false);
+        read->setEnabled(false);
+        connect(rows, &QTreeWidget::itemSelectionChanged, details, [rows, side, read, details] {
+            side->clear();
+            side->setEnabled(false);
+            read->setEnabled(false);
+            auto *item = rows->currentItem();
+            if (item && !item->isSelected()) item = nullptr;
             if (!item) {
                 details->clear();
                 return;
             }
             const auto row = item->data(0, Qt::UserRole).toJsonObject();
             QString text = "Path: " + item->text(1);
+            const auto add = [side](const QString &label, const QString &which, const QJsonValue &value) {
+                const auto object = value.toObject();
+                if (!object.isEmpty() && object["mode"] != "160000")
+                    side->addItem(label, QJsonObject{{"side", which}, {"oid", object["oid"]}, {"mode", object["mode"]}});
+            };
             if (!item->text(2).isEmpty())
                 text += "\nPrevious path: " + item->text(2);
             if (row["stages"].isArray()) {
                 const auto stages = row["stages"].toArray();
+                add("Stage 1 · base", "stage1", stages.at(0));
+                add("Stage 2 · ours", "stage2", stages.at(1));
+                add("Stage 3 · theirs", "stage3", stages.at(2));
                 text += "\n\nUnmerged · no resolved index entry\nStage 1 · base: " + object(stages.at(0)) +
                         "\nStage 2 · ours: " + object(stages.at(1)) + "\nStage 3 · theirs: " + object(stages.at(2));
             } else {
                 text += "\n\nBase: " + object(row["base"]) + "\nStaged: " + object(row["staged"]);
+                add("Staged", "staged", row["staged"]);
+                add("Base", "base", row["base"]);
             }
+            side->setEnabled(side->count() > 0);
+            read->setEnabled(side->isEnabled());
+            if (!side->isEnabled())
+                text += "\n\nNo readable blob on this path. Submodule commits are not opened.";
             details->setPlainText(text);
         });
         auto *notice = new QLabel("Index only. Unstaged edits, untracked files and changes inside submodules are not checked. "
@@ -69,9 +97,26 @@ public:
         box->addWidget(notice);
         auto *close = new QPushButton("Close");
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        box->addWidget(close, 0, Qt::AlignRight);
+        auto *bar = new QHBoxLayout;
+        bar->addWidget(side);
+        bar->addWidget(read);
+        bar->addStretch();
+        bar->addWidget(close);
+        box->addLayout(bar);
+        connect(read, &QPushButton::clicked, this, [this, rows, side, id, pin, guard, root] {
+            const auto *item = rows->currentItem();
+            if (!item || !item->isSelected() || side->currentIndex() < 0)
+                return;
+            const auto row = item->data(0, Qt::UserRole).toJsonObject();
+            const auto choice = side->currentData().toJsonObject();
+            const auto path = choice["side"] == "base" && !item->text(2).isEmpty() ? item->text(2) : item->text(1);
+            const QJsonObject selection{{"index", index}, {"path", row["path"].toObject()["bytes"]},
+                                        {"side", choice["side"]}, {"oid", choice["oid"]}};
+            preview(guard, id, pin, visibleMessage(root) + "\n" + side->currentText() + ": " + path,
+                    selection, choice["mode"].toString());
+        });
         open();
-        fetch(this, QStringList{"staged", id, pin} + guard, [status, origin, rows, id, pin, base](const QJsonObject &data) {
+        fetch(this, QStringList{"staged", id, pin} + guard, [this, status, origin, rows, id, pin, base](const QJsonObject &data) {
             if (data["pin"] != pin || data["project"] != id || data["base"] != base || !data["changes"].isArray()) {
                 const auto issue = data["refused"].toString();
                 status->setText(issue == "busy" ? "Git index locked. Wait for the writer to finish, then reopen."
@@ -80,6 +125,7 @@ public:
                     : "Cannot verify this index. Check the original repository and reopen the checkout.");
                 return;
             }
+            index = data["index"].toString();
             origin->setText(origin->text() + "\nIndex: " + data["index"].toString("Not created yet"));
             int conflicts = 0;
             const auto changes = data["changes"].toArray();
@@ -102,6 +148,60 @@ public:
     }
 
 private:
+    QString index;
+
+    void preview(const QStringList &guard, const QString &id, const QString &pin, const QString &source,
+                 const QJsonObject &selection, const QString &mode)
+    {
+        auto *dialog = new QDialog(this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setObjectName("stagedPreview");
+        dialog->setWindowTitle("Projects · Private Git object");
+        dialog->resize(820, 535);
+        auto *box = new QVBoxLayout(dialog);
+        auto *origin = new QLabel(source + "\nObject: " + selection["oid"].toString());
+        auto *state = new QLabel("Checking the selected object and index…");
+        state->setObjectName("stagedPreviewState");
+        for (auto *label : {origin, state}) {
+            label->setTextFormat(Qt::PlainText);
+            label->setWordWrap(true);
+            label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+            box->addWidget(label);
+        }
+        auto *body = new QPlainTextEdit;
+        body->setAccessibleName("Private Git object, plain text only");
+        body->setObjectName("stagedText");
+        body->setReadOnly(true);
+        body->setTabChangesFocus(true);
+        box->addWidget(body, 1);
+        auto *note = new QLabel("Read-only Git snapshot, not the working file. Controls and direction marks are shown as code points. Links are not followed.");
+        note->setWordWrap(true);
+        box->addWidget(note);
+        auto *close = new QPushButton("Close");
+        connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+        box->addWidget(close, 0, Qt::AlignRight);
+        dialog->open();
+        fetch(dialog, QStringList{"staged-read", id, pin} + guard, [id, pin, selection, mode, state, body](const QJsonObject &data) {
+            if (data["project"] != id || data["pin"] != pin || data["selection"] != selection || data["mode"] != mode || !data["size"].isString()) {
+                state->setText(data["refused"] == "stale" ? "The checkout or index changed. Reopen the comparison and select the intended version."
+                    : "Cannot verify the selected object. Check the index and reopen the comparison.");
+                return;
+            }
+            const auto size = data["size"].toString() + " bytes · ";
+            if (data["kind"] == "binary")
+                state->setText(size + "Binary or not UTF-8. No preview.");
+            else if (data["kind"] == "too_large")
+                state->setText(size + "Over the 64 KiB limit. No partial preview.");
+            else if (data["kind"] == "text" && data["content"].isString()) {
+                state->setText(size + (mode == "120000" ? "Symbolic link target text only" : "Stored UTF-8 text"));
+                body->setPlainText(visibleMessage(data["content"].toString()));
+                body->setFocus();
+            } else {
+                state->setText("Could not verify the selected text.");
+            }
+        }, QJsonDocument(selection).toJson(QJsonDocument::Compact));
+    }
+
     static QString object(const QJsonValue &value)
     {
         if (value.isNull()) return "Absent";

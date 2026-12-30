@@ -469,6 +469,10 @@ Choose **Staged changes…** inside **Inspect checkout…** to compare the index
 
 Use `gentrix staged PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]` with `pin` from `gentrix checkout`. Each path has an escaped `display` and Base64 `bytes`. No patch or file contents are returned. A locked, changed or unavailable index, more than 256 changes, an index over 64 MiB or a Git response over 256 KiB yields no partial result. Reinspect the checkout if its base changed.
 
+To inspect one stored version, select a path, choose **Staged**, **Base** or a conflict stage, then **Read private text…**. This is the Git object, not the current file. A symbolic link shows its stored target text; no link or submodule is followed. Binary, non-UTF-8 and over-64-KiB objects show size and reason only. A changed index requires a fresh comparison, even if the selected path still exists.
+
+For `gentrix staged-read PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]`, pipe a JSON object on stdin (8 KiB maximum). Supply `index` from the comparison, `path` from the row’s `path.bytes` even for a rename, `side` (`base`, `staged`, `stage1`, `stage2` or `stage3`), and the corresponding `oid`. Output can contain private text.
+
 **Projects → Worktrees…** lists up to 64 existing Git registrations, including missing directories. Git’s **Locked** protects registration, not file contents. **Prunable** is a report, not an action. Select an available unsaved worktree and choose **Review as project…**. Review rechecks the directory, registration, branch and base. **Save project** records only the reviewed directory. It never pins a commit, launches a shell or changes Git. Open the saved project separately to work there.
 
 For the same review, use `gentrix worktrees PROJECT_ID`, then `gentrix worktree-review PROJECT_ID PIN` with that row’s `pin`. Both accept `--instance BOOT KEEPER`. Use the returned `source` and `review` with `project-add`. On a stale review, list again and choose the intended registration. Unsupported path bytes are escaped and cannot be adopted from this list. Git output over 256 KiB or more than 64 registrations returns no partial list.

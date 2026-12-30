@@ -213,6 +213,10 @@ class Projects(LocalDesk):
         renamed = rows[b'renamed\tpath']
         self.assertEqual((renamed['status'], renamed['from']['display']), ('renamed', 'original'))
         self.assertEqual(renamed['base'], renamed['staged'])
+        for side in ('base', 'staged'):
+            selection = dict(index=json.loads(raw)['index'], path=renamed['path']['bytes'], side=side, oid=renamed[side]['oid'])
+            blob = json.loads(self.cli('staged-read', project, pin, data=json.dumps(selection).encode()))
+            self.assertEqual(blob['content'], 'secret')
         self.assertEqual(rows[b'module']['staged'], dict(mode='160000', oid=commit))
         self.assertEqual([stage['oid'] for stage in rows[b'conflict']['stages']], hashes)
         self.assertEqual(rows[b'partial']['stages'], [None, dict(mode='100644', oid=hashes[1]), None])
@@ -228,6 +232,62 @@ class Projects(LocalDesk):
         (root / 'not-an-index').rename(idx)
         self.git(root, 'symbolic-ref', 'HEAD', 'refs/heads/different')
         self.cli(*read, failure='Stale')
+
+    def test_staged_private_read_requires_matching_row_side_and_whole_index(self):
+        root = self.root / 'repo'
+        root.mkdir()
+        self.git(root, 'init', '-q', '-b', 'base', '--object-format=sha256')
+        self.git(root, 'fast-import', '--quiet', data=b'commit refs/heads/base\n'
+                 b'committer Test <test@example.invalid> 1000000000 +0000\ndata 4\nbase\n'
+                 b'M 100644 inline original\ndata 6\nsecret\n\ndone\n')
+        self.git(root, 'reset', '-q', '--hard', 'HEAD')
+        project = self.add(root)
+        pin = json.loads(self.cli('checkout', project))['pin']
+        values = {'original': b'selected\n', 'empty': b'', 'binary': b'abc\0def', 'encoded': b'\xff',
+                  'large': b'x' * 65537, 'limit': b'y' * 65536, ':(glob)*': b'literal'}
+        for path, content in values.items():
+            (root / path).write_bytes(content)
+        (root / 'link').symlink_to('original')
+        self.git(root, 'add', '--all')
+        (root / 'original').write_text('working file private')
+        self.conflict(root)
+        self.git(root, 'update-index', '--add', '--cacheinfo', f"160000,{self.git(root, 'rev-parse', 'HEAD')},module")
+        page = json.loads(self.cli('staged', project, pin))
+        rows = {r['path']['display']: r for r in page['changes']}
+        command = ('staged-read', project, pin)
+        def selected(path, side='staged'):
+            row = rows[path]
+            obj = row['stages'][int(side[-1])-1] if side.startswith('stage') and side != 'staged' else row[side]
+            return dict(path=row['path']['bytes'], side=side, oid=obj['oid'], index=page['index'])
+        def inspect(selection, failure=None):
+            return json.loads(self.cli(*command, data=json.dumps(selection).encode(), failure=failure))
+        for path, content in values.items():
+            selection = selected(path)
+            observed = inspect(selection)
+            self.assertEqual(observed['selection'], selection)
+            self.assertEqual(int(observed['size']), len(content))
+            if path in ('large', 'binary', 'encoded'):
+                self.assertEqual(observed['kind'], 'too_large' if path == 'large' else 'binary')
+                self.assertIsNone(observed['content'])
+            else:
+                self.assertEqual(observed['content'], content.decode())
+        self.assertEqual(inspect(selected('link'))['content'], 'original')
+        self.assertEqual(inspect(selected('original', 'base'))['content'], 'secret')
+        for stage, expected in enumerate(['base secret', 'our secret', 'their secret'], 1):
+            self.assertEqual(inspect(selected('conflict', f'stage{stage}'))['content'], expected)
+        inspect(dict(selected('partial', 'stage2'), side='stage1'), 'Missing')
+        inspect(selected('module'), 'Unsupported')
+        choice = selected('original')
+        for mismatch in (dict(oid=selected('limit')['oid']), dict(path=selected('empty')['path']),
+                         dict(index='elsewhere'), dict(side='base')):
+            self.assertEqual(inspect(dict(choice, **mismatch), 'Stale'), {'refused': 'stale'})
+        inspect(dict(choice, secret='not accepted'), 'Invalid')
+        self.cli(*command, data=b' ' * 8193, failure='Exhausted')
+        # The chosen blob remains in the index; a competing stage on another
+        # path still invalidates the whole comparison.
+        (root / 'empty').write_text('changed by another writer')
+        self.git(root, 'add', 'empty')
+        self.assertEqual(inspect(choice, 'Stale'), {'refused': 'stale'})
 
     def test_staged_unborn_sha256_limits_and_no_partial_index(self):
         root = self.root / 'new'

@@ -66,6 +66,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
   gentrix checkout PROJECT_ID [--instance BOOT KEEPER]  (read Git identity and base only)\n\
   gentrix staged PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (staged paths and conflict stages only)\n\
+  gentrix staged-read PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (index, path, side, oid on stdin; private text)\n\
   gentrix worktrees PROJECT_ID [--instance BOOT KEEPER]  (Git registrations, no creation or pruning)\n\
   gentrix worktree-review PROJECT_ID PIN [--instance BOOT KEEPER]  (review one directory for adoption)\n\
   gentrix route [report | details | review ID PROJECT | bind ID PROJECT REVIEW] [--instance BOOT KEEPER]\n\
@@ -407,7 +408,8 @@ fn run() -> io::Result<()> {
             | "footprint" | "cache" | "events" | "recovery-evidence" | "recovery-review"
             | "recovery-shell" | "route" | "describe" | "gents" | "park-review"
             | "move-pane-review" | "map" | "directory-review" | "search" | "search-output"
-            | "arrange-review" | "arrange" | "worktrees" | "worktree-review" | "staged",
+            | "arrange-review" | "arrange" | "worktrees" | "worktree-review" | "staged"
+            | "staged-read",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -686,7 +688,12 @@ fn run() -> io::Result<()> {
         ("space-new", args) => spaces::create(&mut client, args)?,
         ("projects", []) => projects::list(&mut client)?,
         ("checkout", [id]) => checkout::show(&mut client, id)?,
-        ("staged", [id, pin]) => checkout::staged::show(&mut client, id, pin)?,
+        ("staged", [id, pin]) => {
+            checkout::staged::show(&mut client, id, pin, checkout::staged::Query::Index)?
+        }
+        ("staged-read", [id, pin]) => {
+            checkout::staged::show(&mut client, id, pin, checkout::staged::Query::Blob)?
+        }
         ("worktrees", [id]) => checkout::worktrees::run(&mut client, id, None)?,
         ("worktree-review", [id, pin]) => checkout::worktrees::run(&mut client, id, Some(pin))?,
         ("route", args) => config::routes::run(&mut client, args)?,

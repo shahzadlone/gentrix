@@ -1,5 +1,6 @@
 //! Compare the selected base against the on-disk index only. No worktree
 //! diff, external diff driver, text conversion, submodule process or patch.
+mod blob;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
@@ -8,6 +9,18 @@ use std::{collections::HashMap, fs::Metadata};
 const MAX_ROWS: usize = 256;
 const MAX_OUTPUT: usize = 256 << 10;
 const MAX_INDEX: u64 = 64 << 20;
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Report<'a> {
+    Index(Snapshot<'a>),
+    Blob(blob::Preview<'a>),
+}
+
+pub(crate) enum Query {
+    Index,
+    Blob,
+}
 
 #[derive(Serialize)]
 struct Snapshot<'a> {
@@ -250,7 +263,11 @@ fn digest(admin: &Path, before: &Metadata) -> Result<String, Refusal> {
     Ok(format!("sha256:{:x}", sha.finalize()))
 }
 
-fn read<'a>(project: &Project, pin: &'a str) -> Result<Snapshot<'a>, Refusal> {
+fn read<'a>(project: &Project, pin: &'a str, query: Query) -> Result<Report<'a>, Refusal> {
+    let selection = match query {
+        Query::Index => None,
+        Query::Blob => Some(blob::request()?),
+    };
     let git = Git::open(
         &project.root,
         project.identity,
@@ -293,11 +310,15 @@ fn read<'a>(project: &Project, pin: &'a str) -> Result<Snapshot<'a>, Refusal> {
     if code != 0 {
         return Err(Refusal::Invalid);
     }
-    if git.observe()?.as_ref() != Some(&checkout)
-        || before.as_ref().map(version) != index(admin)?.as_ref().map(version)
-    {
-        return Err(Refusal::Stale);
-    }
+    let verify = || {
+        if git.observe()?.as_ref() != Some(&checkout)
+            || before.as_ref().map(version) != index(admin)?.as_ref().map(version)
+        {
+            return Err(Refusal::Stale);
+        }
+        Ok(())
+    };
+    verify()?;
     let changes = parse(
         &raw,
         &conflicts,
@@ -307,18 +328,23 @@ fn read<'a>(project: &Project, pin: &'a str) -> Result<Snapshot<'a>, Refusal> {
             40
         },
     )?;
-    Ok(Snapshot {
+    if let Some(selection) = selection {
+        let preview = blob::read(&git, project.id, pin, fingerprint, changes, selection)?;
+        verify()?;
+        return Ok(Report::Blob(preview));
+    }
+    Ok(Report::Index(Snapshot {
         project: project.id,
         pin,
         base: checkout.commit,
         index: fingerprint,
         changes,
-    })
+    }))
 }
 
-pub(crate) fn show(client: &mut Client, id: &str, pin: &str) -> io::Result<()> {
+pub(crate) fn show(client: &mut Client, id: &str, pin: &str, query: Query) -> io::Result<()> {
     let project = projects::resolve(client, id.parse().map_err(io::Error::other)?)?;
-    let data = match read(&project, pin) {
+    let data = match read(&project, pin, query) {
         Ok(data) => data,
         Err(reason) => return print_outcome(Outcome::Refused(reason)),
     };
