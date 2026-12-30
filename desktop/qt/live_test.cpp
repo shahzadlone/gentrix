@@ -19622,6 +19622,7 @@ private slots:
         tabs->setCurrentIndex(0);
         QVERIFY(saved->text().contains("unknown") && !saved->text().contains("Saved through"));
         QVERIFY(storage->text().contains("Storage blocked: access") && storage->text().contains("Emergency stop"));
+        QVERIFY(storage->text().contains("storage request failed") && storage->text().contains("original receipt"));
         QVERIFY(live->text().contains("Programs: 1"));
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".health-blocked.png", "PNG"));
@@ -19634,6 +19635,7 @@ private slots:
         terminal->setFocus();
         desk->findChild<QPushButton *>("refreshDesk")->click();
         QTRY_VERIFY_WITH_TIMEOUT(desk->findChild<QLabel *>("workspaceNotice")->text().contains("Private storage blocked"), 4000);
+        QVERIFY(desk->findChild<QLabel *>("workspaceNotice")->text().contains("storage request failed"));
         QVERIFY(desk->findChild<QLabel *>("changesSource")->text().contains("Project binding unavailable"));
         desk->findChild<QPushButton *>("changesRefresh")->click();
         QVERIFY(desk->findChild<QLabel *>("changesSource")->text().contains("Project binding unavailable"));

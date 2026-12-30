@@ -524,10 +524,22 @@ enum Work {
 }
 struct Writer {
     queue: mpsc::SyncSender<Work>,
-    fault: Arc<OnceLock<StorageFault>>,
+    fault: Arc<OnceLock<(StorageFault, StorageStage)>>,
     roots: Option<Mutex<admission::Roots>>,
 }
 impl Writer {
+    fn reason(&self) -> Option<StorageFault> {
+        self.fault.get().map(|&(reason, _)| reason)
+    }
+
+    fn blocked(&self, error: mpsc::RecvTimeoutError, deadline: StorageStage) {
+        let stage = match error {
+            mpsc::RecvTimeoutError::Timeout => deadline,
+            mpsc::RecvTimeoutError::Disconnected => StorageStage::WorkerStopped,
+        };
+        let _ = self.fault.set((StorageFault::Unavailable, stage));
+    }
+
     fn start(peer: &mut Peer) -> io::Result<Self> {
         let instance = peer.instance;
         let Outcome::KeeperWitness(operations) = peer.call(Action::KeeperWitness {}, &[])? else {
@@ -549,7 +561,7 @@ impl Writer {
                 // initialization after the node has entered rescue mode.
                 if gentrix_catalog::prepare_runtime().is_err() {
                     eprintln!("Cannot load the pinned DefraDB runtime. Repair the installation and restart gentrix-node.");
-                    let _ = fault.set(StorageFault::Unavailable);
+                    let _ = fault.set((StorageFault::Unavailable, StorageStage::Runtime));
                     return;
                 }
                 if fault.get().is_some() {
@@ -558,7 +570,7 @@ impl Writer {
                 let mut storage = match admission::open(instance, operations) {
                     Ok(storage) => storage,
                     Err(error) => {
-                        let _ = fault.set(admission::fault(&error));
+                        let _ = fault.set((admission::fault(&error), StorageStage::Open));
                         return;
                     }
                 };
@@ -573,18 +585,18 @@ impl Writer {
                         Work::Request { txn, reply } => {
                             let result = transact(&mut storage, instance, txn);
                             if let Err(error) = &result {
-                                let _ = fault.set(admission::fault(error));
+                                let _ = fault.set((admission::fault(error), StorageStage::Request));
                             }
                             let _ = reply.send(result);
                         }
                         Work::Observed(fact) => {
                             if fact.target.instance != instance {
-                                let _ = fault.set(StorageFault::Damaged);
+                                let _ = fault.set((StorageFault::Damaged, StorageStage::Observation));
                             } else if let Err(error) = storage
                                 .check()
                                 .and_then(|_| storage.exits.record(&mut storage.db, fact))
                             {
-                                let _ = fault.set(admission::fault(&error));
+                                let _ = fault.set((admission::fault(&error), StorageStage::Observation));
                             }
                         }
                     }
@@ -593,12 +605,12 @@ impl Writer {
         // A stalled volume must not indefinitely prevent a rescue attachment.
         match started.recv_timeout(Duration::from_secs(3)) {
             Ok(roots) => writer.roots = Some(Mutex::new(roots)),
-            Err(_) => {
-                let _ = writer.fault.set(StorageFault::Unavailable);
-            }
+            Err(error) => writer.blocked(error, StorageStage::StartupDeadline),
         }
-        if let Some(reason) = writer.fault.get() {
-            eprintln!("Private storage blocked ({reason:?}); serving live terminals only");
+        if let Some((reason, stage)) = writer.fault.get() {
+            eprintln!(
+                "Private storage blocked ({reason:?}) at {stage:?}; serving live terminals only"
+            );
         }
         Ok(writer)
     }
@@ -616,7 +628,9 @@ impl Writer {
             .map_err(|e| match e {
                 mpsc::TrySendError::Full(_) => Refusal::Busy,
                 _ => {
-                    let _ = self.fault.set(StorageFault::Unavailable);
+                    let _ = self
+                        .fault
+                        .set((StorageFault::Unavailable, StorageStage::WorkerStopped));
                     Refusal::StorageBlocked
                 }
             })?;
@@ -624,8 +638,8 @@ impl Writer {
             Ok(Ok(decision)) => Ok(decision),
             Ok(Err(_)) if deciding => Err(Refusal::Unknown),
             Ok(Err(_)) => Err(Refusal::StorageBlocked),
-            Err(_) => {
-                let _ = self.fault.set(StorageFault::Unavailable);
+            Err(error) => {
+                self.blocked(error, StorageStage::RequestDeadline);
                 Err(Refusal::Unknown)
             }
         }
@@ -703,9 +717,8 @@ impl Writer {
         }
         let (op, txn) = match &action {
             Action::Storage {} => {
-                return Ok(Outcome::Storage {
-                    fault: self.fault.get().copied(),
-                });
+                let (fault, stage) = self.fault.get().copied().unzip();
+                return Ok(Outcome::Storage { fault, stage });
             }
             Action::KeeperWitness {} => return Err(Refusal::Denied),
             Action::TemporaryOpen {
@@ -714,7 +727,7 @@ impl Writer {
                 name,
                 ..
             } => {
-                if *instance != peer.instance || self.fault.get() != Some(fault) {
+                if *instance != peer.instance || self.reason() != Some(*fault) {
                     return Err(Refusal::Stale);
                 }
                 validate_purpose(name)?;
@@ -1009,7 +1022,7 @@ fn main() -> io::Result<()> {
                 continue;
             }
             if matches!(request.action, Action::Describe {}) {
-                let description = client.description(instance, writer.fault.get().copied())?;
+                let description = client.description(instance, writer.reason())?;
                 client.respond(request.call_id, description)?;
                 continue;
             }

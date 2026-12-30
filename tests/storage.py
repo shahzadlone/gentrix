@@ -9,9 +9,11 @@ import os
 from pathlib import Path
 import select
 import shutil
+import signal
 import socket
 import subprocess as sp
 import tempfile
+import time
 import unittest
 
 from runtime import BIN, LocalDesk, OP, stop, until
@@ -551,6 +553,7 @@ os.write(1, b'finished')
         report = json.loads(raw)
         for data in [full, b'', b'{"schema":1,' + raw[1:], raw + b'junk',
                      json.dumps(dict(report, clientVersion='private-name')).encode(),
+                     json.dumps(dict(report, storageStage='private-path')).encode(),
                      json.dumps(dict(report, live=dict(report['live'], command='private'))).encode(),
                      json.dumps(dict(report, journal=dict(report['journal'], path='/private'))).encode(),
                      json.dumps(dict(report, protocol=99)).encode(),
@@ -1120,6 +1123,7 @@ os.write(1, b'finished')
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.restart()
             self.blocked('locked', pane)
+            self.assertEqual(json.loads(self.cli('storage', '--explain'))['storage'], dict(fault='locked', stage='open'))
             owner = self.status(pane)['target']['instance']
             shell = json.loads(self.cli('temporary-open', owner['boot'], owner['keeper'], 'locked', OP, 'Locked'))
             self.assertEqual(json.loads(self.cli('list'))[0]['target']['pane'], pane)
@@ -1474,6 +1478,52 @@ while True: signal.pause()
         self.blocked('damaged')
         self.assertEqual((self.catalog / 'format').read_text(), 'gentrix-catalog-v99\n')
 
+    def test_slow_catalog_open_reports_the_deadline_and_never_rearms_on_late_completion(self):
+        pane = self.cli('open', '--operation', OP, '--', '/bin/cat')
+        original = self.status(pane)
+        saved = self.cli('saved')
+        stop(self.node)
+        # Hold the marker's actual blocking open. The lease applies to this
+        # private inode only; failure to obtain it is not a deadline result.
+        prior = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGIO})
+        try:
+            with (self.catalog / 'format').open('r+b') as marker:
+                fcntl.fcntl(marker, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+                self.node = self.service('gentrix-node')
+                self.assertIsNotNone(signal.sigtimedwait({signal.SIGIO}, 1))
+                self.blocked('unavailable', pane)
+                diagnostic = json.loads(self.cli('health', '--redacted'))
+                self.assertEqual(diagnostic['storageStage'], 'startup_deadline')
+                self.assertEqual(diagnostic['checkpoint'], 'unavailable')
+                self.assertNotIn(str(self.root), json.dumps(diagnostic))
+                self.assertEqual(json.loads(self.cli('desk'))['storageStage'], 'startup_deadline')
+                self.cli('send', pane, data=b'live-through-deadline\n')
+                self.cli('wait-output', pane, '3', '--screen', 'live-through-deadline')
+                fcntl.fcntl(marker, fcntl.F_SETLEASE, fcntl.F_UNLCK)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, prior)
+        # Reacquiring the catalog lock proves late admission has unwound.
+        fd = os.open(self.catalog, os.O_DIRECTORY)
+        try:
+            deadline = time.monotonic() + 3
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.01)
+            self.assertEqual(json.loads(self.cli('storage', '--explain'))['storage'],
+                             dict(fault='unavailable', stage='startup_deadline'))
+            self.cli('open', '--', '/bin/true', failure='StorageBlocked')
+        finally:
+            os.close(fd)
+        self.restart()
+        self.assertEqual(json.loads(self.cli('storage', '--explain')), {'storage': {'fault': None}})
+        self.assertEqual(self.cli('saved'), saved)
+        self.assertEqual(json.loads(self.cli('inspect', OP))['opened'], original['target'])
+        self.assertEqual(self.status(pane)['pid'], original['pid'])
+
     def test_missing_or_invalid_runtime_cannot_turn_first_start_into_partial_state(self):
         stop(self.node)
         self.state.rename(self.root / 'held')
@@ -1513,6 +1563,9 @@ while True: signal.pause()
                 else:
                     self.node = self.service(node)
                 self.blocked('unavailable')
+                self.assertEqual(json.loads(self.cli('storage', '--explain'))['storage'],
+                                 dict(fault='unavailable', stage='runtime'))
+                self.assertEqual(json.loads(self.cli('health', '--redacted'))['storageStage'], 'runtime')
                 self.assertFalse(self.state.exists())
                 stop(self.node)
                 kit.unlink(missing_ok=True)

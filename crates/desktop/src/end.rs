@@ -102,7 +102,7 @@ fn prepare(
     {
         return Err(Refusal::Stale);
     }
-    let Outcome::Storage { fault } = request(Action::Storage {})? else {
+    let Outcome::Storage { fault, .. } = request(Action::Storage {})? else {
         return Err(Refusal::Unknown);
     };
     if fault.is_some() {

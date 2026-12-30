@@ -124,7 +124,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix search-output [--space ID] [--state open|parked|ended] [--recent 1..64] [--layout REV] [--instance BOOT KEEPER]\n\
       literal case-sensitive text on stdin, no newline; returns positions without text\n\
-  gentrix tabs [--instance BOOT KEEPER] | parked [--instance BOOT KEEPER] | saved | storage | journal\n\
+  gentrix tabs [--instance BOOT KEEPER] | parked [--instance BOOT KEEPER] | saved | storage [--explain] | journal\n\
   gentrix describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix diagnostics review DIRECTORY | diagnostics save DIRECTORY REVIEW  (offline; reviewed redacted JSON on stdin)\n\
@@ -935,10 +935,14 @@ fn run() -> io::Result<()> {
             "{}",
             serde_json::to_string(&tabs::checked(&mut client, Action::Journal {})?)?
         ),
-        ("storage", []) => println!(
-            "{}",
-            serde_json::to_string(&tabs::checked(&mut client, Action::Storage {})?)?
-        ),
+        ("storage", args) if args.is_empty() || matches!(args, [flag] if flag == "--explain") => {
+            let (fault, stage) = tabs::storage_status(&mut client)?;
+            let status = Outcome::Storage {
+                fault,
+                stage: if args.is_empty() { None } else { stage },
+            };
+            println!("{}", serde_json::to_string(&status)?);
+        }
         ("park" | "recover" | "end" | "stop" | "close-pane" | "move" | "arrange", args) => {
             tabs::change(&mut client, command, args)?
         }

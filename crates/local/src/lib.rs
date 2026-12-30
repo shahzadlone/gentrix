@@ -407,6 +407,7 @@ fn node_only(name: &str) -> bool {
             | "layout.losses"
             | "layout.folder"
             | "storage.footprint"
+            | "storage.stage"
             | "files.create"
             | "gents.read"
             | "gents.link"
@@ -829,6 +830,11 @@ impl Channel {
         Ok((req, bytes))
     }
     pub fn respond(&mut self, call_id: Revision, mut outcome: Outcome) -> io::Result<()> {
+        if let Outcome::Storage { stage, .. } = &mut outcome
+            && !self.methods.iter().any(|m| m == "storage.stage")
+        {
+            *stage = None;
+        }
         if let Outcome::Memory(sample) = &mut outcome
             && !self.methods.iter().any(|m| m == "build.track")
         {

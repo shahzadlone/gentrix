@@ -96,6 +96,10 @@ class Events(LocalDesk):
         self.cli('open', failure='StorageBlocked')
         methods = {m['capability']: m for m in json.loads(self.cli('describe'))['methods']}
         self.assertTrue(methods['run.open']['blocked'])
+        self.assertFalse(methods['storage.stage']['blocked'])
+        self.assertEqual(rpc(storage={}), {'storage': {'fault': 'access'}})
+        inspect = self.connect(['storage.status', 'storage.stage'])
+        self.assertEqual(inspect(storage={}), {'storage': {'fault': 'access', 'stage': 'request'}})
         self.assertTrue(methods['pane.transfer']['blocked'])
         self.assertTrue(methods['pane.arrange_history']['blocked'])
         self.assertTrue(methods['shell.directory']['blocked'])

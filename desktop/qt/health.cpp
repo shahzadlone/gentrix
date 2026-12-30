@@ -286,8 +286,8 @@ private:
             const auto journal = d["journal"].toObject();
             QString storage;
             if (d["storageFault"].isString()) {
-                storage = "Storage blocked: " + d["storageFault"].toString() + ". Preserve private state. Repair storage and "
-                          "restart only gentrix-node, not the keeper. Journal capacity unknown.";
+                storage = "Storage blocked: " + d["storageFault"].toString() + ". " + storageAdvice(d["storageStage"].toString()) +
+                          " Preserve private state. After repair restart only gentrix-node, not the keeper. Journal capacity unknown.";
             } else if (journal.isEmpty()) {
                 storage = "Journal unavailable · Capacity unknown. Refresh to check again.";
             } else {
@@ -328,6 +328,25 @@ private:
     QPushButton *copy = new QPushButton("Copy reviewed JSON"), *refresh = new QPushButton("Refresh");
 };
 } // namespace
+
+QString storageAdvice(const QString &stage)
+{
+    if (stage == "runtime")
+        return "Could not load the pinned DefraDB runtime. Repair the installation, not the saved files.";
+    if (stage == "startup_deadline")
+        return "Startup storage checks exceeded the deadline. Check disk and mount availability. Damage is not confirmed.";
+    if (stage == "request_deadline")
+        return "A storage reply missed its deadline. Check the original receipt after repair before retrying.";
+    if (stage == "worker_stopped")
+        return "The storage worker stopped. Check the original receipt after repair before retrying.";
+    if (stage == "observation")
+        return "Could not record a program update. Check live state; saved exit information may be incomplete.";
+    if (stage == "open")
+        return "Could not open or verify private storage. Check the original mount, permissions, lock and free space.";
+    if (stage == "request")
+        return "A storage request failed. Check permissions, free space and the original receipt before retrying.";
+    return "Check the original storage and installation before retrying.";
+}
 
 void inspectHealth(QWidget *parent, const QJsonObject &instance)
 {

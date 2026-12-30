@@ -40,10 +40,18 @@ pub fn checked(client: &mut Client, action: Action) -> io::Result<Outcome> {
     }
 }
 pub(super) fn storage(client: &mut Client) -> io::Result<Option<StorageFault>> {
-    let Outcome::Storage { fault } = checked(client, Action::Storage {})? else {
+    Ok(storage_status(client)?.0)
+}
+pub(super) fn storage_status(
+    client: &mut Client,
+) -> io::Result<(Option<StorageFault>, Option<StorageStage>)> {
+    let Outcome::Storage { fault, stage } = checked(client, Action::Storage {})? else {
         return Err(invalid());
     };
-    Ok(fault)
+    if stage.is_some() && (fault.is_none() || !client.supports("storage.stage")) {
+        return Err(invalid());
+    }
+    Ok((fault, stage))
 }
 pub(super) fn temporary(
     client: &mut Client,
@@ -195,7 +203,7 @@ fn report(
     presentation: config::Presentation,
 ) -> io::Result<serde_json::Value> {
     let (mut layout, mut now, mut unavailable) = snapshot(client)?;
-    let mut fault = storage(client)?;
+    let (mut fault, mut stage) = storage_status(client)?;
     let mut interrupted = None;
     let focus = if matches!(mode, Listing::Desk { remember: true, .. }) {
         focus::load()
@@ -241,7 +249,8 @@ fn report(
                 }
             }
             Outcome::Refused(Refusal::StorageBlocked) => {
-                fault = Some(storage(client)?.unwrap_or(StorageFault::Unavailable));
+                (fault, stage) = storage_status(client)?;
+                fault.get_or_insert(StorageFault::Unavailable);
             }
             Outcome::Refused(e) => return Err(io::Error::other(format!("{e:?}"))),
             _ => return Err(invalid()),
@@ -295,7 +304,6 @@ fn report(
     report["layout"] = serde_json::to_value(layout)?;
     report["nowMs"] = serde_json::to_value(now)?;
     report["needsReview"] = serde_json::to_value(review)?;
-    report["storageFault"] = serde_json::to_value(fault)?;
     if let Some(count) = temporary_count {
         report["temporaryCount"] = count.into();
     }
@@ -311,12 +319,16 @@ fn report(
             }
             Outcome::Refused(Refusal::Denied | Refusal::Unsupported) => (),
             Outcome::Refused(Refusal::StorageBlocked) => {
-                report["storageFault"] =
-                    serde_json::to_value(storage(client)?.unwrap_or(StorageFault::Unavailable))?;
+                (fault, stage) = storage_status(client)?;
+                fault.get_or_insert(StorageFault::Unavailable);
             }
             Outcome::Refused(e) => return Err(io::Error::other(format!("{e:?}"))),
             _ => return Err(invalid()),
         }
+    }
+    report["storageFault"] = serde_json::to_value(fault)?;
+    if let Some(stage) = stage {
+        report["storageStage"] = serde_json::to_value(stage)?;
     }
     if let Some(prior) = interrupted {
         report["interrupted"] = serde_json::to_value(prior)?;

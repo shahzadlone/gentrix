@@ -5,6 +5,7 @@
 #include "divider_review.h"
 #include "gentrix.h"
 #include "guide.h"
+#include "health.h"
 #include "keys.h"
 #include "method_scope.h"
 #include "palette.h"
@@ -3969,7 +3970,8 @@ private:
         updateLauncher();
         notice->setVisible(storageBlocked || data.contains("interrupted") || (first && data["initialBlocked"].toBool()));
         if (storageBlocked) {
-            notice->setText(QString("Private storage blocked (%1) · No saved launches. Repair storage and restart the node, not the keeper.").arg(fault));
+            notice->setText(QString("Private storage blocked (%1) · No saved launches. %2 After repair restart the node, not the keeper.")
+                                .arg(fault, storageAdvice(data["storageStage"].toString())));
         } else if (data.contains("interrupted")) {
             const auto origin = prior["layout"].toObject()["instance"].toObject();
             notice->setText(savedThrough(prior) + " · " + recovery->text() + " · " +

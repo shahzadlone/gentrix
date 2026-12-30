@@ -324,6 +324,13 @@ The CLI can export the same reviewed report offline. Keep the redacted JSON from
 
 `gentrix storage` reports the node's last known storage fault (`access`, `locked`, `full`, `damaged`, `unavailable` or `null`). When the catalog or layout store cannot be trusted, the desktop shows a warning instead of creating a fresh shell. Live terminals still support `list`, `attach`, `capture`, input and resize under their existing permission rules. Saved launches, tab changes and durable receipt lookups are blocked. A missing reply after dispatch remains `Unknown`, not a failed launch.
 
+`gentrix storage --explain` adds the stage at which this node first blocked storage, when known. **Data health** and `gentrix health --redacted` include the same category (`storageStage`), not file paths or error logs. Older nodes may omit it. A late response does not restore write access. After repair restart **only the node**, not the keeper.
+
+- `runtime` means the pinned storage kit could not be loaded. `open` means opening or verifying private state failed. Check the original mount, permissions, free space and competing writers.
+- `startup_deadline` means startup checks exceeded the wait for rescue access. This does not establish corruption. Check whether the volume and installation are responsive.
+- `request`, `request_deadline` or `worker_stopped` indicate a storage request failure, a missing reply by the deadline or a lost worker. Check the operation ID after repair; a missing reply is not permission to repeat the action.
+- `observation` means a program update could not be recorded. Check live state independently; saved exit information may be incomplete.
+
 If `gentrix-node` reports that it cannot load the pinned DefraDB runtime, repair the installation and restart **only the node**. A missing or invalid kit reports `unavailable` and leaves a first launch uninitialized. Do not remove or recreate storage directories: even empty catalog and layout directories without a valid format marker can be evidence of an interrupted installation.
 
 **Emergency stop** is a separate, interactive choice in **Activity** and **Temporary shells**. Use it when you cannot wait for storage repair or a journal slot. It requests SIGTERM for one verified leader without changing the tab or its hold. The usual stop and end commands never switch to this mode automatically. Release input and size control first. Review the exact pane and process. A changed target, child process, stale confirmation or interrupted paste blocks the request.

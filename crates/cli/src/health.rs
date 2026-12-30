@@ -55,6 +55,8 @@ struct Diagnostics<'a> {
     temporary: Option<usize>,
     emergency_stop: bool,
     storage_fault: Option<StorageFault>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    storage_stage: Option<StorageStage>,
     checkpoint: Comparison,
     saved: Option<Counts>,
     fallback: Option<bool>,
@@ -115,7 +117,7 @@ pub(super) fn show(client: &mut Client, args: &[String]) -> io::Result<()> {
     };
     let observation = events::observe(client, None)?;
     let live = &observation.layout;
-    let storage_fault = tabs::storage(client)?;
+    let (storage_fault, storage_stage) = tabs::storage_status(client)?;
     if storage_fault.is_some() {
         // A fault can latch between reads. Do not show prior admission
         // counts or an apparently intact head as currently verified.
@@ -144,6 +146,7 @@ pub(super) fn show(client: &mut Client, args: &[String]) -> io::Result<()> {
         temporary,
         emergency_stop: client.supports("run.emergency"),
         storage_fault,
+        storage_stage,
         checkpoint,
         saved: saved.as_ref().map(|s| Counts::from(&s.layout)),
         fallback: saved.as_ref().map(|s| s.fallback),

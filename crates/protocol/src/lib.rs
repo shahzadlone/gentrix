@@ -190,6 +190,20 @@ pub enum StorageFault {
     Unavailable,
 }
 
+/// Where the node first blocked durable work. Deadlines identify an
+/// observation limit, not a failed operation, corruption or a broken kit.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageStage {
+    Runtime,
+    Open,
+    StartupDeadline,
+    Request,
+    RequestDeadline,
+    Observation,
+    WorkerStopped,
+}
+
 /// Separate from durable task bindings. Both the name and the allocation
 /// receipt disappear with this keeper; neither is a layout or a grant.
 pub const MAX_TEMPORARIES: usize = 4;
@@ -873,6 +887,8 @@ pub enum Outcome {
     },
     Storage {
         fault: Option<StorageFault>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stage: Option<StorageStage>,
     },
     Footprint {
         catalog: DiskUse,

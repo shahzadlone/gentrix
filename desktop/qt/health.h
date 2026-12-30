@@ -2,5 +2,8 @@
 
 class QWidget;
 class QJsonObject;
+class QString;
+
+QString storageAdvice(const QString &stage);
 
 void inspectHealth(QWidget *parent, const QJsonObject &instance);
