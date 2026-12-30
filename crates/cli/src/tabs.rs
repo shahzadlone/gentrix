@@ -298,6 +298,25 @@ fn report(
     if let Some(count) = temporary_count {
         report["temporaryCount"] = count.into();
     }
+    // The index contains only dates, identities and counts. Loading a full
+    // displaced layout requires a separate exact selection, even on startup.
+    if !matches!(mode, Listing::Parked) && fault.is_none() && client.supports("layout.earlier") {
+        match client.request(Action::EarlierLayouts {})? {
+            Outcome::EarlierLayouts { entries, fallback } => {
+                if !entries.is_empty() || fallback {
+                    report["earlierLayouts"] =
+                        serde_json::json!({"entries":entries, "fallback":fallback});
+                }
+            }
+            Outcome::Refused(Refusal::Denied | Refusal::Unsupported) => (),
+            Outcome::Refused(Refusal::StorageBlocked) => {
+                report["storageFault"] =
+                    serde_json::to_value(storage(client)?.unwrap_or(StorageFault::Unavailable))?;
+            }
+            Outcome::Refused(e) => return Err(io::Error::other(format!("{e:?}"))),
+            _ => return Err(invalid()),
+        }
+    }
     if let Some(prior) = interrupted {
         report["interrupted"] = serde_json::to_value(prior)?;
     }

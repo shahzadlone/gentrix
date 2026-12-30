@@ -6,6 +6,57 @@ use sha2::{Digest, Sha256};
 
 mod file;
 
+fn serial(value: &str) -> io::Result<Revision> {
+    let serial = Revision(value.parse().map_err(|_| invalid())?);
+    if value != serial.0.to_string() {
+        return Err(invalid());
+    }
+    Ok(serial)
+}
+
+pub(super) fn history(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let [generation, boot, keeper, options @ ..] = args else {
+        return Err(invalid());
+    };
+    let remember = match options {
+        [] => false,
+        [flag] if flag == "--remember" => true,
+        _ => return Err(invalid()),
+    };
+    let serial = serial(generation)?;
+    let instance = Instance {
+        boot: boot.parse().map_err(io::Error::other)?,
+        keeper: keeper.parse().map_err(io::Error::other)?,
+    };
+    if !client.supports("layout.earlier") {
+        return print_outcome(Outcome::Refused(Refusal::Unsupported));
+    }
+    match client.request(Action::EarlierLayout { serial, instance })? {
+        Outcome::Saved(Some(cut))
+            if cut.serial == serial
+                && cut.layout.instance == instance
+                && instance != client.instance() =>
+        {
+            let focus = if remember {
+                focus::project(
+                    focus::load(),
+                    &cut.layout,
+                    &cut.later,
+                    &cut.observed_exits,
+                    &cut.observed_losses,
+                )
+            } else {
+                None
+            };
+            print_private(
+                &json!({"instance":client.instance(), "checkpoint":cut, "recoveryFocus":focus, "readOnly":true}),
+            )
+        }
+        Outcome::Refused(reason) => print_outcome(Outcome::Refused(reason)),
+        _ => Err(invalid()),
+    }
+}
+
 pub(super) fn evidence(client: &mut Client, args: &[String]) -> io::Result<()> {
     let [task, generation, options @ .., flag, exact] = args else {
         return Err(invalid());
@@ -13,14 +64,26 @@ pub(super) fn evidence(client: &mut Client, args: &[String]) -> io::Result<()> {
     let Selector::Task(task) = selector(task, false)? else {
         return Err(invalid());
     };
-    let serial = Revision(generation.parse().map_err(|_| invalid())?);
-    if flag != "--target" || *generation != serial.0.to_string() {
+    let serial = serial(generation)?;
+    if flag != "--target" {
         return Err(invalid());
     }
     let key = InterruptedKey {
         task,
         target: serde_json::from_str(exact)?,
         serial,
+    };
+    let (request, options) = match options {
+        [flag, rest @ ..] if flag == "--earlier" => {
+            if !client.supports("layout.earlier") {
+                return print_outcome(Outcome::Refused(Refusal::Unsupported));
+            }
+            (
+                Action::EarlierEvidence as fn(InterruptedKey) -> Action,
+                rest,
+            )
+        }
+        _ => (Action::Interrupted as fn(InterruptedKey) -> Action, options),
     };
     let check = match options {
         [] => None,
@@ -33,7 +96,7 @@ pub(super) fn evidence(client: &mut Client, args: &[String]) -> io::Result<()> {
         }
         _ => return Err(invalid()),
     };
-    let record = match client.request(Action::Interrupted(key))? {
+    let record = match client.request(request(key))? {
         Outcome::Interrupted(record)
             if record.key == key && key.target.instance != client.instance() =>
         {
@@ -52,7 +115,7 @@ pub(super) fn evidence(client: &mut Client, args: &[String]) -> io::Result<()> {
             Err(reason) => return print_outcome(Outcome::Refused(reason)),
         };
         // A slow file read must not publish against a superseded checkpoint.
-        return match client.request(Action::Interrupted(key))? {
+        return match client.request(request(key))? {
             Outcome::Interrupted(fresh) if fresh == record => print_private(&json!({
                 "instance":client.instance(), "evidence":record, "file":file
             })),

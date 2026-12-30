@@ -1158,6 +1158,96 @@ while True: signal.pause()
                          [dict(operation=OP, instance=location['target']['instance'], sameKeeper=False)])
         self.cli('inspect', OP, failure='Stale')
 
+    def test_earlier_layouts_are_bounded_by_keeper_not_by_live_edits(self):
+        from events import Events
+        saved = []
+        for n in range(10):
+            self.cli('space-new', 'Same name')
+            self.cli('open', '--purpose', 'private-label', '--', '/bin/cat')
+            for i in range(3):
+                self.cli('space-new', 'Other ' + str(i))
+            self.restart(cold=True)
+            saved.insert(0, json.loads(self.cli('saved'))['checkpoint'])
+        current = self.cli('open', '--', '/bin/cat')
+        self.restart()
+        live = json.loads(self.cli('tabs'))
+        owner = live['layout']['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        entries = live['earlierLayouts']['entries']
+        self.assertEqual([e['serial'] for e in entries], [s['serial'] for s in saved[:8]])
+        self.assertNotIn('private-label', str(live))
+        self.assertNotIn('Same name', str(live))
+        self.assertNotIn('earlierLayouts', json.loads(self.cli('parked')))
+        self.assertFalse(live['earlierLayouts']['fallback'])
+        self.assertNotIn('interrupted', live)
+        self.assertEqual(Events.connect(self, ['layout.earlier'])(earlier_layouts={}), {'refused':'denied'})
+        with self.assertRaises(EOFError):
+            Events.connect(self, ['layout.saved', 'layout.interrupted'])(earlier_layouts={})
+        def identity(cut):
+            previous = cut['layout']['instance']
+            return previous['boot'], previous['keeper']
+        before = self.cli('saved'), self.cli('journal'), self.status(current)
+        for cut in saved[:8]:
+            result = json.loads(self.cli('recovery-history', cut['serial'], *identity(cut), *guard))
+            self.assertEqual(result['checkpoint'], cut)
+            self.assertTrue(result['readOnly'])
+            self.assertEqual(result['instance'], owner)
+        self.cli('recovery-history', saved[8]['serial'], *identity(saved[8]), *guard, failure='Stale')
+        self.cli('recovery-history', saved[1]['serial'], *identity(saved[0]), *guard, failure='Stale')
+        self.cli('recovery-history', saved[0]['serial'], *identity(saved[0]), '--instance', *identity(saved[0]), failure='Stale')
+        self.assertEqual((self.cli('saved'), self.cli('journal'), self.status(current)), before)
+        # Tear only the history store; the live checkpoint stays authoritative.
+        stop(self.node)
+        store = self.catalog / 'recovery'
+        seals = sorted(store.glob('*.seal'), key=lambda p: int(p.stem.split('-')[1]))
+        self.assertEqual(len(seals), 2)
+        seals[-1].write_bytes(b'torn')
+        self.node = self.service('gentrix-node')
+        older = json.loads(self.cli('tabs'))['earlierLayouts']
+        self.assertTrue(older['fallback'])
+        self.assertEqual(older['entries'][0]['instance'], saved[1]['layout']['instance'])
+        self.cli('recovery-history', saved[0]['serial'], *identity(saved[0]), *guard, failure='Stale')
+        self.assertEqual(self.cli('saved'), before[0])
+        stop(self.node)
+        seals[0].write_bytes(b'torn')
+        self.node = self.service('gentrix-node')
+        self.blocked('damaged', current)
+        self.cli('recovery-history', saved[1]['serial'], *identity(saved[1]), *guard, failure='StorageBlocked')
+        self.assertTrue(all(p.read_bytes() == b'torn' for p in seals))
+
+    def test_earlier_publication_is_idempotent_across_a_torn_live_cutover(self):
+        original = self.cli('open', '--operation', OP, '--', '/bin/cat')
+        location = json.loads(self.cli('address', original))
+        self.cli('recovery-focus', 'save', 'none', 'task:' + location['task'], '--target', json.dumps(location['target']))
+        self.restart(cold=True)
+        prior = json.loads(self.cli('saved'))['checkpoint']
+        self.cli('space-new', 'First replacement')
+        stop(self.node)
+        (self.layouts / 'v1-2.seal').write_bytes(b'torn')
+        self.restart(cold=True)
+        desk = json.loads(self.cli('desk'))
+        self.assertEqual(desk['interrupted'], dict(prior, fallback=True))
+        self.assertNotIn('earlierLayouts', desk)
+        self.cli('space-new', 'Second replacement')
+        self.restart()
+        live = json.loads(self.cli('desk'))
+        entry, = live['earlierLayouts']['entries']
+        self.assertEqual(entry['serial'], prior['serial'])
+        self.assertTrue(entry['fallback'])
+        owner, old = live['layout']['instance'], entry['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        record = json.loads(self.cli('recovery-history', entry['serial'], old['boot'], old['keeper'], '--remember', *guard))
+        self.assertEqual(record['checkpoint'], desk['interrupted'])
+        self.assertEqual(record['recoveryFocus']['target'], location['target'])
+        route = ('task:' + location['task'], entry['serial'])
+        guard = ('--target', json.dumps(location['target']), *guard)
+        facts = json.loads(self.cli('recovery-evidence', *route, '--earlier', *guard))['evidence']
+        self.assertEqual(facts['launchOperation'], OP)
+        self.assertTrue(facts['fallback'])
+        self.cli('recovery-evidence', *route, *guard, failure='Stale')
+        self.cli('recovery-review', *route, *guard, failure='Stale')
+        self.assertEqual(self.cli('list'), '[]')
+
     def test_torn_generation_then_no_good_generation(self):
         first = self.cli('open', '--', '/bin/cat')
         self.cli('open', '--', '/bin/cat')

@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "fetch.h"
+#include "list_activation.h"
 #include "palette.h"
 #include "recovery.h"
 #include "saved_output.h"
@@ -9,6 +10,7 @@
 #include <QDateTime>
 #include <QDialog>
 #include <QHash>
+#include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
@@ -289,9 +291,11 @@ struct Evidence final : QTreeWidgetItem {
     }
 };
 
-QStringList evidenceCommand(const QJsonObject &instance, const QJsonObject &key, const QString &project = {})
+QStringList evidenceCommand(const QJsonObject &instance, const QJsonObject &key, bool earlier, const QString &project = {})
 {
     QStringList args{"recovery-evidence", "task:" + key["task"].toString(), key["serial"].toString()};
+    if (earlier)
+        args << "--earlier";
     if (!project.isEmpty())
         args << "--file" << project;
     args << "--target" << QString::fromUtf8(QJsonDocument(key["target"].toObject()).toJson(QJsonDocument::Compact))
@@ -301,8 +305,8 @@ QStringList evidenceCommand(const QJsonObject &instance, const QJsonObject &key,
 
 class FileCheck final : public QDialog {
 public:
-    FileCheck(QWidget *parent, const QJsonObject &owner, const QJsonObject &evidence, const QString &root)
-        : QDialog(parent), instance(owner), record(evidence)
+    FileCheck(QWidget *parent, const QJsonObject &owner, const QJsonObject &evidence, const QString &root, bool earlier)
+        : QDialog(parent), instance(owner), record(evidence), earlier(earlier)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -362,7 +366,7 @@ private:
         QJsonObject request{{"path", path->text()}};
         if (!expected->text().isEmpty())
             request["sha256"] = expected->text();
-        const auto args = evidenceCommand(instance, record["key"].toObject(), record["project"].toString());
+        const auto args = evidenceCommand(instance, record["key"].toObject(), earlier, record["project"].toString());
         fetch(this, args, [this](const QJsonObject &data) {
             path->setReadOnly(false);
             expected->setReadOnly(false);
@@ -390,6 +394,7 @@ private:
         }, QJsonDocument(request).toJson(QJsonDocument::Compact));
     }
     const QJsonObject instance, record;
+    const bool earlier;
     QLineEdit *path = new QLineEdit, *expected = new QLineEdit;
     QPlainTextEdit *result = new QPlainTextEdit;
     QPushButton *inspect = new QPushButton("Check file");
@@ -402,6 +407,7 @@ public:
     RecoveryCard(QWidget *parent, const Evidence &item, const QJsonObject &checkpoint, const QJsonObject &owner)
         : QDialog(parent), instance(owner), project(item.project), serial(checkpoint["serial"].toString()),
           saved(checkpoint["savedUnixMs"].toString()), fallback(checkpoint["fallback"].toBool()),
+          earlier(checkpoint["earlier"].toBool()),
           key{{"task", item.task}, {"target", item.target}, {"serial", serial}}, later(item.later), observed(item.observed), loss(item.loss)
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -441,7 +447,7 @@ public:
         file->setObjectName("checkRecoveryFile");
         file->setAutoDefault(false);
         actions->addWidget(file);
-        connect(file, &QPushButton::clicked, this, [this] { new FileCheck(this, instance, checked, root); });
+        connect(file, &QPushButton::clicked, this, [this] { new FileCheck(this, instance, checked, root, earlier); });
         refresh->setObjectName("refreshEvidence");
         refresh->setAutoDefault(false);
         actions->addWidget(refresh);
@@ -464,7 +470,7 @@ private:
         history->setEnabled(false);
         folder->setEnabled(false);
         file->hide();
-        fetch(this, evidenceCommand(instance, key), [this](const QJsonObject &data) {
+        fetch(this, evidenceCommand(instance, key, earlier), [this](const QJsonObject &data) {
             refresh->setEnabled(true);
             const auto record = data["evidence"].toObject();
             // Historical references have their own exact-target checks. A
@@ -538,7 +544,7 @@ private:
 
     const QJsonObject instance;
     const QString project, serial, saved;
-    const bool fallback;
+    const bool fallback, earlier;
     const QJsonObject key, later, observed, loss;
     QJsonObject checked;
     QString root;
@@ -561,7 +567,7 @@ public:
         resize(690, 480);
         auto *box = new QVBoxLayout(this);
         auto *scope = new QLabel("A new job in the live Home space · Not a resume or a rerun. The next saved layout "
-                                 "will describe the new desk. The interrupted snapshot remains visible in this window only.");
+                                 "will describe the new desk. Check Earlier layouts for retained snapshots.");
         scope->setWordWrap(true);
         box->addWidget(scope);
         details->setObjectName("freshShellDetails");
@@ -644,7 +650,7 @@ public:
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("recoveryDialog");
-        setWindowTitle("Interrupted layout · Local · Read only");
+        setWindowTitle(checkpoint["earlier"].toBool() ? "Earlier layout · Local · Read only" : "Interrupted layout · Local · Read only");
         resize(890, 590);
         deskStyle(this, R"(
             QTreeWidget { background: palette(base); border: 1px solid palette(mid); padding: 5px; }
@@ -921,4 +927,99 @@ void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate)
 void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map, RecoveryLaunch launch)
 {
     new Recovery(parent, checkpoint, std::move(map), std::move(launch));
+}
+
+void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const QJsonObject &index, PreviewMap map, bool remember)
+{
+    auto *dialog = new QDialog(parent);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setObjectName("earlierDialog");
+    dialog->setWindowTitle("Earlier layouts · Local · Read only");
+    dialog->resize(780, 360);
+    auto *box = new QVBoxLayout(dialog);
+    auto *note = new QLabel("Last saved placement from each earlier keeper. Up to eight layouts or 512 KiB. "
+                            "Inspecting a layout never opens a shell or changes the live desk.");
+    note->setWordWrap(true);
+    box->addWidget(note);
+    if (index["fallback"].toBool()) {
+        auto *warning = new QLabel("History fallback · A newer history generation was incomplete. Some layouts may be missing.");
+        warning->setWordWrap(true);
+        box->addWidget(warning);
+    }
+    auto *rows = new QTreeWidget;
+    rows->setObjectName("earlierRows");
+    rows->setAccessibleName("Earlier keeper layouts, newest first");
+    rows->setRootIsDecorated(false);
+    rows->setHeaderLabels({"Generation", "Saved through (UTC)", "Spaces", "Tabs", "Panes", "Original keeper"});
+    rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    for (const auto &value : index["entries"].toArray()) {
+        const auto entry = value.toObject();
+        const auto keeper = entry["instance"].toObject()["keeper"].toString();
+        const auto date = QDateTime::fromMSecsSinceEpoch(entry["savedUnixMs"].toString().toLongLong()).toUTC().toString(Qt::ISODateWithMs);
+        auto *row = new QTreeWidgetItem(rows, {entry["serial"].toString(), date + (entry["fallback"].toBool() ? " · Fallback" : ""),
+            QString::number(entry["spaces"].toInt()), QString::number(entry["tabs"].toInt()), QString::number(entry["panes"].toInt()), keeper});
+        row->setData(0, Qt::UserRole, entry);
+    }
+    box->addWidget(rows, 1);
+    auto *status = new QLabel;
+    status->setObjectName("earlierStatus");
+    status->setWordWrap(true);
+    status->setTextFormat(Qt::PlainText);
+    box->addWidget(status);
+    auto *actions = new QHBoxLayout;
+    auto *inspect = new QPushButton("Inspect layout…"), *close = new QPushButton("Close");
+    inspect->setObjectName("inspectEarlier");
+    inspect->setAutoDefault(false);
+    inspect->setEnabled(false);
+    close->setAutoDefault(false);
+    actions->addStretch();
+    actions->addWidget(inspect);
+    actions->addWidget(close);
+    box->addLayout(actions);
+    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+    // Consume the whole stroke on the tree. Qt may propagate an activated
+    // item's Return to the dialog before the asynchronous lookup completes.
+    class Activation final : public QObject {
+    public:
+        Activation(QTreeWidget *rows, QPushButton *button) : QObject(rows), choice(rows, button) {}
+        bool eventFilter(QObject *object, QEvent *event) override { return choice.filter(object, event); }
+        ListActivation choice;
+    };
+    auto *activation = new Activation(rows, inspect);
+    rows->installEventFilter(activation);
+    QObject::connect(rows, &QTreeWidget::currentItemChanged, dialog, [status, inspect, activation](QTreeWidgetItem *item) {
+        activation->choice.cancel();
+        inspect->setEnabled(item != nullptr);
+        status->setText(item ? "Original boot: " + item->data(0, Qt::UserRole).toJsonObject()["instance"].toObject()["boot"].toString() : QString());
+    });
+    QObject::connect(rows, &QTreeWidget::itemDoubleClicked, dialog, [inspect] { inspect->click(); });
+    QObject::connect(inspect, &QPushButton::clicked, dialog, [dialog, rows, status, inspect, instance, map, remember] {
+        const auto entry = rows->currentItem()->data(0, Qt::UserRole).toJsonObject();
+        const auto original = entry["instance"].toObject();
+        QStringList args{"recovery-history", entry["serial"].toString(), original["boot"].toString(), original["keeper"].toString()};
+        if (remember) args << "--remember";
+        args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
+        rows->setEnabled(false);
+        inspect->setEnabled(false);
+        status->setText("Checking the selected layout…");
+        fetch(dialog, args, [dialog, rows, status, inspect, instance, original, map, entry](const QJsonObject &data) {
+            rows->setEnabled(true);
+            rows->setFocus();
+            inspect->setEnabled(true);
+            auto cut = data["checkpoint"].toObject();
+            if (data["instance"] != instance || !data["readOnly"].toBool() || original == instance ||
+                cut["layout"].toObject()["instance"] != original || cut["serial"] != entry["serial"] ||
+                cut["savedUnixMs"] != entry["savedUnixMs"] || cut["fallback"] != entry["fallback"]) {
+                status->setText("Layout unavailable. Refresh the desk and select it again. No other layout was opened.");
+                return;
+            }
+            status->setText("Original boot: " + original["boot"].toString());
+            cut["earlier"] = true;
+            cut["recoveryFocus"] = data["recoveryFocus"];
+            inspectRecovery(dialog, cut, map, {instance, {}});
+        });
+    });
+    rows->setCurrentItem(rows->topLevelItem(0));
+    rows->setFocus();
+    dialog->open();
 }

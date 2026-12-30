@@ -291,6 +291,22 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('list')), [])
         self.assertFalse(desk.exists())
         self.assertEqual(self.cli('journal'), after)
+        self.cli('space-new', 'Live')
+        self.cli('space-new', 'Another')
+        after_edits = self.cli('journal')
+        self.configure(CLI)
+        live = json.loads(self.cli('tabs'))
+        entry, = live['earlierLayouts']['entries']
+        self.assertEqual(entry['instance'], checkpoint['layout']['instance'])
+        for secret in [*names, x['documentId'], y['requestId'], 'private-history-', str(desk)]:
+            self.assertNotIn(secret, str(live))
+        for location, expected in [(a, plan['request']), (b, second['request'])]:
+            task, *target = address(location)
+            facts = json.loads(self.cli('recovery-evidence', task, checkpoint['serial'], '--earlier', *target, *guard))['evidence']
+            self.assertEqual(facts['references']['gents'], 'recorded')
+            self.assertEqual(linked(location), expected)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(self.cli('journal'), after_edits)
 
     def test_two_private_map_bookmarks_and_no_latest_session_fallback(self):
         import bookmarks

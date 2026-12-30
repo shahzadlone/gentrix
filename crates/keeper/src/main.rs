@@ -428,6 +428,9 @@ impl Keeper {
             | Action::Footprint {}
             | Action::Saved {}
             | Action::Interrupted(_)
+            | Action::EarlierLayouts {}
+            | Action::EarlierLayout { .. }
+            | Action::EarlierEvidence(_)
             | Action::Journal {}
             | Action::Pending {} => {
                 return Err(Refusal::Unsupported);

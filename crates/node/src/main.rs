@@ -13,6 +13,7 @@ use std::{
 };
 mod admission;
 mod create_file;
+mod earlier;
 mod exits;
 mod gents;
 mod history_link;
@@ -116,6 +117,9 @@ enum Transaction {
     Inspect(OperationId),
     Saved,
     Interrupted(InterruptedKey),
+    EarlierLayouts,
+    EarlierLayout(Revision, Instance),
+    EarlierEvidence(InterruptedKey),
     Publish(OperationId, String, Box<Outcome>, Option<Layout>),
 }
 enum Decision {
@@ -344,6 +348,23 @@ fn transact(
     match tx {
         Transaction::Saved => Ok(Decision::Known(Outcome::Saved(storage.snapshot()?))),
         Transaction::Interrupted(key) => Ok(Decision::Known(storage.interrupted(instance, key)?)),
+        Transaction::EarlierLayouts => Ok(Decision::Known(storage.earlier.list(storage.head))),
+        Transaction::EarlierLayout(serial, owner) => Ok(Decision::Known(
+            match storage.earlier.get(storage.head, serial, owner)? {
+                Some(cut) => Outcome::Saved(Some(cut)),
+                None => Outcome::Refused(Refusal::Stale),
+            },
+        )),
+        Transaction::EarlierEvidence(key) => {
+            let saved = storage
+                .earlier
+                .get(storage.head, key.serial, key.target.instance)?;
+            Ok(Decision::Known(storage.evidence(
+                instance,
+                key,
+                saved.as_deref(),
+            )))
+        }
         Transaction::Journal => Ok(Decision::Known(Outcome::Journal(journal::limits(
             storage.db.remaining(),
         )))),
@@ -455,7 +476,14 @@ fn transact(
                             return Err(io::ErrorKind::InvalidData.into());
                         }
                     }
-                    _ => {
+                    prior => {
+                        // Publish the displaced keeper first. A failed cutover
+                        // must leave at least one durable copy of its tree.
+                        if let Some(old) = prior
+                            && old.layout.instance != instance
+                        {
+                            storage.earlier.retain(*old)?;
+                        }
                         let head = storage.store.publish(&serde_json::to_string(&layout)?)?;
                         storage.head = Some(Revision(head.serial));
                     }
@@ -619,6 +647,11 @@ impl Writer {
             Action::Pending {} => return catalog_only(Transaction::Pending),
             Action::Saved {} => return catalog_only(Transaction::Saved),
             Action::Interrupted(key) => return catalog_only(Transaction::Interrupted(key)),
+            Action::EarlierLayouts {} => return catalog_only(Transaction::EarlierLayouts),
+            Action::EarlierLayout { serial, instance } => {
+                return catalog_only(Transaction::EarlierLayout(serial, instance));
+            }
+            Action::EarlierEvidence(key) => return catalog_only(Transaction::EarlierEvidence(key)),
             Action::GentsLinked { task, target } => {
                 return catalog_only(Transaction::Linked(task, target, history_link::Kind::Gents));
             }
@@ -967,6 +1000,9 @@ fn main() -> io::Result<()> {
                     | Action::GentsLink { .. }
                     | Action::GentsLinked { .. }
                     | Action::GentsLinkCheck { .. }
+                    | Action::EarlierLayouts {}
+                    | Action::EarlierLayout { .. }
+                    | Action::EarlierEvidence(_)
                     | Action::SaveFolder { .. }
                     | Action::SavedFolder { .. }
                     | Action::BuildGate {

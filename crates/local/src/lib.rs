@@ -398,6 +398,7 @@ fn node_only(name: &str) -> bool {
         name,
         "operation.pending"
             | "layout.interrupted"
+            | "layout.earlier"
             | "layout.references"
             | "layout.later"
             | "layout.exits"
@@ -497,6 +498,9 @@ fn method(action: &Action) -> &'static str {
         Action::Edit(_) => "tab.edit",
         Action::Saved {} => "layout.saved",
         Action::Interrupted(_) => "layout.interrupted",
+        Action::EarlierLayouts {} | Action::EarlierLayout { .. } | Action::EarlierEvidence(_) => {
+            "layout.earlier"
+        }
         Action::SaveFolder { .. } | Action::SavedFolder { .. } => "layout.folder",
         Action::Storage {} | Action::KeeperWitness {} => "storage.status",
         Action::Footprint {} => "storage.footprint",

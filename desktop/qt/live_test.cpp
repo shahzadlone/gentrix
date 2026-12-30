@@ -15762,23 +15762,50 @@ private slots:
 
     void interruptedLayout()
     {
-        const bool ended = panes[0] == "ended";
-        const bool fallback = panes[0] == "fallback" || ended;
-        auto desk = makeDesk({}, fallback && !ended);
+        const bool earlier = panes[0].startsWith("earlier-");
+        const bool ended = panes[0].endsWith("ended");
+        const bool fallback = panes[0].endsWith("fallback") || ended;
+        auto desk = makeDesk({}, earlier || (fallback && !ended));
         desk->show();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
-        auto *recovery = desk->findChild<QPushButton *>("interruptedLayout");
+        auto *recovery = desk->findChild<QPushButton *>(earlier ? "earlierLayouts" : "interruptedLayout");
         QTRY_VERIFY(recovery && recovery->isVisible());
         auto *refresh = desk->findChild<QPushButton *>("refreshDesk");
         QTest::mouseClick(refresh, Qt::LeftButton);
         QTRY_VERIFY(refresh->isEnabled());
         QVERIFY(recovery->isVisible());
         auto *live = desk->findChild<QListWidget *>("spaceList");
-        QCOMPARE(live->count(), 1);
-        QVERIFY(!desk->findChild<QPlainTextEdit *>());
+        QCOMPARE(live->count(), earlier ? 2 : 1);
+        if (earlier) {
+            // The live terminal owns its editor. No historical pane or
+            // recovery details should be opened just by listing the cuts.
+            QVERIFY(!desk->findChild<QWidget *>(panes[1]));
+            QVERIFY(!desk->findChild<QPlainTextEdit *>("recoveryDetails"));
+            QVERIFY(!desk->findChild<QPlainTextEdit *>("recoveryEvidence"));
+        } else {
+            QVERIFY(!desk->findChild<QPlainTextEdit *>());
+        }
         for (int pass = 0; pass < 2; ++pass) {
             QTest::mouseClick(recovery, Qt::LeftButton);
             QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *picker = QApplication::activeModalWidget();
+            if (earlier) {
+                QCOMPARE(picker->objectName(), "earlierDialog");
+                auto *versions = picker->findChild<QTreeWidget *>("earlierRows");
+                QCOMPARE(versions->topLevelItemCount(), 1);
+                QCOMPARE(versions->currentItem()->text(0), panes[4]);
+                QCOMPARE(versions->currentItem()->text(5), panes[3]);
+                auto *inspect = picker->findChild<QPushButton *>("inspectEarlier");
+                QVERIFY(inspect->isEnabled());
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty() && ended) QVERIFY(picker->grab().save(capture + ".earlier-list.png", "PNG"));
+                QTest::keyPress(versions, Qt::Key_Return);
+                QCOMPARE(QApplication::activeModalWidget(), picker);
+                QVERIFY(inspect->isEnabled());
+                QTest::keyRelease(versions, Qt::Key_Return);
+                QVERIFY(!inspect->isEnabled());
+                QTRY_VERIFY_WITH_TIMEOUT(QApplication::activeModalWidget() && QApplication::activeModalWidget() != picker, 3000);
+            }
             auto *dialog = QApplication::activeModalWidget();
             QCOMPARE(dialog->objectName(), "recoveryDialog");
             const auto stamp = dialog->findChild<QLabel *>("recoveryTime")->text();
@@ -15786,7 +15813,7 @@ private slots:
             QVERIFY2(stamp.endsWith(" · Generation " + panes[4]), qPrintable(stamp));
             QCOMPARE(stamp.contains("Fallback"), fallback);
             auto *fresh = dialog->findChild<QPushButton *>("reviewFreshShell");
-            QCOMPARE(fresh->isVisible(), (!fallback || ended) && !pass);
+            QCOMPARE(fresh->isVisible(), !earlier && (!fallback || ended) && !pass);
             const auto facts = dialog->findChild<QLabel *>("recoveryFacts")->text();
             QVERIFY(facts.contains(panes[3]) && facts.contains("unverified"));
             auto *rows = dialog->findChild<QTreeWidget *>("recoveryTree");
@@ -15828,7 +15855,9 @@ private slots:
                 QVERIFY(text.contains("After this snapshot: End recorded") && text.contains(QString(32, '2')));
                 QVERIFY(!fresh->isEnabled());
             }
-            if (!capture.isEmpty() && fallback && !pass)
+            if (!capture.isEmpty() && earlier && ended)
+                QVERIFY(dialog->grab().save(capture + ".earlier-end.png", "PNG"));
+            else if (!capture.isEmpty() && fallback && !pass)
                 QVERIFY(dialog->grab().save(capture + (ended ? ".prior-end.png" : ".recovery.png"), "PNG"));
             if (!pass) {
                 QVERIFY(check->isEnabled());
@@ -15862,8 +15891,12 @@ private slots:
                 QCOMPARE(QApplication::clipboard()->text(), "task:" + panes[2]);
             }
             QTest::keyClick(rows, Qt::Key_Escape);
+            if (earlier) {
+                QTRY_COMPARE(QApplication::activeModalWidget(), picker);
+                QTest::keyClick(picker, Qt::Key_Escape);
+            }
             QTRY_VERIFY(!QApplication::activeModalWidget());
-            if (pass || fallback)
+            if (earlier || pass || fallback)
                 break;
             // An unrelated live edit advances storage. The old layout stays
             // inspectable in this window without entering the current tree.

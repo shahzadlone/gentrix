@@ -350,6 +350,22 @@ class Desktop(runtime.LocalDesk):
             self.assertNotIn('interrupted', live)
             self.assertEqual([s['name'] for s in live['layout']['spaces']], ['New live space'])
         self.cli('address', 'task:' + location['task'], failure='Missing')
+        if fallback:
+            self.cli('space-new', 'New live space')
+        # Rotate both generations of the live checkpoint, then lose the
+        # coordinator and every window that held a copy of the first tree.
+        current = self.cli('open', '--', '/bin/cat')
+        self.cli('send', current, data=b'untouched-draft')
+        self.cli('wait-output', current, '3', '--screen', 'untouched-draft')
+        runtime.stop(self.node)
+        self.node = self.service('gentrix-node')
+        before = self.cli('saved'), self.cli('pending'), self.cli('journal'), self.status(current)
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--interrupted', 'earlier-' + mode,
+                right, location['task'], checkpoint['layout']['instance']['keeper'], checkpoint['serial'],
+                saved.isoformat(timespec='milliseconds').replace('+00:00', 'Z')],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.cli('saved'), self.cli('pending'), self.cli('journal'), self.status(current)), before)
+        self.assertEqual(self.cli('capture', current), 'untouched-draft')
 
     def test_recovery_focus_never_claims_input_or_recovers_a_parked_tab(self):
         first = self.cli('open', '--', '/bin/cat')

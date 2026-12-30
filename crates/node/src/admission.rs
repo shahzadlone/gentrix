@@ -21,6 +21,7 @@ pub(super) fn fault(error: &io::Error) -> StorageFault {
 pub(super) struct Storage {
     pub db: Catalog,
     pub store: Store,
+    pub earlier: earlier::Earlier,
     pub roots: Roots,
     pub head: Option<Revision>,
     pub projects: Vec<Project>,
@@ -76,26 +77,35 @@ impl Roots {
 
 impl Storage {
     pub fn check(&self) -> io::Result<()> {
-        self.roots.check()
+        self.roots.check()?;
+        self.earlier.check()
     }
     pub fn interrupted(&self, instance: Instance, key: InterruptedKey) -> io::Result<Outcome> {
+        Ok(self.evidence(instance, key, self.snapshot()?.as_deref()))
+    }
+    pub fn evidence(
+        &self,
+        instance: Instance,
+        key: InterruptedKey,
+        saved: Option<&SavedLayout>,
+    ) -> Outcome {
         let stale = Outcome::Refused(Refusal::Stale);
-        let Some(saved) = self.snapshot()? else {
-            return Ok(stale);
+        let Some(saved) = saved else {
+            return stale;
         };
         let layout = &saved.layout;
         if layout.instance == instance
             || key.target.instance != layout.instance
             || key.serial != saved.serial
         {
-            return Ok(stale);
+            return stale;
         }
         let Some(binding) = layout
             .tasks
             .iter()
             .find(|b| b.task == key.task && b.run == key.target.run)
         else {
-            return Ok(stale);
+            return stale;
         };
         let placement = if let Some(pane) = layout.closed.iter().find(|p| p.target == key.target) {
             InterruptedPlacement::Removed {
@@ -115,7 +125,7 @@ impl Storage {
                 InterruptedPlacement::Open
             }
         } else {
-            return Ok(stale);
+            return stale;
         };
         let launch_operation = self
             .openings
@@ -124,7 +134,7 @@ impl Storage {
             .flatten()
             .filter(|(target, _)| *target == key.target)
             .map(|(_, op)| op);
-        Ok(Outcome::Interrupted(Box::new(InterruptedEvidence {
+        Outcome::Interrupted(Box::new(InterruptedEvidence {
             key,
             saved_unix_ms: saved.saved_unix_ms,
             fallback: saved.fallback,
@@ -143,7 +153,7 @@ impl Storage {
                 .iter()
                 .find(|f| f.target == key.target)
                 .copied(),
-        })))
+        }))
     }
 
     pub fn snapshot(&self) -> io::Result<Option<Box<SavedLayout>>> {
@@ -293,7 +303,8 @@ pub(super) fn open_at(
                     if Some(target.instance) == prior || target.instance == instance {
                         exits.restore(target, operation, record.observation, instance)?;
                     }
-                    if Some(target.instance) == prior {
+                    // Older cuts still resolve their original launch receipt.
+                    if target.instance != instance {
                         openings
                             .entry(target.run)
                             .and_modify(|entry| *entry = None)
@@ -344,9 +355,16 @@ pub(super) fn open_at(
     {
         return Err(damaged());
     }
+    let earlier = earlier::Earlier::open(
+        catalog.join("recovery"),
+        instance,
+        checkpoint.as_deref(),
+        &projects,
+    )?;
     Ok(Storage {
         db,
         store,
+        earlier,
         roots: Roots {
             identity: identity(&dir)?,
             root: dir,

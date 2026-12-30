@@ -11,7 +11,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const MAX_JSON: usize = 512 * 1024;
+pub const MAX_JSON: usize = 512 * 1024;
 const SEAL_BYTES: usize = 8 + 32;
 // A third generation can exist between preparing a publication and pruning.
 const MAX_GENERATIONS: usize = 3;

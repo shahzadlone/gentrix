@@ -57,6 +57,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertIn('terminal.key', names)
         self.assertIn('operation.pending', names)
         self.assertIn('layout.interrupted', names)
+        self.assertIn('layout.earlier', names)
         self.assertIn('gents.requests', names)
         self.assertIn('gents.updates', names)
         self.assertIn('gents.link_check', names)

@@ -687,6 +687,12 @@ pub enum Action {
     KeeperWitness {},
     Saved {},
     Interrupted(InterruptedKey),
+    EarlierLayouts {},
+    EarlierLayout {
+        serial: Revision,
+        instance: Instance,
+    },
+    EarlierEvidence(InterruptedKey),
     ReviewArrangement {
         tab: TabId,
         expected: Revision,
@@ -875,6 +881,10 @@ pub enum Outcome {
     KeeperWitness(Vec<(OperationId, [u8; 32])>),
     Saved(Option<Box<SavedLayout>>),
     Interrupted(Box<InterruptedEvidence>),
+    EarlierLayouts {
+        entries: Vec<EarlierLayout>,
+        fallback: bool,
+    },
     ArrangementReview(Box<ArrangementReview>),
     Changed(Changed),
     Emergency(EmergencyReceipt),

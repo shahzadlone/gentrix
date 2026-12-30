@@ -1701,7 +1701,19 @@ public:
         deskStyle(recovery, "color: palette(link-visited)");
         recovery->hide();
         place->addWidget(recovery);
-        connect(recovery, &QPushButton::clicked, this, [this] {
+        const PreviewMap savedMap = [this](const QJsonObject &tab, const QString &pane) {
+            return Page::diagram(this->pages->window()->palette(), tab, true, nullptr, pane, {}, QSize(200, 112));
+        };
+        earlier = new QPushButton("Earlier layouts…");
+        earlier->setObjectName("earlierLayouts");
+        earlier->setToolTip("Inspect saved placements from earlier keepers. No work is restarted.");
+        earlier->hide();
+        place->addWidget(earlier);
+        connect(earlier, &QPushButton::clicked, this, [this, savedMap] {
+            const auto owner = snapshot["layout"].toObject()["instance"].toObject();
+            inspectEarlierLayouts(earlier->window(), owner, snapshot["earlierLayouts"].toObject(), savedMap, !this->readOnly);
+        });
+        connect(recovery, &QPushButton::clicked, this, [this, savedMap] {
             RecoveryLaunch launch;
             if (!storageBlocked && snapshot.contains("interrupted"))
                 launch.instance = snapshot["layout"].toObject()["instance"].toObject();
@@ -1715,9 +1727,7 @@ public:
                     run(std::move(command));
                 };
             }
-            inspectRecovery(recovery->window(), prior, [this](const QJsonObject &tab, const QString &pane) {
-                return Page::diagram(this->pages->window()->palette(), tab, true, nullptr, pane, {}, QSize(200, 112));
-            }, std::move(launch));
+            inspectRecovery(recovery->window(), prior, savedMap, std::move(launch));
         });
         connect(search, &QPushButton::clicked, this, [this] {
             if (this->fence.composing)
@@ -3078,6 +3088,7 @@ private:
             }
             finishRelease();
             refresh.stop();
+            earlier->setVisible(data["earlierLayouts"].isObject());
             // Keep the dated evidence in this window even if new live work
             // subsequently advances the checkpoint. Never merge the two trees.
             if (prior.isEmpty() && data["interrupted"].isObject()) {
@@ -3466,7 +3477,7 @@ private:
     }
     QSet<QString> interruptedRuns, dismissed;
     QPushButton *interruptions = new QPushButton;
-    QPushButton *search, *back, *forward, *last, *recovery, *activity, *temporary;
+    QPushButton *search, *back, *forward, *last, *recovery, *earlier, *activity, *temporary;
     bool safeKeys = qEnvironmentVariable("GENTRIX_SAFE_KEYS") == "1";
     QJsonObject builtins, profileKeys;
     QPushButton *restoreKeys;

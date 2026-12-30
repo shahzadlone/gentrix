@@ -455,6 +455,17 @@ pub struct Changed {
     pub stops: Vec<Stop>,
 }
 
+// Listing older keepers does not read their project or conversation links.
+record!(EarlierLayout {
+    instance: Instance,
+    serial: Revision,
+    saved_unix_ms: Revision,
+    fallback: bool,
+    spaces: u16,
+    tabs: u16,
+    panes: u16,
+});
+
 record!(InterruptedKey {
     task: TaskId,
     target: Target,
