@@ -1,5 +1,9 @@
 #pragma once
 
+#include "fetch.h"
+
+#include <QDateTime>
+#include <QJsonArray>
 #include <QDialog>
 #include <QJsonObject>
 #include <QLabel>
@@ -50,8 +54,10 @@ public:
         refresh();
     }
 
-    void offer(QDialog *preview, QPushButton *keep, QLabel *state, const QJsonObject &key, const QString &source)
+    void offer(QDialog *preview, QPushButton *keep, QLabel *state, const QStringList &guard, const QString &id,
+               const QJsonObject &selection, const QString &source)
     {
+        const QJsonObject key{{"instance", QJsonArray::fromStringList(guard)}, {"project", id}, {"selection", selection}};
         const bool duplicate = existing(key);
         keep->setText(duplicate ? "Show kept snapshot" : "Keep snapshot");
         keep->setToolTip("Keep this version in a separate read-only window until you close it or this desk");
@@ -61,7 +67,7 @@ public:
             state->setText(state->text() + "\nFour snapshots kept. Close one before keeping another.");
             return;
         }
-        connect(keep, &QPushButton::clicked, this, [this, preview, keep, state, key, source] {
+        connect(keep, &QPushButton::clicked, this, [=, this] {
             if (auto *other = existing(key)) {
                 preview->reject();
                 visit(other);
@@ -75,8 +81,23 @@ public:
             preview->setAttribute(Qt::WA_QuitOnClose, false);
             preview->setObjectName("keptFilePreview");
             preview->setWindowTitle("Files · Kept snapshot " + number);
-            keep->hide();
-            state->setText("Kept " + number + " · " + state->text() + " · Not live. The file may have changed.");
+            const auto labelState = "Kept " + number + " · " + state->text() + " · Not live. ";
+            state->setText(labelState + "The file may have changed.");
+            keep->setObjectName("checkFileVersion");
+            keep->setText("Check version");
+            keep->setToolTip("Check the original project, path and file metadata without reading the contents");
+            connect(keep, &QPushButton::clicked, preview, [=] {
+                keep->setEnabled(false);
+                state->setText(labelState + "Checking metadata…");
+                fetch(preview, QStringList{"files-check", id} + guard, [=](const QJsonObject &data) {
+                    const auto observed = QDateTime::currentDateTime().toString(Qt::ISODate);
+                    const bool match = data["project"] == id && data["selection"] == selection && data["matched"] == true;
+                    const auto message = match ? "Metadata matched" : data["refused"] == "stale"
+                        ? "File, root or desk changed or unavailable" : "Cannot verify original file";
+                    state->setText(labelState + message + " · " + observed);
+                    keep->setEnabled(true);
+                }, QJsonDocument(selection).toJson(QJsonDocument::Compact));
+            });
             auto label = source;
             label.replace('\n', " · ").replace('&', "&&");
             auto *action = menu()->addAction(number + " · " + label);
@@ -94,6 +115,6 @@ public:
             });
             refresh();
             preview->show();
-        });
+        }, Qt::SingleShotConnection);
     }
 };

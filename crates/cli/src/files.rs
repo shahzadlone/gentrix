@@ -2,7 +2,7 @@
 //! as a pathspec, a URL, a shell command or a path outside the saved root.
 mod find;
 use super::*;
-use crate::project_file::{Content, Name, Regular, beneath, request, version};
+use crate::project_file::{Name, Regular, beneath, request, version};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use gentrix_local::project;
 use serde::{Deserialize, Serialize};
@@ -59,11 +59,11 @@ struct Page<'a> {
 }
 
 #[derive(Serialize)]
-struct Preview {
+struct Observation<T> {
     project: ProjectId,
     selection: Key,
     #[serde(flatten)]
-    content: Content,
+    evidence: T,
 }
 
 fn decode(key: &Key) -> Result<CString, Refusal> {
@@ -295,7 +295,10 @@ fn inspect(project: &Project) -> Result<Page<'_>, Refusal> {
     })
 }
 
-fn read(project: &Project) -> Result<Preview, Refusal> {
+fn observe<T: Serialize>(
+    project: &Project,
+    inspect: impl FnOnce(&Regular<'_>) -> Result<T, Refusal>,
+) -> Result<Observation<T>, Refusal> {
     let selection: Key = request()?;
     let path = decode(&selection)?;
     let root = project::pin(project)?;
@@ -303,12 +306,12 @@ fn read(project: &Project) -> Result<Preview, Refusal> {
     if stamp(project, &selection.path, &file.before)? != selection.version {
         return Err(Refusal::Stale);
     }
-    let content = file.content()?;
+    let evidence = inspect(&file)?;
     file.verify(&project::pin(project).map_err(|_| Refusal::Stale)?)?;
-    Ok(Preview {
+    Ok(Observation {
         project: project.id,
         selection,
-        content,
+        evidence,
     })
 }
 
@@ -339,5 +342,12 @@ pub(super) fn search(client: &mut Client, id: &str) -> io::Result<()> {
 
 pub(super) fn preview(client: &mut Client, id: &str) -> io::Result<()> {
     let project = projects::resolve(client, id.parse().map_err(io::Error::other)?)?;
-    publish(client, &project, read(&project))
+    publish(client, &project, observe(&project, |file| file.content()))
+}
+
+pub(super) fn check(client: &mut Client, id: &str) -> io::Result<()> {
+    let project = projects::resolve(client, id.parse().map_err(io::Error::other)?)?;
+    // Both observations use O_PATH. Never reopen the held descriptor for data.
+    let result = observe(&project, |_| Ok(serde_json::json!({"matched": true})));
+    publish(client, &project, result)
 }

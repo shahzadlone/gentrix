@@ -1,6 +1,7 @@
 """Machine-local directory adoption and explicit shell launch through real services."""
 from concurrent.futures import ThreadPoolExecutor
 import base64
+import ctypes
 import hashlib
 import json
 import os
@@ -110,6 +111,57 @@ class Projects(LocalDesk):
         root.mkdir()
         self.assertEqual(invoke({}, 'Stale'), {'refused':'stale'})
         self.assertEqual(read(rows[b'full']['key'], 'Stale'), {'refused':'stale'})
+
+    def test_files_check_pins_original_metadata_without_opening_contents(self):
+        root = self.root / 'metadata'
+        root.mkdir()
+        project = self.add(root)
+        owner = self.layout()['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        source = root / 'note'
+        source.write_bytes(b'private')
+        def selection():
+            return json.loads(self.cli('files', project, *guard, data=b'{}'))['entries'][0]['key']
+        def check(key, failure=None):
+            return json.loads(self.cli('files-check', project, *guard, data=json.dumps(key).encode(), failure=failure))
+        key = selection()
+        libc = ctypes.CDLL(None)
+        watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+        self.assertGreaterEqual(watch, 0)
+        self.addCleanup(os.close, watch)
+        self.assertGreaterEqual(libc.inotify_add_watch(watch, os.fsencode(source), 0x21), 0)  # IN_OPEN | IN_ACCESS
+        self.assertEqual(check(key), dict(project=project, selection=key, matched=True))
+        with self.assertRaises(BlockingIOError):
+            os.read(watch, 4096)
+        self.assertEqual(json.loads(self.cli('files-read', project, *guard, data=json.dumps(key).encode()))['content'], 'private')
+        self.assertTrue(os.read(watch, 4096))
+        self.assertEqual(check(dict(key, path='Li4vc2VjcmV0'), 'Invalid'), {'refused':'invalid'})
+        # Same length and mtime do not make a replacement the original.
+        saved = source.stat()
+        other = self.root / 'other'
+        other.write_bytes(b'changed')
+        os.utime(other, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+        other.replace(source)
+        self.assertEqual(check(key, 'Stale'), {'refused':'stale'})
+        fresh = selection()
+        source.rename(other)
+        self.assertEqual(check(fresh, 'Stale'), {'refused':'stale'})
+        source.symlink_to(other)
+        self.assertEqual(check(fresh, 'Stale'), {'refused':'stale'})
+        source.unlink()
+        source.hardlink_to(other)
+        self.assertEqual(check(fresh, 'Stale'), {'refused':'stale'})
+        other.unlink()
+        current = selection()
+        self.restart(cold=True)
+        self.assertEqual(check(current, 'Stale'), {'refused':'stale'})
+        owner = self.layout()['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        self.assertTrue(check(current)['matched'])
+        root.rename(self.root / 'moved')
+        root.mkdir()
+        (root / 'note').write_bytes(b'changed')
+        self.assertEqual(check(current, 'Stale'), {'refused':'stale'})
 
     def test_file_lookup_binds_raw_matching_paths_without_following_links_or_reading_contents(self):
         root = self.root / 'lookup'

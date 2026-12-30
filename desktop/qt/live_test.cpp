@@ -10273,7 +10273,12 @@ private slots:
         QTest::keyClick(keep, Qt::Key_Space);
         QTRY_VERIFY(!QApplication::activeModalWidget() && menu->isVisible());
         QVERIFY(first && first->isVisible() && !first->isModal() && first->parentWidget() == desk);
-        QVERIFY(first->findChild<QLabel *>("filePreviewState")->text().contains("Not live"));
+        auto *observed = first->findChild<QLabel *>("filePreviewState");
+        auto *check = first->findChild<QPushButton *>("checkFileVersion");
+        QVERIFY(check && check->isEnabled() && observed->text().contains("Not live"));
+        QTest::keyClick(check, Qt::Key_Space);
+        QVERIFY(!check->isEnabled() && observed->text().contains("Checking metadata"));
+        QTRY_VERIFY(check->isEnabled() && observed->text().contains("Metadata matched"));
         QCOMPARE(body->textCursor().selectedText(), selection);
         QCOMPARE(menu->menu()->actions().size(), 1);
         auto *files = desk->findChild<QPushButton *>("files");
@@ -10306,6 +10311,13 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(desk));
         QSaveFile replacement("Tree A/work/notes/first.txt");
         QVERIFY(replacement.open(QIODevice::WriteOnly) && replacement.write("new snapshot") > 0 && replacement.commit());
+        tree->setFocus();
+        check->click();
+        QVERIFY(!observed->text().contains("Metadata matched"));
+        QTRY_VERIFY(check->isEnabled() && observed->text().contains("changed or unavailable"));
+        QVERIFY(tree->hasFocus() && observed->text().contains("Not live"));
+        QCOMPARE(body->toPlainText(), raw);
+        QCOMPARE(body->textCursor().selectedText(), selection);
         QTest::keyClick(tree, Qt::Key_Return);
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *refused = QApplication::activeModalWidget();

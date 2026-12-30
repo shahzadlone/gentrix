@@ -10,7 +10,6 @@
 #include <QHBoxLayout>
 #include <QStackedWidget>
 #include <QDialog>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QPlainTextEdit>
@@ -110,10 +109,7 @@ public:
                 state->setText(size + (working ? "Working file · UTF-8 text" : mode == "120000" ? "Symbolic link target text only" : "Stored UTF-8 text"));
                 const auto text = visibleMessage(data["content"].toString());
                 body->setPlainText(text);
-                if (kept) {
-                    const QJsonObject key{{"instance", QJsonArray::fromStringList(guard)}, {"project", id}, {"selection", selection}};
-                    kept->offer(this, keep, state, key, source);
-                }
+                if (kept) kept->offer(this, keep, state, guard, id, selection, source);
                 find->setEnabled(!text.isEmpty());
                 if (mode != "120000" && !text.isEmpty()) {
                     format->show();
