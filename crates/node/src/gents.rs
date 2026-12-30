@@ -83,7 +83,7 @@ fn valid(scope: &GentsScope) -> bool {
 pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcome {
     let run = || {
         let scope = match &action {
-            Action::GentsList {} => None,
+            Action::GentsList {} | Action::GentsInbox {} => None,
             Action::GentsShow(s) | Action::GentsQueue(s) | Action::GentsQuestions(s) => {
                 Some(s.as_ref())
             }
@@ -110,6 +110,10 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
         let reader = Reader::open(client, &mut cache)?;
         let mut view = read(&reader, scope)?;
         match action {
+            Action::GentsInbox {} => {
+                let inbox = questions::inbox(&reader, view)?;
+                Ok(Outcome::GentsInbox(Box::new(inbox)))
+            }
             Action::GentsQuestions(scope) => {
                 let page = questions::list(&reader, *scope)?;
                 Ok(Outcome::GentsQuestions(Box::new(page)))

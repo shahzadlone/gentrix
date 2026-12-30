@@ -10,6 +10,7 @@ struct Ticket;
 
 void showOperation(QWidget *parent, const QJsonObject &instance, const Ticket &ticket);
 void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified = {}, bool writable = false);
+void showGentsInbox(QWidget *parent, const QJsonObject &instance);
 
 struct DeskCommand {
     QString id, title, detail, shortcut;

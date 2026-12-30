@@ -573,29 +573,44 @@ private:
 
 class Questions final : public QDialog {
 public:
-    Questions(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin)
-        : QDialog(parent), scope(scope), pin(pin),
+    Questions(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope)
+        : QDialog(parent), scope(scope), inbox(scope.isEmpty()),
           guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}
     {
-        setWindowTitle("Work · Open Gents questions");
-        setObjectName("gentsQuestions");
+        setWindowTitle(inbox ? "Inbox · Local Gents questions" : "Work · Open Gents questions");
+        setObjectName(inbox ? "gentsInbox" : "gentsQuestions");
         setAttribute(Qt::WA_DeleteOnClose);
         resize(960, 420);
         auto *box = new QVBoxLayout(this);
         auto *note = new QLabel;
         note->setTextFormat(Qt::PlainText);
         note->setWordWrap(true);
-        note->setText(visibleMessage("Session: " + scope["sessionId"].toString() +
-            "\nFrom agent: " + scope["agentDid"].toString() + "\nTo requester: " + scope["requesterDid"].toString()) +
-            "\nRead-only mailbox snapshot. Select a question, then choose Read private question to see its text.");
+        const auto origin = inbox ? QString("Open questions across local Gents sessions, oldest first. Excludes tool approvals and queued messages.") :
+            visibleMessage("Session: " + scope["sessionId"].toString() + "\nFrom agent: " + scope["agentDid"].toString() +
+                           "\nTo requester: " + scope["requesterDid"].toString());
+        note->setText(origin + "\nRead-only mailbox snapshot. Select a question, then choose Read private question to see its text.");
         box->addWidget(note);
         rows->setObjectName("gentsQuestionRows");
-        rows->setAccessibleName("Open agent questions for this session, metadata only");
+        rows->setAccessibleName(inbox ? "Open local Gents questions, metadata only" : "Open agent questions for this session, metadata only");
         rows->setRootIsDecorated(false);
-        rows->setHeaderLabels({"Document ID", "Updated", "Deadline", "Request ID", "Created"});
+        if (inbox)
+            rows->setHeaderLabels({"Session", "Asked", "Deadline", "Document ID"});
+        else
+            rows->setHeaderLabels({"Document ID", "Updated", "Deadline", "Request ID", "Created"});
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        if (inbox)
+            rows->header()->setSectionResizeMode(3, QHeaderView::Stretch);
         box->addWidget(rows, 1);
+        if (inbox) {
+            route = new QPlainTextEdit;
+            route->setObjectName("gentsInboxRoute");
+            route->setAccessibleName("Selected session, requester and question identity");
+            route->setReadOnly(true);
+            route->setTabChangesFocus(true);
+            box->addWidget(route, 1);
+            resize(930, 560);
+        }
         status->setObjectName("gentsQuestionStatus");
         status->setTextFormat(Qt::PlainText);
         status->setWordWrap(true);
@@ -613,6 +628,7 @@ public:
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(refresh, &QPushButton::clicked, this, &Questions::load);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Questions::controls);
+        connect(rows, &QTreeWidget::currentItemChanged, this, &Questions::controls);
         connect(read, &QPushButton::clicked, this, &Questions::readSelected);
         open();
         load();
@@ -627,7 +643,14 @@ private:
 
     void controls()
     {
-        read->setEnabled(rows->isEnabled() && !selected().isEmpty());
+        const auto selection = selected();
+        read->setEnabled(rows->isEnabled() && !selection.isEmpty());
+        if (!route)
+            return;
+        const auto item = selection["item"].toObject();
+        route->setPlainText(item.isEmpty() ? QString() : visibleMessage("Document: " + item["documentId"].toString() +
+            "\nRequest: " + item["requestId"].toString() + " · Updated: " + item["updatedAt"].toString() +
+            "\n" + identity(selection["scope"].toObject())));
     }
 
     void busy(bool active)
@@ -650,27 +673,45 @@ private:
         const auto original = selected();
         rows->clear();
         busy(true);
-        status->setText("Checking the session and open question metadata…");
-        fetch(this, QStringList{"gents", "questions", pin} + guard, [this, original](const QJsonObject &data) {
-            if (data["scope"] != scope || !data["questions"].isArray())
+        status->setText(inbox ? "Checking open questions across local Gents sessions…" : "Checking the session and open question metadata…");
+        const auto args = inbox ? QStringList{"gents", "inbox"} : QStringList{"gents", "questions", encoded(scope)};
+        fetch(this, args + guard, [this, original](const QJsonObject &data) {
+            if ((!inbox && data["scope"] != scope) || !data["questions"].isArray())
                 return failed(data);
+            if (inbox) {
+                if (data["installation"].toString().isEmpty() || data["nodeDid"].toString().isEmpty() || !data["sessionCount"].isDouble())
+                    return failed(data);
+                if (!installation.isEmpty() && (data["installation"] != installation || data["nodeDid"] != node)) {
+                    failed(data);
+                    status->setText("Local Gents identity changed. Reopen the Inbox to review the new source.");
+                    return;
+                }
+                installation = data["installation"].toString();
+                node = data["nodeDid"].toString();
+            }
             QTreeWidgetItem *match = nullptr;
             const auto questions = data["questions"].toArray();
             for (const auto &value : questions) {
-                const auto item = value.toObject();
-                if (item["documentId"].toString().isEmpty() || item["updatedAt"].toString().isEmpty())
+                const auto entry = inbox ? value.toObject() : QJsonObject{{"scope", scope}, {"item", value}};
+                const auto item = entry["item"].toObject();
+                const auto owner = entry["scope"].toObject();
+                if (item["documentId"].toString().isEmpty() || item["updatedAt"].toString().isEmpty() ||
+                    owner["sessionId"].toString().isEmpty() || (inbox && (owner["installation"] != installation || owner["nodeDid"] != node)))
                     return failed(data);
-                auto *row = new QTreeWidgetItem(rows, {
-                    visibleMessage(item["documentId"].toString()), visibleMessage(item["updatedAt"].toString()),
-                    visibleMessage(item["deadlineAt"].toString("None")), visibleMessage(item["requestId"].toString()),
-                    visibleMessage(item["createdAt"].toString())});
-                row->setData(0, Qt::UserRole, item);
-                if (item == original)
+                const auto doc = visibleMessage(item["documentId"].toString());
+                const auto asked = visibleMessage(item["createdAt"].toString());
+                const auto deadline = visibleMessage(item["deadlineAt"].toString("None"));
+                auto *row = new QTreeWidgetItem(rows, inbox ? QStringList{visibleMessage(owner["sessionId"].toString()), asked, deadline, doc}
+                    : QStringList{doc, visibleMessage(item["updatedAt"].toString()), deadline, visibleMessage(item["requestId"].toString()), asked});
+                row->setData(0, Qt::UserRole, entry);
+                if (entry == original)
                     match = row;
             }
             rows->setCurrentItem(match);
             busy(false);
             QString summary = questions.isEmpty() ? QString("No open questions.") : QString("Open questions: %1.").arg(questions.size());
+            if (inbox)
+                summary += QString(" Local sessions checked: %1.").arg(data["sessionCount"].toInt());
             if (!original.isEmpty() && !match)
                 summary += " The selected question changed or closed.";
             status->setText(summary);
@@ -679,17 +720,24 @@ private:
         });
     }
 
+    static QString encoded(const QJsonObject &owner)
+    {
+        return QString::fromUtf8(QJsonDocument(owner).toJson(QJsonDocument::Compact));
+    }
+
     void readSelected()
     {
-        const auto item = selected();
+        const auto selection = selected();
+        const auto item = selection["item"].toObject();
+        const auto owner = selection["scope"].toObject();
         if (item.isEmpty())
             return;
         busy(true);
         status->setText("Rechecking the exact question and reading its private text…");
-        fetch(this, QStringList{"gents", "question", pin, item["documentId"].toString(), item["updatedAt"].toString()} + guard,
-              [this, item](const QJsonObject &data) {
+        fetch(this, QStringList{"gents", "question", encoded(owner), item["documentId"].toString(), item["updatedAt"].toString()} + guard,
+              [this, owner, item](const QJsonObject &data) {
             const auto question = data["question"].toObject();
-            if (data["scope"] != scope || data["item"] != item || !data["sourceHash"].toString().startsWith("sha256:") ||
+            if (data["scope"] != owner || data["item"] != item || !data["sourceHash"].toString().startsWith("sha256:") ||
                 !data["title"].isString() || !question["version"].isDouble() || !question["prompt"].isString() ||
                 !question["options"].isArray() || !question["multiSelect"].isBool() ||
                 !question["allowFreeText"].isBool() || !question["optional"].isBool())
@@ -750,7 +798,7 @@ private:
         source->setPlainText("Document: " + item["documentId"].toString() + "\nRequest: " + item["requestId"].toString() +
             "\nAsked: " + item["createdAt"].toString() + " · Updated: " + item["updatedAt"].toString() +
             "\nDeadline: " + item["deadlineAt"].toString("None") + "\nSource: " + data["sourceHash"].toString() +
-            "\n\n" + identity(scope));
+            "\n\n" + identity(data["scope"].toObject()));
         box->addWidget(new QLabel("Verified session and question source"));
         box->addWidget(source, 1);
         auto *outcome = new QLabel("Open when read. Check the issuer for a later resolution.");
@@ -769,7 +817,7 @@ private:
         auto *close = new QPushButton("Close");
         bar->addWidget(close);
         box->addLayout(bar);
-        const QJsonObject key{{"scope", scope}, {"item", item}, {"sourceHash", data["sourceHash"]}};
+        const QJsonObject key{{"scope", data["scope"]}, {"item", item}, {"sourceHash", data["sourceHash"]}};
         connect(check, &QPushButton::clicked, dialog, [this, dialog, check, outcome, key] {
             outcome->setText("Checking the original question and issuer record…");
             check->setEnabled(false);
@@ -795,7 +843,8 @@ private:
                 outcome->setText(visibleMessage(message));
                 // Do not leave a resolved or unverifiable item actionable in
                 // the old list, or transfer selection to a neighbouring row.
-                if ((result["pin"] != key || state != "open") && key["item"] == selected()) {
+                const auto selection = selected();
+                if ((result["pin"] != key || state != "open") && key["item"] == selection["item"] && key["scope"] == selection["scope"]) {
                     auto *row = rows->currentItem();
                     rows->setCurrentItem(nullptr);
                     delete row;
@@ -809,8 +858,10 @@ private:
     }
 
     const QJsonObject scope;
-    const QString pin;
+    const bool inbox;
     const QStringList guard;
+    QString installation, node;
+    QPlainTextEdit *route = nullptr;
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *read = new QPushButton("Read private question");
     QPushButton *refresh = new QPushButton("Refresh");
@@ -855,7 +906,9 @@ public:
         history->setObjectName("gentsHistory");
         queue->setObjectName("gentsPending");
         questions->setObjectName("gentsOpenQuestions");
-        for (auto *button : {list, inspect, copy}) {
+        inbox->setObjectName("gentsInboxOpen");
+        inbox->setToolTip("Check open agent questions across all local Gents sessions. No question text.");
+        for (auto *button : {list, inspect, copy, inbox}) {
             button->setAutoDefault(false);
             bar->addWidget(button);
         }
@@ -873,7 +926,8 @@ public:
         connect(inspect, &QPushButton::clicked, this, [this] { read(true); });
         connect(history, &QPushButton::clicked, this, [this] { new Requests(this, instance, scope, encoded(), Requests::History, false); });
         connect(queue, &QPushButton::clicked, this, [this, writable] { new Requests(this, instance, scope, encoded(), Requests::Queue, writable); });
-        connect(questions, &QPushButton::clicked, this, [this] { new Questions(this, instance, scope, encoded()); });
+        connect(questions, &QPushButton::clicked, this, [this] { new Questions(this, instance, scope); });
+        connect(inbox, &QPushButton::clicked, this, [this] { showGentsInbox(this, instance); });
         connect(rows, &QTreeWidget::itemActivated, inspect, &QPushButton::click);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Work::select);
         connect(copy, &QPushButton::clicked, this, [this] {
@@ -916,6 +970,7 @@ private:
             args << "list";
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
         list->setEnabled(false);
+        inbox->setEnabled(false);
         rows->clear();
         select();
         status->setText("Reading local Gents metadata…");
@@ -925,6 +980,7 @@ private:
     void present(const QJsonObject &data, bool exact)
     {
         list->setEnabled(true);
+        inbox->setEnabled(true);
         const auto sessions = data["sessions"].toArray();
         if (!data["sessions"].isArray() || data["exact"] != exact ||
             (exact && (sessions.size() != 1 || sessions.first().toObject()["scope"] != scope))) {
@@ -969,6 +1025,7 @@ private:
     QTreeWidget *rows = new QTreeWidget;
     QPlainTextEdit *details = new QPlainTextEdit;
     QPushButton *list = new QPushButton("Read sessions");
+    QPushButton *inbox = new QPushButton("Question Inbox…");
     QPushButton *inspect = new QPushButton("Inspect exact session");
     QPushButton *history = new QPushButton("Request history…");
     QPushButton *queue = new QPushButton("Pending queue…");
@@ -976,6 +1033,11 @@ private:
     QPushButton *copy = new QPushButton("Copy scope JSON");
 };
 } // namespace
+
+void showGentsInbox(QWidget *parent, const QJsonObject &instance)
+{
+    new Questions(parent, instance, {});
+}
 
 void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified, bool writable)
 {

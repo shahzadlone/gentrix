@@ -66,6 +66,23 @@ pub struct GentsHistory {
 
 pub const GENTS_REQUEST_LIMIT: u8 = 64;
 
+/// Host-wide mailbox metadata, never question text or a session grant.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsInbox {
+    pub installation: String,
+    pub node_did: String,
+    pub session_count: u16,
+    pub questions: Vec<GentsRoutedQuestion>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsRoutedQuestion {
+    pub scope: GentsScope,
+    pub item: GentsQuestionItem,
+}
+
 /// Issuer-owned open questions. No content in the metadata capability.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

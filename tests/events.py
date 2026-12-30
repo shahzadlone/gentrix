@@ -85,6 +85,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['shell.split_directory']['blocked'])
         self.assertTrue(methods['gents.reorder']['blocked'])
         self.assertFalse(methods['gents.queue']['blocked'])
+        self.assertFalse(methods['gents.inbox']['blocked'])
         self.assertFalse(methods['gents.questions']['blocked'])
         self.assertFalse(methods['gents.question']['blocked'])
         self.assertFalse(methods['gents.question_state']['blocked'])
@@ -517,6 +518,9 @@ assert os.read(0, 1) == b'q'
         with self.assertRaises(EOFError):
             self.connect(['gents.read'])(gents_questions=scope)
         self.assertEqual(self.connect(['gents.questions'])(gents_questions=scope), {'refused': 'denied'})
+        with self.assertRaises(EOFError):
+            self.connect(['gents.questions', 'gents.read'])(gents_inbox={})
+        self.assertEqual(self.connect(['gents.inbox'])(gents_inbox={}), {'refused': 'denied'})
         question = dict(gents_question=dict(scope=scope, documentId='id', updatedAt='t'))
         with self.assertRaises(EOFError):
             self.connect(['gents.read', 'gents.questions', 'gents.message'])(**question)

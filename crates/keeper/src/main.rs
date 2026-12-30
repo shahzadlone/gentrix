@@ -257,6 +257,7 @@ impl Keeper {
             | Action::GentsList {}
             | Action::GentsShow(_)
             | Action::GentsRequests { .. }
+            | Action::GentsInbox {}
             | Action::GentsQuestions(_)
             | Action::GentsQuestion(_)
             | Action::GentsQuestionState(_)

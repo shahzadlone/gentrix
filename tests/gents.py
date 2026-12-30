@@ -454,6 +454,42 @@ class Gents(runtime.LocalDesk):
                          question=expected))
         return item, read
 
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_question_inbox_preserves_only_exact_routes_across_sessions(self):
+        first, _ = self.ask(dict(version=1, prompt='Which file?',
+                                 options=[dict(id='one', label='Notes'), dict(id='two', label='Index')]))
+        request = self.query('utils', 'debug', 'request', 'submit', '--session-id', 'second', '--no-wait',
+                             '--content', 'Please ask using mailbox which file I want to review.')
+        self.await_request(request['request_id'], 'completed')
+        second, = [item for item in self.mailbox('list') if item['session_id'] == 'second']
+        self.assertEqual(second['payload'], first['payload'])
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        owner = self.status(pane)['target']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        listing = json.loads(self.cli('gents', 'list'))
+        scopes = {s['scope']['sessionId']: s['scope'] for s in listing['sessions']}
+        entries = []
+        for question in (first, second):
+            scope = scopes[question['session_id']]
+            item, = json.loads(self.cli('gents', 'questions', json.dumps(scope)))['questions']
+            entries.append(dict(scope=scope, item=item))
+        inbox = json.loads(self.cli('gents', 'inbox', *guard))
+        self.assertEqual(inbox, dict(installation=listing['installation'], nodeDid=listing['nodeDid'],
+                                     sessionCount=2, questions=entries))
+        self.cli('gents', 'inbox', '--instance', owner['boot'], 'f' * 32, failure='Stale')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--gents-inbox', pane, CLI, ENDPOINT, first['_docID'], second['_docID']],
+               cwd=self.root, env=env, timeout=35, check=True)
+        self.assertEqual((self.root / 'inbox-proof').read_text(), 'kept-draft\n')
+        self.assertEqual(self.mailbox('list'), [second])
+        self.assertEqual(json.loads(self.cli('gents', 'inbox'))['questions'], entries[1:])
+        for name in scopes:
+            self.assertEqual(self.query('sessions', 'show', name)['request_count'], 1)
+        runtime.stop(self.server)
+        self.assertEqual(json.loads(self.cli('gents', 'inbox', failure='RuntimeUnavailable')), {'refused': 'runtime_unavailable'})
+
     @staticmethod
     def question_pin(snapshot):
         return {key: snapshot[key] for key in ('scope', 'item', 'sourceHash')}

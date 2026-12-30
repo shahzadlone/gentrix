@@ -2014,6 +2014,11 @@ private:
             if (current())
                 showGents(pages->window(), owner, {}, !readOnly && !storageBlocked);
         }});
+        items.append({"gents.inbox", "Question Inbox", "Work · Check open questions across all local Gents sessions. Metadata only.",
+                      {}, !layout.isEmpty(), false, [this, current, owner = layout["instance"].toObject()] {
+            if (current())
+                showGentsInbox(pages->window(), owner);
+        }});
         add(projects, "projects", "Review local projects and their roots without starting a program.");
         add(settings, "settings.open", "Inspect the local profile, shortcuts and proposed changes.", true);
         if (guide)

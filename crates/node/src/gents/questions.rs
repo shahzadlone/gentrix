@@ -71,7 +71,7 @@ impl Row {
     }
 }
 
-fn project(page: Page, scope: &GentsScope) -> Result<Vec<GentsQuestionItem>, GentsIssue> {
+fn rows(page: Page) -> Result<Vec<Row>, GentsIssue> {
     if page.collection != "MailboxItem" || page.returned_count != page.results.len() {
         return Err(InvalidResponse);
     }
@@ -82,23 +82,30 @@ fn project(page: Page, scope: &GentsScope) -> Result<Vec<GentsQuestionItem>, Gen
     if page.results.iter().any(|r| !seen.insert(&r.document_id)) {
         return Err(InvalidResponse);
     }
-    page.results
-        .into_iter()
-        .map(|r| r.verified(scope))
-        .collect()
+    Ok(page.results)
+}
+
+fn project(page: Page, scope: &GentsScope) -> Result<Vec<GentsQuestionItem>, GentsIssue> {
+    rows(page)?.into_iter().map(|r| r.verified(scope)).collect()
 }
 
 fn open(reader: &Reader, scope: &GentsScope) -> Result<Vec<GentsQuestionItem>, GentsIssue> {
+    project(metadata(reader, &scope.node_did, Some(scope))?, scope)
+}
+
+fn metadata(reader: &Reader, node: &str, scope: Option<&GentsScope>) -> Result<Page, GentsIssue> {
     // rc8's automation mailbox list would fetch all private payloads on
     // this node. Restrict both the route and the columns at the issuer.
-    let filter = serde_json::json!({
-        "node_did":{"_eq":scope.node_did}, "target_node_did":{"_eq":scope.node_did},
-        "target_agent_did":{"_eq":scope.agent_did}, "requester_did":{"_eq":scope.requester_did},
-        "session_id":{"_eq":scope.session_id}, "source_kind":{"_eq":"agent"},
+    let mut filter = serde_json::json!({
+        "node_did":{"_eq":node}, "target_node_did":{"_eq":node}, "source_kind":{"_eq":"agent"},
         "kind":{"_eq":"ask"}, "action":{"_eq":"start_request"}, "status":{"_eq":"open"},
-    })
-    .to_string();
-    let page = reader.query(
+    });
+    if let Some(scope) = scope {
+        filter["target_agent_did"] = serde_json::json!({"_eq":scope.agent_did});
+        filter["requester_did"] = serde_json::json!({"_eq":scope.requester_did});
+        filter["session_id"] = serde_json::json!({"_eq":scope.session_id});
+    }
+    reader.query(
         &[
             "utils",
             "data",
@@ -109,7 +116,7 @@ fn open(reader: &Reader, scope: &GentsScope) -> Result<Vec<GentsQuestionItem>, G
             "--allow-collection",
             "MailboxItem",
             "--filter",
-            &filter,
+            &filter.to_string(),
             "--limit",
             &(LIMIT + 1).to_string(),
             "--order",
@@ -144,8 +151,50 @@ fn open(reader: &Reader, scope: &GentsScope) -> Result<Vec<GentsQuestionItem>, G
             "deadline_at",
         ],
         RuntimeUnavailable,
-    )?;
-    project(page, scope)
+    )
+}
+
+// A session ID alone cannot prove the route of a mailbox row. Bracket the
+// single metadata query with two session lists, not one read per question.
+// The lists may differ in request counts, agent availability and ordering.
+pub(super) fn inbox(reader: &Reader, before: GentsView) -> Result<GentsInbox, GentsIssue> {
+    let pending = rows(metadata(reader, &before.node_did, None)?)?;
+    let after = super::read(reader, None)?;
+    let routes: std::collections::HashMap<_, _> = before
+        .sessions
+        .iter()
+        .map(|s| (s.scope.session_id.as_str(), &s.scope))
+        .collect();
+    if before.installation != after.installation
+        || before.node_did != after.node_did
+        || routes.len() != after.sessions.len()
+        || after
+            .sessions
+            .iter()
+            .any(|s| routes.get(s.scope.session_id.as_str()) != Some(&&s.scope))
+    {
+        return Err(IdentityChanged);
+    }
+    let mut questions = Vec::with_capacity(pending.len());
+    for row in pending {
+        let &scope = routes.get(row.session_id.as_str()).ok_or(IdentityChanged)?;
+        let item = row.verified(scope)?;
+        questions.push(GentsRoutedQuestion {
+            scope: scope.clone(),
+            item,
+        });
+    }
+    // The issuer orders by creation time. Resolve equal timestamps by
+    // immutable identity instead of inheriting an unstable database order.
+    for group in questions.chunk_by_mut(|a, b| a.item.created_at == b.item.created_at) {
+        group.sort_unstable_by(|a, b| a.item.document_id.cmp(&b.item.document_id));
+    }
+    Ok(GentsInbox {
+        installation: before.installation,
+        node_did: before.node_did,
+        session_count: routes.len() as u16,
+        questions,
+    })
 }
 
 pub(super) fn list(reader: &Reader, scope: GentsScope) -> Result<GentsQuestions, GentsIssue> {

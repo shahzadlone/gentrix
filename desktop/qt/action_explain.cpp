@@ -47,6 +47,9 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
         return {"Local reservations and reminders", {"operation.pending"}, none, close, "operation.pending"};
     if (id == "describe")
         return {"Negotiated methods · Local", {"describe"}, none, close, "describe"};
+    if (id == "gents.inbox")
+        return {"All sessions visible to the configured local Gents client", {"gents.inbox"},
+                "None. Reads question identifiers and timestamps, not text. No answers, approvals or dismissals.", close};
     if (id == "gents.read")
         return {"Configured local Gents client · No session chosen", {"gents.read"}, none, close};
     if (id == "projects")

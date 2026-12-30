@@ -3604,6 +3604,78 @@ private slots:
         work->close();
     }
 
+    void gentsInbox()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo kept");
+        QTRY_VERIFY(terminal->toPlainText().contains("echo kept"));
+        QTest::keyClick(terminal, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(modal());
+        modal()->findChild<QPushButton *>("searchActions")->click();
+        auto *field = modal()->findChild<QLineEdit *>("paletteQuery");
+        field->setText("Question Inbox");
+        QTest::keyClick(field, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsInbox");
+        auto *dialog = modal();
+        auto *rows = dialog->findChild<QTreeWidget *>("gentsQuestionRows");
+        auto *refresh = dialog->findChild<QPushButton *>("gentsQuestionRefresh");
+        auto *read = dialog->findChild<QPushButton *>("gentsReadQuestion");
+        auto *status = dialog->findChild<QLabel *>("gentsQuestionStatus");
+        auto *route = dialog->findChild<QPlainTextEdit *>("gentsInboxRoute");
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QVERIFY2(rows->topLevelItemCount() == 2, qPrintable(status->text()));
+        QVERIFY(!read->isEnabled() && route->isReadOnly() && route->toPlainText().isEmpty());
+        QCOMPARE(rows->topLevelItem(0)->text(0), "focus");
+        QCOMPARE(rows->topLevelItem(1)->text(0), "second");
+        QTest::keyClick(rows, Qt::Key_Home);
+        QCOMPARE(rows->currentItem(), rows->topLevelItem(0));
+        QVERIFY(read->isEnabled() && route->toPlainText().contains(panes[4]));
+        QTest::keyClick(rows, Qt::Key_End);
+        QCOMPARE(rows->currentItem(), rows->topLevelItem(1));
+        QVERIFY(read->isEnabled());
+        const auto address = route->toPlainText();
+        QVERIFY2(address.contains(panes[5]) && !address.contains(panes[4]), qPrintable(address));
+        QVERIFY(!address.contains("Which file?") && !address.contains("Local review"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".inbox.png", "PNG"));
+        QTest::keyClick(read, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(read->isEnabled(), 9000);
+        QVERIFY2(modal() && modal()->objectName() == "gentsQuestion", qPrintable(status->text()));
+        const auto source = modal()->findChild<QPlainTextEdit *>("gentsQuestionSource")->toPlainText();
+        QVERIFY(source.contains(panes[5]) && source.contains("Session: second") && !source.contains(panes[4]));
+        QVERIFY(modal()->findChild<QPlainTextEdit *>("gentsQuestionBody")->toPlainText().contains("Which file?"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+
+        // Dismiss a different question externally. The original row moves,
+        // but the selection must stay on its document, not its old index.
+        QProcess issuer;
+        issuer.start(panes[2], {"automation", "mailbox", "dismiss", panes[4], "--graphql", panes[3], "--output", "json"});
+        QVERIFY(issuer.waitForFinished(8000) && issuer.exitCode() == 0);
+        refresh->click();
+        QVERIFY(!read->isEnabled() && route->toPlainText().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QCOMPARE(rows->topLevelItemCount(), 1);
+        QVERIFY(rows->currentItem() && rows->currentItem()->text(0) == "second" && read->isEnabled());
+        QCOMPARE(route->toPlainText(), address);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "-draft > inbox-proof");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("inbox-proof"));
+    }
+
     void gentsQuestions()
     {
         const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
@@ -3903,6 +3975,16 @@ private slots:
         auto *pending = work->findChild<QPushButton *>("gentsPending");
         auto *questions = work->findChild<QPushButton *>("gentsOpenQuestions");
         QVERIFY(!history->isEnabled() && !pending->isEnabled() && !questions->isEnabled());
+        auto *inbox = work->findChild<QPushButton *>("gentsInboxOpen");
+        QTest::keyClick(inbox, Qt::Key_Space);
+        auto *attention = QApplication::activeModalWidget();
+        QVERIFY(attention && attention->objectName() == "gentsInbox");
+        QTRY_VERIFY_WITH_TIMEOUT(attention->findChild<QPushButton *>("gentsQuestionRefresh")->isEnabled(), 9000);
+        const auto summary = attention->findChild<QLabel *>("gentsQuestionStatus")->text();
+        QVERIFY2(summary.contains(panes.size() == 2 ? "Not configured" : "No open questions"), qPrintable(summary));
+        QVERIFY(!attention->findChild<QPushButton *>("gentsReadQuestion")->isEnabled());
+        QTest::keyClick(attention, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), work);
         auto *rows = work->findChild<QTreeWidget *>("gentsRows");
         auto *status = work->findChild<QLabel *>("gentsStatus");
         auto *details = work->findChild<QPlainTextEdit *>("gentsDetails");
@@ -11869,6 +11951,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "sessionMap"});
     if (test.panes.size() == 4 && test.panes.first() == "--gents-reply")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsReply"});
+    if (test.panes.size() == 6 && test.panes.first() == "--gents-inbox")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "gentsInbox"});
     if (test.panes.size() == 6 && test.panes.first() == "--gents-questions")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
     if (test.panes.size() == 7 && test.panes.first() == "--gents-queue")

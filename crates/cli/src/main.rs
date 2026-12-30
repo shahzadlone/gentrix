@@ -85,6 +85,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix diagnostics review DIRECTORY | diagnostics save DIRECTORY REVIEW  (offline; reviewed redacted JSON on stdin)\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
+  gentrix gents inbox [--instance BOOT KEEPER]  (all local open agent questions, no text)\n\
   gentrix gents questions SCOPE_JSON [--instance BOOT KEEPER]  (open agent questions, no text)\n\
   gentrix gents question SCOPE_JSON DOCUMENT_ID UPDATED_AT [--instance BOOT KEEPER]  (one private question)\n\
   gentrix gents question-state [--instance BOOT KEEPER]  (scope, item, sourceHash JSON on stdin; no answer text)\n\
@@ -496,6 +497,7 @@ fn run() -> io::Result<()> {
                     )
                 }
                 [verb] if verb == "list" => Action::GentsList {},
+                [verb] if verb == "inbox" => Action::GentsInbox {},
                 [verb, value] if verb == "show" => Action::GentsShow(serde_json::from_str(value)?),
                 [verb, value] if verb == "questions" => {
                     Action::GentsQuestions(serde_json::from_str(value)?)
@@ -560,6 +562,7 @@ fn run() -> io::Result<()> {
                 Ok(())
             };
             match client.request(action)? {
+                Outcome::GentsInbox(page) if verb == "inbox" => print_private(&page)?,
                 Outcome::GentsQuestions(page) if verb == "questions" => {
                     if page.scope != serde_json::from_str::<GentsScope>(&args[1])? {
                         return Err(invalid());
