@@ -1,4 +1,5 @@
 #pragma once
+#include "review_log.h"
 #include <QHash>
 #include <QRectF>
 #include <QJsonObject>
@@ -34,7 +35,6 @@ struct ReviewMap {
     DeskScene *scene = nullptr;
     QHash<QString, QRectF> cells;
 };
-using ReviewLog = std::function<void(const QString &operation, const QString &action)>;
 void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space, ReviewMap map, ReviewLog record);
 enum class PaneReview { Stop, Remove, Emergency };
 void reviewEmergency(QWidget *parent, const QJsonObject &scope, const QString &space, QWidget *leaf = nullptr);

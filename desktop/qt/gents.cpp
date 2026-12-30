@@ -5,6 +5,7 @@
 #include "visible_message.h"
 #include "private_watch.h"
 #include "request_marks.h"
+#include "recovery.h"
 #include "search.h"
 #include "shelf.h"
 #include "tree_place.h"
@@ -185,7 +186,7 @@ QStringList linkCommand(const QString &verb, const QString &task, const QJsonObj
 
 class LinkReview final : public QDialog {
 public:
-    LinkReview(QWidget *parent, const Ticket &origin, const QStringList &guard, const QJsonObject &entry)
+    LinkReview(QWidget *parent, const Ticket &origin, const QStringList &guard, const QJsonObject &entry, const ReviewLog &record)
         : QDialog(parent)
     {
         setObjectName("gentsLinkReview");
@@ -221,7 +222,7 @@ public:
         open();
         cancel->setFocus();
         fetch(this, linkCommand("link-review", origin.task, origin.target) + guard,
-              [this, origin, entry, guard, proof, status, cancel, save](const QJsonObject &data) {
+              [this, origin, entry, record, proof, status, cancel, save](const QJsonObject &data) {
             const auto request = data["request"].toObject();
             const auto token = data["review"].toString();
             const auto issue = data["refused"].toString();
@@ -236,29 +237,22 @@ public:
             proof->setPlainText(linkDetails(request));
             status->setText("Check both identities. Saving does not send a message, start a process or resume work.");
             save->setEnabled(true);
-            connect(save, &QPushButton::clicked, this, [this, guard, request, token, cancel, save, status] {
+            activation.bind(save, [this, record, request, token, cancel, save, status] {
                 busy = true;
                 cancel->setEnabled(false);
                 save->setEnabled(false);
-                status->setText("Rechecking before saving…");
-                fetch(this, QStringList{"gents", "link", token} + guard, [this, request, status, cancel](const QJsonObject &answer) {
+                saveTaskReference(this, TaskReference::History, record, request, token, status, [this, cancel](bool) {
                     busy = false;
                     cancel->setText("Close");
                     cancel->setEnabled(true);
-                    cancel->setFocus();
-                    const auto issue = answer["refused"].toString();
-                    if (answer == request)
-                        status->setText("History link saved. No work started.");
-                    else if (issue.isEmpty() || issue == "unknown")
-                        status->setText("Result unknown. Check Linked history or inspect the operation before taking further action.");
-                    else
-                        status->setText("Link refused: " + issue + ". Check the task and selected request. Nothing was retried.");
-                }, QJsonDocument(request).toJson(QJsonDocument::Compact));
+                    if (QApplication::activeModalWidget() == this) cancel->setFocus();
+                });
             });
         }, QJsonDocument(entry).toJson(QJsonDocument::Compact));
     }
 private:
     void reject() override { if (!busy) QDialog::reject(); }
+    ButtonActivation activation{this};
     bool busy = false;
 };
 
@@ -471,7 +465,7 @@ class Requests final : public QDialog {
 public:
     enum View { History, Queue };
     Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin, View view, bool writable,
-             const Ticket &origin = {})
+             const Ticket &origin = {}, const ReviewLog &record = {})
         : QDialog(parent), instance(instance), scope(scope), queued(view == Queue),
           guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
           args(QStringList{"gents", queued ? "queue" : "updates", pin} + guard)
@@ -521,18 +515,18 @@ public:
         reveal->setAutoDefault(false);
         reveal->setToolTip("Return to the selected request in this snapshot. No message text is read.");
         selection->addWidget(reveal);
-        if (!queued && writable && !origin.task.isEmpty()) {
+        if (!queued && writable && record && !origin.task.isEmpty()) {
             link = new QPushButton("Link to task…");
             link->setObjectName("gentsLink");
             link->setAutoDefault(false);
             link->setEnabled(false);
             link->setToolTip("Review a private reference from task:" + origin.task + " to this request. No message sent.");
             selection->addWidget(link);
-            activation.bind(link, [this, origin] {
+            activation.bind(link, [this, origin, record] {
                 if (const auto *row = find->selected()) {
                     const QJsonObject entry{{"scope", this->scope}, {"requestId", row->text(4)}, {"createdAt", row->text(0)},
                                             {"documentId", row->text(RequestMarks::Document)}};
-                    new LinkReview(this, origin, guard, entry);
+                    new LinkReview(this, origin, guard, entry, record);
                 }
             });
         }
@@ -1699,7 +1693,7 @@ class Work final : public QDialog {
     enum class Query { Runtime, Sessions, Exact };
 public:
     Work(QWidget *parent, const QJsonObject &owner, const QJsonObject &verified, bool writable, const Ticket &origin,
-         const LinkedPreview &preview)
+         const LinkedPreview &preview, const ReviewLog &record)
         : QDialog(parent), instance(owner)
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -1774,8 +1768,8 @@ public:
         connect(runtime, &QPushButton::clicked, this, [this] { read(Query::Runtime); });
         connect(list, &QPushButton::clicked, this, [this] { read(Query::Sessions); });
         activation.bind(inspect, [this] { read(Query::Exact); });
-        activation.bind(history, [this, writable, origin] {
-            new Requests(this, instance, scope, encoded(), Requests::History, writable, origin);
+        activation.bind(history, [this, writable, origin, record] {
+            new Requests(this, instance, scope, encoded(), Requests::History, writable, origin, record);
         });
         activation.bind(queue, [this, writable] { new Requests(this, instance, scope, encoded(), Requests::Queue, writable); });
         activation.bind(questions, [this, preview] { new Questions(this, instance, scope, preview); });
@@ -1990,9 +1984,9 @@ void showGentsInbox(QWidget *parent, const QJsonObject &instance, const LinkedPr
 }
 
 void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified, bool writable,
-               const Ticket *origin, const LinkedPreview &preview)
+               const Ticket *origin, const LinkedPreview &preview, const ReviewLog &record)
 {
-    new Work(parent, instance, verified, writable, origin ? *origin : Ticket{}, preview);
+    new Work(parent, instance, verified, writable, origin ? *origin : Ticket{}, preview, record);
 }
 
 void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QString &task, const QJsonObject &target)

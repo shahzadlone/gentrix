@@ -1,5 +1,6 @@
 #pragma once
 
+#include "review_log.h"
 #include "search.h"
 
 #include <QJsonObject>
@@ -11,7 +12,7 @@ class QDialog;
 
 void showOperation(QWidget *parent, const QJsonObject &instance, const Ticket &ticket);
 void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified = {}, bool writable = false,
-               const Ticket *origin = nullptr, const LinkedPreview &preview = {});
+               const Ticket *origin = nullptr, const LinkedPreview &preview = {}, const ReviewLog &record = {});
 void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QString &task, const QJsonObject &target);
 enum class InboxSelection { None, OldestActive };
 void showGentsInbox(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview,

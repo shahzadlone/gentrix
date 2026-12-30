@@ -118,7 +118,7 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
     folder->setAutoDefault(false);
     buttons->addWidget(folder);
     QObject::connect(folder, &QPushButton::clicked, dialog, [dialog, instance, ticket] {
-        inspectRecoveryFolder(dialog, instance, ticket, false);
+        inspectRecoveryFolder(dialog, instance, ticket);
     });
     QObject::connect(history, &QPushButton::clicked, dialog, [dialog, instance, ticket] {
         inspectGentsLink(dialog, instance, ticket.task, ticket.target);
@@ -501,7 +501,7 @@ public:
         folder->setAutoDefault(false);
         actions->addWidget(folder);
         connect(folder, &QPushButton::clicked, this, [this] {
-            inspectRecoveryFolder(this, instance, {{}, {}, key["task"].toString(), key["target"].toObject(), {}}, false);
+            inspectRecoveryFolder(this, instance, {{}, {}, key["task"].toString(), key["target"].toObject(), {}});
         });
         actions->addStretch();
         file->setObjectName("checkRecoveryFile");

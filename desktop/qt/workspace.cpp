@@ -2152,7 +2152,7 @@ private:
         views.choices.append({"Work · Gents sessions", "Inspect existing sessions and pending requests. No new tab or message.",
                               "Show Work", [this, layout, ticket, current] {
             if (current()) showGents(pages->window(), layout["instance"].toObject(), {}, !readOnly && !storageBlocked,
-                                     &ticket, linkedPreview(current));
+                                     &ticket, linkedPreview(current), referenceLog());
         }});
         chooseTool(pages->window(), "New tab", "Host · " + QSysInfo::machineHostName() + " / " +
                    rows.value(space)->data(Qt::UserRole + 1).toString(), {std::move(terminals), std::move(views)},
@@ -2248,7 +2248,7 @@ private:
         items.append({"gents.read", "Gents sessions", "Work · Inspect an existing local session and its pending queue. No messages sent.",
                       {}, !layout.isEmpty(), false, [this, current, ticket, linked, owner = layout["instance"].toObject()] {
             if (current())
-                showGents(pages->window(), owner, {}, !readOnly && !storageBlocked, &ticket, linked);
+                showGents(pages->window(), owner, {}, !readOnly && !storageBlocked, &ticket, linked, referenceLog());
         }});
         items.append({"gents.inbox", "Question Inbox", "Work · Check open questions across all local Gents sessions. Metadata only.",
                       {}, !layout.isEmpty(), false, [this, current, linked, owner = layout["instance"].toObject()] {
@@ -3111,9 +3111,20 @@ private:
         return [this](const QString &operation, const QString &action) { rememberLayout(operation, action); };
     }
 
+    ReviewLog referenceLog()
+    {
+        // Saving a reference does not resolve a pending layout warning.
+        return [this](const QString &operation, const QString &action) { rememberRequest(operation, action); };
+    }
+
     void rememberLayout(const QString &operation, const QString &action)
     {
         unconfirmedLayout.clear();
+        rememberRequest(operation, action);
+    }
+
+    void rememberRequest(const QString &operation, const QString &action)
+    {
         if (recentLayout.size() == 16) recentLayout.removeLast();
         recentLayout.prepend({operation, action});
     }
@@ -3889,8 +3900,8 @@ private:
                     taskAction("Recovery focus…", "recoveryFocus", [page](QWidget *owner, const Ticket &ticket) {
                         reviewRecoveryFocus(owner, ticket, page->reading(ticket).held);
                     });
-                    taskAction("Recovery folder…", "reviewRecoveryFolder", [](QWidget *owner, const Ticket &ticket) {
-                        inspectRecoveryFolder(owner, ticket.target["instance"].toObject(), ticket, true);
+                    taskAction("Recovery folder…", "reviewRecoveryFolder", [this](QWidget *owner, const Ticket &ticket) {
+                        inspectRecoveryFolder(owner, ticket.target["instance"].toObject(), ticket, referenceLog());
                     });
                     taskAction("Save terminal text…", "saveTerminalText", [](QWidget *owner, const Ticket &ticket) {
                         reviewOutputSave(owner, ticket.task, ticket.target);

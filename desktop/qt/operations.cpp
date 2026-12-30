@@ -37,6 +37,36 @@ bool launchTarget(const QJsonObject &target, const QJsonObject &instance)
            canonicalId(target["attempt"].toString());
 }
 
+void saveTaskReference(QDialog *owner, TaskReference kind, const ReviewLog &record, const QJsonObject &request,
+                       const QString &token, QLabel *status, std::function<void(bool)> done)
+{
+    const auto operation = request["operation"].toString();
+    const auto instance = request["target"].toObject()["instance"].toObject();
+    const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
+    const bool folder = kind == TaskReference::Folder;
+    const QString label = folder ? "Recovery folder" : "History link";
+    const QStringList command = folder ? QStringList{"recovery-folder", "save", token} : QStringList{"gents", "link", token};
+    record(operation, label);
+    status->setText("Rechecking before saving…");
+    fetch(owner, command + guard, [owner, folder, guard, operation, request, label, status, done](const QJsonObject &data) {
+        if (data == request) {
+            status->setText(label + " saved. No work started.");
+            return done(true);
+        }
+        if (data.size() == 1 && data["refused"].isString() && data["refused"] != "unknown") {
+            status->setText(label + " refused. Check the original task and selection. Nothing retried.");
+            return done(false);
+        }
+        status->setText("Checking the original operation. Nothing retried…");
+        fetch(owner, QStringList{"inspect", operation} + guard, [folder, request, label, status, done](const QJsonObject &receipt) {
+            const bool match = receipt.size() == 1 && receipt[folder ? "saved_folder" : "gents_linked"] == request;
+            status->setText(match ? label + " saved. Receipt found after lost reply. Nothing retried." :
+                                    QString("Result unknown. Inspect this ID in Operations. Nothing retried."));
+            done(match);
+        });
+    }, QJsonDocument(request).toJson(QJsonDocument::Compact));
+}
+
 namespace {
 bool opened(const QJsonObject &data, const QJsonObject &instance)
 {
@@ -56,6 +86,18 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance, const QStr
         return "No confirmed result. Keep the operation ID and check the original desk. Do not submit it again.";
     if (!refusal.isEmpty())
         return "Refused: " + refusal + ". No retry was sent.";
+    // The full task link includes a path or private issuer identity. Only the
+    // dedicated task views should display those fields, not Operations.
+    const bool folder = data.contains("saved_folder");
+    const auto link = data[folder ? "saved_folder" : "gents_linked"].toObject();
+    const auto target = link["target"].toObject();
+    if (data.size() == 1 && link["operation"] == operation && launchTarget(target, instance) &&
+        canonicalId(link["task"].toString()) && link["entry"].isObject()) {
+        const QString label = folder ? "Recovery folder saved. This does not verify the current location." :
+                                       "History link saved. This does not verify current Gents availability.";
+        return label + "\nTask: task:" + link["task"].toString() + "\nPane: " + target["pane"].toString() +
+               "\nRun: " + target["run"].toString() + "\nAttempt: " + target["attempt"].toString();
+    }
     if (data["adopted"].isObject())
         return "Project adoption recorded.\nProject: " + data["adopted"].toObject()["id"].toString();
     const auto file = data["file_created"].toObject();
@@ -166,7 +208,7 @@ public:
         title->addWidget(reload);
         box->addLayout(title);
         rows->setObjectName("pendingOperations");
-        rows->setAccessibleName("Private launch reminders, pending reservations and recent tab, pane and job requests");
+        rows->setAccessibleName("Private launch reminders, pending reservations and recent workspace and recovery requests");
         box->addWidget(rows, 1);
         auto *note = new QLabel("Reminders track launches. Pending means a reservation had no published receipt. "
                                "Neither proves success or failure. Release Enter in the list or ID field to inspect without retrying.");

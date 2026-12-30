@@ -1,5 +1,6 @@
 #include "recovery.h"
 #include "fetch.h"
+#include "list_activation.h"
 #include "visible_message.h"
 
 #include <QDialog>
@@ -23,8 +24,8 @@ QString observation(const QString &state)
 
 class RecoveryFolder final : public QDialog {
 public:
-    RecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, bool writable)
-        : QDialog(parent), origin(origin), guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}
+    RecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, const ReviewLog &log)
+        : QDialog(parent), origin(origin), guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}, log(log)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Recovery folder · Local host");
@@ -69,12 +70,12 @@ public:
                                 "The original reference is no longer available. No substitute selected.");
             });
         });
-        connect(review, &QPushButton::clicked, this, &RecoveryFolder::propose);
-        connect(save, &QPushButton::clicked, this, &RecoveryFolder::commit);
+        activation.bind(review, [this] { propose(); });
+        activation.bind(save, [this] { commit(); });
         open();
         close->setFocus();
         status->setText("Looking for a saved reference. Not checking the path…");
-        fetch(this, command("show"), [this, writable](const QJsonObject &data) {
+        fetch(this, command("show"), [this, writable = bool(log)](const QJsonObject &data) {
             if (matches(data)) {
                 display(data);
                 status->setText("Saved reference · Location not checked yet.");
@@ -142,25 +143,19 @@ private:
         writing = true;
         close->setEnabled(false);
         save->hide();
-        status->setText("Rechecking before saving…");
-        fetch(this, QStringList{"recovery-folder", "save", token} + guard, [this](const QJsonObject &data) {
+        saveTaskReference(this, TaskReference::Folder, log, record, token, status, [this](bool saved) {
             writing = false;
             close->setText("Close");
             close->setEnabled(true);
-            close->setFocus();
-            if (data == record) {
-                status->setText("Recovery folder saved. No work started.");
-                check->show();
-            } else if (data.isEmpty() || data["refused"] == "unknown") {
-                status->setText("Result unknown. Reopen the saved reference or inspect the operation. Nothing retried.");
-            } else {
-                status->setText("Save refused. Review the original location and task again. Nothing retried.");
-            }
-        }, QJsonDocument(record).toJson(QJsonDocument::Compact));
+            if (QApplication::activeModalWidget() == this) close->setFocus();
+            check->setVisible(saved);
+        });
     }
 
     const Ticket origin;
     const QStringList guard;
+    const ReviewLog log;
+    ButtonActivation activation{this};
     QJsonObject record;
     QString token;
     bool writing = false;
@@ -171,7 +166,7 @@ private:
 };
 } // namespace
 
-void inspectRecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, bool writable)
+void inspectRecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, const ReviewLog &record)
 {
-    new RecoveryFolder(parent, instance, origin, writable);
+    new RecoveryFolder(parent, instance, origin, record);
 }

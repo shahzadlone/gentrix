@@ -750,6 +750,15 @@ class Desktop(runtime.LocalDesk):
         self.assertEqual(self.cli('list'), '[]')
 
     def test_review_leader_folder_and_recheck_missing_mount_without_launch(self):
+        self.recovery_folder('review')
+
+    def test_lost_folder_reply_checks_once_and_preserves_the_cold_reference(self):
+        self.recovery_folder('lost')
+
+    def test_lost_folder_and_inspection_replies_keep_the_original_id(self):
+        self.recovery_folder('unknown')
+
+    def recovery_folder(self, mode):
         folder = self.root / 'earlier folder'
         folder.mkdir()
         pane = self.cli('open', '--cwd', folder, '--', '/bin/sh', '-c',
@@ -762,7 +771,14 @@ class Desktop(runtime.LocalDesk):
         def run(mode):
             sp.run([self.bin / 'gentrix-qt-test', '--recovery-folder', mode, task],
                    cwd=self.root, env=env, timeout=30, check=True)
-        run('review')
+        run(mode)
+        address = json.loads(self.cli('address', pane))
+        owner = address['target']['instance']
+        saved = json.loads(self.cli('recovery-folder', 'show', 'task:' + task, '--target', json.dumps(address['target']),
+                                    '--instance', owner['boot'], owner['keeper']))
+        self.assertEqual(json.loads(self.cli('inspect', saved['operation'])), {'saved_folder': saved})
+        self.assertEqual(saved['entry']['path'], str(folder))
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [])
         runtime.stop(self.node)
         runtime.stop(self.keeper)
         folder.rename(self.root / 'unmounted')

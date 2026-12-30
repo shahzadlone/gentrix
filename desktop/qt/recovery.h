@@ -1,5 +1,6 @@
 #pragma once
 
+#include "review_log.h"
 #include "search.h"
 
 QString savedThrough(const QJsonObject &checkpoint);
@@ -8,7 +9,10 @@ bool launchTarget(const QJsonObject &target, const QJsonObject &instance);
 QString scopeEvidence(const QJsonObject &record);
 void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &program);
 void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate = {}, const OutputAnchor &held = {});
-void inspectRecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, bool writable);
+void inspectRecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, const ReviewLog &record = {});
+enum class TaskReference { Folder, History };
+void saveTaskReference(QDialog *owner, TaskReference kind, const ReviewLog &record, const QJsonObject &request,
+                       const QString &token, class QLabel *status, std::function<void(bool)> done);
 struct RecoveryLaunch {
     QJsonObject instance;
     std::function<void(QStringList)> start;

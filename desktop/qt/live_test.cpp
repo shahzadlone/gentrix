@@ -6594,8 +6594,69 @@ private slots:
         operations->close();
     }
 
+    static void coverReference(QWidget *review, QPushButton *save)
+    {
+        QTest::mousePress(save, Qt::LeftButton);
+        QDialog cover(review);
+        cover.open();
+        QCOMPARE(QApplication::activeModalWidget(), &cover);
+        cover.reject();
+        QCOMPARE(QApplication::activeModalWidget(), review);
+        QTest::mouseRelease(save, Qt::LeftButton);
+        QVERIFY(save->isVisible() && save->isEnabled());
+    }
+
+    static void loseReferenceReply(QWidget *review, const QString &operation, bool folder, bool loseLookup)
+    {
+        auto *client = holdClient(qApp, folder ? "recovery-folder" : "gents");
+        QVERIFY(client);
+        QCOMPARE(client->arguments().value(1), folder ? "save" : "link");
+        const auto expected = QStringList{"inspect", operation} + client->arguments().mid(3);
+        QCOMPARE(expected.size(), 5);
+        client->closeReadChannel(QProcess::StandardOutput);
+        QObject scope;
+        int lookups = 0;
+        connect(client, &QProcess::finished, &scope, [&] {
+            for (auto *read : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (read->arguments() != expected) continue;
+                ++lookups;
+                if (loseLookup) read->closeReadChannel(QProcess::StandardOutput);
+            }
+            QTest::keyClick(review, Qt::Key_Escape);
+            QCOMPARE(QApplication::activeModalWidget(), review);
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(lookups, 1, 9000);
+    }
+
+    static void inspectReference(QWidget *desk, const QString &operation, const QString &label, const QString &task,
+                                 const QString &sensitive)
+    {
+        auto *open = desk->findChild<QPushButton *>("operations");
+        QTRY_VERIFY(!QApplication::activeModalWidget() && open->isEnabled());
+        open->click();
+        auto *view = QApplication::activeModalWidget();
+        QVERIFY(view && view->objectName() == "operationsDialog");
+        auto *rows = view->findChild<QListWidget *>("pendingOperations");
+        auto *details = view->findChild<QPlainTextEdit *>("operationDetails");
+        QTRY_VERIFY(rows->isEnabled() && rows->count() == 1);
+        QCOMPARE(rows->item(0)->data(Qt::UserRole).toString(), operation);
+        QVERIFY(rows->item(0)->text().contains(label + " requested"));
+        QVERIFY(!rows->item(0)->text().contains(sensitive));
+        rows->setCurrentRow(0);
+        QTest::keyClick(rows, Qt::Key_Return);
+        QTRY_VERIFY2(details->toPlainText().contains(label + " saved"), qPrintable(details->toPlainText()));
+        QVERIFY(details->toPlainText().contains("task:" + task));
+        QVERIFY(!details->toPlainText().contains(sensitive));
+        QVERIFY(!view->findChild<QPushButton *>("finishRequest")->isVisible());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(view->grab().save(capture + (label == "History link" ? ".history-receipt.png" : ".folder-receipt.png"), "PNG"));
+        QTest::keyClick(view, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+    }
+
     void gentsSessions()
     {
+        QString linkOperation, linkTask, linkRequest;
         auto desk = makeDesk({}, false);
         desk->resize(1180, 740);
         desk->show();
@@ -6836,10 +6897,14 @@ private slots:
                 QVERIFY(!text.contains("private-message") && !text.contains("unsubmitted"));
                 if (pass) {
                     if (!requestCapture.isEmpty()) QVERIFY(review->grab().save(requestCapture + ".link-review.png", "PNG"));
+                    linkOperation = text.section("Operation: ", -1);
+                    linkTask = text.section('\n', 0, 0).mid(5);
+                    linkRequest = request;
+                    coverReference(review, confirm);
                     confirm->click();
                     QVERIFY(!confirm->isEnabled());
-                    QTRY_VERIFY_WITH_TIMEOUT(!status->text().startsWith("Rechecking"), 9000);
-                    QVERIFY2(status->text().contains("History link saved"), qPrintable(status->text()));
+                    loseReferenceReply(review, linkOperation, false, false);
+                    QTRY_VERIFY2(status->text().contains("History link saved. Receipt found"), qPrintable(status->text()));
                 }
                 QTest::keyClick(review, Qt::Key_Escape);
                 QTRY_COMPARE(QApplication::activeModalWidget(), requests);
@@ -6914,6 +6979,7 @@ private slots:
         }
         QTest::keyClick(work, Qt::Key_Escape);
         QTRY_VERIFY(!QApplication::activeModalWidget());
+        if (panes.size() == 3) inspectReference(desk.get(), linkOperation, "History link", linkTask, linkRequest);
         // The offscreen plugin has no window manager to reactivate the
         // parent. Do not set focus: the desk must retain the right editor.
         desk->activateWindow();
@@ -20855,8 +20921,17 @@ private slots:
                 QTest::keyClick(view, Qt::Key_Return);
                 QTRY_VERIFY(!modal());
             } else {
+                const auto op = facts.section("Operation: ", -1);
+                coverReference(view, save);
                 save->click();
-                QTRY_VERIFY2(status->text().contains("folder saved"), qPrintable(status->text()));
+                const bool unknown = panes[1] == "unknown";
+                if (panes[1] != "review") loseReferenceReply(view, op, true, unknown);
+                const auto expected = unknown ? "Result unknown" : panes[1] == "review" ? "folder saved. No work" : "folder saved. Receipt found";
+                QTRY_VERIFY2(status->text().contains(expected), qPrintable(status->text()));
+                QCOMPARE(view->findChild<QPushButton *>("checkFolderNow")->isVisible(), !unknown);
+                QVERIFY(!save->isVisible());
+                QTest::keyClick(view, Qt::Key_Escape);
+                inspectReference(desk.get(), op, "Recovery folder", panes[2], "earlier folder");
             }
         }
     }
