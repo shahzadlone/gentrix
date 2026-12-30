@@ -69,7 +69,7 @@ class Builds(LocalDesk):
         self.cli('build-gate', 'defer', '2', *guard, failure='Stale')
         self.assertEqual(json.loads(self.cli('build-gate'))['builds'], initial['builds'])
 
-    def task(self, bus):
+    def task(self, bus, high=64):
         (self.root / 'caller.py').write_text('''
 import json, os, subprocess, sys
 from pathlib import Path
@@ -83,7 +83,7 @@ for number, line in enumerate(sys.stdin):
         print('caller-still-live', flush=True)
         continue
     args = json.loads(line)
-    result = subprocess.run([sys.argv[1], 'build', *args, '64', '96', '0', '--',
+    result = subprocess.run([sys.argv[1], 'build', *args, sys.argv[3], '96', '0', '--',
                              '/usr/bin/python3', 'payload.py', '$HOME *', '', 'space and 雪'],
                             env=dict(os.environ, DBUS_SESSION_BUS_ADDRESS=sys.argv[2]), capture_output=True)
     Path('result').write_text(json.dumps([result.returncode, result.stdout.decode(), result.stderr.decode()]))
@@ -101,7 +101,7 @@ with open('ran', 'a') as log:
 print('build output')
 sys.exit(23)
 ''')
-        pane = self.cli('open', '--', '/usr/bin/python3', 'caller.py', BIN / 'gentrix', bus)
+        pane = self.cli('open', '--', '/usr/bin/python3', 'caller.py', BIN / 'gentrix', bus, str(high))
         self.cli('wait-output', pane, '3', '--screen', 'caller-ready')
         return pane, self.status(pane)
 
@@ -127,13 +127,13 @@ sys.exit(23)
         self.assertFalse((self.root / 'ran').exists())
         self.returned(pane, before)
 
-    def managed_task(self):
+    def managed_task(self, high=64):
         # systemd-run --user connects directly to the manager socket.
         # Keep Gentrix's runtime and service locks inside this fixture.
         manager = self.root / 'systemd'
         manager.mkdir(mode=0o700)
         (manager / 'private').symlink_to(Path(os.environ['XDG_RUNTIME_DIR']) / 'systemd/private')
-        return self.task(os.environ['DBUS_SESSION_BUS_ADDRESS'])
+        return self.task(os.environ['DBUS_SESSION_BUS_ADDRESS'], high)
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1', 'needs a live user systemd manager')
     def test_loss_of_whole_build_scope_keeps_caller_and_neighbor_interactive(self):
@@ -217,19 +217,36 @@ time.sleep(15)
         after = self.status(other)
         self.assertEqual((after['target'], after['pid'], after['exit']), (neighbor['target'], neighbor['pid'], None))
 
-    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1' and (BIN / 'gentrix-qt-test').is_file(),
-                         'needs a live user systemd manager and Qt test executable')
-    def test_build_charge_tracks_the_exact_task_in_both_resource_views(self):
-        pane, before = self.managed_task()
-        other = self.cli('open', '--', '/bin/cat')
-        prior = self.status(other)
+    def inspect_scope(self, command, high=64):
+        pane, before = self.managed_task(high)
         os.mkfifo(self.root / 'finish')
+        # Hold the tiny test scope just below memory.high. Going over
+        # would throttle page faults and make startup timing host dependent.
         (self.root / 'payload.py').write_text('''
 import os, select
+from pathlib import Path
 fd = os.open('finish', os.O_RDWR)
+scope = Path('/proc/self/cgroup').read_text().strip().split('::', 1)[1]
+leaf = Path('/sys/fs/cgroup' + scope)
+high = int((leaf / 'memory.high').read_text())
 with open('/dev/tty', 'w') as tty:
     print('sample-build', file=tty)
-assert select.select([fd], [], [], 25)[0]
+if high == 16 << 20:
+    # Startup charges can drop as the launcher is reclaimed. Keep the
+    # signal present through dwell, even if a CPU's charge stock drains.
+    held, remaining = [], high
+    for _ in range(50):
+        used = int((leaf / 'memory.current').read_text())
+        if used < high * 96 // 100:
+            amount = min(remaining, high * 98 // 100 - used)
+            held.append(bytearray(amount))
+            remaining -= amount
+        if select.select([fd], [], [], .5)[0]:
+            break
+    else:
+        raise SystemExit('scope inspection timed out')
+else:
+    assert select.select([fd], [], [], 25)[0]
 ''')
         self.cli('send', pane, data=b'[]\n')
         self.cli('wait-output', pane, '4', '--screen', 'sample-build')
@@ -238,15 +255,38 @@ assert select.select([fd], [], [], 25)[0]
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         try:
-            sp.run([BIN / 'gentrix-qt-test', '--build-resources', json.dumps(before['target']), build['origin']['build']],
+            sp.run([BIN / 'gentrix-qt-test', command, json.dumps(before['target']), build['origin']['build']],
                    cwd=self.root, env=env, check=True, timeout=20)
+            if command == '--build-warning':
+                from events import Events
+                legacy = Events.connect(self, ['run.pressure', 'pressure.follow', 'build.track'])
+                self.assertNotIn('builds', legacy(pressure={'target': before['target']})['pressure'])
+                snapshot = legacy(follow_pressure={'instance': before['target']['instance']})['pressure_alerts']
+                self.assertNotIn(build['origin']['build'], json.dumps(snapshot))
+                risk, = json.loads(self.cli('pressure', pane))['builds']
+                self.assertEqual(risk['origin'], build['origin'])
+                self.assertEqual(risk['groups'][0]['inode'], build['origin']['inode'])
+                reasons = risk['groups'][0]['zone']['episode']['reasons']
+                self.assertIn('high', [r['signal'] for r in reasons])
         finally:
             with open(os.open(self.root / 'finish', os.O_WRONLY | os.O_NONBLOCK), 'wb') as out:
                 out.write(b'done')
         self.cli('wait-output', pane, '4', '--screen', 'answered-0')
         self.assertEqual(json.loads((self.root / 'result').read_text())[0], 0)
-        self.assertEqual(self.status(other), prior)
         self.returned(pane, before)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1' and (BIN / 'gentrix-qt-test').is_file(),
+                         'needs a live user systemd manager and Qt test executable')
+    def test_build_charge_tracks_the_exact_task_in_both_resource_views(self):
+        other = self.cli('open', '--', '/bin/cat')
+        prior = self.status(other)
+        self.inspect_scope('--build-resources')
+        self.assertEqual(self.status(other), prior)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1' and (BIN / 'gentrix-qt-test').is_file(),
+                         'needs a live user systemd manager and Qt test executable')
+    def test_build_pressure_offers_inspection_not_a_stop_of_the_caller(self):
+        self.inspect_scope('--build-warning', high=16)
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1', 'needs a live user systemd manager')
     def test_detached_descendant_keeps_the_charge_after_builder_exit(self):

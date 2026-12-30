@@ -203,11 +203,39 @@ MemoryStrip::BuildCharge MemoryStrip::buildCharge(const QString &run) const
 
 void MemoryStrip::inspect()
 {
-    auto *dialog = new QDialog(this);
+    breakdown(this, sample, 0, 0);
+}
+
+bool MemoryStrip::inspectBuild(QWidget *parent, const QJsonObject &sample, const QJsonObject &origin, const QJsonObject &group)
+{
+    const auto start = count(sample["startMs"]), end = count(sample["endMs"]);
+    if (!start || !end || *start > *end || !sample["target"].isNull() || origin["build"].toString().isEmpty()) return false;
+    const auto builds = sample["builds"].toArray();
+    for (int i = 0; i < builds.size(); ++i) {
+        const auto build = builds[i].toObject();
+        if (build["origin"] != origin) continue;
+        const auto levels = build["groups"].toArray();
+        const auto same = [](const QJsonObject &a, const QJsonObject &b) {
+            return count(a["device"]) && count(a["inode"]) && a["device"] == b["device"] && a["inode"] == b["inode"];
+        };
+        if (!same(origin, levels.at(0).toObject())) return false;
+        for (int j = 0; j < levels.size(); ++j) {
+            if (!same(group, levels[j].toObject())) continue;
+            breakdown(parent, sample, i + 1, j);
+            return true;
+        }
+    }
+    return false;
+}
+
+void MemoryStrip::breakdown(QWidget *parent, const QJsonObject &sample, int initial, int level)
+{
+    const auto target = sample["target"].toObject();
+    auto *dialog = new QDialog(parent);
     dialog->setObjectName("memoryBreakdown");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle("Memory · Local · " + QSysInfo::machineHostName());
-    dialog->resize(QSize(940, 490).boundedTo(screen()->availableGeometry().size()));
+    dialog->resize(QSize(940, 490).boundedTo(parent->screen()->availableGeometry().size()));
     auto *box = new QVBoxLayout(dialog);
     const auto host = sample["host"].toObject();
     const auto builds = sample["builds"].toArray();
@@ -278,8 +306,10 @@ void MemoryStrip::inspect()
         note->setText(index ? "Build usage includes descendants still in this group. Do not add it to process RSS. Shared parent limits still apply."
                             : "High starts reclaim. Each parent can include other work. Group counters are cumulative, not an explanation for an exit.");
     };
+    subject->setCurrentIndex(initial);
     connect(subject, &QComboBox::currentIndexChanged, dialog, show);
-    show(0);
+    show(initial);
+    if (level) rows->setCurrentItem(rows->topLevelItem(level));
     box->addWidget(label("Some: at least one task stalled on memory. Full: all non-idle tasks stalled. Unknown means not measured."));
     auto *footer = new QHBoxLayout;
     const auto who = target.isEmpty() ? QString("Keeper") : "Pane " + target["pane"].toString();
@@ -290,7 +320,9 @@ void MemoryStrip::inspect()
         stamp->setText(who + " · Sampled " + age(end) + QString(" · %1 ms scan").arg(span));
     };
     update();
-    connect(&clock, &QTimer::timeout, dialog, update);
+    auto *ticker = new QTimer(dialog);
+    connect(ticker, &QTimer::timeout, dialog, update);
+    ticker->start(1000);
     footer->addWidget(stamp, 1);
     auto *close = new QPushButton("Close");
     connect(close, &QPushButton::clicked, dialog, &QDialog::accept);

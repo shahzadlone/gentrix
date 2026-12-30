@@ -1,6 +1,7 @@
 #include "pressure.h"
 #include "colors.h"
 #include "fetch.h"
+#include "memory_strip.h"
 #include "resource_overview.h"
 #include "tree_place.h"
 
@@ -47,6 +48,11 @@ QString scopeName(const QJsonObject &alert)
     if (alert["group"].isNull()) return "Host";
     const auto group = alert["group"].toObject();
     if (group["keeper"].toBool()) return "Keeper group " + group["inode"].toString();
+    if (!group["builds"].toArray().isEmpty()) {
+        const auto first = group["builds"].toArray().first().toObject();
+        return (first["inode"] == group["inode"] && first["device"] == group["device"] ?
+                QString("Build group ") : QString("Build ancestor ")) + group["inode"].toString();
+    }
     return (group["runs"].toArray().isEmpty() ? QString("Unverified group ") : QString("Group ")) + group["inode"].toString();
 }
 
@@ -70,7 +76,7 @@ public:
         rows->setRootIsDecorated(false);
         rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-        rows->setHeaderLabels({"Scope", "Peak", "Signal", "State", "At update", "Runs"});
+        rows->setHeaderLabels({"Scope", "Peak", "Signal", "State", "At update", "Runs", "Builds"});
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         auto *detail = new QVBoxLayout(evidence);
@@ -78,7 +84,7 @@ public:
         rows->setMinimumHeight(100);
         detail->addWidget(rows, 1);
         auto *affected = new QHBoxLayout;
-        auto *caption = new QLabel("Affected run");
+        auto *caption = new QLabel("Affected work");
         runs->setObjectName("pressureRuns");
         runs->setAccessibleName(caption->text());
         caption->setBuddy(runs);
@@ -91,7 +97,7 @@ public:
         affected->addWidget(review);
         detail->addLayout(affected);
         review->setVisible(bool(feed->reviewStop));
-        auto *note = new QLabel("The listed runs share a group. This does not identify the cause. Parent groups can include unrelated work.");
+        auto *note = new QLabel("Shared groups do not identify the cause. Inspect a build separately; its caller is not a stop target for that build.");
         note->setWordWrap(true);
         detail->addWidget(note);
         box->addWidget(evidence, 1);
@@ -116,12 +122,28 @@ public:
         box->addLayout(buttons);
         connect(compare, &QPushButton::clicked, this, [this] { showResourceOverview(this, instance()); });
         connect(inspect, &QPushButton::clicked, this, [this] {
-            if (this->feed->current() && !runs->currentText().isEmpty())
+            if (!this->feed->current() || runs->currentIndex() < 0) return;
+            const auto build = runs->currentData().toJsonObject();
+            if (build.isEmpty()) {
                 showResourceOverview(this, instance(), runs->currentText());
+                return;
+            }
+            const auto owner = instance();
+            const auto group = rows->currentItem()->data(0, Qt::UserRole + 1).toJsonObject();
+            reading = true;
+            controls();
+            fetch(this, {"memory", "--instance", owner["boot"].toString(), owner["keeper"].toString()},
+                  [this, owner, group, build, generation = choice](const QJsonObject &sample) {
+                reading = false;
+                controls();
+                if (!isVisible() || generation != choice || !this->feed->current()) return;
+                if (sample["instance"] != owner || !MemoryStrip::inspectBuild(this, sample, build, group))
+                    status->setText("This build group could not be verified again. No other build was selected.");
+            });
         });
         connect(review, &QPushButton::clicked, this, [this] {
             const auto run = runs->currentText();
-            if (!this->feed->reviewStop || !this->feed->current() || run.isEmpty()) return;
+            if (!this->feed->reviewStop || !this->feed->current() || run.isEmpty() || runs->currentData().isValid()) return;
             auto current = [this, generation = choice, run] {
                 return this->feed->current() && choice == generation && runs->currentText() == run;
             };
@@ -188,13 +210,16 @@ private:
     void controls()
     {
         const bool selected = feed->current() && runs->currentIndex() >= 0;
-        inspect->setEnabled(selected);
-        review->setEnabled(selected && bool(feed->reviewStop));
+        const bool build = runs->currentData().isValid();
+        inspect->setText(build ? "Inspect build…" : "Inspect run…");
+        inspect->setEnabled(selected && !reading);
+        review->setEnabled(selected && !build && bool(feed->reviewStop));
     }
 
     void select(bool returning)
     {
         const auto previous = runs->currentText();
+        const auto build = runs->currentData();
         const QSignalBlocker block(runs);
         inspect->setDown(false);
         review->setDown(false);
@@ -202,12 +227,16 @@ private:
         runs->clear();
         auto *row = rows->currentItem();
         if (row && row->isSelected() && feed->current()) {
-            for (const auto &run : row->data(0, Qt::UserRole + 1).toJsonArray()) runs->addItem(run.toString());
+            const auto group = row->data(0, Qt::UserRole + 1).toJsonObject();
+            for (const auto &run : group["runs"].toArray()) runs->addItem(run.toString());
+            for (const auto &origin : group["builds"].toArray())
+                runs->addItem("Build " + origin.toObject()["build"].toString(), origin.toObject());
         }
-        runs->setPlaceholderText(!runs->count() ? "No associated run selected" : "Choose a run");
-        runs->setCurrentIndex(returning ? runs->findText(previous) : runs->count() == 1 ? 0 : -1);
+        runs->setPlaceholderText(!runs->count() ? "No verified member" : "Choose a run or build");
+        const int prior = build.isValid() ? runs->findData(build) : runs->findText(previous);
+        runs->setCurrentIndex(returning ? prior : runs->count() == 1 ? 0 : -1);
         runs->setEnabled(runs->count() > 0);
-        if (!returning || previous != runs->currentText()) ++choice;
+        if (!returning || previous != runs->currentText() || build != runs->currentData()) ++choice;
         controls();
     }
 
@@ -236,6 +265,8 @@ private:
             const auto alert = value.toObject();
             const auto group = alert["group"].toObject();
             const auto affected = group["runs"].toArray();
+            const auto linked = group["builds"].toArray();
+            const bool missing = affected.isEmpty() && linked.isEmpty() && !group["keeper"].toBool();
             QStringList signalsText, states, durations;
             for (const auto &item : alert["reasons"].toArray()) {
                 const auto reason = item.toObject();
@@ -248,10 +279,10 @@ private:
             const auto id = identity(alert);
             auto *row = new QTreeWidgetItem(rows, {scopeName(alert), alert["critical"].toBool() ? "Critical" : "Warning",
                 signalsText.join('\n'), states.join('\n'), durations.join('\n'),
-                group.isEmpty() ? QString("All") : affected.isEmpty() && !group["keeper"].toBool() ?
-                    QString("Unknown") : QString::number(affected.size())});
+                group.isEmpty() ? QString("All") : missing ? QString("Unknown") : QString::number(affected.size()),
+                group.isEmpty() ? QString("All") : missing ? QString("Unknown") : QString::number(linked.size())});
             row->setData(0, Qt::UserRole, id);
-            row->setData(0, Qt::UserRole + 1, affected);
+            row->setData(0, Qt::UserRole + 1, group);
             if (id == key || (initial && !match)) match = row;
         }
         rows->setCurrentItem(match, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
@@ -263,6 +294,7 @@ private:
     QWidget *evidence = new QWidget;
     QJsonArray previous;
     bool verified = false;
+    bool reading = false;
     QLabel *status = new QLabel;
     QTreeWidget *rows = new QTreeWidget;
     QComboBox *runs = new QComboBox;

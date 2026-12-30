@@ -352,6 +352,8 @@ An episode is identified by the keeper instance, host or group device/inode, and
 
 For a changing desk, `gentrix pressure --alerts --instance BOOT KEEPER` returns the current warnings, once per host or group, with the affected run IDs. Use `--after REV` with that same instance to wait for a change in membership, reasons or severity. A closed reader cancels the wait. A stalled sampler returns `Offline`. The result replaces the previous set; it is not an event log. Requires `pressure.follow` and `run.pressure`.
 
+With `build.pressure`, `pressure` includes the keeper’s admitted builds or just those linked to the selected run. A group warning lists affected `builds` separately from member `runs`. **Inspect build** checks the same scope and selects the affected level in **Memory details**. If the build has disappeared, it does not substitute another build or offer to stop its caller.
+
 If placement cannot be verified, up to 256 earlier group warnings remain as **Unverified group** (`keeper: false`, no listed runs, unknown signals). They do not identify current members. A missing warning is not proof of recovery: a group can disappear or its last known leader can leave.
 
 The initial local thresholds below are advisory, not a prediction of the machine’s OOM policy. `basisPoints` measures remaining capacity or newly stalled time in hundredths of a percent. Stall warnings use differences in cumulative PSI counters, not the fading ten-second average.

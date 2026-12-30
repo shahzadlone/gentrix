@@ -10979,6 +10979,57 @@ private slots:
         QVERIFY(!details->isEnabled() && !summary->text().contains("Leader exited"));
     }
 
+    void buildWarning()
+    {
+        const auto target = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        auto desk = makeDesk({}, false);
+        desk->resize(1200, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *watch = desk->findChild<PressureNotice *>();
+        QTRY_VERIFY(watch && watch->current());
+        auto linked = [&]() -> QJsonObject {
+            for (const auto &alert : watch->report()["alerts"].toArray()) {
+                const auto group = alert.toObject()["group"].toObject();
+                for (const auto &value : group["builds"].toArray()) {
+                    const auto origin = value.toObject();
+                    if (origin["build"] == panes[2] && group["inode"] == origin["inode"] && group["device"] == origin["device"])
+                        return group;
+                }
+            }
+            return {};
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(!linked().isEmpty(), 13000);
+        QVERIFY(linked()["runs"].toArray().isEmpty());
+        QVERIFY(watch->isVisible() && !QApplication::activeModalWidget());
+        watch->click();
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "pressureWarnings");
+        auto *warning = modal();
+        auto *rows = warning->findChild<QTreeWidget *>("pressureRows");
+        const auto hit = rows->findItems("Build group " + linked()["inode"].toString(), Qt::MatchExactly);
+        QCOMPARE(hit.size(), 1);
+        rows->setCurrentItem(hit.first());
+        QCOMPARE(hit.first()->text(5), "0");
+        QCOMPARE(hit.first()->text(6), "1");
+        auto *review = warning->findChild<QPushButton *>("pressureReviewStop");
+        auto *inspect = warning->findChild<QPushButton *>("pressureInspect");
+        QVERIFY(review->isVisible() && !review->isEnabled());
+        QVERIFY(inspect->isEnabled() && inspect->text().contains("build"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(warning->grab().save(capture + ".build-warning.png", "PNG"));
+        inspect->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "memoryBreakdown");
+        const auto heading = modal()->findChild<QLabel *>("memoryHeading")->text();
+        QVERIFY(heading.contains(panes[2]) && heading.contains(target["run"].toString()));
+        QCOMPARE(modal()->findChild<QTreeWidget *>("memoryLevels")->currentItem()->text(2), "16.0 MiB");
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), warning);
+        QVERIFY(!review->isEnabled());
+        QTest::keyClick(warning, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+    }
+
     void buildResources()
     {
         const auto target = QJsonDocument::fromJson(panes[1].toUtf8()).object();
@@ -11119,6 +11170,20 @@ private slots:
         QCOMPARE(uncertain->text(5), "Unknown");
         rows->setCurrentItem(uncertain);
         QVERIFY(!runs->isEnabled() && !inspect->isEnabled());
+        // No fallback to the caller when the admitted group has gone.
+        QJsonObject build{{"run", run}, {"build", other}, {"device", "8"}, {"inode", "104"}};
+        group["builds"] = QJsonArray{build};
+        reason["phase"] = "critical";
+        QVERIFY(update(8));
+        runs->setCurrentIndex(0);
+        QVERIFY(inspect->isEnabled());
+        inspect->click();
+        QTRY_VERIFY(dialog->findChild<QLabel *>("pressureState")->text().contains("could not be verified"));
+        QCOMPARE(modal(), dialog);
+        build["inode"] = "105";
+        group["builds"] = QJsonArray{build};
+        QVERIFY(update(9));
+        QVERIFY(runs->currentIndex() < 0 && !inspect->isEnabled());
         QVERIFY(!notice->receive(owner, {{"instance", QJsonObject{}}, {"revision", "8"}}));
         QVERIFY(!notice->current() && notice->text().contains("paused"));
         QVERIFY(!inspect->isEnabled() && rows->topLevelItemCount() == 1);
@@ -15609,6 +15674,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "programActivity"});
     if (test.panes.size() == 4 && test.panes.first() == "--observer")
         return QTest::qExec(&test, QStringList{app.applicationName(), "separateObserver"});
+    if (test.panes.size() == 3 && test.panes.first() == "--build-warning")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "buildWarning"});
     if (test.panes.size() == 3 && test.panes.first() == "--build-resources")
         return QTest::qExec(&test, QStringList{app.applicationName(), "buildResources"});
     if (test.panes.size() == 6 && test.panes.first() == "--resource-overview")

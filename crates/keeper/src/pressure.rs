@@ -38,6 +38,7 @@ struct Cut {
     host: PressureZone,
     keeper: Option<Levels>,
     leaders: BTreeMap<RunId, Levels>,
+    builds: Vec<(BuildOrigin, Option<Levels>)>,
     groups: BTreeMap<GroupId, PressureZone>,
 }
 
@@ -88,6 +89,11 @@ impl Cut {
                 .iter()
                 .filter_map(|(&run, levels)| levels.contains(&id).then_some(run))
                 .collect();
+            let builds = self
+                .builds
+                .iter()
+                .filter_map(|(origin, levels)| levels.as_ref()?.contains(&id).then_some(*origin))
+                .collect();
             // No verified members means this is an earlier, unresolved
             // warning. Keep the identity but never an old actionable run.
             alerts.push(alert(
@@ -97,6 +103,7 @@ impl Cut {
                     inode: id.1,
                     keeper,
                     runs,
+                    builds,
                 }),
             ));
         }
@@ -201,7 +208,7 @@ impl Monitor {
                 .and_then(|_| cut.leaders.get(&job.target.run)),
             None => cut.keeper.as_ref(),
         };
-        let groups = levels.map(|ids| {
+        let zones = |ids: &Levels| {
             ids.iter()
                 .map(|id| GroupPressure {
                     device: id.0,
@@ -209,7 +216,16 @@ impl Monitor {
                     zone: cut.groups[id].clone(),
                 })
                 .collect()
-        });
+        };
+        let builds = cut
+            .builds
+            .iter()
+            .filter(|(origin, _)| job.is_none_or(|job| job.target.run == origin.run))
+            .map(|(origin, levels)| BuildPressure {
+                origin: *origin,
+                groups: levels.as_ref().map(zones),
+            })
+            .collect();
         Ok(PressureReport {
             instance,
             target: job.map(|job| job.target),
@@ -217,7 +233,8 @@ impl Monitor {
             end_ms: cut.end_ms,
             stale: clock()?.0.saturating_sub(cut.start_ms.0) > MAX_GAP_MS,
             host: cut.host.clone(),
-            groups,
+            groups: levels.map(zones),
+            builds: Some(builds),
         })
     }
 }
@@ -228,6 +245,7 @@ struct Sampler {
     groups: BTreeMap<GroupId, Detector>,
     last_keeper: Option<Levels>,
     last_leaders: BTreeMap<RunId, Levels>,
+    last_builds: BTreeMap<OperationId, Levels>,
 }
 
 impl Sampler {
@@ -238,11 +256,13 @@ impl Sampler {
         keeper: Option<&Levels>,
         leaders: &BTreeMap<RunId, Levels>,
         unplaced: &BTreeSet<RunId>,
+        builds: &[(BuildOrigin, Option<Levels>)],
     ) -> BTreeMap<GroupId, PressureZone> {
         // A read can populate the scan before membership verification fails.
         // Admit only levels positively associated with a current subject.
         let mut groups = BTreeMap::new();
-        for levels in keeper.into_iter().chain(leaders.values()) {
+        let linked = builds.iter().filter_map(|(_, levels)| levels.as_ref());
+        for levels in keeper.into_iter().chain(leaders.values()).chain(linked) {
             for &id in levels.iter() {
                 groups
                     .entry(id)
@@ -265,6 +285,15 @@ impl Sampler {
         });
         for (&run, levels) in leaders {
             self.last_leaders.insert(run, levels.clone());
+        }
+        self.last_builds
+            .retain(|id, _| builds.iter().any(|(origin, _)| origin.build == *id));
+        for (origin, levels) in builds {
+            if let Some(levels) = levels {
+                self.last_builds.insert(origin.build, levels.clone());
+            } else if let Some(prior) = self.last_builds.get(&origin.build) {
+                uncertain.extend(prior.iter().copied());
+            }
         }
         // Bound unresolved episodes independently from this pass's samples.
         let mut missing = 0;
@@ -318,15 +347,23 @@ impl Sampler {
                 unplaced.insert(job.target.run);
             }
         }
+        let builds = keeper.pressure.build_levels(None, &mut scan);
         let end_ms = clock()?;
-        keeper.pressure.retire_empty();
-        let groups = self.classify(end_ms.0, scan.groups, owner.as_ref(), &leaders, &unplaced);
+        let groups = self.classify(
+            end_ms.0,
+            scan.groups,
+            owner.as_ref(),
+            &leaders,
+            &unplaced,
+            &builds,
+        );
         Ok(Cut {
             start_ms,
             end_ms,
             host: self.host.host(start_ms.0, host),
             keeper: owner,
             leaders,
+            builds,
             groups,
         })
     }

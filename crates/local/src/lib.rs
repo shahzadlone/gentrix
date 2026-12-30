@@ -838,6 +838,23 @@ impl Channel {
         // Hiding fork IDs or retirements would leave old clients with stale
         // pane positions. Even an empty retirement list marks a transfer.
         let supports = |name: &str| self.methods.iter().any(|m| m == name);
+        if matches!(outcome, Outcome::Pressure(_) | Outcome::PressureAlerts(_))
+            && !supports("build.pressure")
+        {
+            match &mut outcome {
+                Outcome::Pressure(report) => report.builds = None,
+                Outcome::PressureAlerts(report) => {
+                    for group in report
+                        .alerts
+                        .iter_mut()
+                        .filter_map(|alert| alert.group.as_mut())
+                    {
+                        group.builds.clear();
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
         let incompatible = |layout: &Layout| {
             (layout.retired.is_some() && !supports("pane.transfer"))
                 || (!layout.closed.is_empty() && !supports("pane.close"))
@@ -1026,6 +1043,7 @@ impl Peer {
                         | "pressure.follow"
                         | "build.gate"
                         | "build.track"
+                        | "build.pressure"
                         | "pane.retention"
                         | "viewport.release"
                         | "viewport.cache"

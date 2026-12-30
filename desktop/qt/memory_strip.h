@@ -21,9 +21,11 @@ public:
         std::optional<quint64> bytes = 0;
     };
     BuildCharge buildCharge(const QString &run) const;
+    static bool inspectBuild(QWidget *parent, const QJsonObject &sample, const QJsonObject &origin, const QJsonObject &group);
 
 private:
     void inspect();
+    static void breakdown(QWidget *parent, const QJsonObject &sample, int initial, int level);
     const QJsonObject owner, target;
     QJsonObject sample;
     QHash<QString, BuildCharge> charges;

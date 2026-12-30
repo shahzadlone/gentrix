@@ -143,6 +143,13 @@ pub struct GroupPressure {
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct BuildPressure {
+    pub origin: BuildOrigin,
+    pub groups: Option<Vec<GroupPressure>>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct PressureReport {
     pub instance: Instance,
     pub target: Option<Target>,
@@ -151,6 +158,8 @@ pub struct PressureReport {
     pub stale: bool,
     pub host: PressureZone,
     pub groups: Option<Vec<GroupPressure>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builds: Option<Vec<BuildPressure>>,
 }
 
 // Alerts carry transitions, not fluctuating percentages. A missing group
@@ -168,6 +177,10 @@ pub struct AlertGroup {
     pub inode: Revision,
     pub keeper: bool,
     pub runs: Vec<RunId>,
+    // A build's initiating run is not necessarily in this group. Never
+    // turn an origin link into a live member or a stop target.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub builds: Vec<BuildOrigin>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]

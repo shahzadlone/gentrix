@@ -22,6 +22,7 @@ fn shared_group_notifies_all_observers_only_on_episode_changes() {
             },
             keeper: Some(levels.clone()),
             leaders: BTreeMap::from([(first, levels.clone()), (second, levels.clone())]),
+            builds: vec![],
             groups: BTreeMap::from([(id, zone)]),
         });
         let state = monitor.0.lock().unwrap();
@@ -84,6 +85,7 @@ fn cache_pressure_tracks_the_keeper_ancestors_and_host_not_an_isolated_leader() 
         host: clear.clone(),
         keeper: Some(vec![keeper, parent].into()),
         leaders: BTreeMap::from([(RunId::new(1).unwrap(), vec![guest, parent].into())]),
+        builds: vec![],
         groups: BTreeMap::from([
             (keeper, clear.clone()),
             (parent, clear.clone()),
@@ -142,6 +144,7 @@ fn lost_membership_retains_the_episode_but_never_the_old_action() {
             None,
             &leaders,
             &unknown,
+            &[],
         );
         monitor.publish(Cut {
             start_ms: Revision(now),
@@ -149,6 +152,7 @@ fn lost_membership_retains_the_episode_but_never_the_old_action() {
             host: sampler.host.host(now, host(80, 80)),
             keeper: None,
             leaders,
+            builds: vec![],
             groups,
         });
         let state = monitor.0.lock().unwrap();
@@ -181,6 +185,98 @@ fn lost_membership_retains_the_episode_but_never_the_old_action() {
         state.remaining(Revision(24001 + MAX_GAP_MS)),
         Err(Refusal::Offline)
     );
+}
+
+#[test]
+fn separate_build_alerts_deduplicate_parents_and_never_make_the_caller_a_member() {
+    let mut sampler = Sampler::default();
+    let owner = (Revision(1), Revision(41));
+    let parent = (Revision(1), Revision(42));
+    let run = RunId::new(5).unwrap();
+    let origin = |n| BuildOrigin {
+        run,
+        build: OperationId::new(n).unwrap(),
+        device: Revision(1),
+        inode: Revision(n as u64),
+        requested: BuildBudget {
+            high: Revision(90),
+            max: Revision(100),
+            swap: Revision(0),
+        },
+    };
+    let first = origin(10);
+    let second = origin(11);
+    let leaf = (first.device, first.inode);
+    let other = (second.device, second.inode);
+    let sample = |id: GroupId, charge| {
+        (
+            id,
+            MemoryGroup {
+                device: id.0,
+                inode: id.1,
+                current_bytes: Some(Revision(charge)),
+                max: Some(MemoryLimit::Bytes(Revision(100))),
+                high: None,
+                swap_max: None,
+                swap_current_bytes: None,
+                stalls: host(90, 90).stalls,
+                high_events: None,
+                oom_events: None,
+                oom_kills: None,
+            },
+        )
+    };
+    let mut at = |t, builds: Vec<(BuildOrigin, Option<Levels>)>| {
+        let levels: Levels = vec![owner].into();
+        let leaders = BTreeMap::from([(run, levels.clone())]);
+        let groups = sampler.classify(
+            t,
+            BTreeMap::from([
+                sample(owner, 10),
+                sample(parent, 98),
+                sample(leaf, 97),
+                sample(other, 1),
+            ]),
+            Some(&levels),
+            &leaders,
+            &BTreeSet::new(),
+            &builds,
+        );
+        let cut = Cut {
+            start_ms: Revision(t),
+            end_ms: Revision(t),
+            host: sampler.host.host(t, host(90, 90)),
+            keeper: Some(levels),
+            leaders,
+            groups,
+            builds,
+        };
+        assert_eq!(cut.cache_pressure(), Some(false));
+        cut.alerts()
+    };
+    let placed = || {
+        vec![
+            (first, Some(vec![leaf, parent].into())),
+            (second, Some(vec![other, parent].into())),
+        ]
+    };
+    for t in [0, 2000, 4000] {
+        assert!(at(t, placed()).is_empty());
+    }
+    let alerts = at(6000, placed());
+    assert_eq!(alerts.len(), 2);
+    let leaf_group = alerts[0].group.as_ref().unwrap();
+    assert_eq!(leaf_group.builds, [first]);
+    assert!(leaf_group.runs.is_empty());
+    assert_eq!(alerts[1].group.as_ref().unwrap().builds, [first, second]);
+    let mut lost = placed();
+    lost[0].1 = None;
+    let unknown = at(8000, lost);
+    assert_eq!(unknown[0].reasons[0].phase, PressurePhase::Unknown);
+    assert!(unknown[0].group.as_ref().unwrap().builds.is_empty());
+    assert_eq!(unknown[1].group.as_ref().unwrap().builds, [second]);
+    assert_eq!(at(10000, placed()), alerts);
+    assert!(at(12000, vec![]).is_empty());
 }
 
 fn host(ram: u64, swap: u64) -> HostMemory {
