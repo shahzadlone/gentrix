@@ -1435,6 +1435,7 @@ private:
         if (compositionWindow) compositionWindow->removeEventFilter(this);
         compositionWindow = target;
         if (target) target->installEventFilter(this);
+        if (scene) scene->setComposing(target != nullptr);
     }
 
     bool eventFilter(QObject *object, QEvent *event) override

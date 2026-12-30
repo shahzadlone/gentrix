@@ -142,6 +142,8 @@ Under `[appearance]`, set `theme` to one of the [34 palettes](design/palettes.js
 
 `background` is independent: `"Matrix"` (default), `"Aurora"`, `"Constellation"`, `"Ripples"`, `"Contours"` or `"Off"`. Set `intensity` and `speed` separately from 10 to 200 percent. `motion = "Subtle"` slows the scene, `"Still"` freezes it, and `"Expressive"` uses the selected speed. Set `GENTRIX_REDUCE_MOTION=1` to keep scenes still without editing the profile.
 
+The background pauses while you type, compose text, scroll or drag, and while another window has focus. It resumes where it paused. The terminal keeps updating.
+
 In **Expressive**, toggle **Pointer shadow** and **Caret echo** independently (`pointer_shadow` and `caret_echo`, both on by default). Subtle, Still and reduced motion suppress both effects without erasing your choices.
 
 In the appearance sample, choose **Cursor**, **Enter space**, **Park tab**, **Recover tab** or **End tab**. Use the arrows to move the cursor or compare before and after. **Replay** uses the selected motion preference. **Still** freezes only the example. These are sample shapes, not live tabs: no input is sent and no work is parked, recovered or ended.

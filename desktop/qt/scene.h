@@ -14,6 +14,8 @@ class DeskScene final : public QWidget {
 public:
     explicit DeskScene(QWidget *parent);
     void configure(const QJsonObject &appearance);
+    void deferBackground();
+    void setComposing(bool active);
     static QImage sample(const QString &background, const QPalette &colors);
     static void decorate(QWidget *surface);
 
@@ -50,9 +52,9 @@ private:
     double intensity = 1;
     double speed = 1;
     double seconds = 0;
-    QTimer timer;
+    QTimer timer, quiet;
     QElapsedTimer elapsed;
-    bool shown = false;
+    bool shown = false, composing = false;
     bool shadow = true, echo = true;
 
     bool dirty = true;

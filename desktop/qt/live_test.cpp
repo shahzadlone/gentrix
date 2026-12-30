@@ -10214,6 +10214,76 @@ private slots:
         }
     }
 
+    void backgroundInput()
+    {
+        auto desk = makeDesk({panes.last()}, false);
+        desk->resize(960, 520);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        auto *scene = desk->findChild<DeskScene *>();
+        QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        screen->setFocus();
+        QTRY_VERIFY(scene->phase() > 0);
+        QTest::keyClicks(screen, "alpha");
+        QVERIFY(!scene->running());
+        const auto start = scene->phase();
+        QTRY_VERIFY(screen->toPlainText().contains("ready-alpha"));
+        QInputMethodEvent composing("候", {});
+        QApplication::sendEvent(screen, &composing);
+        QTest::qWait(450);
+        QCOMPARE(scene->phase(), start);
+        QVERIFY(!scene->running());
+        QCOMPARE(scene->effectiveMotion(), "Expressive");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".quiet-input.png", "PNG"));
+        QInputMethodEvent commit;
+        commit.setCommitString("候");
+        QApplication::sendEvent(screen, &commit);
+        QTRY_VERIFY(screen->toPlainText().contains("alpha候"));
+        QTRY_VERIFY(scene->phase() > start);
+        QVERIFY(scene->phase() - start < 0.4);
+
+        auto *viewport = screen->viewport();
+        const auto at = screen->cursorRect(QTextCursor(screen->document())).center();
+        QTest::mousePress(viewport, Qt::LeftButton, {}, at);
+        QVERIFY(!scene->running());
+        const auto drag = scene->phase();
+        for (int i = 1; i <= 4; ++i) {
+            QTest::qWait(110);
+            const auto next = at + QPoint(12 * i, 0);
+            QMouseEvent move(QEvent::MouseMove, next, viewport->mapToGlobal(next), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(viewport, &move);
+        }
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, at + QPoint(48, 0));
+        QCOMPARE(scene->phase(), drag);
+        QVERIFY(screen->textCursor().hasSelection());
+        QTRY_VERIFY(scene->phase() > drag);
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTest::keyClicks(screen, "beta");
+        QTRY_VERIFY(screen->toPlainText().contains("alpha候beta"));
+        auto second = makeDesk({panes.last()}, true);
+        second->show();
+        QVERIFY(QTest::qWaitForWindowActive(second.get()));
+        auto *other = second->findChild<DeskScene *>();
+        const auto inactive = scene->phase();
+        QTRY_VERIFY(other->phase() > 0);
+        QTest::qWait(400);
+        QVERIFY(!scene->running());
+        QCOMPARE(scene->phase(), inactive);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(scene->phase() > inactive);
+        QVERIFY(!other->running());
+        QTest::keyClicks(screen, "gamma");
+        QVERIFY(!scene->running());
+        scene->configure({{"motion", "Still"}});
+        const auto stopped = scene->phase();
+        QTest::qWait(400);
+        QCOMPARE(scene->phase(), stopped);
+        QTRY_VERIFY(screen->toPlainText().contains("betagamma"));
+    }
+
     void scenes()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -22366,6 +22436,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "customize"});
     if (test.panes.size() == 2 && test.panes.first() == "--appearance")
         return QTest::qExec(&test, QStringList{app.applicationName(), "appearance"});
+    if (test.panes.size() == 2 && test.panes.first() == "--background-input")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "backgroundInput"});
     if (test.panes == QStringList{"--scenes"})
         return QTest::qExec(&test, QStringList{app.applicationName(), "paletteContrast", "scenes"});
     if (test.panes.size() == 2 && test.panes.first() == "--setups")

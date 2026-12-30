@@ -1013,6 +1013,13 @@ public:
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        const auto type = event->type();
+        if (type == QEvent::KeyPress || type == QEvent::InputMethod || type == QEvent::Wheel ||
+            type == QEvent::MouseButtonPress || type == QEvent::MouseButtonRelease ||
+            type == QEvent::TouchUpdate || (type == QEvent::MouseMove && static_cast<QMouseEvent *>(event)->buttons())) {
+            if (object->isWidgetType() && static_cast<QWidget *>(object)->window() == this)
+                scene->deferBackground();
+        }
         if (event->type() == QEvent::Polish && object->isWidgetType()) {
             auto *widget = static_cast<QWidget *>(object);
             auto *root = widget;

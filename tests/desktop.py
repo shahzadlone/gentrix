@@ -2069,6 +2069,16 @@ os.write(1, b'\x1b]2;done\x07complete')
             self.assertEqual(self.cli('capture', pane), '')
         self.assertEqual([t['root']['pane'] for t in json.loads(self.cli('tabs'))['layout']['tabs']], tabs)
 
+    def test_background_yields_to_typing_composition_drag_and_another_desk(self):
+        pane = self.raw_echo()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--background-input', pane],
+               env=env, cwd=self.root, check=True, timeout=20)
+        self.assertEqual((self.root / 'received').read_bytes(), 'alpha候betagamma'.encode())
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_scene_independence_visibility_and_reduced_motion(self):
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):

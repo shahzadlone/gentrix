@@ -3,11 +3,12 @@
 #include <QAccessibleWidget>
 #include <QEvent>
 #include <QFontDatabase>
+#include <QGuiApplication>
 #include <QPainter>
 #include <QStyle>
+#include <QWindow>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
 #include <QAccessibilityHints>
-#include <QGuiApplication>
 #include <QStyleHints>
 #endif
 #include <algorithm>
@@ -207,6 +208,10 @@ DeskScene::DeskScene(QWidget *parent) : QWidget(parent)
     setGeometry(parent->rect());
     lower();
     parent->installEventFilter(this);
+    quiet.setSingleShot(true);
+    quiet.setInterval(350);
+    connect(&quiet, &QTimer::timeout, this, &DeskScene::syncClock);
+    connect(qGuiApp, &QGuiApplication::focusWindowChanged, this, &DeskScene::syncClock);
     timer.setInterval(70);
     connect(&timer, &QTimer::timeout, this, [this] {
         seconds += elapsed.restart() * speed * (motion == "Subtle" ? .00045 : .001);
@@ -261,6 +266,21 @@ QString DeskScene::resolveMotion(const QString &requested) const
     return reducedMotion(this) ? QStringLiteral("Still") : requested;
 }
 
+void DeskScene::deferBackground()
+{
+    if (!running() && !quiet.isActive() && !composing) return;
+    // Keep the cached frame. Never advance the field for time spent typing.
+    timer.stop();
+    quiet.start();
+}
+
+void DeskScene::setComposing(bool active)
+{
+    if (composing == active) return;
+    composing = active;
+    syncClock();
+}
+
 void DeskScene::syncClock()
 {
     const auto next = resolveMotion(preferred);
@@ -269,8 +289,9 @@ void DeskScene::syncClock()
         emit motionChanged();
         emit tracePolicyChanged();
     }
-    const bool animate = shown && !window()->isMinimized() && !size().isEmpty()
-                         && background != "Off" && motion != "Still";
+    const bool animate = shown && !window()->isMinimized() && !size().isEmpty() && !composing &&
+                         !quiet.isActive() && background != "Off" && motion != "Still" &&
+                         window()->windowHandle() && window()->windowHandle() == QGuiApplication::focusWindow();
     if (animate == running())
         return;
     if (animate) {
@@ -303,6 +324,7 @@ void DeskScene::showEvent(QShowEvent *)
 void DeskScene::hideEvent(QHideEvent *)
 {
     shown = false;
+    quiet.stop();
     if (window() != parentWidget())
         window()->removeEventFilter(this);
     timer.stop();
