@@ -123,6 +123,105 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(list(self.runtime.iterdir()), [])
         self.assertEqual(self.status(pane)['target']['instance'], owner)
 
+    def test_exact_task_history_survives_moves_lost_ack_and_cold_offline_recovery(self):
+        from events import Events
+        self.configure(CLI)
+        names = ['31521702-f5a8-4f6f-a1fb-2e16db89dbd7', 'ecf84ef8-cd39-4611-990e-c4551c94a212']
+        desk = self.root / 'shared'
+        desk.mkdir()
+        panes = [self.cli('open', '--cwd', desk, '--', '/bin/cat') for _ in range(3)]
+        a, b, unlinked = [json.loads(self.cli('address', p)) for p in panes]
+        dest = self.cli('space-new', 'Other')
+        def current():
+            owner = json.loads(self.cli('tabs'))['layout']['instance']
+            return '--instance', owner['boot'], owner['keeper']
+        guard = current()
+        def submit(name, text):
+            self.query('utils', 'debug', 'request', 'submit', '--content', text, '--no-wait', '--session-id', name)
+        for name in names:
+            submit(name, 'private-history-' + name)
+        scopes = {s['scope']['sessionId']: s['scope'] for s in json.loads(self.cli('gents', 'list'))['sessions']}
+        def entry(name):
+            scope = scopes[name]
+            row, = json.loads(self.cli('gents', 'updates', json.dumps(scope)))['requests']
+            return dict(scope=scope, requestId=row['requestId'], createdAt=row['createdAt'], documentId=row['update']['documentId'])
+        x, y = map(entry, names)
+        def address(location):
+            return 'task:' + location['task'], '--target', json.dumps(location['target'])
+        def review(location, key, failure=None):
+            body = self.cli('gents', 'link-review', *address(location), *guard, data=json.dumps(key).encode(), failure=failure)
+            if not failure:
+                return json.loads(body)
+        def apply(plan, failure=None):
+            body = self.cli('gents', 'link', plan['review'], *guard, data=json.dumps(plan['request']).encode(), failure=failure)
+            if not failure:
+                self.assertEqual(json.loads(body), plan['request'])
+        def linked(location, failure=None):
+            body = self.cli('gents', 'linked', *address(location), *guard, failure=failure)
+            if not failure:
+                return json.loads(body)
+        before = self.cli('journal')
+        review(a, dict(x, scope=y['scope']), 'RequestUnavailable')
+        review(a, dict(x, documentId=y['documentId']), 'IdentityChanged')
+        review(a, dict(x, createdAt=y['createdAt'] + '0'), 'IdentityChanged')
+        review(a, dict(x, documentId=None), 'IdentityChanged')
+        review(dict(a, target=b['target']), x, 'Stale')
+        plan, competing, stale = review(a, x), review(a, y), review(b, y)
+        self.assertEqual(self.cli('journal'), before)
+        self.assertNotIn('private-history-', str(plan))
+        linked(a, 'Missing')
+        apply(dict(plan, request=dict(plan['request'], entry=y)), 'Stale')
+        def move(location):
+            m = json.loads(self.cli('move-review', location['tab'], location['tabRevision'], dest))
+            self.cli('move', location['tab'], location['tabRevision'], location['space'], dest, m['layout'])
+        move(b)
+        apply(stale, 'Stale')
+        linked(b, 'Missing')
+        second = review(b, y)
+        submit(names[0], 'never-follow-latest-in-session')
+        submit('newer', 'wrong-conversation')
+        apply(plan)
+        apply(competing, 'Conflict')
+        move(a)
+        # Lose the acknowledgement: the consumer never reads the receipt.
+        with sp.Popen([self.bin / 'gentrix', 'gents', 'link', second['review'], *guard], cwd=self.root,
+                      stdout=sp.DEVNULL, stderr=sp.PIPE, stdin=sp.PIPE, env=self.env) as publish:
+            _, err = publish.communicate(json.dumps(second['request']).encode(), timeout=10)
+            self.assertEqual(publish.returncode, 0, err)
+        self.assertEqual(json.loads(self.cli('inspect', second['request']['operation'])), {'gents_linked':second['request']})
+        self.assertEqual(linked(a), plan['request'])
+        self.assertEqual(linked(b), second['request'])
+        linked(dict(a, target=b['target']), 'Stale')
+        linked(unlinked, 'Missing')
+        self.assertNotIn(names[0], self.cli('saved'))
+        self.assertNotIn(names[1], self.cli('tabs'))
+        self.assertEqual([self.query('sessions', 'show', n)['request_count'] for n in names], [2, 1])
+        legacy = Events.connect(self, ['run.inspect'])
+        self.assertEqual(legacy(inspect=dict(operation=plan['request']['operation'])), {'refused':'unsupported'})
+        runtime.stop(self.server)
+        self.configure(CLI)
+        after = self.cli('journal')
+        apply(plan)
+        apply(second)
+        self.assertEqual(self.cli('journal'), after)
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        desk.rename(self.root / 'unmounted')
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        guard = current()
+        checkpoint = json.loads(self.cli('desk'))['interrupted']
+        for location, expected in [(a, plan['request']), (b, second['request'])]:
+            self.assertEqual(linked(location), expected)
+            tab = next(t for t in checkpoint['layout']['tabs'] if t['id'] == location['tab'])
+            self.assertEqual(tab['space'], dest)
+            self.assertEqual(tab['root'], location['target'])
+            self.assertEqual(json.loads(self.cli('inspect', expected['operation'])), dict(gents_linked=expected))
+        linked(unlinked, 'Missing')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertFalse(desk.exists())
+        self.assertEqual(self.cli('journal'), after)
+
     def test_two_private_map_bookmarks_and_no_latest_session_fallback(self):
         import bookmarks
         self.configure(CLI)

@@ -60,6 +60,15 @@ pub fn nonce() -> io::Result<u128> {
         }
     }
 }
+/// Stable across review, publication and receipt validation. Gents history
+/// links grant no session- or terminal-side capabilities.
+pub fn history_binding(link: &GentsLink) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"gentrix.v1.gents.link\0");
+    serde_json::to_writer(&mut hash, link).unwrap();
+    hash.finalize().into()
+}
+
 /// Keep the original open digest stable across upgrades. New effects include
 /// their action tag and all preconditions, never the request's connection ID.
 pub fn digest(action: &Action) -> [u8; 32] {
@@ -392,6 +401,7 @@ fn node_only(name: &str) -> bool {
             | "storage.footprint"
             | "files.create"
             | "gents.read"
+            | "gents.link"
             | "gents.requests"
             | "gents.updates"
             | "gents.inbox"
@@ -411,6 +421,7 @@ fn method(action: &Action) -> &'static str {
     match action {
         Action::Describe {} => "describe",
         Action::GentsList {} | Action::GentsShow(_) => "gents.read",
+        Action::GentsLink { .. } | Action::GentsLinked { .. } => "gents.link",
         Action::GentsRequests { updates: true, .. } => "gents.updates",
         Action::GentsRequests { .. } => "gents.requests",
         Action::GentsInbox {} => "gents.inbox",
@@ -916,6 +927,7 @@ impl Channel {
             // Inspect may encounter a newer receipt on an older connection.
             Outcome::Changed(c) if c.closed.is_some() => !supports("pane.close"),
             Outcome::Located(l) if l.closed.is_some() => !supports("pane.close"),
+            Outcome::GentsLinked(_) => !supports("gents.link") || !self.review_client()?,
             Outcome::GentsReordered(_) => !supports("gents.reorder") || !self.review_client()?,
             Outcome::FileCreated(_) => !supports("files.create") || !self.review_client()?,
             Outcome::TransferredPane(_) => !supports("pane.transfer"),

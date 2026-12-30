@@ -14,6 +14,7 @@ use std::{
 mod admission;
 mod create_file;
 mod gents;
+mod history_link;
 mod journal;
 mod projects;
 mod retirement;
@@ -32,6 +33,8 @@ struct Intent {
     // be mistaken for a keeper operation after a rollback.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     gents_reorder: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    history_link: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file_create: Option<ProjectId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -50,6 +53,7 @@ impl Intent {
             digest,
             transfer: false,
             gents_reorder: false,
+            history_link: false,
             file_create: None,
             adoption: None,
             rescue: None,
@@ -62,6 +66,7 @@ impl Intent {
         let markers = [
             intent.transfer,
             intent.gents_reorder,
+            intent.history_link,
             intent.file_create.is_some(),
             intent.adoption.is_some(),
             intent.rescue.is_some(),
@@ -74,7 +79,10 @@ impl Intent {
     }
 
     fn for_keeper(&self) -> bool {
-        !self.gents_reorder && self.adoption.is_none() && self.file_create.is_none()
+        !self.gents_reorder
+            && !self.history_link
+            && self.adoption.is_none()
+            && self.file_create.is_none()
     }
 }
 
@@ -95,6 +103,9 @@ enum Transaction {
         edit: Option<Edit>,
     },
     Native(OperationId, [u8; 32], NativePhase),
+    HistoryLookup(OperationId, [u8; 32]),
+    HistoryLink(Box<GentsLink>, bool),
+    Linked(TaskId, Target),
     FileCreate(OperationId, [u8; 32], ProjectId, NativePhase),
     Journal,
     Pending,
@@ -129,6 +140,7 @@ fn lookup(
             || intent.digest != expected.digest
             || intent.transfer != expected.transfer
             || intent.gents_reorder != expected.gents_reorder
+            || intent.history_link != expected.history_link
             || intent.file_create != expected.file_create
             || intent.adoption != expected.adoption
         {
@@ -185,6 +197,12 @@ fn decode_receipt(receipt: &str, intent: &Intent, operation: OperationId) -> io:
 }
 
 fn validate_receipt(result: &Outcome, intent: &Intent, operation: OperationId) -> io::Result<()> {
+    if intent.history_link {
+        return match result {
+            Outcome::GentsLinked(link) if history_link::valid(link, operation, intent) => Ok(()),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        };
+    }
     if let Some(expected) = intent.adoption {
         return match result {
             Outcome::Adopted(project)
@@ -391,6 +409,11 @@ fn transact(
                 edit,
             )
         }
+        Transaction::HistoryLookup(operation, hash) => {
+            history_link::prior(storage, instance, operation, hash)
+        }
+        Transaction::HistoryLink(link, check) => history_link::save(storage, instance, link, check),
+        Transaction::Linked(task, target) => history_link::get(storage, instance, task, target),
         Transaction::Inspect(op) => lookup(&mut storage.db, instance, op, None),
         Transaction::Publish(operation, intent, outcome, layout) => {
             // Inspect can finish a pending reservation as well as read a
@@ -498,7 +521,10 @@ impl Writer {
         if self.fault.get().is_some() {
             return Err(Refusal::StorageBlocked);
         }
-        let deciding = matches!(txn, Transaction::Adopt(..));
+        let deciding = matches!(
+            txn,
+            Transaction::Adopt(..) | Transaction::HistoryLink(_, false)
+        );
         let (reply, rx) = mpsc::channel();
         self.queue
             .try_send(Work { txn, reply })
@@ -555,6 +581,9 @@ impl Writer {
             Action::Pending {} => return catalog_only(Transaction::Pending),
             Action::Saved {} => return catalog_only(Transaction::Saved),
             Action::Interrupted(key) => return catalog_only(Transaction::Interrupted(key)),
+            Action::GentsLinked { task, target } => {
+                return catalog_only(Transaction::Linked(task, target));
+            }
             Action::ReviewProject { path } => {
                 let (review, identity) = gentrix_local::project::review(path)?;
                 return catalog_only(Transaction::Review(Box::new(review), identity));
@@ -860,6 +889,8 @@ fn main() -> io::Result<()> {
                 request.action,
                 Action::ReviewEnd { .. }
                     | Action::AdmitBuild(_)
+                    | Action::GentsLink { .. }
+                    | Action::GentsLinked { .. }
                     | Action::BuildGate {
                         change: Some(_),
                         ..
@@ -884,6 +915,10 @@ fn main() -> io::Result<()> {
                 }
                 Action::CreateFile { request, review } => {
                     create_file::run(&writer, instance, request, review)
+                        .unwrap_or_else(Outcome::Refused)
+                }
+                Action::GentsLink { request, check } => {
+                    history_link::run(&client, &writer, &mut peer, request, check)
                         .unwrap_or_else(Outcome::Refused)
                 }
                 Action::GentsReorder { request, check } => {

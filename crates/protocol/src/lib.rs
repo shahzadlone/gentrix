@@ -538,6 +538,14 @@ pub enum Action {
     Describe {},
     GentsList {},
     GentsShow(Box<GentsScope>),
+    GentsLink {
+        request: Box<GentsLink>,
+        check: bool,
+    },
+    GentsLinked {
+        task: TaskId,
+        target: Target,
+    },
     GentsInbox {},
     GentsQuestions(Box<GentsScope>),
     GentsQuestion(Box<GentsQuestionKey>),
@@ -796,6 +804,7 @@ pub enum Outcome {
     Description(Box<Description>),
     Gents(Box<GentsView>),
     GentsHistory(Box<GentsHistory>),
+    GentsLinked(Box<GentsLink>),
     GentsInbox(Box<GentsInbox>),
     GentsQuestions(Box<GentsQuestions>),
     GentsQuestion(Box<GentsQuestion>),

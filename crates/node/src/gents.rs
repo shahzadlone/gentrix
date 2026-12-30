@@ -82,6 +82,36 @@ fn valid(scope: &GentsScope) -> bool {
         && identifier(&scope.created_at)
 }
 
+pub(super) fn valid_entry(key: &GentsMessageKey) -> bool {
+    valid(&key.scope)
+        && key.scope.installation.len() == 64
+        && key
+            .scope
+            .installation
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit())
+        && identifier(&key.request_id)
+        && identifier(&key.created_at)
+        && key.document_id.as_deref().is_some_and(identifier)
+}
+
+// The link only attests an existing document. Do not fetch its text or
+// follow the newest request, even if the issuer has advanced since review.
+pub(super) fn verify_entry(
+    client: &gentrix_local::Channel,
+    key: &GentsMessageKey,
+) -> Result<(), GentsIssue> {
+    if !valid_entry(key) {
+        return Err(IdentityChanged);
+    }
+    let mut cache = READER.try_lock().map_err(|_| Busy)?;
+    let reader = Reader::open(client, &mut cache)?;
+    read(&reader, Some(&key.scope))?;
+    message::resolve(&reader, key)?;
+    exact(&reader, &key.scope)?;
+    reader.recheck()
+}
+
 pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcome {
     let run = || {
         let scope = match &action {

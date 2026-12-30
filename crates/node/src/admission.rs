@@ -24,6 +24,7 @@ pub(super) struct Storage {
     pub roots: Roots,
     pub head: Option<Revision>,
     pub projects: Vec<Project>,
+    pub links: history_link::Index,
     pub rescues: journal::Rescues,
     pub pending: Vec<PendingOperation>,
     // The previous keeper cannot publish new receipts on this node. Never
@@ -213,6 +214,7 @@ pub(super) fn open_at(
         .filter(|i| *i != instance);
     let mut openings = HashMap::new();
     let mut decisions = retirement::History::default();
+    let mut links = history_link::Index::new();
     let db = Catalog::open_checked(&catalog, |record| {
         let intent = Intent::parse(&record.intent)?;
         let operation = record
@@ -246,6 +248,15 @@ pub(super) fn open_at(
                         terminal,
                     )?;
                 }
+                Outcome::GentsLinked(link) => {
+                    needs_checkpoint = true;
+                    if links
+                        .insert((link.target.instance.keeper, link.task), operation)
+                        .is_some()
+                    {
+                        return Err(damaged());
+                    }
+                }
                 Outcome::Adopted(p) => {
                     projects::check(&projects, &p).map_err(|_| damaged())?;
                     projects.push(p);
@@ -262,7 +273,7 @@ pub(super) fn open_at(
                 }
                 _ => needs_checkpoint = true,
             }
-        } else if intent.adoption.is_some() {
+        } else if intent.adoption.is_some() || intent.history_link {
             return Err(damaged());
         } else {
             if Some(intent.instance) == prior
@@ -317,5 +328,6 @@ pub(super) fn open_at(
         pending,
         openings,
         later: decisions.finish(),
+        links,
     })
 }
