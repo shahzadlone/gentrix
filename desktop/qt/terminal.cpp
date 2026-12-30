@@ -279,10 +279,15 @@ public:
             startReader();
     }
 
-    OutputAnchor heldPosition(const QJsonObject &target) const
+    PaneVisit visit(const QJsonObject &target) const
     {
-        if (!shown || !review->isChecked() || selecting || !isVisible() || pendingReturn || !matches(target))
-            return {};
+        if (!shown || selecting || !isVisible() || pendingReturn || !matches(target)) return {};
+        const auto held = review->isChecked() ? heldPosition() : OutputAnchor{};
+        return {held, sizing->textOverride(), held.left ? QFontMetricsF(font(), viewport()).horizontalAdvance('M') : 0};
+    }
+
+    OutputAnchor heldPosition() const
+    {
         const int grid = document()->blockCount() - shownRows;
         const int top = firstVisibleBlock().blockNumber() - grid;
         if (rectangle.active()) {
@@ -301,20 +306,15 @@ public:
                 top, horizontalScrollBar()->value()};
     }
 
-    void returnTo(const QJsonObject &target, const OutputAnchor &anchor)
+    void returnTo(const QJsonObject &target, const PaneVisit &visit)
     {
-        if (anchor.frame.isEmpty()) return;
-        if (review->isChecked()) {
-            // A pane survives many visits. Never reset an unchanged selection
-            // (including its direction) or replace an active editing gesture.
-            if (heldPosition(target) == anchor) return;
-            if (selecting || motions || allPending || (finder && !finder->isHidden())) {
-                copyNotice = "Saved position not applied · Current review kept";
-                updateMode();
-                return;
-            }
+        if (visit.held.frame.isEmpty() && !visit.textPixels) return;
+        if (review->isChecked() && (selecting || motions || allPending || (finder && !finder->isHidden()))) {
+            copyNotice = "Saved position not applied · Current review kept";
+            updateMode();
+            return;
         }
-        pendingReturn = std::make_unique<Reading>(target, anchor);
+        pendingReturn = std::make_unique<Reading>(target, visit);
         if (shown) beginReturn();
     }
 
@@ -379,8 +379,9 @@ private:
     {
         // Commit to the first actual cut only. Don't wait for a future frame
         // number to match an old or unverified position.
-        const auto &point = pendingReturn->position;
-        if (!matches(pendingReturn->target) || point.frame != QString::number(*shown)) {
+        auto &visit = pendingReturn->visit;
+        auto &point = visit.held;
+        if (!matches(pendingReturn->target) || (!point.frame.isEmpty() && point.frame != QString::number(*shown))) {
             pendingReturn.reset();
             if (review->isChecked()) {
                 copyNotice = "Saved position expired · Current review kept";
@@ -389,6 +390,18 @@ private:
                 updateMode();
                 setHint("Saved position expired · No selection restored · " + hint);
             }
+            return;
+        }
+        if (visit.textPixels && sizing->textOverride() != *visit.textPixels)
+            sizing->applyText(*visit.textPixels);
+        if (visit.advance > 0) {
+            point.left = qRound(point.left * QFontMetricsF(font(), viewport()).horizontalAdvance('M') / visit.advance);
+            visit.advance = 0;
+        }
+        // Preserve the direction of an unchanged selection. A live visit
+        // without held text never releases a later Review or requests input.
+        if (point.frame.isEmpty() || (review->isChecked() && heldPosition() == point)) {
+            pendingReturn.reset();
             return;
         }
         review->setChecked(true);
@@ -403,7 +416,7 @@ private:
     {
         const auto reading = std::move(pendingReturn);
         const int base = shownRows - document()->blockCount();
-        const auto &point = reading->position;
+        const auto &point = reading->visit.held;
         if (point.firstRow() < base || point.top < base) {
             copyNotice = "Saved position unavailable · Earlier rows missing";
         } else if (point.rectangle) {
@@ -1919,7 +1932,7 @@ private:
     QPoint beforeEcho;
     FrameTrail trail;
     std::optional<uint64_t> shown;
-    struct Reading { QJsonObject target; OutputAnchor position; };
+    struct Reading { QJsonObject target; PaneVisit visit; };
     std::unique_ptr<Reading> pendingReturn;
     InlineImages images;
     bool imagesOmitted = false;
@@ -2034,14 +2047,14 @@ void watchMinimizedPane(QWidget *pane, QAction *restore)
     static_cast<Terminal *>(pane->focusProxy())->watchMinimized(restore);
 }
 
-OutputAnchor heldOutputPosition(QWidget *pane, const QJsonObject &target)
+PaneVisit paneVisit(QWidget *pane, const QJsonObject &target)
 {
-    return static_cast<Terminal *>(pane->focusProxy())->heldPosition(target);
+    return static_cast<Terminal *>(pane->focusProxy())->visit(target);
 }
 
-void restoreHeldOutput(QWidget *pane, const QJsonObject &target, const OutputAnchor &anchor)
+void restorePaneVisit(QWidget *pane, const QJsonObject &target, const PaneVisit &visit)
 {
-    static_cast<Terminal *>(pane->focusProxy())->returnTo(target, anchor);
+    static_cast<Terminal *>(pane->focusProxy())->returnTo(target, visit);
 }
 
 bool canDrainPane(QWidget *pane)

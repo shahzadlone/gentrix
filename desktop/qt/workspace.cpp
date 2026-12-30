@@ -429,17 +429,16 @@ public:
             savedSizes.insert(split, split->sizes());
     }
 
-    OutputAnchor heldPosition(const Ticket &ticket) const
+    PaneVisit reading(const Ticket &ticket) const
     {
         auto *leaf = leaves.value(ticket.pane());
-        return leaf ? heldOutputPosition(leaf, ticket.target) : OutputAnchor{};
+        return leaf ? paneVisit(leaf, ticket.target) : PaneVisit{};
     }
 
-    void restorePosition(const Ticket &ticket, const OutputAnchor &position)
+    void restorePosition(const Ticket &ticket, const PaneVisit &position)
     {
-        if (position.frame.isEmpty()) return;
         if (auto *leaf = leaves.value(ticket.pane()))
-            restoreHeldOutput(leaf, ticket.target, position);
+            restorePaneVisit(leaf, ticket.target, position);
     }
 
     bool partial() const { return !floats.isEmpty() || (tray && tray->count()); }
@@ -1440,7 +1439,7 @@ struct Visit {
     Ticket ticket;
     SearchFilter filter;
     bool zoomed = false;
-    OutputAnchor anchor;
+    PaneVisit reading;
     bool tray = false;
 };
 
@@ -3190,7 +3189,7 @@ private:
             origin.tray = page->collapsed();
             if (!origin.tray) {
                 origin.zoomed = page->zoomed();
-                origin.anchor = page->heldPosition(origin.ticket);
+                origin.reading = page->reading(origin.ticket);
             }
         } else {
             origin.ticket.space = currentSpace;
@@ -3282,7 +3281,7 @@ private:
                 notice->setText(unavailable);
                 notice->show();
             } else {
-                showEvidence(search->window(), ticket, unavailable, route.to.anchor);
+                showEvidence(search->window(), ticket, unavailable, route.to.reading.held);
                 if (route.direction == Direction::Recent)
                     recent.removeAll(ticket);
                 last->setEnabled(previousTask());
@@ -3304,7 +3303,7 @@ private:
                 page->select(found.pane(), route.to.tray);
                 if (!route.to.tray && (route.direction == Direction::Back || route.direction == Direction::Forward)) {
                     page->setZoom(route.to.zoomed);
-                    page->restorePosition(found, route.to.anchor);
+                    page->restorePosition(found, route.to.reading);
                 }
             }
         }
@@ -3888,7 +3887,7 @@ private:
                         });
                     };
                     taskAction("Recovery focus…", "recoveryFocus", [page](QWidget *owner, const Ticket &ticket) {
-                        reviewRecoveryFocus(owner, ticket, page->heldPosition(ticket));
+                        reviewRecoveryFocus(owner, ticket, page->reading(ticket).held);
                     });
                     taskAction("Recovery folder…", "reviewRecoveryFolder", [](QWidget *owner, const Ticket &ticket) {
                         inspectRecoveryFolder(owner, ticket.target["instance"].toObject(), ticket, true);
@@ -3950,7 +3949,7 @@ private:
                     page->select(select);
             } else if (id == restored.tab) {
                 page->select(restored.pane());
-                page->restorePosition(restored, OutputAnchor::fromJson(focus["position"].toObject()));
+                page->restorePosition(restored, {OutputAnchor::fromJson(focus["position"].toObject())});
             } else if (!select.isEmpty()) {
                 page->select(select);
             }

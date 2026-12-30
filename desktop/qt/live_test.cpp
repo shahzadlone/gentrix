@@ -13396,6 +13396,17 @@ private slots:
             QTRY_COMPARE(screen->textCursor().selectedText(), needle);
             QTest::keyClick(query, Qt::Key_Escape);
         };
+        const auto zoom = [screen](int pixels) {
+            auto *view = screen->viewport();
+            const auto at = view->rect().center();
+            QWheelEvent event(at, view->mapToGlobal(at), {}, QPoint(0, (pixels - screen->font().pixelSize()) * 120),
+                              Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(view, &event);
+            QCOMPARE(screen->font().pixelSize(), pixels);
+        };
+        const bool follows = panes[1] == "released";
+        const int firstSize = follows ? 14 : 18;
+        if (!follows) zoom(firstSize);
         find("row 032");
         QTest::keyClick(screen, Qt::Key_R, Qt::AltModifier);
         QTest::keyClick(screen, Qt::Key_Down);
@@ -13405,6 +13416,14 @@ private slots:
         QVERIFY(cells.first().cursor.selectedText().contains("界"));
         bar->setValue(24);
         QCOMPARE(bar->value(), 24);
+        const auto left = [screen] { return screen->cursorForPosition(QPoint(1, 6)).positionInBlock(); };
+        int column = 0;
+        if (follows) {
+            QTRY_VERIFY(screen->horizontalScrollBar()->maximum() > 400);
+            screen->horizontalScrollBar()->setValue(400);
+            column = left();
+            QVERIFY(column > 40);
+        }
         desk->findChild<QPushButton *>("searchTasks")->click();
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *search = QApplication::activeModalWidget();
@@ -13432,6 +13451,8 @@ private slots:
             gate.close();
             QTRY_VERIFY(screen->toPlainText().contains("newer frame"));
         }
+        QCOMPARE(screen->font().pixelSize(), firstSize);
+        zoom(24);
         const QString second = changed ? "newer frame" : "row 165";
         if (panes[1] != "released") {
             find(second);
@@ -13439,8 +13460,20 @@ private slots:
         }
         back->click();
         QTRY_VERIFY(other->hasFocus() && back->isEnabled() && forward->isEnabled());
+        QCOMPARE(other->font().pixelSize(), 14);
+        if (follows) {
+            const auto folder = qEnvironmentVariable("XDG_CONFIG_HOME") + "/gentrix";
+            QVERIFY(QDir().mkpath(folder));
+            QSaveFile file(folder + "/gentrix.toml");
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write("schema=1\n[appearance]\nsize=20\n") > 0);
+            QVERIFY(file.commit());
+            QTRY_COMPARE(other->font().pixelSize(), 20);
+            QCOMPARE(screen->font().pixelSize(), 24);
+        }
         back->click();
         QTRY_VERIFY(screen->hasFocus() && !back->isEnabled() && forward->isEnabled());
+        QTRY_COMPARE(screen->font().pixelSize(), changed ? 24 : follows ? 20 : firstSize);
         if (changed) {
             QTRY_VERIFY(pane->findChild<QLabel *>("hint")->text().contains("Saved position expired"));
             QCOMPARE(screen->textCursor().selectedText(), second);
@@ -13455,6 +13488,7 @@ private slots:
             }
             QCOMPARE(bar->value(), 24);
             QVERIFY(!screen->textCursor().hasSelection());
+            if (follows) QTRY_VERIFY(qAbs(left() - column) <= 1);
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
             if (!capture.isEmpty())
                 QVERIFY(desk->grab().save(capture + ".visit-" + panes[1] + ".png", "PNG"));
@@ -13463,6 +13497,7 @@ private slots:
         QTRY_VERIFY(other->hasFocus() && forward->isEnabled());
         forward->click();
         QTRY_VERIFY(screen->hasFocus() && !forward->isEnabled() && back->isEnabled());
+        QTRY_COMPARE(screen->font().pixelSize(), 24);
         if (panes[1] == "held") {
             QTRY_COMPARE(screen->textCursor().selectedText(), second);
             QCOMPARE(bar->value(), 97);

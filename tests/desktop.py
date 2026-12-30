@@ -2933,9 +2933,10 @@ input()
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
     def test_return_to_each_live_visit_restores_its_own_held_cells_not_a_later_selection(self):
-        origin = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+        origin = self.cli('open', '--grid', '240x24', '--', '/usr/bin/python3', '-c', r'''
 import os, time
 rows = [f'row {i:03} 界 cell' for i in range(180)]
+rows[24] = 'x' * 220
 os.write(1, '\n'.join(rows).encode())
 while not os.path.exists('advance'):
     time.sleep(.01)
@@ -2950,7 +2951,7 @@ os.write(1, b'\r\nnewer frame')
         for mode in ('held', 'released', 'changed'):
             with self.subTest(mode=mode):
                 sp.run([self.bin / 'gentrix-qt-test', '--visit-output', mode, origin, other],
-                       cwd=self.root, env=env, check=True, timeout=25)
+                       cwd=self.root, env=dict(env, XDG_CONFIG_HOME=str(self.root / mode)), check=True, timeout=25)
                 self.assertEqual([self.status(p)['grants'] for p in (origin, other)], before)
 
     def test_parked_return_highlights_only_verified_held_positions(self):

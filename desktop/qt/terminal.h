@@ -5,6 +5,7 @@
 #include <QPointer>
 #include <QWidget>
 #include <functional>
+#include <optional>
 
 class KeyTable;
 class QAction;
@@ -23,8 +24,16 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
                   std::function<bool()> dismiss = {}, QWidget *grip = nullptr, const QByteArray &selection = {},
                   QAction *minimize = nullptr, QAction *remove = nullptr);
 void watchMinimizedPane(QWidget *pane, QAction *restore);
-OutputAnchor heldOutputPosition(QWidget *pane, const QJsonObject &target);
-void restoreHeldOutput(QWidget *pane, const QJsonObject &target, const OutputAnchor &anchor);
+
+// Only the held coordinates participate in explicit durable Recovery focus.
+// A live visit can remember an override or the choice to follow the profile.
+struct PaneVisit {
+    OutputAnchor held;
+    std::optional<int> textPixels;
+    qreal advance = 0;
+};
+PaneVisit paneVisit(QWidget *pane, const QJsonObject &target);
+void restorePaneVisit(QWidget *pane, const QJsonObject &target, const PaneVisit &visit);
 
 // Only for widgets returned by makePane. Completion means the keeper
 // acknowledged every queued gesture and the writer's detach, not guest exit.
