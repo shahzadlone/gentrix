@@ -125,6 +125,65 @@ fn rejects_incompatible_frames_and_invalid_handles_before_starting() {
 }
 
 #[test]
+fn hidden_reader_cannot_cancel_a_pending_grant_or_survive_as_an_input_route() {
+    let target = serde_json::to_vec(&screen(1).target).unwrap();
+    for mode in [GX_COLD_VIEW, GX_COLD_IDLE] {
+        // SAFETY: bounded address and an exclusively owned, unobserved handle.
+        unsafe {
+            let ptr = gx_open(
+                GX_ABI,
+                size_of::<GxFrame>(),
+                target.as_ptr(),
+                target.len(),
+                mode,
+            );
+            assert!(!ptr.is_null());
+            assert_eq!(gx_notify_fd(ptr), -1);
+            assert!(!gx_resume(ptr));
+            assert!(!gx_send(ptr, b"x".as_ptr(), 1));
+            gx_close(ptr);
+            assert!(gx_open(GX_ABI, size_of::<GxFrame>(), target.as_ptr(), 32, mode).is_null());
+        }
+    }
+    let mut v = GxView::new().unwrap();
+    v.bound = Some(screen(1).target);
+    let m = Arc::clone(&v.mailbox);
+    m.publish(Some(screen(1)), Some((GX_IDLE, String::new())));
+    let cut = take(&mut v);
+    assert!(m.request(GX_IDLE));
+    // SAFETY: the notifier is not installed; no concurrent access to v.
+    unsafe {
+        assert!(!gx_suspend(&mut v));
+        m.publish(None, Some((GX_WRITER, String::new())));
+        assert!(!gx_suspend(&mut v)); // Qt still sees Idle.
+        assert_eq!(take(&mut v).state, GX_WRITER);
+        assert!(send(&mut v, b"once"));
+        assert!(!gx_suspend(&mut v));
+        assert_eq!(&*m.next_input().unwrap().bytes, b"once");
+        assert_eq!(cut.frame, 1);
+    }
+}
+
+#[test]
+fn suspending_a_reader_keeps_its_cut_but_not_a_late_delivery() {
+    let mut v = GxView::new().unwrap();
+    v.bound = Some(screen(1).target);
+    let m = Arc::clone(&v.mailbox);
+    m.publish(Some(screen(1)), Some((GX_IDLE, String::new())));
+    let cut = take(&mut v);
+    // SAFETY: no notifier installed; suspension preserves the borrowed rows.
+    unsafe {
+        assert!(gx_suspend(&mut v));
+        m.publish(Some(screen(2)), None);
+        assert_eq!(gx_notify_fd(&v), -1);
+        assert!(!gx_resume(&mut v));
+        assert!(v.take().is_none());
+        let row = &*cut.rows;
+        assert_eq!(slice::from_raw_parts(row.text, row.len), b"row 1");
+    }
+}
+
+#[test]
 fn output_position_requires_the_delivered_occupant() {
     let mut view = GxView::new().unwrap();
     let grid = screen(42);

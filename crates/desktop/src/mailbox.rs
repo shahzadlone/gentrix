@@ -87,9 +87,17 @@ impl Mailbox {
         }
         // SAFETY: the successful eventfd call transferred sole ownership to us.
         let wake = unsafe { File::from_raw_fd(fd) };
-        Ok(Self {
+        Ok(Self::with_wake(Some(wake)))
+    }
+
+    pub fn dormant() -> Self {
+        Self::with_wake(None)
+    }
+
+    fn with_wake(wake: Option<File>) -> Self {
+        Self {
             state: Mutex::new(State {
-                wake: Some(wake),
+                wake,
                 observer: None,
                 hidden: false,
                 pending: None,
@@ -107,7 +115,7 @@ impl Mailbox {
             prompt_clear_supported: OnceLock::new(),
             marked_supported: OnceLock::new(),
             link_supported: OnceLock::new(),
-        })
+        }
     }
 
     pub fn fd(&self) -> RawFd {
@@ -353,8 +361,27 @@ impl Mailbox {
         self.publish(None, Some(status));
     }
 
-    pub fn close(&self) {
+    // Suspension is not a writer detach. Check the worker's current state
+    // under the same lock as request(), not just Qt's last delivered mode.
+    pub fn suspend(&self) -> bool {
         let mut s = self.state.lock().unwrap();
+        if !s.active()
+            || !matches!(s.mode, GX_VIEW | GX_IDLE)
+            || s.switching
+            || s.uncertain
+            || s.writer.is_some()
+        {
+            return false;
+        }
+        self.stop(&mut s);
+        true
+    }
+
+    pub fn close(&self) {
+        self.stop(&mut self.state.lock().unwrap());
+    }
+
+    fn stop(&self, s: &mut State) {
         s.wake = None;
         if let Some(reader) = s.observer.take() {
             reader.cancel();

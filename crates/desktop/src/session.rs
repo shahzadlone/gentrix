@@ -67,6 +67,7 @@ pub(super) enum Source {
         parsed: Revision,
         observer: bool,
         uncertain: bool,
+        start_node: bool,
     },
 }
 
@@ -140,16 +141,29 @@ fn observe(mailbox: &Arc<Mailbox>, source: Source) -> io::Result<()> {
             target,
             observer,
             uncertain,
+            start_node,
             ..
-        } => (
-            Client::reconnect(target.instance)?,
-            target,
-            if observer || uncertain {
-                GX_VIEW
+        } => {
+            let reader = if start_node {
+                Client::reconnect(target.instance)?
             } else {
-                GX_IDLE
-            },
-        ),
+                // Revealing a cold tab is not an explicit service restart.
+                let reader = Client::connect()?;
+                if reader.instance() != target.instance {
+                    return Err(io::Error::other("original keeper changed"));
+                }
+                reader
+            };
+            (
+                reader,
+                target,
+                if observer || uncertain {
+                    GX_VIEW
+                } else {
+                    GX_IDLE
+                },
+            )
+        }
     };
     let _ = mailbox
         .maintenance_supported

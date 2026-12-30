@@ -6,8 +6,8 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 14, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6,
-       GX_SELECTED = 7, GX_TEMP_VIEW = 8, GX_TEMP_WRITER = 9 };
+enum { GX_ABI = 15, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6,
+       GX_SELECTED = 7, GX_TEMP_VIEW = 8, GX_TEMP_WRITER = 9, GX_COLD_VIEW = 10, GX_COLD_IDLE = 11 };
 enum { GX_CLEAR = 1, GX_PURGE = 2, GX_RESET = 3, GX_CLEAR_ABOVE = 4 };
 typedef struct GxView GxView;
 // Borrowed UTF-8 data is valid until the next take or close on this handle.
@@ -83,6 +83,7 @@ int gx_review_emergency(const uint8_t *data, size_t len);
 // initial input. GX_IDLE waits for an explicit request. Address is a pane
 // ID, except for JSON tuples (at most 1024 bytes): GX_SELECTED observes
 // [task, target, space, tab, tabRevision]; GX_TEMP_* pins [operation, target].
+// GX_COLD_* pins one full Target object, initially with no reader or fd.
 GxView *gx_open(uint32_t abi, size_t frame_size, const uint8_t *address, size_t len, uint32_t access);
 int gx_notify_fd(const GxView *view); // borrowed fd, wake via QSocketNotifier
 void gx_visible(const GxView *view, bool visible); // projection cadence only; no grant or geometry change
@@ -90,8 +91,11 @@ void gx_visible(const GxView *view, bool visible); // projection cadence only; n
 bool gx_matches_target(const GxView *view, const uint8_t *data, size_t len);
 // On-demand local target, writer attachment and input readiness. No IPC.
 size_t gx_control_scope(const GxView *view, uint8_t out[1024]);
-// GX_ERROR with a prior screen only. Disable the old notifier first. Returns
-// the replacement borrowed fd or -1. Never requests input or replaces a job.
+// Disable the notifier first. On success the fd is invalid but the last
+// borrowed screen stays valid. On refusal re-enable the same notifier.
+bool gx_suspend(GxView *view);
+// Wake a suspended reader or retry GX_ERROR with a pinned target. Disable
+// the old notifier first. Returns a borrowed fd or -1. No input request.
 int gx_reconnect(GxView *view);
 // Explicit independent size request. Owned socket or -1. Wait for a granted
 // line, then send two big-endian uint16_t (cols, rows) or zeros to detach.

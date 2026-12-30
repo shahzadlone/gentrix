@@ -144,7 +144,8 @@ public:
              QToolButton *status, QLabel *reason, QPushButton *review, QPushButton *copyButton,
              QPushButton *resume, std::function<bool()> dismiss, const QByteArray &selection)
         : PlainOutput(parent), fence(fence), dismiss(std::move(dismiss)),
-          observer(access == Access::Observe || access == Access::TemporaryObserve), status(status),
+          observer(access == Access::Observe || access == Access::TemporaryObserve || access == Access::ColdObserve),
+          cold(access == Access::ColdObserve || access == Access::ColdRequest), status(status),
           reason(reason), review(review), copyButton(copyButton), resume(resume)
     {
         setAccessibleName("Terminal " + id);
@@ -229,13 +230,17 @@ public:
             viewport()->update();
         });
         const auto bytes = selection.isEmpty() ? id.toUtf8() : selection;
-        const auto mode = access == Access::TemporaryObserve ? GX_TEMP_VIEW
+        const auto mode = access == Access::ColdObserve ? GX_COLD_VIEW
+                        : access == Access::ColdRequest ? GX_COLD_IDLE
+                        : access == Access::TemporaryObserve ? GX_TEMP_VIEW
                         : access == Access::TemporaryWrite ? GX_TEMP_WRITER
                         : !selection.isEmpty() ? GX_SELECTED
                         : observer ? GX_VIEW : access == Access::Write ? GX_WRITER : GX_IDLE;
         view = gx_open(GX_ABI, sizeof(GxFrame), reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size(), mode);
-        const int fd = view ? gx_notify_fd(view) : -1;
-        if (fd < 0) {
+        const int fd = gx_notify_fd(view);
+        if (view && cold) {
+            sleeping = true;
+        } else if (fd < 0) {
             frame.state = GX_ERROR;
             explanation = "Cannot open this view. Check the pane ID and client library.";
         } else {
@@ -265,21 +270,8 @@ public:
 
     void reconnect()
     {
-        if (recovery || frame.state != GX_ERROR || !frame.count)
-            return;
-        resetInput();
-        // GX_ERROR disabled the old notifier. Keep the last cut and private
-        // selection until the new observer verifies the original target.
-        const int fd = gx_reconnect(view);
-        if (fd < 0) {
-            explanation = "Could not start a new observer. No input sent.";
-        } else {
-            delete notifier;
-            listen(fd);
-            frame.state = 0;
-            explanation = "Reconnecting original terminal · Last known output";
-        }
-        updateMode();
+        if (!recovery && frame.state == GX_ERROR && (frame.count || (view && cold)))
+            startReader();
     }
 
     OutputAnchor heldPosition(const QJsonObject &target) const
@@ -336,7 +328,7 @@ public:
 
     bool canDrain() const
     {
-        return !sizing->controlling() && (writable() || (canRequest() && !requesting) ||
+        return !sizing->controlling() && (writable() || (!recovery && sleeping && !observer) || (canRequest() && !requesting) ||
                (frame.state == GX_FINISHED && explanation.isEmpty()));
     }
 
@@ -694,6 +686,40 @@ private:
             setHint("No text in this rectangle · Clipboard unchanged");
     }
 
+    void startReader()
+    {
+        resetInput();
+        // The previous borrowed cut and any held selection stay intact
+        // until the reader verifies the original target and frame floor.
+        const int fd = gx_reconnect(view);
+        if (fd < 0) {
+            frame.state = GX_ERROR;
+            explanation = "Could not start a new observer. No input sent.";
+        } else {
+            sleeping = false;
+            delete notifier;
+            listen(fd);
+            frame.state = 0;
+            explanation = frame.count ? "Reconnecting original terminal · Last known output" : "Waiting for the initial view";
+        }
+        updateMode();
+    }
+
+    void hideReader()
+    {
+        gx_visible(view, false);
+        if (!cold || !notifier || !notifier->isEnabled() || recovery || requesting || draining ||
+            maintenance || sizing->controlling() || controls || writable())
+            return;
+        notifier->setEnabled(false);
+        if (!gx_suspend(view)) {
+            notifier->setEnabled(true);
+            return;
+        }
+        sleeping = true;
+        frame.state = 0;
+    }
+
     void listen(int fd)
     {
         gx_visible(view, isVisible());
@@ -767,7 +793,7 @@ private:
             notifyIndicator();
             return;
         }
-        const bool disconnected = frame.state == GX_ERROR && frame.count;
+        const bool disconnected = frame.state == GX_ERROR && (frame.count || (view && cold));
         resume->setText(disconnected ? "Reconnect view" : frame.state == GX_IDLE ? "Request input" : "Resume input");
         resume->setToolTip(disconnected ? "Check the original terminal without requesting input or restarting the job" :
                            "Request a new writer for this terminal · Nothing will be resent");
@@ -995,7 +1021,10 @@ private:
     void showEvent(QShowEvent *event) override
     {
         QPlainTextEdit::showEvent(event);
-        gx_visible(view, true);
+        if (sleeping && !recovery && frame.state != GX_ERROR)
+            startReader();
+        else
+            gx_visible(view, true);
         auto *owner = window()->findChild<DeskScene *>("deskScene");
         if (scene != owner) {
             if (scene)
@@ -1399,7 +1428,7 @@ private:
     bool event(QEvent *event) override
     {
         if (event->type() == QEvent::Hide)
-            gx_visible(view, false);
+            hideReader();
         if (event->type() == QEvent::ScreenChangeInternal || event->type() == QEvent::FontChange ||
             event->type() == QEvent::GrabMouse || event->type() == QEvent::WindowDeactivate ||
             event->type() == QEvent::Hide
@@ -1726,7 +1755,8 @@ private:
     InputFence &fence;
     std::function<bool()> dismiss;
     QByteArray literal;
-    const bool observer;
+    const bool observer, cold;
+    bool sleeping = false;
     QToolButton *status;
     QPointer<TerminalControls> controls;
     bool manualOnly = false; // A voluntary release is not a temporary park drain.

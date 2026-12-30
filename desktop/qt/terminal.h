@@ -18,7 +18,7 @@ struct InputFence {
     QPointer<KeyTable> keys;
 };
 
-enum class Access { Observe, Request, Write, TemporaryObserve, TemporaryWrite };
+enum class Access { Observe, Request, Write, TemporaryObserve, TemporaryWrite, ColdObserve, ColdRequest };
 QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence,
                   std::function<bool()> dismiss = {}, QWidget *grip = nullptr, const QByteArray &selection = {},
                   QAction *minimize = nullptr, QAction *remove = nullptr);
@@ -31,7 +31,7 @@ void restoreHeldOutput(QWidget *pane, const QJsonObject &target, const OutputAnc
 bool canDrainPane(QWidget *pane);
 void drainPane(QWidget *pane, std::function<void(bool)> done);
 void resumePane(QWidget *pane);
-// Only a failed stream with a verified prior target can be reconnected.
+// Only a failed stream with a pinned target can be reconnected.
 void reconnectPane(QWidget *pane);
 void interruptPane(QWidget *pane, const Ticket &ticket, const QJsonObject &program);
 void commitPaneDivider(QWidget *pane);

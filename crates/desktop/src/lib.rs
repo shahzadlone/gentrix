@@ -7,11 +7,13 @@ mod session;
 mod sizing;
 
 use gentrix_client::Grid;
-use gentrix_protocol::{CellSpan, INPUT_MAX, ImageUpdate, Maintenance, Paint, PaneId, Revision};
+use gentrix_protocol::{
+    CellSpan, INPUT_MAX, ImageUpdate, Maintenance, Paint, PaneId, Revision, Target,
+};
 use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 14;
+const GX_ABI: u32 = 15;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -21,6 +23,9 @@ const GX_IDLE: u32 = 6;
 const GX_SELECTED: u32 = 7;
 const GX_TEMP_VIEW: u32 = 8;
 const GX_TEMP_WRITER: u32 = 9;
+const GX_COLD_VIEW: u32 = 10;
+const GX_COLD_IDLE: u32 = 11;
+const GX_SLEEPING: u32 = 12;
 
 #[repr(C)]
 pub struct GxRow {
@@ -81,6 +86,7 @@ pub struct GxFrame {
 
 pub struct GxView {
     mailbox: Arc<Mailbox>,
+    bound: Option<Target>,
     screen: Option<Arc<Grid>>,
     rows: Vec<GxRow>,
     images: Vec<GxImage>,
@@ -92,8 +98,13 @@ pub struct GxView {
 
 impl GxView {
     fn new() -> io::Result<Self> {
-        Ok(Self {
-            mailbox: Arc::new(Mailbox::new()?),
+        Ok(Self::with_mailbox(Mailbox::new()?))
+    }
+
+    fn with_mailbox(mailbox: Mailbox) -> Self {
+        Self {
+            mailbox: Arc::new(mailbox),
+            bound: None,
             screen: None,
             rows: Vec::new(),
             images: Vec::new(),
@@ -101,7 +112,7 @@ impl GxView {
             mode: GX_VIEW,
             observer: false,
             uncertain: false,
-        })
+        }
     }
 
     fn take(&mut self) -> Option<GxFrame> {
@@ -209,6 +220,16 @@ pub unsafe extern "C" fn gx_open(
         }
         // SAFETY: the caller supplies the bounded address for this call.
         let bytes = unsafe { slice::from_raw_parts(address, len) };
+        if matches!(access, GX_COLD_VIEW | GX_COLD_IDLE) {
+            let Ok(target) = serde_json::from_slice(bytes) else {
+                return ptr::null_mut();
+            };
+            let mut view = GxView::with_mailbox(Mailbox::dormant());
+            view.bound = Some(target);
+            view.observer = access == GX_COLD_VIEW;
+            view.mode = GX_SLEEPING;
+            return Box::into_raw(Box::new(view));
+        }
         let source = match access {
             GX_SELECTED => session::Selection::decode(bytes).map(session::Source::Selected),
             GX_TEMP_VIEW | GX_TEMP_WRITER => {
@@ -246,6 +267,30 @@ pub unsafe extern "C" fn gx_open(
 }
 
 /// # Safety
+/// Disable the notifier first and re-enable it on refusal. Only a cold
+/// observer with no input in progress may give up its reader. A successful
+/// suspension leaves the borrowed cut intact and invalidates the fd.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_suspend(view: *mut GxView) -> bool {
+    panic::catch_unwind(|| {
+        // SAFETY: the caller holds this handle exclusively for the call.
+        let Some(v) = (unsafe { view.as_mut() }) else {
+            return false;
+        };
+        if v.bound.is_none()
+            || !matches!(v.mode, GX_VIEW | GX_IDLE)
+            || v.uncertain
+            || !v.mailbox.suspend()
+        {
+            return false;
+        }
+        v.mode = GX_SLEEPING;
+        true
+    })
+    .unwrap_or(false)
+}
+
+/// # Safety
 /// Disable the notifier first. On success replace it with the returned
 /// borrowed fd. Prior frame slices remain valid until the next take or close.
 #[unsafe(no_mangle)]
@@ -253,18 +298,19 @@ pub unsafe extern "C" fn gx_reconnect(view: *mut GxView) -> i32 {
     panic::catch_unwind(|| {
         // SAFETY: the caller holds this handle exclusively for the call.
         let v = unsafe { view.as_mut() }?;
-        if v.mode != GX_ERROR {
+        if !matches!(v.mode, GX_ERROR | GX_SLEEPING) {
             return None;
         }
-        let screen = v.screen.as_ref()?;
+        let screen = v.screen.as_deref();
         v.uncertain |= v.mailbox.uncertain();
         let source = session::Source::Reconnect {
-            target: screen.target,
-            frame: screen.frame,
-            geometry: screen.geometry,
-            parsed: screen.parsed,
+            target: screen.map(|s| s.target).or(v.bound)?,
+            frame: screen.map_or(Revision(0), |s| s.frame),
+            geometry: screen.map_or(Revision(0), |s| s.geometry),
+            parsed: screen.map_or(Revision(0), |s| s.parsed),
             observer: v.observer,
             uncertain: v.uncertain,
+            start_node: v.mode == GX_ERROR,
         };
         // Never revive the old queue or let a late grant or detach receipt
         // reach the new reader. A fresh worker can only start as an observer.

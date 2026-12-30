@@ -110,7 +110,7 @@ using PaneLinks = QHash<QString, PaneLink *>;
 
 class Page final : public QWidget {
 public:
-    Page(QWidget *parent, InputFence &fence, bool readOnly, const QJsonObject &tab, bool claimRoot,
+    Page(QWidget *parent, InputFence &fence, bool readOnly, const QJsonObject &tab, bool claimRoot, bool cold,
          PaneLinks &moving, std::function<void(QStringList)> commit, std::function<void(QString, QString)> transfer)
         : QWidget(parent), id(tab["id"].toString()), fence(fence), readOnly(readOnly), moving(moving),
           commit(std::move(commit)), transfer(std::move(transfer))
@@ -121,7 +121,7 @@ public:
         box->setContentsMargins(0, 0, 0, 0);
         box->setSizeConstraint(QLayout::SetNoConstraint);
         current = paneId(tab["root"]);
-        auto *root = add(current, claimRoot);
+        auto *root = add(tab["root"].toObject(), claimRoot, cold);
         box->addWidget(root);
         root->show();
         setFocusProxy(root);
@@ -644,7 +644,7 @@ public:
     }
 
     void updateTree(const QJsonObject &tab, const QHash<QString, QString> &bindings, bool detailedMaps,
-                    bool claimAll, const QString &claimPane, const SplitPlan &plan)
+                    bool claimAll, const QString &claimPane, const SplitPlan &plan, bool cold)
     {
         detailed = detailedMaps;
         const auto old = tree["splits"].toArray();
@@ -702,7 +702,7 @@ public:
             const auto id = paneId(target);
             tasks.insert(id, bindings.value(target["run"].toString()));
             auto *leaf = leaves.value(id);
-            auto *tile = leaf ? seat(leaf) : add(id, claimAll || id == claimPane);
+            auto *tile = leaf ? seat(leaf) : add(target, claimAll || id == claimPane, cold);
             // The removal control changes the tile minimum. Include it
             // before scaling a pair's preferred weights, not after: Qt
             // clamps each weight independently when restoring a drag.
@@ -1249,12 +1249,16 @@ private:
         return sizes;
     }
 
-    QWidget *add(const QString &pane, bool claim)
+    QWidget *add(const QJsonObject &target, bool claim, bool cold)
     {
+        const auto pane = paneId(target);
         auto *link = moving.take(pane);
         if (!link) {
             link = new PaneLink;
-            const auto access = readOnly ? Access::Observe : claim ? Access::Write : Access::Request;
+            const bool defer = cold && (readOnly || !claim);
+            const auto access = defer ? (readOnly ? Access::ColdObserve : Access::ColdRequest)
+                                : readOnly ? Access::Observe : claim ? Access::Write : Access::Request;
+            const auto address = defer ? QJsonDocument(target).toJson(QJsonDocument::Compact) : QByteArray{};
             link->grip = readOnly ? nullptr : makeGrip(pane);
             if (link->grip) {
                 link->remove = new QAction("Remove finished pane…", link);
@@ -1269,7 +1273,7 @@ private:
                     return false;
                 link->page->setZoom(false);
                 return true;
-            }, link->grip, {}, hide, link->remove);
+            }, link->grip, address, hide, link->remove);
             leaf->setObjectName(pane);
             link->setParent(leaf);
             link->leaf = leaf;
@@ -3768,6 +3772,20 @@ private:
         const bool interrupted = reconcileMembership(layout);
         const auto preferred = lastTab.value(currentSpace);
         int held = 0, localHolds = 0, localPanes = 0;
+        // A warm writer uses two of 64 streams. Leave room for layout,
+        // pressure, rescue and inspection. Count other spaces too: their
+        // cached pages must not lose grants on a space change.
+        constexpr int warmPanes = 30;
+        int population = 0;
+        const auto tabs = layout["tabs"].toArray();
+        for (const auto &value : tabs) {
+            const auto tab = value.toObject();
+            if (!tab.contains("end"))
+                population += 1 + tab["splits"].toArray().size();
+            if (population > warmPanes) break;
+        }
+        const bool cold = population > warmPanes;
+        const bool initialInput = first && !data.contains("directory") && focus.isEmpty();
         QList<quint64> deadlines;
         QSet<QString> activeIds, retainedIds;
         QHash<QString, QString> bindings;
@@ -3775,7 +3793,7 @@ private:
             const auto binding = v.toObject();
             bindings.insert(binding["run"].toString(), binding["task"].toString());
         }
-        for (const auto &v : layout["tabs"].toArray()) {
+        for (const auto &v : tabs) {
             const auto tab = v.toObject();
             const auto id = tab["id"].toString();
             if (tab.contains("end"))
@@ -3798,12 +3816,13 @@ private:
             activeIds.insert(id);
             localPanes += 1 + tab["splits"].toArray().size();
             // Matching a supplied folder is a preview, not a writer request.
-            const bool claimAll = (first && !data.contains("directory") && focus.isEmpty()) || id == recovered;
+            const bool claimAll = (initialInput && !cold) || id == recovered;
+            const bool claimRoot = claimAll || (initialInput && byId.isEmpty()) || paneId(tab["root"]) == select;
             auto *page = byId.value(id);
             if (!page) {
                 page = cached.take(id);
                 if (!page)
-                    page = new Page(pages, fence, readOnly, tab, claimAll || paneId(tab["root"]) == select, moving,
+                    page = new Page(pages, fence, readOnly, tab, claimRoot, cold, moving,
                                     [this](const QStringList &args) { commitArrangement(args); },
                                     [this, id](const QString &pane, const QString &dest) { reviewTransfer(id, pane, dest); });
                 byId.insert(id, page);
@@ -3883,7 +3902,7 @@ private:
                         row->setIcon(page->button->icon());
                 });
             }
-            page->updateTree(tab, bindings, detailed, claimAll, select, plan);
+            page->updateTree(tab, bindings, detailed, claimAll, select, plan, cold);
             if (id == recovered) {
                 page->requestWriters();
                 // Inserting the page into an empty stack can transiently

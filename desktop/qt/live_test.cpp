@@ -2289,6 +2289,110 @@ private slots:
         QTRY_COMPARE(screen->document()->firstBlock().text(), "draftsafe");
     }
 
+    void coldTabs()
+    {
+        const bool replace = panes.takeFirst() == "replace";
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *row = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(row->count(), panes.size());
+        const auto tab = [row](int n) { return static_cast<TabButton *>(row->itemAt(n)->widget()); };
+        const auto pane = [&](int n) { return desk->findChild<QWidget *>(panes[n]); };
+        const auto screen = [&](int n) { return pane(n)->findChild<QPlainTextEdit *>(); };
+        auto *first = screen(0), *second = screen(1), *last = screen(panes.size() - 1);
+        QTRY_VERIFY(first->hasFocus() && first->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(first->toPlainText().startsWith("job-0:"));
+        QTest::keyClicks(first, "draft");
+        QTRY_VERIFY(first->toPlainText().startsWith("job-0:draft"));
+        QTest::keyClick(first, Qt::Key_F6);
+        QTest::keyClick(tab(0), Qt::Key_End);
+        QVERIFY(tab(panes.size() - 1)->hasFocus() && first->isVisible() && last->toPlainText().isEmpty());
+        QTest::keyClick(tab(panes.size() - 1), Qt::Key_Home);
+        QTest::keyClick(tab(0), Qt::Key_Right);
+        QTest::keyClick(tab(1), Qt::Key_Return);
+        QTRY_VERIFY(second->hasFocus() && second->toPlainText().startsWith("job-1:"));
+        QVERIFY(!second->testAttribute(Qt::WA_InputMethodEnabled));
+        const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
+        QTest::keyClick(second, Qt::Key_S, chord);
+        QTest::keyClick(second, Qt::Key_Home, Qt::ControlModifier);
+        QTest::keyClick(second, Qt::Key_Right, Qt::ShiftModifier);
+        QTRY_COMPARE(second->textCursor().selectedText(), "j");
+        tab(0)->click();
+        QTRY_VERIFY(first->hasFocus());
+        QFile notify;
+        QVERIFY(notify.open(stdout, QIODevice::WriteOnly));
+        notify.write("cold-tab-hidden\n");
+        notify.flush();
+        QTRY_VERIFY(QFile::exists("changed"));
+        tab(1)->click();
+        QTRY_VERIFY(second->isVisible());
+        auto *status = pane(1)->findChild<QToolButton *>("status");
+        auto *request = pane(1)->findChild<QPushButton *>("resumeInput");
+        if (replace) {
+            QTRY_COMPARE(status->text(), "Unavailable");
+            QCOMPARE(second->textCursor().selectedText(), "j");
+            QVERIFY(!second->testAttribute(Qt::WA_InputMethodEnabled));
+            QCOMPARE(request->text(), "Reconnect view");
+            tab(panes.size() - 1)->click();
+            auto *unseen = pane(panes.size() - 1);
+            QTRY_COMPARE(unseen->findChild<QToolButton *>("status")->text(), "Unavailable");
+            QVERIFY(last->toPlainText().isEmpty());
+            auto *retry = unseen->findChild<QPushButton *>("resumeInput");
+            QVERIFY(retry->isVisible() && retry->text() == "Reconnect view");
+            retry->click();
+            QTRY_VERIFY(unseen->findChild<QLabel *>("hint")->text().contains("keeper changed"));
+            QVERIFY(last->toPlainText().isEmpty() && !last->testAttribute(Qt::WA_InputMethodEnabled));
+            return;
+        }
+        QTRY_VERIFY(pane(1)->findChild<QLabel *>("hint")->text().contains("New output"));
+        QCOMPARE(second->textCursor().selectedText(), "j");
+        QVERIFY(!second->toPlainText().contains("updated"));
+        QTest::keyClick(second, Qt::Key_Escape);
+        QTRY_VERIFY(second->toPlainText().startsWith("job-1:updated"));
+        QVERIFY(request->isVisible() && request->text() == "Request input");
+        // Visit more targets than the entire service connection limit. A
+        // per-tab reader leak would strand the foreground before the end.
+        for (int i = 2; i < panes.size(); ++i) {
+            tab(i)->click();
+            auto *edit = screen(i);
+            QTRY_VERIFY_WITH_TIMEOUT(edit->hasFocus() && edit->toPlainText().startsWith(QString("job-%1:").arg(i)), 2000);
+            QVERIFY(!edit->testAttribute(Qt::WA_InputMethodEnabled));
+        }
+        auto *claim = pane(panes.size() - 1)->findChild<QPushButton *>("resumeInput");
+        QVERIFY(claim->isEnabled() && claim->isVisible());
+        QTest::keyClicks(last, "ignored");
+        QTest::mouseClick(claim, Qt::LeftButton);
+        QTRY_VERIFY(last->hasFocus() && last->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(last, "tail");
+        QTRY_VERIFY(last->toPlainText().contains(":tail"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".cold-tabs.png", "PNG"));
+        tab(0)->click();
+        QTRY_VERIFY(first->hasFocus() && first->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(first, "safe");
+        QTRY_VERIFY(first->toPlainText().contains(":draftsafe"));
+        auto other = makeDesk({}, true);
+        other->show();
+        QVERIFY(QTest::qWaitForWindowActive(other.get()));
+        auto *otherRow = other->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(otherRow->count(), panes.size());
+        static_cast<TabButton *>(otherRow->itemAt(panes.size() - 1)->widget())->click();
+        auto *mirror = other->findChild<QWidget *>(panes.last());
+        auto *copy = mirror->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(copy->toPlainText().contains(":tail"));
+        QVERIFY(!mirror->findChild<QPushButton *>("resumeInput")->isVisible());
+        QVERIFY(!copy->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(copy, "ignored");
+        other.reset();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        tab(panes.size() - 1)->click();
+        QTRY_VERIFY(last->hasFocus() && last->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(last, "end");
+        QTRY_VERIFY(last->toPlainText().contains(":tailend"));
+    }
+
     void tabOverflow()
     {
         auto desk = makeDesk({}, false);
@@ -21240,6 +21344,10 @@ int main(int argc, char **argv)
     if (test.panes.size() == 3 && test.panes.first() == "--more") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "moreTabs"});
+    }
+    if (test.panes.size() > 3 && test.panes.first() == "--cold-tabs") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "coldTabs"});
     }
     if (test.panes.size() == 2 && test.panes.first() == "--overflow") {
         test.panes.removeFirst();

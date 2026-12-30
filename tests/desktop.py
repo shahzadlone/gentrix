@@ -1860,6 +1860,53 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(self.cli('capture', pane), 'ab')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def cold_tabs(self, replace):
+        panes = [self.cli('open', '--', '/bin/sh', '-c', f'printf job-{i}:; exec /bin/cat')
+                 for i in range(31 if replace else 100)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        args = [self.bin / 'gentrix-qt-test', '--cold-tabs', 'replace' if replace else 'live', *panes]
+        ui = sp.Popen(args, env=env, cwd=self.root, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'cold-tab-hidden')
+        before = {r['target']['pane']: r for r in json.loads(self.cli('list'))}
+        self.assertEqual([p for p, r in before.items() if r['grants']['writer']['owner']], panes[:1])
+        self.assertIsNone(json.loads(self.cli('retention', panes[-1]))['cachedFrame'])
+        if replace:
+            runtime.stop(self.node)
+            runtime.stop(self.keeper)
+            self.keeper = self.service('gentrix-keeper')
+            self.node = self.service('gentrix-node')
+            fresh = self.cli('open', '--', '/bin/sh', '-c', 'printf replacement; exec /bin/cat')
+        else:
+            self.cli('send', panes[1], data=b'updated')
+        (self.root / 'changed').touch()
+        output, _ = ui.communicate(timeout=35)
+        self.assertEqual(ui.returncode, 0, output.decode())
+        if replace:
+            only, = json.loads(self.cli('list'))
+            self.assertEqual(only['target']['pane'], fresh)
+            self.assertEqual(only['grants']['writer']['generation'], '0')
+            self.assertEqual(self.cli('capture', fresh), 'replacement')
+            return
+        after = {r['target']['pane']: r for r in json.loads(self.cli('list'))}
+        self.assertEqual(after.keys(), before.keys())
+        for i, key in enumerate(panes):
+            for field in ('pid', 'target', 'size'):
+                self.assertEqual(after[key][field], before[key][field])
+            grants = after[key]['grants']
+            self.assertEqual(grants['size'], before[key]['grants']['size'])
+            self.assertEqual(grants['writer'], dict(owner=None, generation='1' if i in (0, 1, 99) else '0'))
+        for i, draft in [(0, 'draftsafe'), (1, 'updated'), (50, ''), (99, 'tailend')]:
+            self.assertEqual(self.cli('capture', panes[i]), f'job-{i}:' + draft)
+
+    def test_large_workspace_cold_views_preserve_held_output_and_explicit_control(self):
+        self.cold_tabs(False)
+
+    def test_unseen_and_suspended_tabs_refuse_a_replacement_keeper(self):
+        self.cold_tabs(True)
+
     def test_tab_overflow_reveals_without_switching_or_writing(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
