@@ -824,8 +824,9 @@ private:
 
 } // namespace
 
-ProjectInspector::ProjectInspector(std::function<void()> close, std::function<void()> showFiles, bool writable)
-    : drafts(writable ? new FileDrafts : nullptr)
+ProjectInspector::ProjectInspector(QHBoxLayout *body, QWidget *pages, std::function<void()> close,
+                                   std::function<void()> showFiles, bool writable)
+    : QWidget(pages->parentWidget()), drafts(writable ? new FileDrafts : nullptr), body(body), pages(pages)
 {
     setObjectName("changesPanel");
     setAccessibleName("Files and changes for the active pane’s saved project");
@@ -919,6 +920,41 @@ ProjectInspector::ProjectInspector(std::function<void()> close, std::function<vo
     connect(section, &QComboBox::currentIndexChanged, this, &ProjectInspector::refresh);
     connect(hiddenNames, &QCheckBox::toggled, this, &ProjectInspector::refresh);
     connect(reload, &QPushButton::clicked, this, &ProjectInspector::refresh);
+}
+
+void ProjectInspector::place(bool sheet)
+{
+    // Never reparent the tree or the terminal. In sheet mode the terminal
+    // keeps its entire slot, including when a side tab strip is visible.
+    if (!sheet) {
+        if (body->indexOf(this) < 0) {
+            setAutoFillBackground(false);
+            layout()->setContentsMargins(0, 0, 0, 0);
+            divider->show();
+            body->addWidget(this);
+        }
+        return;
+    }
+    if (!divider->isHidden()) {
+        if (divider->hasFocus()) setFocus();
+        divider->hide();
+        body->removeWidget(this);
+        setAutoFillBackground(true);
+        layout()->setContentsMargins(8, 0, 8, 0);
+        raise();
+    }
+    fitSheet();
+}
+
+// Page geometry notifications run inside the body's layout pass, including
+// when a drag is cancelled by the breakpoint. Never change membership here.
+void ProjectInspector::fitSheet()
+{
+    if (!divider->isHidden()) return;
+    const auto slot = pages->geometry();
+    const int width = qMin(maximumWidth(), qMin(slot.width(), qMax(320, slot.width() - 56)));
+    const int x = isRightToLeft() ? slot.left() : slot.right() + 1 - width;
+    setGeometry(x, slot.top(), width, slot.height());
 }
 
 void ProjectInspector::rememberView()

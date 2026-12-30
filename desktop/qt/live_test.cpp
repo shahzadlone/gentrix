@@ -1236,9 +1236,16 @@ private slots:
             QTRY_COMPARE(inspector->width(), preferred);
             desk->resize(610, 640);
             QTRY_VERIFY(!navigation->isVisible() && inspector->width() < preferred);
+            QVERIFY(inspector->isVisible() && !width->isVisible());
+            QVERIFY(inspector->isAncestorOf(QApplication::focusWidget()));
+            const auto canvas = desk->findChild<QStackedWidget *>()->geometry();
+            QVERIFY(canvas.contains(inspector->geometry()));
+            QCOMPARE(inspector->x() == canvas.x(), layout == Qt::RightToLeft);
             QCOMPARE(width->value(), preferred);
+            if (!capture.isEmpty() && layout == Qt::RightToLeft)
+                QVERIFY(desk->grab().save(capture + ".rtl-sheet.png", "PNG"));
             desk->resize(1480, 720);
-            QTRY_VERIFY(navigation->isVisible() && inspector->width() == preferred);
+            QTRY_VERIFY(navigation->isVisible() && width->isVisible() && inspector->width() == preferred);
             files->click();
             const auto filesDefault = width->value();
             QVERIFY(width->accessibleName().contains("Files") && filesDefault != changesDefault);
@@ -1259,6 +1266,16 @@ private slots:
             changes->click();
             QCOMPARE(width->value(), preferred);
             QTest::mouseDClick(width, Qt::LeftButton);
+            QCOMPARE(width->value(), changesDefault);
+            const QPoint drag = width->rect().center() + QPoint(layout == Qt::LeftToRight ? -36 : 36, 0);
+            QTest::mousePress(width, Qt::LeftButton);
+            QTest::mouseMove(width, drag);
+            QTRY_COMPARE(width->value(), changesDefault + 36);
+            desk->resize(610, 640);
+            QTRY_VERIFY(!width->isVisible());
+            QTest::mouseRelease(width, Qt::LeftButton, {}, drag);
+            desk->resize(1480, 720);
+            QTRY_VERIFY(width->isVisible() && inspector->width() == changesDefault);
             QCOMPARE(width->value(), changesDefault);
         }
         desk->unsetLayoutDirection();
@@ -2214,6 +2231,20 @@ private slots:
         QVERIFY(after->isVisible() && !before->isEnabled() && after->isEnabled());
         QVERIFY(strip->accessibleDescription().contains("tabs hidden above"));
         QCOMPARE(strip->horizontalScrollBar()->maximum(), 0);
+        desk->resize(690, 580);
+        QTRY_VERIFY(!rail->isVisible() && screen->hasFocus());
+        const auto terminalRect = position(screen);
+        QTest::keyClick(screen, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_F);
+        auto *panel = desk->findChild<QWidget *>("changesPanel");
+        QVERIFY(panel && panel->isVisible() && !panel->findChild<QSlider *>("changesWidth")->isVisible());
+        QVERIFY(!position(strip).intersects(position(panel)) && position(screen).intersects(position(panel)));
+        QCOMPARE(position(screen), terminalRect);
+        QTest::keyClick(panel->findChild<QCheckBox *>("filesHidden"), Qt::Key_Escape);
+        QTRY_VERIFY(!panel->isVisible() && screen->hasFocus());
+        QCOMPARE(position(screen), terminalRect);
+        desk->resize(1250, 490);
+        QTRY_VERIFY(rail->isVisible() && !panel->isVisible());
         QTest::keyClicks(screen, "abc");
         auto *bar = strip->verticalScrollBar();
         const auto pos = strip->viewport()->rect().center();
@@ -14626,16 +14657,29 @@ private slots:
         filter()->clear();
         if (!screenshot.isEmpty())
             QVERIFY(desk->grab().save(screenshot + ".changes.png", "PNG"));
+        section->setFocus();
         desk->resize(650, 640);
         QTRY_COMPARE(desk->width(), 650);
-        QVERIFY(origin->isVisible() && panel->isVisible());
+        QTRY_VERIFY(origin->isVisible() && panel->isVisible() && section->hasFocus());
+        QCOMPARE(panel->width(), initialWidth + 12);
+        QVERIFY(!resizePanel->isVisible() && panel->findChild<QTreeWidget *>("stagedRows") == filteredStage);
         auto *compareStaged = panel->findChild<QPushButton *>("stagedCompare");
         if (!screenshot.isEmpty())
             QVERIFY(desk->grab().save(screenshot + ".changes-narrow.png", "PNG"));
         QTRY_VERIFY(compareStaged->visibleRegion().boundingRect().contains(compareStaged->rect()));
         QTRY_VERIFY(!panel->findChild<QScrollArea *>("changesScroll")->horizontalScrollBar()->isVisible());
         QVERIFY(hideTests->visibleRegion().boundingRect().contains(hideTests->rect()));
-        desk->resize(1280, 770);
+        filter()->setText("selected-A");
+        filter()->setFocus();
+        QTRY_COMPARE(selected("stagedRows", 1), "selected-A");
+        for (int width : {1280, 640, 1280, 650, 1280}) {
+            desk->resize(width, 770);
+            QTRY_COMPARE(resizePanel->isVisible(), width == 1280);
+            QCOMPARE(panel->findChild<QTreeWidget *>("stagedRows"), filteredStage);
+            QVERIFY(filter()->hasFocus() && filter()->text() == "selected-A");
+            QCOMPARE(selected("stagedRows", 1), "selected-A");
+        }
+        filter()->clear();
         refresh->click();
         QTest::keyClick(section, Qt::Key_Home);
         origin->setFocus();
@@ -14671,6 +14715,26 @@ private slots:
         QVERIFY(otherFolder);
         otherFolder->setExpanded(true);
         QTRY_VERIFY(otherFolder->childCount() && otherFolder->child(0)->text(0) == "beside.txt");
+        tree->setFocus();
+        desk->resize(600, 640);
+        QTRY_VERIFY(!resizePanel->isVisible() && tree->hasFocus() && pin->isChecked());
+        QCOMPARE(panel->width(), fileSize);
+        QVERIFY(context->text().contains("Tree A/work"));
+        const auto compactSize = origin->size();
+        if (!screenshot.isEmpty()) QVERIFY(desk->grab().save(screenshot + ".files-sheet.png", "PNG"));
+        origin->setFocus();
+        QTRY_VERIFY(!panel->isVisible() && !files->isChecked() && origin->hasFocus());
+        QCOMPARE(origin->size(), compactSize);
+        files->click();
+        QTRY_VERIFY(panel->isVisible() && pin->isChecked());
+        QCOMPARE(panel->findChild<QTreeWidget *>("filesTree"), tree);
+        QVERIFY(tree->currentItem() && tree->currentItem()->text(0) == "target.txt" && otherFolder->isExpanded());
+        QCOMPARE(origin->size(), compactSize);
+        origin->setFocus();
+        desk->resize(1280, 770);
+        QTRY_VERIFY(files->isChecked() && resizePanel->isVisible() && origin->hasFocus());
+        QCOMPARE(panel->findChild<QTreeWidget *>("filesTree"), tree);
+        QCOMPARE(panel->width(), fileSize);
         QTest::keyClick(files, Qt::Key_Space);
         QTRY_VERIFY(!panel->isVisible() && origin->hasFocus());
         QTest::keyClick(files, Qt::Key_Space);

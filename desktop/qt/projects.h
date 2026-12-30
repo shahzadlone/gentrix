@@ -14,6 +14,7 @@ class QLabel;
 class RailWidth;
 class QComboBox;
 class QScrollArea;
+class QHBoxLayout;
 class ChangeSearch;
 class ProjectFiles;
 class KeptFiles;
@@ -43,7 +44,9 @@ struct ChangePosition {
 
 class ProjectInspector final : public QWidget {
 public:
-    ProjectInspector(std::function<void()> close, std::function<void()> showFiles, bool writable);
+    ProjectInspector(QHBoxLayout *body, QWidget *pages, std::function<void()> close, std::function<void()> showFiles, bool writable);
+    void place(bool sheet);
+    void fitSheet();
     QSize sizeHint() const override { return {maximumWidth(), QWidget::sizeHint().height()}; }
     QSize minimumSizeHint() const override { return {1, QWidget::minimumSizeHint().height()}; }
     void follow(const QJsonObject &instance, const QString &project, const QString &space, bool browse);
@@ -76,6 +79,8 @@ private:
     bool files = false;
     static constexpr int filesDefault = 340, changesDefault = 390;
     int filesWidth = filesDefault, changesWidth = changesDefault;
+    QHBoxLayout *const body;
+    QWidget *const pages;
     RailWidth *divider;
     QCheckBox *hiddenNames;
     QComboBox *section;

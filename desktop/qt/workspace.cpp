@@ -1838,13 +1838,18 @@ public:
             button->setFocusPolicy(Qt::TabFocus);
             connect(button, &QPushButton::clicked, this, [this, body, button](bool open) {
                 if (!panel) {
-                    panel = new ProjectInspector([this] { (files->isChecked() ? files : changes)->click(); },
+                    panel = new ProjectInspector(body, this->pages, [this] { (files->isChecked() ? files : changes)->click(); },
                                                  [this] { files->click(); }, !this->readOnly);
-                    body->addWidget(panel);
                     connect(qApp, &QApplication::focusChanged, this, [this](QWidget *from, QWidget *to) {
-                        if (panel && from && to && from->window() == panel->window() &&
-                            !panel->isAncestorOf(from) && panel->isAncestorOf(to))
+                        if (!panel || !to) return;
+                        if (from && from->window() == panel->window() && !panel->isAncestorOf(from) && panel->isAncestorOf(to))
                             inspectorOrigin = from;
+                        if (narrow && sheetOpen && this->pages->isAncestorOf(to)) {
+                            // Never cover the active input surface. This is
+                            // not an explicit close: preserve the live tree.
+                            sheetOpen = false;
+                            followInspector();
+                        }
                     });
                 }
                 ++inspectorIntent;
@@ -1852,6 +1857,7 @@ public:
                 const bool inside = focus && panel->isAncestorOf(focus);
                 if (open && !inside) inspectorOrigin = focus;
                 const auto origin = inspectorOrigin;
+                sheetOpen = open;
                 inspectorViews.insert(currentSpace, open ? button : nullptr);
                 followInspector();
                 if (open) {
@@ -2746,11 +2752,19 @@ private:
         }
         if (event->type() == QEvent::Resize && object == pages && launcher && !launcher->isHidden())
             launcher->setGeometry(pages->contentsRect());
+        if (panel && narrow && object == pages && (event->type() == QEvent::Resize || event->type() == QEvent::Move ||
+                                                  event->type() == QEvent::LayoutDirectionChange))
+            panel->fitSheet();
         if (event->type() == QEvent::Resize && object == pages->window()) {
             const int minimum = pages->minimumSizeHint().width() + rail->maximumWidth() + 60;
             const bool next = pages->window()->width() < qMax(740, minimum);
             if (next != narrow) {
                 narrow = compact = next;
+                if (panel) {
+                    sheetOpen = !narrow || (!panel->isHidden() && !pages->isAncestorOf(pages->window()->focusWidget()));
+                    panel->place(narrow);
+                    followInspector();
+                }
                 updateNavigation();
             }
         }
@@ -2862,24 +2876,20 @@ private:
         // A workspace is bound to one keeper. A null choice is an explicit
         // close, not an invitation to copy a pinned panel from another space.
         if (!inspectorViews.contains(currentSpace)) {
-            auto *previous = files->isChecked() ? files : changes->isChecked() ? changes : nullptr;
-            inspectorViews.insert(currentSpace, panel->pinnedProject().isEmpty() ? nullptr : previous);
+            inspectorViews.insert(currentSpace, panel->pinnedProject().isEmpty() ? nullptr : inspectorChoice);
         }
         auto *choice = inspectorViews.value(currentSpace);
+        const bool show = choice && (!narrow || sheetOpen);
         for (auto *button : {files, changes}) {
-            button->setChecked(button == choice);
-            button->setEnabled(button == choice || projects->isEnabled());
+            button->setChecked(show && button == choice);
+            button->setEnabled(button->isChecked() || projects->isEnabled());
         }
-        if (!choice) {
-            if (!panel->isHidden()) {
-                panel->hide();
-                panel->clear();
-            }
+        auto *previous = std::exchange(inspectorChoice, choice);
+        if (!show) {
+            panel->hide();
+            if (previous && previous != choice) panel->clear();
             return;
         }
-        // Space changes already placed focus on their destination. Never
-        // simulate a header click or take focus on an automatic restore.
-        if (panel->isHidden()) panel->show();
         const auto layout = snapshot["layout"].toObject();
         const auto owner = ready && !storageBlocked && !layoutOffline ? layout["instance"].toObject() : QJsonObject{};
         const auto ticket = active() ? locate(layout, active()->current) : Ticket{};
@@ -2894,7 +2904,11 @@ private:
             }
         }
         const auto *row = rows.value(currentSpace);
-        panel->follow(owner, id, row ? row->data(Qt::UserRole + 1).toString() : currentSpace, files->isChecked());
+        panel->follow(owner, id, row ? row->data(Qt::UserRole + 1).toString() : currentSpace, choice == files);
+        // Space changes already placed focus on their destination. Never
+        // simulate a header click or take focus on an automatic restore.
+        panel->place(narrow);
+        if (panel->isHidden()) panel->show();
     }
 
     void controls()
@@ -3777,6 +3791,8 @@ private:
     quint64 launchRevision = 0;
     std::function<void()> reloadProfile;
     QPointer<ProjectInspector> panel;
+    QPushButton *inspectorChoice = nullptr;
+    bool sheetOpen = false;
     QPointer<QWidget> inspectorOrigin;
     quint64 inspectorIntent = 0;
     QHash<QString, QPushButton *> inspectorViews;

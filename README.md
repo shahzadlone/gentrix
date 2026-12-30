@@ -621,7 +621,9 @@ Send `{}` on stdin to `gentrix files PROJECT_ID [--instance BOOT KEEPER]` for th
 
 **Changes** in the workspace header or **Search → Actions** opens a resizable side panel. It follows the active pane’s saved project across tabs, splits and Back, not the title or current shell directory. Switch between **Working** and **Staged**. Use **Refresh** after an edit or branch change. Closing discards the panel’s snapshots; no shell or Git write is requested.
 
-**Files** and **Changes** remember separate widths in this window. Drag the divider or focus it and use Left/Right to move it in that direction, including in right-to-left layouts. Double-click resets only the visible panel. Escape during a drag restores the previous width without closing the panel. Otherwise Escape clears a Changes filter or returns to the pane.
+**Files** and **Changes** remember separate widths in this window. Drag the divider or focus it and use Left/Right to move it in that direction, including in right-to-left layouts. Double-click resets only the visible panel. Escape during a drag restores the previous width without closing the panel. Otherwise Escape clears a Changes filter or returns to the control you came from.
+
+In narrow windows the inspector opens over the workspace instead of squeezing the terminal. Returning focus to the terminal puts the sheet away without closing the tree. Choose **Files** or **Changes** again to bring it back. Widening the window restores the side panel at its preferred width without moving focus. **Close** or Escape dismisses it in both layouts.
 
 Press `/` from either change list to filter the completed snapshot. Each word must match a displayed path, previous name or state, ignoring case. The filter reads no file contents. `F3` and `Shift+F3` cycle through matches; Down enters the list. Escape clears a search before closing. The inspector remembers filters separately for each local project and view in this window, not in the profile.
 
