@@ -10387,7 +10387,21 @@ private slots:
         QVERIFY(rows->item(0)->text().contains("Recover requested") && rows->item(1)->text().contains("Park requested"));
         rows->setCurrentRow(0);
         QVERIFY(inspect->isEnabled());
-        inspect->click();
+        rows->setFocus();
+        const auto original = details->toPlainText();
+        QTest::keyPress(rows, Qt::Key_Return);
+        rows->setCurrentRow(1);
+        rows->setCurrentRow(0);
+        QTest::keyRelease(rows, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), history);
+        QVERIFY(inspect->isEnabled() && details->toPlainText() == original);
+        QTest::mousePress(inspect, Qt::LeftButton);
+        rows->setCurrentRow(1);
+        QTest::mouseRelease(inspect, Qt::LeftButton);
+        QVERIFY(inspect->isEnabled() && details->toPlainText() == original);
+        rows->setCurrentRow(0);
+        rows->setFocus();
+        QTest::keyClick(rows, Qt::Key_Return);
         QTRY_VERIFY(details->toPlainText().contains(panes[2]) && details->toPlainText().contains("Revision: 3"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(history->grab().save(capture + ".hold-receipts.png", "PNG"));
@@ -18623,6 +18637,16 @@ private slots:
             finish->click();
             confirm = QApplication::activeModalWidget();
             QVERIFY(confirm && confirm->objectName() == "finishReview");
+            id->clear();
+            id->setText(panes[2]);
+            confirm->findChild<QPushButton *>("finishConfirm")->click();
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            QVERIFY(!finish->isVisible() && inspect->isEnabled());
+            verify(panes.value(3));
+            QTRY_VERIFY(finish->isVisible());
+            finish->click();
+            confirm = QApplication::activeModalWidget();
+            QVERIFY(confirm && confirm->objectName() == "finishReview");
             QVERIFY(QTest::qWaitForWindowExposed(confirm));
             if (!capture.isEmpty())
                 QVERIFY(confirm->grab().save(capture + ".finish.png", "PNG"));
@@ -18642,6 +18666,79 @@ private slots:
             QTRY_COMPARE(desk->findChildren<QPlainTextEdit *>().size(), 2);
             QVERIFY(origin->hasFocus());
         }
+    }
+
+    void operationScope()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1310, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *show = desk->findChild<QPushButton *>("operations");
+        QTRY_VERIFY(show->isEnabled());
+        show->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        auto *rows = dialog->findChild<QListWidget *>("pendingOperations");
+        auto *id = dialog->findChild<QLineEdit *>("operationId");
+        auto *details = dialog->findChild<QPlainTextEdit *>("operationDetails");
+        auto *inspect = dialog->findChild<QPushButton *>("inspectOperation");
+        auto *reload = dialog->findChild<QPushButton *>("refreshOperations");
+        auto *copy = dialog->findChild<QPushButton *>("copyOperation");
+        auto *forget = dialog->findChild<QPushButton *>("dismissReminder");
+        QTRY_VERIFY(rows->count() == 2 && rows->isEnabled() && forget->isEnabled());
+        const int first = rows->item(0)->data(Qt::UserRole) == panes[1] ? 0 : 1;
+        rows->setCurrentRow(first);
+        QCOMPARE(id->text(), panes[1]);
+        QVERIFY(!inspect->isEnabled() && details->toPlainText().contains(panes[4]));
+        QApplication::clipboard()->setText("not copied");
+        QTest::mousePress(copy, Qt::LeftButton);
+        rows->setCurrentRow(1 - first);
+        QTest::mouseRelease(copy, Qt::LeftButton);
+        QCOMPARE(id->text(), panes[2]);
+        QCOMPARE(QApplication::clipboard()->text(), "not copied");
+        QTest::keyPress(forget, Qt::Key_Space);
+        rows->setCurrentRow(first);
+        rows->setCurrentRow(1 - first);
+        QTest::keyRelease(forget, Qt::Key_Space);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        forget->click();
+        auto *confirm = QApplication::activeModalWidget();
+        QVERIFY(confirm && confirm->objectName() == "dismissReview");
+        rows->setCurrentRow(first);
+        rows->setCurrentRow(1 - first);
+        confirm->findChild<QPushButton *>("dismissConfirm")->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(rows->isEnabled() && forget->isEnabled());
+        rows->setCurrentRow(first);
+        QProcess other;
+        other.start(QCoreApplication::applicationDirPath() + "/gentrix", {"reminders", "dismiss", panes[1], panes[3], panes[4]});
+        QVERIFY(other.waitForFinished(3000) && !other.exitCode());
+        reload->click();
+        QTRY_VERIFY(reload->isEnabled() && rows->count() == 1);
+        QCOMPARE(rows->item(0)->data(Qt::UserRole).toString(), panes[2]);
+        QCOMPARE(id->text(), panes[1]);
+        QVERIFY(!inspect->isEnabled() && !forget->isEnabled() && !rows->currentItem());
+        QVERIFY(details->toPlainText().contains("Earlier keeper") && details->toPlainText().contains(panes[4]));
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), panes[1]);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".operation-scope.png", "PNG"));
+        id->setFocus();
+        id->selectAll();
+        QTest::keyClicks(id, panes[5]);
+        QVERIFY(inspect->isEnabled());
+        QTest::keyPress(id, Qt::Key_Return);
+        id->selectAll();
+        QTest::keyClicks(id, panes[2]);
+        QTest::keyRelease(id, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(!inspect->isEnabled() && forget->isEnabled());
+        id->selectAll();
+        QTest::keyClicks(id, panes[5]);
+        QTest::keyClick(id, Qt::Key_Return);
+        QTRY_VERIFY(details->toPlainText().contains("Launch recorded") && details->toPlainText().contains(panes[6]));
+        QVERIFY(!details->toPlainText().contains(panes[4]));
     }
 
     void inspectOperations()
@@ -19947,6 +20044,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "startingFolder"});
     if ((test.panes.size() == 3 || test.panes.size() == 4) && test.panes.first() == "--finish")
         return QTest::qExec(&test, QStringList{app.applicationName(), "finishRequest"});
+    if (test.panes.size() == 7 && test.panes.first() == "--operation-scope")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "operationScope"});
     if (test.panes.size() == 6 && test.panes.first() == "--operations") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "inspectOperations"});

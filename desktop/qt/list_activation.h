@@ -25,7 +25,11 @@ inline bool acceptLayer(QDialog *dialog, QDialog *parent = nullptr)
 // new projection or choice, even after a round trip to the same result.
 class ListActivation final : public QObject {
 public:
-    ListActivation(QWidget *layer, QTreeWidget *rows, QPushButton *action) : rows(rows), action(action)
+    template<class Rows> ListActivation(QWidget *layer, Rows *rows, QPushButton *action)
+        : selected([rows] {
+            const auto *row = rows->currentItem();
+            return row && row->isSelected() && !row->isHidden();
+        }), action(action)
     {
         layer->installEventFilter(this);
     }
@@ -64,9 +68,8 @@ public:
         auto *button = submit ? submit : action;
         if (event->type() == QEvent::KeyRelease) {
             if (key.isAutoRepeat()) return false;
-            const auto *row = rows->currentItem();
             const bool commit = plain && owner == object && stroke == strokeId(key) && available(button) &&
-                                (submit || (row && row->isSelected() && !row->isHidden()));
+                                (submit || selected());
             cancel();
             if (commit) button->click();
             return commit;
@@ -96,7 +99,7 @@ private:
     }
 
     QPushButton *pressed = nullptr;
-    QTreeWidget *rows;
+    const std::function<bool()> selected;
     QPushButton *action;
     QObject *owner = nullptr;
     quint64 stroke = 0;

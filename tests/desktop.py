@@ -227,6 +227,26 @@ class OperationDesk(ReceiptDesk):
     def test_receipt_does_not_take_another_tasks_input(self):
         self.exercise('warm')
 
+    def test_disappearing_reminder_keeps_the_earlier_keeper_until_an_explicit_new_choice(self):
+        self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        scope = ('allocate', owner['boot'], owner['keeper'], layout['space'], layout['revision'])
+        a, b = (interrupt_before_dispatch(self, *scope) for _ in range(2))
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        job = self.cli('open', '--operation', runtime.OP, '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--operation-scope', a['operation'], b['operation'],
+                owner['boot'], owner['keeper'], runtime.OP, job], cwd=self.root, env=env, timeout=20, check=True)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [b])
+        self.assertEqual(self.cli('capture', job), '')
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
     def test_cold_reservation_is_not_actionable(self):
         self.exercise('cold')
 

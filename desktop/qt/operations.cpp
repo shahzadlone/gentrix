@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "recovery.h"
 #include "fetch.h"
+#include "list_activation.h"
 #include "private_watch.h"
 
 #include <QApplication>
@@ -145,10 +146,10 @@ public:
         title->addWidget(reload);
         box->addLayout(title);
         rows->setObjectName("pendingOperations");
-        rows->setAccessibleName("Private launch reminders, pending reservations and recent Park, Recover, Move and Arrange requests");
+        rows->setAccessibleName("Private launch reminders, pending reservations and recent tab, pane and job requests");
         box->addWidget(rows, 1);
         auto *note = new QLabel("Reminders track launches. Pending means a reservation had no published receipt. "
-                               "Neither proves success or failure. Inspect checks an operation ID without retrying it.");
+                               "Neither proves success or failure. Release Enter in the list or ID field to inspect without retrying.");
         note->setWordWrap(true);
         box->addWidget(note);
         auto *line = new QHBoxLayout;
@@ -180,23 +181,36 @@ public:
         close->setDefault(true);
         footer->addWidget(close);
         box->addLayout(footer);
-        connect(dismiss, &QPushButton::clicked, this, &Operations::forget);
-        connect(finish, &QPushButton::clicked, this, &Operations::confirmFinish);
+        rows->installEventFilter(this);
+        id->installEventFilter(this);
+        activation.bind(dismiss, [this] { forget(); });
+        activation.bind(finish, [this] { confirmFinish(); });
         connect(close, &QPushButton::clicked, this, &QDialog::accept);
         connect(reload, &QPushButton::clicked, this, &Operations::load);
         connect(rows, &QListWidget::currentTextChanged, this, [this] {
             if (const auto *row = rows->currentItem())
                 id->setText(row->data(Qt::UserRole).toString());
         });
-        connect(id, &QLineEdit::textChanged, this, &Operations::describe);
+        connect(rows, &QListWidget::itemSelectionChanged, this, [this] { activation.cancel(); });
+        connect(id, &QLineEdit::textChanged, this, [this](const QString &text) {
+            // Losing the original row on refresh is not permission to ask a
+            // different keeper about the ID still shown in the field.
+            selectedOwner = owners.value(text, this->instance);
+            describe();
+        });
         connect(id, &QLineEdit::textEdited, rows, [this] { rows->setCurrentRow(-1); });
-        connect(copy, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(id->text()); });
-        connect(inspect, &QPushButton::clicked, this, &Operations::lookup);
+        activation.bind(copy, [this] { QApplication::clipboard()->setText(id->text()); });
+        activation.bind(inspect, [this] { lookup(); });
         open();
         load();
     }
 
 private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        return activation.filter(object, event, object == id ? inspect : nullptr);
+    }
+
     QStringList guard() const
     {
         return {"--instance", instance["boot"].toString(), instance["keeper"].toString()};
@@ -285,14 +299,17 @@ private:
 
     void describe()
     {
+        activation.cancel();
+        ++revision;
         proposal = {};
         finish->hide();
         const auto operation = id->text();
         static const QRegularExpression pattern("\\A[0-9a-f]{32}\\z");
         const bool valid = pattern.match(operation).hasMatch() && operation != QString(32, '0');
-        const auto owner = owners.value(operation, instance);
+        const auto &owner = selectedOwner;
         const auto ticket = tickets.value(operation);
-        const bool conflict = !ticket.isEmpty() && ticket["instance"] != owner;
+        const bool conflict = (owners.contains(operation) && owners.value(operation) != owner) ||
+                              (!ticket.isEmpty() && ticket["instance"] != owner);
         inspect->setEnabled(valid && !blocked && !conflict && owner == instance && id->isEnabled());
         copy->setEnabled(valid);
         dismiss->setEnabled(!ticket.isEmpty() && !conflict && id->isEnabled());
@@ -335,8 +352,8 @@ private:
         auto *ok = confirm->addButton("Dismiss reminder", QMessageBox::AcceptRole);
         ok->setObjectName("dismissConfirm");
         confirm->setDefaultButton(QMessageBox::Cancel);
-        connect(confirm, &QMessageBox::finished, this, [this, confirm, ok, operation, owner] {
-            if (confirm->clickedButton() != ok)
+        connect(confirm, &QMessageBox::finished, this, [this, confirm, ok, operation, owner, reviewed = revision] {
+            if (confirm->clickedButton() != ok || reviewed != revision)
                 return;
             busy(true);
             fetch(this, {"reminders", "dismiss", operation, owner["boot"].toString(), owner["keeper"].toString()},
@@ -424,8 +441,8 @@ private:
         auto *ok = confirm->addButton("Finish request", QMessageBox::AcceptRole);
         ok->setObjectName("finishConfirm");
         confirm->setDefaultButton(QMessageBox::Cancel);
-        connect(confirm, &QMessageBox::finished, this, [this, confirm, ok, operation, token] {
-            if (confirm->clickedButton() != ok || operation != id->text() || proposal["review"] != token)
+        connect(confirm, &QMessageBox::finished, this, [this, confirm, ok, operation, token, reviewed = revision] {
+            if (confirm->clickedButton() != ok || reviewed != revision)
                 return;
             QStringList args{"finish", operation, token};
             if (tickets.value(operation)["needsDirectory"].toBool())
@@ -445,6 +462,8 @@ private:
     const QJsonObject instance;
     const bool blocked, readOnly;
     const QList<LayoutRequest> recent;
+    QJsonObject selectedOwner = instance;
+    quint64 revision = 0;
     QJsonObject proposal;
     QPushButton *finish = new QPushButton("Finish request…");
     QJsonArray pending, reminders;
@@ -459,6 +478,7 @@ private:
     QPushButton *reload = new QPushButton("Refresh list");
     QPushButton *inspect = new QPushButton("Inspect receipt");
     QPushButton *copy = new QPushButton("Copy ID");
+    ListActivation activation{this, rows, inspect};
 };
 } // namespace
 
