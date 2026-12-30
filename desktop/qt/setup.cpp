@@ -1,6 +1,7 @@
 #include "profile.h"
 #include "guide.h"
 #include "fetch.h"
+#include "confirm_choice.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -10,7 +11,6 @@
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QSysInfo>
 #include <QTabWidget>
@@ -133,24 +133,26 @@ public:
         footer->addWidget(close);
         box->addLayout(footer);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(refresh, &QPushButton::clicked, this, [this] { load(); });
+        activation.bind(refresh, [this] { load(); });
+        connect(tabs, &QTabWidget::currentChanged, this, &Setups::selection);
         connect(routes, &QTreeWidget::currentItemChanged, this, &Setups::selection);
+        connect(routes, &QTreeWidget::itemSelectionChanged, this, &Setups::selection);
         connect(projects, &QComboBox::currentIndexChanged, this, &Setups::selection);
-        connect(bind, &QPushButton::clicked, this, &Setups::review);
-        connect(remove, &QPushButton::clicked, this, [this] {
+        activation.bind(bind, [this] { review(); });
+        activation.bind(remove, [this] {
             const auto *row = routes->currentItem();
             const auto id = row->text(0);
             confirm("Forget workspace match", "Route: " + id + "\nProject: " + row->text(5)
                     + "\nOnly this device’s match will be removed. The profile, jobs and directory will not change.",
                     {"route", "forget", id, revision}, id, {});
         });
-        connect(copy, &QPushButton::clicked, this, [this] {
+        activation.bind(copy, [this] {
             QApplication::clipboard()->setText(preview->toPlainText());
             status->setText("Local report copied. Nothing sent.");
         });
-        connect(pasteA, &QPushButton::clicked, this, [this] { paste(true); });
-        connect(pasteB, &QPushButton::clicked, this, [this] { paste(false); });
-        connect(useLocal, &QPushButton::clicked, this, [this] { localA = true; display(); });
+        activation.bind(pasteA, [this] { paste(true); });
+        activation.bind(pasteB, [this] { paste(false); });
+        activation.bind(useLocal, [this] { localA = true; display(); });
         open();
         load();
     }
@@ -158,9 +160,12 @@ public:
 private:
     void selection()
     {
+        ++visit;
+        activation.cancel();
         const auto *item = routes->currentItem();
-        bind->setEnabled(!busy && item && item->text(2) == "local" && !projects->currentData().toString().isEmpty());
-        remove->setEnabled(!busy && item && !item->text(5).isEmpty() && !revision.isEmpty());
+        const bool selected = !busy && item && item->isSelected() && !item->isHidden();
+        bind->setEnabled(selected && item->text(2) == "local" && !projects->currentData().toString().isEmpty());
+        remove->setEnabled(selected && !item->text(5).isEmpty() && !revision.isEmpty());
     }
 
     void pending(bool value)
@@ -282,12 +287,18 @@ private:
     void review()
     {
         const auto id = routes->currentItem()->text(0), project = projects->currentData().toString();
-        const auto root = projects->currentText();
+        const auto root = projects->currentText(), previous = routes->currentItem()->text(5);
         pending(true);
-        fetch(this, QStringList{"route", "review", id, project} + guard, [this, id, project, root](const QJsonObject &plan) {
+        fetch(this, QStringList{"route", "review", id, project} + guard, [this, id, project, root, previous, requested = visit](const QJsonObject &plan) {
+            const bool current = requested == visit && QApplication::activeModalWidget() == this;
             pending(false);
+            if (!current || !bind->isEnabled()) {
+                status->setText("Selection changed. Review the workspace match again. Nothing saved.");
+                return;
+            }
             const auto route = plan["route"].toObject();
             if (plan["instance"] != instance || plan["fingerprint"] != report["fingerprint"] || route["id"] != id ||
+                plan["previous"].toString() != previous ||
                 route["place"] != "local" || plan["project"] != project || plan["root"] != root || plan["review"].toString().size() != 64) {
                 status->setText("Cannot verify this project and profile. Refresh before reviewing again.");
                 return;
@@ -301,16 +312,11 @@ private:
 
     void confirm(const QString &title, const QString &text, const QStringList &command, const QString &id, const QString &project)
     {
-        auto *box = new QMessageBox(QMessageBox::Question, title, {}, QMessageBox::Cancel, this);
-        box->setAttribute(Qt::WA_DeleteOnClose);
-        box->setTextFormat(Qt::PlainText);
-        box->setText(text);
-        auto *ok = box->addButton(title, QMessageBox::AcceptRole);
-        ok->setObjectName("setupConfirm");
-        box->setDefaultButton(QMessageBox::Cancel);
-        connect(box, &QMessageBox::finished, this, [this, box, ok, command, id, project] {
-            if (box->clickedButton() != ok)
+        confirmChoice(this, "setup", title, text, title, [this, command, id, project, reviewed = visit] {
+            if (reviewed != visit) {
+                status->setText("Selection changed. Review the workspace match again. Nothing saved.");
                 return;
+            }
             pending(true);
             fetch(this, command, [this, id, project](const QJsonObject &result) {
                 const bool confirmed = result["id"] == id && result["revision"].isString() &&
@@ -318,9 +324,10 @@ private:
                 load(confirmed ? "Private match updated. No program started." : "Change not confirmed. Check the refreshed matches.");
             });
         });
-        box->open();
     }
 
+    ButtonActivation activation{this};
+    quint64 visit = 0;
     QJsonObject instance, report, left, right;
     QStringList guard;
     QString revision;

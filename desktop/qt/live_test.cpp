@@ -10687,19 +10687,49 @@ private slots:
         QVERIFY(!review->isEnabled());
         routes->setCurrentItem(routes->topLevelItem(0));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
-        for (int pass = 0; pass < 2; ++pass) {
+        const int destination = projects->currentIndex();
+        routes->clearSelection();
+        QVERIFY(routes->currentItem() && !review->isEnabled());
+        routes->currentItem()->setSelected(true);
+        QTest::mousePress(review, Qt::LeftButton);
+        routes->setCurrentItem(routes->topLevelItem(1));
+        routes->setCurrentItem(routes->topLevelItem(0));
+        QTest::mouseRelease(review, Qt::LeftButton);
+        QVERIFY(!holdClient(qApp, "route") && review->isEnabled());
+        review->click();
+        QVERIFY(holdClient(qApp, "route"));
+        pages->setCurrentIndex(0);
+        pages->setCurrentIndex(1);
+        QTRY_VERIFY(review->isEnabled());
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(status->text().contains("Nothing saved"));
+        for (int pass = 0; pass < 4; ++pass) {
             QVERIFY(review->isEnabled());
             review->click();
             QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog);
-            auto *confirm = QApplication::activeModalWidget()->findChild<QPushButton *>("setupConfirm");
+            auto *prompt = QApplication::activeModalWidget();
+            auto *confirm = prompt->findChild<QPushButton *>("setupConfirm");
             QVERIFY(confirm && !confirm->isDefault());
+            auto *proof = prompt->findChild<QPlainTextEdit *>("setupProof");
+            QVERIFY(proof && proof->isReadOnly() && proof->toPlainText().contains(panes[1]));
+            QVERIFY(proof->toPlainText().contains("private directory") && !proof->toPlainText().contains("pending edit"));
             if (!pass) {
-                QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Return);
-                QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
-                QCOMPARE(routes->topLevelItem(0)->text(1), QString("unbound"));
-            } else {
+                coverConfirmation(prompt, confirm);
+                QTest::keyClick(prompt, Qt::Key_Return);
+            } else if (pass == 1) {
+                projects->setCurrentIndex(0);
+                projects->setCurrentIndex(destination);
                 confirm->click();
+            } else if (pass == 2) {
+                replaceReview(dialog, confirm, prompt, "route");
+            } else {
+                if (!capture.isEmpty()) QVERIFY(prompt->grab().save(capture + ".setup-review.png", "PNG"));
+                confirm->click();
+                break;
             }
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            QVERIFY(!holdClient(qApp, "route") && review->isEnabled());
+            QCOMPARE(routes->topLevelItem(0)->text(1), QString("unbound"));
         }
         QTRY_VERIFY(remove->isEnabled());
         QCOMPARE(routes->topLevelItem(0)->text(1), QString("available"));
@@ -10726,6 +10756,15 @@ private slots:
         button("setupLocal")->click();
         QVERIFY(summary->text().contains("Same portable"));
         pages->setCurrentIndex(1);
+        remove->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog);
+        auto *forget = QApplication::activeModalWidget()->findChild<QPushButton *>("setupConfirm");
+        coverConfirmation(QApplication::activeModalWidget(), forget);
+        routes->setCurrentItem(routes->topLevelItem(1));
+        routes->setCurrentItem(routes->topLevelItem(0));
+        forget->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(remove->isEnabled() && !holdClient(qApp, "route"));
         remove->click();
         QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog);
         QApplication::activeModalWidget()->findChild<QPushButton *>("setupConfirm")->click();
@@ -20455,6 +20494,12 @@ private slots:
             finish->click();
             auto *confirm = QApplication::activeModalWidget();
             QVERIFY(confirm && confirm->objectName() == "finishReview");
+            auto *proof = confirm->findChild<QPlainTextEdit *>("finishProof");
+            QVERIFY(proof && proof->isReadOnly() && proof->toPlainText().contains(panes[2]));
+            QVERIFY(proof->toPlainText().contains("startup files") && !proof->toPlainText().contains("echo before"));
+            if (folder) QVERIFY(proof->toPlainText().contains(panes[4]));
+            coverConfirmation(confirm, confirm->findChild<QPushButton *>("finishConfirm"));
+            QVERIFY(!holdClient(qApp, "finish"));
             QTest::keyClick(confirm, Qt::Key_Return);
             QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
             QVERIFY(finish->isVisible());
@@ -20479,6 +20524,10 @@ private slots:
                 QVERIFY(!holdClient(qApp, "finish"));
                 peer.reject();
             }
+            QCOMPARE(QApplication::activeModalWidget(), confirm);
+            replaceReview(dialog, confirm->findChild<QPushButton *>("finishConfirm"), confirm, "finish");
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            QVERIFY(finish->isVisible() && !holdClient(qApp, "finish"));
             finish->click();
             confirm = QApplication::activeModalWidget();
             QVERIFY(confirm && confirm->objectName() == "finishReview");
@@ -20586,6 +20635,15 @@ private slots:
         QCOMPARE(QApplication::activeModalWidget(), dialog);
         forget->click();
         auto *confirm = QApplication::activeModalWidget();
+        QVERIFY(confirm && confirm->objectName() == "dismissReview");
+        auto *proof = confirm->findChild<QPlainTextEdit *>("dismissProof");
+        QVERIFY(proof && proof->toPlainText().contains(panes[2]) && !proof->toPlainText().contains(panes[1]));
+        coverConfirmation(confirm, confirm->findChild<QPushButton *>("dismissConfirm"));
+        QVERIFY(!holdClient(qApp, "reminders"));
+        replaceReview(dialog, confirm->findChild<QPushButton *>("dismissConfirm"), confirm, "reminders");
+        QVERIFY(!holdClient(qApp, "reminders") && rows->isEnabled() && rows->count() == 2);
+        forget->click();
+        confirm = QApplication::activeModalWidget();
         QVERIFY(confirm && confirm->objectName() == "dismissReview");
         rows->setCurrentRow(first);
         rows->setCurrentRow(1 - first);
@@ -21107,9 +21165,11 @@ private slots:
             check();
             QVERIFY2(finish->isVisible(), qPrintable(details->toPlainText()));
             finish->click();
-            auto *confirm = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-            QVERIFY(confirm && confirm->text().contains("independent local shell"));
-            QVERIFY(confirm->informativeText().contains(panes[1]) && confirm->informativeText().contains("Not a resume"));
+            auto *confirm = QApplication::activeModalWidget();
+            QVERIFY(confirm && confirm->objectName() == "finishReview");
+            auto *proof = confirm->findChild<QPlainTextEdit *>("finishProof");
+            QVERIFY(proof && proof->toPlainText().contains("independent local shell"));
+            QVERIFY(proof->toPlainText().contains(panes[1]) && proof->toPlainText().contains("Not a resume"));
             QVERIFY(QTest::qWaitForWindowExposed(confirm));
             if (change) {
                 QVERIFY(profile.open(QIODevice::WriteOnly | QIODevice::NewOnly));

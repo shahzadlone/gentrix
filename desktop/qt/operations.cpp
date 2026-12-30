@@ -1,4 +1,5 @@
 #include "colors.h"
+#include "confirm_choice.h"
 #include "recovery.h"
 #include "fetch.h"
 #include "list_activation.h"
@@ -13,7 +14,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -411,17 +411,11 @@ private:
     {
         const auto operation = id->text();
         const auto owner = owners.value(operation);
-        auto *confirm = new QMessageBox(QMessageBox::Question, "Dismiss private reminder?",
-            operation + "\nForget this reminder on this device only. The job, reservation and receipt will not change. "
-            "Keep the ID if you may need it later.", QMessageBox::Cancel, this);
-        confirm->setObjectName("dismissReview");
-        confirm->setAttribute(Qt::WA_DeleteOnClose);
-        auto *ok = confirm->addButton("Dismiss reminder", QMessageBox::AcceptRole);
-        ok->setObjectName("dismissConfirm");
-        confirm->setDefaultButton(QMessageBox::Cancel);
-        connect(confirm, &QMessageBox::finished, this, [this, confirm, ok, operation, owner, reviewed = revision] {
-            if (confirm->clickedButton() != ok || reviewed != revision || QApplication::activeModalWidget() != this)
-                return;
+        confirmChoice(this, "dismiss", "Dismiss private reminder?",
+            "Operation: " + operation + "\n" + authority +
+            "Forget this reminder on this device only. The job, reservation and receipt will not change. "
+            "Keep the ID if you may need it later.", "Dismiss reminder", [this, operation, owner, reviewed = revision] {
+            if (reviewed != revision) return;
             busy(true);
             fetch(this, {"reminders", "dismiss", operation, owner["boot"].toString(), owner["keeper"].toString()},
                   [this, operation](const QJsonObject &data) {
@@ -431,7 +425,6 @@ private:
                 summary->setText("Dismissal not confirmed. Refresh to check the private list.");
             });
         });
-        confirm->open();
     }
 
     void lookup()
@@ -497,26 +490,17 @@ private:
             return;
         const auto operation = id->text();
         const auto token = proposal["review"].toString();
-        auto *confirm = new QMessageBox(QMessageBox::Question, "Finish request?", {}, QMessageBox::Cancel, this);
-        confirm->setObjectName("finishReview");
-        confirm->setAttribute(Qt::WA_DeleteOnClose);
-        confirm->setTextFormat(Qt::PlainText);
         const auto quoted = [](const QJsonValue &path) {
             const auto encoded = QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact);
             return QString::fromUtf8(encoded.mid(1, encoded.size() - 2));
         };
-        confirm->setText((proposal["recoveryTask"].isString() ? "Start an independent local shell?" : "Start the original local host shell?")
-                         + QString("\nOperation: ") + operation);
-        confirm->setInformativeText(authority + "Program: " + quoted(proposal["program"]) +
-            "\nDirectory: " + quoted(proposal["cwd"]) +
+        const QString question = proposal["recoveryTask"].isString() ? "Start an independent local shell?" : "Start the original local host shell?";
+        confirmChoice(this, "finish", "Finish request?", question + "\nOperation: " + operation + "\n" + authority +
+            "Program: " + quoted(proposal["program"]) + "\nDirectory: " + quoted(proposal["cwd"]) +
             "\n\nThis can run shell startup files. No previous terminal input will be sent. "
-            "The new pane will not take focus. Inspect this ID if the reply is lost.");
-        auto *ok = confirm->addButton("Finish request", QMessageBox::AcceptRole);
-        ok->setObjectName("finishConfirm");
-        confirm->setDefaultButton(QMessageBox::Cancel);
-        connect(confirm, &QMessageBox::finished, this, [this, confirm, ok, operation, token, reviewed = revision] {
-            if (confirm->clickedButton() != ok || reviewed != revision || QApplication::activeModalWidget() != this)
-                return;
+            "The new pane will not take focus. Inspect this ID if the reply is lost.",
+            "Finish request", [this, operation, token, reviewed = revision] {
+            if (reviewed != revision) return;
             QStringList args{"finish", operation, token};
             if (tickets.value(operation)["needsDirectory"].toBool())
                 args << "--cwd" << proposal["cwd"].toString();
@@ -541,7 +525,6 @@ private:
                 });
             });
         });
-        confirm->open();
     }
 
     const QJsonObject instance;
