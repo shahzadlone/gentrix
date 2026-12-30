@@ -347,6 +347,80 @@ class Projects(LocalDesk):
         self.git(root, 'add', 'file')
         self.assertEqual(diff('added', failure='Stale'), {'refused': 'stale'})
 
+    def test_working_status_is_separate_from_index_and_blocks_filter_processes(self):
+        root = self.root / 'repo'
+        root.mkdir()
+        self.git(root, 'init', '-q', '-b', 'base')
+        project = self.add(root)
+        pin = json.loads(self.cli('checkout', project))['pin']
+        command = ('working', project, pin)
+        self.assertEqual(json.loads(self.cli(*command))['working'], [])
+        (root / '.gitignore').write_text('ignored\n')
+        for name in ['ignored', 'both', 'staged', 'removed', 'type']:
+            (root / name).write_text('first version')
+        self.git(root, 'add', '--all')
+        (root / 'both').write_text('more private changes')
+        (root / 'removed').unlink()
+        (root / 'type').unlink()
+        (root / 'type').symlink_to('/not-opened')
+        (root / 'intent').write_text('plan')
+        self.git(root, 'add', '-N', 'intent')
+        odd = b'  name with\tspaces\n\xfe'
+        with open(os.fsencode(root) + b'/' + odd, 'wb') as file:
+            file.write(b'private untracked')
+        self.conflict(root)
+        marker = self.root / 'helper-ran'
+        helper = self.root / 'helper'
+        helper.write_text(f'#!/bin/sh\ntouch {marker}\ncat\n')
+        helper.chmod(0o700)
+        self.git(root, 'config', 'core.fsmonitor', str(helper))
+        index = root / '.git/index'
+        before = index.read_bytes(), index.stat().st_mtime_ns
+        raw = self.cli(*command)
+        self.assertNotIn('private', raw)
+        status = json.loads(raw)
+        self.assertEqual(status['index'], 'sha256:' + hashlib.sha256(before[0]).hexdigest())
+        observed = {base64.b64decode(row['path']['bytes']): row for row in status['working']}
+        self.assertEqual({k: r['status'] for k, r in observed.items()}, {b'both':'modified', b'removed':'deleted',
+            b'type':'type_changed', b'intent':'added', b'conflict':'unmerged', b'partial':'unmerged', odd:'untracked'})
+        self.assertEqual(observed[b'both']['xy'], 'AM')
+        self.assertEqual(observed[b'type']['workingMode'], '120000')
+        self.assertEqual(observed[b'partial']['xy'], 'AU')
+        self.assertEqual(observed[odd]['path']['display'], r'  name with\tspaces\n\xfe')
+        self.assertFalse(marker.exists())
+        self.assertEqual((index.read_bytes(), index.stat().st_mtime_ns), before)
+        (root / '.git/index.lock').touch()
+        self.cli(*command, failure='Busy')
+        (root / '.git/index.lock').unlink()
+        self.cli('working', project, '0' * 64, failure='Stale')
+        # Same byte count and a new timestamp force Git to compare the file
+        # through its configured conversion rather than just checking size.
+        (root / 'staged').write_text('other version')
+        os.utime(root / 'staged', (1000000000, 1000000000))
+        (root / '.gitattributes').write_text('staged filter=check\n')
+        self.git(root, 'config', 'filter.check.clean', str(helper))
+        for required in ['false', 'true']:
+            self.git(root, 'config', 'filter.check.required', required)
+            result = self.invoke(*command)
+            self.assertFalse(marker.exists())
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(json.loads(result.stdout), {'refused': 'denied'})
+            self.assertNotIn(str(helper), result.stderr)
+        self.assertEqual((index.read_bytes(), index.stat().st_mtime_ns), before)
+
+    def test_working_status_limits_never_imply_empty_or_partial_results(self):
+        root = self.root / 'new'
+        root.mkdir()
+        self.git(root, 'init', '-q', '-b', 'new')
+        project = self.add(root)
+        read = ('working', project, json.loads(self.cli('checkout', project))['pin'])
+        for n in range(256):
+            (root / str(n)).touch()
+        status = json.loads(self.cli(*read))
+        self.assertEqual({r['path']['display'] for r in status['working']}, {str(n) for n in range(256)})
+        (root / 'one more').touch()
+        self.assertEqual(json.loads(self.cli(*read, failure='Exhausted')), {'refused': 'exhausted'})
+
     def test_staged_unborn_sha256_limits_and_no_partial_index(self):
         root = self.root / 'new'
         root.mkdir()
@@ -372,6 +446,7 @@ class Projects(LocalDesk):
     def test_worktree_keyboard_review_and_save_do_not_start_a_shell(self):
         project, main, link = self.registrations()
         self.conflict(link)
+        (link / 'untracked note').write_text('private untracked bytes')
         first = b'first\n' + b'stable\n' * 12 + b'last\n'
         second = b'changed\n' + b'stable\n' * 12 + b'@@ -not-a-hunk\x1b\n'
         versions = [self.git(link, 'hash-object', '-w', '--stdin', data=data) for data in [first, second]]

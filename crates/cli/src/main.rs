@@ -65,6 +65,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (apply new-space preferences)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
   gentrix checkout PROJECT_ID [--instance BOOT KEEPER]  (read Git identity and base only)\n\
+  gentrix working PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (unstaged and untracked paths, no file contents)\n\
   gentrix staged PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (staged paths and conflict stages only)\n\
   gentrix staged-read PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (index, path, side, oid on stdin; private text)\n\
   gentrix staged-diff PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (index, path, comparison on stdin; private hunks)\n\
@@ -410,7 +411,7 @@ fn run() -> io::Result<()> {
             | "recovery-shell" | "route" | "describe" | "gents" | "park-review"
             | "move-pane-review" | "map" | "directory-review" | "search" | "search-output"
             | "arrange-review" | "arrange" | "worktrees" | "worktree-review" | "staged"
-            | "staged-read" | "staged-diff",
+            | "staged-read" | "staged-diff" | "working",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -689,6 +690,9 @@ fn run() -> io::Result<()> {
         ("space-new", args) => spaces::create(&mut client, args)?,
         ("projects", []) => projects::list(&mut client)?,
         ("checkout", [id]) => checkout::show(&mut client, id)?,
+        ("working", [id, pin]) => {
+            checkout::staged::show(&mut client, id, pin, checkout::staged::Query::Working)?
+        }
         ("staged", [id, pin]) => {
             checkout::staged::show(&mut client, id, pin, checkout::staged::Query::Index)?
         }

@@ -10076,6 +10076,23 @@ private slots:
         auto *checkout = modal();
         auto *staged = checkout->findChild<QPushButton *>("checkoutStaged");
         QTRY_VERIFY(staged->isEnabled());
+        auto *working = checkout->findChild<QPushButton *>("checkoutWorking");
+        QVERIFY(working->isEnabled());
+        QTest::keyClick(working, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "projectWorking");
+        auto *workingState = modal()->findChild<QLabel *>("workingState");
+        QTRY_VERIFY_WITH_TIMEOUT(!workingState->text().startsWith("Reading"), 7000);
+        QVERIFY2(workingState->text().contains("Unmerged: 3 · Untracked: 1"), qPrintable(workingState->text()));
+        auto *paths = modal()->findChild<QTreeWidget *>("workingRows");
+        QCOMPARE(paths->topLevelItemCount(), 4);
+        QTest::keyClick(paths, Qt::Key_End);
+        auto *workingDetail = modal()->findChild<QPlainTextEdit *>("workingDetails");
+        QVERIFY(workingDetail && workingDetail->isReadOnly());
+        QVERIFY(workingDetail->toPlainText().contains("untracked note") && !workingDetail->toPlainText().contains("private untracked bytes"));
+        if (!capture.isEmpty())
+            QVERIFY(modal()->grab().save(capture + ".working.png", "PNG"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), checkout);
         QTest::keyClick(staged, Qt::Key_Space);
         QTRY_VERIFY(modal() && modal()->objectName() == "projectStaged");
         auto *summary = modal()->findChild<QLabel *>("stagedStatus");
@@ -10221,6 +10238,7 @@ private slots:
         auto *folder = QApplication::activeModalWidget();
         QTRY_VERIFY(folder->findChild<QLabel *>("checkoutState")->text().contains("Folder only"));
         QVERIFY(!folder->findChild<QPushButton *>("checkoutStaged")->isEnabled());
+        QVERIFY(!folder->findChild<QPushButton *>("checkoutWorking")->isEnabled());
         QTest::keyClick(folder, Qt::Key_Escape);
         QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
         QTest::mouseClick(add, Qt::LeftButton);

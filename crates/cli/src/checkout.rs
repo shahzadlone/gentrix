@@ -1,5 +1,6 @@
-//! Explicit, read-only Git evidence. Never discover a parent repository, run
-//! status/filters, contact a remote or treat this snapshot as a write grant.
+//! Explicit, read-only Git evidence. Never discover a parent repository,
+//! contact a remote or treat a snapshot as a write grant.
+mod guard;
 use super::*;
 pub(super) mod staged;
 pub(super) mod worktrees;
@@ -140,12 +141,8 @@ impl<'a> Git<'a> {
         ))
     }
 
-    fn bytes(&self, args: &[&str], limit: usize) -> Result<(i32, Vec<u8>), Refusal> {
-        let remaining = self
-            .deadline
-            .checked_duration_since(Instant::now())
-            .ok_or(Refusal::Offline)?;
-        let mut child = Command::new("/usr/bin/timeout")
+    fn configure(&self, command: &mut Command) {
+        command
             .env_clear()
             .env("LANG", "C")
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -155,9 +152,6 @@ impl<'a> Git<'a> {
             .env("GIT_ALLOC_LIMIT", "64m")
             .current_dir(project::descriptor(&self.root))
             .args([
-                "--signal=KILL",
-                &format!("{:.3}", remaining.as_secs_f64().max(0.001)),
-                "/usr/bin/git",
                 "--no-pager",
                 "--no-optional-locks",
                 "--no-lazy-fetch",
@@ -168,10 +162,25 @@ impl<'a> Git<'a> {
                 "-c",
                 "core.hooksPath=/dev/null",
             ])
-            .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+    }
+
+    fn bytes(&self, args: &[&str], limit: usize) -> Result<(i32, Vec<u8>), Refusal> {
+        let remaining = self
+            .deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(Refusal::Offline)?;
+        let mut command = Command::new("/usr/bin/timeout");
+        command.args([
+            "--signal=KILL",
+            &format!("{:.3}", remaining.as_secs_f64().max(0.001)),
+            "/usr/bin/git",
+        ]);
+        self.configure(&mut command);
+        let mut child = command
+            .args(args)
             .spawn()
             .map_err(|_| Refusal::Unsupported)?;
         let mut output = Vec::new();

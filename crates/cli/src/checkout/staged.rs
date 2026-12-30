@@ -1,7 +1,7 @@
-//! Compare the selected base against the on-disk index only. No worktree
-//! diff, external diff driver, text conversion, submodule process or patch.
+//! Bind each comparison to the selected checkout and observed on-disk index.
 mod blob;
 mod diff;
+mod working;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
@@ -17,10 +17,12 @@ enum Report<'a> {
     Index(Snapshot<'a>),
     Blob(blob::Preview<'a>),
     Diff(diff::Comparison<'a>),
+    Working(working::Page<'a>),
 }
 
 pub(crate) enum Query {
     Index,
+    Working,
     Blob,
     Diff,
 }
@@ -60,6 +62,8 @@ impl Name {
         if path.is_empty()
             || path.starts_with(b"/")
             || path
+                .strip_suffix(b"/")
+                .unwrap_or(path)
                 .split(|b| *b == b'/')
                 .any(|s| matches!(s, b"" | b"." | b".."))
         {
@@ -273,7 +277,7 @@ fn digest(admin: &Path, before: &Metadata) -> Result<String, Refusal> {
 
 fn read<'a>(project: &Project, pin: &'a str, query: Query) -> Result<Report<'a>, Refusal> {
     let selection = match query {
-        Query::Index => None,
+        Query::Index | Query::Working => None,
         Query::Blob => Some(Selection::Text(blob::request()?)),
         Query::Diff => Some(Selection::Pair(blob::request()?)),
     };
@@ -292,6 +296,19 @@ fn read<'a>(project: &Project, pin: &'a str, query: Query) -> Result<Report<'a>,
         return Err(Refusal::Missing);
     }
     let fingerprint = before.as_ref().map(|m| digest(admin, m)).transpose()?;
+    let verify = || {
+        if git.observe()?.as_ref() != Some(&checkout)
+            || before.as_ref().map(version) != index(admin)?.as_ref().map(version)
+        {
+            return Err(Refusal::Stale);
+        }
+        Ok(())
+    };
+    if matches!(query, Query::Working) {
+        let page = working::read(&git, project.id, pin, checkout.commit.clone(), fingerprint)?;
+        verify()?;
+        return Ok(Report::Working(page));
+    }
     let mut args = vec![
         "diff",
         "--cached",
@@ -319,14 +336,6 @@ fn read<'a>(project: &Project, pin: &'a str, query: Query) -> Result<Report<'a>,
     if code != 0 {
         return Err(Refusal::Invalid);
     }
-    let verify = || {
-        if git.observe()?.as_ref() != Some(&checkout)
-            || before.as_ref().map(version) != index(admin)?.as_ref().map(version)
-        {
-            return Err(Refusal::Stale);
-        }
-        Ok(())
-    };
     verify()?;
     let changes = parse(
         &raw,

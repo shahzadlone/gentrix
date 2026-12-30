@@ -227,13 +227,16 @@ private:
         auto *staged = button("checkoutStaged", "Staged changes…");
         staged->setEnabled(false);
         bar->addWidget(staged);
+        auto *working = button("checkoutWorking", "Working files…");
+        working->setEnabled(false);
+        bar->addWidget(working);
         bar->addStretch();
         auto *close = button("checkoutClose", "Close");
         bar->addWidget(close);
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
         dialog->open();
-        fetch(dialog, QStringList{"checkout", id} + guard, [this, dialog, staged, id, root, origin, state, body](const QJsonObject &data) {
+        fetch(dialog, QStringList{"checkout", id} + guard, [this, dialog, staged, working, id, root, origin, state, body](const QJsonObject &data) {
             const auto project = data["project"].toObject();
             if (project["id"] != id || project["root"] != root) {
                 const auto why = data["refused"].toString();
@@ -259,6 +262,10 @@ private:
             }
             const auto pin = data["pin"].toString();
             if (!pin.isEmpty()) {
+                working->setEnabled(true);
+                connect(working, &QPushButton::clicked, dialog, [this, dialog, id, root, pin, base = snapshot["commit"]] {
+                    showWorking(dialog, id, root, pin, base);
+                });
                 staged->setEnabled(true);
                 connect(staged, &QPushButton::clicked, dialog, [this, dialog, id, root, pin, base = snapshot["commit"]] {
                     new ProjectStaged(dialog, guard, id, root, pin, base);
@@ -271,6 +278,76 @@ private:
                 "\nBase: " + (commit.isEmpty() ? QString("Unborn branch · no commit yet") : commit) +
                 "\nObject format: " + snapshot["objectFormat"].toString() +
                 "\n\nWorktree metadata: " + visibleMessage(admin) + (linked ? "\nCommon repository: " + visibleMessage(common) : QString()));
+        });
+    }
+
+    void showWorking(QWidget *parent, const QString &id, const QString &root, const QString &pin, const QJsonValue &base)
+    {
+        auto *dialog = new QDialog(parent);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setObjectName("projectWorking");
+        dialog->setWindowTitle("Projects · Working files");
+        dialog->resize(840, 510);
+        auto *box = new QVBoxLayout(dialog);
+        auto *origin = note("Root: " + visibleMessage(root) + "\nBase: " + base.toString("Unborn branch"));
+        origin->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        box->addWidget(origin);
+        auto *state = note("Reading local Git status without external helpers…");
+        state->setObjectName("workingState");
+        box->addWidget(state);
+        auto *rows = new QTreeWidget;
+        rows->setObjectName("workingRows");
+        rows->setAccessibleName("Working files reported by Git. Select a path for details.");
+        rows->setHeaderLabels({"Working change", "Git XY", "Working mode", "Path"});
+        rows->setRootIsDecorated(false);
+        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        box->addWidget(rows, 2);
+        auto *detail = new QPlainTextEdit;
+        detail->setObjectName("workingDetails");
+        detail->setAccessibleName("Selected working path and Git status");
+        detail->setReadOnly(true);
+        detail->setTabChangesFocus(true);
+        box->addWidget(detail, 1);
+        connect(rows, &QTreeWidget::currentItemChanged, detail, [detail](QTreeWidgetItem *row) {
+            detail->setPlainText(row ? "Path: " + row->text(3) + "\nWorking change: " + row->text(0) +
+                " · Git XY: " + row->text(1) + " · Working mode: " + row->text(2) : QString());
+        });
+        box->addWidget(note("Git observation, not a clean-checkout guarantee. XY is index then working state, ?? is untracked. "
+                            "Staged-only paths, ignored files and edits inside submodules are not listed. Close and reopen to refresh."));
+        auto *close = button("workingClose", "Close");
+        box->addWidget(close, 0, Qt::AlignRight);
+        connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+        dialog->open();
+        fetch(dialog, QStringList{"working", id, pin} + guard, [id, pin, base, rows, state, origin](const QJsonObject &data) {
+            if (data["project"] != id || data["pin"] != pin || data["base"] != base || !data["working"].isArray()) {
+                const auto why = data["refused"].toString();
+                state->setText(why == "busy" ? "Index locked. Wait for the writer to finish, then reopen."
+                    : why == "stale" ? "Checkout or index changed. Inspect this checkout again."
+                    : why == "exhausted" ? "The status or index exceeds the read limit. No partial list shown."
+                    : why == "denied" ? "Git could not read status without warnings or external helpers. Check filters and file permissions."
+                    : "Working status unavailable. Verify this checkout and local Git support.");
+                return;
+            }
+            origin->setText(origin->text() + "\nIndex: " + data["index"].toString("Not created yet"));
+            int untracked = 0, conflicts = 0;
+            const auto entries = data["working"].toArray();
+            for (const auto &entry : entries) {
+                const auto row = entry.toObject();
+                auto change = row["status"].toString().replace('_', ' ');
+                untracked += change == "untracked";
+                conflicts += change == "unmerged";
+                if (row["submodule"].toBool()) change += " · submodule";
+                const auto mode = row["workingMode"].toString("Not reported");
+                new QTreeWidgetItem(rows, {change, row["xy"].toString(), mode == "000000" ? QString("Absent") : mode,
+                                           visibleMessage(row["path"].toObject()["display"].toString())});
+            }
+            state->setText(entries.isEmpty() ? "No unstaged, unmerged or untracked paths reported."
+                : QString("Unstaged: %1 · Unmerged: %2 · Untracked: %3").arg(entries.size() - conflicts - untracked).arg(conflicts).arg(untracked));
+            if (!entries.isEmpty()) {
+                rows->setCurrentItem(rows->topLevelItem(0));
+                rows->setFocus();
+            }
         });
     }
 
