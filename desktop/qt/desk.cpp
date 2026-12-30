@@ -122,12 +122,12 @@ public:
         remainder = 0;
         setToolTip(distance ? "Wheel to reveal tabs without switching · F6 to explore" :
                               "Tab wheel off · F6 to explore");
-        const auto side = display["tab_edge"].toString("top");
-        const auto mode = display["tab_visibility"].toString("always");
-        const auto labels = display["tab_labels"].toString("full");
+        const auto side = display["tab_edge"].toString();
+        const auto mode = display["tab_visibility"].toString();
+        const auto labels = display["tab_labels"].toString();
         const bool fill = display["tab_fill"] == "even";
-        const int width = display["tab_width"].toInt(210);
-        const int scale = display["tab_text"].toInt(100);
+        const int width = display["tab_width"].toInt();
+        const int scale = display["tab_text"].toInt();
         if (side == placement && mode == visibility && labels == labelMode && fill == even && width == railWidth && scale == textScale)
             return;
         cancelDrag();

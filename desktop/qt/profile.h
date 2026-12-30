@@ -29,13 +29,14 @@ private:
     quint64 version = 0, loaded = 0;
 };
 
-struct ShortcutOverride {
-    bool active;
-    std::function<void(bool)> change;
+struct ProfileWindow {
+    bool safeKeys;
+    std::function<void(bool)> changeKeys;
+    std::function<void(QWidget *, const QJsonObject &, bool)> inspect;
 };
 
 void openProfile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
-                 const QString &setting, const QString &action, ShortcutOverride shortcuts, GuideBar &guide);
+                 const QString &setting, const QString &action, ProfileWindow window, GuideBar &guide);
 
 void exportProfile(QWidget *parent, ProfileDraft *draft, const QByteArray &source);
 void compareSetups(QWidget *parent, const QJsonObject &instance);

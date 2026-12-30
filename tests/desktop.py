@@ -1808,6 +1808,26 @@ while True:
         self.assertEqual(self.cli('capture', pane), 'READY020221')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_window_projection_separates_local_dependencies_safe_keys_and_portable_intent(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        path.write_text('schema=1\n[appearance]\nfont="system-mono"\nsize=8\nbackground="Off"\n'
+                        '[bindings]\n"ctrl+b"="leader"\n')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_REDUCE_MOTION='1')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--window-projection', pane], env=env, cwd=self.root, timeout=30, check=True)
+        self.assertEqual(self.cli('capture', pane), 'kept')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(path.read_text(), 'schema=8\n')
+        backup = json.loads(self.cli('config', 'show'))
+        self.assertIn('last approved', backup['warning'])
+        self.assertEqual(backup['intent']['appearance']['font'], 'GX Missing Face 0087')
+        self.assertEqual(backup['intent']['appearance']['size'], 1)
+        self.assertEqual(backup['intent']['navigation']['tab_edge'], 'bottom')
+        self.assertNotIn('GX Missing', self.cli('tabs'))
+
     def test_profile_reload_is_atomic_private_and_keeps_the_original_writer(self):
         pane = self.cli('open', '--', '/bin/cat')
         before = self.status(pane)

@@ -36,6 +36,7 @@
 #include "temporary.h"
 #include "tool_picker.h"
 #include "workspace_actions.h"
+#include "window_projection.h"
 
 #include <QAction>
 #include <QApplication>
@@ -2056,16 +2057,19 @@ private:
 
     void profile(QWidget *parent, const QString &setting, const QString &action)
     {
-        ShortcutOverride keys{safeKeys, {}};
+        ProfileWindow window{safeKeys, {}, [this](QWidget *parent, const QJsonObject &report, bool proposed) {
+            const auto *scene = pages->window()->findChild<DeskScene *>("deskScene");
+            inspectPresentation(parent, *scene, activeLook, activeTabs, fence.keys->installedKeys(), safeKeys, report, proposed);
+        }};
         if (!builtins.isEmpty() && !profileKeys.isEmpty())
-            keys.change = [this](bool enabled) { useBuiltins(enabled); };
+            window.changeKeys = [this](bool enabled) { useBuiltins(enabled); };
         openProfile(parent, snapshot["layout"].toObject()["instance"].toObject(), [this](const QJsonObject &data) {
             const auto navigation = data["intent"].toObject()["navigation"].toObject();
             allowHost(data["warning"].toString().isEmpty() && data["intent"].toObject()["workspace"].toObject()["environment"] == "Host");
             applyPresentation(navigation["tabs"].toString(), navigation["tab_wheel"].toString(),
                               data["keyboard"].toObject(), data["intent"].toObject()["appearance"].toObject(), navigation);
             reloadProfile();
-        }, setting, action, std::move(keys), *guide);
+        }, setting, action, std::move(window), *guide);
     }
 
     WindowNames windowNames(bool includeReported) const
@@ -2376,8 +2380,10 @@ private:
                            const QJsonObject &appearance, const QJsonObject &display)
     {
         ++styleRevision;
-        strip.setDisplay(wheel, display);
-        spaceStatus->setOrder(display["status_order"].toArray());
+        activeLook = appearance;
+        activeTabs = resolvedTabs(style, wheel, display);
+        strip.setDisplay(activeTabs["tab_wheel"].toString(), activeTabs);
+        spaceStatus->setOrder(activeTabs["status_order"].toArray());
         profileKeys = keyboard;
         restoreKeys->setEnabled(!profileKeys.isEmpty());
         if (!safeKeys) fence.keys->install(profileKeys);
@@ -3923,6 +3929,7 @@ private:
     QPushButton *search, *allTabs, *back, *forward, *last, *recovery, *earlier, *activity, *temporary;
     bool safeKeys = qEnvironmentVariable("GENTRIX_SAFE_KEYS") == "1";
     QJsonObject builtins, profileKeys;
+    QJsonObject activeLook, activeTabs = resolvedTabs("mini_maps", {}, {});
     QPushButton *restoreKeys;
     GuideBar *guide = nullptr;
     QStringList recentCommands;

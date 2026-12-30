@@ -46,6 +46,7 @@ public:
     void cancel(QWidget *widget = nullptr);
     bool pending() const { return owner && repeat.isEmpty(); }
     QString shortcut(const QString &command) const { return preferred.value(command); }
+    const QJsonObject &installedKeys() const { return installed; }
     QJsonObject listKeys(const QString &scope) const { return installed["lists"].toObject()[scope].toObject(); }
 
 private:

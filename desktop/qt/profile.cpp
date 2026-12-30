@@ -194,7 +194,7 @@ void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &or
 class Profile final : public QDialog {
 public:
     Profile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
-            const QString &setting, const QString &action, ShortcutOverride overrideKeys, GuideBar &guide)
+            const QString &setting, const QString &action, ProfileWindow window, GuideBar &guide)
         : QDialog(parent), applied(std::move(applied)), target(action.isEmpty() ? setting : action),
           targetShortcut(!action.isEmpty())
     {
@@ -296,10 +296,10 @@ public:
         keyBox->setContentsMargins(0, 6, 0, 0);
         auto *safe = new QCheckBox("Use built-in shortcuts in this window only");
         safe->setObjectName("safeKeys");
-        safe->setChecked(overrideKeys.active);
-        safe->setEnabled(bool(overrideKeys.change));
-        if (overrideKeys.change)
-            connect(safe, &QCheckBox::toggled, this, std::move(overrideKeys.change));
+        safe->setChecked(window.safeKeys);
+        safe->setEnabled(bool(window.changeKeys));
+        if (window.changeKeys)
+            connect(safe, &QCheckBox::toggled, this, std::move(window.changeKeys));
         auto *recovery = new QHBoxLayout;
         recovery->addWidget(safe, 1);
         recovery->addWidget(resetKey);
@@ -367,7 +367,13 @@ public:
         connect(shortcuts, &QTreeWidget::currentItemChanged, this, &Profile::updateResetKey);
         connect(shortcuts, &QTreeWidget::itemSelectionChanged, this, &Profile::updateResetKey);
         right->addWidget(tabs, 3);
-        right->addWidget(new QLabel("Local readiness"));
+        auto *local = new QHBoxLayout;
+        local->addWidget(new QLabel("Local readiness"), 1);
+        local->addWidget(inspect);
+        right->addLayout(local);
+        connect(inspect, &QPushButton::clicked, this, [this, show = std::move(window.inspect)] {
+            show(this, displayed, !token.isEmpty());
+        });
         readiness->setReadOnly(true);
         readiness->setTabChangesFocus(true);
         readiness->setObjectName("profileReadiness");
@@ -445,6 +451,7 @@ private:
     void controls()
     {
         const bool ready = !busy && !current.isEmpty();
+        inspect->setEnabled(!busy);
         updateResetKey();
         source->setReadOnly(!ready || isRollback());
         exportCopy->setEnabled(ready && !isRollback());
@@ -591,6 +598,7 @@ private:
 
     void present(const QJsonObject &data)
     {
+        displayed = data;
         const bool preview = !token.isEmpty();
         path->setText("Profile · " + data["path"].toString());
         digest->setText((preview ? "Proposed intent digest · " : "Intent digest · ") + data["fingerprint"].toString());
@@ -843,7 +851,8 @@ private:
     QTreeWidget *shortcuts = table("profileShortcuts", "Linux desktop shortcuts",
                                    {"Physical sequence", "Action", "Status", "Origin"});
     QTreeWidget *changes = table("profileChanges", "Reviewed changes", {"Key", "Before", "After"});
-    QJsonObject current;
+    QPushButton *inspect = button("profileWindow", "This window…");
+    QJsonObject current, displayed;
     QByteArray reviewed;
     QString token, comparisonReason;
     bool busy = false, saving = false;
@@ -852,7 +861,7 @@ private:
 } // namespace
 
 void openProfile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
-                 const QString &setting, const QString &action, ShortcutOverride shortcuts, GuideBar &guide)
+                 const QString &setting, const QString &action, ProfileWindow window, GuideBar &guide)
 {
-    (new Profile(parent, instance, std::move(applied), setting, action, std::move(shortcuts), guide))->open();
+    (new Profile(parent, instance, std::move(applied), setting, action, std::move(window), guide))->open();
 }

@@ -8295,6 +8295,131 @@ private slots:
         QCOMPARE(saved.readAll(), profile);
     }
 
+    void windowProjection()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 790);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *terminal = desk->findChild<QWidget *>(panes.last())->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->hasFocus() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(terminal, "kept");
+        auto *settings = desk->findChild<QPushButton *>("profileSettings");
+        auto *guide = desk->findChild<QLabel *>("keyboardHelp");
+        auto *warning = desk->findChild<QLabel *>("workspaceProfileWarning");
+        QTRY_VERIFY(guide->toolTip().contains("Ctrl+B"));
+        settings->click();
+        auto *profile = QApplication::activeModalWidget();
+        QVERIFY(profile && profile->objectName() == "profileDialog");
+        auto *source = profile->findChild<QPlainTextEdit *>("profileSource");
+        auto *review = profile->findChild<QPushButton *>("profilePlan");
+        auto *apply = profile->findChild<QPushButton *>("profileApply");
+        auto *safe = profile->findChild<QCheckBox *>("safeKeys");
+        auto *digest = profile->findChild<QLabel *>("profileDigest");
+        QTRY_VERIFY(review->isEnabled() && source->toPlainText().contains("system-mono"));
+        const auto original = digest->text().right(64);
+        QApplication::clipboard()->setText("unchanged");
+        QStringList hashes;
+        QWidget *view = nullptr;
+        auto inspect = [&] {
+            auto *button = profile->findChild<QPushButton *>("profileWindow");
+            QTRY_VERIFY(button && button->isEnabled());
+            button->click();
+            view = QApplication::activeModalWidget();
+            QVERIFY(view && view->objectName() == "windowProjection");
+            auto *text = view->findChild<QPlainTextEdit *>("projectionDigests");
+            QVERIFY(text && text->isReadOnly());
+            hashes.clear();
+            for (const auto &line : text->toPlainText().split('\n')) {
+                const auto hash = line.section(' ', -1);
+                QCOMPARE(hash.size(), 64);
+                hashes << hash;
+            }
+            QCOMPARE(hashes.size(), 4);
+        };
+        auto close = [&] {
+            QTest::keyClick(view, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), profile);
+        };
+        auto row = [&](const QString &name) {
+            return view->findChild<QTreeWidget *>("projectionRows")->findItems(name, Qt::MatchStartsWith).value(0);
+        };
+        inspect();
+        QCOMPARE(hashes[0], hashes[2]);
+        QCOMPARE(hashes[1], hashes[3]);
+        const auto baseline = hashes;
+        QCOMPARE(row("motion")->text(1), "Still");
+        QCOMPARE(row("pixels")->text(1), "8");
+        QVERIFY(!row("speed") && !row("intensity"));
+        close();
+        const QString adapted = "schema=1\n[appearance]\nfont='GX Missing Face 0087'\nsize=1\nbackground='Off'\n"
+                                "speed=128\nmotion='Subtle'\npointer_shadow=false\n[appearance.custom]\nbase='#123456'\n"
+                                "[bindings]\n'ctrl+b'='leader'\n[navigation]\npark_seconds=91\ntab_width=210\n";
+        auto plan = [&](const QString &draft) {
+            source->setPlainText(draft);
+            review->click();
+            QTRY_VERIFY(apply->isEnabled());
+        };
+        plan(adapted);
+        QVERIFY(digest->text().right(64) != original);
+        inspect();
+        QCOMPARE(hashes, baseline);
+        auto *notes = view->findChild<QLabel *>("projectionNotes");
+        QVERIFY(notes->text().contains("unavailable") && notes->text().contains("displaying 8 px"));
+        close();
+        auto keys = adapted;
+        keys.replace("ctrl+b", "ctrl+g");
+        plan(keys);
+        inspect();
+        QCOMPARE(hashes[0], hashes[2]);
+        QVERIFY(hashes[1] != hashes[3]);
+        QCOMPARE(row("leader")->text(1), "ctrl+b");
+        QCOMPARE(row("leader")->text(2), "ctrl+g");
+        close();
+        safe->click();
+        inspect();
+        QCOMPARE(hashes[1], hashes[3]);
+        QVERIFY(hashes[1] != baseline[1]);
+        QCOMPARE(row("leader")->text(1), "ctrl+space");
+        QVERIFY(view->findChild<QLabel *>("projectionScope")->text().contains("Built-in shortcuts"));
+        close();
+        safe->click();
+        plan(keys + "tab_edge='bottom'\n");
+        inspect();
+        QCOMPARE(hashes[0], hashes[2]);
+        QCOMPARE(hashes[1], baseline[1]);
+        QVERIFY(hashes[1] != hashes[3]);
+        QCOMPARE(row("tab_edge")->text(1), "top");
+        QCOMPARE(row("tab_edge")->text(2), "bottom");
+        const auto proposed = hashes[3];
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(view->grab().save(capture + ".projection.png", "PNG"));
+        close();
+        apply->click();
+        QTRY_VERIFY(!apply->isEnabled() && review->isEnabled() && guide->toolTip().contains("Ctrl+G"));
+        inspect();
+        QCOMPARE(hashes[1], proposed);
+        QCOMPARE(hashes[1], hashes[3]);
+        close();
+        QTest::keyClick(profile, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QSaveFile broken(QDir::home().absoluteFilePath(".config/gentrix/gentrix.toml"));
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        QCOMPARE(broken.write("schema=8\n"), 9);
+        QVERIFY(broken.commit());
+        QTRY_VERIFY(warning->isVisible());
+        settings->click();
+        profile = QApplication::activeModalWidget();
+        QVERIFY(profile && profile->objectName() == "profileDialog");
+        QTRY_VERIFY(profile->findChild<QLabel *>("profileWarning")->isVisible());
+        inspect();
+        QCOMPARE(hashes[1], proposed);
+        QCOMPARE(hashes[3], proposed);
+        QCOMPARE(view->findChild<QTreeWidget *>("projectionRows")->headerItem()->text(2), "Last approved");
+        QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+    }
+
     void profileReload()
     {
         auto desk = makeDesk({}, false);
@@ -19650,6 +19775,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "compareSetups"});
     if (test.panes.size() == 2 && test.panes.first() == "--profile-conflict")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileConflict"});
+    if (test.panes.size() == 2 && test.panes.first() == "--window-projection")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "windowProjection"});
     if (test.panes.size() == 2 && test.panes.first() == "--reload")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
     if ((test.panes.size() == 1 || test.panes.size() == 2) && test.panes.first() == "--temporary")

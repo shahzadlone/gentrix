@@ -21,6 +21,7 @@ public:
     bool running() const { return timer.isActive(); }
     double phase() const { return seconds; }
     const QString &effectiveMotion() const { return motion; }
+    QString resolveMotion(const QString &requested) const;
     bool pointerShadow() const { return shadow && motion == "Expressive"; }
     bool caretEcho() const { return echo && motion == "Expressive"; }
 

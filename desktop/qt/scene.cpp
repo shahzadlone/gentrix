@@ -256,9 +256,14 @@ void DeskScene::configure(const QJsonObject &appearance)
     syncClock();
 }
 
+QString DeskScene::resolveMotion(const QString &requested) const
+{
+    return reducedMotion(this) ? QStringLiteral("Still") : requested;
+}
+
 void DeskScene::syncClock()
 {
-    const auto next = reducedMotion(this) ? QStringLiteral("Still") : preferred;
+    const auto next = resolveMotion(preferred);
     if (motion != next) {
         motion = next;
         emit motionChanged();
