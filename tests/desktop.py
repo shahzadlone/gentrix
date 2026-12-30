@@ -2087,6 +2087,34 @@ if sys.argv[1] == 'changed':
                 self.assertEqual([self.status(p)['grants'] for p in (pane, dest)], before)
                 self.cli('park', json.loads(self.cli('address', dest))['tab'], '1', 'unlimited')
 
+    def test_history_swipes_settle_once_without_stealing_scroll_or_terminal_input(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+left"="navigation.back"\n"alt+right"="navigation.forward"\n')
+        origin = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'history-ready')
+with open('typed', 'wb', buffering=0) as out:
+    while True:
+        text = os.read(0, 128)
+        out.write(text)
+        if b'!' in text:
+            os.write(1, b'history-done')
+''')
+        self.cli('wait-output', origin, '3', '--screen', 'history-ready')
+        others = [self.cli('open', '--space', self.cli('space-new', name), '--', '/bin/cat')
+                  for name in ('Middle', 'Last')]
+        before = [self.status(p)['grants'] for p in others]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--history-swipes', origin, *others],
+               cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual((self.root / 'typed').read_bytes(), b'first\0!')
+        self.assertEqual(before, [self.status(p)['grants'] for p in others])
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
     def test_search_visit_restores_reading_place_without_selecting_a_replacement(self):
         origin = self.cli('open', '--', '/bin/sh', '-i')
         for i in range(24):

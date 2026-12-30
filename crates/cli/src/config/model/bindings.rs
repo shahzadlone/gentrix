@@ -152,7 +152,7 @@ pub(in crate::config) const ACTIONS: &[&str] = &[
     "task.new", "task.last", "task.next", "task.previous",
     "task.1", "task.2", "task.3", "task.4", "task.5", "task.6", "task.7", "task.8", "task.9",
     "terminal.find", "review.open", "terminal.open", "preview.open", "files.open", "settings.open",
-    "sidebar.toggle", "attention.next", "navigation.back",
+    "sidebar.toggle", "attention.next", "navigation.back", "navigation.forward",
 ];
 
 fn parse(raw: &str) -> Result<(bool, Option<Chord>), &'static str> {

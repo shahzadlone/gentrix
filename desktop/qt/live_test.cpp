@@ -10048,6 +10048,162 @@ private slots:
         QVERIFY(desk->findChild<QWidget *>(panes[3])->isVisible());
     }
 
+    void historySwipes()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1250, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        QTRY_VERIFY(search->isEnabled() && rail->count() == 3);
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "first");
+        QVERIFY(back->accessibleDescription().contains("Alt+Left"));
+        QVERIFY(forward->accessibleDescription().contains("Alt+Right"));
+        QCOMPARE(forward->toolTip(), forward->accessibleDescription());
+        for (int i : {2, 3}) {
+            search->click();
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog);
+            auto *field = dialog->findChild<QLineEdit *>("searchQuery");
+            field->setText(panes[i]);
+            QTRY_VERIFY(dialog->findChild<QPushButton *>("searchJump")->isEnabled());
+            QTest::keyClick(field, Qt::Key_Left, Qt::AltModifier);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+            QCOMPARE(rail->currentRow(), i - 2);
+            QTest::keyClick(field, Qt::Key_Return);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(rail->currentRow() == i - 1 && back->isEnabled());
+        }
+        auto *last = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(last->hasFocus());
+        const auto wheel = [](QWidget *target, Qt::ScrollPhase phase, QPoint delta = {}, Qt::KeyboardModifiers mods = {}) {
+            const auto at = target->rect().center();
+            QWheelEvent event(at, target->mapToGlobal(at), delta, {}, Qt::NoButton, mods, phase, false);
+            QApplication::sendEvent(target, &event);
+        };
+        const auto begin = [&](QWidget *target, int amount) {
+            wheel(target, Qt::ScrollBegin);
+            wheel(target, Qt::ScrollUpdate, {amount, 0});
+        };
+        const auto end = [&](QWidget *target) {
+            for (int i = 0; i < 3; ++i) wheel(target, Qt::ScrollEnd);
+        };
+        QSignalSpy previous(back, &QPushButton::clicked), next(forward, &QPushButton::clicked);
+        auto *strip = desk->findChild<QScrollArea *>("tabStrip");
+        auto *width = desk->findChild<QWidget *>("railWidth");
+        QVERIFY(strip && width);
+        for (auto *widget : {strip->viewport(), width, last->viewport()}) {
+            begin(widget, 150);
+            end(widget);
+            QVERIFY(!back->isDown());
+        }
+        QTest::keyClick(last, Qt::Key_F6);
+        auto *tab = QApplication::focusWidget();
+        QVERIFY(tab && tab != last);
+        QTest::keyClick(tab, Qt::Key_Left, Qt::AltModifier);
+        width->setFocus();
+        QTest::keyClick(width, Qt::Key_Left, Qt::AltModifier);
+        last->setFocus();
+        begin(back, 100);
+        QVERIFY(back->isDown());
+        QEvent cancel(QEvent::TouchCancel);
+        QApplication::sendEvent(back, &cancel);
+        QVERIFY(!back->isDown());
+        end(back);
+        begin(back, 79);
+        wheel(back, Qt::ScrollMomentum, {100, 0});
+        end(back);
+        begin(back, 115);
+        wheel(back, Qt::ScrollUpdate, {-55, 0});
+        QVERIFY(!back->isDown());
+        end(back);
+        begin(back, 105);
+        wheel(back, Qt::ScrollUpdate, {10, 45});
+        end(back);
+        begin(back, 110);
+        wheel(back, Qt::ScrollUpdate, {12, 0}, Qt::ControlModifier);
+        end(back);
+        begin(back, 110);
+        QEvent lost(QEvent::WindowDeactivate);
+        QApplication::sendEvent(back, &lost);
+        end(back);
+        begin(back, -160);
+        end(back);
+        QCOMPARE(previous.count(), 0);
+        QCOMPARE(next.count(), 0);
+        QCOMPARE(rail->currentRow(), 2);
+        begin(back, 42);
+        QVERIFY(!back->isDown());
+        wheel(back, Qt::ScrollUpdate, {38, 1});
+        QVERIFY(back->isDown() && last->hasFocus());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".swipe.png", "PNG"));
+        end(back);
+        QTRY_VERIFY(rail->currentRow() == 1 && back->isEnabled() && forward->isEnabled());
+        end(back);
+        QCOMPARE(previous.count(), 1);
+        begin(forward, 95);
+        end(forward);
+        QTRY_VERIFY(origin->hasFocus() && forward->isEnabled());
+        QCOMPARE(previous.count(), 2);
+        QVERIFY(!back->isEnabled());
+        begin(forward, -100);
+        QVERIFY(forward->isDown());
+        QTest::keyClick(origin, Qt::Key_Escape);
+        end(forward);
+        QVERIFY(!forward->isDown());
+        QInputMethodEvent ime("に", {}), finish;
+        QApplication::sendEvent(origin, &ime);
+        QTest::keyClick(origin, Qt::Key_Right, Qt::AltModifier);
+        begin(forward, -90);
+        end(forward);
+        QApplication::sendEvent(origin, &finish);
+        QCOMPARE(next.count(), 0);
+        // A literal leader belongs to the writer, not to the history surface.
+        QTest::keyClick(origin, Qt::Key_Space, Qt::ControlModifier);
+        begin(forward, -95);
+        end(forward);
+        QTest::keyClick(origin, Qt::Key_Space, Qt::ControlModifier);
+        QCOMPARE(next.count(), 0);
+        desk->setLayoutDirection(Qt::RightToLeft);
+        QVERIFY(forward->accessibleDescription().contains("Swipe right"));
+        begin(forward, 105);
+        QVERIFY(forward->isDown());
+        end(forward);
+        QTRY_VERIFY(rail->currentRow() == 1 && back->isEnabled());
+        desk->unsetLayoutDirection();
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Space, Qt::ControlModifier);
+        QVERIFY(desk->findChild<QLabel *>("keyboardHelp")->accessibleDescription().contains("navigation.forward"));
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_B, Qt::ShiftModifier);
+        QTRY_VERIFY(rail->currentRow() == 2 && last->hasFocus());
+        QTest::keyClick(last, Qt::Key_Left, Qt::AltModifier);
+        QTRY_VERIFY(rail->currentRow() == 1 && forward->isEnabled());
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Right, Qt::AltModifier);
+        QTRY_VERIFY(last->hasFocus() && rail->currentRow() == 2);
+        QCOMPARE(next.count(), 3);
+        // New input beats the completed swipe's asynchronous lookup.
+        begin(back, 92);
+        end(back);
+        QTest::keyClick(last, Qt::Key_Left);
+        QTRY_VERIFY(back->isEnabled());
+        QCOMPARE(rail->currentRow(), 2);
+        for (int index : {1, 0}) {
+            begin(back, 105);
+            end(back);
+            QTRY_VERIFY(rail->currentRow() == index && forward->isEnabled());
+        }
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "!");
+        QTRY_VERIFY(origin->toPlainText().contains("history-done"));
+    }
+
     void searchReturnPlace()
     {
         auto desk = makeDesk({}, false);
@@ -16405,6 +16561,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 5 && test.panes.first() == "--held-return")
         return QTest::qExec(&test, QStringList{app.applicationName(), "heldReturn"});
+    if (test.panes.size() == 4 && test.panes.first() == "--history-swipes")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "historySwipes"});
     if (test.panes.size() == 2 && test.panes.first() == "--search-place")
         return QTest::qExec(&test, QStringList{app.applicationName(), "searchReturnPlace"});
     if (test.panes.size() == 5 && test.panes.first() == "--search") {

@@ -129,6 +129,7 @@ fn t3_action(id: &str) -> &'static str {
         "preview.toggle" => "preview.open",
         "sidebar.toggle" => "sidebar.toggle",
         "navigation.back" => "navigation.back",
+        "navigation.forward" => "navigation.forward",
         "filePicker.toggle" => "files.open",
         _ => id
             .strip_prefix("thread.jump.")

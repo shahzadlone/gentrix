@@ -108,6 +108,8 @@ class Config(unittest.TestCase):
 "leader c"="tab.new"
 "leader w"="tab.list"
 "leader n"="tab.picker"
+"leader shift+b"="tab.next"
+"alt+right"="navigation.forward"
 "leader r"="tab.rename"
 "leader x"="tab.close"
 '''
@@ -124,6 +126,9 @@ class Config(unittest.TestCase):
         self.assertEqual(winners[True, 'ctrl+b']['action'], 'leader.send')
         self.assertEqual(winners[True, 'shift+5']['action'], 'split.right')
         self.assertEqual(winners[True, 'z']['shadows'], 'pane.zoom')
+        self.assertEqual(winners[True, 'shift+b']['shadows'], 'navigation.forward')
+        self.assertEqual(winners[False, 'alt+right']['action'], 'navigation.forward')
+        self.assertTrue(winners[False, 'alt+right']['available'])
         self.assertTrue(winners[True, 'z']['available'])
         self.assertEqual(winners[True, 'r']['shadows'], 'review.open')
         self.assertEqual(winners[True, 'f']['action'], 'files.open')
@@ -147,6 +152,7 @@ class Config(unittest.TestCase):
         undo = self.config('plan', '--previous')
         reset = self.config('rollback', undo['plan'])['keyboard']
         self.assertEqual(reset['leader'], 'ctrl+space')
+        self.assertEqual(next(r for r in reset['rules'] if r['source'] == 'leader shift+b')['action'], 'navigation.forward')
         restored = next(r for r in reset['rules'] if r['source'] == 'leader z')
         self.assertEqual(restored['action'], 'pane.zoom')
         self.assertTrue(restored['available'])
@@ -458,6 +464,9 @@ end
         self.assertNotIn('sensitive-token', str(t3))
         self.assertFalse(t3[2]['selected'])
         self.assertIn('protected', t3[2]['note'])
+        history = read('t3', '[{"key":"alt+right","command":"navigation.forward"},{"key":"alt+left","command":"navigation.back"}]')
+        self.assertEqual({r['chord']: r['action'] for r in history if r['selected']},
+                         {'alt+right':'navigation.forward', 'alt+left':'navigation.back'})
         orca = read('orca', '''{"version":1, "keybindings":{"terminal.focusNextPane":["Alt+J","Alt+L"]},
                              "platforms":{"linux":{"terminal.equalizePaneSizes":"Alt+="}}}''')
         self.assertEqual([r['chord'] for r in orca if r['selected']], ['alt+j', 'alt+l'])

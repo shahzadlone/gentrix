@@ -61,6 +61,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 #include <optional>
 #include <tuple>
 #include <algorithm>
@@ -1682,6 +1683,9 @@ public:
         history->addWidget(back);
         history->addWidget(forward);
         column->addLayout(history);
+        swipeIdle.setSingleShot(true);
+        swipeIdle.setInterval(1200);
+        connect(&swipeIdle, &QTimer::timeout, this, &Workspace::cancelSwipe);
         last = new QPushButton("Last task");
         last->setObjectName("lastTask");
         last->setToolTip("Return to the previous task in this window");
@@ -1994,6 +1998,7 @@ private:
         if (table.isEmpty()) return;
         safeKeys = enabled;
         fence.keys->install(table);
+        historyHelp();
         if (guide) guide->shortcutsChanged();
         restoreKeys->setVisible(enabled);
     }
@@ -2126,7 +2131,7 @@ private:
             add(parked, "parked", "Inspect parked tabs and review deadlines across local spaces.");
         add(last, "task.last", "Return to the preceding task in this window.", true);
         add(back, "navigation.back", "Return to the previous location in this window.", true);
-        add(forward, "navigation.forward", "Revisit the next location in this window.");
+        add(forward, "navigation.forward", "Revisit the next location in this window.", true);
         add(reload, "refresh", "Reconnect the original desk and refresh the local profile. No job is restarted.");
         items.append({"tab.rename", "Rename tab", "Edit this window’s label. Clear it to use the program title.",
                       fence.keys->shortcut("tab.rename"), bool(active()), true, [this, current] {
@@ -2242,6 +2247,7 @@ private:
         profileKeys = keyboard;
         restoreKeys->setEnabled(!profileKeys.isEmpty());
         if (!safeKeys) fence.keys->install(profileKeys);
+        historyHelp();
         if (guide) guide->shortcutsChanged();
         profileWarning->hide();
         const bool recolor = strip.applyAppearance(appearance);
@@ -2446,7 +2452,8 @@ private:
             return true;
         }
         auto *button = command == "palette" ? search : command == "settings.open" ? settings :
-                       command == "navigation.back" ? back : command == "task.last" ? last : nullptr;
+                       command == "navigation.back" ? back : command == "navigation.forward" ? forward :
+                       command == "task.last" ? last : nullptr;
         if (!button)
             return active()->arrange(command);
         if (!button->isEnabled())
@@ -2515,10 +2522,98 @@ private:
                 refresh.start(20);
         });
     }
+    void historyHelp()
+    {
+        for (auto *button : {back, forward}) {
+            const auto keys = fence.keys->shortcut(button == back ? "navigation.back" : "navigation.forward");
+            const bool right = (button == back) != rail->isRightToLeft();
+            QString help = button == back ? "Previous location" : "Next location";
+            if (!keys.isEmpty()) help += " · " + keys;
+            help += right ? " · Swipe right over Back or Forward" : " · Swipe left over Back or Forward";
+            button->setAccessibleDescription(help);
+            button->setToolTip(help);
+        }
+    }
+
+    void cancelSwipe()
+    {
+        swipeIdle.stop();
+        if (armed) armed->setDown(false);
+        armed = nullptr;
+    }
+
+    // Only phased pixel scrolls starting over the history controls own this
+    // gesture. A tab strip, editor or terminal keeps its own horizontal scroll.
+    bool historyWheel(QWheelEvent *wheel)
+    {
+        const auto phase = wheel->phase();
+        if (phase == Qt::NoScrollPhase || wheel->modifiers() || wheel->buttons()) {
+            cancelSwipe();
+            return false;
+        }
+        if (phase == Qt::ScrollBegin) {
+            cancelSwipe();
+            if (busy || interacting() || fence.keys->pending() || !rail->isVisible() ||
+                !rail->isActiveWindow() || back->isDown() || forward->isDown()) return false;
+            swipeDevice = wheel->pointingDevice();
+            travelX = driftY = 0;
+            swipeIdle.start();
+        }
+        // The tail of a settled gesture isn't new input: in particular it
+        // must not supersede the in-flight location check in eventFilter.
+        wheel->accept();
+        if (!swipeIdle.isActive()) return true;
+        if (swipeDevice != wheel->pointingDevice() || busy || interacting() || fence.keys->pending()) {
+            cancelSwipe();
+            return true;
+        }
+        if (phase == Qt::ScrollEnd) {
+            auto *target = armed.data();
+            cancelSwipe();
+            if (target && target->isEnabled()) target->click();
+            return true;
+        }
+        if (phase == Qt::ScrollMomentum) return true;
+        swipeIdle.start();
+        const auto pixels = wheel->pixelDelta();
+        travelX += rail->isRightToLeft() ? -qreal(pixels.x()) : qreal(pixels.x());
+        driftY += qAbs(qreal(pixels.y()));
+        if (driftY > 32) {
+            cancelSwipe();
+            return true;
+        }
+        auto *next = travelX >= 80 ? back : travelX <= -80 ? forward : nullptr;
+        if (next && !next->isEnabled()) next = nullptr;
+        if (next != armed) {
+            if (armed) armed->setDown(false);
+            armed = next;
+            if (armed) armed->setDown(true);
+        }
+        return true;
+    }
+
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (event->type() == QEvent::LayoutDirectionChange && object == rail)
+        if (event->type() == QEvent::Wheel && (object == back || object == forward) &&
+            historyWheel(static_cast<QWheelEvent *>(event))) return true;
+        if (swipeIdle.isActive()) {
+            const auto type = event->type();
+            if (travelX && (type == QEvent::ShortcutOverride || type == QEvent::KeyPress) &&
+                static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape && object == QApplication::focusWidget() &&
+                QApplication::focusWidget()->window() == rail->window() && !interacting()) {
+                if (type == QEvent::KeyPress) cancelSwipe();
+                event->accept();
+                return true;
+            }
+            if (type == QEvent::TouchCancel || type == QEvent::WindowDeactivate || type == QEvent::FocusOut ||
+                type == QEvent::MouseButtonPress || type == QEvent::KeyPress || type == QEvent::InputMethod ||
+                type == QEvent::Wheel || type == QEvent::TouchBegin || (type == QEvent::Hide && object == rail) ||
+                (type == QEvent::LayoutDirectionChange && object == rail)) cancelSwipe();
+        }
+        if (event->type() == QEvent::LayoutDirectionChange && object == rail) {
+            historyHelp();
             updateNavigation();
+        }
         if (event->type() == QEvent::Resize && object == pages && launcher && !launcher->isHidden())
             launcher->setGeometry(pages->contentsRect());
         if (event->type() == QEvent::Resize && object == pages->window()) {
@@ -2667,6 +2762,7 @@ private:
 
     void controls()
     {
+        if (busy) cancelSwipe();
         if (launcher)
             launcher->setEnabled(!busy);
         reload->setEnabled(!busy);
@@ -3487,6 +3583,10 @@ private:
     bool presenting = false;
     QJsonObject prior;
     QList<Visit> past, future;
+    QTimer swipeIdle;
+    QPointer<QPushButton> armed;
+    const QPointingDevice *swipeDevice = nullptr;
+    qreal travelX = 0, driftY = 0;
     SearchFilter filter;
     bool navigating = false;
     QListWidget *list;

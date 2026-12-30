@@ -15,6 +15,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("leader z", "pane.zoom"),
     ("leader =", "pane.equalize"),
     ("leader b", "navigation.back"),
+    ("leader shift+b", "navigation.forward"),
     ("leader s", "sidebar.toggle"),
     ("leader f", "files.open"),
     ("leader r", "review.open"),
@@ -73,6 +74,7 @@ fn implemented(action: &str) -> bool {
             | "palette"
             | "settings.open"
             | "navigation.back"
+            | "navigation.forward"
             | "sidebar.toggle"
             | "files.open"
             | "review.open"
