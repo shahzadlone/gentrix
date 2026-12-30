@@ -1626,7 +1626,7 @@ public:
         spaceStatus = new SpaceStatus;
         spaceStatus->hide();
         place->addWidget(spaceStatus, 1);
-        pressure = new PressureNotice;
+        pressure = new PressureNotice(!readOnly);
         if (!readOnly) {
             pressure->reviewStop = [this](QWidget *parent, const QString &run, std::function<bool()> current) {
                 if (busy || layoutOffline || storageBlocked || this->fence.composing) return false;

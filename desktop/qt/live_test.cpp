@@ -8786,6 +8786,69 @@ private slots:
         QTRY_VERIFY(shell->toPlainText().count("gx-ready>") >= 2);
     }
 
+    void buildAdmission()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1200, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *editor = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(editor->testAttribute(Qt::WA_InputMethodEnabled));
+        editor->setFocus();
+        QTest::keyClicks(editor, "guarded");
+        QTRY_VERIFY(editor->toPlainText().contains("guarded"));
+        auto reader = makeDesk({}, true);
+        reader->show();
+        auto *live = desk->findChild<PressureNotice *>();
+        auto *observer = reader->findChild<PressureNotice *>();
+        QTRY_VERIFY(live && live->current() && observer && observer->current());
+        const auto deferred = [](PressureNotice *watch) { return watch->report()["builds"].toObject()["deferred"].toBool(); };
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        live->inspect(desk.get());
+        QTRY_VERIFY(modal() && modal()->objectName() == "pressureWarnings");
+        auto *change = modal()->findChild<QPushButton *>("buildAdmission");
+        QVERIFY(change && change->isVisible() && change->isEnabled());
+        QCOMPARE(change->text(), "Defer new builds");
+        change->click();
+        QVERIFY(!change->isEnabled());
+        QTRY_VERIFY(deferred(live) && deferred(observer) && change->isEnabled());
+        QCOMPARE(change->text(), "Allow new builds");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".build-gate.png", "PNG"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        QVERIFY(live->isVisible() && observer->isVisible());
+        reader->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(reader.get()));
+        observer->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "pressureWarnings");
+        QVERIFY(modal()->findChild<QLabel *>("buildPolicy")->text().contains("deferred"));
+        QVERIFY(!modal()->findChild<QPushButton *>("buildAdmission")->isVisible());
+        QVERIFY(!modal()->findChild<QPushButton *>("pressureReviewStop")->isVisible());
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        live->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "pressureWarnings");
+        change = modal()->findChild<QPushButton *>("buildAdmission");
+        QCOMPARE(change->text(), "Allow new builds");
+        change->click();
+        QTRY_VERIFY(!deferred(live) && !deferred(observer) && change->isEnabled());
+        QCOMPARE(live->isVisible(), !live->report()["alerts"].toArray().isEmpty());
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        editor->setFocus();
+        QTRY_VERIFY(editor->hasFocus() && editor->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(editor, "-draft");
+        QTRY_VERIFY(editor->toPlainText().contains("guarded-draft"));
+    }
+
     void pressureStop()
     {
         const auto target = QJsonDocument::fromJson(panes[3].toUtf8()).object();
@@ -15522,6 +15585,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "removeSplit"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--build-gate")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "buildAdmission"});
     if (test.panes.size() == 4 && test.panes.first() == "--pressure-stop")
         return QTest::qExec(&test, QStringList{app.applicationName(), "pressureStop"});
     if (test.panes.size() == 5 && test.panes.first() == "--stop") {

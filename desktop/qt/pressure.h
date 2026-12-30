@@ -8,7 +8,8 @@
 class PressureNotice final : public QToolButton {
     Q_OBJECT
 public:
-    PressureNotice();
+    explicit PressureNotice(bool writable = false);
+    const bool writable;
     void follow(const QJsonObject &instance);
     bool receive(const QJsonObject &instance, const QJsonObject &data);
     void inspect(QWidget *parent);

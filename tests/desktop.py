@@ -2557,6 +2557,18 @@ if sys.argv[1] == 'changed':
                 self.assertIsNone(self.status(job)['exit'])
             self.assertEqual(self.cli('capture', job), 'private-change' if mode == 'stale' else 'private')
 
+    def test_build_deferral_follows_the_keeper_across_writable_and_observer_desks(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--build-gate', pane], cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(json.loads(self.cli('build-gate'))['builds'], {'revision': '2', 'deferred': False})
+        self.assertEqual(self.cli('capture', pane), 'guarded-draft')
+        self.assertEqual(self.status(pane)['pid'], before['pid'])
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_pressure_stop_requires_continuous_membership_and_preserves_the_other_writer(self):
         first = self.cli('open', '--', '/bin/sh', '-i')
         job = self.cli('split', first, 'right', '1', '--', '/bin/cat')

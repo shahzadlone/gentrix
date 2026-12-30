@@ -58,7 +58,8 @@ public:
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("pressureWarnings");
         setWindowTitle("Memory warnings · Local · " + QSysInfo::machineHostName());
-        resize(QSize(820, 420).boundedTo(screen()->availableGeometry().size()));
+        const bool quiet = feed->report()["alerts"].toArray().isEmpty();
+        resize((quiet ? QSize(690, 170) : QSize(820, 420)).boundedTo(screen()->availableGeometry().size()));
         auto *box = new QVBoxLayout(this);
         status->setObjectName("pressureState");
         status->setTextFormat(Qt::PlainText);
@@ -72,7 +73,10 @@ public:
         rows->setHeaderLabels({"Scope", "Peak", "Signal", "State", "At update", "Runs"});
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-        box->addWidget(rows, 1);
+        auto *detail = new QVBoxLayout(evidence);
+        detail->setContentsMargins(0, 0, 0, 0);
+        rows->setMinimumHeight(100);
+        detail->addWidget(rows, 1);
         auto *affected = new QHBoxLayout;
         auto *caption = new QLabel("Affected run");
         runs->setObjectName("pressureRuns");
@@ -83,14 +87,25 @@ public:
         inspect->setObjectName("pressureInspect");
         affected->addWidget(inspect);
         review->setObjectName("pressureReviewStop");
-        review->setVisible(bool(feed->reviewStop));
         review->setToolTip("Review one open job. No other group member is included.");
         affected->addWidget(review);
-        box->addLayout(affected);
-        auto *note = new QLabel("Runs share the selected group, not necessarily the cause. Parent groups can include unrelated work. "
-                                "Inspect before starting another build or reviewing a stop. No job or system policy was changed.");
+        detail->addLayout(affected);
+        review->setVisible(bool(feed->reviewStop));
+        auto *note = new QLabel("The listed runs share a group. This does not identify the cause. Parent groups can include unrelated work.");
         note->setWordWrap(true);
-        box->addWidget(note);
+        detail->addWidget(note);
+        box->addWidget(evidence, 1);
+        auto *builds = new QHBoxLayout;
+        policy->setWordWrap(true);
+        policy->setObjectName("buildPolicy");
+        policy->setTextFormat(Qt::PlainText);
+        builds->addWidget(policy, 1);
+        change->setObjectName("buildAdmission");
+        change->setAutoDefault(false);
+        builds->addWidget(change);
+        box->addLayout(builds);
+        change->setVisible(feed->writable);
+        connect(change, &QPushButton::clicked, this, &Warnings::changeGate);
         auto *buttons = new QHBoxLayout;
         auto *compare = new QPushButton("Compare all tasks…");
         auto *close = new QPushButton("Close");
@@ -127,6 +142,49 @@ public:
 private:
     QJsonObject instance() const { return feed->report()["instance"].toObject(); }
 
+    void displayGate()
+    {
+        const auto gate = feed->report()["builds"].toObject();
+        const auto revision = gate["revision"].toString();
+        const bool available = feed->current() && !revision.isEmpty() && gate["deferred"].isBool();
+        const bool deferred = gate["deferred"].toBool();
+        if (revision != pending) {
+            pending.clear();
+            uncertain = false;
+        }
+        change->setDown(false);
+        change->setEnabled(available && pending.isEmpty());
+        change->setText(deferred ? "Allow new builds" : "Defer new builds");
+        if (!available) {
+            policy->setText("Build controls unavailable. No build policy verified.");
+        } else if (!pending.isEmpty()) {
+            policy->setText(uncertain ? "Change unconfirmed. Check gentrix build-gate before trying again."
+                                      : "Checking build admission on this keeper…");
+        } else {
+            const QString state = deferred ? "New Gentrix builds deferred" : "New Gentrix builds allowed";
+            policy->setText(state + " · All spaces on this keeper. Running jobs and ordinary shell commands are unaffected. Nothing queues.");
+        }
+    }
+
+    void changeGate()
+    {
+        if (!feed->current() || !feed->writable || !pending.isEmpty()) return;
+        const auto gate = feed->report()["builds"].toObject();
+        pending = gate["revision"].toString();
+        const bool defer = !gate["deferred"].toBool();
+        const auto owner = instance();
+        displayGate();
+        fetch(this, {"build-gate", defer ? "defer" : "allow", pending, "--instance",
+                     owner["boot"].toString(), owner["keeper"].toString()},
+              [this, prior = pending, owner, defer](const QJsonObject &reply) {
+            // The watch can publish this or a newer change before the
+            // receipt arrives. Never let a late reply undo its state.
+            if (prior != pending) return;
+            uncertain = reply["instance"] != owner || reply["builds"].toObject()["deferred"] != defer;
+            displayGate();
+        });
+    }
+
     void controls()
     {
         const bool selected = feed->current() && runs->currentIndex() >= 0;
@@ -155,12 +213,19 @@ private:
 
     void refresh(bool initial)
     {
+        displayGate();
         const auto &report = feed->report();
         const auto alerts = report["alerts"].toArray();
+        // A build policy change must not close a run picker or reset its
+        // reading position when the warning set itself did not change.
+        if (!initial && verified == feed->current() && previous == alerts) return;
+        previous = alerts;
+        verified = feed->current();
+        evidence->setVisible(!alerts.isEmpty());
         const auto sampled = report["sampledMs"].toString().toULongLong();
         status->setText(!feed->current() ? "Watch paused · Earlier warnings only. Refresh the workspace to check the original keeper." :
             alerts.isEmpty() ? "No current warnings. Missing coverage or a departed group is not proof of recovery." :
-            "Watching for changes · Duration is time from signal onset to the last update, not a live counter.");
+            "Watching for changes · Duration runs from signal onset to the last warning update.");
         const auto place = TreePlace::capture(rows);
         const QSignalBlocker block(rows);
         const auto *current = rows->currentItem();
@@ -195,16 +260,23 @@ private:
     }
 
     PressureNotice *feed;
+    QWidget *evidence = new QWidget;
+    QJsonArray previous;
+    bool verified = false;
     QLabel *status = new QLabel;
     QTreeWidget *rows = new QTreeWidget;
     QComboBox *runs = new QComboBox;
     QPushButton *inspect = new QPushButton("Inspect run…");
     QPushButton *review = new QPushButton("Review stop…");
     quint64 choice = 0;
+    QLabel *policy = new QLabel;
+    QPushButton *change = new QPushButton;
+    QString pending;
+    bool uncertain = false;
 };
 } // namespace
 
-PressureNotice::PressureNotice()
+PressureNotice::PressureNotice(bool writable) : writable(writable)
 {
     setObjectName("pressureNotice");
     setFocusPolicy(Qt::TabFocus);
@@ -273,10 +345,13 @@ bool PressureNotice::receive(const QJsonObject &instance, const QJsonObject &dat
         }
     }
     const QString state = critical ? "Memory critical" : warning ? "Memory pressure" : unknown ? "Memory uncertain" : "Memory easing";
-    setText(alerts.isEmpty() ? QString("Memory warnings") : state + " · " + QString::number(alerts.size()));
+    const bool deferred = snapshot["builds"].toObject()["deferred"].toBool();
+    if (deferred) lines << "New Gentrix builds deferred on this keeper";
+    setText(!alerts.isEmpty() ? state + " · " + QString::number(alerts.size()) :
+            deferred ? QString("Builds deferred") : QString("Memory warnings"));
     setToolTip(lines.isEmpty() ? QString("No current warnings") : lines.join('\n'));
     setAccessibleName(text() + " · " + toolTip());
-    setVisible(!alerts.isEmpty());
+    setVisible(!alerts.isEmpty() || deferred);
     emit changed();
     return true;
 }
