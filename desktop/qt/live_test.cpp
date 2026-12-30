@@ -8886,23 +8886,69 @@ private slots:
         auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
         auto *rail = desk->findChild<QListWidget *>("spaceList");
         QTRY_VERIFY(shelf && shelf->isVisible() && shelf->isEnabled());
-        QTest::mouseClick(shelf, Qt::LeftButton);
-        QTRY_VERIFY(QApplication::activeModalWidget());
+        // Open synchronously, before any asynchronous jobs reply can add
+        // program names to the searchable terms.
+        shelf->click();
         auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
         auto *scope = dialog->findChild<QComboBox *>("shelfScope");
         auto *query = dialog->findChild<QLineEdit *>("shelfQuery");
         auto *recover = dialog->findChild<QPushButton *>("shelfRecover");
+        auto *end = dialog->findChild<QPushButton *>("shelfEnd");
+        auto *rows = dialog->findChild<QTreeWidget *>("shelfResults");
         auto *preview = dialog->findChild<QPlainTextEdit *>("shelfPreview");
-        QVERIFY(scope && query && recover && preview);
+        QVERIFY(scope && query && recover && preview && end && rows);
         QCOMPARE(scope->currentIndex(), 0);
-        QTRY_VERIFY(recover->isEnabled() && preview->toPlainText().contains(panes[0]));
+        query->setText("gx-shelf-unarmed");
+        QVERIFY(!recover->isEnabled() && !rows->currentItem());
+        QTest::keyPress(query, Qt::Key_Return);
+        QTRY_VERIFY(preview->toPlainText().contains("Select a tab"));
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(!recover->isEnabled() && !end->isEnabled() && !rows->currentItem());
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QTest::keyClick(query, Qt::Key_Down);
+        QTRY_VERIFY(rows->hasFocus() && recover->isEnabled() && preview->toPlainText().contains(panes[0]));
+        QVERIFY(rows->currentItem()->data(0, Qt::AccessibleDescriptionRole).toString().contains("Hold "));
+        QTest::keyPress(rows, Qt::Key_Return);
+        rows->clearSelection();
+        QVERIFY(!recover->isEnabled() && !end->isEnabled());
+        rows->currentItem()->setSelected(true);
+        QTest::keyRelease(rows, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        query->setFocus();
+        QInputMethodEvent compose("に", {}), clear;
+        QApplication::sendEvent(query, &compose);
+        QTest::keyClick(query, Qt::Key_Return);
+        QApplication::sendEvent(query, &clear);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        query->clear();
+        QTest::keyPress(query, Qt::Key_Return);
+        scope->setCurrentIndex(1);
+        scope->setCurrentIndex(0);
+        QTest::keyRelease(query, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
         query->setText("Studio");
         QTRY_VERIFY(!recover->isEnabled());
         scope->setCurrentIndex(1);
         QTRY_VERIFY(recover->isEnabled() && preview->toPlainText().contains(panes[1]));
-        query->setText(panes[2]);
-        QTRY_VERIFY(recover->isEnabled() && preview->toPlainText().contains(panes[1]));
+        for (auto *button : {recover, end}) {
+            QTest::mousePress(button, Qt::LeftButton);
+            query->setText(panes[0]);
+            QVERIFY(recover->isEnabled() && preview->toPlainText().contains(panes[0]));
+            QTest::mouseRelease(button, Qt::LeftButton);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+            query->setText(panes[2]);
+            QVERIFY(recover->isEnabled() && preview->toPlainText().contains(panes[1]));
+        }
+        preview->setFocus();
+        QTest::keyClick(preview, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        query->setFocus();
+        QTest::keyPress(query, Qt::Key_Return);
         query->setText(panes[1]);
+        QTest::keyRelease(query, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
         QTRY_VERIFY(recover->isEnabled() && preview->toPlainText().contains(panes[1]));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
@@ -8923,7 +8969,10 @@ private slots:
         dialog = QApplication::activeModalWidget();
         QCOMPARE(dialog->findChild<QComboBox *>("shelfScope")->currentIndex(), 1);
         QTRY_VERIFY(dialog->findChild<QPlainTextEdit *>("shelfPreview")->toPlainText().contains(panes[0]));
-        QTest::keyClick(dialog, Qt::Key_Escape);
+        auto *cancel = dialog->findChild<QPushButton *>("shelfCancel");
+        cancel->setFocus();
+        QTest::keyClick(cancel, Qt::Key_Return);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
         QCOMPARE(rail->currentRow(), 1);
     }
 

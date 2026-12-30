@@ -2545,7 +2545,10 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(json.loads(self.cli('parked'))['needsReview'], [])
 
     def test_search_parked_across_spaces_and_recover_by_task(self):
-        local = self.cli('open', '--', '/bin/cat')
+        program = self.root / 'gx-shelf-unarmed'
+        program.write_bytes(Path('/bin/cat').read_bytes())
+        program.chmod(0o700)
+        local = self.cli('open', '--', str(program))
         home = json.loads(self.cli('address', local))['tab']
         self.cli('park', home, '1', 'unlimited')
         space = self.cli('space-new', 'Studio')

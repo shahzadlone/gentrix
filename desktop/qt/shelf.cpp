@@ -1,4 +1,5 @@
 #include "colors.h"
+#include "list_activation.h"
 #include "shelf.h"
 
 #include <QComboBox>
@@ -15,7 +16,6 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QQueue>
-#include <QShortcut>
 #include <QSignalBlocker>
 #include <QSysInfo>
 #include <QTimer>
@@ -127,7 +127,7 @@ public:
         restore->setObjectName("shelfRecover");
         restore->setAccessibleName("Recover selected tab");
         restore->setAccessibleDescription("Recover the selected tab and its entire split layout");
-        restore->setDefault(editable);
+        restore->setAutoDefault(false);
         restore->setVisible(editable);
         review->setVisible(editable);
         actions->addWidget(restore);
@@ -136,17 +136,17 @@ public:
         populate(layout, space);
         connect(scope, &QComboBox::currentIndexChanged, this, &Shelf::filter);
         connect(query, &QLineEdit::textChanged, this, &Shelf::filter);
-        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Shelf::describe);
+        connect(rows, &QTreeWidget::currentItemChanged, this, &Shelf::changed);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Shelf::changed);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        cancel->installEventFilter(this);
+        query->installEventFilter(this);
+        rows->installEventFilter(this);
         if (editable) {
-            connect(restore, &QPushButton::clicked, this, [this, recover = std::move(recover)] { choose(recover); });
-            connect(review, &QPushButton::clicked, this, [this, end = std::move(end)] { choose(end); });
-            // Views can consume Return before the dialog's default button sees it.
-            for (const auto key : {Qt::Key_Return, Qt::Key_Enter}) {
-                auto *shortcut = new QShortcut(QKeySequence(key), this);
-                shortcut->setAutoRepeat(false);
-                connect(shortcut, &QShortcut::activated, restore, &QPushButton::click);
-            }
+            restore->installEventFilter(this);
+            review->installEventFilter(this);
+            activation.bind(restore, [this, recover = std::move(recover)] { choose(recover); });
+            activation.bind(review, [this, end = std::move(end)] { choose(end); });
         }
         filter();
         query->setFocus();
@@ -157,6 +157,39 @@ public:
     }
 
 private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (activation.filter(object, event, qobject_cast<QPushButton *>(object))) return true;
+        if (object == query && !activation.composing() && event->type() == QEvent::KeyPress) {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_Down && !key->modifiers() && !layoutCommit(*key)) {
+                auto *item = selected();
+                if (!item) item = firstVisible();
+                if (item) {
+                    rows->setFocus();
+                    rows->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect);
+                }
+                return true;
+            }
+        }
+        return QDialog::eventFilter(object, event);
+    }
+
+    Parked *firstVisible() const
+    {
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *row = static_cast<Parked *>(rows->topLevelItem(i));
+            if (!row->isHidden()) return row;
+        }
+        return nullptr;
+    }
+
+    void changed()
+    {
+        activation.cancel();
+        describe();
+    }
+
     void populate(const QJsonObject &layout, const QString &space)
     {
         const auto home = layout["space"].toString();
@@ -187,6 +220,7 @@ private:
             row->path = local + " / " + name + " / " + id;
             row->terms = row->path + "\nspace:" + owner + "\ntab:" + id;
             row->setText(0, name + " / " + id.left(10));
+            row->setData(0, Qt::AccessibleDescriptionRole, row->path + " · Hold " + hold["operation"].toString());
             row->setText(2, "Checking…");
             if (hold["seconds"].isNull()) {
                 row->setText(3, "Unlimited");
@@ -334,36 +368,33 @@ private:
             if (row == selected())
                 describe();
             else if (row->isHidden() && !query->text().isEmpty())
-                filter();
+                applyFilter(false);
             else if (!checking && !selected())
                 describe();
         }
         next();
     }
 
-    void filter() { applyFilter(true); }
+    void filter()
+    {
+        activation.cancel();
+        applyFilter(true);
+    }
 
     void applyFilter(bool selectFirst)
     {
         const QSignalBlocker block(rows);
         const auto text = query->text().trimmed();
-        Parked *first = nullptr;
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *row = static_cast<Parked *>(rows->topLevelItem(i));
             row->setHidden((!scope->currentIndex() && !row->here) || (scope->currentIndex() == 2 && !row->due) ||
                            !row->terms.contains(text, Qt::CaseInsensitive));
-            if (!first && !row->isHidden())
-                first = row;
         }
-        // A live clock may admit a new row. Never arm Return, steal a
-        // selection or reset the preview scroll position just because it did.
-        if (!selectFirst) {
-            if (!selected() && first)
-                preview->setPlainText("Select a tab to review it. No job ended.");
-            return;
-        }
-        if (!selected())
-            rows->setCurrentItem(first, 0, QItemSelectionModel::ClearAndSelect);
+        // Program observations and deadlines only admit new matches. Do not
+        // arm a late row or disturb the reader's existing preview.
+        if (!selectFirst && selected()) return;
+        if (selectFirst && !selected())
+            rows->setCurrentItem(firstVisible(), 0, QItemSelectionModel::ClearAndSelect);
         describe();
     }
 
@@ -381,7 +412,8 @@ private:
         review->setEnabled(ready);
         if (!row) {
             diagram->clear();
-            preview->setPlainText(checking ? "Checking parked programs…" : "No matching parked tabs.");
+            preview->setPlainText(firstVisible() ? "Select a tab to review it. No job ended." :
+                                  checking ? "Checking parked programs…" : "No matching parked tabs.");
             return;
         }
         diagram->setPixmap(map(row->tab).pixmap(144, 88));
@@ -396,11 +428,10 @@ private:
     void choose(const std::function<void(QJsonObject)> &action)
     {
         const auto *row = selected();
-        if (!row || row->pending || !row->verified)
+        if (!editable || !row || row->pending || !row->verified)
             return;
         const auto tab = row->tab;
-        accept();
-        action(tab);
+        if (acceptLayer(this)) action(tab);
     }
 
     std::function<QIcon(const QJsonObject &)> map;
@@ -410,6 +441,7 @@ private:
     QLabel *diagram = new QLabel;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QPushButton *review = new QPushButton("Review End now…"), *restore = new QPushButton("Recover");
+    ListActivation activation{this, rows, restore};
     QQueue<Lookup> pending;
     int checking = 0;
     QList<Parked *> timed;

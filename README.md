@@ -713,7 +713,9 @@ The footer shows the confirmed operation ID. With **Expressive** motion the acti
 
 **Parked** shows this space’s holds. Choose **All parked** to search across local spaces. When a deadline passes the button shows the number due across all spaces. **Needs review** filters to those tabs. A deadline does not end work or change your selection. Read-only windows and desks with blocked storage can inspect the shelf without recovering or ending tabs.
 
-Select a whole tab and press Enter to recover it in its original space. **Review End now** opens a separate, irreversible review. Cancel is focused. Check each pane and save your work before confirming. If the scope is uncertain or changes, recover and inspect it instead. The receipt distinguishes a signal request from an observed exit. If the result is unknown, use `gentrix inspect OPERATION` before taking another action.
+Select a whole tab and release Enter in the search field or results to recover it in its original space. If a program match arrives after your search, use Down to select it. Changing the search, scope or selection cancels a held action. Enter on a button operates that button, not the search result.
+
+**Review End now** opens a separate, irreversible review. Cancel is focused. Check each pane and save your work before confirming. If the scope is uncertain or changes, recover and inspect it instead. The receipt distinguishes a signal request from an observed exit. If the result is unknown, use `gentrix inspect OPERATION` before taking another action.
 
 For scripts, inspect `gentrix park-review TAB REV` and disconnect writers and size controllers first. `gentrix park TAB REV` holds the whole layout, including every split. Output continues but a new writer or resize requires recovery. `gentrix parked` shows the holds. Use `gentrix recover TAB REV HOLD_OPERATION` with the **parked** revision and original hold operation. Recovery restores eligibility for a new grant, never an old writer.
 
