@@ -849,6 +849,7 @@ ProjectInspector::ProjectInspector(std::function<void()> close, std::function<vo
     header->addWidget(hiddenNames, 1);
     auto *reload = button("changesRefresh", "Refresh");
     auto *dismiss = button("changesClose", "Close");
+    dismiss->setFocusPolicy(Qt::TabFocus);
     header->addWidget(reload);
     header->addWidget(dismiss);
     column->addLayout(header);
@@ -1004,6 +1005,12 @@ void ProjectInspector::bind(bool browse)
 void ProjectInspector::refresh()
 {
     rememberView();
+    // Replacing the focused tree lets Qt advance to the next control in
+    // creation order, potentially outside the inspector. Keep the same visit
+    // on a stable header control; never pull focus back from the desk.
+    auto *focus = window()->focusWidget();
+    if (focus && (scroll->isAncestorOf(focus) || focus == reveal))
+        setFocus();
     reveal->hide();
     reveal->setProperty("selection", QVariant());
     verifiedRoot.clear();

@@ -155,7 +155,7 @@ In the desktop workspace, press and release `Ctrl+Space` for the leader. The key
 "primary+k" = "palette"
 ```
 
-**Leader → F** toggles Files (`files.open`); **Leader → R** toggles Changes (`review.open`). These two actions also work on the panel controls, outside text fields. The panel leader shows only its own shortcuts. Escape cancels the leader first; otherwise it dismisses the panel and returns to the active pane. Search → Actions shows the winning shortcuts and lets you edit them. A project pin applies to both views.
+**Leader → F** toggles Files (`files.open`); **Leader → R** toggles Changes (`review.open`). These two actions also work on the panel controls, outside text fields. The panel leader shows only its own shortcuts. Escape cancels the leader first; otherwise it dismisses the panel and returns to the control you came from. If that control disappeared, focus goes to the navigation toggle, not a different terminal. Closing the panel while working elsewhere leaves focus there. Search → Actions shows the winning shortcuts and lets you edit them. A project pin applies to both views.
 
 The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pane.equalize`, `resize` and `split` in all four directions, `tab.next/previous`, `tab.1` through `tab.9`, `settings.open` and `navigation.back`. Directional focus does not wrap. Reverse direction across an unchanged split to return to the pane you just left, even if another neighbor is closer to the center. Only mapped resize repeats. Unavailable actions are reported, not run as shell commands. Profile bindings do not run in dialogs, during composition or while reviewing terminal output.
 

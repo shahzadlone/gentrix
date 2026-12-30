@@ -1835,18 +1835,35 @@ public:
         changes->setToolTip("Follow the active pane’s saved project · Working files and staged changes");
         for (auto *button : {files, changes}) {
             button->setCheckable(true);
+            button->setFocusPolicy(Qt::TabFocus);
             connect(button, &QPushButton::clicked, this, [this, body, button](bool open) {
                 if (!panel) {
                     panel = new ProjectInspector([this] { (files->isChecked() ? files : changes)->click(); },
                                                  [this] { files->click(); }, !this->readOnly);
                     body->addWidget(panel);
+                    connect(qApp, &QApplication::focusChanged, this, [this](QWidget *from, QWidget *to) {
+                        if (panel && from && to && from->window() == panel->window() &&
+                            !panel->isAncestorOf(from) && panel->isAncestorOf(to))
+                            inspectorOrigin = from;
+                    });
                 }
+                ++inspectorIntent;
+                auto *focus = panel->window()->focusWidget();
+                const bool inside = focus && panel->isAncestorOf(focus);
+                if (open && !inside) inspectorOrigin = focus;
+                const auto origin = inspectorOrigin;
                 inspectorViews.insert(currentSpace, open ? button : nullptr);
                 followInspector();
-                if (open) panel->setFocus();
-                else if (active()) active()->setFocus();
-                else if (list->isVisible()) list->setFocus();
-                else toggle->setFocus();
+                if (open) {
+                    panel->setFocus();
+                } else if (inside) {
+                    // Hiding the panel may move focus via Qt's tab order. A
+                    // vanished origin must not send the next key to a new PTY.
+                    if (origin && origin->window() == panel->window() && origin->isVisible() && origin->isEnabled())
+                        origin->setFocus();
+                    else
+                        toggle->setFocus();
+                }
             });
         }
         create = actions->add("New tab", !readOnly);
@@ -2507,9 +2524,11 @@ private:
             if (fromTerminal) {
                 button->click();
             } else if (panel && panel->isAncestorOf(focus)) {
-                // Switching pages can destroy the key event receiver.
-                QTimer::singleShot(0, focus, [this, focus, button] {
-                    if (focus->hasFocus() && !interacting()) button->click();
+                // Switching pages can destroy the key receiver. A return to
+                // that same widget before delivery is a different visit.
+                QTimer::singleShot(0, focus, [this, focus, button, intent = inspectorIntent, issued = visit] {
+                    if (intent == inspectorIntent && issued == visit && focus->hasFocus() && !interacting())
+                        button->click();
                 });
             } else return false;
             return true;
@@ -2738,16 +2757,21 @@ private:
         if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::TouchBegin ||
             event->type() == QEvent::WindowDeactivate) {
             auto *widget = qobject_cast<QWidget *>(object);
-            if (widget && widget->window() == pages->window())
+            if (widget && widget->window() == pages->window()) {
+                ++inspectorIntent;
                 fence.keys->cancel();
+            }
         }
         if (panel && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress ||
                       event->type() == QEvent::KeyRelease || event->type() == QEvent::FocusOut ||
                       event->type() == QEvent::Hide || event->type() == QEvent::InputMethod)) {
             auto *widget = qobject_cast<QWidget *>(object);
-            if (widget && widget->window() == pages->window() && panel->isAncestorOf(widget) &&
-                (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide || !interacting()) &&
-                fence.keys->inspectorEvent(widget, event)) return true;
+            if (widget && widget->window() == pages->window() && panel->isAncestorOf(widget)) {
+                if (event->type() != QEvent::KeyRelease && event->type() != QEvent::ShortcutOverride)
+                    ++inspectorIntent;
+                if ((event->type() == QEvent::FocusOut || event->type() == QEvent::Hide || !interacting()) &&
+                    fence.keys->inspectorEvent(widget, event)) return true;
+            }
         }
         // Menu dismissal and reparenting the anchor both emit focus changes.
         // Fence a late selection by a newer gesture, not by those callbacks.
@@ -2758,6 +2782,7 @@ private:
             if (widget && widget->window() == pages->window()) {
                 if (busy)
                     ++visit;
+                if (event->type() == QEvent::Wheel) ++inspectorIntent;
                 list->settle();
                 if (widget != parked)
                     motion->dismiss();
@@ -3752,6 +3777,8 @@ private:
     quint64 launchRevision = 0;
     std::function<void()> reloadProfile;
     QPointer<ProjectInspector> panel;
+    QPointer<QWidget> inspectorOrigin;
+    quint64 inspectorIntent = 0;
     QHash<QString, QPushButton *> inspectorViews;
     QPushButton *files, *changes;
     QPushButton *projects, *create, *split, *park, *parked, *reload, *operations, *settings = nullptr;
