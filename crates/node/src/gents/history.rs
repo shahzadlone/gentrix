@@ -29,16 +29,7 @@ struct Physical {
 }
 
 pub(super) fn terminal(lifecycle: &str, stamp: Option<&str>) -> Result<bool, GentsIssue> {
-    let terminal = match lifecycle {
-        "completed" | "interrupted" | "superseded" | "dead" | "failed" => true,
-        "workspaceBindingPending"
-        | "pending"
-        | "claimed"
-        | "processing"
-        | "waitingForBackend"
-        | "resumingBackend" => false,
-        _ => return Err(InvalidResponse),
-    };
+    let terminal = gents_terminal(lifecycle).ok_or(InvalidResponse)?;
     if stamp.is_some_and(|s| !terminal || !identifier(s)) {
         return Err(InvalidResponse);
     }

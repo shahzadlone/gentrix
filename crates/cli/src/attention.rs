@@ -1,6 +1,7 @@
 //! Local notification preferences, never an issuer action. Keep only a
 //! digest of the exact route and revision. Edits serialize with other windows
 //! but never hold the private metadata lock during a Gents observation.
+pub(super) mod reads;
 use super::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

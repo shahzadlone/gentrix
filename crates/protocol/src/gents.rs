@@ -76,6 +76,20 @@ pub struct GentsHistory {
 
 pub const GENTS_REQUEST_LIMIT: u8 = 64;
 
+/// Lifecycle evidence only. A finished request need not have a reply.
+pub fn gents_terminal(lifecycle: &str) -> Option<bool> {
+    match lifecycle {
+        "completed" | "interrupted" | "superseded" | "dead" | "failed" => Some(true),
+        "workspaceBindingPending"
+        | "pending"
+        | "claimed"
+        | "processing"
+        | "waitingForBackend"
+        | "resumingBackend" => Some(false),
+        _ => None,
+    }
+}
+
 /// Host-wide mailbox metadata, never question text or a session grant.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

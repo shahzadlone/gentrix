@@ -238,6 +238,79 @@ class Gents(runtime.LocalDesk):
         runtime.stop(self.server)
         self.assertEqual(json.loads(self.cli(*read, failure='RuntimeUnavailable')), {'refused': 'runtime_unavailable'})
 
+    def test_local_update_marks_do_not_follow_new_completions_or_lagging_readers(self):
+        self.configure(CLI)
+        for _ in range(2):
+            self.query('utils', 'debug', 'request', 'submit', '--session-id', 'private-room', '--no-wait',
+                       '--content', 'never-in-the-mark')
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        scope = session['scope']
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        def updates():
+            return json.loads(self.cli('gents', 'updates', json.dumps(scope), *guard))
+        def local(page, failure=None):
+            result = self.cli('gents', 'read-state', *guard, data=json.dumps(page).encode(), failure=failure)
+            return None if failure else json.loads(result)
+        def edit(row, revision, read, failure=None):
+            result = self.cli('gents', 'mark-read' if read else 'mark-unread', revision, *guard,
+                              data=json.dumps(dict(scope=scope, request=row)).encode(), failure=failure)
+            if not failure:
+                self.assertEqual(json.loads(result), dict(documentId=row['update']['documentId'], read=read))
+        page = updates()
+        x, y = page['requests']
+        a, b = (r['update']['documentId'] for r in (x, y))
+        record = self.root / 'state/gentrix-desktop/request-reads'
+        initial = local(page)
+        self.assertEqual(initial['unread'], 2)
+        self.assertEqual(set(initial['marks']), {a, b})
+        self.assertFalse(record.exists())
+        rev_x, rev_y = (initial['marks'][doc]['revision'] for doc in (a, b))
+        edit(x, rev_y, True, 'Stale')
+        edit(x, rev_x, True)
+        undo = local(page)['marks'][a]['revision']
+        edit(y, rev_y, True)  # another window's original snapshot
+        self.assertEqual(local(page)['unread'], 0)
+        edit(x, undo, False)
+        stored = record.read_bytes()
+        for private in [a, b, x['requestId'], y['requestId'], scope['requesterDid'], 'private-room', 'never-in-the-mark']:
+            self.assertNotIn(private.encode(), stored)
+        self.assertEqual(record.stat().st_mode & 0o777, 0o600)
+        edit(x, rev_x, True, 'Stale')  # absence after undo is a new generation
+        self.assertEqual(record.read_bytes(), stored)
+        state = local(page)
+        self.assertFalse(state['marks'][a]['read'])
+        self.assertTrue(state['marks'][b]['read'])
+        self.assertEqual(local(dict(page, requests=[y, x], sessionCount='9')), state)
+        self.assertEqual(local(dict(page, scope=dict(scope, createdAt='other')))['unread'], 2)
+        self.assertEqual(local(dict(page, requests=[dict(y, lifecycle='processing')]))['unread'], 0)
+        self.assertEqual(local(dict(page, requests=[dict(y, update=dict(y['update'], documentId='other'))]))['unread'], 1)
+        self.query('utils', 'debug', 'request', 'interrupt', y['requestId'], '--node-did', scope['nodeDid'], '--output', 'json')
+        fresh = updates()
+        finished, = [r for r in fresh['requests'] if r['requestId'] == y['requestId']]
+        self.assertEqual(finished['lifecycle'], 'interrupted')
+        self.assertEqual(local(fresh)['unread'], 2)
+        self.assertEqual(local(page), state)  # the covered view never fetched or acknowledged the finish
+        edit(y, state['marks'][b]['revision'], False, 'Stale')
+        edit(finished, state['marks'][b]['revision'], True, 'Stale')
+        self.assertEqual(record.read_bytes(), stored)
+        edit(finished, local(fresh)['marks'][b]['revision'], True)
+        final = local(fresh)
+        self.assertEqual(final['unread'], 1)
+        self.assertTrue(final['marks'][b]['read'])
+        self.assertFalse(final['marks'][a]['read'])
+        self.assertEqual(local(dict(fresh, requests=[dict(finished, update=dict(finished['update'], terminalizedAt='other'))]))['unread'], 1)
+        content = record.read_bytes()
+        record.write_bytes(content[:-1])
+        local(fresh, 'damaged')
+        edit(finished, final['marks'][b]['revision'], False, 'damaged')
+        self.assertEqual(record.read_bytes(), content[:-1])
+        record.write_bytes(content)
+        runtime.stop(self.server)
+        self.assertEqual(local(fresh), final)
+        edit(finished, final['marks'][b]['revision'], False, 'RuntimeUnavailable')
+        self.assertEqual(record.read_bytes(), content)
+
     def test_exact_private_message_unicode_pages_limits_and_issuer_changes(self):
         self.configure(CLI)
         def submit(session, text):
@@ -511,6 +584,14 @@ class Gents(runtime.LocalDesk):
         inbox = json.loads(self.cli('gents', 'inbox', *guard))
         self.assertEqual(inbox, dict(installation=listing['installation'], nodeDid=listing['nodeDid'],
                                      sessionCount=2, questions=entries))
+        updates = json.loads(self.cli('gents', 'updates', json.dumps(scopes['focus'])))
+        turn, = updates['requests']
+        self.assertEqual(turn['requestId'], first['request_id'])
+        projection = json.loads(self.cli('gents', 'read-state', data=json.dumps(updates).encode()))
+        revision = projection['marks'][turn['update']['documentId']]['revision']
+        self.cli('gents', 'mark-read', revision, *guard, data=json.dumps(dict(scope=scopes['focus'], request=turn)).encode())
+        self.assertEqual(json.loads(self.cli('gents', 'read-state', data=json.dumps(updates).encode()))['unread'], 0)
+        self.assertEqual(json.loads(self.cli('gents', 'inbox', *guard)), inbox)
         self.cli('gents', 'inbox', '--instance', owner['boot'], 'f' * 32, failure='Stale')
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):

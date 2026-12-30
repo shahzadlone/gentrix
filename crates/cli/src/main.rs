@@ -109,6 +109,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
   gentrix gents updates SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (include document and completion evidence)\n\
+  gentrix gents read-state [--instance BOOT KEEPER]  (updates snapshot on stdin; local read marks only)\n\
+  gentrix gents mark-read|mark-unread REV --instance BOOT KEEPER  (scope and one request on stdin; this device only)\n\
   gentrix gents inbox [--instance BOOT KEEPER]  (all local open agent questions, no text)\n\
   gentrix gents attention [--instance BOOT KEEPER]  (inbox questions array on stdin; local snoozes only)\n\
   gentrix gents snooze SECONDS REV --instance BOOT KEEPER | gents restore-question REV --instance BOOT KEEPER\n\
@@ -552,6 +554,12 @@ fn run() -> io::Result<()> {
             if matches!(verb.as_str(), "queue-review" | "queue-move") && expected.is_some() =>
         {
             gents_move::run(&mut client, args)?;
+        }
+        ("gents", [verb]) if verb == "read-state" => attention::reads::project()?,
+        ("gents", [verb, revision])
+            if matches!(verb.as_str(), "mark-read" | "mark-unread") && expected.is_some() =>
+        {
+            attention::reads::change(&mut client, revision, verb == "mark-read")?;
         }
         ("gents", [verb]) if verb == "attention" => attention::project(&mut client)?,
         ("gents", args @ [verb, ..])

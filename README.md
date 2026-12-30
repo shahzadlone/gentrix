@@ -437,6 +437,10 @@ Rows are newest by creation time, with request ID breaking ties, **not** executi
 
 `gentrix gents updates SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]` adds `update.documentId` and `update.terminalizedAt` to each request in that window. The timestamp is absent (`null`) when not recorded. A finish can mean interruption or failure, not just success. This requires the separate `gents.updates` capability; it neither reads a reply nor marks anything read.
 
+Pipe that snapshot to `gentrix gents read-state` for the unread count in **that window of history** and local `marks` by document ID. This does not query Gents. To mark one update, send `{"scope":…, "request":…}` from the snapshot on stdin to `gentrix gents mark-read REV --instance BOOT KEEPER` or `gentrix gents mark-unread REV --instance BOOT KEEPER`. Use that document’s `revision` from `marks`. The request must still match the latest 64. Refresh on conflict; don’t replay an old choice.
+
+Marks are private to this device. A finished request becomes unread even if you marked it while pending. Selection, renaming and private message reads don’t change marks. Marking an update never answers, snoozes or hides an open question. The device retains the 500 most recent read marks as fingerprints and revision IDs. Older marks fall out and those updates can appear unread again.
+
 **Ctrl+F** in Gents sessions, Request history or Pending queue searches the current metadata snapshot, not message text or omitted history. Down or Enter selects a visible match; Escape clears the filter first. Hiding a selected row drops its actions. Refresh keeps the filter. Queue positions always refer to the full order; clear the filter and select a message again before reviewing a move.
 
 When refreshing a Gents list, the first visible record keeps its place if it still matches, even if new rows arrived above it or the selected record is offscreen. Reading position is separate from selection. A missing record never hands its actions to the next row.
