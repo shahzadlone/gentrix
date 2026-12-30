@@ -14,7 +14,8 @@ pub(super) struct Mark {
     position: Option<Position>,
 }
 
-// Physical UTF-16 columns and rows relative to the top of the grid.
+// Physical rows relative to the grid. Linear ranges use UTF-16 offsets;
+// rectangles use inclusive terminal cells, in anchor-to-tip order.
 // No selected text, search expression, scrollback or terminal capabilities.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,6 +25,8 @@ struct Position {
     end: (u16, i16),
     top: i16,
     left: i32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rectangle: bool,
 }
 
 impl Position {
@@ -35,7 +38,8 @@ impl Position {
         if !rows.contains(&y)
             || !rows.contains(&end_y)
             || !rows.contains(&self.top)
-            || (y, x) > (end_y, end_x)
+            || (self.rectangle && x.max(end_x) >= 512)
+            || (!self.rectangle && (y, x) > (end_y, end_x))
             || self.left < 0
         {
             return Err(io::Error::other("Invalid reading position"));

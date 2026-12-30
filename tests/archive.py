@@ -226,6 +226,25 @@ os.write(1, b'\r\nnew-cut')
                 self.cli('park', json.loads(self.cli('address', dest))['tab'], '1', 'unlimited')
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
+    def test_cold_rectangle_finds_the_row_without_guessing_terminal_cells(self):
+        cut = self.archive('read', self.save())['text']
+        row = cut['screen'].split('\n').index('private-screen')
+        point = dict(frame=cut['cut']['frame'], start=[7, row], end=[0, row], top=0, left=0, rectangle=True)
+        self.cli('recovery-focus', 'save', 'none', *self.scope, '--position', json.dumps(point))
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        original = self.files()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--saved-output', 'rectangle', self.pane, self.scope[0][5:]],
+               cwd=self.root, env=env, timeout=20, check=True)
+        self.assertEqual(self.files(), original)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
     def test_keyboard_review_cold_observer_and_permanent_discard(self):
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):

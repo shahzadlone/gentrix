@@ -416,13 +416,19 @@ class Storage(ReceiptDesk):
         before = self.cli('saved'), self.cli('list')
         for invalid in [dict(frame='00'), dict(frame=1), dict(top=-16385), dict(left=-1), dict(start=[-1, 0]),
                         dict(start=[8, 0], end=[7, 0]), dict(start=[3, 1], end=[7, 0]), dict(end=[4, 256]),
-                        dict(start=[65536, 0]), dict(query='do not store'), dict(end=[7, 0, 3])]:
+                        dict(start=[65536, 0]), dict(query='do not store'), dict(end=[7, 0, 3]),
+                        dict(rectangle=True, start=[512, 0]), dict(rectangle=True, end=[512, 0]),
+                        dict(rectangle='true'), dict(rectangle=True, end=[7, -16385])]:
             with self.subTest(invalid=invalid):
                 self.cli('recovery-focus', 'save', mark['revision'], *scope, '--position', json.dumps(point | invalid),
                          failure='Invalid reading position')
         self.assertEqual(json.loads(self.cli('recovery-focus'))['focus'], mark)
         self.assertEqual(json.loads(self.cli('desk', '--remember'))['recoveryFocus']['position'], point)
         self.assertEqual((self.cli('saved'), self.cli('list')), before)
+        rectangle = dict(point, start=[511, 255], end=[0, -16384], rectangle=True)
+        mark = json.loads(self.cli('recovery-focus', 'save', mark['revision'], *scope,
+                                   '--position', json.dumps(rectangle)))['focus']
+        self.assertEqual(json.loads(self.cli('desk', '--remember'))['recoveryFocus']['position'], rectangle)
         self.assertNotIn('position', json.loads(self.cli('recovery-focus', 'save', mark['revision'], *scope))['focus'])
         self.assertNotIn('position', json.loads(self.cli('desk', '--remember'))['recoveryFocus'])
 

@@ -121,7 +121,7 @@ public:
                 return;
             }
             const bool exact = !anchor.frame.isEmpty() && anchor.frame == actual["frame"];
-            const bool restore = exact && anchor.start.y() >= -rows.size();
+            const bool restore = exact && anchor.firstRow() >= -rows.size();
             QString prior;
             for (const auto &value : rows) {
                 const auto row = value.toObject();
@@ -138,18 +138,20 @@ public:
                 tabs->setTabVisible(1, false);
                 prior += grid;
                 auto adjusted = anchor;
-                const auto lines = QStringView(prior).split('\n');
-                const auto adjust = [&](QPoint &point) {
-                    const auto index = point.y() + rows.size();
-                    if (index < 0 || index >= lines.size() || point.x() > lines[index].size()) {
-                        point.setX(-1);
-                        return;
-                    }
-                    // Printed control marks can expand a single code unit.
-                    point.setX(visibleMessage(lines[index].left(point.x()).toString()).size());
-                };
-                adjust(adjusted.start);
-                adjust(adjusted.end);
+                if (!anchor.rectangle) {
+                    const auto lines = QStringView(prior).split('\n');
+                    const auto adjust = [&](QPoint &point) {
+                        const auto index = point.y() + rows.size();
+                        if (index < 0 || index >= lines.size() || point.x() > lines[index].size()) {
+                            point.setX(-1);
+                            return;
+                        }
+                        // Printed control marks can expand a single code unit.
+                        point.setX(visibleMessage(lines[index].left(point.x()).toString()).size());
+                    };
+                    adjust(adjusted.start);
+                    adjust(adjusted.end);
+                }
                 screen->setPlainText(FindBar::displayText(visibleMessage(prior)));
                 position = restoreOutputAnchor(screen, adjusted, -rows.size());
             } else {
@@ -307,7 +309,7 @@ private:
                     continue;
                 auto frame = cut["frame"].toString();
                 if (!anchor.frame.isEmpty() && anchor.frame == frame)
-                    frame += anchor.start.y() < -cut["savedRows"].toInt() ? " · Row omitted" : " · Same frame";
+                    frame += anchor.firstRow() < -cut["savedRows"].toInt() ? " · Row omitted" : " · Same frame";
                 auto *row = new QTreeWidgetItem(rows, {when(entry), frame,
                     QString::number(cut["savedRows"].toInt()), cut["task"].toString()});
                 row->setData(0, Qt::UserRole, entry);

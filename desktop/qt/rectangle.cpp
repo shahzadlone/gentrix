@@ -96,6 +96,22 @@ bool Rectangle::start(const QTextCursor &hit, int cols)
     return show(anchor);
 }
 
+bool Rectangle::restore(QPoint origin, QPoint end, int cols)
+{
+    const QRect grid(0, 0, cols, screen->document()->blockCount());
+    if (!grid.contains(origin) || !grid.contains(end))
+        return false;
+    // show() checks every cell map before installing any highlights.
+    const auto previous = anchor;
+    anchor = origin;
+    if (!show(end)) {
+        anchor = previous;
+        return false;
+    }
+    columns = cols;
+    return true;
+}
+
 bool Rectangle::extend(const QTextCursor &hit)
 {
     auto map = CellMap::get(hit.block());

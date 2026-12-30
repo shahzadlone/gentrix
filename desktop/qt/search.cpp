@@ -1187,8 +1187,10 @@ void searchLinkedTask(QDialog *parent, const QJsonObject &instance, const QJsonO
 QJsonObject OutputAnchor::json() const
 {
     if (frame.isEmpty()) return {};
-    return {{"frame", frame}, {"start", QJsonArray{start.x(), start.y()}}, {"end", QJsonArray{end.x(), end.y()}},
-            {"top", top}, {"left", left}};
+    QJsonObject result{{"frame", frame}, {"start", QJsonArray{start.x(), start.y()}}, {"end", QJsonArray{end.x(), end.y()}},
+                       {"top", top}, {"left", left}};
+    if (rectangle) result["rectangle"] = true;
+    return result;
 }
 
 OutputAnchor OutputAnchor::fromJson(const QJsonObject &position)
@@ -1199,7 +1201,8 @@ OutputAnchor OutputAnchor::fromJson(const QJsonObject &position)
         return QPoint(pair.at(0).toInt(), pair.at(1).toInt());
     };
     if (position.isEmpty()) return {};
-    return {position["frame"].toString(), point("start"), point("end"), position["top"].toInt(), position["left"].toInt()};
+    return {position["frame"].toString(), point("start"), point("end"), position["top"].toInt(), position["left"].toInt(),
+            position["rectangle"].toBool()};
 }
 
 QString restoreOutputAnchor(QPlainTextEdit *view, const OutputAnchor &anchor, int base, bool passive)
@@ -1208,7 +1211,10 @@ QString restoreOutputAnchor(QPlainTextEdit *view, const OutputAnchor &anchor, in
         const auto block = view->document()->findBlockByNumber(point.y() - base);
         return block.isValid() && point.x() >= 0 && point.x() < block.length() ? block.position() + point.x() : -1;
     };
-    const int begin = offset(anchor.start), finish = offset(anchor.end);
+    // Evidence and encrypted snapshots retain text, not terminal cell maps.
+    // Locate the first row without turning cell numbers into text offsets.
+    const int begin = offset(anchor.rectangle ? QPoint(0, anchor.firstRow()) : anchor.start);
+    const int finish = anchor.rectangle ? begin : offset(anchor.end);
     if (begin < 0)
         return "Saved column unavailable";
     QTextCursor cursor(view->document());
@@ -1225,6 +1231,8 @@ QString restoreOutputAnchor(QPlainTextEdit *view, const OutputAnchor &anchor, in
             view->centerCursor();
         view->setFocus();
     }
+    if (anchor.rectangle)
+        return "Saved row only · Text has no terminal cells for a rectangle";
     return finish < begin ? "Saved start only · Selection extends beyond this view" :
            finish == begin ? "Saved position" : "Saved selection";
 }
@@ -1332,7 +1340,7 @@ public:
             if (!held.frame.isEmpty()) {
                 if (held.frame != frame)
                     facts += "\nSaved position expired · Output changed since frame " + held.frame + ". No selection restored.";
-                else if (held.start.y() < -retained)
+                else if (held.firstRow() < -retained)
                     facts += "\nSaved position unavailable · Its history could not be verified.";
                 else
                     saved->show();
@@ -1348,15 +1356,15 @@ public:
 private:
     void restore()
     {
-        if (anchor.start.y() >= 0) {
+        if (anchor.firstRow() >= 0) {
             showScreen();
             highlight(0);
             return;
         }
         // Load one bounded page. Prefer the old viewport, moving the page
         // down only when necessary to include the end of the selection.
-        const int row = retained + anchor.start.y();
-        const int through = qMin(retained, retained + anchor.end.y() + 1);
+        const int row = retained + anchor.firstRow();
+        const int through = qMin(retained, retained + anchor.lastRow() + 1);
         const int start = qBound(0, qMax(retained + anchor.top, through - 64), qMin(row, qMax(0, retained - 64)));
         page(start, qMin(start + 64, retained), true);
     }
@@ -1409,7 +1417,7 @@ private:
                 return read(start, stop);
             first = start;
             end = stop;
-            const bool mixed = restoringPosition && end == retained && anchor.end.y() >= 0;
+            const bool mixed = restoringPosition && end == retained && anchor.lastRow() >= 0;
             if (mixed)
                 pending.append(snapshot);
             text->setPlainText(FindBar::displayText(pending.join('\n')));
@@ -1429,7 +1437,7 @@ private:
     {
         pending.clear();
         expired = true;
-        if (anchor.start.y() < 0)
+        if (anchor.firstRow() < 0)
             saved->hide();
         else
             saved->setEnabled(true);

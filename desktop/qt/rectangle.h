@@ -31,6 +31,9 @@ class Rectangle {
 public:
     explicit Rectangle(QPlainTextEdit *screen) : screen(screen) {}
     bool start(const QTextCursor &hit, int columns);
+    bool restore(QPoint origin, QPoint end, int cols);
+    QPoint origin() const { return anchor; }
+    QPoint end() const { return tip; }
     bool extend(const QTextCursor &hit);
     bool move(int dx, int dy);
     void clear();

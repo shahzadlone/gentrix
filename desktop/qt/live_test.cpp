@@ -8,6 +8,7 @@
 #include "palette.h"
 #include "private_json.h"
 #include "recovery.h"
+#include "rectangle.h"
 #include "resource_overview.h"
 #include "search.h"
 #include "tab_button.h"
@@ -3523,6 +3524,13 @@ private slots:
 
     void cellRectangles()
     {
+        // Legacy rows lack a cell map. An unmapped middle row must not
+        // produce a partial rectangle, even with two valid endpoints.
+        QPlainTextEdit legacy("abc\ndef\nghi");
+        CellMap::install(legacy.document()->findBlockByNumber(1), QJsonValue::Null, false);
+        Rectangle region(&legacy);
+        QVERIFY(!region.restore({1, 2}, {0, 0}, 3));
+        QVERIFY(!region.active() && legacy.extraSelections().isEmpty());
         auto desk = makeDesk({panes.last()}, false);
         desk->resize(1040, 860);
         desk->show();
@@ -12490,6 +12498,16 @@ private slots:
         const auto selection = screen->textCursor().selectedText();
         QVERIFY(!selection.isEmpty());
         QApplication::clipboard()->setText("not shared");
+        if (mode == "rectangle") {
+            auto cursor = screen->document()->find("EdgeMatch");
+            QVERIFY(!cursor.isNull());
+            cursor.setPosition(cursor.selectionStart());
+            screen->setTextCursor(cursor);
+            QTest::keyClick(screen, Qt::Key_R, Qt::AltModifier);
+            QTest::keyClick(screen, Qt::Key_Up);
+            QTest::keyClick(screen, Qt::Key_Right);
+            QCOMPARE(screen->extraSelections().size(), 2);
+        }
         desk->findChild<QPushButton *>("searchTasks")->click();
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *search = QApplication::activeModalWidget();
@@ -12572,6 +12590,11 @@ private slots:
                 QTRY_COMPARE(modal(), dialog);
                 QVERIFY(!text->textCursor().hasSelection());
             }
+        } else if (mode == "rectangle") {
+            QTRY_VERIFY(position->text().contains("Saved row only"));
+            QVERIFY(saved->isVisible() && position->text().contains("+ screen"));
+            QCOMPARE(text->textCursor().block().text(), QString(78, 'q') + "界");
+            QVERIFY(!text->textCursor().hasSelection() && text->extraSelections().isEmpty());
         } else if (mode == "large") {
             QTRY_VERIFY(position->text().contains("Saved start only"));
             QVERIFY(text->toPlainText().startsWith("before 0\n") && !text->textCursor().hasSelection());
@@ -19264,9 +19287,27 @@ private slots:
             QApplication::clipboard()->setText("not shared");
             QTRY_VERIFY(terminal->toPlainText().contains("private-grid"));
             if (mode.startsWith("position-")) {
-                if (mode == "position-unavailable") {
-                    QTRY_VERIFY2(hint->text().contains("Earlier rows missing"), qPrintable(hint->text()));
-                    QVERIFY(!terminal->textCursor().hasSelection());
+                if (mode == "position-unavailable" || mode == "position-missing-cell") {
+                    QTRY_VERIFY2(hint->text().contains(mode == "position-unavailable" ? "Earlier rows missing" : "Rectangle unavailable"),
+                                 qPrintable(hint->text()));
+                    QVERIFY(!terminal->textCursor().hasSelection() && terminal->extraSelections().isEmpty());
+                } else if (mode == "position-rectangle" || mode == "position-cell") {
+                    const bool single = mode == "position-cell";
+                    QTRY_VERIFY2(hint->text().contains("Saved rectangle"), qPrintable(hint->text()));
+                    QVERIFY(hint->text().contains(single ? "1×1" : "2×6"));
+                    QCOMPARE(terminal->extraSelections().size(), single ? 1 : 5);
+                    QCOMPARE(QApplication::clipboard()->text(), "not shared");
+                    if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".held-" + mode + ".png", "PNG"));
+                    QTest::keyClick(terminal, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+                    QCOMPARE(QApplication::clipboard()->text(), single ? QString("T") : QString("界\n界!\néx\n\U0001f600Q\n\nRT"));
+                    if (!single) {
+                        QTest::keyClick(terminal, Qt::Key_Right);
+                        QTest::keyClick(terminal, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+                        QCOMPARE(QApplication::clipboard()->text(), "界\n!\nx\nQ\n\nT");
+                    }
+                    QApplication::clipboard()->setText("not shared");
+                    QTest::keyClick(terminal, Qt::Key_Escape);
+                    QVERIFY(terminal->extraSelections().isEmpty());
                 } else {
                     if (mode == "position-scroll") {
                         QTRY_VERIFY2(hint->text().contains("Saved position"), qPrintable(hint->text()));
@@ -19298,9 +19339,19 @@ private slots:
                 QTest::keyClick(terminal, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
                 auto *query = leaf->findChild<QLineEdit *>("findQuery");
                 QVERIFY(query);
-                query->setText(phrase);
-                QTRY_COMPARE(terminal->textCursor().selectedText(), phrase);
+                const QString find = mode == "select-rectangle" ? QString("abRTZ") : phrase;
+                query->setText(find);
+                QTRY_COMPARE(terminal->textCursor().selectedText(), find);
                 QTest::keyClick(query, Qt::Key_Escape);
+                if (mode == "select-rectangle") {
+                    QTest::keyClick(terminal, Qt::Key_End);
+                    QTest::keyClick(terminal, Qt::Key_Left);
+                    QTest::keyClick(terminal, Qt::Key_Left);
+                    QTest::keyClick(terminal, Qt::Key_R, Qt::AltModifier);
+                    for (int i = 0; i < 5; ++i) QTest::keyClick(terminal, Qt::Key_Up);
+                    QTest::keyClick(terminal, Qt::Key_Left);
+                    QVERIFY(hint->text().contains("2×6"));
+                }
             }
             desk->findChild<QAction *>("recoveryFocus")->trigger();
             auto *dialog = QApplication::activeModalWidget();
@@ -19313,6 +19364,7 @@ private slots:
             position->setFocus();
             QTest::keyClick(position, mode == "expired" ? Qt::Key_Home : Qt::Key_End);
             QVERIFY(save->isEnabled());
+            if (mode == "select-rectangle") QVERIFY(position->currentText().contains("rectangle"));
             if (!capture.isEmpty() && mode == "select-history") QVERIFY(dialog->grab().save(capture + ".focus-position.png", "PNG"));
             save->click();
             auto *status = dialog->findChild<QLabel *>("focusStatus");
@@ -19375,7 +19427,7 @@ private slots:
         const auto mode = panes[1], pane = panes[2], task = panes[3];
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         const bool observer = mode == "observer";
-        const bool fromTree = observer || mode == "position";
+        const bool fromTree = observer || mode == "position" || mode == "rectangle";
         auto desk = makeDesk({}, observer);
         desk->resize(1210, 745);
         desk->show();
@@ -19475,7 +19527,12 @@ private slots:
             if (fromTree) {
                 QVERIFY(!apply->isVisible());
                 if (observer) QVERIFY(!screen->textCursor().hasSelection());
-                else {
+                else if (mode == "rectangle") {
+                    QVERIFY(status->text().contains("Saved row only"));
+                    QCOMPARE(screen->textCursor().block().text(), "private-screen");
+                    QVERIFY(!screen->textCursor().hasSelection() && screen->extraSelections().isEmpty());
+                    if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".focus-archive-row.png", "PNG"));
+                } else {
                     QCOMPARE(screen->textCursor().selectedText(), "private-screen");
                     if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".focus-archive.png", "PNG"));
                 }

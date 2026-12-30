@@ -288,12 +288,17 @@ public:
             return {};
         const int grid = document()->blockCount() - shownRows;
         const int top = firstVisibleBlock().blockNumber() - grid;
+        if (rectangle.active()) {
+            const QPoint base(0, grid);
+            return {QString::number(*shown), rectangle.origin() - base, rectangle.end() - base,
+                    top, horizontalScrollBar()->value(), true};
+        }
         const auto point = [this, grid](int offset) {
             const auto block = document()->findBlock(offset);
             return QPoint(offset - block.position(), block.blockNumber() - grid);
         };
         const auto cursor = textCursor();
-        const bool selected = cursor.hasSelection() && !rectangle.active();
+        const bool selected = cursor.hasSelection();
         const auto start = selected ? point(cursor.selectionStart()) : QPoint(0, top);
         return {QString::number(*shown), start, selected ? point(cursor.selectionEnd()) : start,
                 top, horizontalScrollBar()->value()};
@@ -374,7 +379,7 @@ private:
             return;
         }
         review->setChecked(true);
-        if ((point.start.y() < 0 || point.top < 0) && history()->loading()) {
+        if ((point.firstRow() < 0 || point.top < 0) && history()->loading()) {
             setHint("Reading saved position · Esc to cancel");
             return;
         }
@@ -386,9 +391,21 @@ private:
         const auto reading = std::move(pendingReturn);
         const int base = shownRows - document()->blockCount();
         const auto &point = reading->position;
-        copyNotice = point.start.y() < base || point.top < base
-            ? "Saved position unavailable · Earlier rows missing"
-            : restoreOutputAnchor(this, point, base, true);
+        if (point.firstRow() < base || point.top < base) {
+            copyNotice = "Saved position unavailable · Earlier rows missing";
+        } else if (point.rectangle) {
+            const QPoint offset(0, base);
+            if (rectangle.restore(point.start - offset, point.end - offset, shownColumns)) {
+                copyButton->setEnabled(true);
+                copyNotice = "Saved rectangle";
+            } else {
+                copyNotice = "Rectangle unavailable · Missing rows or terminal cells";
+            }
+            verticalScrollBar()->setValue(point.top - base);
+            horizontalScrollBar()->setValue(point.left);
+        } else {
+            copyNotice = restoreOutputAnchor(this, point, base, true);
+        }
         updateMode();
     }
 

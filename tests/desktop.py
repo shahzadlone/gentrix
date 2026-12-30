@@ -521,6 +521,42 @@ class Desktop(runtime.LocalDesk):
         self.assertNotIn('position', mark())
         self.assertEqual(self.cli('list'), before)
 
+    def test_rectangle_returns_across_scrollback_without_storing_text_or_claiming_input(self):
+        lines = ['ab界Z', 'a界!Z', 'abe\u0301xZ', 'a\U0001f600QZ', 'a', 'abRTZ'] + ['middle'] * 21 + ['private-grid private-界-history']
+        pane = self.cli('open', '--', '/bin/sh', '-c', 'printf "%s" "$1"; exec cat', 'sh', '\n'.join(lines))
+        self.cli('wait-output', pane, '3', '--screen', 'private-grid')
+        address = json.loads(self.cli('address', pane))
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        def run(mode):
+            sp.run([self.bin / 'gentrix-qt-test', '--recovery-focus', mode, pane, address['task']],
+                   cwd=self.root, env=env, timeout=20, check=True)
+        def mark():
+            return json.loads(self.cli('recovery-focus'))['focus']
+        run('select-rectangle')
+        point = mark()['position']
+        self.assertTrue(point['rectangle'])
+        self.assertEqual((point['start'], point['end']), ([3, 1], [2, -4]))
+        self.assertNotIn(b'abRTZ', (self.root / 'state/gentrix-desktop/recovery-focus').read_bytes())
+        before = self.cli('list'), self.cli('saved'), self.cli('journal')
+        run('position-rectangle')
+        def replace(**changes):
+            self.cli('recovery-focus', 'save', mark()['revision'], 'task:' + address['task'], '--target',
+                     json.dumps(address['target']), '--position', json.dumps(point | changes))
+        replace(end=point['start'], top=0)
+        run('position-cell')
+        replace(end=[511, 0])
+        run('position-missing-cell')
+        replace(end=[0, -16384], top=0)
+        run('position-unavailable')
+        self.assertEqual((self.cli('list'), self.cli('saved'), self.cli('journal')), before)
+        replace()
+        self.cli('send', pane, data=b'new-frame')
+        self.cli('wait-output', pane, '3', '--screen', 'new-frame')
+        run('expired')
+        self.assertNotIn('position', mark())
+
     def test_cold_exit_signal_and_unobserved_neighbor_remain_distinct(self):
         first = self.cli('open', '--', '/bin/sh', '-c', 'echo private-output; exit 0')
         second = self.cli('split', first, 'right', '1', '--', '/bin/sh', '-c', 'kill -KILL $$')
@@ -2463,7 +2499,7 @@ input()
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
     def test_parked_return_highlights_only_verified_held_positions(self):
-        for mode in ('mixed', 'screen', 'large', 'changed'):
+        for mode in ('mixed', 'screen', 'large', 'rectangle', 'changed'):
             with self.subTest(mode=mode):
                 pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, sys, time

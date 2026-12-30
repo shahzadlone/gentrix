@@ -167,7 +167,7 @@ public:
         box->addWidget(track);
         position->setObjectName("focusPosition");
         position->setAccessibleName("Remembered reading position");
-        position->setToolTip("Hold output with Review to remember the visible row and linear selection. Only the same frame can restore them.");
+        position->setToolTip("Hold output with Review to remember the visible row and selection. Rectangles need the same live frame and terminal cells.");
         position->hide();
         box->addWidget(position);
         auto *actions = new QHBoxLayout;
@@ -226,7 +226,8 @@ private:
             }
             saved->setText(value.isNull() ? "No pane remembered" : "Remembered: task:" + task + "\nPane: " + target["pane"].toString() +
                            (tracked ? "\nOutput counter saved: " + mark["parsed"].toString() + " bytes" : QString()) +
-                           (point.isEmpty() ? QString() : "\nReading position saved · Frame " + point["frame"].toString()));
+                           (point.isEmpty() ? QString() : "\nReading position saved · Frame " + point["frame"].toString() +
+                               (point["rectangle"].toBool() ? " · Rectangle" : "")));
             if (!action.isEmpty()) {
                 status->setText(value.isNull() ? "Recovery focus forgotten." : "Recovery focus saved.");
                 return;
@@ -239,12 +240,14 @@ private:
             track->setEnabled(true);
             position->addItem("Do not save a reading position");
             if (same && !point.isEmpty()) {
-                position->addItem("Keep saved position · Frame " + point["frame"].toString(), point);
+                position->addItem((point["rectangle"].toBool() ? "Keep saved rectangle · Frame " : "Keep saved position · Frame ") +
+                                  point["frame"].toString(), point);
                 position->setCurrentIndex(1);
             }
             if (!proposedPosition.isEmpty() && (!same || point != proposedPosition)) {
                 const auto held = OutputAnchor::fromJson(proposedPosition);
-                const QString what = held.start == held.end ? "Save this Review position" : "Save this Review position and selection";
+                const QString what = held.rectangle ? "Save this Review position and rectangle" :
+                                     held.start == held.end ? "Save this Review position" : "Save this Review position and selection";
                 position->addItem(what + " · Frame " + held.frame, proposedPosition);
             }
             position->setVisible(position->count() > 1);

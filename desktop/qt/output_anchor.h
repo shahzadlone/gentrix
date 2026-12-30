@@ -5,13 +5,18 @@
 
 class QJsonObject;
 
-// Window history or explicit private focus. UTF-16 offsets on physical rows;
-// negative rows count back from the grid. No query, selection text or grant.
+// Window history or explicit private focus. Negative rows count back from
+// the grid. Linear ranges are ordered UTF-16 offsets; rectangles preserve
+// both inclusive cell corners in gesture order. No text, query or grant.
 struct OutputAnchor {
     QString frame;
     QPoint start, end;
     int top = 0;
     int left = 0;
+    bool rectangle = false;
+
+    int firstRow() const { return qMin(start.y(), end.y()); }
+    int lastRow() const { return qMax(start.y(), end.y()); }
 
     QJsonObject json() const;
     static OutputAnchor fromJson(const QJsonObject &position);
