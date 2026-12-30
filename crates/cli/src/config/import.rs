@@ -156,7 +156,7 @@ fn merge<'a>(
     })
 }
 
-pub(super) fn stage(selection: &[String]) -> io::Result<()> {
+pub(super) fn inputs() -> io::Result<(String, String)> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Inputs {
@@ -175,6 +175,11 @@ pub(super) fn stage(selection: &[String]) -> io::Result<()> {
     if source.len() as u64 > store::LIMIT || incoming.len() as u64 > store::LIMIT {
         return Err(error("profile exceeds 256 KiB"));
     }
+    Ok((source, incoming))
+}
+
+pub(super) fn stage(selection: &[String]) -> io::Result<()> {
+    let (source, incoming) = inputs()?;
     let incoming = Incoming::read(&incoming)?;
     let draft = merge(&source, &incoming, selection)?;
     #[derive(Serialize)]

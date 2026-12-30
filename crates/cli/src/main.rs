@@ -17,6 +17,7 @@ mod health;
 mod map;
 mod output;
 mod private;
+mod private_copy;
 mod project_file;
 mod projects;
 mod recovery;
@@ -39,6 +40,8 @@ use std::{
 
 const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config [--file PATH] init|show|desktop|check [--strict] [SOURCE]|explain KEY|export --exact\n\
+  gentrix config export draft  (TOML on stdin) | export bindings  (JSON: source draft, incoming profile to update)\n\
+  gentrix config export review DIRECTORY | config export save DIRECTORY REVIEW  (reviewed TOML on stdin)\n\
   gentrix config [--file PATH] plan SOURCE|apply SOURCE PLAN|plan --previous|rollback PLAN\n\
   gentrix config [--file PATH] compare ORIGINAL DRAFT    (three-way source changes against disk)\n\
   gentrix config compare-setups LEFT.json RIGHT.json   (offline route reports)\n\

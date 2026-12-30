@@ -94,6 +94,10 @@ gentrix config apply examples/gentrix.toml PLAN
 
 Read the changes and replace `PLAN` with the returned `plan` value. This replaces the **whole file**. A different destination, an external edit or even a comment change in the proposal requires a new review. Use `-` for stdin. `config plan --previous` and `config rollback PLAN` review and restore the previous source; `config export --exact` prints expanded portable TOML.
 
+**Settings → Export copy…** uses the current draft, including unsaved edits. Preview an expanded portable profile without comments, or paste/open another profile and preview an update to its shortcuts. The update adds or changes only explicit `[bindings]` from the draft. It keeps the other profile’s remaining shortcuts, settings, comments and line endings. Conflicting physical aliases or leaders require manual resolution. Neither option applies settings, copies live sessions or changes the original. Inspect routes, names and comments before sharing. Choose a folder you own, review the resolved destination, then **Save new file**. Gentrix creates `gentrix-profile.toml` owner-only and refuses to replace an existing file or symlink.
+
+Offline, `gentrix config export draft` accepts TOML on stdin. `gentrix config export bindings` accepts JSON with TOML strings `source` (draft) and `incoming` (other profile). Both return JSON with `source` (the copy) and shortcut update counts `added` and `changed`. To save, pass the exact reviewed TOML bytes on stdin to `gentrix config export review DIRECTORY` and then to `gentrix config export save DIRECTORY REVIEW` using the returned `review` value.
+
 To bring over **selected settings**, choose **Settings → Import settings…**. Paste or open a schema 1 profile. Review the values, check the groups you want, then choose **Stage selected**. Nothing starts checked. This updates the unsaved draft; **Apply replacement** is still a separate step. Both profiles must be valid.
 
 - **Appearance** imports the whole look. Missing appearance fields reset to the `daily-1` defaults, including type and colors.

@@ -1,0 +1,126 @@
+//! Owner-only publication of one reviewed file. Callers validate their own
+//! document type and choose a fixed, non-executable file name and domain.
+use super::*;
+use gentrix_local::project;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    ffi::CString,
+    fs::{self, File, OpenOptions},
+    os::{
+        fd::AsRawFd,
+        unix::fs::{MetadataExt, OpenOptionsExt},
+    },
+    path::Path,
+};
+
+pub(super) fn run(
+    args: &[String],
+    name: &str,
+    domain: &[u8],
+    limit: u64,
+    validate: fn(&[u8]) -> Result<(), Refusal>,
+) -> io::Result<()> {
+    let (folder, approval) = match args {
+        [verb, folder] if verb == "review" => (folder, None),
+        [verb, folder, approval] if verb == "save" => (folder, Some(approval.as_str())),
+        _ => return Err(invalid()),
+    };
+    let mut body = Vec::new();
+    io::stdin().take(limit + 1).read_to_end(&mut body)?;
+    if body.len() as u64 > limit {
+        return print_outcome(Outcome::Refused(Refusal::Exhausted));
+    }
+    match validate(&body).and_then(|()| publish(folder, approval, &body, name, domain)) {
+        Ok(result) => {
+            println!("{result}");
+            Ok(())
+        }
+        Err(reason) => print_outcome(Outcome::Refused(reason)),
+    }
+}
+
+fn publish(
+    folder: &str,
+    approval: Option<&str>,
+    body: &[u8],
+    name: &str,
+    domain: &[u8],
+) -> Result<Value, Refusal> {
+    if folder.is_empty() {
+        return Err(Refusal::Invalid);
+    }
+    let source = std::path::absolute(folder)
+        .map_err(|_| Refusal::Invalid)?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| Refusal::Invalid)?;
+    let (plan, identity) = project::review(source)?;
+    let path = Path::new(&plan.root).join(name);
+    let mut digest = Sha256::new();
+    digest.update(domain);
+    digest.update(plan.review.as_bytes());
+    digest.update(body);
+    let review = format!("{:x}", digest.finalize());
+    if approval.is_some_and(|expected| expected != review) {
+        return Err(Refusal::Stale);
+    }
+    let pinned = project::pin_directory(&plan.root, identity)?;
+    let dir = File::open(project::descriptor(&pinned)).map_err(|_| Refusal::Denied)?;
+    let directory = dir.metadata().map_err(|_| Refusal::Denied)?;
+    // SAFETY: geteuid has no preconditions.
+    if directory.uid() != unsafe { libc::geteuid() } || directory.mode() & 0o722 != 0o700 {
+        return Err(Refusal::Denied);
+    }
+    let root = project::descriptor(&dir);
+    match fs::symlink_metadata(Path::new(&root).join(name)) {
+        Ok(_) => return Err(Refusal::Conflict),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+        Err(_) => return Err(Refusal::Denied),
+    }
+    if approval.is_none() {
+        return Ok(json!({"review":review, "path":path, "bytes":body.len()}));
+    }
+    // Stay unnamed through write and sync. A crash or short write cannot
+    // leave a visible partial report. Never fall back to a public temp file.
+    let mut file = OpenOptions::new()
+        .write(true)
+        .mode(0o600)
+        .custom_flags(libc::O_TMPFILE)
+        .open(&root)
+        .map_err(|e| match e.raw_os_error() {
+            Some(libc::EOPNOTSUPP | libc::EISDIR | libc::EINVAL) => Refusal::Unsupported,
+            _ => Refusal::StorageBlocked,
+        })?;
+    let meta = file.metadata().map_err(|_| Refusal::StorageBlocked)?;
+    if meta.mode() & 0o777 != 0o600 || meta.uid() != directory.uid() {
+        return Err(Refusal::Denied);
+    }
+    file.write_all(body)
+        .and_then(|()| file.sync_all())
+        .map_err(|_| Refusal::StorageBlocked)?;
+    let source = CString::new(project::descriptor(&file)).map_err(|_| Refusal::Invalid)?;
+    let name = CString::new(name).map_err(|_| Refusal::Invalid)?;
+    // SAFETY: both paths are terminated, both files stay open for the call.
+    // Only the source descriptor is followed; linkat never replaces a name.
+    if unsafe {
+        libc::linkat(
+            libc::AT_FDCWD,
+            source.as_ptr(),
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            libc::AT_SYMLINK_FOLLOW,
+        )
+    } != 0
+    {
+        return Err(
+            if io::Error::last_os_error().kind() == io::ErrorKind::AlreadyExists {
+                Refusal::Conflict
+            } else {
+                Refusal::StorageBlocked
+            },
+        );
+    }
+    dir.sync_all().map_err(|_| Refusal::Unknown)?;
+    Ok(json!({"saved":true, "path":path, "bytes":body.len()}))
+}

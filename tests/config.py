@@ -123,6 +123,82 @@ class Config(unittest.TestCase):
         explanation = self.config('explain', 'navigation.park_seconds')
         self.assertEqual(explanation['origins'], {'navigation.park_seconds': 'profile'})
 
+    def test_draft_export_is_offline_and_only_adds_or_updates_explicit_shortcuts(self):
+        self.path.parent.mkdir(parents=True)
+        installed = self.home / 'managed.toml'
+        installed.write_bytes(b'schema=99 # unreadable on purpose')
+        self.path.symlink_to(installed)
+        draft = '# private note\nschema=1\n[navigation]\npark_seconds=108\n[bindings]\n"alt+z"="pane.zoom"\n"leader %"="split.right"'
+        fresh = self.config('export', 'draft', data=draft.encode())['source']
+        self.assertNotIn('private note', fresh)
+        self.assertIn('daily-1', fresh)
+        self.assertEqual(self.config('check', '-', data=fresh.encode())['intent'],
+                         self.config('check', '-', data=draft.encode())['intent'])
+        def update(text, source=draft, failure=None):
+            return self.config('export', 'bindings', data=json.dumps(dict(source=source, incoming=text)).encode(), failure=failure)
+        target = FIRST.decode() + '[bindings] # work\r\n"Control-B"="leader"\r\n"Alt+z" = "pane.next" # zoom\r\n"alt+k"="palette"'
+        merged = update(target)
+        expected = target.replace('work\r\n', 'work\r\n"leader shift+5" = "split.right"\r\n').replace('pane.next', 'pane.zoom')
+        self.assertEqual(merged, dict(source=expected, added=1, changed=1))
+        self.assertEqual(update(expected), dict(source=expected, added=0, changed=0))
+        self.assertEqual(update(target, 'schema=1')['source'], target)
+        for fragment in ['bindings."alt+z"="pane.next" # keep', 'bindings={"alt+z"="pane.next"} # keep', '']:
+            result = update('schema=1\n' + fragment)['source']
+            if fragment:
+                self.assertIn('# keep', result)
+            report = self.config('check', '-', data=result.encode())['intent']
+            self.assertEqual(report['bindings']['alt+z'], 'pane.zoom')
+            self.assertEqual(report['bindings']['leader shift+5'], 'split.right')
+            self.assertEqual(report['navigation']['park_seconds'], 600)
+        update(target, 'schema=1\n[bindings]\n"ctrl+a"="leader"', 'one direct chord')
+        update('schema=1\n[bindings]\n"primary+k"="palette"',
+               'schema=1\n[bindings]\n"ctrl+shift+k"="pane.next"', 'duplicate physical chord')
+        update('schema=2', failure='unsupported schema')
+        update(target, 'schema=2', 'unsupported schema')
+        update('schema=1\n#'.ljust(256 * 1024), failure='edited profile exceeds')
+        update(target, 'x' * (256 * 1024 + 1), 'profile exceeds')
+        self.config('export', 'draft', data=b'\xff', failure='UTF-8')
+        self.assertTrue(self.path.is_symlink())
+        self.assertEqual(installed.read_bytes(), b'schema=99 # unreadable on purpose')
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+    def test_private_profile_copy_binds_bytes_and_folder_and_never_replaces(self):
+        folder = self.home / 'copies'
+        folder.mkdir(mode=0o700)
+        link = self.home / 'folder'
+        link.symlink_to(folder)
+        path = folder / 'gentrix-profile.toml'
+        def refuse(*args, data=FIRST, reason):
+            result = self.invoke('export', *args, data=data)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(json.loads(result.stdout), {'refused': reason})
+        refuse('review', link, data=b'schema=8', reason='invalid')
+        refuse('review', link, data=b'#' * (256 * 1024 + 1), reason='exhausted')
+        folder.chmod(0o770)
+        refuse('review', link, reason='denied')
+        folder.chmod(0o700)
+        plan = self.config('export', 'review', link, data=FIRST)
+        self.assertEqual(plan['path'], str(path))
+        args = ('save', link, plan['review'])
+        refuse(*args, data=FIRST.replace(b'\r\n', b'\n'), reason='stale')
+        moved = folder.rename(self.home / 'original')
+        folder.mkdir(mode=0o700)
+        refuse(*args, reason='stale')
+        self.assertFalse(any(moved.iterdir()) or any(folder.iterdir()))
+        args = ('save', link, self.config('export', 'review', link, data=FIRST)['review'])
+        path.symlink_to(self.home / 'absent')
+        refuse(*args, reason='conflict')
+        self.assertTrue(path.is_symlink())
+        self.assertFalse(path.exists())
+        path.unlink()
+        self.assertTrue(self.config('export', *args, data=FIRST)['saved'])
+        self.assertEqual(path.read_bytes(), FIRST)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        refuse(*args, reason='conflict')
+        refuse('review', folder, data=NEXT, reason='conflict')
+        self.assertEqual(path.read_bytes(), FIRST)
+        self.assertFalse(self.path.exists())
+
     def test_leader_contexts_come_from_surviving_followups_not_direct_bindings(self):
         base = b'''schema=1
 [bindings]

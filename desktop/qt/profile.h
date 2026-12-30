@@ -37,6 +37,7 @@ struct ShortcutOverride {
 void openProfile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
                  const QString &setting, const QString &action, ShortcutOverride shortcuts, GuideBar &guide);
 
+void exportProfile(QWidget *parent, ProfileDraft *draft, const QByteArray &source);
 void compareSetups(QWidget *parent, const QJsonObject &instance);
 
 // The returned function requests a fresh read even if file watching failed.

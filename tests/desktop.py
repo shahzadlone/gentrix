@@ -1822,6 +1822,26 @@ while True:
         self.assertEqual(self.cli('capture', pane), 'left日right')
         self.assertIn('ctrl+b', (self.root / 'managed.toml').read_text())
 
+    def test_export_unsaved_profile_and_update_a_copy_without_applying_or_rearming(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        managed = self.root / 'managed.toml'
+        source = b'schema=1\n# installed\n'
+        managed.write_bytes(source)
+        profile.symlink_to(managed)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--profile-export', pane], env=env, cwd=self.root, timeout=25, check=True)
+        self.assertTrue(profile.is_symlink())
+        self.assertEqual(managed.read_bytes(), source)
+        expected = (b'schema=1\r\n[bindings] # work\r\n"Alt+z" = "pane.zoom" # my key\r\n'
+                    b'"ctrl+b"="leader"\r\n[navigation]\r\npark_seconds=83')
+        self.assertEqual((self.root / 'gentrix-profile.toml').read_bytes(), expected)
+        self.assertEqual(self.cli('capture', pane), 'kept')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_shortcut_inspector_matches_terminal_only_leader_and_proposed_contexts(self):
         pane = self.cli('open', '--', '/bin/cat')
         profile = self.root / '.config/gentrix/gentrix.toml'

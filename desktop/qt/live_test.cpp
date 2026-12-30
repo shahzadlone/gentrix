@@ -11454,6 +11454,92 @@ private slots:
         QTRY_VERIFY(shell->toPlainText().count("gx-ready>") >= 2);
     }
 
+    void profileExport()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *screen = desk->findChild<QWidget *>(panes.last())->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(screen, "kept");
+        desk->findChild<QPushButton *>("profileSettings")->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "profileDialog");
+        auto *source = dialog->findChild<QPlainTextEdit *>("profileSource");
+        auto *start = dialog->findChild<QPushButton *>("profileExport");
+        QTRY_VERIFY(start && start->isEnabled() && source->toPlainText().contains("installed"));
+        const QString draft = "schema=1\n# personal\n[navigation]\npark_seconds=119\n[bindings]\n\"alt+z\"=\"pane.zoom\"";
+        source->setPlainText(draft);
+        QApplication::clipboard()->setText("unchanged");
+        start->click();
+        auto *choices = QApplication::activeModalWidget();
+        QVERIFY(choices && choices->objectName() == "profileExportDialog");
+        auto *exact = choices->findChild<QPushButton *>("exportExact");
+        auto *merge = choices->findChild<QPushButton *>("exportBindings");
+        auto *other = choices->findChild<QPlainTextEdit *>("exportIncoming");
+        auto *status = choices->findChild<QLabel *>("profileExportStatus");
+        QVERIFY(exact && merge && other && status && !merge->isEnabled());
+        const auto path = QDir::home().absoluteFilePath("gentrix-profile.toml");
+        exact->click();
+        QTRY_VERIFY2(QApplication::activeModalWidget() != choices, qPrintable(status->text()));
+        auto *copy = QApplication::activeModalWidget();
+        QVERIFY(copy && copy->objectName() == "profileSaveCopy");
+        auto *preview = copy->findChild<QPlainTextEdit *>("exportReport");
+        QVERIFY(preview->isReadOnly() && preview->toPlainText().contains("119"));
+        QVERIFY(!preview->toPlainText().contains("personal") && preview->toPlainText().contains("daily-1"));
+        copy->findChild<QPushButton *>("exportReview")->click();
+        QTRY_VERIFY(copy->findChild<QPushButton *>("exportSave")->isEnabled());
+        QTest::keyClick(copy, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), choices);
+        QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+        QVERIFY(!QFile::exists(path));
+        other->setPlainText("schema=2");
+        merge->click();
+        QTRY_VERIFY(status->text().contains("unsupported schema"));
+        const QString target = "schema=1\r\n[bindings] # work\r\n\"Alt+z\" = \"pane.next\" # my key\r\n"
+                               "\"ctrl+b\"=\"leader\"\r\n[navigation]\r\npark_seconds=83";
+        QApplication::clipboard()->setText(target);
+        other->selectAll();
+        other->paste();
+        merge->click();
+        other->insertPlainText("\n# newer input");
+        QTRY_VERIFY(merge->isEnabled());
+        QCOMPARE(QApplication::activeModalWidget(), choices);
+        other->selectAll();
+        other->paste();
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(choices->grab().save(capture + ".export-profile.png", "PNG"));
+        merge->click();
+        QTRY_VERIFY2(QApplication::activeModalWidget() != choices, qPrintable(status->text()));
+        copy = QApplication::activeModalWidget();
+        QVERIFY(copy && copy->findChild<QLabel *>("exportScope")->text().contains("1 changed"));
+        preview = copy->findChild<QPlainTextEdit *>("exportReport");
+        QVERIFY(preview->isReadOnly() && preview->toPlainText().contains("pane.zoom") && preview->toPlainText().contains("# my key"));
+        auto *save = copy->findChild<QPushButton *>("exportSave");
+        auto *progress = copy->findChild<QLabel *>("exportStatus");
+        QVERIFY(!save->isEnabled());
+        copy->findChild<QPushButton *>("exportReview")->click();
+        QTRY_VERIFY2(save->isEnabled(), qPrintable(progress->text()));
+        QVERIFY(progress->text().contains(path));
+        if (!capture.isEmpty())
+            QVERIFY(copy->grab().save(capture + ".save-profile.png", "PNG"));
+        save->click();
+        QTRY_VERIFY2(progress->text().contains("Saved locally"), qPrintable(progress->text()));
+        QVERIFY(!save->isEnabled());
+        QTest::keyClick(copy, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), choices);
+        QCOMPARE(QApplication::clipboard()->text(), target);
+        QCOMPARE(source->toPlainText(), draft);
+        exact->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() != choices);
+        source->appendPlainText("# new draft");
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+    }
+
     void keyContexts()
     {
         auto desk = makeDesk({}, false);
@@ -19384,6 +19470,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "rearrangeExisting"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--profile-export")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "profileExport"});
     if (test.panes.size() == 2 && test.panes.first() == "--key-contexts")
         return QTest::qExec(&test, QStringList{app.applicationName(), "keyContexts"});
     if (test.panes.size() == 5 && test.panes.first() == "--bindings") {

@@ -2,6 +2,7 @@
 mod compare;
 mod display;
 mod edit;
+mod export;
 mod import;
 mod keyboard;
 mod list_keys;
@@ -373,6 +374,9 @@ pub fn run(args: &[String]) -> io::Result<()> {
     };
     match command.as_str() {
         "compare-setups" => return setup::compare(args),
+        "export" if path.is_none() && !matches!(args, [flag] if flag == "--exact") => {
+            return export::run(args);
+        }
         "import" if args.first().is_some_and(|s| s == "stage") => return import::stage(&args[1..]),
         "list-keys" => return list_keys::run(args),
         "appearance" => return display::run(display::Editor::Appearance, args),
@@ -461,10 +465,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
         ("export", [flag]) if flag == "--exact" => {
             let active = Active::read(&file)?;
             active.valid()?;
-            print!(
-                "{}",
-                toml::to_string(&active.value.intent).map_err(io::Error::other)?
-            );
+            print!("{}", export::exact(&active.value)?);
             Ok(())
         }
         ("explain", [key]) => {

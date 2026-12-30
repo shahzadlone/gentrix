@@ -218,6 +218,11 @@ public:
         box->setContentsMargins(16, 14, 16, 14);
         auto *header = new QHBoxLayout;
         header->addWidget(path, 1);
+        connect(exportCopy, &QPushButton::clicked, this, [this] {
+            if (const auto bytes = draftBytes())
+                exportProfile(this, source, *bytes);
+        });
+        header->addWidget(exportCopy);
         auto *compare = button("compareSetups", "Compare setups…");
         connect(compare, &QPushButton::clicked, this, [this, instance] { compareSetups(this, instance); });
         header->addWidget(compare);
@@ -440,6 +445,7 @@ private:
         const bool ready = !busy && !current.isEmpty();
         updateResetKey();
         source->setReadOnly(!ready || isRollback());
+        exportCopy->setEnabled(ready && !isRollback());
         importGroups->setEnabled(ready && !isRollback());
         importFile->setEnabled(ready && !isRollback());
         editKeys->setEnabled(ready && !isRollback());
@@ -809,6 +815,7 @@ private:
     QLabel *path = label("profilePath"), *digest = label("profileDigest"), *warning = label("profileWarning");
     QLabel *status = label("profileStatus"), *sourceTitle = new QLabel, *count = new QLabel;
     QPushButton *importGroups = button("profileImportSettings", "Import settings…");
+    QPushButton *exportCopy = button("profileExport", "Export copy…");
     QPushButton *importFile = button("profileImport", "Import whole file…"), *plan = button("profilePlan", "Review changes");
     QPushButton *rollback = button("profileRollback", "Review rollback"), *apply = button("profileApply", "Apply replacement");
     QPushButton *closeButton = button("profileClose", "Close");
