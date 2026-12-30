@@ -1419,7 +1419,7 @@ struct Visit {
     OutputAnchor anchor;
 };
 
-enum class Direction { Jump, Back, Forward, Recent };
+enum class Direction { Jump, Back, Forward, Recent, Recover };
 struct Travel {
     Visit from, to;
     Direction direction;
@@ -1759,10 +1759,10 @@ public:
                 order.append(ticket.task);
             searchTasks(search->window(), keeper, scope, order, windowNames(true), this->fence.keys->listKeys("search"),
                         [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedMap,
-                        [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab) {
+                        [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab, SearchFilter selection) {
                 const auto layout = snapshot["layout"].toObject();
                 if (busy || locate(layout, target.pane()) != target || !layout["tabs"].toArray().contains(tab)) return false;
-                reviewHolds(dialog, target);
+                reviewHolds(dialog, {target, std::move(selection)});
                 return true;
             }, [this](Ticket ticket, SearchFilter selection) {
                 travel({std::move(ticket), std::move(selection)}, Direction::Jump);
@@ -3090,7 +3090,7 @@ private:
 
     void recordDeparture(Visit origin, Direction direction)
     {
-        if (direction == Direction::Jump || direction == Direction::Recent)
+        if (direction != Direction::Back && direction != Direction::Forward)
             future.clear();
         auto &stack = direction == Direction::Back ? future : past;
         if (stack.size() == 64)
@@ -3188,21 +3188,28 @@ private:
         last->setEnabled(previousTask());
     }
 
-    void reviewHolds(QWidget *parent, const Ticket &target)
+    void reviewHolds(QWidget *parent, const Visit &reviewed)
     {
         const auto layout = snapshot["layout"].toObject();
         const auto home = layout["space"].toString();
         const auto access = readOnly ? ShelfAccess::Observe : storageBlocked ? ShelfAccess::StorageBlocked : ShelfAccess::Edit;
-        const auto selected = target.pane();
-        showShelf(parent, layout, currentSpace, access, target, [this, selected](const QJsonObject &tab) {
+        const auto selected = reviewed.ticket.pane();
+        showShelf(parent, layout, currentSpace, access, reviewed.ticket, [this, selected](const QJsonObject &tab) {
             const auto *page = cached.value(tab["id"].toString());
             return Page::diagram(pages->window()->palette(), tab, true, page, selected, {}, QSize(180, 104));
-        }, [this, home, selected](const QJsonObject &tab) {
+        }, [this, home, reviewed](const QJsonObject &tab) {
             const auto id = tab["id"].toString();
-            const auto *prior = cached.value(id);
-            const auto pane = !selected.isEmpty() ? selected : prior ? prior->current : paneId(tab["root"]);
+            auto pane = reviewed.ticket.pane();
+            std::optional<Travel> route;
+            if (!pane.isEmpty()) {
+                route = Travel{here(), reviewed, Direction::Recover};
+            } else if (const auto *prior = cached.value(id)) {
+                if (!prior->collapsed()) pane = prior->current;
+            } else {
+                pane = paneId(tab["root"]);
+            }
             const auto hold = tab["hold"].toObject()["operation"].toString();
-            run({"recover", id, tab["revision"].toString(), hold}, pane, visit, {}, false, tab["space"].toString(home));
+            run({"recover", id, tab["revision"].toString(), hold}, pane, visit, {}, false, tab["space"].toString(home), route);
         }, [this, home](const QJsonObject &tab) {
             const auto *row = rows.value(tab["space"].toString(home));
             reviewEnd(parked->window(), tab, row->data(Qt::UserRole + 1).toString(),
@@ -3301,7 +3308,8 @@ private:
         busy = true;
         // Background reads reconcile against the space selected at delivery.
         // Disabling the rail mid-read would move focus to an unrelated action.
-        browsingAllowed = automatic || route.has_value();
+        const bool navigation = route && route->direction != Direction::Recover;
+        browsingAllowed = automatic || navigation;
         controls();
         const auto operation = HoldReceipt::address(args);
         auto *proc = new QProcess(this);
@@ -3313,10 +3321,10 @@ private:
             }
         });
         connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, operation, receipt, automatic, destination,
-                issued = visit, style = styleRevision, route, launch, transfer](int code, QProcess::ExitStatus status) {
+                issued = visit, style = styleRevision, route, navigation, launch, transfer](int code, QProcess::ExitStatus status) {
             proc->deleteLater();
             busy = browsingAllowed = false;
-            if (route && (intent != visit || interacting())) {
+            if (navigation && (intent != visit || interacting())) {
                 controls();
                 return;
             }
@@ -3344,7 +3352,7 @@ private:
                 const auto accepted = HoldReceipt::read(args, operation, out, snapshot["layout"].toObject());
                 if (accepted.operation.isEmpty())
                     return error("Result not confirmed. Inspect operation " + operation + " before trying again.");
-                run({"tabs"}, select, issued, accepted, false, destination);
+                run({"tabs"}, select, issued, accepted, false, destination, route);
                 return;
             }
             if (args[0] == "allocate" || args[0] == "recovery-shell") {
@@ -3426,10 +3434,21 @@ private:
             snapshot = data;
             if (!ready || args[0] == "reconnect")
                 pressure->follow(layout["instance"].toObject());
-            if (route) {
+            if (navigation) {
                 arrive(*route);
                 watch();
                 return;
+            }
+            // The keeper can recover a tab even after the user has moved on.
+            // Only a verified, still-wanted arrival changes private history.
+            if (route && follow && receipt.recovering) {
+                const auto &origin = route->from;
+                if (!origin.ticket.tab.isEmpty() || origin.ticket.space != destination)
+                    recordDeparture(origin, Direction::Recover);
+                else
+                    future.clear(); // The recovery itself filled the empty origin.
+                filter = route->to.filter;
+                if (filter.state == "Parked") filter.state = "Open";
             }
             const bool startup = args[0] == "desk" && data.contains("allocation");
             const auto request = startup ? data["allocation"].toObject() : launch.result;
@@ -3690,8 +3709,8 @@ private:
                 page->requestWriters();
                 // Inserting the page into an empty stack can transiently
                 // focus its root. Restore the split chosen before insertion;
-                // an all-minimized tab must instead keep its tray.
-                if (page->collapsed())
+                // an all-minimized tab keeps its tray unless Search named a pane.
+                if (select.isEmpty())
                     page->button->click();
                 else
                     page->select(select);

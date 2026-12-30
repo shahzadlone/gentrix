@@ -647,7 +647,7 @@ public:
         hold->hide();
         actions->addWidget(hold);
         activation.bind(hold, [this, parked = std::move(parked)] {
-            if (!parked(this, current, tabs.value(current.tab))) {
+            if (!parked(this, current, tabs.value(current.tab), returnPoint())) {
                 query->setFocus();
                 hold->setEnabled(false);
                 preview->appendPlainText("The desk changed. Close Search and refresh before reviewing this hold.");

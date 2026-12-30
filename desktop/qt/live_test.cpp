@@ -957,6 +957,30 @@ private slots:
             QVERIFY(split->isEnabled());
             QTest::keyClicks(first, "restored");
             QTRY_COMPARE(first->document()->firstBlock().text(), "draftrestored");
+            // The same tray, but this time explicitly select a pane in Search.
+            key(Qt::Key_N);
+            QTRY_VERIFY(list->hasFocus() && !first->isVisible());
+            park->click();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            approve = QApplication::activeModalWidget()->findChild<QPushButton *>("parkConfirm");
+            QTRY_VERIFY(approve->isEnabled());
+            approve->click();
+            QTRY_VERIFY(shelf->isVisible() && shelf->isEnabled() && !list->isVisible());
+            desk->findChild<QPushButton *>("searchTasks")->click();
+            auto *search = QApplication::activeModalWidget();
+            auto *inspect = search->findChild<QPushButton *>("searchParked");
+            QTRY_VERIFY(inspect->isVisible());
+            inspect->click();
+            recover = QApplication::activeModalWidget()->findChild<QPushButton *>("shelfRecover");
+            QTRY_VERIFY(recover->isEnabled());
+            recover->click();
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(first->hasFocus() && first->testAttribute(Qt::WA_InputMethodEnabled));
+            QVERIFY(!list->isVisible() && split->isEnabled());
+            QVERIFY(!desk->findChild<QPushButton *>("navigateBack")->isEnabled());
+            QTest::keyClicks(first, "again");
+            QTRY_COMPARE(first->document()->firstBlock().text(), "draftrestoredagain");
             return;
         }
         auto *top = screen(1), *bottom = screen(2);
@@ -9781,6 +9805,7 @@ private slots:
     void searchHold()
     {
         const bool stale = panes[1] == "stale";
+        const bool newer = panes[1] == "newer";
         auto desk = makeDesk({}, false);
         desk->resize(1280, 760);
         desk->show();
@@ -9807,7 +9832,10 @@ private slots:
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(origin->hasFocus());
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
         for (int visit = 0; visit < 2; ++visit) {
+            QVERIFY(!back->isEnabled() && !forward->isEnabled());
             QTest::keyClick(origin, Qt::Key_O, Qt::AltModifier);
             auto *search = QApplication::activeModalWidget();
             QVERIFY(search && search->objectName() == "taskSearch");
@@ -9855,6 +9883,16 @@ private slots:
                 const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
                 if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".search-hold.png", "PNG"));
                 recover->click();
+                QVERIFY(!back->isEnabled() && !shelf->isEnabled());
+                if (newer) {
+                    // Deliver window activation after the nested modal closes,
+                    // but not the QProcess notifications for the recovery.
+                    desk->activateWindow();
+                    QCoreApplication::processEvents(QEventLoop::ExcludeSocketNotifiers);
+                    origin->setFocus();
+                    QVERIFY(origin->hasFocus() && !shelf->isEnabled());
+                    QTest::keyClicks(origin, "-newer");
+                }
                 break;
             }
             QTest::keyClick(cancel, Qt::Key_Escape);
@@ -9870,13 +9908,42 @@ private slots:
             QTest::keyClicks(origin, "-after > proof");
             QTest::keyClick(origin, Qt::Key_Return);
             QTRY_VERIFY(QFile::exists("proof"));
+            QTest::keyClicks(origin, "echo ticket");
+            QTRY_VERIFY(origin->toPlainText().contains("echo ticket"));
         }
         QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        if (newer) {
+            QTRY_VERIFY(shelf->isEnabled());
+            QVERIFY(!back->isEnabled() && !forward->isEnabled() && origin->hasFocus());
+            QVERIFY(!desk->findChild<QWidget *>(panes[3]));
+            QTest::keyClicks(origin, " > ticket");
+            QTest::keyClick(origin, Qt::Key_Return);
+            QTRY_VERIFY(QFile::exists("ticket"));
+            return;
+        }
         QTRY_VERIFY(desk->findChild<QWidget *>(panes[3]));
         auto *right = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
         QTRY_VERIFY(right->hasFocus() && right->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(back->isEnabled() && !forward->isEnabled());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus() && forward->isEnabled());
+        QTest::keyClicks(origin, "-returned > ticket");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("ticket"));
+        forward->click();
+        QTRY_VERIFY(right->hasFocus() && back->isEnabled());
+        QTest::keyClick(right, Qt::Key_O, Qt::AltModifier);
+        auto *again = QApplication::activeModalWidget();
+        QVERIFY(again && again->objectName() == "taskSearch");
+        QCOMPARE(again->findChild<QLineEdit *>("searchQuery")->text(), panes[3]);
+        QCOMPARE(again->findChild<QComboBox *>("searchState")->currentText(), "Open");
+        QTRY_VERIFY(again->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[3]));
+        QTest::keyClick(again, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(right->hasFocus());
         QTest::keyClicks(right, "continued > recovered");
         QTest::keyClick(right, Qt::Key_Return);
         QTRY_VERIFY(QFile::exists("recovered"));

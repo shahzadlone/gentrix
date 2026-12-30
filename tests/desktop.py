@@ -1158,10 +1158,10 @@ os.write(1, b'\x1b]2;done\x07complete')
                env=dict(self.env, QT_QPA_PLATFORM='offscreen'), cwd=self.root, timeout=30, check=True)
         new = self.status(pane)
         self.assertEqual((new['target'], new['pid']), (old['target'], old['pid']))
-        self.assertEqual(new['grants']['writer']['generation'], '2')
-        self.assertEqual(self.cli('capture', pane), 'draftrestored')
+        self.assertEqual(new['grants']['writer']['generation'], '3')
+        self.assertEqual(self.cli('capture', pane), 'draftrestoredagain')
         tab, = json.loads(self.cli('tabs'))['layout']['tabs']
-        self.assertEqual(tab['revision'], '3')
+        self.assertEqual(tab['revision'], '5')
         self.assertIsNone(tab.get('hold'))
 
     def test_window_placement_is_local_and_preserves_the_shared_dock(self):
@@ -2685,7 +2685,16 @@ with open('typed', 'wb', buffering=0) as out:
         current = {t['id']: t for t in json.loads(self.cli('parked'))['layout']['tabs']}
         if mode == 'recover':
             self.assertNotIn(address['tab'], current)
+            self.assertEqual((self.root / 'ticket').read_text(), 'ticket-returned\n')
+            # The command prefix was written through a separate CLI grant.
+            self.assertEqual(int(self.status(pane)['grants']['writer']['generation']),
+                             int(before['grants']['writer']['generation']) + 1)
             self.assertEqual((self.root / 'recovered').read_text(), f"{before['pid']} re-continued\n")
+        elif mode == 'newer':
+            self.assertNotIn(address['tab'], current)
+            self.assertEqual((self.root / 'ticket').read_text(), 'ticket-newer\n')
+            self.assertEqual(self.status(pane)['grants'], before['grants'])
+            self.assertFalse((self.root / 'recovered').exists())
         else:
             self.assertNotEqual(current[address['tab']]['hold']['operation'], hold)
             self.assertEqual(self.status(pane)['grants'], before['grants'])
@@ -2693,6 +2702,9 @@ with open('typed', 'wb', buffering=0) as out:
 
     def test_search_hold_preserves_the_chosen_split_through_review_and_recovery(self):
         self.search_hold('recover')
+
+    def test_search_hold_newer_input_wins_without_losing_the_real_recovery(self):
+        self.search_hold('newer')
 
     def test_search_hold_refuses_recovery_followed_by_a_new_hold_of_the_same_jobs(self):
         self.search_hold('stale')

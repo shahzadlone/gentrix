@@ -48,7 +48,7 @@ struct SearchFilter {
 // Read-only sample. No lookup, process scan, jump or clipboard actions.
 QWidget *practiceSearch(const QString &query, const QJsonArray &records, const Ticket &origin);
 using PreviewMap = std::function<QIcon(const QJsonObject &, const QString &)>;
-using ParkedPreview = std::function<bool(QDialog *, const Ticket &, const QJsonObject &)>;
+using ParkedPreview = std::function<bool(QDialog *, const Ticket &, const QJsonObject &, SearchFilter)>;
 void searchTasks(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
                  PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump);
