@@ -4,10 +4,11 @@ use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::{
     env,
+    ffi::CStr,
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Read, Write},
     os::{
-        fd::{AsRawFd, BorrowedFd},
+        fd::{AsRawFd, BorrowedFd, FromRawFd},
         unix::{
             fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt},
             net::{UnixListener, UnixStream},
@@ -23,6 +24,30 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+/// Resolve a relative path within one pinned mount, without following links.
+pub fn open_at(root: &File, path: &CStr, flags: i32, mode: u64) -> io::Result<File> {
+    // SAFETY: open_how consists of integer fields. Unused fields must be zero.
+    let mut how: libc::open_how = unsafe { std::mem::zeroed() };
+    how.flags = (flags | libc::O_CLOEXEC) as u64;
+    how.mode = mode;
+    how.resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV;
+    // SAFETY: the descriptor and NUL-terminated path live through the syscall.
+    let fd = unsafe {
+        libc::syscall(
+            libc::SYS_openat2,
+            root.as_raw_fd(),
+            path.as_ptr(),
+            &how,
+            size_of_val(&how),
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: successful openat2 transferred a new descriptor to this call.
+    Ok(unsafe { File::from_raw_fd(fd as i32) })
+}
 
 pub fn nonce() -> io::Result<u128> {
     let mut bytes = [0; 16];
@@ -455,6 +480,7 @@ fn method(action: &Action) -> &'static str {
         Action::Destinations {} => "task.search",
         Action::Processes { .. } => "run.processes",
         Action::Resources { .. } => "run.resources",
+        Action::Memory { .. } => "run.memory",
         Action::Retention { .. } => "pane.retention",
         Action::ReleaseCache(_) => "viewport.release",
         Action::ViewportCache {} => "viewport.cache",
@@ -971,6 +997,7 @@ impl Peer {
                         | "viewport.echo"
                         | "viewport.images"
                         | "run.resources"
+                        | "run.memory"
                         | "pane.retention"
                         | "viewport.release"
                         | "viewport.cache"

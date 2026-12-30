@@ -134,6 +134,10 @@ fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> O
             format!("health --redacted {owner}"),
             "Count-only report. No upload.",
         ),
+        "run.memory" if scope.is_none() => (
+            format!("memory {owner}"),
+            "Local host and keeper cgroup. Not a task budget.",
+        ),
         "run.resources" if scope.is_none() => (
             format!("resources {owner}"),
             "Compare all layout tasks on this keeper, not just the current space. No attachment or control.",
@@ -181,6 +185,10 @@ fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> O
                 "run.processes" => (
                     format!("jobs task:{task} {pin}"),
                     "Process ancestry can be incomplete.",
+                ),
+                "run.memory" => (
+                    format!("memory task:{task} {pin}"),
+                    "Host and leader cgroup. May include other tasks and exclude descendants.",
                 ),
                 "run.resources" => (
                     format!("jobs task:{task} --resources {pin}"),

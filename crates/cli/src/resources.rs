@@ -7,6 +7,7 @@ struct Report {
     instance: Instance,
     revision: Revision,
     incomplete: bool,
+    memory: Option<Box<MemorySample>>,
     tasks: Vec<Task>,
 }
 
@@ -141,6 +142,28 @@ fn retention(client: &mut Client, target: Target) -> io::Result<Option<Retained>
     }))
 }
 
+fn read_memory(client: &mut Client, target: Option<Target>) -> io::Result<Box<MemorySample>> {
+    let Outcome::Memory(sample) = tabs::checked(client, Action::Memory { target })? else {
+        return Err(invalid());
+    };
+    if sample.instance != client.instance()
+        || sample.target != target
+        || sample.start_ms > sample.end_ms
+        || sample.leader_exited.is_some() != target.is_some()
+        || (sample.leader_exited == Some(true) && sample.scope.is_some())
+    {
+        return Err(invalid());
+    }
+    Ok(sample)
+}
+
+pub(super) fn memory(client: &mut Client, target: Option<Target>) -> io::Result<()> {
+    let sample = read_memory(client, target)?;
+    let mut out = io::stdout().lock();
+    serde_json::to_writer(&mut out, &sample)?;
+    writeln!(out)
+}
+
 pub(super) fn run(client: &mut Client) -> io::Result<()> {
     if !client.supports("run.resources") {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));
@@ -157,6 +180,7 @@ pub(super) fn run(client: &mut Client) -> io::Result<()> {
         instance: layout.instance,
         revision: layout.revision,
         incomplete: false,
+        memory: None,
         tasks: Vec::with_capacity(bindings.len()),
     };
     let retain = client.supports("pane.retention");
@@ -213,6 +237,15 @@ pub(super) fn run(client: &mut Client) -> io::Result<()> {
     }
     for pane in &layout.closed {
         observe(pane.target, pane.space, pane.tab, pane.revision, "removed")?;
+    }
+
+    if client.supports("run.memory") {
+        let sample = read_memory(client, None)?;
+        if sample.start_ms < observed {
+            return Err(invalid());
+        }
+        observed = sample.end_ms;
+        report.memory = Some(sample);
     }
 
     // Hold back the entire report until the exact layout (including its

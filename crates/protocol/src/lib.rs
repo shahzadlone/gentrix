@@ -80,6 +80,7 @@ mod events;
 mod gents;
 mod images;
 mod layout;
+mod memory;
 mod project;
 mod reports;
 mod task;
@@ -88,6 +89,7 @@ pub use events::*;
 pub use gents::*;
 pub use images::*;
 pub use layout::*;
+pub use memory::*;
 pub use project::*;
 pub use reports::*;
 pub use task::*;
@@ -584,6 +586,9 @@ pub enum Action {
     Resources {
         target: Target,
     },
+    Memory {
+        target: Option<Target>,
+    },
     Retention {
         target: Target,
     },
@@ -869,6 +874,7 @@ pub enum Outcome {
         purposes: Vec<(TaskId, String)>,
     },
     Processes(Box<ProcessTree>),
+    Memory(Box<MemorySample>),
     Reports(Box<ProgramReports>),
     Viewport(Box<Viewport>),
     Snapshot {

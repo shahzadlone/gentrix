@@ -202,6 +202,78 @@ exit 23
         self.cli('resources', '--instance', owner['boot'], '1' * 32, failure='Stale')
         self.assertEqual(self.status(other)['grants'], held['grants'])
 
+    def test_memory_scope_stays_bound_to_the_original_leader(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from events import Events
+        pane = self.cli('open', '--purpose', 'private-leader', '--', '/bin/cat')
+        status = self.status(pane)
+        target = status['target']
+        owner = target['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        task = 'task:' + json.loads(self.cli('address', pane))['task']
+        rpc = Events.connect(self, ['run.memory'])
+        wrong = dict(target, occupant='2')
+        self.assertEqual(rpc(memory={'target': wrong}), {'refused': 'stale'})
+        self.cli('memory', task, '--target', json.dumps(wrong), failure='Stale')
+        self.cli('memory', '--instance', owner['boot'], '1' * 32, failure='Stale')
+        args = ('memory', task, '--target', json.dumps(target), *guard)
+        before = time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1_000_000
+        raw = self.cli(*args)
+        after = time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1_000_000
+        for secret in ('private', str(self.root), 'executable', 'grants', 'purpose', 'user.slice', '/sys/'):
+            self.assertNotIn(secret, raw)
+        sample = json.loads(raw)
+        self.assertEqual(sample['instance'], owner)
+        self.assertEqual(sample['target'], target)
+        self.assertFalse(sample['leaderExited'])
+        self.assertTrue(before <= int(sample['startMs']) <= int(sample['endMs']) <= after)
+        host = sample['host']
+        mem = {line.split()[0]: int(line.split()[1]) for line in Path('/proc/meminfo').read_text().splitlines()}
+        self.assertEqual(int(host['totalBytes']), mem['MemTotal:'] * 1024)
+        self.assertEqual(int(host['swapTotalBytes']), mem['SwapTotal:'] * 1024)
+        self.assertLessEqual(0, int(host['availableBytes']))
+        self.assertLessEqual(int(host['swapFreeBytes']), int(host['swapTotalBytes']))
+        psi = Path('/proc/pressure/memory')
+        if psi.is_file():
+            for line in psi.read_text().splitlines():
+                record = host['stalls'][line.split()[0]]
+                self.assertLessEqual(int(record['totalUs']), int(line.split('total=')[1]))
+                self.assertTrue(0 <= record['avg10BasisPoints'] <= 10000)
+        placement = Path(f"/proc/{status['pid']}/cgroup").read_text().strip()
+        root = Path('/sys/fs/cgroup')
+        leaf = root / placement.removeprefix('0::/')
+        if placement.startswith('0::/') and '..' not in leaf.parts and (leaf / 'memory.current').is_file():
+            scope = sample['scope']
+            self.assertTrue(scope['keeperInLeaf'])
+            self.assertEqual(len(scope['groups']), len(leaf.relative_to(root).parts) + 1)
+            for level in scope['groups']:
+                self.assertEqual((int(level['device']), int(level['inode'])), (leaf.stat().st_dev, leaf.stat().st_ino))
+                for name, key in [('memory.high', 'high'), ('memory.max', 'max'), ('memory.swap.max', 'swapMax')]:
+                    path = leaf / name
+                    if path.is_file():
+                        control = path.read_text().strip()
+                        self.assertEqual(level[key], 'max' if control == 'max' else {'bytes': control})
+                if (leaf / 'memory.current').is_file():
+                    self.assertGreater(int(level['currentBytes']), 0)
+                leaf = leaf.parent
+        report = json.loads(self.cli('resources', *guard))['memory']
+        self.assertIsNone(report['target'])
+        self.assertIsNone(report['leaderExited'])
+        self.assertEqual(report['instance'], owner)
+        self.assertEqual(self.status(pane)['grants'], status['grants'])
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            reads = [pool.submit(self.cli, *args) for _ in range(6)]
+            self.cli('send', pane, data=b'still-interactive\n')
+            self.cli('wait-output', pane, '3', '--screen', 'still-interactive')
+            for sample in reads:
+                self.assertEqual(json.loads(sample.result())['target'], target)
+        self.cli('send', pane, data=b'\x04')
+        self.cli('wait', pane, '3')
+        ended = json.loads(self.cli(*args))
+        self.assertTrue(ended['leaderExited'])
+        self.assertIsNone(ended['scope'])
+        self.assertEqual(ended['target'], target)
+
     def test_resources_keep_removal_placement_and_ended_tab_separate(self):
         from layout import Layout
         space = self.cli('space-new', 'private-space')

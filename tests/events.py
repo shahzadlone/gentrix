@@ -98,6 +98,8 @@ class Events(LocalDesk):
         self.assertTrue(methods['pane.close']['blocked'])
         self.assertFalse(methods['run.emergency']['blocked'])
         self.assertFalse(methods['viewport.release']['blocked'])
+        self.assertFalse(methods['run.memory']['blocked'])
+        self.assertEqual(json.loads(self.cli('memory'))['instance'], info['instance'])
         self.assertFalse(methods['events.subscribe']['blocked'])
         self.assertEqual(self.events()['snapshot']['programs'], [])
 
@@ -134,7 +136,7 @@ class Events(LocalDesk):
             program, *command = shlex.split(example['command'])
             self.assertEqual(program, 'gentrix')
             self.assertIn(command[0], ['describe', 'address', 'health', 'footprint', 'cache', 'pending', 'projects', 'temporary',
-                                       'events', 'jobs', 'reports', 'retention', 'evidence', 'history', 'output-cursor', 'wait',
+                                       'events', 'jobs', 'memory', 'reports', 'retention', 'evidence', 'history', 'output-cursor', 'wait',
                                        'park-review', 'move-pane-review'])
             if '--target' in command:
                 self.assertEqual(json.loads(command[-1]), target)
@@ -184,7 +186,7 @@ class Events(LocalDesk):
                 program, command, *options = shlex.split(example['command'])
                 self.assertEqual(program, 'gentrix')
                 self.assertIn(command, ['describe', 'health', 'footprint', 'cache', 'pending',
-                                        'projects', 'temporary', 'events', 'resources'])
+                                        'projects', 'temporary', 'events', 'resources', 'memory'])
                 self.assertEqual(tuple(options), ('--redacted', *guard) if command == 'health' else guard)
 
         check(home, False)

@@ -5,7 +5,6 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
     ffi::{CStr, CString},
     fs::Metadata,
-    os::fd::FromRawFd,
 };
 
 pub const MAX_TEXT: usize = 64 << 10;
@@ -75,29 +74,6 @@ pub fn stamp(project: &Project, path: &str, meta: &Metadata) -> Result<String, R
     } else {
         file_version(project.id, path, meta)
     }
-}
-
-fn open_at(root: &File, path: &CStr, flags: i32, mode: u64) -> io::Result<File> {
-    // SAFETY: open_how consists of integer fields. Unused fields must be zero.
-    let mut how: libc::open_how = unsafe { std::mem::zeroed() };
-    how.flags = (flags | libc::O_CLOEXEC) as u64;
-    how.mode = mode;
-    how.resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV;
-    // SAFETY: the descriptor and NUL-terminated path live through the syscall.
-    let fd = unsafe {
-        libc::syscall(
-            libc::SYS_openat2,
-            root.as_raw_fd(),
-            path.as_ptr(),
-            &how,
-            size_of_val(&how),
-        )
-    };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: successful openat2 transferred a new descriptor to this call.
-    Ok(unsafe { File::from_raw_fd(fd as i32) })
 }
 
 pub fn beneath(root: &File, path: &CStr) -> Result<File, Refusal> {

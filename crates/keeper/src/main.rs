@@ -5,6 +5,7 @@ mod emergency;
 mod end;
 mod events;
 mod job;
+mod memory;
 mod paste;
 mod process;
 mod pty;
@@ -419,6 +420,12 @@ impl Keeper {
             Action::Resolve(selector) => {
                 let location = self.state.lock().unwrap().resolve(selector)?;
                 return Ok(Outcome::Located(Box::new(location)));
+            }
+            Action::Memory { target } => {
+                let job = target.map(|t| self.job(t)).transpose()?;
+                return memory::observe(self.instance, job.as_deref())
+                    .map(Box::new)
+                    .map(Outcome::Memory);
             }
             Action::Processes { target } | Action::Resources { target } => {
                 let job = self.job(target)?;
