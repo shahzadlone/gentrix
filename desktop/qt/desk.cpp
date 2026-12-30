@@ -178,8 +178,7 @@ public:
 
     TabButton *add(const QString &id, QWidget *page)
     {
-        auto *tab = new TabButton(id.left(10) + "…" + id.right(6), widget());
-        tab->setAccessibleName(id);
+        auto *tab = new TabButton(id, widget());
         tab->describe(id.toHtmlEscaped(), "Arrows to explore, M for more tabs, Enter to open, Ctrl+Left or Ctrl+Right to move");
         tab->setCheckable(true);
         // A sole autoExclusive button can toggle itself off when a space
@@ -207,6 +206,7 @@ public:
         });
         row->insertWidget(index, tab);
         fit(tab, index);
+        totalsChanged = true;
         refreshPositions(qMax(0, index - 1));
         tab->show();
         pages->addWidget(page);
@@ -229,7 +229,7 @@ public:
         return tab;
     }
 
-    void remove(QPushButton *tab, QWidget *page)
+    void remove(TabButton *tab, QWidget *page)
     {
         if (pressed == tab || anchor == tab)
             cancelDrag();
@@ -239,18 +239,19 @@ public:
             setFocus(); // Do not route a pending Enter to another tab or the guest.
         if (selected)
             active = nullptr;
-        visible.remove(tab->accessibleName());
+        visible.remove(tab->id);
         row->removeWidget(tab);
         delete tab;
+        totalsChanged = true;
         refreshPositions(qMax(0, index - 1));
         // The workspace retains parked pages, including private selections and
         // split proportions. Removing a strip entry is not a lifecycle event.
         pages->removeWidget(page);
         if (selected && row->count()) {
-            active = static_cast<QPushButton *>(row->itemAt(qMin(index, row->count() - 1))->widget());
+            active = static_cast<TabButton *>(row->itemAt(qMin(index, row->count() - 1))->widget());
             active->setChecked(true);
-            pages->setCurrentWidget(pages->findChild<QWidget *>(active->accessibleName(), Qt::FindDirectChildrenOnly));
-            window()->setWindowTitle("Gentrix · " + active->accessibleName());
+            pages->setCurrentWidget(pages->findChild<QWidget *>(active->id, Qt::FindDirectChildrenOnly));
+            window()->setWindowTitle("Gentrix · " + active->id);
         }
         updateVisibility();
         relayout.start(0);
@@ -307,7 +308,7 @@ private:
         int index = 0;
         if (tab->pinned) {
             for (const auto &id : pins) {
-                if (id == tab->accessibleName())
+                if (id == tab->id)
                     break;
                 index += visible.contains(id);
             }
@@ -324,9 +325,9 @@ private:
         return index;
     }
 
-    static bool sameGroup(QPushButton *one, QPushButton *two)
+    static bool sameGroup(TabButton *one, TabButton *two)
     {
-        return static_cast<TabButton *>(one)->pinned == static_cast<TabButton *>(two)->pinned;
+        return one->pinned == two->pinned;
     }
 
     bool persistent() const
@@ -410,7 +411,7 @@ private:
             auto *tab = static_cast<TabButton *>(row->itemAt(i)->widget());
             const bool last = i + 1 == row->count();
             if (updateLabels)
-                tab->setPosition(i + 1, last, bindings);
+                tab->setPosition(i + 1, row->count(), bindings);
             tab->showKeys(i + 1, last, caps);
         }
         if (updateLabels && choices && choices->isVisible())
@@ -431,7 +432,7 @@ private:
         }
         if (object == widget() && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize))
             relayout.start(0);
-        auto *tab = qobject_cast<QPushButton *>(object);
+        auto *tab = dynamic_cast<TabButton *>(object);
         if (!tab)
             return QScrollArea::eventFilter(object, event);
         if (middle == tab && (event->type() == QEvent::UngrabMouse || event->type() == QEvent::Hide ||
@@ -577,7 +578,7 @@ private:
             const bool click = !dragging && target == tab;
             const bool move = dragging && target && target == anchor && hit(pointer) == anchor;
             if (dragging && !target && spaceDrop)
-                spaceDrop->release(tab->accessibleName(), mouse->globalPosition().toPoint());
+                spaceDrop->release(tab->id, mouse->globalPosition().toPoint());
             const bool edit = click && rename && active == tab && window()->isActiveWindow();
             if (click && rememberClick)
                 priorClick = tab;
@@ -678,6 +679,12 @@ private:
 
     void layoutEdges()
     {
+        // Coalesce a batch of additions/removals into one pass for the
+        // unchanged prefix, whose position stayed put but total changed.
+        if (totalsChanged) {
+            totalsChanged = false;
+            refreshPositions(0);
+        }
         if (isHidden())
             return;
         const int lane = vertical ? 36 : 48, menu = vertical ? 0 : 32;
@@ -798,11 +805,11 @@ private:
         }
     }
 
-    QPushButton *hit(QPoint global) const
+    TabButton *hit(QPoint global) const
     {
         if (!viewport()->rect().contains(viewport()->mapFromGlobal(global)))
             return nullptr;
-        return qobject_cast<QPushButton *>(widget()->childAt(widget()->mapFromGlobal(global)));
+        return dynamic_cast<TabButton *>(widget()->childAt(widget()->mapFromGlobal(global)));
     }
 
     void cancelDrag()
@@ -819,11 +826,11 @@ private:
         marker->hide();
     }
 
-    void moveTab(QPushButton *tab, int index)
+    void moveTab(TabButton *tab, int index)
     {
-        const auto anchor = row->itemAt(index)->widget()->accessibleName();
-        auto &group = static_cast<TabButton *>(tab)->pinned ? pins : order;
-        group.move(group.indexOf(tab->accessibleName()), group.indexOf(anchor));
+        const auto *anchor = static_cast<TabButton *>(row->itemAt(index)->widget());
+        auto &group = tab->pinned ? pins : order;
+        group.move(group.indexOf(tab->id), group.indexOf(anchor->id));
         place(tab, index);
     }
 
@@ -857,9 +864,10 @@ private:
     QStringList order, pins;
     QHash<QString, TabButton *> visible;
     QButtonGroup selection;
-    QPushButton *active = nullptr;
-    QPushButton *pressed = nullptr;
-    QPushButton *anchor = nullptr;
+    bool totalsChanged = false;
+    TabButton *active = nullptr;
+    TabButton *pressed = nullptr;
+    TabButton *anchor = nullptr;
     TabBindings bindings, caps;
     QPointer<QPushButton> priorClick, middle;
     QPoint middleOrigin;
@@ -991,7 +999,7 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
     if (panes.isEmpty()) {
         openWorkspace(pages, header, body, desk->fence, readOnly, {
             [tabs](const QString &id, QWidget *page) { return tabs->add(id, page); },
-            [tabs](QPushButton *tab, QWidget *page) { tabs->remove(tab, page); },
+            [tabs](TabButton *tab, QWidget *page) { tabs->remove(tab, page); },
             [tabs](const QString &which) { return tabs->navigate(which); },
             [tabs](SpaceDrop *drop) { tabs->spaceDrop = drop; },
             [tabs](const QString &wheel, const QJsonObject &display) { tabs->setDisplay(wheel, display); },

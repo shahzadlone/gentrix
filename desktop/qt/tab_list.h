@@ -29,8 +29,7 @@ public:
         for (int i = 0; i < tabs->count(); ++i) {
             auto *button = static_cast<TabButton *>(tabs->itemAt(i)->widget());
             auto *item = new QListWidgetItem(button->icon(), button->fullTitle(), this);
-            const auto id = button->accessibleName();
-            item->setData(Qt::UserRole, id);
+            item->setData(Qt::UserRole, button->id);
             if (button->isChecked())
                 item->setText("Current · " + item->text());
             item->setData(Qt::UserRole + 1, item->text());
@@ -62,7 +61,7 @@ public:
                 auto *entry = item(i);
                 const auto text = entry->data(Qt::UserRole + 1).toString() + " · " + button->positionLabel();
                 entry->setText(text);
-                entry->setData(Qt::AccessibleTextRole, text + " · " + button->accessibleName());
+                entry->setData(Qt::AccessibleTextRole, text + " · " + button->id);
                 entry->setToolTip(button->toolTip());
             }
         }

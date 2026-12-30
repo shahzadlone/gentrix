@@ -41,9 +41,9 @@ public:
             const auto text = (tab->isChecked() ? QString("Current · ") : QString()) +
                 tab->fullTitle() + " · " + tab->positionLabel();
             auto *item = new QListWidgetItem(tab->icon(), text, list);
-            item->setData(Qt::UserRole, tab->accessibleName());
+            item->setData(Qt::UserRole, tab->id);
             item->setData(Qt::UserRole + 1, tab->pinned);
-            item->setData(Qt::AccessibleTextRole, text + " · " + tab->accessibleName());
+            item->setData(Qt::AccessibleTextRole, text + " · " + tab->id);
             item->setToolTip(tab->toolTip());
             if (tab == anchor)
                 list->setCurrentItem(item);

@@ -1,6 +1,6 @@
 #include "colors.h"
 #include "rearrange.h"
-#include <QPushButton>
+#include "tab_button.h"
 
 #include <QApplication>
 #include <QKeyEvent>
@@ -49,11 +49,9 @@ private:
         const auto point = page->mapFromGlobal(global);
         if (!page->rect().contains(point)) {
             auto *top = page->window();
-            auto *over = top->childAt(top->mapFromGlobal(global));
-            if (over && over->parentWidget() && over->parentWidget()->objectName() == "tabs" &&
-                qobject_cast<QPushButton *>(over) && !over->accessibleName().isEmpty() &&
-                over->accessibleName() != page->objectName())
-                return {{}, {}, QRect(over->mapTo(top, QPoint()), over->size()), over->accessibleName()};
+            auto *over = dynamic_cast<TabButton *>(top->childAt(top->mapFromGlobal(global)));
+            if (over && over->id != page->objectName())
+                return {{}, {}, QRect(over->mapTo(top, QPoint()), over->size()), over->id};
             return {};
         }
         auto *leaf = page->childAt(point);

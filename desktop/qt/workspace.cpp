@@ -1311,9 +1311,7 @@ private:
     void updateTitle()
     {
         const auto name = fixedName.isEmpty() ? reportedName() : fixedName;
-        const auto title = name.isEmpty() ? QString("Terminal") :
-            (fixedName.isEmpty() ? "App · " : "") +
-            button->fontMetrics().elidedText(name, Qt::ElideRight, 176);
+        const auto title = name.isEmpty() ? QString("Terminal") : (fixedName.isEmpty() ? "App · " : "") + name;
         QString state;
         if (detailed)
             state += leaves.size() == 1 ? QString(" · 1 pane") : QString(" · %1 panes").arg(leaves.size());
@@ -1352,7 +1350,7 @@ private:
         if (!collapsed())
             description += " · active pane " + current;
         if (!name.isEmpty())
-            description += (fixedName.isEmpty() ? " · Reported title: " : " · Fixed name: ") + name;
+            description += fixedName.isEmpty() ? " · Reported title" : " · Fixed name";
         button->describe(tip, description);
     }
 
@@ -2338,7 +2336,7 @@ private:
     {
         QHash<QString, QString> names;
         for (auto *tab : strip.ordered())
-            names.insert(tab->accessibleName(), tab->fullTitle());
+            names.insert(tab->id, tab->fullTitle());
         return names;
     }
 
@@ -3448,7 +3446,7 @@ private:
                         QStringList ids;
                         for (auto *tab : strip.ordered())
                             if (tab != page->button && !tab->pinned)
-                                ids.append(tab->accessibleName());
+                                ids.append(tab->id);
                         reviewTabs(ids);
                     });
                     auto *action = new QAction("Park whole tab…", page->button);

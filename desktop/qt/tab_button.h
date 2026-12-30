@@ -10,8 +10,10 @@
 // position. Never put a binding in QPushButton::shortcut or resize on Alt.
 class TabButton final : public QPushButton {
 public:
-    TabButton(const QString &title, QWidget *parent) : QPushButton(title, parent)
+    TabButton(const QString &address, QWidget *parent)
+        : QPushButton(address.left(10) + "…" + address.right(6), parent), id(address)
     {
+        setAccessibleName("Terminal · " + id.left(6));
         setContextMenuPolicy(Qt::ActionsContextMenu);
         pin->setObjectName("pinTab");
         pin->setShortcut(QKeySequence(Qt::Key_P));
@@ -27,6 +29,7 @@ public:
         update();
     }
 
+    const QString id;
     QAction *pin = new QAction(this);
     bool pinned = false;
 
@@ -43,7 +46,7 @@ public:
     // reviews must always use the original title and short stable ID.
     QString fullTitle() const
     {
-        return name.isEmpty() ? text().replace("&&", "&") : name + " · " + accessibleName().left(6) + suffix;
+        return name.isEmpty() ? text() : name + " · " + id.left(6) + suffix;
     }
 
     void setTitle(const QString &title, const QString &state)
@@ -52,21 +55,22 @@ public:
             return;
         name = title;
         suffix = state;
+        setAccessibleName(fullTitle());
         updateLabel();
     }
 
-    void setPosition(int number, bool last, const TabBindings &labels)
+    void setPosition(int number, int total, const TabBindings &labels)
     {
         if (position != number) {
             position = number;
             if (mode == "position")
                 updateLabel();
         }
-        auto text = QString(pinned ? "Pinned · Tab %1" : "Tab %1").arg(number);
+        auto text = QString(pinned ? "Pinned · Tab %1 of %2" : "Tab %1 of %2").arg(number).arg(total);
         const auto position = labels.value(number);
         if (!position.isEmpty())
             text += " · " + position.join(" / ");
-        if (last && labels.contains(-1))
+        if (number == total && labels.contains(-1))
             text += " · Last · " + labels.value(-1).join(" / ");
         if (text == location)
             return;
@@ -90,13 +94,11 @@ public:
 
     void fit(bool vertical, bool stretch, const QFont &font, const QString &labels)
     {
-        if (mode != labels) {
-            mode = labels;
-            updateLabel();
-        }
         rail = vertical;
         even = stretch;
         setFont(font);
+        mode = labels;
+        updateLabel();
         setSizePolicy(rail ? QSizePolicy::Ignored : even ? QSizePolicy::Expanding : QSizePolicy::Fixed,
                       QSizePolicy::Fixed);
         updateGeometry();
@@ -148,14 +150,17 @@ private:
     {
         if (name.isEmpty())
             return;
-        auto label = mode == "position" ? QString::number(position) + suffix : mode == "name" ? name + suffix : fullTitle();
+        auto label = mode == "position" ? QString::number(position) : fontMetrics().elidedText(name, Qt::ElideRight, 176);
+        if (mode == "full")
+            label += " · " + id.left(6);
+        label += suffix;
         setText(label.replace('&', "&&")); // Program titles must not install mnemonics.
     }
 
     void updateDescription()
     {
         setToolTip(location + '\n' + details);
-        setAccessibleDescription(location + " · " + summary);
+        setAccessibleDescription(location + " · " + summary + " · ID " + id);
     }
 
     QString location, details, summary, overlay;

@@ -26,7 +26,7 @@ with open('delivered', 'wb', buffering=0) as record:
     while True:
         data = os.read(0, 256)
         record.write(data)
-        os.write(1, data)
+        os.write(1, b'\x1b]2;Build & Test: final verification across two terminals\x07' + data)
 ''')
         other = self.cli('split', source, 'right', '1', '--', '/bin/cat')
         self.cli('wait-output', source, '3', '--screen', 'ready')
@@ -116,7 +116,7 @@ def reader(binary, source, other, tab):
             window.configure(width=1340, height=800)
             window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
             screen.conn.sync()
-            names = ['Terminal ' + source, 'Terminal ' + other, tab, 'Column divider']
+            names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']
 
             def find():
                 visible = {n.name: a for a, n in scan(bus)[0].items() if n.showing and n.name in names}
@@ -136,9 +136,14 @@ def reader(binary, source, other, tab):
                 return target
 
             wait_for(lambda: read_node(bus, original).focused and 'ready' in (read_node(bus, original).text or ''), 'initial pane focus')
+            events.drain()
             type_keys(screen, ['a'])
+            wait_for(lambda: (button, 'name') in events.drain(), 'reported title change on original tab object')
             wait_for(lambda: 'readya' in read_node(bus, original).text, 'first PTY echo')
-            key('F6', button)
+            active = key('F6', button)
+            assert active.name == 'App · Build & Test: final verification across two terminals · ' + tab[:6], active.name
+            detail = prop(active.obj, 'Accessible', 'Description')
+            assert detail.startswith('Tab 1 of 1') and tab in detail and 'Reported title' in detail, detail
             seam = key('r', handle)
             value = lambda field: int(prop(seam.obj, 'Value', field))
             low, here, high = map(value, ['MinimumValue', 'CurrentValue', 'MaximumValue'])

@@ -9,6 +9,7 @@
 #include "recovery.h"
 #include "resource_overview.h"
 #include "search.h"
+#include "tab_button.h"
 #include "terminal.h"
 #include "temporary.h"
 
@@ -105,6 +106,11 @@ static void plainRetained(QPlainTextEdit *screen, bool dense)
     QTest::keyClick(screen, Qt::Key_Escape);
 }
 
+static QString tabId(const QWidget *button)
+{
+    return static_cast<const TabButton *>(button)->id;
+}
+
 // Two fresh, echoing /bin/cat PTYs on disposable private services. A newline
 // makes cat itself return the composed line, not just the line discipline.
 class LiveTest final : public QObject {
@@ -160,11 +166,11 @@ private slots:
         QTest::keyClick(a, Qt::Key_F6);
         auto *first = qobject_cast<QPushButton *>(QApplication::focusWidget());
         QVERIFY(first && first->isChecked());
-        QCOMPARE(first->accessibleName(), panes[0]);
+        QCOMPARE(tabId(first), panes[0]);
         QTest::keyClick(first, Qt::Key_End);
         auto *other = qobject_cast<QPushButton *>(QApplication::focusWidget());
         QVERIFY(other && !other->isChecked());
-        QCOMPARE(other->accessibleName(), panes[1]);
+        QCOMPARE(tabId(other), panes[1]);
         QTest::keyClick(other, Qt::Key_Left, Qt::ControlModifier);
         QVERIFY(other->x() < first->x());
         const auto drop = other->mapFromGlobal(first->mapToGlobal(first->rect().center()));
@@ -226,7 +232,7 @@ private slots:
         auto *strip = desk->findChild<QWidget *>("tabs");
         auto *source = strip->findChildren<QPushButton *>().first();
         auto *dest = strip->findChildren<QPushButton *>().last();
-        auto *page = desk->findChild<QWidget *>(dest->accessibleName());
+        auto *page = desk->findChild<QWidget *>(tabId(dest));
         auto *rail = desk->findChild<QListWidget *>("spaceList");
         QTRY_VERIFY(moved->testAttribute(Qt::WA_InputMethodEnabled));
         moved->setFocus();
@@ -286,8 +292,8 @@ private slots:
         QCOMPARE(all.size(), 4);
         auto *home = all.at(0), *source = all.at(1);
         auto *first = leaf(0), *anchor = leaf(1), *peer = leaf(2), *moving = leaf(3);
-        auto *to = desk->findChild<QWidget *>(home->accessibleName());
-        auto *from = desk->findChild<QWidget *>(source->accessibleName());
+        auto *to = desk->findChild<QWidget *>(tabId(home));
+        auto *from = desk->findChild<QWidget *>(tabId(source));
         QVERIFY(to->isAncestorOf(anchor) && from->isAncestorOf(moving));
         auto *terminal = anchor->findChild<QPlainTextEdit *>();
         auto *remote = moving->findChild<QPlainTextEdit *>();
@@ -361,7 +367,7 @@ private slots:
         auto *apply = review->findChild<QPushButton *>("moveApply");
         QTRY_VERIFY(apply->isEnabled());
         QProcess cli;
-        cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"arrange", source->accessibleName(), "2", "rotate"});
+        cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"arrange", tabId(source), "2", "rotate"});
         QVERIFY(cli.waitForFinished(3000) && !cli.exitCode());
         apply->click();
         activate();
@@ -434,8 +440,8 @@ private slots:
         auto *grip = leaf->findChild<QToolButton *>("paneGrip");
         auto *input = leaf->findChild<QPlainTextEdit *>();
         auto *untouched = first->findChild<QPlainTextEdit *>();
-        auto *from = desk->findChild<QWidget *>(source->accessibleName());
-        auto *to = desk->findChild<QWidget *>(dest->accessibleName());
+        auto *from = desk->findChild<QWidget *>(tabId(source));
+        auto *to = desk->findChild<QWidget *>(tabId(dest));
         auto *notice = desk->findChild<QLabel *>("workspaceNotice");
         QVERIFY(from && to && from != to && grip);
         QTRY_VERIFY(input->testAttribute(Qt::WA_InputMethodEnabled) && untouched->testAttribute(Qt::WA_InputMethodEnabled));
@@ -457,7 +463,7 @@ private slots:
         privateLeaf->setFocus();
         privateLeaf->findChild<QAction *>("minimizePane")->trigger();
         QVERIFY(!privateLeaf->isVisible() && !privateLeaf->findChild<QAction *>("moveFromPane"));
-        auto *privateDest = observer->findChild<QWidget *>(dest->accessibleName());
+        auto *privateDest = observer->findChild<QWidget *>(tabId(dest));
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         const auto drag = [&](bool cancel) {
@@ -478,7 +484,7 @@ private slots:
         auto *tabs = review->findChild<QComboBox *>("moveDestination");
         auto *side = review->findChild<QComboBox *>("moveSide");
         auto *apply = review->findChild<QPushButton *>("moveApply");
-        QCOMPARE(tabs->currentData().toString(), dest->accessibleName());
+        QCOMPARE(tabs->currentData().toString(), tabId(dest));
         QTRY_VERIFY(apply->isEnabled());
         side->setCurrentIndex(side->findData("below"));
         QVERIFY(!apply->isEnabled());
@@ -486,7 +492,7 @@ private slots:
         if (!capture.isEmpty())
             QVERIFY(review->grab().save(capture + ".transfer.png", "PNG"));
         QProcess cli;
-        cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"arrange", source->accessibleName(), "2", "rotate"});
+        cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"arrange", tabId(source), "2", "rotate"});
         QVERIFY(cli.waitForFinished(3000) && !cli.exitCode());
         apply->click();
         desk->activateWindow();
@@ -542,7 +548,7 @@ private slots:
         review = QApplication::activeModalWidget();
         QVERIFY(review);
         tabs = review->findChild<QComboBox *>("moveDestination");
-        tabs->setCurrentIndex(tabs->findData(source->accessibleName()));
+        tabs->setCurrentIndex(tabs->findData(tabId(source)));
         apply = review->findChild<QPushButton *>("moveApply");
         QTRY_VERIFY(apply->isEnabled());
         QVERIFY(review->findChild<QLabel *>("moveStatus")->text().contains("last pane"));
@@ -556,7 +562,7 @@ private slots:
         review = QApplication::activeModalWidget();
         QVERIFY(review);
         tabs = review->findChild<QComboBox *>("moveDestination");
-        tabs->setCurrentIndex(tabs->findData(source->accessibleName()));
+        tabs->setCurrentIndex(tabs->findData(tabId(source)));
         apply = review->findChild<QPushButton *>("moveApply");
         QTRY_VERIFY(apply->isEnabled());
         apply->click();
@@ -580,7 +586,7 @@ private slots:
         auto *details = ops->findChild<QPlainTextEdit *>("operationDetails");
         QTRY_VERIFY(details->toPlainText().contains("Empty tab removed") && details->toPlainText().contains(panes[1]));
         QTest::keyClick(ops, Qt::Key_Escape);
-        QTRY_VERIFY(observer->findChild<QWidget *>(source->accessibleName())->isAncestorOf(privateLeaf));
+        QTRY_VERIFY(observer->findChild<QWidget *>(tabId(source))->isAncestorOf(privateLeaf));
         QCOMPARE(observer->findChildren<QWidget *>(panes[1]).size(), 1);
     }
 
@@ -855,7 +861,7 @@ private slots:
         QVERIFY(bottom->hasFocus() && lifted->isVisible());
         QProcess cli;
         const auto program = QCoreApplication::applicationDirPath() + "/gentrix";
-        cli.start(program, {"arrange", tab->accessibleName(), "3", "rotate"});
+        cli.start(program, {"arrange", tabId(tab), "3", "rotate"});
         QVERIFY(cli.waitForFinished(3000) && !cli.exitCode());
         QTRY_COMPARE(qobject_cast<QSplitter *>(left->parentWidget()->parentWidget())->orientation(), Qt::Vertical);
         QVERIFY(lifted->isVisible() && bottom->parentWidget()->parentWidget() == lifted);
@@ -1408,11 +1414,13 @@ private slots:
         QTRY_COMPARE(strip->count(), 2);
         auto *first = qobject_cast<QPushButton *>(strip->itemAt(0)->widget());
         auto *second = qobject_cast<QPushButton *>(strip->itemAt(1)->widget());
-        const auto id = first->accessibleName();
+        const auto id = tabId(first);
         auto *a = desk->findChild<QWidget *>(panes[0])->findChild<QPlainTextEdit *>();
         auto *b = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
         auto *c = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
         QTRY_VERIFY(a->hasFocus() && first->text().contains("run &&X"));
+        QCOMPARE(first->accessibleName(), "App · run &X · " + id.left(6));
+        QVERIFY(first->accessibleDescription().contains("Reported title"));
         QVERIFY(first->shortcut().isEmpty());
         QVERIFY(desk->windowTitle().contains(id) && !desk->windowTitle().contains("run"));
         b->setFocus();
@@ -1461,7 +1469,7 @@ private slots:
         QTRY_COMPARE(remote->count(), 2);
         auto *observed = qobject_cast<QPushButton *>(remote->itemAt(0)->widget());
         QTRY_VERIFY(observed->text().contains("App · new name"));
-        QCOMPARE(observed->accessibleName(), id);
+        QCOMPARE(tabId(observed), id);
         QVERIFY(first->text().startsWith("Trail &&X"));
         auto search = [](QWidget *window, const QString &term) {
             window->findChild<QPushButton *>("searchTasks")->click();
@@ -1483,11 +1491,14 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         rename(second, "", "Trail &X", false);
         QVERIFY(first->isChecked() && second->text().startsWith("Trail &&X"));
-        QVERIFY(second->accessibleName() != id);
+        QCOMPARE(first->accessibleName(), "Trail &X · " + id.left(6));
+        QCOMPARE(second->accessibleName(), "Trail &X · " + tabId(second).left(6));
+        QVERIFY(second->accessibleDescription().contains("Fixed name") && second->accessibleDescription().contains(tabId(second)));
+        QVERIFY(tabId(second) != id);
         QTest::keyClick(second, Qt::Key_M);
         auto *list = desk->findChild<QListWidget *>("moreTabsList");
         QVERIFY(list && list->hasFocus());
-        QCOMPARE(list->item(1)->data(Qt::UserRole).toString(), second->accessibleName());
+        QCOMPARE(list->item(1)->data(Qt::UserRole).toString(), tabId(second));
         QVERIFY(list->item(1)->text().startsWith("Trail &X"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
@@ -1537,7 +1548,7 @@ private slots:
         QTRY_VERIFY(first->text().startsWith("Terminal · "));
         QTest::keyClicks(a, "c");
         QTRY_VERIFY(first->text().contains("App · final"));
-        QCOMPARE(first->accessibleName(), id);
+        QCOMPARE(tabId(first), id);
         QVERIFY(first->toolTip().contains(id) && a->hasFocus());
         dialog = search(desk.get(), "final");
         QVERIFY(dialog);
@@ -1626,7 +1637,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(other.get()));
         auto *unrelated = other->findChild<QWidget *>("tabs")->layout();
         QTRY_COMPARE(unrelated->count(), 4);
-        QCOMPARE(unrelated->itemAt(0)->widget()->accessibleName(), a->accessibleName());
+        QCOMPARE(tabId(unrelated->itemAt(0)->widget()), tabId(a));
         QVERIFY(!unrelated->itemAt(0)->widget()->accessibleDescription().contains("Pinned"));
         other.reset();
         desk->activateWindow();
@@ -1818,7 +1829,7 @@ private slots:
         auto *first = at(0), *held = at(1), *anchor = at(2), *neighbor = at(3), *last = at(4);
         const auto moveAway = [&](QPointer<QPushButton> tab) {
             const auto tool = QCoreApplication::applicationDirPath() + "/gentrix";
-            const auto id = tab->accessibleName();
+            const auto id = tabId(tab);
             QProcess proc;
             proc.start(tool, {"move-review", id, "1", panes[1]});
             QVERIFY(proc.waitForFinished(3000) && !proc.exitCode());
@@ -2358,11 +2369,11 @@ private slots:
         auto *more = indicators->findChild<QToolButton *>("spaceStatusMore");
         auto *machine = desk->findChild<QLabel *>("compactPlace");
         auto *rail = desk->findChild<QListWidget *>("spaceList");
-        const auto id = first->accessibleName();
+        const auto id = tabId(first);
         QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
         QTRY_COMPARE(first->text(), QString("App · Build && Test"));
         QVERIFY(first->shortcut().isEmpty() && first->toolTip().contains(id));
-        QVERIFY(first->accessibleDescription().contains("Build & Test"));
+        QCOMPARE(first->accessibleName(), "App · Build & Test · " + id.left(6));
         QTRY_VERIFY(summary->isVisible() && summary->text().contains("2 tabs") && summary->text().contains("3 panes"));
         QVERIFY(summary->text().startsWith("1 parked") && !more->isVisible());
         terminal->setFocus();
@@ -2382,7 +2393,9 @@ private slots:
         QTest::keyClick(first, Qt::Key_Right, Qt::ControlModifier);
         QCOMPARE(first->text(), QString("2"));
         QCOMPARE(second->text(), QString("1"));
-        QVERIFY(first->isChecked() && first->accessibleName() == id);
+        QCOMPARE(first->accessibleName(), "App · Build & Test · " + id.left(6));
+        QVERIFY(first->accessibleDescription().startsWith("Tab 2 of 2"));
+        QVERIFY(first->isChecked() && tabId(first) == id);
         QTest::keyClick(first, Qt::Key_M);
         auto *chooser = desk->findChild<QListWidget *>("moreTabsList");
         QTRY_VERIFY(chooser && chooser->isVisible());
@@ -2431,7 +2444,7 @@ private slots:
         QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(0)).center());
         QTRY_VERIFY(terminal->hasFocus() && keys->text().contains("F6"));
         auto *restored = qobject_cast<QPushButton *>(row->itemAt(1)->widget());
-        QVERIFY(restored->text() == "2" && restored->accessibleName() == id);
+        QVERIFY(restored->text() == "2" && tabId(restored) == id);
         write("tab_labels='full'\nstatus_order=[]\n");
         QTRY_VERIFY(!indicators->isVisible() && restored->text().contains(id.left(6)));
         QTest::keyClicks(terminal, "def");
@@ -8112,7 +8125,7 @@ private slots:
         QTRY_VERIFY(strip->findChild<QPushButton *>());
         auto *tab = strip->findChild<QPushButton *>();
         QCOMPARE(tab->iconSize(), QSize(64, 36));
-        const auto *page = desk->findChild<QWidget *>(tab->accessibleName());
+        const auto *page = desk->findChild<QWidget *>(tabId(tab));
         QVERIFY(page);
         const auto count = page->findChildren<QPlainTextEdit *>().size();
         QVERIFY(count > 1);
@@ -8144,7 +8157,7 @@ private slots:
         QTRY_COMPARE(row->count(), 4);
         const auto tab = [row](int i) { return static_cast<QPushButton *>(row->itemAt(i)->widget()); };
         auto *keep = tab(0), *split = tab(1), *single = tab(2), *pin = tab(3);
-        const auto splitId = split->accessibleName(), singleId = single->accessibleName();
+        const auto splitId = tabId(split), singleId = tabId(single);
         pin->findChild<QAction *>("pinTab")->trigger();
         QCOMPARE(tab(0), pin);
         const auto terminal = [&](int i) {
@@ -8274,8 +8287,8 @@ private slots:
         recover(panes[3]);
         QTRY_VERIFY(row->count() == 4 && right->hasFocus() && right->testAttribute(Qt::WA_InputMethodEnabled));
         QTRY_VERIFY(left->testAttribute(Qt::WA_InputMethodEnabled));
-        QCOMPARE(tab(2)->accessibleName(), splitId);
-        QCOMPARE(tab(3)->accessibleName(), singleId);
+        QCOMPARE(tabId(tab(2)), splitId);
+        QCOMPARE(tabId(tab(3)), singleId);
         QTest::keyClicks(right, "back");
         QTRY_VERIFY(right->toPlainText().contains("rightback"));
         desk->findChild<QPushButton *>("operations")->click();
@@ -8291,7 +8304,7 @@ private slots:
         QTRY_VERIFY(details->toPlainText().contains("Park recorded for 2 tabs"));
         const auto receipt = details->toPlainText();
         QVERIFY(receipt.contains(splitId) && receipt.contains(singleId) && receipt.contains("420 seconds"));
-        QVERIFY(!receipt.contains(keep->accessibleName()) && !receipt.contains(pin->accessibleName()));
+        QVERIFY(!receipt.contains(tabId(keep)) && !receipt.contains(tabId(pin)));
         QTest::keyClick(dialog, Qt::Key_Escape);
     }
 
@@ -8305,7 +8318,7 @@ private slots:
         QTRY_COMPARE(row->count(), 2);
         auto *first = qobject_cast<QPushButton *>(row->itemAt(0)->widget());
         auto *other = qobject_cast<QPushButton *>(row->itemAt(1)->widget());
-        const auto otherId = other->accessibleName();
+        const auto otherId = tabId(other);
         auto *screen = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
         auto *draft = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
         auto *tail = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
@@ -8380,7 +8393,7 @@ private slots:
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(row->count() == 2 && draft->hasFocus() && draft->testAttribute(Qt::WA_InputMethodEnabled));
-        QCOMPARE(row->itemAt(1)->widget()->accessibleName(), otherId);
+        QCOMPARE(tabId(row->itemAt(1)->widget()), otherId);
         QTest::keyClicks(draft, "ing");
         QTRY_VERIFY(draft->toPlainText().contains("holding"));
         auto reader = makeDesk({}, true);
@@ -9563,7 +9576,7 @@ private slots:
         drag(point(.5, .5));
         QVERIFY(marker() && marker()->isVisible());
         QProcess other;
-        other.start(QCoreApplication::applicationDirPath() + "/gentrix", {"arrange", tab->accessibleName(), "4", "rotate"});
+        other.start(QCoreApplication::applicationDirPath() + "/gentrix", {"arrange", tabId(tab), "4", "rotate"});
         QVERIFY(other.waitForFinished(3000));
         QCOMPARE(other.exitCode(), 0);
         release(point(.5, .5));
@@ -9756,7 +9769,7 @@ private slots:
                 if (step == StaleUndo) {
                     QProcess other;
                     other.start(QCoreApplication::applicationDirPath() + "/gentrix",
-                                {"arrange", tab->accessibleName(), "8", "rotate"});
+                                {"arrange", tabId(tab), "8", "rotate"});
                     QVERIFY(other.waitForFinished(3000));
                     QCOMPARE(other.exitCode(), 0);
                 }
@@ -14581,9 +14594,9 @@ private slots:
         auto *strip = desk->findChild<QWidget *>("tabs");
         const auto buttons = strip->findChildren<QPushButton *>();
         QCOMPARE(buttons.size(), 2);
-        auto *tab = buttons[0]->accessibleName() == panes[0] ? buttons[0] : buttons[1];
+        auto *tab = tabId(buttons[0]) == panes[0] ? buttons[0] : buttons[1];
         auto *other = tab == buttons[0] ? buttons[1] : buttons[0];
-        QCOMPARE(tab->accessibleName(), panes[0]);
+        QCOMPARE(tabId(tab), panes[0]);
         auto *pane = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
         other->click();
         QTRY_VERIFY(!pane->isVisible() && other->isChecked());
@@ -14636,7 +14649,7 @@ private slots:
         QTRY_VERIFY(confirm->isEnabled());
         const auto text = dialog->findChild<QPlainTextEdit *>("moveReview")->toPlainText();
         QVERIFY(text.contains("To: Studio") && text.contains(panes[0]) && text.contains(panes[1]));
-        QVERIFY(!text.contains(other->accessibleName()));
+        QVERIFY(!text.contains(tabId(other)));
         QVERIFY(dialog->findChild<QLabel *>("moveStatus")->text().contains("Other tabs stay"));
         QVERIFY(other->isChecked() && !pane->isVisible());
         QTest::mouseClick(confirm, Qt::LeftButton);
@@ -14660,8 +14673,8 @@ private slots:
         const auto tab = [row](int index) { return static_cast<QPushButton *>(row->itemAt(index)->widget()); };
         auto *first = tab(0);
         auto *last = tab(2);
-        const auto original = first->accessibleName(), pinned = last->accessibleName();
-        const auto untouched = tab(1)->accessibleName();
+        const auto original = tabId(first), pinned = tabId(last);
+        const auto untouched = tabId(tab(1));
         last->findChild<QAction *>("pinTab")->trigger();
         QCOMPARE(tab(0), last);
         first->click();
@@ -14749,9 +14762,9 @@ private slots:
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(right->isVisible() && right->hasFocus());
-        QCOMPARE(tab(0)->accessibleName(), pinned);
+        QCOMPARE(tabId(tab(0)), pinned);
         QVERIFY(tab(0)->accessibleDescription().contains("Pinned"));
-        QCOMPARE(tab(1)->accessibleName(), original);
+        QCOMPARE(tabId(tab(1)), original);
         QVERIFY(tab(1)->isChecked());
         QTest::keyClicks(right, "preserved > receipt");
         QTest::keyClick(right, Qt::Key_Return);

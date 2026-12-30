@@ -852,7 +852,7 @@ Left and Right follow the displayed tabs, including on a mirrored horizontal str
 
 **Settings → Tabs** previews the strip using the current draft. Choose top, bottom, left or right. Stretch horizontal tabs evenly or use their natural widths. For a vertical strip, set its preferred width (140–400 logical pixels). Tab text can be 75–150% of the system size. Restore defaults changes the preview; **Review changes** and **Apply** publish it.
 
-- Choose a name with its short ID, the name alone or just the tab’s current position. Moving or pinning a tab changes its position, not its identity. **More tabs** and selection reviews retain names and IDs.
+- Choose a name with its short ID, the name alone or just the tab’s current position. Moving or pinning a tab changes its position, not its identity. **More tabs** and selection reviews retain names and IDs. Screen readers get the full name and short ID even in position mode. The description includes the position, tab count, title source and full ID.
 - Select status items and move the most important ones up. Open tab, open pane and parked tab counts refer to this space only. The clock shows local time. Narrow the window to move lower priorities into overflow. Leave all items unchecked to hide optional status. The machine, warnings and **Review…** for saved launch reminders remain available separately.
 - `gentrix config tab-display tab_labels=position status_order=parked,panes,clock < draft.toml` stages those choices. Use `status_order=` to clear the list.
 
