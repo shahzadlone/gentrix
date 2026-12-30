@@ -465,7 +465,10 @@ If confirmation is lost, **do not repeat the move**. Use **Operations** or `gent
 
 **Files** opens a folder-first tree in the same inspector as **Changes**, including for projects without Git. Expand a folder with Right. Enter on a regular file opens its private, read-only text. **Hidden** includes dotfiles, never `.git`. This is a filesystem view, not a Git ignore filter. Links, other mounts and special files cannot be opened. The tree loads 128 rows per page, at most 2,048 rows per view and 8,192 directory entries per scan.
 
-Private previews in Files, Working and Staged open as **Raw text**. Choose **Markdown** to format the same verified snapshot without another read. Images are omitted, links are inactive, HTML is not rendered and copying from this view gives plain text. Switch back to inspect the source, including link destinations. The two views keep separate selections and scroll positions until you close the preview. Stored symbolic link targets are raw text only.
+Private previews in Files, Working and Staged open as **Raw text**. **Markdown** and **JSON** use the same verified snapshot without another read. Each view keeps its own selection and scroll position. Copy gives displayed plain text, not the original bytes. Stored symbolic link targets are raw text only.
+
+- **Markdown** omits images, disables links and does not render HTML. Switch back to Raw text to inspect link destinations.
+- **JSON** indents one complete value and emphasizes keys. It keeps member order, duplicate keys, escapes and exact numbers. Invalid input or a layout exceeding 64 levels, 4,096 lines or 262,144 UTF-16 units returns to Raw text with a reason, never a partial result.
 
 Use **Find…** or **Ctrl+F** in a private preview to search just the displayed text, not the path or the other format. Matching is literal and ignores case. Enter or F3 moves forward; add Shift to move backward. Escape closes Find and keeps the match selected. Switching formats clears the query.
 
@@ -475,7 +478,7 @@ In **Files**, **Keep snapshot** leaves a verified file open in its own read-only
 
 **Check version** checks the original desk, saved root, path and file metadata without reading the file contents. The dated result does not refresh or replace the snapshot. For the same check, pass the file’s `key` on stdin to `gentrix files-check PROJECT_ID [--instance BOOT KEEPER]`. A successful result includes `matched: true` and the exact selection. This tests metadata, not a content hash or a guarantee against later changes.
 
-**Compare with disk…** first checks metadata at the original path. It tells you whether the same file is there or a different file replaced it. Only **Read and compare** reads that version. If the file changes again, reopen the comparison. The unified and side-by-side views compare original bytes, not the Markdown rendering or displayed control codes. Neither side is written. A filesystem without file creation timestamps may support preview but not comparison.
+**Compare with disk…** first checks metadata at the original path. It tells you whether the same file is there or a different file replaced it. Only **Read and compare** reads that version. If the file changes again, reopen the comparison. The unified and side-by-side views compare original bytes, not the formatted display or visible control codes. Neither side is written. A filesystem without file creation timestamps may support preview but not comparison.
 
 For the CLI, keep the `files-read` result private. Pass its `selection` to `gentrix files-current PROJECT_ID` on stdin to check disk metadata. To compare, send `{"selection":{"kept":KEY,"original":OLD_IDENTITY,"digest":DIGEST,"current":CURRENT_KEY,"identity":CURRENT_IDENTITY},"content":ORIGINAL_TEXT}` to `gentrix files-diff PROJECT_ID [--ignore-space-change]`. Use the original `selection`, `identity`, `digest` and `content` from `files-read`, and `current` and `identity` from `files-current`. Both commands accept `--instance BOOT KEEPER`. Like Working comparisons, this requires local GNU diff for differing text and returns no partial patch past the limits.
 

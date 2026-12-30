@@ -2,17 +2,20 @@
 
 #include "fetch.h"
 #include "kept_files.h"
+#include "private_json.h"
 #include "private_markdown.h"
 #include "preview_find.h"
 #include "visible_message.h"
 
 #include <QComboBox>
 #include <QHBoxLayout>
+#include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QDialog>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <optional>
@@ -87,13 +90,17 @@ public:
         auto *note = new QLabel(working
             ? "Read-only working file snapshot, not a stored Git version. Controls and direction marks are shown as code points. Links are not followed."
             : "Read-only Git snapshot, not the working file. Controls and direction marks are shown as code points. Links are not followed.");
+        note->setObjectName("previewNote");
         note->setWordWrap(true);
+        // A one-line hint must not enlarge a newly shown page and clamp
+        // its saved scroll position before the new hint is laid out.
+        note->setMinimumHeight(2 * note->fontMetrics().lineSpacing());
         box->addWidget(note);
         auto *bar = new QHBoxLayout;
         auto *format = new QComboBox;
         format->setObjectName("previewFormat");
         format->setAccessibleName("Private snapshot display");
-        format->addItems({"Raw text", "Markdown"});
+        format->addItems({"Raw text", "Markdown", "JSON"});
         format->hide();
         bar->addWidget(format);
         bar->addWidget(find);
@@ -130,11 +137,39 @@ public:
             find->setEnabled(!text.isEmpty());
             if (mode != "120000" && !text.isEmpty()) {
                 format->show();
-                connect(format, &QComboBox::currentIndexChanged, pages, [pages, note, text, raw = note->text()](int page) {
-                    if (page && pages->count() == 1) pages->addWidget(new PrivateMarkdown(text));
-                    pages->setCurrentIndex(page);
-                    note->setText(page ? "Read-only Markdown · images omitted, links inactive, HTML not rendered. Use Raw text to inspect the source." : raw);
-                    pages->currentWidget()->setFocus();
+                connect(format, &QComboBox::currentIndexChanged, pages,
+                        [pages, format, note, body, text, source = *snapshot.text, raw = note->text(),
+                         markdown = QPointer<PrivateMarkdown>{}, json = QPointer<PrivateDocument>{}](int page) mutable {
+                    QWidget *view = body;
+                    QString help = raw;
+                    if (page == 1) {
+                        if (!markdown) {
+                            markdown = new PrivateMarkdown(text);
+                            pages->addWidget(markdown);
+                        }
+                        view = markdown;
+                        help = "Read-only Markdown · images omitted, links inactive, HTML not rendered. Use Raw text to inspect the source.";
+                    } else if (page == 2) {
+                        if (!json) {
+                            JsonLayout layout(source);
+                            const auto error = layout.format();
+                            if (error.isEmpty()) {
+                                json = layout.view();
+                                pages->addWidget(json);
+                            } else {
+                                const QSignalBlocker block(format);
+                                format->setCurrentIndex(0);
+                                help = error + "\nShowing Raw text · read only, controls visible, links inactive.";
+                            }
+                        }
+                        if (json) {
+                            view = json;
+                            help = "Read-only JSON · original key order, duplicates, escapes and numbers. Copy gives displayed text, including indentation and visible control codes.";
+                        }
+                    }
+                    pages->setCurrentWidget(view);
+                    note->setText(help);
+                    view->setFocus();
                 });
             }
             body->setFocus();

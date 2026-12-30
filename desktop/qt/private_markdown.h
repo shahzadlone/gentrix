@@ -1,18 +1,16 @@
 #pragma once
 
+#include "private_document.h"
 #include "visible_message.h"
 
 #include <QFontDatabase>
 #include <QImage>
-#include <QMimeData>
 #include <QTextBlock>
-#include <QTextDocumentFragment>
-#include <QTextEdit>
 #include <QTextList>
 
 // Never display or export the parser's document. Keep image objects, link
 // targets, titles and other imported attributes out of the viewer entirely.
-class PrivateMarkdown final : public QTextEdit {
+class PrivateMarkdown final : public PrivateDocument {
     class Source final : public QTextDocument {
         QVariant loadResource(int type, const QUrl &) override
         {
@@ -29,11 +27,6 @@ public:
     {
         setObjectName("privateMarkdown");
         setAccessibleName("Private Markdown, read only, images omitted and links inactive");
-        setReadOnly(true);
-        setAcceptDrops(false);
-        setTabChangesFocus(true);
-        setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-        setUndoRedoEnabled(false);
         Source source;
         source.setMarkdown(text, QTextDocument::MarkdownNoHTML);
         const auto mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -74,13 +67,5 @@ public:
         }
         out.endEditBlock();
         moveCursor(QTextCursor::Start);
-    }
-
-private:
-    QMimeData *createMimeDataFromSelection() const override
-    {
-        auto *data = new QMimeData;
-        data->setText(textCursor().selection().toPlainText());
-        return data;
     }
 };

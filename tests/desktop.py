@@ -2084,7 +2084,10 @@ if sys.argv[1] == 'changed':
                 + 'Paragraph with `inline code`.\n\n' * 55)
             sibling = folder / 'other'
             sibling.mkdir()
-            (sibling / 'beside.txt').write_text('sibling ' + label)
+            (sibling / 'beside.txt').write_text(
+                '{"z":900719925474099312345, "a": 1.23000e+99999,\r\n'
+                '"z": [true,false,null,{},[],-0], "escaped":"\\u202E \\" \\/",'
+                '"label":"sibling ' + label + ' \u202e <img src=reference.ppm>"}')
             nested = sub / '.more'
             nested.mkdir()
             for n in range(129):

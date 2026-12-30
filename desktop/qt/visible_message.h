@@ -3,10 +3,8 @@
 
 // Untrusted input. Preserve ordinary line breaks and script joining, but make
 // terminal controls and direction overrides visible rather than executing them.
-inline QString visibleMessage(const QString &text)
+inline void appendVisible(QString &result, QStringView text)
 {
-    QString result;
-    result.reserve(text.size());
     for (auto c : text) {
         if ((c.category() == QChar::Other_Control && c != '\n' && c != '\t') ||
             (c.category() == QChar::Other_Format && c != QChar(0x200c) && c != QChar(0x200d)) ||
@@ -15,5 +13,12 @@ inline QString visibleMessage(const QString &text)
         else
             result += c;
     }
+}
+
+inline QString visibleMessage(const QString &text)
+{
+    QString result;
+    result.reserve(text.size());
+    appendVisible(result, text);
     return result;
 }

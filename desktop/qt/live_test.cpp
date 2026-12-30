@@ -3,6 +3,7 @@
 #include "scene.h"
 #include "lifecycle.h"
 #include "palette.h"
+#include "private_json.h"
 #include "recovery.h"
 #include "search.h"
 #include "terminal.h"
@@ -10599,6 +10600,78 @@ private slots:
         QCOMPARE(raw->textCursor().selectedText(), "private-target");
     }
 
+    static void previewJson(QTreeWidget *tree)
+    {
+        for (const QString bad : {"", "[0,]", "{\"k\":true,}", "[null false]", "[+1]", "{a:0}", "01", "-", "-0.",
+                                  "1e+", "{\"a\" 0}", "true false", "[}", "{", "\"raw\nline\"", "\"\\q\"", "\"\\uD00x\"", "\"unfinished"})
+            QVERIFY2(JsonLayout(bad).format().contains("complete"), qPrintable(bad));
+        const auto deep = [](int n, const QString &values) { return QString(n, '[') + values + QString(n, ']'); };
+        QVERIFY(JsonLayout(deep(64, "-0.01E-08")).format().isEmpty());
+        QVERIFY(JsonLayout(deep(65, "1")).format().contains("limit"));
+        QVERIFY(JsonLayout(deep(1, QString("1,").repeated(4093) + "0")).format().isEmpty());
+        QVERIFY(JsonLayout(deep(1, QString("1,").repeated(4094) + "0")).format().contains("limit"));
+        QVERIFY(JsonLayout(deep(64, QString("1,").repeated(2200) + "0")).format().contains("limit"));
+        tree->setFocus();
+        QTest::keyClick(tree, Qt::Key_Return);
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "filePreview");
+        auto *dialog = QApplication::activeModalWidget();
+        auto *raw = dialog->findChild<QPlainTextEdit *>("fileText");
+        auto *format = dialog->findChild<QComboBox *>("previewFormat");
+        QTRY_VERIFY(format->isVisible() && raw->hasFocus());
+        QVERIFY(!dialog->findChild<QTextEdit *>("privateJson"));
+        QVERIFY(raw->find("1.23000e+99999"));
+        const auto source = raw->toPlainText();
+        QVERIFY(source.contains("⟨U+000D⟩"));
+        QFile watch;
+        const int fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+        QVERIFY(fd >= 0 && watch.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle));
+        for (const auto *file : {"Tree A/work/other/beside.txt", "reference.ppm"})
+            QVERIFY(inotify_add_watch(fd, file, IN_OPEN | IN_ACCESS) >= 0);
+        format->setFocus();
+        QTest::keyClick(format, Qt::Key_End);
+        auto *json = dialog->findChild<QTextEdit *>("privateJson");
+        QTRY_VERIFY(json && json->isVisible() && json->hasFocus() && json->isReadOnly());
+        QVERIFY(!dialog->findChild<QTextEdit *>("privateMarkdown"));
+        const QString expected =
+            "{\n  \"z\": 900719925474099312345,\n  \"a\": 1.23000e+99999,\n"
+            "  \"z\": [\n    true,\n    false,\n    null,\n    {},\n    [],\n    -0\n  ],\n"
+            "  \"escaped\": \"\\u202E \\\" \\/\",\n"
+            "  \"label\": \"sibling A ⟨U+202E⟩ <img src=reference.ppm>\"\n}";
+        QCOMPARE(json->toPlainText(), expected);
+        QVERIFY(json->document()->find("\"z\"").charFormat().fontWeight() >= QFont::Bold);
+        json->selectAll();
+        QTest::keyClick(json, Qt::Key_C, Qt::ControlModifier);
+        auto *mime = QApplication::clipboard()->mimeData();
+        QVERIFY(!mime->hasHtml() && !mime->hasUrls() && !mime->hasImage());
+        QCOMPARE(mime->text(), expected);
+        QTest::keyClick(json, Qt::Key_F, Qt::ControlModifier);
+        auto *query = dialog->findChild<QLineEdit *>("previewQuery");
+        QTRY_VERIFY(query->hasFocus());
+        query->setText("\"z\"");
+        auto *matches = dialog->findChild<QLabel *>("previewMatches");
+        QCOMPARE(matches->text(), "1 / 2");
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(matches->text(), "2 / 2");
+        QTRY_VERIFY(matches->width() >= matches->sizeHint().width());
+        const int offset = expected.lastIndexOf("\"z\"");
+        QCOMPARE(json->textCursor().selectionStart(), offset);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".json.png", "PNG"));
+        format->setCurrentText("Markdown");
+        auto *markdown = dialog->findChild<QTextEdit *>("privateMarkdown");
+        QTRY_VERIFY(markdown && markdown->hasFocus() && !query->isVisible());
+        format->setCurrentText("Raw text");
+        QCOMPARE(raw->textCursor().selectedText(), "1.23000e+99999");
+        QCOMPARE(raw->toPlainText(), source);
+        format->setCurrentText("JSON");
+        QVERIFY(json->hasFocus() && json->textCursor().selectionStart() == offset);
+        inotify_event event{};
+        QCOMPARE(::read(fd, &event, sizeof(event)), -1);
+        QCOMPARE(errno, EAGAIN);
+        QTest::keyClick(json, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+    }
+
     static void previewMarkdown(QPlainTextEdit *raw, const QString &expected, bool rich = false)
     {
         auto *dialog = raw->window();
@@ -10622,6 +10695,12 @@ private slots:
         }
         format->setFocus();
         QTest::keyClick(format, Qt::Key_End);
+        QTRY_VERIFY(raw->hasFocus() && format->currentIndex() == 0);
+        QVERIFY(dialog->findChild<QLabel *>("previewNote")->text().contains("Not a complete JSON value"));
+        QVERIFY(!dialog->findChild<QTextEdit *>("privateJson"));
+        QCOMPARE(raw->toPlainText(), source);
+        format->setFocus();
+        QTest::keyClick(format, Qt::Key_Down);
         auto *view = dialog->findChild<QTextEdit *>("privateMarkdown");
         QTRY_VERIFY(view && view->isVisible() && view->hasFocus() && view->isReadOnly() && !raw->isVisible());
         QVERIFY(view->toPlainText().contains(expected));
@@ -11602,6 +11681,11 @@ private slots:
         otherFolder = tree->findItems("other", Qt::MatchExactly).value(0);
         QVERIFY(otherFolder && otherFolder->isExpanded());
         tree->setCurrentItem(otherFolder->child(0));
+        previewJson(tree);
+        if (QTest::currentTestFailed()) return;
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QCOMPARE(tree->currentItem(), otherFolder->child(0));
         QDir fixtureFolder;
         QVERIFY(fixtureFolder.rename("Tree A/work/other", "Tree A/work/moved-other"));
         QVERIFY(fixtureFolder.mkdir("Tree A/work/other"));
