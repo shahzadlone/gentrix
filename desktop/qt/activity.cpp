@@ -7,6 +7,7 @@
 #include "desk.h"
 #include "fetch.h"
 #include "keys.h"
+#include "list_activation.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QDialog>
@@ -234,7 +235,7 @@ public:
             dismiss->setObjectName("dismissInterruptions");
             dismiss->setToolTip("Dismiss these notices in this window only. The original panes and Activity keep their evidence.");
             dismiss->setAutoDefault(false);
-            connect(dismiss, &QPushButton::clicked, this, [this, acknowledge = std::move(acknowledge)] {
+            activation.bind(dismiss, [this, acknowledge = std::move(acknowledge)] {
                 if (!loaded || !query->text().trimmed().isEmpty()) return;
                 QStringList runs;
                 for (int i = 0; i < rows->topLevelItemCount(); ++i)
@@ -252,7 +253,7 @@ public:
         reports->setToolTip("Read private, unverified reports for the selected terminal");
         reports->setAutoDefault(false);
         heading->addWidget(reports);
-        connect(reports, &QPushButton::clicked, this, [this] {
+        activation.bind(reports, [this] {
             if (const auto *item = current(); loaded && item)
                 new Reports(this, item->ticket);
         });
@@ -264,10 +265,9 @@ public:
         reports->setVisible(!recovery);
         if (dismiss) heading->addWidget(dismiss);
         box->addLayout(heading);
-        connect(watch, &QPushButton::clicked, this, [this] {
+        activation.bind(watch, [this] {
             auto *desk = parentWidget();
-            accept();
-            watchActivity(desk, this->instance, resume);
+            if (acceptLayer(this)) watchActivity(desk, this->instance, resume);
         });
         rows->setObjectName("activityRows");
         rows->setAccessibleName(recovery ? "Interrupted tasks across local spaces" : "Local programs grouped by leader exit and output");
@@ -300,7 +300,7 @@ public:
         emergency->setToolTip("Review a single SIGTERM request without a durable receipt, even when storage is blocked");
         emergency->setVisible(bool(control));
         if (control) {
-            connect(emergency, &QPushButton::clicked, this, [this, control = std::move(control)] {
+            activation.bind(emergency, [this, control = std::move(control)] {
                 const auto *item = current();
                 if (!loaded || !item || !item->stoppable)
                     return;
@@ -312,7 +312,7 @@ public:
             });
         }
         output->setObjectName("activityOutput");
-        connect(output, &QPushButton::clicked, this, [this] {
+        activation.bind(output, [this] {
             const auto *item = current();
             if (!loaded || !item) return;
             if (item->group == Unavailable)
@@ -328,29 +328,29 @@ public:
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(refresh, &QPushButton::clicked, this, &Activity::read);
-        connect(copy, &QPushButton::clicked, this, [this] {
+        activation.bind(copy, [this] {
             QApplication::clipboard()->setText("task:" + current()->ticket.task);
         });
-        connect(observer, &QPushButton::clicked, this, [this] {
+        activation.bind(observer, [this] {
             const auto ticket = current()->ticket;
-            accept();
-            openObserver(ticket);
+            if (acceptLayer(this)) openObserver(ticket);
         });
-        connect(go, &QPushButton::clicked, this, [this, jump = std::move(jump)] {
+        activation.bind(go, [this, jump = std::move(jump)] {
             const auto ticket = current()->ticket;
-            accept();
-            jump(ticket);
+            if (acceptLayer(this)) jump(ticket);
         });
         connect(query, &QLineEdit::textChanged, this, [this] {
             if (loaded)
                 filter(nullptr);
         });
-        auto *activate = recovery ? output : go;
-        connect(query, &QLineEdit::returnPressed, activate, &QPushButton::click);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Activity::describe);
-        connect(rows, &QTreeWidget::itemDoubleClicked, activate, &QPushButton::click);
-        rows->installEventFilter(this);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Activity::describe);
+        connect(rows, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item) {
+            if (item == current()) (recovery ? output : go)->click();
+        });
         installListKeys(query, rows, keys);
+        query->installEventFilter(this);
+        rows->installEventFilter(this);
         query->setFocus();
         open();
         read();
@@ -359,29 +359,42 @@ public:
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (object != rows || event->type() != QEvent::KeyPress)
+        if (activation.filter(object, event)) return true;
+        if (event->type() != QEvent::KeyPress || activation.composing())
             return QDialog::eventFilter(object, event);
         const auto *key = static_cast<QKeyEvent *>(event);
-        if (key->matches(QKeySequence::Copy)) {
-            if (!key->isAutoRepeat())
-                copy->click();
+        if (layoutCommit(*key)) return false;
+        if (object == rows && key->matches(QKeySequence::Copy)) {
+            if (!key->isAutoRepeat()) copy->click();
             return true;
         }
-        if (!(key->modifiers() & ~Qt::KeypadModifier) &&
-            (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)) {
-            if (!key->isAutoRepeat())
-                (recovery ? output : go)->click();
+        if (object == query && key->key() == Qt::Key_Down && !key->modifiers() && !current()) {
+            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+                auto *item = rows->topLevelItem(i);
+                if (item->isHidden()) continue;
+                rows->setFocus();
+                rows->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                break;
+            }
             return true;
         }
         return false;
     }
 
-    Program *current() const { return static_cast<Program *>(rows->currentItem()); }
+    Program *current() const
+    {
+        auto *item = static_cast<Program *>(rows->currentItem());
+        return loaded && item && item->isSelected() && !item->isHidden() ? item : nullptr;
+    }
 
     void read()
     {
-        if (const auto *item = current())
-            selected = item->ticket;
+        // Only the first snapshot may choose a default. A cleared selection
+        // must survive refresh, even when Qt still has a current index.
+        if (loaded) {
+            const auto *item = current();
+            selected = item ? item->ticket : Ticket{};
+        }
         loaded = false;
         refresh->setEnabled(false);
         watch->setEnabled(false);
@@ -399,7 +412,7 @@ private:
             }
             resume = data["resume"].toString();
             watch->setEnabled(!resume.isEmpty());
-            filter(selected.task.isEmpty() ? nullptr : &selected);
+            filter(selected ? &*selected : nullptr);
         });
     }
 
@@ -498,14 +511,16 @@ private:
             counts->setText(QString("Programs: %1 of %2 · Leader exits: %3 · Output still open after exit: %4 · No exit observed: %5")
                                 .arg(shown).arg(rows->topLevelItemCount()).arg(exits).arg(draining).arg(shown - exits));
         }
+        hasMatches = shown != 0;
         rows->setCurrentItem(match);
         describe();
-        if (pin && !match && shown)
+        if (pin && !pin->task.isEmpty() && !match && shown)
             preview->setPlainText("The previous selection changed or is no longer visible. Select a program to continue.");
     }
 
     void describe()
     {
+        activation.cancel();
         const auto *item = current();
         copy->setEnabled(item);
         const bool lost = item && item->group == Unavailable;
@@ -521,16 +536,17 @@ private:
             preview->clear();
         else if (item)
             preview->setPlainText(item->details);
-        else
-            preview->setPlainText(rows->topLevelItemCount() ? "No matching local programs." :
-                                  recovery ? "No interrupted tasks in this snapshot." : "No local programs in this snapshot.");
+        else if (rows->topLevelItemCount()) {
+            preview->setPlainText(hasMatches ? "Select a program to continue." : "No matching local programs.");
+        } else
+            preview->setPlainText(recovery ? "No interrupted tasks in this snapshot." : "No local programs in this snapshot.");
     }
 
     const QJsonObject instance;
     const bool recovery;
     QPushButton *dismiss = nullptr;
-    Ticket selected;
-    bool loaded = false;
+    std::optional<Ticket> selected;
+    bool loaded = false, hasMatches = false;
     QLineEdit *query = new QLineEdit;
     QLabel *counts = new QLabel;
     QTreeWidget *rows = new QTreeWidget;
@@ -544,6 +560,7 @@ private:
     QPushButton *output = new QPushButton("Retained output…");
     QPushButton *emergency = new QPushButton("Emergency stop…");
     QPushButton *go = new QPushButton("Jump");
+    ListActivation activation{this, rows, recovery ? output : go};
 };
 } // namespace
 

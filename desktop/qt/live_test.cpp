@@ -9545,6 +9545,17 @@ private slots:
             }
             auto *start = list->findChild<QPushButton *>("emergencyStop");
             QTRY_VERIFY(start && start->isEnabled() && start->isVisible());
+            if (!temporary) {
+                auto *field = list->findChild<QLineEdit *>("activityQuery");
+                QTest::mousePress(start, Qt::LeftButton);
+                // The first signal can already have ended the live pane.
+                // On the held pane, change the query but keep the same target.
+                field->setText(i == 0 ? panes[1] : "Pane: " + panes[i]);
+                QVERIFY(start->isEnabled());
+                QTest::mouseRelease(start, Qt::LeftButton);
+                QCOMPARE(QApplication::activeModalWidget(), list);
+                field->setText(panes[i]);
+            }
             start->click();
             QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != list);
             auto *dialog = QApplication::activeModalWidget();
@@ -11970,10 +11981,61 @@ private slots:
         select(4);
         QCOMPARE(rows->currentItem()->text(2), "Parked");
         QVERIFY(!jump->isEnabled() && !observer->isEnabled());
+        auto *retained = dialog->findChild<QPushButton *>("activityOutput");
+        QTest::keyPress(retained, Qt::Key_Space);
+        field->setText("task:" + task(4));
+        QTest::keyRelease(retained, Qt::Key_Space);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
         select(2);
         QVERIFY(jump->isEnabled() && observer->isEnabled());
         QVERIFY(preview->toPlainText().contains(pane) && !preview->toPlainText().contains("private-screen"));
         auto *reports = dialog->findChild<QPushButton *>("activityReports");
+        QVERIFY(!preview->toPlainText().contains("Continue?"));
+        auto *copy = dialog->findChild<QPushButton *>("activityCopy");
+        auto *emergency = dialog->findChild<QPushButton *>("emergencyStop");
+        QApplication::clipboard()->setText("untouched");
+        for (auto *button : {reports, copy, jump, observer, emergency}) {
+            QVERIFY(button->isEnabled());
+            QTest::mousePress(button, Qt::LeftButton);
+            select(button == emergency ? 4 : 3);
+            QVERIFY(button->isEnabled());
+            QTest::mouseRelease(button, Qt::LeftButton);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+            QCOMPARE(QApplication::clipboard()->text(), "untouched");
+            select(2);
+        }
+        field->setFocus();
+        QTest::keyPress(field, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        select(3);
+        select(2);
+        QTest::keyRelease(field, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QInputMethodEvent composing("み", {}), committed;
+        QApplication::sendEvent(field, &composing);
+        QTest::keyClick(field, Qt::Key_Return);
+        QApplication::sendEvent(field, &committed);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, {}, true);
+        QApplication::sendEvent(field, &repeat);
+        QTest::keyRelease(field, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        rows->clearSelection();
+        QVERIFY(rows->currentItem() && preview->toPlainText().contains("Select a program"));
+        for (auto *button : {reports, copy, jump, observer, emergency}) QVERIFY(!button->isEnabled());
+        QTest::keyClick(rows, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), "untouched");
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(!rows->currentItem() && !jump->isEnabled() && !reports->isEnabled());
+        QTest::keyClick(field, Qt::Key_Down);
+        QTRY_VERIFY(rows->hasFocus() && jump->isEnabled() && reports->isEnabled());
+        QCOMPARE(rows->currentItem()->data(0, Qt::UserRole).toString(), task(2));
+        QTest::keyPress(rows, Qt::Key_Enter);
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled() && jump->isEnabled());
+        QTest::keyRelease(rows, Qt::Key_Enter);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
         QVERIFY(!preview->toPlainText().contains("Continue?"));
         reports->click();
         auto *claims = QApplication::activeModalWidget();
@@ -12037,7 +12099,7 @@ private slots:
         rows = dialog->findChild<QTreeWidget *>("activityRows");
         QTRY_VERIFY(field->hasFocus() && rows->topLevelItemCount() == 5);
         select(2);
-        dialog->findChild<QPushButton *>("activityJump")->click();
+        QTest::keyClick(field, Qt::Key_Return);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         auto *back = desk->findChild<QPushButton *>("navigateBack");
@@ -12330,6 +12392,11 @@ private slots:
         auto *row = rows->currentItem();
         QVERIFY(row && row->text(2) == "Parked" && row->text(3) == "Other");
         QVERIFY(!group->findChild<QPushButton *>("activityJump")->isEnabled());
+        QTest::keyPress(query, Qt::Key_Return);
+        query->clear();
+        query->setText(parked["task"].toString());
+        QTest::keyRelease(query, Qt::Key_Return);
+        QCOMPARE(modal(), group);
         QTest::keyClick(query, Qt::Key_Return);
         QTRY_VERIFY(modal() && modal()->objectName() == "ownerRecovery");
         const auto facts = modal()->findChild<QPlainTextEdit *>("ownerEvidence")->toPlainText();
