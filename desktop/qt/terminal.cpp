@@ -45,6 +45,7 @@
 #include <QTextLayout>
 #include <QTimer>
 #include <QToolButton>
+#include <QWindow>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -1425,6 +1426,33 @@ private:
             QPlainTextEdit::wheelEvent(event);
     }
 
+    // QWidget commits the old input context before sending FocusOut, and
+    // some input methods commit even on reset. Catch the native transition
+    // before Qt chooses another widget and reset under the input fence.
+    void watchComposition(QWindow *target)
+    {
+        if (compositionWindow == target) return;
+        if (compositionWindow) compositionWindow->removeEventFilter(this);
+        compositionWindow = target;
+        if (target) target->installEventFilter(this);
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object != compositionWindow)
+            return QPlainTextEdit::eventFilter(object, event);
+        const auto type = event->type();
+        if (type == QEvent::FocusAboutToChange) {
+            resetInput();
+        } else if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick ||
+                   type == QEvent::TouchBegin || type == QEvent::Wheel) {
+            const auto point = static_cast<QPointerEvent *>(event)->point(0).position().toPoint();
+            if (!viewport()->rect().contains(viewport()->mapFrom(window(), point)))
+                resetInput();
+        }
+        return false;
+    }
+
     void resetInput()
     {
         pointer.cancel();
@@ -1444,6 +1472,7 @@ private:
         resetting = true;
         fence.cancelledPreedit = true;
         fence.composing = false;
+        watchComposition(nullptr);
         preedit.clear();
         QGuiApplication::inputMethod()->reset();
         resetting = false;
@@ -1860,6 +1889,7 @@ private:
         }
         preedit.set(*event, viewport());
         fence.composing = !preedit.isEmpty();
+        watchComposition(fence.composing ? window()->windowHandle() : nullptr);
         if (!preedit.isEmpty() && fence.cancelledPreedit) {
             fence.cancelledPreedit = false;
             updateMode();
@@ -2014,6 +2044,7 @@ private:
     QRect paintedCell;
     QString explanation;
     Preedit preedit;
+    QPointer<QWindow> compositionWindow;
     std::function<void()> recovery;
     QString ownerMessage;
     QHash<quint64, quint16> down; // zero for local gestures with no guest release
