@@ -1,5 +1,6 @@
 #include "palette.h"
 #include "fetch.h"
+#include "guide.h"
 #include "visible_message.h"
 #include "private_watch.h"
 #include "request_marks.h"
@@ -1062,6 +1063,40 @@ private:
     QPushButton *snooze = new QPushButton("Snooze 10 min"), *restore = new QPushButton("Restore now");
 };
 
+void questionColumns(QTreeWidget *rows, bool inbox)
+{
+    rows->setObjectName("gentsQuestionRows");
+    rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    rows->setRootIsDecorated(false);
+    if (inbox)
+        rows->setHeaderLabels({"Session", "Asked", "Deadline", "Document ID", "Attention"});
+    else {
+        rows->setHeaderLabels({"Document ID", "Updated", "Deadline", "Request ID", "Created", "Evidence"});
+        rows->header()->moveSection(5, 0);
+    }
+    rows->header()->setStretchLastSection(false);
+    rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    if (inbox) rows->header()->setSectionResizeMode(3, QHeaderView::Stretch);
+}
+
+QTreeWidgetItem *questionRow(QTreeWidget *rows, const QJsonObject &entry, bool inbox)
+{
+    const auto item = entry["item"].toObject();
+    const auto owner = entry["scope"].toObject();
+    const auto doc = visibleMessage(item["documentId"].toString());
+    const auto asked = visibleMessage(item["createdAt"].toString());
+    const auto deadline = visibleMessage(item["deadlineAt"].toString("None"));
+    auto *row = new QTreeWidgetItem(rows, inbox ? QStringList{visibleMessage(owner["sessionId"].toString()), asked, deadline, doc}
+        : QStringList{doc, visibleMessage(item["updatedAt"].toString()), deadline, visibleMessage(item["requestId"].toString()), asked});
+    row->setData(0, Qt::UserRole, entry);
+    if (inbox)
+        row->setData(0, Qt::UserRole + 1, visibleMessage("Document: " + item["documentId"].toString() +
+            "\nRequest: " + item["requestId"].toString() + " · Updated: " + item["updatedAt"].toString() +
+            "\n" + identity(owner)));
+    return row;
+}
+
 class Questions final : public QDialog {
 public:
     Questions(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope)
@@ -1086,21 +1121,8 @@ public:
             find->changed = [this] { controls(); };
             box->addWidget(find);
         }
-        rows->setObjectName("gentsQuestionRows");
-        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        questionColumns(rows, inbox);
         rows->setAccessibleName(inbox ? "Open local Gents questions, metadata only" : "Open agent questions for this session, metadata only");
-        rows->setRootIsDecorated(false);
-        if (inbox)
-            rows->setHeaderLabels({"Session", "Asked", "Deadline", "Document ID", "Attention"});
-        else {
-            rows->setHeaderLabels({"Document ID", "Updated", "Deadline", "Request ID", "Created", "Evidence"});
-            rows->header()->moveSection(5, 0);
-        }
-        rows->header()->setStretchLastSection(false);
-        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-        if (inbox)
-            rows->header()->setSectionResizeMode(3, QHeaderView::Stretch);
         box->addWidget(rows, 1);
         if (inbox) {
             route = new QPlainTextEdit;
@@ -1223,19 +1245,8 @@ private:
             QTreeWidgetItem *match = nullptr;
             for (const auto &value : questions) {
                 const auto entry = inbox ? value.toObject() : QJsonObject{{"scope", scope}, {"item", value}};
-                const auto item = entry["item"].toObject();
-                const auto owner = entry["scope"].toObject();
-                const auto doc = visibleMessage(item["documentId"].toString());
-                const auto asked = visibleMessage(item["createdAt"].toString());
-                const auto deadline = visibleMessage(item["deadlineAt"].toString("None"));
-                auto *row = new QTreeWidgetItem(rows, inbox ? QStringList{visibleMessage(owner["sessionId"].toString()), asked, deadline, doc}
-                    : QStringList{doc, visibleMessage(item["updatedAt"].toString()), deadline, visibleMessage(item["requestId"].toString()), asked});
-                row->setData(0, Qt::UserRole, entry);
+                auto *row = questionRow(rows, entry, inbox);
                 evidenceFor(row, true);
-                if (inbox)
-                    row->setData(0, Qt::UserRole + 1, visibleMessage("Document: " + item["documentId"].toString() +
-                        "\nRequest: " + item["requestId"].toString() + " · Updated: " + item["updatedAt"].toString() +
-                        "\n" + identity(owner)));
                 if (entry == original)
                     match = row;
             }
@@ -1674,6 +1685,23 @@ private:
     QPushButton *copy = new QPushButton("Copy scope JSON");
 };
 } // namespace
+
+QWidget *practiceInbox(const QJsonArray &questions, const QJsonObject &chosen)
+{
+    auto *rows = new QTreeWidget;
+    questionColumns(rows, true);
+    rows->setAccessibleName("Practice question inbox · sample metadata only");
+    rows->setFocusPolicy(Qt::NoFocus);
+    rows->setAttribute(Qt::WA_TransparentForMouseEvents);
+    rows->setMinimumHeight(115);
+    rows->setColumnHidden(2, true);
+    for (const auto &entry : questions) {
+        auto *row = questionRow(rows, entry.toObject(), true);
+        row->setText(4, "Active");
+        if (entry == chosen) rows->setCurrentItem(row);
+    }
+    return rows;
+}
 
 void showGentsInbox(QWidget *parent, const QJsonObject &instance)
 {

@@ -7018,7 +7018,8 @@ private slots:
         QVERIFY(bar);
         auto *quiet = bar->findChild<QPushButton *>("quietStart");
         auto *guided = bar->findChild<QPushButton *>("guidedStart");
-        if (mode == "repeat" || mode == "resume") {
+        const bool resume = mode.startsWith("resume");
+        if (mode == "repeat" || resume) {
             QVERIFY(!bar->isVisible());
             if (mode == "repeat") return;
         } else {
@@ -7054,7 +7055,7 @@ private slots:
             QTest::keyClicks(field, "guided setup");
             QTest::keyClick(field, Qt::Key_Return);
         };
-        if (mode == "resume") reopen();
+        if (resume) reopen();
         else QTest::mouseClick(guided, Qt::LeftButton);
         auto *tour = QApplication::activeModalWidget();
         QVERIFY(tour && tour->objectName() == "guidedSetup");
@@ -7064,7 +7065,7 @@ private slots:
             QTRY_VERIFY(button->hasFocus() && button->isEnabled());
             QTest::keyClick(button, Qt::Key_Return);
         };
-        if (mode != "resume") {
+        if (!resume) {
             QTRY_VERIFY(next->isEnabled() && next->accessibleDescription().contains("Ctrl+G"));
             auto *accessible = QAccessible::queryAccessibleInterface(next);
             QVERIFY(accessible && accessible->text(QAccessible::Description).contains("Preview a split"));
@@ -7074,7 +7075,39 @@ private slots:
             QTRY_VERIFY(next->isEnabled() && next->accessibleDescription().contains("Two panes"));
             advance(next);
         }
-        QTRY_VERIFY(next->isEnabled() && progress->text().contains("3 / 5"));
+        if (!resume || mode == "resume-changes") {
+            QTRY_VERIFY(next->isEnabled() && progress->text().contains("3 / 8"));
+            QCOMPARE(progress->text().contains("Resumed"), resume);
+            auto *patch = tour->findChild<QPlainTextEdit *>("practicePatch");
+            QVERIFY(patch && patch->isReadOnly() && patch->toPlainText().contains("-Run locally\n+Run on Linux"));
+            QCOMPARE(patch->extraSelections().size(), 1);
+            QVERIFY(!tour->findChild<QPushButton *>("foldHunk"));
+            if (!capture.isEmpty()) QVERIFY(tour->grab().save(capture + ".tour-diff.png", "PNG"));
+            advance(next);
+        }
+        if (!resume || mode == "resume-changes" || mode == "resume-question") {
+            QTRY_VERIFY(next->isEnabled() && progress->text().contains("4 / 8"));
+            QCOMPARE(progress->text().contains("Resumed"), mode == "resume-question");
+            auto *inbox = tour->findChild<QTreeWidget *>("gentsQuestionRows");
+            QVERIFY(inbox && inbox->currentItem() && !tour->findChild<QPushButton *>("gentsReadQuestion"));
+            QCOMPARE(inbox->currentItem()->text(0), inbox->topLevelItem(0)->text(0));
+            QCOMPARE(inbox->currentItem()->text(3), "logs-42");
+            QVERIFY(inbox->currentItem()->data(0, Qt::UserRole + 1).toString().contains("build-42"));
+            if (!capture.isEmpty()) QVERIFY(tour->grab().save(capture + ".tour-inbox.png", "PNG"));
+            advance(next);
+        }
+        if (mode != "resume") {
+            QTRY_VERIFY(next->isEnabled() && progress->text().contains("5 / 8"));
+            QCOMPARE(progress->text().contains("Resumed"), mode == "resume-source");
+            auto *source = tour->findChild<QTreeWidget *>("searchResults");
+            QVERIFY(source && source->currentItem() && !source->currentItem()->isHidden());
+            QCOMPARE(source->currentItem()->text(2), "Studio");
+            QCOMPARE(source->currentItem()->text(3), "Logs");
+            QCOMPARE(tour->findChild<QLineEdit *>()->text(), "task:ace041");
+            if (!capture.isEmpty()) QVERIFY(tour->grab().save(capture + ".tour-source.png", "PNG"));
+            advance(next);
+        }
+        QTRY_VERIFY(next->isEnabled() && progress->text().contains("6 / 8"));
         QCOMPARE(progress->text().contains("Resumed"), mode == "resume");
         auto *rows = tour->findChild<QTreeWidget *>("searchResults");
         QVERIFY(rows && rows->currentItem() && !rows->topLevelItem(0)->isHidden());
@@ -7094,7 +7127,9 @@ private slots:
             QVERIFY(tour->grab().save(capture + ".tour-search.png", "PNG"));
         auto *back = tour->findChild<QPushButton *>("guideBack");
         QTest::keyClick(back, Qt::Key_Space);
-        QTRY_VERIFY(next->isEnabled() && progress->text().contains("2 / 5"));
+        QTRY_VERIFY(next->isEnabled() && progress->text().contains("5 / 8"));
+        QVERIFY(next->visibleRegion().contains(next->rect().center()));
+        if (!capture.isEmpty()) QVERIFY(tour->grab().save(capture + ".tour-narrow-source.png", "PNG"));
         QTest::keyClick(tour->findChild<QPushButton *>("guideReplay"), Qt::Key_Space);
         QTRY_VERIFY(next->isEnabled() && !back->isEnabled());
         QTest::keyClick(tour->findChild<QPushButton *>("guidePause"), Qt::Key_Space);
@@ -7108,7 +7143,7 @@ private slots:
         QVERIFY(tour && tour->objectName() == "guidedSetup");
         next = tour->findChild<QPushButton *>("guideNext");
         QTRY_VERIFY(next->isEnabled() && next->accessibleDescription().contains("Preview a split"));
-        for (int i = 0; i < 4; ++i) advance(next);
+        for (int i = 0; i < 7; ++i) advance(next);
         QTRY_VERIFY(tour->findChild<QLabel *>("guideImport") && tour->findChild<QLabel *>("guideImport")->text().contains("split.right"));
         if (!capture.isEmpty())
             QVERIFY(tour->grab().save(capture + ".tour-keys.png", "PNG"));

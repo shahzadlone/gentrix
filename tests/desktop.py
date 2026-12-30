@@ -279,6 +279,26 @@ class Desktop(runtime.LocalDesk):
         self.first_use('repeat')
         self.assertNotIn(b'private-draft', (self.root / 'state/gentrix-desktop/guide').read_bytes())
 
+    def test_guide_rebuilds_isolated_review_steps_without_project_or_agent_access(self):
+        profile = self.guide_profile()
+        before = profile.read_bytes()
+        source = self.cli('open', '--', '/bin/sh', '-i')
+        original = self.status(source)
+        for position in ('changes', 'question', 'source'):
+            revision = json.loads(self.cli('guide'))['revision']
+            self.cli('guide', 'set', revision, position)
+            self.cli('send', source, data=b'echo private-draft')
+            self.first_use('resume-' + position)
+            proof = self.root / 'proof'
+            self.assertEqual(proof.read_text(), 'private-draft-after\n')
+            proof.unlink()
+            self.assertEqual(json.loads(self.cli('guide'))['position'], 'done')
+        current, = json.loads(self.cli('list'))
+        self.assertEqual((current['target'], current['pid']), (original['target'], original['pid']))
+        self.assertEqual(profile.read_bytes(), before)
+        self.assertFalse((self.root / 'notes.md').exists())
+        self.assertFalse((self.root / '.gents').exists())
+
     def test_killed_guide_rebuilds_only_the_sample_from_search(self):
         path = self.guide_profile()
         self.first_use('crash')

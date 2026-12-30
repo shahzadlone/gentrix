@@ -54,8 +54,14 @@ class Config(unittest.TestCase):
         self.assertIn(b'changed', stale.stderr)
         first = json.loads(saved.stdout)
         self.assertEqual(json.loads(run().stdout), first)
-        second = json.loads(run('set', first['revision'], 'search').stdout)
-        replay = json.loads(run('set', second['revision'], first['position']).stdout)
+        prior = first
+        for name in ('changes', 'question', 'source', 'search'):
+            saved = json.loads(run('set', prior['revision'], name).stdout)
+            self.assertEqual(saved['position'], name)
+            self.assertNotEqual(run('set', prior['revision'], 'done').returncode, 0)
+            self.assertEqual(json.loads(run().stdout), saved)
+            prior = saved
+        replay = json.loads(run('set', prior['revision'], first['position']).stdout)
         self.assertNotEqual(first['revision'], replay['revision'])
         for args in [(first['revision'], 'done'), (replay['revision'], 'new'), (replay['revision'], 'private-draft')]:
             self.assertNotEqual(run('set', *args).returncode, 0)

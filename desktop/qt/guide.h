@@ -11,6 +11,8 @@ class QPushButton;
 
 using GuideMap = std::function<QIcon(const QJsonObject &, const QString &, const QString &)>;
 
+QWidget *practiceInbox(const QJsonArray &questions, const QJsonObject &chosen);
+
 class GuideBar final : public QWidget {
 public:
     GuideBar(KeyTable *keys, GuideMap map, std::function<bool()> available);

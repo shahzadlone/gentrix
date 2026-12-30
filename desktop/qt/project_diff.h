@@ -23,6 +23,33 @@
 
 class ProjectDiff final : public QDialog {
 public:
+    // The guide uses the same read-only hunk view without constructing a
+    // dialog that could fetch a checkout, change folds or acquire focus.
+    static QWidget *practice(const QString &path, const QString &patch)
+    {
+        auto *panel = new QWidget;
+        auto *box = new QVBoxLayout(panel);
+        box->setContentsMargins(0, 0, 0, 0);
+        auto *view = editor("practicePatch", "Sample working diff, index to working file");
+        view->setFocusPolicy(Qt::NoFocus);
+        view->setAttribute(Qt::WA_TransparentForMouseEvents);
+        view->setMinimumHeight(view->fontMetrics().lineSpacing() * 6 + 12);
+        view->setPlainText(patch);
+        PatchHunks hunks;
+        if (hunks.index(view->document())) {
+            auto *title = new QLabel(path + " · " + totalsText(hunks));
+            title->setTextFormat(Qt::PlainText);
+            title->setWordWrap(true);
+            box->addWidget(title);
+            highlight(view, hunks.hunks.first().unified);
+        } else {
+            view->clear();
+            box->addWidget(new QLabel("Sample comparison unavailable."));
+        }
+        box->addWidget(view);
+        return panel;
+    }
+
     ProjectDiff(QWidget *parent, const QStringList &guard, const QString &id, const QString &pin,
                 const QString &source, const QJsonObject &selection, const QJsonObject &pair, ReviewFolds &memory,
                 const std::optional<QString> &kept = {})
@@ -178,7 +205,7 @@ public:
             }
             if (!folded.isEmpty()) patch->setPlainText(model.project(original, folded));
             fold->setEnabled(true);
-            totals->setText(QString("+%1 added · −%2 removed").arg(model.additions).arg(model.deletions));
+            totals->setText(totalsText(model));
             spacing->setEnabled(true);
             ranges->show();
             mode->show();
@@ -218,6 +245,11 @@ public:
     }
 
 private:
+    static QString totalsText(const PatchHunks &model)
+    {
+        return QString("+%1 added · −%2 removed").arg(model.additions).arg(model.deletions);
+    }
+
     static QPlainTextEdit *editor(const QString &name, const QString &description)
     {
         auto *view = new QPlainTextEdit;

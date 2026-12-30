@@ -3,6 +3,7 @@
 #include "colors.h"
 #include "fetch.h"
 #include "keys.h"
+#include "project_diff.h"
 #include "search.h"
 
 #include <QDialog>
@@ -147,6 +148,33 @@ private:
         } else if (position == "pair") {
             heading->setText("Two panes, one tab");
             caption->setText("In the sample Studio tab, Notes stays on the left. The new Logs pane is selected on the right. The tab map shows which pane has focus.");
+        } else if (position == "changes") {
+            heading->setText("Review a working change");
+            caption->setText("Changes → Working compares a file with the index. In this sample, the minus line was removed and the plus line was added. Nothing is staged.");
+            box->addWidget(ProjectDiff::practice("Studio / notes.md", "@@ -1,3 +1,3 @@\n # Checks\n-Run locally\n+Run on Linux\n Keep the log\n"));
+            box->addWidget(label("Staged compares the index with the last commit. This sample never opens your files."));
+        } else if (position == "question") {
+            heading->setText("Find the right question");
+            caption->setText("Question Inbox lists open Gents questions. These two sample questions share a session. The selected document, logs-42, belongs to request build-42.");
+            const QJsonObject owner{{"sessionId", "Checks"}, {"agentDid", "Reviewer"}, {"requesterDid", "You"},
+                                    {"nodeDid", "Local"}, {"installation", "Practice"}, {"createdAt", "09:00"}};
+            const auto question = [&owner](const QString &doc, const QString &request, const QString &time) {
+                return QJsonObject{{"scope", owner}, {"item", QJsonObject{{"documentId", doc}, {"requestId", request},
+                    {"createdAt", time}, {"updatedAt", time}}}};
+            };
+            const auto chosen = question("logs-42", "build-42", "09:07");
+            box->addWidget(practiceInbox({question("logs-41", "build-41", "09:05"), chosen}, chosen));
+            box->addWidget(label("Reading a question does not answer it. No agent is connected in practice."));
+        } else if (position == "source") {
+            heading->setText("Follow the linked task");
+            caption->setText("In this example you linked build-42 to task:ace041. Search by task address to find the original Logs pane in Studio, not the one in Archive.");
+            const Ticket source{origin.space, origin.tab, "ace041", other, origin.revision};
+            const QJsonArray matches{
+                QJsonObject{{"space", source.space}, {"tab", "Archive"}, {"task", "ace040"}, {"purpose", "Logs"},
+                            {"target", QJsonObject{{"pane", "Older"}, {"run", "previous"}}}},
+                QJsonObject{{"space", source.space}, {"tab", source.tab}, {"task", source.task},
+                            {"purpose", "Logs"}, {"target", source.target}}};
+            box->addWidget(practiceSearch("task:" + source.task, matches, source));
         } else if (position == "search") {
             heading->setText("Find the original pane");
             caption->setText(shortcut(keys, "palette", "Search") +
@@ -173,13 +201,14 @@ private:
                 result->setText(row["selected"].toBool() ? QString::fromLatin1(example) + "\n→ " +
                     row["chord"].toString() + "  ·  " + row["action"].toString() : "Shortcut preview unavailable. No change made.");
             }, example + '\n');
-            box->addWidget(label("This build supports local shells. Agent requests need a qualified harness, Changes needs a review workspace, and remote machines and Bays need their own connections or isolation. None is required here."));
+            box->addWidget(label("Outside practice, Changes needs a registered checkout and Question Inbox needs a configured Gents runtime. A local shell needs neither. Practice makes no remote connection and starts no Bay."));
         }
-        if (proposing || position == "pair" || position == "return") {
-            const auto active = position == "pair" ? other["pane"].toString() : origin.pane();
+        if (proposing || position == "pair" || position == "source" || position == "return") {
+            const auto active = position == "pair" || position == "source" ? other["pane"].toString() : origin.pane();
             auto *picture = new QLabel;
             picture->setAccessibleName(proposing ? "Proposed pane to the right of Notes" : "Studio · Selected pane: " + active);
-            picture->setPixmap(map(tab, active, proposing ? "right" : "").pixmap(240, 112));
+            const auto size = position == "source" ? QSize(156, 72) : QSize(240, 112);
+            picture->setPixmap(map(tab, active, proposing ? "right" : "").pixmap(size));
             box->addWidget(picture, 0, Qt::AlignHCenter);
             box->addWidget(label(proposing ? "Studio   /   Notes    +    New pane" : "Studio   /   " + active));
         }
@@ -191,7 +220,7 @@ private:
         announce(heading, heading->text());
     }
 
-    const QStringList steps{"split", "pair", "search", "return", "shortcuts"};
+    const QStringList steps{"split", "pair", "changes", "question", "source", "search", "return", "shortcuts"};
     KeyTable *keys;
     GuideMap map;
     QString revision;
