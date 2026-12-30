@@ -610,12 +610,15 @@ public:
         copy->setEnabled(false);
         auto *menu = new QMenu(copy);
         copy->setMenu(menu);
+        connect(menu, &QMenu::aboutToShow, this, [this] {
+            activation.cancel();
+            addressOffered = copy->isEnabled() && !activation.composing() && QApplication::activeModalWidget() == this;
+        });
         auto address = [this, menu](const QString &text, auto value) {
             auto *action = menu->addAction(text);
             connect(action, &QAction::triggered, this, [this, value] {
-                const auto text = value(current);
-                if (copy->isEnabled() && !text.isEmpty())
-                    QApplication::clipboard()->setText(text);
+                if (std::exchange(addressOffered, false) && copy->isEnabled() && QApplication::activeModalWidget() == this)
+                    QApplication::clipboard()->setText(value(current));
             });
             return action;
         };
@@ -754,8 +757,9 @@ private:
             return true;
         }
         if (object == rows && key->matches(QKeySequence::Copy)) {
-            if (!key->isAutoRepeat() && copy->isEnabled() && taskAddress->isEnabled())
-                taskAddress->trigger();
+            if (!key->isAutoRepeat() && copy->isEnabled() && taskAddress->isEnabled() &&
+                QApplication::activeModalWidget() == this && !QApplication::activePopupWidget())
+                QApplication::clipboard()->setText("task:" + current.task);
             return true;
         }
         return false;
@@ -945,6 +949,10 @@ private:
     void describe()
     {
         activation.cancel();
+        // Qt can deliver triggered after hiding the menu. A later preview,
+        // even for the same pane, needs a new offer.
+        addressOffered = false;
+        copy->menu()->hide();
         delete lookup;
         lookup = nullptr;
         saved = {};
@@ -1047,6 +1055,7 @@ private:
     QPushButton *copy = new QPushButton("Copy address");
     QPushButton *resources = new QPushButton("Resources");
     QAction *taskAddress, *paneId, *exactTarget, *tabId;
+    bool addressOffered = false;
     ListActivation activation{this, rows, go};
     QHash<QString, QJsonObject> tabs;
     Ticket current;
