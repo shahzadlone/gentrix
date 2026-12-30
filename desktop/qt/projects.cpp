@@ -315,6 +315,7 @@ public:
         auto *origin = note(embedded ? "Root: " + visibleMessage(root) : source);
         if (embedded) {
             box->setContentsMargins(0, 0, 0, 0);
+            box->setSpacing(3);
             origin->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         }
         origin->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
@@ -418,6 +419,7 @@ public:
                 auto *item = new QTreeWidgetItem(rows, {change, row["xy"].toString(), mode == "000000" ? QString("Absent") : mode,
                                                         visibleMessage(path["display"].toString())});
                 item->setData(0, Qt::UserRole, QJsonObject{{"path", path["bytes"]}, {"version", row["version"]}});
+                ChangeSearch::classify(item, row);
                 if (embedded && row["fileVersion"].isString())
                     item->setData(0, Qt::UserRole + 2, QJsonObject{{"path", path["bytes"]}, {"version", row["fileVersion"]}});
                 const auto token = row["version"].isString() ? row["version"] : row["deletion"];

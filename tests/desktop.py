@@ -2030,9 +2030,16 @@ if sys.argv[1] == 'changed':
             def git(*args):
                 sp.run(['/usr/bin/git', '-c', 'user.name=Test', '-c', 'user.email=desk@example.invalid', *args],
                        cwd=folder, env=env, timeout=5, check=True)
-            git('add', '--', old.name)
+            (folder / 'zz-cross').write_text('crossing categories')
+            git('add', '--', old.name, 'zz-cross')
             git('commit', '-qm', 'baseline')
             git('mv', '--', old.name, 'zz-current-' + label)
+            (folder / 'tests').mkdir()
+            git('mv', '--', 'zz-cross', 'tests/kept.py')
+            (folder / 'tests/staged.ts').write_text('ordinary test')
+            git('add', '--', 'tests/staged.ts')
+            for name in ['tests/measure.generated.ts', 'measure_test.go', 'measure.min.js', 'contest.ts']:
+                (folder / name).touch()
             file = folder / ('selected-' + label)
             file.write_text('index ' + label + '\n')
             git('add', '--', file.name)
@@ -2054,6 +2061,7 @@ if sys.argv[1] == 'changed':
             for i, name in enumerate([file.name, 'notes/first.txt', 'zz-current-' + label], 1):
                 oid = sp.check_output(['/usr/bin/git', 'hash-object', '-w', '--', name], cwd=folder, env=env, timeout=5).strip()
                 stages.append(b'100644 ' + oid + f' {i}\tzy-conflict\n'.encode())
+                stages.append(b'100644 ' + oid + f' {i}\ttests/review-conflict.ts\n'.encode())
             sp.run(['/usr/bin/git', 'update-index', '--index-info'], cwd=folder, env=env, timeout=5, check=True,
                    input=b''.join(stages))
             (folder / '.git/info').mkdir(exist_ok=True)

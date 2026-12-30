@@ -3,6 +3,10 @@
 #include "keys.h"
 #include "projects.h"
 
+#include <QCheckBox>
+#include <QRegularExpression>
+#include <QSignalBlocker>
+#include <QVBoxLayout>
 #include <QComboBox>
 #include <QScrollBar>
 
@@ -23,8 +27,11 @@ public:
 
     explicit ChangeSearch(ChangePosition *position) : saved(position)
     {
-        auto *bar = new QHBoxLayout(this);
-        bar->setContentsMargins(0, 0, 0, 0);
+        auto *box = new QVBoxLayout(this);
+        box->setContentsMargins(0, 0, 0, 0);
+        box->setSpacing(3);
+        auto *bar = new QHBoxLayout;
+        box->addLayout(bar);
         query->setObjectName("changeFilter");
         query->setPlaceholderText("Filter paths or status");
         query->setAccessibleName("Filter changes by path, previous name or status");
@@ -44,10 +51,43 @@ public:
         }
         connect(previous, &QToolButton::clicked, this, [this] { step(false); });
         connect(next, &QToolButton::clicked, this, [this] { step(true); });
+        auto *types = new QHBoxLayout;
+        types->setSpacing(4);
+        box->addLayout(types);
+        types->addWidget(new QLabel("Hide:"));
+        tests->setObjectName("hideTests");
+        generated->setObjectName("hideGenerated");
+        tests->setToolTip("By name: test, tests or __tests__ folders, test_ prefix, .test, _test and .spec files. Conflicts stay visible.");
+        generated->setToolTip("By name: generated or __generated__ folders, .generated files, .min.js and .min.css. Conflicts stay visible.");
+        for (auto *option : {tests, generated}) {
+            option->setAccessibleName("Hide " + option->text().toLower());
+            option->setAccessibleDescription(option->toolTip());
+            types->addWidget(option);
+        }
+        types->addStretch();
+        reset->setObjectName("resetChangeKinds");
+        types->addWidget(reset);
+        connect(reset, &QToolButton::clicked, this, [this] {
+            const QSignalBlocker blockTests(tests), blockGenerated(generated);
+            tests->setChecked(false);
+            generated->setChecked(false);
+            filter(true);
+            query->setFocus();
+        });
         installListKeys(query, rows, {});
         query->installEventFilter(this);
         rows->installEventFilter(this);
         hide();
+    }
+
+    // These filters are hints from the name, not a reason to drop a change
+    // from the snapshot. Never obscure a conflict or a move out of a class.
+    static void classify(QTreeWidgetItem *item, const QJsonObject &row)
+    {
+        if (row["status"] == "unmerged") return;
+        int kinds = categories(row["path"]);
+        if (kinds && row["from"].isObject()) kinds &= categories(row["from"]);
+        if (kinds) item->setData(0, Kinds, kinds);
     }
 
     void ready(QLabel *summary, const QString &checkout, const QString &revision,
@@ -57,11 +97,17 @@ public:
         pair = comparePair;
         pin = checkout;
         index = revision;
-        if (saved) query->setText(saved->filter);
+        if (saved) {
+            query->setText(saved->filter);
+            tests->setChecked(saved->hideTests);
+            generated->setChecked(saved->hideGenerated);
+        }
         const bool restoring = saved && !saved->selection.isEmpty();
         if (rows->topLevelItemCount()) {
             show();
             connect(query, &QLineEdit::textChanged, this, [this] { filter(true); });
+            for (auto *option : {tests, generated})
+                connect(option, &QCheckBox::toggled, this, [this] { filter(true); });
             filter(!restoring);
         }
         if (!restoring) return;
@@ -98,8 +144,11 @@ public:
         // reviewed revision. In particular, never let a second refresh
         // turn a stale observation into a first-row selection.
         if (isHidden()) return;
-        if (!first && saved->filter != query->text()) saved->selection = {};
+        if (!first && (saved->filter != query->text() || saved->hideTests != tests->isChecked() ||
+                       saved->hideGenerated != generated->isChecked())) saved->selection = {};
         saved->filter = query->text();
+        saved->hideTests = tests->isChecked();
+        saved->hideGenerated = generated->isChecked();
         auto *item = rows->currentItem();
         if (!item || !item->isSelected() || item->isHidden()) return;
         saved->selection = identity(item);
@@ -112,6 +161,15 @@ public:
     }
 
 private:
+    static constexpr int Kinds = Qt::UserRole + 3, Test = 1, Generated = 2;
+    static int categories(const QJsonValue &path)
+    {
+        static const QRegularExpression test(R"((?:^|/)(?:tests?|__tests__)/|(?:^|/)test_[^/]+$|(?:[._]test|\.spec)\.[^/.]+$)", QRegularExpression::CaseInsensitiveOption);
+        static const QRegularExpression generated(R"((?:^|/)(?:generated|__generated__)/|\.generated\.[^/]+$|\.min\.(?:js|css)$)", QRegularExpression::CaseInsensitiveOption);
+        const auto name = path.toObject()["display"].toString();
+        return (test.match(name).hasMatch() ? Test : 0) | (generated.match(name).hasMatch() ? Generated : 0);
+    }
+
     QString path(const QTreeWidgetItem *item) const
     {
         if (!item) return {};
@@ -169,7 +227,8 @@ private:
     {
         const auto words = query->text().simplified().split(' ', Qt::SkipEmptyParts);
         const int total = rows->topLevelItemCount();
-        int visible = 0;
+        const int excluded = (tests->isChecked() ? Test : 0) | (generated->isChecked() ? Generated : 0);
+        int visible = 0, hidden = 0;
         first = last = nullptr;
         for (int i = 0; i < total; ++i) {
             auto *item = rows->topLevelItem(i);
@@ -183,6 +242,10 @@ private:
                     }
                 }
                 if (!found) { match = false; break; }
+            }
+            if (match && excluded && (item->data(0, Kinds).toInt() & excluded)) {
+                ++hidden;
+                match = false;
             }
             item->setHidden(!match);
             if (!match) continue;
@@ -198,7 +261,11 @@ private:
             rows->setCurrentItem(first);
         }
         if (rows->currentItem()) rows->scrollToItem(rows->currentItem());
-        count->setText(visible ? QString("%1/%2").arg(visible).arg(total) : QString("No matches"));
+        count->setText(visible ? QString("%1/%2").arg(visible).arg(total) : hidden ? "All hidden" : "No matches");
+        reset->setEnabled(excluded != 0);
+        reset->setText(hidden ? QString("Show %1").arg(hidden) : QString("Reset"));
+        reset->setToolTip(QString("Clear both path filters · %1 matching changes hidden · keep search text").arg(hidden));
+        reset->setAccessibleName(reset->toolTip());
         previous->setEnabled(visible > 1);
         next->setEnabled(visible > 1);
     }
@@ -209,6 +276,8 @@ private:
     QLineEdit *query = new QLineEdit;
     QLabel *count = new QLabel;
     QToolButton *previous = new QToolButton, *next = new QToolButton;
+    QCheckBox *tests = new QCheckBox("Tests"), *generated = new QCheckBox("Generated");
+    QToolButton *reset = new QToolButton;
     QTreeWidgetItem *first = nullptr, *last = nullptr;
     bool composing = false;
 };

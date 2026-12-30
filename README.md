@@ -475,6 +475,8 @@ Send `{}` on stdin to `gentrix files PROJECT_ID [--instance BOOT KEEPER]` for th
 
 Press `/` from either change list to filter the completed snapshot. Each word must match a displayed path, previous name or state, ignoring case. The filter reads no file contents. `F3` and `Shift+F3` cycle through matches; Down enters the list. Escape clears a search before closing. The inspector remembers filters separately for each local project and view in this window, not in the profile.
 
+**Hide tests** and **Hide generated** use path names only, not file contents or Git attributes. Tests include `test/`, `tests/`, `__tests__/`, `test_*`, `*.test.*`, `*_test.*` and `*.spec.*`. Generated includes `generated/`, `__generated__/`, `*.generated.*`, `*.min.js` and `*.min.css`. Matching ignores case. Neither switch hides conflicts or a rename across categories. **Show N** reveals the hidden matches without clearing your search. The totals above the list always include hidden changes.
+
 Returning to Changes rechecks the checkout and restores the selected row, scroll position and staged comparison choices when the same revision is available. If the selected version or index changed, select a row again. Neither a similar path nor the first remaining change is chosen for you. The last 64 project and view positions stay in this window only.
 
 **Pin** keeps Files and Changes on the verified local project, even when you switch spaces or close and reopen the inspector in this window. Check the pinned machine, source space and root above the list. If the desk or root becomes unavailable, the inspector does not substitute another project. Uncheck **Pin** to follow the active pane again. A pin selects a root, not a frozen file version, branch or terminal input grant.

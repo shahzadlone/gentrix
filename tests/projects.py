@@ -756,6 +756,9 @@ class Projects(LocalDesk):
         project, main, link = self.registrations()
         self.conflict(link)
         (link / 'untracked note').write_text('private untracked bytes')
+        (link / 'test_runner.py').touch()
+        (link / 'zzz.generated.js').write_text('generated output')
+        self.git(link, 'add', '--', 'zzz.generated.js')
         first = b'first\n' + b'stable\n' * 12 + b'last\n'
         second = b'changed\n' + b'stable\n' * 12 + b'@@ -not-a-hunk\x1b\n'
         (link / 'working edits').write_bytes(first)

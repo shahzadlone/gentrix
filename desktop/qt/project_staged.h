@@ -35,6 +35,7 @@ public:
         }
         if (embedded) {
             box->setContentsMargins(0, 0, 0, 0);
+            box->setSpacing(3);
             origin->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         }
         auto *rows = search->rows;
@@ -135,7 +136,10 @@ public:
         auto *notice = new QLabel("Index only. Unstaged edits, untracked files and changes inside submodules are not checked. "
                                   "Only exact renames are paired. Paths use escapes for controls and unsupported bytes.");
         notice->setWordWrap(true);
-        if (embedded) notice->setText("Index only · exact renames. Working files are not checked.");
+        if (embedded) {
+            notice->setToolTip(notice->text());
+            notice->setText("Index only · Exact renames");
+        }
         box->addWidget(notice);
         auto *bar = new QHBoxLayout;
         box->addLayout(bar);
@@ -198,6 +202,7 @@ public:
                 const auto action = row["status"].toString().replace('_', ' ');
                 auto *item = new QTreeWidgetItem(rows, {action, path(row["path"]), path(row["from"])});
                 item->setData(0, Qt::UserRole, row);
+                ChangeSearch::classify(item, row);
                 if (embedded && (row["staged"].isObject() || row["stages"].isArray()))
                     item->setData(0, Qt::UserRole + 2, QJsonObject{{"path", row["path"].toObject()["bytes"]}});
                 if (row["stages"].isArray())

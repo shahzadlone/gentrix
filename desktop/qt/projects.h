@@ -31,6 +31,7 @@ struct ChangePosition {
     QString filter, pin, index, top;
     QJsonObject selection, side, comparison;
     int horizontal = 0;
+    bool hideTests = false, hideGenerated = false;
 };
 
 class ProjectInspector final : public QWidget {
