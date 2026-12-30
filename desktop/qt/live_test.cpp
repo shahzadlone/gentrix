@@ -1135,6 +1135,89 @@ private slots:
         QTRY_COMPARE(top->document()->firstBlock().text(), "highsafe");
     }
 
+    static void checkPanelGestures(QWidget *desk, QSlider *navigation, QWidget *inspector, QWidget *origin)
+    {
+        auto *changes = desk->findChild<QPushButton *>("changes");
+        auto *files = desk->findChild<QPushButton *>("files");
+        auto *width = inspector->findChild<QSlider *>("changesWidth");
+        QVERIFY(width && changes && files);
+        const auto before = desk->size();
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        desk->resize(1480, 720);
+        const int changesDefault = width->value();
+        for (auto layout : {Qt::RightToLeft, Qt::LeftToRight}) {
+            desk->setLayoutDirection(layout);
+            for (auto *handle : {navigation, width}) {
+                auto *panel = handle->parentWidget();
+                const bool growsRight = (layout == Qt::LeftToRight) == (handle == navigation);
+                QTRY_COMPARE(handle->x() > panel->width() / 2, growsRight);
+                const QPoint move(growsRight ? 28 : -28, 0);
+                const auto initial = handle->value();
+                auto *accessible = QAccessible::queryAccessibleInterface(handle);
+                QVERIFY(accessible && accessible->text(QAccessible::Name).contains(handle == width ? "Changes" : "navigation"));
+                auto *value = accessible->valueInterface();
+                QVERIFY(value && value->minimumValue().toInt() == handle->minimum() && value->maximumValue().toInt() == handle->maximum());
+                handle->setFocus();
+                QTest::keyClick(handle, growsRight ? Qt::Key_Right : Qt::Key_Left);
+                QCOMPARE(panel->width(), initial + handle->singleStep());
+                QCOMPARE(value->currentValue().toInt(), panel->width());
+                QTest::keyClick(handle, growsRight ? Qt::Key_Left : Qt::Key_Right);
+                QCOMPARE(panel->width(), initial);
+                origin->setFocus();
+                for (auto end : {QEvent::KeyPress, QEvent::UngrabMouse, QEvent::TouchCancel, QEvent::WindowDeactivate}) {
+                    QTest::mousePress(handle, Qt::LeftButton);
+                    QTest::mouseMove(handle, handle->rect().center() + move);
+                    QTRY_COMPARE(panel->width(), initial + 28);
+                    if (end == QEvent::KeyPress) QTest::keyClick(handle, Qt::Key_Escape);
+                    else {
+                        QEvent event(end);
+                        QApplication::sendEvent(handle, &event);
+                    }
+                    QTest::mouseRelease(handle, Qt::LeftButton, {}, handle->rect().center() + move);
+                    QVERIFY(inspector->isVisible() && origin->hasFocus());
+                    QCOMPARE(panel->width(), initial);
+                }
+                QTest::mousePress(handle, Qt::LeftButton);
+                QTest::mouseRelease(handle, Qt::LeftButton, {}, handle->rect().center() + move);
+                QCOMPARE(panel->width(), initial + 28);
+                QTest::mouseDClick(handle, Qt::LeftButton);
+                QCOMPARE(panel->width(), initial);
+            }
+            width->setFocus();
+            QTest::keyClick(width, Qt::Key_End);
+            const int preferred = width->maximum();
+            QTRY_COMPARE(inspector->width(), preferred);
+            desk->resize(610, 640);
+            QTRY_VERIFY(!navigation->isVisible() && inspector->width() < preferred);
+            QCOMPARE(width->value(), preferred);
+            desk->resize(1480, 720);
+            QTRY_VERIFY(navigation->isVisible() && inspector->width() == preferred);
+            files->click();
+            const auto filesDefault = width->value();
+            QVERIFY(width->accessibleName().contains("Files") && filesDefault != changesDefault);
+            QTest::keyClick(width, layout == Qt::LeftToRight ? Qt::Key_Left : Qt::Key_Right);
+            QCOMPARE(width->value(), filesDefault + width->singleStep());
+            QTest::mousePress(width, Qt::LeftButton);
+            QTest::mouseMove(width, width->rect().center() + QPoint(layout == Qt::LeftToRight ? -45 : 45, 0));
+            QTRY_COMPARE(width->value(), filesDefault + width->singleStep() + 45);
+            changes->click();
+            QTest::mouseRelease(width, Qt::LeftButton);
+            QCOMPARE(width->value(), preferred);
+            files->click();
+            QCOMPARE(width->value(), filesDefault + width->singleStep());
+            QTest::mouseDClick(width, Qt::LeftButton);
+            QCOMPARE(width->value(), filesDefault);
+            if (layout == Qt::RightToLeft && !capture.isEmpty())
+                QVERIFY(desk->grab().save(capture + ".rtl-panels.png", "PNG"));
+            changes->click();
+            QCOMPARE(width->value(), preferred);
+            QTest::mouseDClick(width, Qt::LeftButton);
+            QCOMPARE(width->value(), changesDefault);
+        }
+        desk->unsetLayoutDirection();
+        desk->resize(before);
+    }
+
     void privateRail()
     {
         auto desk = makeDesk({}, false);
@@ -1159,6 +1242,8 @@ private slots:
         QVERIFY(inspector->findChild<QLabel *>("changesSource")->text().contains("No saved project"));
         QVERIFY(!inspector->findChild<QCheckBox *>("inspectorPin")->isEnabled());
         QVERIFY(!inspector->findChild<QTreeWidget *>("workingRows"));
+        checkPanelGestures(desk.get(), size, inspector, screen);
+        if (QTest::currentTestFailed()) return;
         inspector->findChild<QPushButton *>("changesClose")->click();
         QTRY_VERIFY(!inspector->isVisible());
         const auto initial = rail->width();
@@ -2484,6 +2569,23 @@ private slots:
         drag(70);
         QTest::mouseRelease(seam, Qt::LeftButton, Qt::NoModifier, QPoint(0, -30));
         QCOMPARE(branch->sizes(), sizes);
+        auto *spaces = desk->findChild<QListWidget *>("spaceList");
+        const auto maps = [&] {
+            const auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+            return std::pair{tab->icon().pixmap(36, 24).toImage(), spaces->currentItem()->icon().pixmap(36, 24).toImage()};
+        };
+        const auto originalMaps = maps();
+        for (auto end : {QEvent::TouchCancel, QEvent::UngrabMouse}) {
+            drag(94);
+            QVERIFY(branch->sizes() != sizes);
+            const auto preview = maps();
+            QVERIFY(preview.first != originalMaps.first && preview.second != originalMaps.second);
+            QEvent event(end);
+            QApplication::sendEvent(seam, &event);
+            QTest::mouseRelease(seam, Qt::LeftButton);
+            QCOMPARE(branch->sizes(), sizes);
+            QVERIFY(maps() == originalMaps);
+        }
         drag(104);
         QTest::mouseRelease(seam, Qt::LeftButton);
         QTRY_COMPARE(writer->toPlainText().count("winch"), 3);

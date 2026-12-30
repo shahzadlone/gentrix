@@ -831,8 +831,7 @@ ProjectInspector::ProjectInspector(std::function<void()> close, std::function<vo
     auto *across = new QHBoxLayout(this);
     across->setContentsMargins(0, 0, 0, 0);
     across->setSpacing(4);
-    divider = new RailWidth(this, Qt::LeftEdge);
-    divider->setAccessibleName("Project inspector width");
+    divider = new RailWidth(this, Qt::LeftEdge, changesDefault);
     across->addWidget(divider);
     auto *column = new QVBoxLayout;
     across->addLayout(column, 1);
@@ -982,9 +981,10 @@ void ProjectInspector::bind(bool browse)
     describe();
     if (owner == instance && id == project && files == browse && scroll->widget()) return;
     if (files != browse) {
-        (files ? filesWidth : changesWidth) = divider->value();
+        if (browse) changesWidth = divider->switchWidth(filesWidth, filesDefault);
+        else filesWidth = divider->switchWidth(changesWidth, changesDefault);
         files = browse;
-        divider->setValue(files ? filesWidth : changesWidth);
+        divider->setAccessibleName(files ? "Files panel width" : "Changes panel width");
         section->setVisible(!files);
         hiddenNames->setVisible(files);
         setFocusProxy(files ? static_cast<QWidget *>(hiddenNames) : section);

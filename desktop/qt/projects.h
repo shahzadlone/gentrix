@@ -11,7 +11,7 @@
 class QPushButton;
 class QCheckBox;
 class QLabel;
-class QSlider;
+class RailWidth;
 class QComboBox;
 class QScrollArea;
 class ChangeSearch;
@@ -74,8 +74,9 @@ private:
     QLabel *context;
     FileDrafts *const drafts;
     bool files = false;
-    int filesWidth = 340, changesWidth = 390;
-    QSlider *divider;
+    static constexpr int filesDefault = 340, changesDefault = 390;
+    int filesWidth = filesDefault, changesWidth = changesDefault;
+    RailWidth *divider;
     QCheckBox *hiddenNames;
     QComboBox *section;
     QScrollArea *scroll;
