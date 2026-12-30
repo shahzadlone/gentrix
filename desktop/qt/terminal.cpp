@@ -986,21 +986,26 @@ private:
             trail.display(frame.frame);
             shownColumns = frame.cols;
             shownRows = int(frame.count);
-            shownCursor = {frame.cursor_x, frame.cursor_y};
+            shownCursor = {frame.cursor_utf16, frame.cursor_y};
             alternate = frame.alternate;
         }
         QTextCursor cursor(document());
         if (frame.cursor_y >= 0) {
             const auto block = document()->findBlockByNumber(frame.cursor_y);
             if (block.isValid())
-                cursor.setPosition(block.position() + qBound(0, frame.cursor_x, block.length() - 1));
+                cursor.setPosition(block.position() + qBound(0, frame.cursor_utf16, block.length() - 1));
         }
         if (cursor != textCursor())
             setTextCursor(cursor);
         if (hasFocus())
             QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
-        const auto rect = cursorRect();
-        viewport()->update(rect.adjusted(-1, 0, 3, 0));
+        const auto rect = programCell();
+        // Moving between halves need not change any text or the Qt cursor.
+        if (!preedit.isEmpty()) viewport()->update();
+        else {
+            if (paintedCell != rect) viewport()->update(paintedCell);
+            viewport()->update(rect);
+        }
         if (advanced) {
             // Never animate passive program output. Consume at most one fresh
             // caret move per local press; no key or row contents are retained.
@@ -1341,8 +1346,15 @@ private:
         viewport()->update();
     }
 
+    void focusInEvent(QFocusEvent *event) override
+    {
+        QPlainTextEdit::focusInEvent(event);
+        if (!review->isChecked()) viewport()->update(programCell());
+    }
+
     void focusOutEvent(QFocusEvent *event) override
     {
+        viewport()->update(paintedCell);
         if (motions) {
             motions->interrupt();
             updateMode();
@@ -1662,7 +1674,7 @@ private:
             const auto record = terminalKey(*event);
             if (scene && scene->caretEcho() && traceAllowed() && !(mods & ~Qt::ShiftModifier) &&
                 (key == Qt::Key_Backspace || (!event->text().isEmpty() && event->text().front().isPrint()))) {
-                beforeEcho = cursorRect().bottomLeft();
+                beforeEcho = programCell().bottomLeft();
                 pendingEcho.start();
             }
             if (!record.isEmpty())
@@ -1719,12 +1731,37 @@ private:
         QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
     }
 
+    QRect programCell() const
+    {
+        auto rect = cursorRect();
+        rect.setWidth(fontMetrics().horizontalAdvance('M'));
+        if (frame.cursor_y < 0 || shown != frame.frame || review->isChecked()) return rect;
+        // Keep one accessible text position for the whole cluster. Split the
+        // actual shaped box just as Pointer::position does, not two guessed Ms.
+        const auto &row = frame.rows[frame.cursor_y];
+        for (size_t i = 0; i < row.span_count; ++i) {
+            const auto &span = row.spans[i];
+            if (span.column > frame.cursor_column) break;
+            if (span.width != 2 || span.column + 1 < frame.cursor_column) continue;
+            auto end = textCursor();
+            if (end.blockNumber() != frame.cursor_y || end.positionInBlock() != frame.cursor_utf16) break;
+            end.setPosition(end.position() + int(span.units));
+            const int width = cursorRect(end).left() - rect.left();
+            if (width < 2) break;
+            const int half = (width + 1) / 2;
+            if (frame.cursor_column == span.column) rect.setWidth(half);
+            else rect = QRect(rect.x() + half, rect.y(), width - half, rect.height());
+            break;
+        }
+        return rect;
+    }
+
     QVariant inputMethodQuery(Qt::InputMethodQuery query) const override
     {
         switch (query) {
         case Qt::ImEnabled: return writable() && !review->isChecked();
         case Qt::ImCursorRectangle: {
-            auto rect = cursorRect().translated(viewport()->pos());
+            auto rect = programCell().translated(viewport()->pos());
             rect.translate(fontMetrics().horizontalAdvance(preedit, preeditCursor), 0);
             return rect;
         }
@@ -1771,8 +1808,9 @@ private:
         if (review->isChecked() || frame.cursor_y < 0 || !hasFocus())
             return;
         QPainter painter(viewport());
-        auto caret = cursorRect();
-        caret.setWidth(2);
+        paintedCell = programCell();
+        auto caret = paintedCell;
+        if (!preedit.isEmpty() || frame.cursor_shape == 1) caret.setWidth(2);
         if (!preedit.isEmpty()) {
             auto area = caret;
             area.setWidth(fontMetrics().horizontalAdvance(preedit));
@@ -1784,7 +1822,6 @@ private:
         }
         auto color = writable() ? palette().link().color() : palette().text().color();
         if (preedit.isEmpty() && frame.cursor_shape != 1) {
-            caret.setWidth(fontMetrics().horizontalAdvance('M'));
             if (frame.cursor_shape == 2)
                 caret.setTop(caret.bottom() - 1);
             else
@@ -1843,6 +1880,7 @@ private:
     bool alternate = false;
     int shownRows = 0;
     QPoint shownCursor;
+    QRect paintedCell;
     QString explanation, preedit;
     std::function<void()> recovery;
     QString ownerMessage;

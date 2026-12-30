@@ -1197,6 +1197,25 @@ os.read(0, 1)
         self.assertEqual(after['target'], before['target'])
         self.assertIn('changed', self.cli('capture', pane))
 
+    def test_caret_tracks_each_half_of_a_wide_glyph_without_splitting_text(self):
+        pane = self.cli('open', '--grid', '30x4', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, 'e\u0301=界\U0001f600Z\x1b[6 q\x1b[1;3H'.encode())
+with open('typed', 'wb') as log:
+    for key, position in [(b't', b'4'), (b'h', b'3'), (b'e', b'5'), (b't', b'6'), (b'!', b'7')]:
+        data = os.read(0, 1)
+        log.write(data)
+        assert data == key
+        os.write(1, b'\x1b[1;' + position + b'H')
+''')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--wide-caret', pane], cwd=self.root, env=env, timeout=20, check=True)
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        self.assertEqual((self.root / 'typed').read_bytes(), b'thet!')
+
     def test_capture_pins_grid_cursor_selection_and_history_across_screen_switch(self):
         pane = self.cli('open', '--grid', '10x5', '--', '/usr/bin/python3', '-c', r'''
 import os, time, tty

@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 15, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6,
+enum { GX_ABI = 16, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6,
        GX_SELECTED = 7, GX_TEMP_VIEW = 8, GX_TEMP_WRITER = 9, GX_COLD_VIEW = 10, GX_COLD_IDLE = 11 };
 enum { GX_CLEAR = 1, GX_PURGE = 2, GX_RESET = 3, GX_CLEAR_ABOVE = 4 };
 typedef struct GxView GxView;
@@ -49,7 +49,8 @@ typedef struct {
     size_t title_len;
     uint64_t frame;
     uint32_t state;
-    int32_t cursor_x, cursor_y; // UTF-16 offset in physical row, row number; zero-based, -1 means hidden
+    int32_t cursor_utf16, cursor_y; // cluster start in physical row, row number; zero-based, -1 means hidden
+    uint16_t cursor_column; // physical cell, including the trailing half of a wide cluster
     uint16_t cols; // actual PTY columns, independent of the widget width
     uint8_t cursor_shape;
     bool bracketed_paste, alternate;

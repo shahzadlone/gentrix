@@ -3847,6 +3847,78 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("changed"));
     }
 
+    void wideCaret()
+    {
+        auto desk = makeDesk({panes.last()}, false);
+        desk->resize(840, 330);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        screen->setFocus();
+        const QString line = QStringLiteral("e\u0301=界\U0001f600Z");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), line);
+        auto *accessible = QAccessible::queryAccessibleInterface(screen);
+        QVERIFY(accessible && accessible->textInterface());
+        auto *text = accessible->textInterface();
+        const auto cell = [screen] {
+            QInputMethodQueryEvent query(Qt::ImCursorRectangle);
+            QApplication::sendEvent(screen, &query);
+            return query.value(Qt::ImCursorRectangle).toRect().translated(-screen->viewport()->pos());
+        };
+        const auto edge = [screen](int offset) {
+            QTextCursor cursor(screen->document());
+            cursor.setPosition(offset);
+            return screen->cursorRect(cursor).left();
+        };
+        const auto check = [&](int start, int end, bool tail) {
+            QTRY_COMPARE(text->cursorPosition(), start);
+            const int left = edge(start), right = edge(end);
+            QVERIFY(right - left >= 4);
+            const int middle = (left + right + 1) / 2;
+            QTRY_COMPARE(cell().left(), tail ? middle : left);
+            QCOMPARE(cell().right() + 1, tail ? right : middle);
+            QCOMPARE(text->text(0, line.size()), line);
+            const auto image = screen->viewport()->grab().toImage();
+            const auto at = [&](int x) {
+                return image.pixelColor(QPoint(x, cell().center().y()) * image.devicePixelRatio());
+            };
+            QCOMPARE(at(cell().left()), screen->palette().link().color());
+            QVERIFY(at(tail ? left : middle) != screen->palette().link().color());
+        };
+        check(3, 4, false);
+        QTest::keyClicks(screen, "t");
+        check(3, 4, true);
+        auto font = screen->font();
+        font.setPixelSize(32);
+        screen->setFont(font);
+        check(3, 4, true);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".wide-caret.png", "PNG"));
+        const auto tail = cell();
+        QInputMethodEvent composing("ab", {{QInputMethodEvent::Cursor, 1, 1, {}}}), cancel;
+        QApplication::sendEvent(screen, &composing);
+        QCOMPARE(cell().left(), tail.left() + screen->fontMetrics().horizontalAdvance('a'));
+        QApplication::sendEvent(screen, &cancel);
+        QCOMPARE(cell(), tail);
+        QTest::keyClicks(screen, "h");
+        check(3, 4, false);
+        QTest::keyClicks(screen, "e");
+        check(4, 6, false);
+        QTest::keyClicks(screen, "t");
+        check(4, 6, true);
+        const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
+        QTest::keyClick(screen, Qt::Key_S, chord);
+        QTest::keyClick(screen, Qt::Key_Right, Qt::ShiftModifier);
+        QTest::keyClick(screen, Qt::Key_C, chord);
+        QCOMPARE(QApplication::clipboard()->text(), line.mid(4, 2));
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        check(4, 6, true);
+        QTest::keyClicks(screen, "!");
+        QTRY_COMPARE(text->cursorPosition(), 6);
+    }
+
     void captureScopes()
     {
         auto desk = makeDesk({panes.last()}, false);
@@ -21966,6 +22038,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "negotiatedKeys"});
     if (test.panes.size() == 2 && test.panes.first() == "--rectangle")
         return QTest::qExec(&test, QStringList{app.applicationName(), "cellRectangles"});
+    if (test.panes.size() == 2 && test.panes.first() == "--wide-caret")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "wideCaret"});
     if (test.panes.size() == 2 && test.panes.first() == "--capture")
         return QTest::qExec(&test, QStringList{app.applicationName(), "captureScopes"});
     if (test.panes.size() == 2 && test.panes.first() == "--links")

@@ -1048,7 +1048,7 @@ None sends input, signals or restarts the job. These actions cannot erase copies
 
 `appearance.font` accepts `"bundled-mono-1"` (Commit Mono, SIL OFL 1.1), `"system-mono"` or an installed fixed-width family. Missing or unsuitable faces fall back visibly to the system fixed font. `appearance.size` defaults to 14 logical pixels. The desktop displays 8–64 px without replacing a saved value outside that range. `gentrix config appearance "font=My Mono" size=20 < draft.toml` stages the same changes. `--local-font` opts into private font names for `config desktop`, `desk` or `tabs`.
 
-Text shaping still uses Qt's document layout, not exact cell positioning for every font or script.
+On a mapped screen, the caret and input-method popup follow the program’s column even on the second half of a wide character. Review, accessible text and Capture keep the character whole. Text shaping still uses Qt's document layout, not exact cell positioning for every font or script.
 
 The native desktop displays inline Kitty RGB and RGBA images on the active terminal screen with `viewport.images`. A late viewer receives the current placements, not replayed terminal output. Review holds the current screen. Find, Copy, Capture and saved layouts do not include image pixels. Programs must send pixel data directly. Files, temporary files, shared memory, PNG decoding, animation playback and sixel are not supported. If no cell size was supplied, placement uses an 8×16 logical cell; terminal size reports still say the physical pixels are unknown.
 

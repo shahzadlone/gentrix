@@ -13,7 +13,7 @@ use gentrix_protocol::{
 use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 15;
+const GX_ABI: u32 = 16;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -66,8 +66,9 @@ pub struct GxFrame {
     title_len: usize,
     frame: u64,
     state: u32,
-    cursor_x: i32,
+    cursor_utf16: i32,
     cursor_y: i32,
+    cursor_column: u16,
     cols: u16,
     cursor_shape: u8,
     bracketed_paste: bool,
@@ -157,9 +158,10 @@ impl GxView {
             self.reason = reason;
         }
         let screen = self.screen.as_ref();
-        let (cursor_x, cursor_y) = screen
-            .and_then(|s| s.cursor)
-            .map_or((-1, -1), |c| (c.utf16 as i32, i32::from(c.row)));
+        let (cursor_utf16, cursor_y, cursor_column) =
+            screen.and_then(|s| s.cursor).map_or((-1, -1, 0), |c| {
+                (c.utf16 as i32, i32::from(c.row), c.column)
+            });
         let mouse = screen.and_then(|s| s.mouse);
         let (cell_width, cell_height, images_omitted) =
             match screen.and_then(|s| s.images.as_deref()) {
@@ -177,8 +179,9 @@ impl GxView {
             title_len: title.len(),
             frame: screen.map_or(0, |s| s.frame.0),
             state: mode,
-            cursor_x,
+            cursor_utf16,
             cursor_y,
+            cursor_column,
             cols: screen.map_or(0, |s| s.size.cols),
             cursor_shape: screen.map_or(0, |s| s.modes.cursor_shape),
             bracketed_paste: screen.is_some_and(|s| s.modes.bracketed_paste),
