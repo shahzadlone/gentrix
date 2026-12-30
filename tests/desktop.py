@@ -2935,6 +2935,35 @@ if sys.argv[1] == 'changed':
                 self.assertEqual([self.status(p)['grants'] for p in (pane, dest)], before)
                 self.cli('park', json.loads(self.cli('address', dest))['tab'], '1', 'unlimited')
 
+    def test_stalled_history_read_yields_to_the_next_visit_without_consuming_forward(self):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        before = self.status(origin)
+        clients = [self.cli('open', '--space', self.cli('space-new', name), '--', '/bin/cat')
+                   for name in ('Middle', 'Studio')]
+        grants = [self.status(p)['grants'] for p in clients]
+        owner = before['target']['instance']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--slow-history', origin, *clients, owner['boot'], owner['keeper']],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'history-ready')
+        self.node.send_signal(signal.SIGSTOP)
+        try:
+            _, status = os.waitpid(self.node.pid, os.WUNTRACED)
+            self.assertTrue(os.WIFSTOPPED(status))
+            (self.root / 'history-paused').touch()
+            runtime.until(ui.stdout.fileno(), b'search-ready')
+        finally:
+            self.node.send_signal(signal.SIGCONT)
+        output, _ = ui.communicate(timeout=20)
+        self.assertEqual(ui.returncode, 0, output.decode())
+        self.assertEqual((self.root / 'proof').read_text(), f"{before['pid']} kept-draft\n")
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertEqual(grants, [self.status(p)['grants'] for p in clients])
+        self.assertEqual([self.cli('capture', p) for p in clients], ['', ''])
+
     def test_history_swipes_settle_once_without_stealing_scroll_or_terminal_input(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

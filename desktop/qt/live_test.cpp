@@ -13230,6 +13230,80 @@ private slots:
         QVERIFY(desk->findChild<QWidget *>(panes[3])->isVisible());
     }
 
+    void slowHistory()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1250, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        QTRY_VERIFY(search->isEnabled() && rail->count() == 3);
+        const auto screen = [&](int index) { return desk->findChild<QWidget *>(panes[index])->findChild<QPlainTextEdit *>(); };
+        auto *origin = screen(1);
+        QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "echo $$ kept-");
+        QTRY_VERIFY(origin->toPlainText().contains("kept-"));
+        for (int i : {1, 0})
+            QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(i)).center());
+        back->click();
+        QTRY_VERIFY(rail->currentRow() == 1 && forward->isEnabled() && back->isEnabled());
+        auto *middle = screen(2);
+        QTRY_VERIFY(middle->hasFocus());
+        QFile notify;
+        QVERIFY(notify.open(stdout, QIODevice::WriteOnly));
+        notify.write("history-ready\n");
+        notify.flush();
+        QTRY_VERIFY(QFile::exists("history-paused"));
+        back->click();
+        auto *first = holdClient(desk.get(), "tabs");
+        QVERIFY(first && first->waitForStarted());
+        QCOMPARE(first->arguments(), QStringList({"tabs", "--instance", panes[4], panes[5]}));
+        QSignalSpy retired(first, &QProcess::finished);
+        QEvent lost(QEvent::WindowDeactivate);
+        QApplication::sendEvent(desk.get(), &lost);
+        QEvent active(QEvent::WindowActivate);
+        QApplication::sendEvent(desk.get(), &active);
+        QVERIFY(back->isEnabled() && forward->isEnabled());
+        // Start the next visit before delivery of the first one's exit.
+        forward->click();
+        QVERIFY(!forward->isEnabled() && !back->isEnabled());
+        QTRY_COMPARE(retired.count(), 1);
+        QVERIFY(!forward->isEnabled() && !back->isEnabled() && search->isEnabled());
+        auto *second = holdClient(desk.get(), "tabs");
+        QVERIFY(second && second->waitForStarted());
+        QSignalSpy cancelled(second, &QProcess::finished);
+        QTest::mouseClick(search, Qt::LeftButton);
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "taskSearch");
+        auto *query = dialog->findChild<QLineEdit *>("searchQuery");
+        auto *go = dialog->findChild<QPushButton *>("searchJump");
+        QTRY_VERIFY(query->hasFocus());
+        QTest::keyClicks(query, "Studio");
+        QTRY_COMPARE(cancelled.count(), 1);
+        QVERIFY(query->hasFocus() && query->text() == "Studio" && !go->isEnabled());
+        QVERIFY(back->isEnabled() && forward->isEnabled() && rail->currentRow() == 1);
+        notify.write("search-ready\n");
+        notify.flush();
+        QTRY_VERIFY(go->isEnabled() && dialog->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[3]));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".slow-history.png", "PNG"));
+        QTest::keyClick(query, Qt::Key_Return);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(rail->currentRow() == 2 && back->isEnabled());
+        QVERIFY(screen(3)->hasFocus() && !forward->isEnabled());
+        back->click();
+        QTRY_VERIFY(middle->hasFocus() && forward->isEnabled() && back->isEnabled());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus() && !back->isEnabled() && forward->isEnabled());
+        QTest::keyClicks(origin, "draft > proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+    }
+
     void historySwipes()
     {
         auto desk = makeDesk({}, false);
@@ -21866,6 +21940,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "visitOutput"});
     if (test.panes.size() == 5 && test.panes.first() == "--held-return")
         return QTest::qExec(&test, QStringList{app.applicationName(), "heldReturn"});
+    if (test.panes.size() == 6 && test.panes.first() == "--slow-history")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "slowHistory"});
     if (test.panes.size() == 4 && test.panes.first() == "--history-swipes")
         return QTest::qExec(&test, QStringList{app.applicationName(), "historySwipes"});
     if (test.panes.size() == 2 && test.panes.first() == "--search-place")

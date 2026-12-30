@@ -1779,6 +1779,7 @@ public:
         connect(recovery, &QPushButton::clicked, this, [this] { reviewSaved({}); });
         const auto browseDesk = [this, savedMap](const SearchFilter &scope) {
             if (this->fence.composing || QApplication::activeModalWidget()) return;
+            cancelTravel();
             QStringList order;
             for (const auto &ticket : std::as_const(recent))
                 order.append(ticket.task);
@@ -2790,6 +2791,16 @@ private:
                 type == QEvent::Wheel || type == QEvent::TouchBegin || (type == QEvent::Hide && object == rail) ||
                 (type == QEvent::LayoutDirectionChange && object == rail)) cancelSwipe();
         }
+        if (navigationRead) {
+            const auto type = event->type();
+            if (object == pages->window() && (type == QEvent::WindowDeactivate || type == QEvent::Hide)) {
+                cancelTravel();
+            } else if (type == QEvent::MouseButtonPress || type == QEvent::KeyPress || type == QEvent::InputMethod ||
+                       type == QEvent::TouchBegin || type == QEvent::Wheel) {
+                auto *widget = qobject_cast<QWidget *>(object);
+                if (widget && widget->window() == pages->window()) cancelTravel();
+            }
+        }
         if (event->type() == QEvent::LayoutDirectionChange && object == rail) {
             historyHelp();
             updateNavigation();
@@ -3007,8 +3018,8 @@ private:
         temporary->setEnabled(ready && !busy);
         create->setEnabled(canEdit && hostAllowed);
         list->setEnabled(ready && (!busy || browsingAllowed));
-        search->setEnabled(ready && !busy);
-        allTabs->setEnabled(ready && !busy);
+        search->setEnabled(ready && (!busy || navigationRead));
+        allTabs->setEnabled(ready && (!busy || navigationRead));
         back->setEnabled(ready && !busy && !past.isEmpty());
         last->setEnabled(ready && !busy && previousTask());
         forward->setEnabled(ready && !busy && !future.isEmpty());
@@ -3195,6 +3206,18 @@ private:
         if (stack.size() == 64)
             stack.removeFirst();
         stack.append(std::move(origin));
+    }
+
+    void cancelTravel()
+    {
+        // Only a read-only visit can be superseded. Never interrupt an
+        // operation, its receipt lookup or its post-commit layout check.
+        auto *reader = std::exchange(navigationRead, nullptr);
+        if (!reader) return;
+        ++visit;
+        reader->kill();
+        busy = browsingAllowed = false;
+        controls();
     }
 
     void travel(const Visit &dest, Direction direction)
@@ -3441,26 +3464,34 @@ private:
         // Disabling the rail mid-read would move focus to an unrelated action.
         const bool navigation = route && route->direction != Direction::Recover;
         browsingAllowed = automatic || navigation;
+        auto *proc = new QProcess(this);
+        if (navigation) navigationRead = proc;
         controls();
         const auto owner = snapshot["layout"].toObject()["instance"].toObject();
+        if (ready && args.first() == "tabs" && !args.contains("--instance"))
+            args << "--instance" << owner["boot"].toString() << owner["keeper"].toString();
         const auto [operation, action] = LayoutRequest::address(args, owner);
         if (!operation.isEmpty())
             rememberLayout(operation, action);
         else if (args.first() == "recovery-shell")
             rememberLayout(args[3], "Independent shell");
-        auto *proc = new QProcess(this);
         if (!operation.isEmpty() || args.first() == "recovery-shell" || (args.first() == "tabs" && args.contains("--instance")))
             QTimer::singleShot(8000, proc, &QProcess::kill);
         proc->setWorkingDirectory(QDir::homePath());
-        connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError e) {
-            if (e == QProcess::FailedToStart) {
-                error("Could not start the adjacent gentrix client: " + proc->errorString());
-                proc->deleteLater();
-            }
+        connect(proc, &QProcess::errorOccurred, this, [this, proc, navigation](QProcess::ProcessError e) {
+            if (e != QProcess::FailedToStart) return;
+            proc->deleteLater();
+            if (navigation && proc != navigationRead) return;
+            navigationRead = nullptr;
+            error("Could not start the adjacent gentrix client: " + proc->errorString());
         });
         connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, operation, receipt, automatic, destination,
                 issued = visit, style = styleRevision, route, navigation, launch, transfer, moved](int code, QProcess::ExitStatus status) {
             proc->deleteLater();
+            // Superseded reads can finish after a newer operation starts.
+            // They own neither the busy flag nor the new history stacks.
+            if (navigation && proc != navigationRead) return;
+            navigationRead = nullptr;
             busy = browsingAllowed = false;
             if (navigation && (intent != visit || interacting())) {
                 controls();
@@ -3514,6 +3545,8 @@ private:
                 return independentResult(args, issued, reply, diagnostic);
             }
             if (code || status != QProcess::NormalExit) {
+                if (args.first() == "tabs" && QJsonDocument::fromJson(out).object()["refused"] == "stale")
+                    layoutOffline = true;
                 if (launch.independent)
                     return error(unconfirmedLayout);
                 if (transfer)
@@ -4055,6 +4088,7 @@ private:
     qreal travelX = 0, driftY = 0;
     SearchFilter filter;
     bool browsingAllowed = false;
+    QProcess *navigationRead = nullptr;
     SpaceList *list;
     SpaceDrop *spaceDrop = nullptr;
     QPushButton *addSpace, *move;
