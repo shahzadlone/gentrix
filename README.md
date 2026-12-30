@@ -463,6 +463,8 @@ If confirmation is lost, **do not repeat the move**. Use **Operations** or `gent
 
 **Find file…** (**/** or **Ctrl+F** in the tree) looks beyond expanded folders. Type part of a relative path, press Enter to search, then Enter on a result to reveal that exact version in the tree. Escape cancels without changing the tree. Search ignores case and uses the current **Hidden** setting. It reads names and metadata, not contents. To read text, press Enter again in Files.
 
+**Up** (**Alt+Up**) selects the parent. Choose any ancestor from the path dropdown, or **Project root** to clear the selection and return to the top. **Copy path** offers the local host path and the path relative to the saved project. These are plain text, not shell commands or mentions. Names with invalid UTF-8, control characters or formatting marks cannot be copied as paths. Copying does not open the file or check that it still exists.
+
 For the same lookup send `{"query":"notes/first","hidden":false}` on stdin to `gentrix files-find PROJECT_ID [--instance BOOT KEEPER]`. Use 1–256 characters. Each match has a display path and a `key` usable with `files-read`. The scan stops at 32 matches plus one check for more, 512 folders, 32,768 entries overall or an oversized directory (`limited`). Inaccessible or overly deep entries (over 16 path components) count toward `skipped`. Neither partial result proves a name is absent.
 
 Reopening or refreshing Files rechecks the root, expanded folders, selected revision and scroll position without reopening file contents. Replaced directories stay collapsed. Each window remembers up to 32 local project trees, restoring up to 32 pages per tree. Changing **Hidden** starts a fresh tree for just that project.

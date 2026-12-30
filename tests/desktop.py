@@ -2057,7 +2057,10 @@ if sys.argv[1] == 'changed':
             sp.run(['/usr/bin/git', 'update-index', '--index-info'], cwd=folder, env=env, timeout=5, check=True,
                    input=b''.join(stages))
             (folder / '.git/info').mkdir(exist_ok=True)
-            (folder / '.git/info/exclude').write_text('notes/.more/entry-*\n')
+            (folder / '.git/info/exclude').write_text('notes/.more/entry-*\n.copy-*\n')
+            for tail in [b'bad\x81', b'line\nbreak', b'literal\\path & note', 'direction\u202e'.encode()]:
+                with open(os.fsencode(folder) + b'/.copy-' + tail, 'wb'):
+                    pass
             (folder / '.hidden').touch()
             (folder / 'link').symlink_to(sub)
             return self.cli('project-add', folder, json.loads(self.cli('project-review', folder))['review'])

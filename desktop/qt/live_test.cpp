@@ -9998,6 +9998,77 @@ private slots:
         QTRY_VERIFY(QFile::exists("proof"));
     }
 
+    static void checkFileTrail(QTreeWidget *tree)
+    {
+        auto *desk = tree->window();
+        auto *trail = desk->findChild<QComboBox *>("filesTrail");
+        auto *up = desk->findChild<QPushButton *>("filesUp");
+        auto *copy = desk->findChild<QPushButton *>("filesCopy");
+        auto *width = desk->findChild<QSlider *>("changesWidth");
+        auto *clip = QApplication::clipboard();
+        auto *target = tree->currentItem();
+        QVERIFY(trail && up && copy && width && target && target->parent());
+        const auto chooseCopy = [copy](int index) {
+            auto *menu = copy->menu();
+            QVERIFY(copy->isEnabled() && menu->actions().at(index)->isEnabled());
+            menu->popup(copy->mapToGlobal(QPoint(0, copy->height())));
+            QTRY_VERIFY(menu->isVisible());
+            menu->setActiveAction(menu->actions().at(index));
+            QTest::keyClick(menu, Qt::Key_Return);
+            QTRY_VERIFY(!menu->isVisible());
+        };
+        const int preferred = width->value();
+        width->setValue(width->minimum());
+        QTRY_VERIFY(copy->isVisible() && trail->isVisible() && trail->width() > 0);
+        QCOMPARE(trail->count(), 4);
+        QCOMPARE(trail->itemText(0), "Project root");
+        QCOMPARE(trail->itemText(1), "notes");
+        QCOMPARE(trail->itemText(2), ".more");
+        QCOMPARE(trail->currentText(), "target.txt");
+        clip->setText("untouched");
+        chooseCopy(0);
+        QCOMPARE(clip->text(), QDir::current().absoluteFilePath("Tree A/work/notes/.more/target.txt"));
+        QVERIFY(!clip->mimeData()->hasUrls() && !clip->mimeData()->hasHtml());
+        chooseCopy(1);
+        QCOMPARE(clip->text(), "notes/.more/target.txt");
+        tree->setFocus();
+        QTest::keyClick(tree, Qt::Key_Up, Qt::AltModifier);
+        QCOMPARE(tree->currentItem(), target->parent());
+        QCOMPARE(trail->currentText(), ".more");
+        QVERIFY(desk->findChild<QLabel *>("filesState")->text().contains("Hidden names included"));
+        QTest::mouseClick(up, Qt::LeftButton);
+        QCOMPARE(tree->currentItem(), target->parent()->parent());
+        QVERIFY(tree->hasFocus());
+        tree->setCurrentItem(target);
+        trail->showPopup();
+        auto *view = trail->view();
+        QTRY_VERIFY(view->isVisible());
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, view->visualRect(trail->model()->index(1, 0)).center());
+        QTRY_VERIFY(!view->isVisible() && tree->currentItem() == target->parent()->parent());
+        QVERIFY(target->parent()->isExpanded() && tree->currentItem()->isExpanded());
+        QTest::keyClick(tree, Qt::Key_Up, Qt::AltModifier);
+        QVERIFY(!tree->currentItem() && !copy->isEnabled() && !up->isEnabled());
+        QCOMPARE(trail->currentText(), "Project root");
+        QCOMPARE(clip->text(), "notes/.more/target.txt");
+        const auto special = tree->findItems(".copy-", Qt::MatchStartsWith);
+        QCOMPARE(special.size(), 4);
+        for (auto *item : special) {
+            if (item->text(0).contains("literal")) continue;
+            tree->setCurrentItem(item);
+            QVERIFY(!copy->isEnabled() && copy->toolTip().contains("Cannot copy"));
+        }
+        QCOMPARE(clip->text(), "notes/.more/target.txt");
+        tree->setCurrentItem(tree->findItems(".copy-literal", Qt::MatchStartsWith).value(0));
+        QVERIFY(copy->isEnabled());
+        chooseCopy(1);
+        QCOMPARE(clip->text(), ".copy-literal\\path & note");
+        tree->setCurrentItem(target);
+        tree->scrollToItem(target);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".file-trail.png", "PNG"));
+        width->setValue(preferred);
+    }
+
     void projectOriginals()
     {
         const bool move = panes[5] == "move";
@@ -10099,6 +10170,8 @@ private slots:
         QTRY_VERIFY(tree->currentItem() && tree->currentItem()->text(0) == "target.txt");
         QVERIFY(tree->hasFocus() && tree->currentItem()->parent()->child(0)->text(0).startsWith("Load earlier"));
         QVERIFY(!desk->findChild<QPlainTextEdit *>("fileText"));
+        checkFileTrail(tree);
+        if (QTest::currentTestFailed()) return;
         desk->findChild<QPushButton *>("findFile")->click();
         lookup = QApplication::activeModalWidget();
         QVERIFY(lookup && lookup->objectName() == "fileLookup");
@@ -10113,13 +10186,23 @@ private slots:
         lookup->findChild<QPushButton *>("locateFile")->click();
         QTRY_VERIFY(desk->findChild<QLabel *>("filesState")->text().contains("No replacement selected"));
         QVERIFY(!tree->currentItem() && !desk->findChild<QPushButton *>("filesOpen")->isEnabled());
+        QVERIFY(!desk->findChild<QPushButton *>("filesCopy")->isEnabled() && !desk->findChild<QComboBox *>("filesTrail")->isEnabled());
         desk->findChild<QPushButton *>("changesRefresh")->click();
         tree = desk->findChild<QTreeWidget *>("filesTree");
         QTRY_VERIFY(tree->isEnabled() && tree->currentItem() && tree->currentItem()->text(0) == "target.txt");
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *trail = desk->findChild<QComboBox *>("filesTrail");
+        trail->setFocus();
+        QTest::keyClick(trail, Qt::Key_Home);
+        QVERIFY(!tree->currentItem() && tree->hasFocus());
+        desk->findChild<QPushButton *>("changesRefresh")->click();
+        tree = desk->findChild<QTreeWidget *>("filesTree");
+        QTRY_VERIFY(tree->isEnabled() && !tree->currentItem());
+        QVERIFY(!desk->findChild<QPushButton *>("filesCopy")->isEnabled());
         tree->setCurrentItem(tree->findItems("link", Qt::MatchExactly).value(0));
         QVERIFY(!desk->findChild<QPushButton *>("filesOpen")->isEnabled());
+        QVERIFY(!desk->findChild<QPushButton *>("filesCopy")->isEnabled());
         auto *fileWidth = desk->findChild<QSlider *>("changesWidth");
         const int fileSize = fileWidth->value();
         tree->setFocus();
@@ -10271,6 +10354,8 @@ private slots:
         if (!screenshot.isEmpty())
             QVERIFY(desk->grab().save(screenshot + ".revealed.png", "PNG"));
         tree->setCurrentItem(children->child(0));
+        QCOMPARE(panel->findChild<QComboBox *>("filesTrail")->currentText(), ".more");
+        QVERIFY(!panel->findChild<QPushButton *>("filesCopy")->isEnabled());
         QTest::keyClick(tree, Qt::Key_Return);
         QTRY_COMPARE(children->childCount(), 130);
         QCOMPARE(children->child(0)->text(0), "entry-000");

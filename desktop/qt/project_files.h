@@ -2,6 +2,7 @@
 
 #include "fetch.h"
 #include "file_lookup.h"
+#include "file_trail.h"
 #include "project_preview.h"
 #include "projects.h"
 #include "visible_message.h"
@@ -25,6 +26,7 @@ public:
         state->setWordWrap(true);
         state->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         box->addWidget(state);
+        box->addWidget(trail);
         tree->setObjectName("filesTree");
         tree->setAccessibleName("Project files. Right expands a folder. Enter opens the selected folder or private text preview.");
         tree->setHeaderLabels({"Name", "Kind"});
@@ -62,6 +64,14 @@ public:
         });
         connect(tree, &QTreeWidget::itemCollapsed, this, [this] { selection(); });
         connect(tree, &QTreeWidget::itemSelectionChanged, this, [this] { selection(); });
+        connect(tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *current) {
+            if (invalid || !tree->isEnabled()) return;
+            if (!current) saved.selected.clear();
+            if (located) {
+                located = false;
+                describeRoot();
+            }
+        });
         connect(tree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *row) {
             if (row == tree->currentItem()) activate();
         });
@@ -102,9 +112,14 @@ private:
     {
         if (object != tree || (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride)) return false;
         const auto &key = *static_cast<QKeyEvent *>(event);
-        if (layoutCommit(key) || (!(key.key() == Qt::Key_Slash && key.modifiers() == Qt::NoModifier) && !key.matches(QKeySequence::Find))) return false;
+        const bool up = key.key() == Qt::Key_Up && key.modifiers() == Qt::AltModifier;
+        const bool search = (key.key() == Qt::Key_Slash && key.modifiers() == Qt::NoModifier) || key.matches(QKeySequence::Find);
+        if (layoutCommit(key) || (!up && !search)) return false;
         event->accept();
-        if (event->type() == QEvent::KeyPress && !key.isAutoRepeat()) find->click();
+        if (event->type() == QEvent::KeyPress && !key.isAutoRepeat()) {
+            if (up) trail->parentFolder();
+            else find->click();
+        }
         return true;
     }
 
@@ -184,6 +199,12 @@ private:
             state->setText("Some folders changed or exceeded the restore limit. Expand manually.");
         selection();
     }
+
+    void describeRoot()
+    {
+        state->setText("Local · " + root + (hidden ? "\nHidden names included · .git excluded" : "\nHidden names and .git excluded"));
+    }
+
     static QString path(const QTreeWidgetItem *item)
     {
         QStringList parts;
@@ -195,14 +216,16 @@ private:
     {
         find->setEnabled(!invalid && !inFlight && !root.isEmpty() && tree->isEnabled());
         auto *item = tree->currentItem();
-        if (!item || !item->isSelected()) {
+        if (!item || !item->isSelected() || invalid || !tree->isEnabled()) {
             open->setEnabled(false);
+            trail->select({}, nullptr, {});
             detail->setPlainText(root);
             return;
         }
         const auto row = item->data(0, Qt::UserRole).toJsonObject();
+        trail->select(rawRoot, item, row);
         const bool more = row.contains("offset"), folder = row["kind"] == "folder";
-        open->setEnabled(!invalid && tree->isEnabled() && (more || row["key"].isObject()));
+        open->setEnabled(more || row["key"].isObject());
         open->setText(more ? (row["earlier"].toBool() ? "Load earlier" : "Load more") :
                       folder ? (item->isExpanded() ? "Collapse folder" : "Expand folder") : "Read private text…");
         QString text = "Local · " + root + "\n" + path(more ? item->parent() : item);
@@ -232,7 +255,7 @@ private:
         find->setEnabled(false);
         tree->setCurrentItem(nullptr);
         tree->setEnabled(false);
-        open->setEnabled(false);
+        selection();
         state->setText(message);
     }
 
@@ -273,7 +296,7 @@ private:
             const auto entries = data["entries"].toArray();
             const int total = data["total"].toInt(-1);
             const int offset = data["offset"].toInt(-1);
-            if (data["project"] != id || data["root"].toString().isEmpty() || (!root.isEmpty() && visibleMessage(data["root"].toString()) != root) ||
+            if (data["project"] != id || data["root"].toString().isEmpty() || (!rawRoot.isEmpty() && data["root"] != rawRoot) ||
                 data["folder"].toObject() != key || !data["entries"].isArray() || data["hidden"].toBool() != hidden ||
                 offset < 0 || offset % 128 || (!targeted && offset != cursor["offset"].toInt()) ||
                 total < offset || entries.size() != qMin(128, total - offset) ||
@@ -303,8 +326,9 @@ private:
             }
             if (invalid) return;
             if (key.isEmpty()) {
-                root = visibleMessage(data["root"].toString());
-                state->setText("Local · " + root + (hidden ? "\nHidden names included · .git excluded" : "\nHidden names and .git excluded"));
+                rawRoot = data["root"].toString();
+                root = visibleMessage(rawRoot);
+                describeRoot();
             }
             const bool advance = more && tree->currentItem() == pending;
             delete pending;
@@ -356,9 +380,10 @@ private:
                 if (row["kind"] != "file" || !row["key"].isObject() ||
                     (!expected.isEmpty() && row["key"].toObject()["version"] != expected))
                     return stopReveal("File changed or unavailable. No replacement selected. Refresh Files.");
-                state->setText("Local · " + root + (expected.isEmpty() ? "\nCurrent path · may differ from the staged version" : "\nLocated the selected working revision"));
                 tree->setEnabled(true);
                 tree->setCurrentItem(match);
+                located = true;
+                state->setText("Local · " + root + (expected.isEmpty() ? "\nCurrent path · may differ from the staged version" : "\nLocated the selected working revision"));
                 tree->scrollToItem(match, QAbstractItemView::PositionAtCenter);
                 if (window()->focusWidget() == this) tree->setFocus();
             } else if (first && (advance || key.isEmpty())) {
@@ -379,11 +404,12 @@ private:
     const std::function<bool(const QString &)> verifyRoot;
     QString expected;
     QList<QByteArray> remaining;
-    bool invalid = false;
+    bool invalid = false, located = false;
     int count = 0, inFlight = 0;
-    QString root;
+    QString rawRoot, root;
     QLabel *state = new QLabel("Reading saved root…");
     QTreeWidget *tree = new QTreeWidget;
+    FileTrail *trail = new FileTrail(tree);
     QPlainTextEdit *detail = new QPlainTextEdit;
     QPushButton *find = new QPushButton("Find file…");
     QPushButton *open = new QPushButton("Read private text…");
