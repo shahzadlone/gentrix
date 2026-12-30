@@ -1,7 +1,7 @@
 #pragma once
 
 #include "fetch.h"
-#include "keys.h"
+#include "list_activation.h"
 #include "visible_message.h"
 
 #include <QDialog>
@@ -32,14 +32,13 @@ public:
         scope->setTextFormat(Qt::PlainText);
         box->addWidget(scope);
         auto *bar = new QHBoxLayout;
-        auto *query = new QLineEdit;
         query->setObjectName("fileQuery");
         query->setAccessibleName("Part of a project file path");
         query->setMaxLength(256);
         query->setPlaceholderText("Part of a path · case insensitive");
         query->setClearButtonEnabled(true);
         bar->addWidget(query, 1);
-        auto *find = new QPushButton("Find");
+        find->setObjectName("findFile");
         find->setEnabled(false);
         bar->addWidget(find);
         box->addLayout(bar);
@@ -62,7 +61,6 @@ public:
         box->addWidget(path);
         auto *actions = new QHBoxLayout;
         auto *cancel = new QPushButton("Cancel");
-        auto *reveal = new QPushButton("Reveal in Files");
         reveal->setObjectName("locateFile");
         reveal->setEnabled(false);
         actions->addStretch();
@@ -71,16 +69,19 @@ public:
         box->addLayout(actions);
         for (auto *button : {find, cancel, reveal}) button->setAutoDefault(false);
         installListKeys(query, rows, {});
+        query->installEventFilter(this);
+        rows->installEventFilter(this);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        connect(query, &QLineEdit::returnPressed, find, &QPushButton::click);
-        connect(query, &QLineEdit::textChanged, this, [this, find, status](const QString &text) {
+        connect(query, &QLineEdit::textChanged, this, [this, status](const QString &text) {
+            activation.cancel();
             delete std::exchange(request, nullptr);
             rows->clearSelection();
             rows->clear();
             find->setEnabled(!text.trimmed().isEmpty());
             status->setText("Press Enter to search names across the project. File contents stay closed.");
         });
-        connect(find, &QPushButton::clicked, this, [=, this] {
+        activation.bind(find, [=, this] {
+            if (find->hasFocus()) query->setFocus();
             rows->clearSelection();
             rows->clear();
             find->setEnabled(false);
@@ -117,22 +118,41 @@ public:
                 status->setText(summary);
             }, QJsonDocument(input).toJson(QJsonDocument::Compact));
         });
-        connect(rows, &QTreeWidget::itemSelectionChanged, this, [this, path, reveal] {
+        const auto select = [this, path] {
+            activation.cancel();
             auto *item = rows->currentItem();
-            chosen = item && item->isSelected() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject{};
+            const auto key = item && item->isSelected() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject{};
+            if (chosen == key) return;
+            chosen = key;
             path->setPlainText(chosen.isEmpty() ? QString{} : item->text(0));
             reveal->setEnabled(!chosen.isEmpty());
-        });
-        connect(rows, &QTreeWidget::itemActivated, this, [this, reveal](QTreeWidgetItem *item) {
+        };
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, select);
+        connect(rows, &QTreeWidget::currentItemChanged, this, select);
+        connect(rows, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) {
             if (rows->currentItem() == item) reveal->click();
         });
-        connect(reveal, &QPushButton::clicked, this, &QDialog::accept);
+        activation.bind(reveal, [this] { accept(); });
         query->setFocus();
     }
 
     QJsonObject chosen;
 
 private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (activation.filter(object, event, object == query ? find : nullptr)) return true;
+        if (event->type() != QEvent::KeyPress) return false;
+        const auto key = static_cast<QKeyEvent *>(event)->key();
+        if (activation.composing() && key == Qt::Key_Escape) return true;
+        // Modified or composing Return must not bypass the release guard
+        // through the tree's native itemActivated signal.
+        return object == rows && (key == Qt::Key_Return || key == Qt::Key_Enter);
+    }
+
+    QLineEdit *query = new QLineEdit;
     QTreeWidget *rows = new QTreeWidget;
+    QPushButton *find = new QPushButton("Find"), *reveal = new QPushButton("Reveal in Files");
+    ListActivation activation{this, rows, reveal};
     QObject *request = nullptr;
 };
