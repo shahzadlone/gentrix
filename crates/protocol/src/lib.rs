@@ -563,6 +563,7 @@ pub enum Action {
     GentsQuestions(Box<GentsScope>),
     GentsQuestion(Box<GentsQuestionKey>),
     GentsQuestionState(Box<GentsQuestionPin>),
+    GentsOrigin(Box<GentsRoutedQuestion>),
     GentsQueue(Box<GentsScope>),
     GentsReorder {
         request: Box<GentsReorder>,
@@ -834,6 +835,7 @@ pub enum Outcome {
     GentsQuestions(Box<GentsQuestions>),
     GentsQuestion(Box<GentsQuestion>),
     GentsQuestionState(Box<GentsQuestionState>),
+    GentsOrigin(Box<GentsOrigin>),
     GentsQueue(Box<GentsQueue>),
     GentsReordered(Box<GentsReordered>),
     GentsMessage(Box<GentsMessage>),

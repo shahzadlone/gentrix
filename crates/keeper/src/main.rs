@@ -281,6 +281,7 @@ impl Keeper {
             | Action::GentsLink { .. }
             | Action::GentsLinked { .. }
             | Action::GentsLinkCheck { .. }
+            | Action::GentsOrigin(_)
             | Action::SaveFolder { .. }
             | Action::SavedFolder { .. }
             | Action::GentsRequests { .. }

@@ -779,6 +779,75 @@ class Gents(runtime.LocalDesk):
                          question=expected))
         return item, read
 
+    def link_task(self, location, key, guard):
+        plan = json.loads(self.cli('gents', 'link-review', 'task:' + location['task'], '--target',
+                                   json.dumps(location['target']), *guard, data=json.dumps(key).encode()))
+        saved = json.loads(self.cli('gents', 'link', plan['review'], *guard, data=json.dumps(plan['request']).encode()))
+        self.assertEqual(saved, plan['request'])
+        return {k: saved[k] for k in ('operation', 'task', 'target', 'tab', 'space')}
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_question_origin_is_the_open_revision_not_the_last_turn_or_a_preferred_pane(self):
+        first, _ = self.ask(dict(version=1, prompt='Which file?',
+                                 options=[dict(id='one', label='Notes'), dict(id='two', label='Index')]))
+        route, = json.loads(self.cli('gents', 'inbox'))['questions']
+        self.assertEqual(route['item']['documentId'], first['_docID'])
+        later = self.query('utils', 'debug', 'request', 'submit', '--session-id', 'focus', '--no-wait',
+                           '--content', 'Say hello.')
+        self.await_request(later['request_id'], 'completed')
+        page = json.loads(self.cli('gents', 'updates', json.dumps(route['scope'])))
+        def key(request):
+            row, = [r for r in page['requests'] if r['requestId'] == request]
+            return dict(scope=page['scope'], requestId=request, createdAt=row['createdAt'], documentId=row['update']['documentId'])
+        original = key(first['request_id'])
+        self.assertNotEqual(original['documentId'], first['_docID'])
+        places = [json.loads(self.cli('address', self.cli('open', '--purpose', 'Same', '--', '/bin/cat'))) for _ in range(3)]
+        owner = places[0]['target']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        links = []
+        def origin(entry=route, failure=None):
+            before = self.cli('journal')
+            start = time.time_ns() // 1_000_000
+            seen = json.loads(self.cli('gents', 'origin', *guard, data=json.dumps(entry).encode(), failure=failure))
+            if not failure:
+                stamp = int(seen.pop('observedUnixMs'))
+                self.assertLessEqual(start, stamp)
+                self.assertLessEqual(stamp, time.time_ns() // 1_000_000)
+                self.assertEqual(seen, dict(question=route['item'], request=original,
+                                            links=sorted(links, key=lambda link: link['operation'])))
+            self.assertEqual(self.cli('journal'), before)
+            return seen
+        self.link_task(places[0], key(later['request_id']), guard)
+        origin()
+        links.append(self.link_task(places[1], original, guard))
+        origin()
+        dest = self.cli('space-new', 'Moved')
+        place = places[1]
+        move = json.loads(self.cli('move-review', place['tab'], place['tabRevision'], dest))
+        self.cli('move', place['tab'], place['tabRevision'], place['space'], dest, move['layout'])
+        links.append(self.link_task(places[2], original, guard))
+        origin()
+        self.configure(CLI)
+        origin()
+        for name in ('documentId', 'updatedAt', 'createdAt', 'requestId', 'deadlineAt'):
+            changed = dict(route, item=dict(route['item'], **{name: 'other'}))
+            self.assertEqual(origin(changed, 'QuestionChanged'), {'refused': 'question_changed'})
+        self.assertEqual(origin(dict(route, scope=dict(route['scope'], requesterDid='did:key:zother')), 'IdentityChanged'),
+                         {'refused': 'identity_changed'})
+        self.assertEqual(self.mailbox('list'), [first])
+        self.assertEqual(json.loads(self.cli('gents', 'updates', json.dumps(route['scope']))), page)
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        self.cli('gents', 'origin', *guard, data=json.dumps(route).encode(), failure='Stale')
+        current = json.loads(self.cli('describe'))['instance']
+        guard = ['--instance', current['boot'], current['keeper']]
+        origin()
+        self.assertEqual(json.loads(self.cli('list')), [])
+        runtime.stop(self.server)
+        self.assertEqual(origin(failure='RuntimeUnavailable'), {'refused': 'runtime_unavailable'})
+
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
     def test_question_inbox_preserves_only_exact_routes_across_sessions(self):
         first, _ = self.ask(dict(version=1, prompt='Which file?',
@@ -992,6 +1061,9 @@ class Gents(runtime.LocalDesk):
                 self.cli('gents', 'show', pin, *guard), CLI, ENDPOINT, doc], cwd=self.root, env=env,
                timeout=30, check=True)
         self.assertEqual(self.mailbox('show', doc)['status'], 'dismissed')
+        route = dict(scope=original['scope'], item=original['item'])
+        self.assertEqual(json.loads(self.cli('gents', 'origin', *guard, data=json.dumps(route).encode(),
+                                            failure='QuestionChanged')), {'refused': 'question_changed'})
         self.assertEqual(self.resolution(original, *guard), dict(status='dismissed', resolvedAt=self.mailbox('show', doc)['resolved_at']))
         self.cli('gents', 'question-state', '--instance', owner['boot'], 'f' * 32,
                  data=json.dumps(original).encode(), failure='Stale')

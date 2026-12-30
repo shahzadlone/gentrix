@@ -62,6 +62,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertIn('gents.requests', names)
         self.assertIn('gents.updates', names)
         self.assertIn('gents.link_check', names)
+        self.assertIn('gents.origin', names)
         self.assertIn('gents.message', names)
         self.assertIn('gents.reply', names)
         self.assertIn('gents.usage', names)

@@ -84,6 +84,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['layout.interrupted']['blocked'])
         self.assertTrue(methods['shell.split_directory']['blocked'])
         self.assertTrue(methods['gents.reorder']['blocked'])
+        self.assertTrue(methods['gents.origin']['blocked'])
         self.assertTrue(methods['files.create']['blocked'])
         self.assertFalse(methods['gents.queue']['blocked'])
         self.assertFalse(methods['gents.updates']['blocked'])
@@ -557,6 +558,10 @@ assert os.read(0, 1) == b'q'
         with self.assertRaises(EOFError):
             self.connect(['gents.question', 'gents.questions', 'gents.requests'])(**state)
         self.assertEqual(self.connect(['gents.question_state'])(**state), {'refused': 'denied'})
+        origin = dict(gents_origin=dict(scope=scope, item=state['gents_question_state']['item']))
+        with self.assertRaises(EOFError):
+            self.connect(['gents.link', 'gents.inbox', 'gents.updates'])(**origin)
+        self.assertEqual(self.connect(['gents.origin'])(**origin), {'refused': 'denied'})
         instance = json.loads(self.cli('describe'))['instance']
         move = dict(request=dict(instance=instance, operation=OP, queue=dict(scope=scope, entries=[]),
                                  source='first', destination='second'), check=False)

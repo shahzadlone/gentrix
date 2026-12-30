@@ -108,6 +108,7 @@ enum Transaction {
     HistoryLookup(OperationId, [u8; 32]),
     HistoryLink(history_link::Link, bool),
     Linked(TaskId, Target, history_link::Kind),
+    Origin(Box<GentsOrigin>),
     FileCreate(OperationId, [u8; 32], ProjectId, NativePhase),
     Journal,
     Pending,
@@ -459,6 +460,7 @@ fn transact(
         Transaction::Linked(task, target, kind) => {
             history_link::get(storage, instance, task, target, kind)
         }
+        Transaction::Origin(origin) => history_link::origins(storage, instance, origin),
         Transaction::Inspect(op) => lookup(&mut storage.db, instance, op, None),
         Transaction::Publish(operation, intent, outcome, layout) => {
             // Inspect can finish a pending reservation as well as read a
@@ -1007,6 +1009,7 @@ fn main() -> io::Result<()> {
                     | Action::GentsLink { .. }
                     | Action::GentsLinked { .. }
                     | Action::GentsLinkCheck { .. }
+                    | Action::GentsOrigin(_)
                     | Action::EarlierLayouts {}
                     | Action::EarlierLayout { .. }
                     | Action::EarlierEvidence(_)
@@ -1039,6 +1042,14 @@ fn main() -> io::Result<()> {
                     create_file::run(&writer, instance, request, review)
                         .unwrap_or_else(Outcome::Refused)
                 }
+                Action::GentsOrigin(route) => match gents::origin(&client, *route) {
+                    Ok(origin) => match writer.apply(Transaction::Origin(Box::new(origin))) {
+                        Ok(Decision::Known(result)) => result,
+                        Err(reason) => Outcome::Refused(reason),
+                        _ => unreachable!(),
+                    },
+                    Err(issue) => Outcome::GentsUnavailable(issue),
+                },
                 Action::GentsLinkCheck { task, target } => {
                     history_link::check_gents(&client, &writer, task, target)
                         .unwrap_or_else(Outcome::Refused)

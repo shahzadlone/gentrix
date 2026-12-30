@@ -10,6 +10,7 @@ mod reorder;
 mod reply;
 mod tools;
 mod usage;
+pub(super) use questions::origin;
 pub(super) use reorder::reorder;
 
 use gentrix_protocol::{GentsIssue::*, *};

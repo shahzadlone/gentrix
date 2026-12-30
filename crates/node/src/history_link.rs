@@ -2,12 +2,22 @@
 //! No transcript, prompts, launch parameters, approvals or input grants.
 use super::*;
 use gentrix_local::history_binding;
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 // Rebuilt from validated operations. Read the exact receipt from the catalog
 // rather than caching native identifiers or writing another last-session file.
 #[derive(Default)]
-pub(super) struct Index(HashMap<(KeeperId, TaskId, Kind), Pin>);
+pub(super) struct Index {
+    pins: HashMap<(KeeperId, TaskId, Kind), Pin>,
+    requests: HashMap<[u8; 32], Vec<OperationId>>,
+}
+
+fn request_key(entry: &GentsMessageKey) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    serde_json::to_writer(&mut hash, entry).unwrap();
+    hash.finalize().into()
+}
 
 struct Pin {
     operation: OperationId,
@@ -16,6 +26,25 @@ struct Pin {
 }
 
 impl Index {
+    fn candidates(&self, entry: &GentsMessageKey) -> Result<&[OperationId], GentsIssue> {
+        match self.requests.get(&request_key(entry)) {
+            Some(ids) if ids.len() > usize::from(GENTS_REQUEST_LIMIT) => Err(GentsIssue::Limit),
+            Some(ids) => Ok(ids),
+            None => Ok(&[]),
+        }
+    }
+
+    pub fn remember_gents(&mut self, link: &GentsLink) -> io::Result<()> {
+        self.remember(link, Kind::Gents)?;
+        let ids = self.requests.entry(request_key(&link.entry)).or_default();
+        // One extra ID distinguishes an oversized result from exactly 64.
+        // The forward task lookup remains available for every link.
+        if ids.len() <= usize::from(GENTS_REQUEST_LIMIT) {
+            ids.push(link.operation);
+        }
+        Ok(())
+    }
+
     pub fn remember<T>(&mut self, link: &TaskLink<T>, kind: Kind) -> io::Result<()> {
         let key = (link.target.instance.keeper, link.task, kind);
         let pin = Pin {
@@ -23,7 +52,7 @@ impl Index {
             target: link.target,
             project: link.project,
         };
-        if self.0.insert(key, pin).is_some() {
+        if self.pins.insert(key, pin).is_some() {
             return Err(io::ErrorKind::InvalidData.into());
         }
         Ok(())
@@ -36,7 +65,7 @@ impl Index {
         key: InterruptedKey,
         project: Option<ProjectId>,
     ) -> RecoveryReferences {
-        let state = |kind| match self.0.get(&(key.target.instance.keeper, key.task, kind)) {
+        let state = |kind| match self.pins.get(&(key.target.instance.keeper, key.task, kind)) {
             Some(pin) if pin.target == key.target && pin.project == project => {
                 ReferenceState::Recorded
             }
@@ -119,7 +148,11 @@ pub(super) fn get(
     target: Target,
     kind: Kind,
 ) -> io::Result<Decision> {
-    let Some(pin) = storage.links.0.get(&(target.instance.keeper, task, kind)) else {
+    let Some(pin) = storage
+        .links
+        .pins
+        .get(&(target.instance.keeper, task, kind))
+    else {
         return Ok(Decision::Known(Outcome::Refused(Refusal::Missing)));
     };
     if pin.target != target {
@@ -174,7 +207,7 @@ pub(super) fn save(
             prior(storage, instance, operation, record.binding())
         };
     }
-    if storage.links.0.contains_key(&key) {
+    if storage.links.pins.contains_key(&key) {
         return Ok(conflict);
     }
     if journal::limits(storage.db.remaining()).ordinary_remaining == 0 {
@@ -207,8 +240,45 @@ pub(super) fn save(
     )? {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    storage.links.remember(&link, link.entry)?;
+    if let Outcome::GentsLinked(record) = &outcome {
+        storage.links.remember_gents(record)?;
+    } else {
+        storage.links.remember(&link, Kind::Folder)?;
+    }
     Ok(Decision::Known(outcome))
+}
+
+// Run only after the issuer check has released the adapter lock. The
+// digest locates candidates; only a validated, identical receipt is proof.
+pub(super) fn origins(
+    storage: &mut admission::Storage,
+    instance: Instance,
+    mut origin: Box<GentsOrigin>,
+) -> io::Result<Decision> {
+    let ids = match storage.links.candidates(&origin.request) {
+        Ok(ids) => ids,
+        Err(issue) => return Ok(Decision::Known(Outcome::GentsUnavailable(issue))),
+    };
+    origin.links.reserve_exact(ids.len());
+    for &id in ids {
+        let Decision::Known(Outcome::GentsLinked(link)) =
+            lookup(&mut storage.db, instance, id, None)?
+        else {
+            return Err(io::ErrorKind::InvalidData.into());
+        };
+        if link.entry != origin.request {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        origin.links.push(GentsOriginTask {
+            operation: id,
+            task: link.task,
+            target: link.target,
+            space: link.space,
+            tab: link.tab,
+        });
+    }
+    origin.links.sort_unstable_by_key(|link| link.operation);
+    Ok(Decision::Known(Outcome::GentsOrigin(origin)))
 }
 
 // Finish the bounded catalog read before contacting the issuer. The stored
@@ -307,4 +377,63 @@ pub(super) fn run(
         Outcome::Refused(Refusal::Unsupported) => Err(Refusal::Unsupported),
         _ => Err(Refusal::Stale),
     }
+}
+
+#[test]
+fn oversized_origins_never_offer_a_subset_or_hide_forward_links() {
+    let mut links = Index::default();
+    let mut link = GentsLink {
+        operation: OperationId::new(1).unwrap(),
+        task: TaskId::new(1).unwrap(),
+        target: Target {
+            instance: Instance {
+                boot: BootId::new(1).unwrap(),
+                keeper: KeeperId::new(2).unwrap(),
+            },
+            pane: PaneId::new(1).unwrap(),
+            occupant: Revision(1),
+            run: RunId::new(1).unwrap(),
+            attempt: AttemptId::new(1).unwrap(),
+        },
+        project: None,
+        space: SpaceId::new(1).unwrap(),
+        tab: TabId::new(1).unwrap(),
+        tab_revision: Revision(1),
+        entry: GentsMessageKey {
+            scope: GentsScope {
+                installation: "a".repeat(64),
+                node_did: "did:key:znode".into(),
+                agent_did: "did:key:zagent".into(),
+                requester_did: "did:key:zuser".into(),
+                session_id: "checks".into(),
+                created_at: "start".into(),
+            },
+            request_id: "request".into(),
+            created_at: "asked".into(),
+            document_id: Some("original".into()),
+        },
+    };
+    for i in 1..=66 {
+        link.task = TaskId::new(i).unwrap();
+        link.target.pane = PaneId::new(i).unwrap();
+        link.target.run = RunId::new(i).unwrap();
+        link.operation = OperationId::new(i).unwrap();
+        links.remember_gents(&link).unwrap();
+        if i <= 64 {
+            assert_eq!(
+                links.candidates(&link.entry).unwrap().last(),
+                Some(&link.operation)
+            );
+        } else {
+            assert_eq!(links.candidates(&link.entry), Err(GentsIssue::Limit));
+        }
+    }
+    let key = InterruptedKey {
+        task: link.task,
+        target: link.target,
+        serial: Revision(1),
+    };
+    assert_eq!(links.references(key, None).gents, ReferenceState::Recorded);
+    link.entry.document_id = Some("replacement".into());
+    assert!(links.candidates(&link.entry).unwrap().is_empty());
 }

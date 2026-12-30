@@ -135,6 +135,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents questions SCOPE_JSON [--instance BOOT KEEPER]  (open agent questions, no text)\n\
   gentrix gents question SCOPE_JSON DOCUMENT_ID UPDATED_AT [--instance BOOT KEEPER]  (one private question)\n\
   gentrix gents question-state [--instance BOOT KEEPER]  (scope, item, sourceHash JSON on stdin; no answer text)\n\
+  gentrix gents origin --instance BOOT KEEPER  (one Inbox route on stdin; verified request and linked tasks only)\n\
   gentrix gents queue SCOPE_JSON [--instance BOOT KEEPER]  (physical pending order, no text)\n\
   gentrix gents queue-review QUEUE_JSON SOURCE_DOC DEST_DOC --instance BOOT KEEPER\n\
   gentrix gents queue-move REQUEST_JSON REVIEW --instance BOOT KEEPER  (opt-in signed replacements)\n\
@@ -612,14 +613,23 @@ fn run() -> io::Result<()> {
         ("gents", args) => {
             let mut question_pin = Vec::new();
             let action = match args {
-                [verb] if verb == "question-state" => {
+                [verb] if verb == "question-state" || (verb == "origin" && expected.is_some()) => {
                     io::stdin().take(8193).read_to_end(&mut question_pin)?;
                     if question_pin.len() > 8192 {
                         return Err(invalid());
                     }
-                    Action::GentsQuestionState(
-                        serde_json::from_slice(&question_pin).map_err(|_| invalid())?,
-                    )
+                    if verb == "origin" {
+                        if !client.supports("gents.origin") {
+                            return print_outcome(Outcome::Refused(Refusal::Unsupported));
+                        }
+                        Action::GentsOrigin(
+                            serde_json::from_slice(&question_pin).map_err(|_| invalid())?,
+                        )
+                    } else {
+                        Action::GentsQuestionState(
+                            serde_json::from_slice(&question_pin).map_err(|_| invalid())?,
+                        )
+                    }
                 }
                 [verb] if verb == "list" => Action::GentsList {},
                 [verb] if verb == "inbox" => Action::GentsInbox {},
@@ -695,6 +705,18 @@ fn run() -> io::Result<()> {
                         return Err(invalid());
                     }
                     println!("{}", serde_json::to_string(&page)?);
+                }
+                Outcome::GentsOrigin(origin) if verb == "origin" => {
+                    let route: GentsRoutedQuestion = serde_json::from_slice(&question_pin)?;
+                    if origin.request.scope != route.scope
+                        || origin.question != route.item
+                        || origin.request.request_id != route.item.request_id
+                        || origin.request.document_id.is_none()
+                        || origin.links.len() > usize::from(GENTS_REQUEST_LIMIT)
+                    {
+                        return Err(invalid());
+                    }
+                    print_private(&origin)?;
                 }
                 Outcome::GentsQuestionState(state) if verb == "question-state" => {
                     if state.pin != serde_json::from_slice::<GentsQuestionPin>(&question_pin)? {

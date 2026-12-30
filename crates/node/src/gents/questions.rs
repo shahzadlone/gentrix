@@ -197,6 +197,47 @@ pub(super) fn inbox(reader: &Reader, before: GentsView) -> Result<GentsInbox, Ge
     })
 }
 
+// The mailbox carries only a request ID, not the request document or its
+// creation time. Require one physical match between two open snapshots.
+pub(crate) fn origin(
+    client: &gentrix_local::Channel,
+    route: GentsRoutedQuestion,
+) -> Result<GentsOrigin, GentsIssue> {
+    let GentsRoutedQuestion { scope, item } = route;
+    let mut cache = READER.try_lock().map_err(|_| Busy)?;
+    let reader = Reader::open(client, &mut cache)?;
+    super::read(&reader, Some(&scope))?;
+    let check = || {
+        if open(&reader, &scope)?.contains(&item) {
+            Ok(())
+        } else {
+            Err(QuestionChanged)
+        }
+    };
+    check()?;
+    let record = message::records(&reader, &scope, &[&item.request_id])?
+        .pop()
+        .ok_or(RequestUnavailable)?;
+    if record.request_id != item.request_id {
+        return Err(IdentityChanged);
+    }
+    check()?;
+    let observed_unix_ms = activity::observed_now()?;
+    exact(&reader, &scope)?;
+    reader.recheck()?;
+    Ok(GentsOrigin {
+        question: item,
+        request: GentsMessageKey {
+            scope,
+            request_id: record.request_id,
+            created_at: record.created_at,
+            document_id: Some(record.doc),
+        },
+        observed_unix_ms,
+        links: Vec::new(),
+    })
+}
+
 pub(super) fn list(reader: &Reader, scope: GentsScope) -> Result<GentsQuestions, GentsIssue> {
     let questions = open(reader, &scope)?;
     exact(reader, &scope)?;

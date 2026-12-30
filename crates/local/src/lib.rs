@@ -410,6 +410,7 @@ fn node_only(name: &str) -> bool {
             | "gents.read"
             | "gents.link"
             | "gents.link_check"
+            | "gents.origin"
             | "gents.requests"
             | "gents.updates"
             | "gents.inbox"
@@ -431,6 +432,7 @@ fn method(action: &Action) -> &'static str {
         Action::GentsList {} | Action::GentsShow(_) => "gents.read",
         Action::GentsLink { .. } | Action::GentsLinked { .. } => "gents.link",
         Action::GentsLinkCheck { .. } => "gents.link_check",
+        Action::GentsOrigin(_) => "gents.origin",
         Action::GentsRequests { updates: true, .. } => "gents.updates",
         Action::GentsRequests { .. } => "gents.requests",
         Action::GentsInbox {} => "gents.inbox",

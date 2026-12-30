@@ -107,6 +107,27 @@ pub struct GentsRoutedQuestion {
     pub item: GentsQuestionItem,
 }
 
+/// The mailbox document and the originating AgentRequest are distinct.
+/// All links are user-chosen return points, not current placements or grants.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsOrigin {
+    pub question: GentsQuestionItem,
+    pub request: GentsMessageKey,
+    pub observed_unix_ms: Revision,
+    pub links: Vec<GentsOriginTask>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsOriginTask {
+    pub operation: OperationId,
+    pub task: TaskId,
+    pub target: Target,
+    pub space: SpaceId,
+    pub tab: TabId,
+}
+
 /// Issuer-owned open questions. No content in the metadata capability.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

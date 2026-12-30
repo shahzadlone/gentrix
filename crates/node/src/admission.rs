@@ -285,7 +285,7 @@ pub(super) fn open_at(
                 }
                 Outcome::GentsLinked(link) => {
                     needs_checkpoint = true;
-                    links.remember(&link, history_link::Kind::Gents)?;
+                    links.remember_gents(&link)?;
                 }
                 Outcome::SavedFolder(link) => {
                     needs_checkpoint = true;
