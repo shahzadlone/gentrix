@@ -1,6 +1,23 @@
 //! Porcelain v2 with renames disabled. A working-tree observation is neither
 //! an atomic file snapshot nor permission to overwrite any of these paths.
 use super::*;
+use std::ffi::CString;
+
+#[derive(serde::Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Selection {
+    path: String,
+    version: String,
+}
+
+#[derive(Serialize)]
+pub(super) struct Preview<'a> {
+    project: ProjectId,
+    pin: &'a str,
+    selection: Selection,
+    #[serde(flatten)]
+    content: blob::Content,
+}
 
 #[derive(Serialize)]
 pub(super) struct Page<'a> {
@@ -19,6 +36,7 @@ struct Entry {
     xy: String,
     submodule: bool,
     working_mode: Option<String>,
+    version: Option<String>,
 }
 
 fn scan(git: &Git<'_>) -> Result<Vec<u8>, Refusal> {
@@ -88,6 +106,7 @@ fn parse(raw: &[u8]) -> Result<Vec<Entry>, Refusal> {
                 xy: "??".into(),
                 submodule: false,
                 working_mode: None,
+                version: None,
             });
             continue;
         }
@@ -143,9 +162,46 @@ fn parse(raw: &[u8]) -> Result<Vec<Entry>, Refusal> {
             xy: std::str::from_utf8(xy).unwrap().into(),
             submodule: sub[0] == b'S',
             working_mode: Some(std::str::from_utf8(mode).unwrap().into()),
+            version: None,
         });
     }
     Ok(working)
+}
+
+fn name(row: &Entry) -> Result<CString, Refusal> {
+    if row.submodule
+        || matches!(
+            row.working_mode.as_deref(),
+            Some("000000" | "120000" | "160000")
+        )
+    {
+        return Err(Refusal::Unsupported);
+    }
+    CString::new(
+        STANDARD
+            .decode(&row.path.bytes)
+            .map_err(|_| Refusal::Invalid)?,
+    )
+    .map_err(|_| Refusal::Invalid)
+}
+
+fn stamp(
+    pin: &str,
+    index: &Option<String>,
+    row: &Entry,
+    file: &Regular<'_>,
+) -> Result<String, Refusal> {
+    let key = (
+        pin,
+        index,
+        &row.path.bytes,
+        &row.xy,
+        &row.working_mode,
+        version(&file.before),
+    );
+    let mut hash = Sha256::new();
+    serde_json::to_writer(&mut hash, &key).map_err(|_| Refusal::Invalid)?;
+    Ok(format!("sha256:{:x}", hash.finalize()))
 }
 
 pub(super) fn read<'a>(
@@ -154,13 +210,51 @@ pub(super) fn read<'a>(
     pin: &'a str,
     base: Option<String>,
     index: Option<String>,
-) -> Result<Page<'a>, Refusal> {
-    let working = parse(&scan(git)?)?;
-    Ok(Page {
+    selection: Option<Selection>,
+) -> Result<Report<'a>, Refusal> {
+    let mut working = parse(&scan(git)?)?;
+    if let Some(selection) = selection {
+        let mut matches = working.iter().filter(|r| r.path.bytes == selection.path);
+        let row = matches.next().ok_or(Refusal::Stale)?;
+        if matches.next().is_some() {
+            return Err(Refusal::Ambiguous);
+        }
+        let path = name(row).map_err(|_| Refusal::Stale)?;
+        let file = Regular::pin(&git.root, &path).map_err(|_| Refusal::Stale)?;
+        if stamp(pin, &index, row, &file)? != selection.version {
+            return Err(Refusal::Stale);
+        }
+        let size = file.before.len();
+        let content = blob::Content::read(size, || {
+            let mut data = Vec::with_capacity(size as usize + 1);
+            file.open()?
+                .take(size + 1)
+                .read_to_end(&mut data)
+                .map_err(|_| Refusal::Offline)?;
+            Ok(data)
+        })?;
+        file.verify(&git.root)?;
+        return Ok(Report::WorkingRead(Preview {
+            project,
+            pin,
+            selection,
+            content,
+        }));
+    }
+    for row in &mut working {
+        // Do not open content during listing. An unavailable file can still be
+        // a useful status row, but must not carry a selectable revision.
+        if let Ok(path) = name(row)
+            && let Ok(file) = Regular::pin(&git.root, &path)
+        {
+            row.version = Some(stamp(pin, &index, row, &file)?);
+        }
+    }
+    Ok(Report::Working(Page {
         project,
         pin,
         base,
         index,
         working,
-    })
+    }))
 }

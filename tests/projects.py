@@ -408,6 +408,71 @@ class Projects(LocalDesk):
             self.assertNotIn(str(helper), result.stderr)
         self.assertEqual((index.read_bytes(), index.stat().st_mtime_ns), before)
 
+    def test_private_working_read_binds_to_file_index_and_original_byte_path(self):
+        root = self.root / 'new'
+        root.mkdir()
+        self.git(root, 'init', '-q', '-b', 'new')
+        project = self.add(root)
+        pin = json.loads(self.cli('checkout', project))['pin']
+        odd = b'\xfe name\n'
+        with open(os.fsencode(root) + b'/' + odd, 'wb') as file:
+            file.write(b'private raw\r\n\x1b[0m')
+        sub = root / 'folder'
+        sub.mkdir()
+        selected = sub / 'file'
+        selected.write_text('original')
+        (root / 'other').write_text('unrelated')
+        (root / 'binary').write_bytes(b'bad\0')
+        (root / 'invalid').write_bytes(b'bad\xff')
+        (root / 'empty').touch()
+        (root / 'full').write_bytes(b'x' * 65536)
+        (root / 'big').write_bytes(b'x' * 65537)
+        secret = self.root / 'secret'
+        secret.write_text('outside')
+        (root / 'symlink').symlink_to(secret)
+        (root / 'hardlink').hardlink_to(secret)
+        os.mkfifo(root / 'fifo')
+        def snapshot():
+            result = self.cli('working', project, pin)
+            self.assertNotIn('private raw', result)
+            return {base64.b64decode(r['path']['bytes']): dict(path=r['path']['bytes'], version=r['version'])
+                    for r in json.loads(result)['working']}
+        def read(key, failure=None):
+            return json.loads(self.cli('working-read', project, pin, data=json.dumps(key).encode(), failure=failure))
+        rows = snapshot()
+        for path in [b'symlink', b'hardlink']:
+            self.assertIsNone(rows[path]['version'])
+        for path in [b'symlink', b'hardlink', b'fifo', b'../secret', b'.git/config', b'other']:
+            forged = dict(rows[odd], path=base64.b64encode(path).decode())
+            self.assertEqual(read(forged, 'Stale'), {'refused': 'stale'})
+        self.assertEqual(read(rows[odd])['content'], 'private raw\r\n\x1b[0m')
+        self.assertEqual(read(rows[b'empty'])['content'], '')
+        self.assertEqual(read(rows[b'full'])['content'], 'x' * 65536)
+        for path, kind in [(b'binary','binary'), (b'invalid','binary'), (b'big','too_large')]:
+            result = read(rows[path])
+            self.assertEqual(result['kind'], kind)
+            self.assertIsNone(result['content'])
+        saved = rows[b'folder/file']
+        self.assertEqual(read(saved)['content'], 'original')
+        modified = selected.stat().st_mtime_ns
+        replacement = self.root / 'replacement'
+        replacement.write_text('switched')
+        os.utime(replacement, ns=(modified, modified))
+        replacement.replace(selected)
+        self.assertEqual(read(saved, 'Stale'), {'refused': 'stale'})
+        saved = snapshot()[b'folder/file']
+        self.assertEqual(read(saved)['content'], 'switched')
+        selected.write_text('modified in place')
+        self.assertEqual(read(saved, 'Stale'), {'refused': 'stale'})
+        saved = snapshot()[b'folder/file']
+        sub.rename(self.root / 'moved')
+        sub.symlink_to(self.root / 'moved')
+        self.assertEqual(read(saved, 'Stale'), {'refused': 'stale'})
+        self.git(root, 'add', 'other')
+        self.assertEqual(read(rows[odd], 'Stale'), {'refused': 'stale'})
+        self.assertEqual(read(snapshot()[odd])['content'], 'private raw\r\n\x1b[0m')
+        self.assertEqual(secret.read_text(), 'outside')
+
     def test_working_status_limits_never_imply_empty_or_partial_results(self):
         root = self.root / 'new'
         root.mkdir()

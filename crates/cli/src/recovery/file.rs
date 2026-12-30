@@ -1,17 +1,10 @@
 //! One explicitly named file, never a directory scan or an invocation of a
 //! repository tool. The path, file and reference digest stay on this client.
 use super::*;
+use crate::project_file::Regular;
 use gentrix_local::project;
 use serde::{Deserialize, Serialize};
-use std::{
-    ffi::{CStr, CString},
-    fs::{File, Metadata, OpenOptions},
-    os::{
-        fd::{AsRawFd, FromRawFd},
-        unix::fs::{MetadataExt, OpenOptionsExt},
-    },
-    time::UNIX_EPOCH,
-};
+use std::{ffi::CString, time::UNIX_EPOCH};
 
 const MAX_REQUEST: u64 = 32 << 10;
 const MAX_FILE: u64 = 16 << 20;
@@ -67,63 +60,15 @@ pub(super) fn request() -> Result<Check, Refusal> {
     })
 }
 
-fn beneath(root: &File, path: &CStr) -> Result<File, Refusal> {
-    // SAFETY: open_how consists of integer fields. Unused fields must be zero.
-    let mut how: libc::open_how = unsafe { std::mem::zeroed() };
-    how.flags = (libc::O_PATH | libc::O_CLOEXEC) as u64;
-    how.resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV;
-    // SAFETY: the root descriptor and NUL-terminated path are live for the
-    // call. Kernel path resolution checks every component in one operation.
-    let fd = unsafe {
-        libc::syscall(
-            libc::SYS_openat2,
-            root.as_raw_fd(),
-            path.as_ptr(),
-            &how,
-            size_of_val(&how),
-        )
-    };
-    if fd < 0 {
-        return Err(match io::Error::last_os_error().raw_os_error() {
-            Some(libc::ENOENT) => Refusal::Missing,
-            Some(libc::ENOSYS | libc::EINVAL) => Refusal::Unsupported,
-            Some(libc::EAGAIN) => Refusal::Stale,
-            _ => Refusal::Denied,
-        });
-    }
-    // SAFETY: successful openat2 transferred a new descriptor to this call.
-    Ok(unsafe { File::from_raw_fd(fd as i32) })
-}
-
-fn unchanged(old: &Metadata, new: &Metadata) -> bool {
-    old.dev() == new.dev()
-        && old.ino() == new.ino()
-        && old.len() == new.len()
-        && old.mtime() == new.mtime()
-        && old.mtime_nsec() == new.mtime_nsec()
-        && old.ctime() == new.ctime()
-        && old.ctime_nsec() == new.ctime_nsec()
-        && new.nlink() == 1
-}
-
 impl Check {
     pub(super) fn observe(&self, project: &Project) -> Result<Observation, Refusal> {
         let root = project::pin(project).map_err(|_| Refusal::Stale)?;
-        // Check type *before* opening for content. A FIFO or a device must
-        // never block the check or be activated by a read.
-        let handle = beneath(&root, &self.path)?;
-        let before = handle.metadata().map_err(|_| Refusal::Denied)?;
-        if !before.is_file() || before.nlink() != 1 {
-            return Err(Refusal::Denied);
-        }
+        let target = Regular::pin(&root, &self.path)?;
+        let before = &target.before;
         if before.len() > MAX_FILE {
             return Err(Refusal::Exhausted);
         }
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOATIME | libc::O_NONBLOCK)
-            .open(project::descriptor(&handle))
-            .map_err(|_| Refusal::Denied)?;
+        let file = target.open()?;
         let mut digest = Sha256::new();
         let mut data = file.take(before.len() + 1);
         let mut buf = [0; 32 << 10];
@@ -137,16 +82,7 @@ impl Check {
         if data.limit() != 1 {
             return Err(Refusal::Stale);
         }
-        // A rename can leave the original descriptor readable. Recheck both
-        // names before reporting the digest, not just the held inode.
-        let current = project::pin(project).map_err(|_| Refusal::Stale)?;
-        let after = beneath(&current, &self.path)
-            .map_err(|_| Refusal::Stale)?
-            .metadata()
-            .map_err(|_| Refusal::Stale)?;
-        if !unchanged(&before, &after) {
-            return Err(Refusal::Stale);
-        }
+        target.verify(&project::pin(project).map_err(|_| Refusal::Stale)?)?;
         let sha256 = format!("{:x}", digest.finalize());
         Ok(Observation {
             bytes: Revision(before.len()),

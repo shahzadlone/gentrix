@@ -3,6 +3,7 @@ mod blob;
 mod diff;
 mod working;
 use super::*;
+use crate::project_file::{Regular, version};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, fs::Metadata};
@@ -18,11 +19,13 @@ enum Report<'a> {
     Blob(blob::Preview<'a>),
     Diff(diff::Comparison<'a>),
     Working(working::Page<'a>),
+    WorkingRead(working::Preview<'a>),
 }
 
 pub(crate) enum Query {
     Index,
     Working,
+    WorkingRead,
     Blob,
     Diff,
 }
@@ -233,18 +236,6 @@ fn index(admin: &Path) -> Result<Option<Metadata>, Refusal> {
     }
 }
 
-fn version(m: &Metadata) -> (u64, u64, u64, i64, i64, i64, i64) {
-    (
-        m.dev(),
-        m.ino(),
-        m.len(),
-        m.mtime(),
-        m.mtime_nsec(),
-        m.ctime(),
-        m.ctime_nsec(),
-    )
-}
-
 fn digest(admin: &Path, before: &Metadata) -> Result<String, Refusal> {
     let handle = OpenOptions::new()
         .read(true)
@@ -277,10 +268,13 @@ fn digest(admin: &Path, before: &Metadata) -> Result<String, Refusal> {
 
 fn read<'a>(project: &Project, pin: &'a str, query: Query) -> Result<Report<'a>, Refusal> {
     let selection = match query {
-        Query::Index | Query::Working => None,
+        Query::Index | Query::Working | Query::WorkingRead => None,
         Query::Blob => Some(Selection::Text(blob::request()?)),
         Query::Diff => Some(Selection::Pair(blob::request()?)),
     };
+    let working_selection = matches!(query, Query::WorkingRead)
+        .then(blob::request)
+        .transpose()?;
     let git = Git::open(
         &project.root,
         project.identity,
@@ -304,10 +298,17 @@ fn read<'a>(project: &Project, pin: &'a str, query: Query) -> Result<Report<'a>,
         }
         Ok(())
     };
-    if matches!(query, Query::Working) {
-        let page = working::read(&git, project.id, pin, checkout.commit.clone(), fingerprint)?;
+    if matches!(query, Query::Working | Query::WorkingRead) {
+        let report = working::read(
+            &git,
+            project.id,
+            pin,
+            checkout.commit.clone(),
+            fingerprint,
+            working_selection,
+        )?;
         verify()?;
-        return Ok(Report::Working(page));
+        return Ok(report);
     }
     let mut args = vec![
         "diff",

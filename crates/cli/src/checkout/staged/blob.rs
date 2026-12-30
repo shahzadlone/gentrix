@@ -3,7 +3,7 @@
 use super::*;
 use serde::Deserialize;
 
-const MAX_TEXT: usize = 64 << 10;
+pub(super) const MAX_TEXT: usize = 64 << 10;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -78,10 +78,37 @@ pub(super) fn selected(
     Ok(row)
 }
 
+#[derive(Serialize)]
 pub(super) struct Content {
     pub size: Revision,
     pub kind: &'static str,
+    #[serde(rename = "content")]
     pub text: Option<String>,
+}
+
+impl Content {
+    pub(super) fn read(
+        size: u64,
+        load: impl FnOnce() -> Result<Vec<u8>, Refusal>,
+    ) -> Result<Self, Refusal> {
+        let (kind, text) = if size > MAX_TEXT as u64 {
+            ("too_large", None)
+        } else {
+            let bytes = load()?;
+            if bytes.len() as u64 != size {
+                return Err(Refusal::Stale);
+            }
+            match String::from_utf8(bytes) {
+                Ok(text) if !text.contains('\0') => ("text", Some(text)),
+                _ => ("binary", None),
+            }
+        };
+        Ok(Self {
+            size: Revision(size),
+            kind,
+            text,
+        })
+    }
 }
 
 pub(super) fn load(git: &Git<'_>, object: &Object) -> Result<Content, Refusal> {

@@ -10091,6 +10091,21 @@ private slots:
         QVERIFY(workingDetail->toPlainText().contains("untracked note") && !workingDetail->toPlainText().contains("private untracked bytes"));
         if (!capture.isEmpty())
             QVERIFY(modal()->grab().save(capture + ".working.png", "PNG"));
+        auto *workingList = modal();
+        auto *workingRead = workingList->findChild<QPushButton *>("workingRead");
+        QVERIFY(workingRead && workingRead->isEnabled());
+        QTest::keyClick(workingRead, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "workingPreview");
+        auto *workingText = modal()->findChild<QPlainTextEdit *>("workingText");
+        QVERIFY(workingText && workingText->isReadOnly());
+        QTRY_COMPARE(workingText->toPlainText(), QString("private untracked bytes"));
+        if (!capture.isEmpty())
+            QVERIFY(modal()->grab().save(capture + ".working-preview.png", "PNG"));
+        QTest::keyClick(workingText, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), workingList);
+        QTest::keyClick(paths, Qt::Key_Home);
+        QVERIFY(!workingRead->isEnabled());
+        QVERIFY(workingDetail->toPlainText().contains("No preview"));
         QTest::keyClick(modal(), Qt::Key_Escape);
         QTRY_COMPARE(modal(), checkout);
         QTest::keyClick(staged, Qt::Key_Space);

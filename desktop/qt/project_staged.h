@@ -2,6 +2,7 @@
 
 #include "fetch.h"
 #include "project_diff.h"
+#include "project_preview.h"
 #include "visible_message.h"
 
 #include <QComboBox>
@@ -151,8 +152,8 @@ public:
             const auto path = choice["side"] == "base" && !item->text(2).isEmpty() ? item->text(2) : item->text(1);
             const QJsonObject selection{{"index", index}, {"path", row["path"].toObject()["bytes"]},
                                         {"side", choice["side"]}, {"oid", choice["oid"]}};
-            preview(guard, id, pin, visibleMessage(root) + "\n" + side->currentText() + ": " + path,
-                    selection, choice["mode"].toString());
+            new ProjectPreview(this, guard, id, pin, visibleMessage(root) + "\n" + side->currentText() + ": " + path,
+                               selection, choice["mode"].toString());
         });
         open();
         fetch(this, QStringList{"staged", id, pin} + guard, [this, status, origin, rows, id, pin, base](const QJsonObject &data) {
@@ -188,58 +189,6 @@ public:
 
 private:
     QString index;
-
-    void preview(const QStringList &guard, const QString &id, const QString &pin, const QString &source,
-                 const QJsonObject &selection, const QString &mode)
-    {
-        auto *dialog = new QDialog(this);
-        dialog->setAttribute(Qt::WA_DeleteOnClose);
-        dialog->setObjectName("stagedPreview");
-        dialog->setWindowTitle("Projects · Private Git object");
-        dialog->resize(820, 535);
-        auto *box = new QVBoxLayout(dialog);
-        auto *origin = new QLabel(source + "\nObject: " + selection["oid"].toString());
-        auto *state = new QLabel("Checking the selected object and index…");
-        state->setObjectName("stagedPreviewState");
-        for (auto *label : {origin, state}) {
-            label->setTextFormat(Qt::PlainText);
-            label->setWordWrap(true);
-            label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-            box->addWidget(label);
-        }
-        auto *body = new QPlainTextEdit;
-        body->setAccessibleName("Private Git object, plain text only");
-        body->setObjectName("stagedText");
-        body->setReadOnly(true);
-        body->setTabChangesFocus(true);
-        box->addWidget(body, 1);
-        auto *note = new QLabel("Read-only Git snapshot, not the working file. Controls and direction marks are shown as code points. Links are not followed.");
-        note->setWordWrap(true);
-        box->addWidget(note);
-        auto *close = new QPushButton("Close");
-        connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
-        box->addWidget(close, 0, Qt::AlignRight);
-        dialog->open();
-        fetch(dialog, QStringList{"staged-read", id, pin} + guard, [id, pin, selection, mode, state, body](const QJsonObject &data) {
-            if (data["project"] != id || data["pin"] != pin || data["selection"] != selection || data["mode"] != mode || !data["size"].isString()) {
-                state->setText(data["refused"] == "stale" ? "The checkout or index changed. Reopen the comparison and select the intended version."
-                    : "Cannot verify the selected object. Check the index and reopen the comparison.");
-                return;
-            }
-            const auto size = data["size"].toString() + " bytes · ";
-            if (data["kind"] == "binary")
-                state->setText(size + "Binary or not UTF-8. No preview.");
-            else if (data["kind"] == "too_large")
-                state->setText(size + "Over the 64 KiB limit. No partial preview.");
-            else if (data["kind"] == "text" && data["content"].isString()) {
-                state->setText(size + (mode == "120000" ? "Symbolic link target text only" : "Stored UTF-8 text"));
-                body->setPlainText(visibleMessage(data["content"].toString()));
-                body->setFocus();
-            } else {
-                state->setText("Could not verify the selected text.");
-            }
-        }, QJsonDocument(selection).toJson(QJsonDocument::Compact));
-    }
 
     static QString object(const QJsonValue &value)
     {

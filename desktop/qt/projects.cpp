@@ -3,6 +3,7 @@
 #include "visible_message.h"
 #include "projects.h"
 #include "project_originals.h"
+#include "project_preview.h"
 #include "project_staged.h"
 
 #include <QCoreApplication>
@@ -309,14 +310,32 @@ private:
         detail->setReadOnly(true);
         detail->setTabChangesFocus(true);
         box->addWidget(detail, 1);
-        connect(rows, &QTreeWidget::currentItemChanged, detail, [detail](QTreeWidgetItem *row) {
-            detail->setPlainText(row ? "Path: " + row->text(3) + "\nWorking change: " + row->text(0) +
-                " · Git XY: " + row->text(1) + " · Working mode: " + row->text(2) : QString());
+        auto *read = button("workingRead", "Read private text…");
+        read->setEnabled(false);
+        connect(rows, &QTreeWidget::itemSelectionChanged, detail, [rows, detail, read] {
+            auto *row = rows->currentItem();
+            const bool selected = row && row->isSelected();
+            const bool available = selected && row->data(0, Qt::UserRole).toJsonObject()["version"].isString();
+            read->setEnabled(available);
+            detail->setPlainText(selected ? "Path: " + row->text(3) + "\nWorking change: " + row->text(0) +
+                " · Git XY: " + row->text(1) + " · Working mode: " + row->text(2) +
+                (available ? "" : "\nNo preview: requires one regular file, without links or mount crossings.") : QString());
+        });
+        connect(read, &QPushButton::clicked, dialog, [this, dialog, rows, id, root, pin] {
+            auto *item = rows->currentItem();
+            if (!item || !item->isSelected()) return;
+            const auto key = item->data(0, Qt::UserRole).toJsonObject();
+            if (!key["version"].isString()) return;
+            new ProjectPreview(dialog, guard, id, pin, visibleMessage(root) + "\nWorking file: " + item->text(3), key);
         });
         box->addWidget(note("Git observation, not a clean-checkout guarantee. XY is index then working state, ?? is untracked. "
                             "Staged-only paths, ignored files and edits inside submodules are not listed. Close and reopen to refresh."));
         auto *close = button("workingClose", "Close");
-        box->addWidget(close, 0, Qt::AlignRight);
+        auto *bar = new QHBoxLayout;
+        bar->addWidget(read);
+        bar->addStretch();
+        bar->addWidget(close);
+        box->addLayout(bar);
         connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
         dialog->open();
         fetch(dialog, QStringList{"working", id, pin} + guard, [id, pin, base, rows, state, origin](const QJsonObject &data) {
@@ -339,8 +358,10 @@ private:
                 conflicts += change == "unmerged";
                 if (row["submodule"].toBool()) change += " · submodule";
                 const auto mode = row["workingMode"].toString("Not reported");
-                new QTreeWidgetItem(rows, {change, row["xy"].toString(), mode == "000000" ? QString("Absent") : mode,
-                                           visibleMessage(row["path"].toObject()["display"].toString())});
+                const auto path = row["path"].toObject();
+                auto *item = new QTreeWidgetItem(rows, {change, row["xy"].toString(), mode == "000000" ? QString("Absent") : mode,
+                                                        visibleMessage(path["display"].toString())});
+                item->setData(0, Qt::UserRole, QJsonObject{{"path", path["bytes"]}, {"version", row["version"]}});
             }
             state->setText(entries.isEmpty() ? "No unstaged, unmerged or untracked paths reported."
                 : QString("Unstaged: %1 · Unmerged: %2 · Untracked: %3").arg(entries.size() - conflicts - untracked).arg(conflicts).arg(untracked));
