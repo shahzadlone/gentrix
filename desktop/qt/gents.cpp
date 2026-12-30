@@ -11,6 +11,9 @@
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QShortcut>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -629,6 +632,17 @@ public:
         summary->setObjectName("gentsAttention");
         summary->setWordWrap(true);
         bar->addWidget(summary, 1);
+        oldest->setObjectName("gentsOldestActive");
+        oldest->setAutoDefault(false);
+        oldest->setToolTip("Select the oldest active question among visible matches. No question text is read.");
+        bar->addWidget(oldest);
+        connect(oldest, &QPushButton::clicked, this, [this] {
+            if (auto *row = firstActive()) {
+                this->rows->setCurrentItem(row);
+                this->rows->scrollToItem(row);
+                this->rows->setFocus();
+            }
+        });
         snooze->setObjectName("gentsSnooze");
         restore->setObjectName("gentsRestore");
         for (auto *button : {snooze, restore}) {
@@ -644,6 +658,7 @@ public:
     void select(const QJsonObject &entry)
     {
         selected = entry;
+        oldest->setEnabled(firstActive() != nullptr);
         const bool enabled = rows->isEnabled() && !selected.isEmpty() && !revision.isEmpty();
         const bool quiet = asleep.contains(selected["item"].toObject()["documentId"].toString());
         snooze->setEnabled(enabled && !quiet);
@@ -671,6 +686,18 @@ public:
     }
 
 private:
+    QTreeWidgetItem *firstActive() const
+    {
+        if (revision.isEmpty() || !rows->isEnabled()) return nullptr;
+        // Keep the issuer's ordering (including the document tie break).
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *row = rows->topLevelItem(i);
+            if (!row->isHidden() && !asleep.contains(row->data(0, Qt::UserRole).toJsonObject()["item"].toObject()["documentId"].toString()))
+                return row;
+        }
+        return nullptr;
+    }
+
     void observe(const QJsonObject &data, bool armed)
     {
         QList<quint64> times;
@@ -736,6 +763,7 @@ private:
     QJsonObject selected;
     QSet<QString> asleep;
     QLabel *summary = new QLabel;
+    QPushButton *oldest = new QPushButton("Oldest active");
     QPushButton *snooze = new QPushButton("Snooze 10 min"), *restore = new QPushButton("Restore now");
 };
 
@@ -758,6 +786,24 @@ public:
                            "\nTo requester: " + scope["requesterDid"].toString());
         note->setText(origin + "\nRead-only mailbox snapshot. Select a question, then choose Read private question to see its text.");
         box->addWidget(note);
+        if (inbox) {
+            auto *filter = new QHBoxLayout;
+            query = new QLineEdit;
+            query->setObjectName("gentsInboxFind");
+            query->setAccessibleName("Find question routes, metadata only");
+            query->setPlaceholderText("Find session, agent, requester, document or request ID · Ctrl+F");
+            query->setClearButtonEnabled(true);
+            query->setMaxLength(256);
+            query->installEventFilter(this);
+            rows->installEventFilter(this);
+            filter->addWidget(query, 1);
+            matches = new QLabel;
+            matches->setObjectName("gentsInboxMatches");
+            filter->addWidget(matches);
+            box->addLayout(filter);
+            new QShortcut(QKeySequence::Find, this, [this] { query->setFocus(); query->selectAll(); });
+            connect(query, &QLineEdit::textChanged, this, &Questions::filterRoutes);
+        }
         rows->setObjectName("gentsQuestionRows");
         rows->setAccessibleName(inbox ? "Open local Gents questions, metadata only" : "Open agent questions for this session, metadata only");
         rows->setRootIsDecorated(false);
@@ -787,6 +833,7 @@ public:
         box->addWidget(status);
         auto *bar = new QHBoxLayout;
         auto *close = new QPushButton("Close");
+        close->setObjectName("gentsQuestionClose");
         read->setObjectName("gentsReadQuestion");
         refresh->setObjectName("gentsQuestionRefresh");
         bar->addStretch();
@@ -796,19 +843,57 @@ public:
         }
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(refresh, &QPushButton::clicked, this, &Questions::load);
+        connect(refresh, &QPushButton::clicked, this, [this] { load(false); });
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Questions::controls);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Questions::controls);
         connect(read, &QPushButton::clicked, this, &Questions::readSelected);
         open();
-        load();
+        load(true);
     }
 
 private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() != QEvent::KeyPress) return false;
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->modifiers() & ~Qt::KeypadModifier) return false;
+        if (key->key() == Qt::Key_Escape && !query->text().isEmpty()) {
+            query->clear();
+            return true;
+        }
+        if (object != query || (key->key() != Qt::Key_Return && key->key() != Qt::Key_Enter && key->key() != Qt::Key_Down))
+            return false;
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *row = rows->topLevelItem(i);
+            if (row->isHidden()) continue;
+            if (selected().isEmpty()) rows->setCurrentItem(row);
+            rows->scrollToItem(rows->currentItem());
+            rows->setFocus();
+            break;
+        }
+        return true;
+    }
+
+    void filterRoutes()
+    {
+        if (!query) return;
+        const auto term = query->text().trimmed();
+        int visible = 0;
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *row = rows->topLevelItem(i);
+            const bool show = row->data(0, Qt::UserRole + 1).toString().contains(term, Qt::CaseInsensitive);
+            if (!show && row == rows->currentItem()) rows->setCurrentItem(nullptr);
+            row->setHidden(!show);
+            if (show) ++visible;
+        }
+        matches->setText(term.isEmpty() ? QString() : QString("Showing %1 of %2").arg(visible).arg(rows->topLevelItemCount()));
+        controls();
+    }
+
     QJsonObject selected() const
     {
         const auto *row = rows->currentItem();
-        return row && row->isSelected() ? row->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
+        return row && !row->isHidden() && row->isSelected() ? row->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
     }
 
     void controls()
@@ -819,21 +904,23 @@ private:
             return;
         attention->select(selection);
         const auto item = selection["item"].toObject();
-        route->setPlainText(item.isEmpty() ? QString() : visibleMessage("Document: " + item["documentId"].toString() +
-            "\nRequest: " + item["requestId"].toString() + " · Updated: " + item["updatedAt"].toString() +
-            "\n" + identity(selection["scope"].toObject())));
+        if (selection == displayed) return;
+        displayed = selection;
+        route->setPlainText(item.isEmpty() ? QString() : rows->currentItem()->data(0, Qt::UserRole + 1).toString());
     }
 
     void busy(bool active)
     {
         rows->setEnabled(!active);
         refresh->setEnabled(!active);
+        if (query) query->setEnabled(!active);
         controls();
     }
 
     void clear()
     {
         rows->clear();
+        if (matches) matches->clear();
         if (attention)
             attention->reload();
     }
@@ -843,17 +930,16 @@ private:
         clear();
         busy(false);
         status->setText(repair(data["refused"].toString()));
-        refresh->setFocus();
     }
 
-    void load()
+    void load(bool opening)
     {
         const auto original = selected();
         clear();
         busy(true);
         status->setText(inbox ? "Checking open questions across local Gents sessions…" : "Checking the session and open question metadata…");
         const auto args = inbox ? QStringList{"gents", "inbox"} : QStringList{"gents", "questions", encoded(scope)};
-        fetch(this, args + guard, [this, original](const QJsonObject &data) {
+        fetch(this, args + guard, [this, original, opening](const QJsonObject &data) {
             if ((!inbox && data["scope"] != scope) || !data["questions"].isArray())
                 return failed(data);
             if (inbox) {
@@ -882,9 +968,14 @@ private:
                 auto *row = new QTreeWidgetItem(rows, inbox ? QStringList{visibleMessage(owner["sessionId"].toString()), asked, deadline, doc}
                     : QStringList{doc, visibleMessage(item["updatedAt"].toString()), deadline, visibleMessage(item["requestId"].toString()), asked});
                 row->setData(0, Qt::UserRole, entry);
+                if (inbox)
+                    row->setData(0, Qt::UserRole + 1, visibleMessage("Document: " + item["documentId"].toString() +
+                        "\nRequest: " + item["requestId"].toString() + " · Updated: " + item["updatedAt"].toString() +
+                        "\n" + identity(owner)));
                 if (entry == original)
                     match = row;
             }
+            filterRoutes();
             rows->setCurrentItem(match);
             if (attention)
                 attention->reload();
@@ -895,8 +986,10 @@ private:
             if (!original.isEmpty() && !match)
                 summary += " The selected question changed or closed.";
             status->setText(summary);
-            if (questions.isEmpty() || (!original.isEmpty() && !match)) refresh->setFocus();
-            else rows->setFocus();
+            if (opening && (!route || !route->hasFocus())) {
+                if (questions.isEmpty()) refresh->setFocus();
+                else rows->setFocus();
+            }
         });
     }
 
@@ -1064,6 +1157,7 @@ private:
                     auto *row = rows->currentItem();
                     rows->setCurrentItem(nullptr);
                     delete row;
+                    filterRoutes();
                     if (attention)
                         attention->reload();
                     controls();
@@ -1079,6 +1173,9 @@ private:
     const bool inbox;
     const QStringList guard;
     QString installation, node;
+    QLineEdit *query = nullptr;
+    QLabel *matches = nullptr;
+    QJsonObject displayed;
     QPlainTextEdit *route = nullptr;
     QuestionAttention *attention = nullptr;
     QTreeWidget *rows = new QTreeWidget;

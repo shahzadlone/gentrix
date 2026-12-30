@@ -4067,6 +4067,26 @@ private slots:
         auto *notice = dialog->findChild<QLabel *>("gentsAttention");
         QTRY_VERIFY(snooze->isEnabled() && !restore->isEnabled());
         QVERIFY(notice->text().contains("Active: 2 · Snoozed: 0"));
+        auto *oldest = dialog->findChild<QPushButton *>("gentsOldestActive");
+        auto *filter = dialog->findChild<QLineEdit *>("gentsInboxFind");
+        auto *matches = dialog->findChild<QLabel *>("gentsInboxMatches");
+        QVERIFY(oldest && oldest->isEnabled() && filter && matches);
+        QTest::keyClick(oldest, Qt::Key_Space);
+        QTRY_VERIFY(rows->hasFocus() && rows->currentItem() == rows->topLevelItem(0));
+        QVERIFY(modal() == dialog && route->toPlainText().contains(panes[4]));
+        QTest::keyClick(rows, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(filter->hasFocus());
+        filter->setText("Which file?");
+        QCOMPARE(matches->text(), "Showing 0 of 2");
+        QTest::keyClick(filter, Qt::Key_Return);
+        QVERIFY(filter->hasFocus() && !rows->currentItem() && route->toPlainText().isEmpty());
+        QVERIFY(!read->isEnabled() && !oldest->isEnabled() && !restore->isEnabled() && !snooze->isEnabled());
+        filter->setText(panes[5]);
+        QCOMPARE(matches->text(), "Showing 1 of 2");
+        QVERIFY(oldest->isEnabled() && !read->isEnabled() && rows->topLevelItem(0)->isHidden());
+        QTest::keyClick(filter, Qt::Key_Down);
+        QVERIFY(rows->hasFocus() && rows->currentItem() == rows->topLevelItem(1));
+        QCOMPARE(route->toPlainText(), address);
         QTest::keyClick(snooze, Qt::Key_Space);
         QVERIFY(!read->isEnabled() && !refresh->isEnabled());
         QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
@@ -4075,12 +4095,38 @@ private slots:
         QCOMPARE(rows->currentItem()->text(4), "Snoozed");
         QCOMPARE(rows->topLevelItem(0)->text(4), "Active");
         QVERIFY(notice->text().contains("Active: 1 · Snoozed: 1"));
+        QVERIFY(!oldest->isEnabled()); // no active matches, even with one active elsewhere
+        filter->setText("SECOND");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".inbox-snooze.png", "PNG"));
         refresh->click();
+        auto *close = dialog->findChild<QPushButton *>("gentsQuestionClose");
+        close->setFocus();
         QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
+        QVERIFY(close->hasFocus() && !oldest->isEnabled());
+        QCOMPARE(filter->text(), "SECOND");
+        QCOMPARE(matches->text(), "Showing 1 of 2");
         QCOMPARE(route->toPlainText(), address);
+        rows->setFocus();
+        QTest::keyClick(rows, Qt::Key_Escape);
+        QVERIFY(filter->text().isEmpty() && oldest->isEnabled() && modal() == dialog);
+        QTest::keyClick(oldest, Qt::Key_Space);
+        QCOMPARE(rows->currentItem(), rows->topLevelItem(0));
+        QTest::keyClick(snooze, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
+        QVERIFY(notice->text().contains("Active: 0 · Snoozed: 2") && !oldest->isEnabled());
+        QTest::keyClick(rows, Qt::Key_End);
         QTest::keyClick(restore, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(snooze->isEnabled(), 9000);
+        QTest::keyClick(rows, Qt::Key_Home);
+        QVERIFY(restore->isEnabled() && oldest->isEnabled());
+        QTest::keyClick(oldest, Qt::Key_Space);
+        QCOMPARE(route->toPlainText(), address); // skip the earlier, still snoozed document
+        QTest::keyClick(rows, Qt::Key_Home);
+        QTest::keyClick(restore, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(snooze->isEnabled(), 9000);
+        QTest::keyClick(rows, Qt::Key_End);
+        QCOMPARE(route->toPlainText(), address);
         QTRY_VERIFY_WITH_TIMEOUT(snooze->isEnabled(), 9000);
         QCOMPARE(rows->currentItem()->text(4), "Active");
         QVERIFY(notice->text().contains("Active: 2 · Snoozed: 0"));
@@ -4089,6 +4135,11 @@ private slots:
         // A second local client changes attention while this snapshot is
         // open. Neither the file notification nor timer may move the row.
         const auto entry = rows->currentItem()->data(0, Qt::UserRole).toJsonObject();
+        filter->setText(entry["item"].toObject()["requestId"].toString());
+        QCOMPARE(matches->text(), "Showing 1 of 2");
+        route->selectAll();
+        const auto marked = route->textCursor().selectedText();
+        QVERIFY(!marked.isEmpty());
         QProcess client;
         client.setProgram(QCoreApplication::applicationDirPath() + "/gentrix");
         client.setArguments({"gents", "attention"});
@@ -4109,9 +4160,12 @@ private slots:
         QVERIFY(client.waitForFinished(9000) && client.exitCode() == 0);
         QTRY_VERIFY(restore->isEnabled());
         QCOMPARE(rows->currentItem()->text(4), "Snoozed");
+        QVERIFY(!oldest->isEnabled());
         QTRY_VERIFY(snooze->isEnabled());
         QCOMPARE(rows->currentItem()->text(4), "Active");
+        QVERIFY(oldest->isEnabled());
         QCOMPARE(route->toPlainText(), address);
+        QCOMPARE(route->textCursor().selectedText(), marked);
         QTest::keyClick(read, Qt::Key_Space);
         QTRY_VERIFY_WITH_TIMEOUT(read->isEnabled(), 9000);
         QVERIFY2(modal() && modal()->objectName() == "gentsQuestion", qPrintable(status->text()));
@@ -4132,6 +4186,11 @@ private slots:
         QCOMPARE(rows->topLevelItemCount(), 1);
         QVERIFY(rows->currentItem() && rows->currentItem()->text(0) == "second" && read->isEnabled());
         QCOMPARE(route->toPlainText(), address);
+        QCOMPARE(matches->text(), "Showing 1 of 1");
+        filter->setText(panes[4]);
+        QVERIFY(!oldest->isEnabled() && !read->isEnabled() && !rows->currentItem());
+        QTest::keyClick(filter, Qt::Key_Escape);
+        QVERIFY(!rows->currentItem() && !read->isEnabled());
         QTest::keyClick(dialog, Qt::Key_Escape);
         QTRY_VERIFY(!modal());
         desk->activateWindow();
