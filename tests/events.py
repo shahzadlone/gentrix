@@ -47,6 +47,24 @@ class Events(LocalDesk):
     def events(self, *args):
         return json.loads(self.cli('events', *args))
 
+    def test_controls_pin_one_terminal_and_observe_distinct_owners_without_requesting_grants(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        peer = self.cli('open', '--', '/bin/cat')
+        address = json.loads(self.cli('address', pane))
+        target = address['target']
+        self.cli('controls', peer, '--target', json.dumps(target), failure='Stale')
+        self.cli('controls', pane, '--target', json.dumps(dict(target, occupant='2')), failure='Stale')
+        for right, method in [('write', 'terminal.input'), ('size', 'terminal.resize')]:
+            rpc = self.connect(['view.attach', method])
+            view = rpc(attach=dict(target=target))['attached']['view']
+            self.assertEqual(rpc(grant=dict(view=view, right=right, expected='0'))['granted']['owner'], view)
+        before = self.cli('list'), self.cli('journal')
+        sample = json.loads(self.cli('controls', 'task:' + address['task'], '--target', json.dumps(target)))
+        self.assertEqual(sample, dict(target=target, size=dict(cols=80, rows=24), grants=self.status(pane)['grants'],
+                                      eof=False, paste=dict(pending=False, interrupted=None)))
+        self.assertNotEqual(sample['grants']['writer']['owner'], sample['grants']['size']['owner'])
+        self.assertEqual((self.cli('list'), self.cli('journal')), before)
+
     def test_negotiated_description_and_authority(self):
         rpc = self.connect(['describe'], ['events.subscribe', 'tab.end', 'run.stop', 'pane.close', 'run.emergency', 'future', 'storage.status'])
         info = rpc(describe={})['description']

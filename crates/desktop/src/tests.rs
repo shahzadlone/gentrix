@@ -361,6 +361,45 @@ fn queued_input_is_owned_bounded_and_fenced_before_the_next_take() {
 }
 
 #[test]
+fn voluntary_release_requires_an_idle_writer_with_the_same_attachment() {
+    fn scope(view: &GxView) -> serde_json::Value {
+        let mut bytes = [0; 1024];
+        // SAFETY: the borrowed view and full output array live through the call.
+        let size = unsafe { gx_control_scope(view, bytes.as_mut_ptr()) };
+        serde_json::from_slice(&bytes[..size]).unwrap()
+    }
+    let mut view = GxView::new().unwrap();
+    let m = Arc::clone(&view.mailbox);
+    let writer = ViewId::new(9).unwrap();
+    m.acquired(writer);
+    m.publish(Some(screen(1)), Some((GX_WRITER, String::new())));
+    take(&mut view);
+    assert_eq!(scope(&view)["writer"], writer.to_string());
+    assert!(paste(&mut view, b"private"));
+    assert_eq!(scope(&view)["idle"], false);
+    let gesture = m.next_input().unwrap();
+    assert_eq!(scope(&view)["idle"], false);
+    let n = gesture.bytes.len();
+    m.written(n, Ok(n)).unwrap();
+    assert_eq!(scope(&view)["idle"], true);
+    assert!(drain(&mut view));
+    assert_eq!(scope(&view)["idle"], false);
+    m.writer_done(Ok(()));
+    assert!(scope(&view)["writer"].is_null());
+    take(&mut view);
+    assert!(resume(&mut view));
+    m.acquired(ViewId::new(10).unwrap());
+    m.publish(None, Some((GX_WRITER, String::new())));
+    assert_eq!(scope(&view)["idle"], false);
+    take(&mut view);
+    assert_ne!(scope(&view)["writer"], writer.to_string());
+    assert_eq!(scope(&view)["idle"], true);
+    m.publish(None, Some((GX_ERROR, "lost".into())));
+    assert!(scope(&view)["writer"].is_null());
+    assert_eq!(scope(&view)["idle"], false);
+}
+
+#[test]
 fn drain_fences_input_but_finishes_in_flight_and_queued_gestures_in_order() {
     let mut view = GxView::new().unwrap();
     let m = Arc::clone(&view.mailbox);

@@ -184,6 +184,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [--project ID | FOLDER --review TOKEN | PANE SIDE TAB_REV [FOLDER --review TOKEN]]\n\
       FOLDER = --cwd PATH or --from task:ID --target JSON (for splits: the exact non-project anchor)\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
+  gentrix controls PANE [--target JSON]  (read-only input, size and paste observations)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
   gentrix paste-status PANE | ack-paste PANE WRITER_GENERATION\n\
@@ -1069,6 +1070,28 @@ fn run() -> io::Result<()> {
                 client.resolve(selector(pane, false)?)?.target
             };
             match (command.as_str(), options) {
+                ("controls", args) if pinned(target, args)?.is_empty() => {
+                    let status = client.wait(target, 0)?;
+                    if status.target != target {
+                        return Err(invalid());
+                    }
+                    // Independent observations, never input authority. Do not
+                    // scan the process tree or read terminal text for a grant.
+                    let mut data = serde_json::json!({
+                        "target":target,"grants":status.grants,"size":status.size,
+                        "eof":status.eof,"paste":null
+                    });
+                    if client.supports("terminal.paste")
+                        && let Ok(Outcome::PasteState {
+                            pending,
+                            interrupted,
+                        }) = client.request(Action::PasteStatus { target })
+                    {
+                        data["paste"] =
+                            serde_json::json!({"pending":pending,"interrupted":interrupted});
+                    }
+                    println!("{data}");
+                }
                 ("paste-status", []) | ("ack-paste", [_]) => {
                     let action = match options {
                         [value] => Action::AcknowledgePaste {

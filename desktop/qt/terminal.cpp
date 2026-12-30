@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "terminal.h"
+#include "terminal_controls.h"
 #include "copy_mode.h"
 #include "cursor_trace.h"
 #include "scene.h"
@@ -140,7 +141,7 @@ QByteArray terminalKey(const QKeyEvent &event)
 class Terminal final : public Selection::PlainOutput {
 public:
     Terminal(QWidget *parent, const QString &id, Access access, InputFence &fence,
-             QLabel *status, QLabel *reason, QPushButton *review, QPushButton *copyButton,
+             QToolButton *status, QLabel *reason, QPushButton *review, QPushButton *copyButton,
              QPushButton *resume, std::function<bool()> dismiss, const QByteArray &selection)
         : PlainOutput(parent), fence(fence), dismiss(std::move(dismiss)),
           observer(access == Access::Observe || access == Access::TemporaryObserve), status(status),
@@ -166,6 +167,25 @@ public:
             else
                 requestWriter(true);
             setFocus();
+        });
+        connect(status, &QToolButton::clicked, this, [this, access] {
+            if (!view || !preedit.isEmpty() || selecting || this->fence.composing || !isVisible() ||
+                QApplication::activeModalWidget()) return;
+            TerminalControls::Release release;
+            if (writable() && !this->review->isChecked()) {
+                release = [this](std::function<void(bool)> done) {
+                    if (!writable() || this->review->isChecked() || !preedit.isEmpty() || this->fence.composing || !isVisible()) {
+                        done(false);
+                        return;
+                    }
+                    drain([this, done = std::move(done)](bool ok) {
+                        if (ok) manualOnly = true;
+                        done(ok);
+                    });
+                };
+            }
+            controls = new TerminalControls(this, view, sizing,
+                access == Access::TemporaryObserve || access == Access::TemporaryWrite, std::move(release));
         });
         connect(copyButton, &QPushButton::clicked, this, &Terminal::previewCopy);
         selectionScroll.setInterval(45);
@@ -324,7 +344,7 @@ public:
 
     void requestWriter(bool manual)
     {
-        if (!requesting && canRequest() && (manual || frame.state == GX_RELEASED) && gx_resume(view)) {
+        if (!requesting && canRequest() && (manual || (!manualOnly && frame.state == GX_RELEASED)) && gx_resume(view)) {
             requesting = true;
             resetInput();
             updateMode();
@@ -688,6 +708,16 @@ private:
         indicator->setData(updated || frame.state == GX_ERROR || frame.state == GX_FINISHED || !explanation.isEmpty());
     }
 
+    void controlLabel(const QString &label)
+    {
+        status->setText(label);
+        status->setAccessibleName("Terminal controls · " + label);
+        status->setToolTip("Check input, size and paste state for this terminal");
+        deskStyle(status, QString("QToolButton { color: palette(%1); border: 1px solid palette(mid); padding: 4px; border-radius: 4px; }"
+                                  "QToolButton:focus { border-color: palette(link); }")
+                              .arg(writable() ? "link" : "window-text"));
+    }
+
     void setHint(const QString &text)
     {
         hint = text;
@@ -700,13 +730,13 @@ private:
         if (!traceAllowed())
             clearTraces();
         const bool held = review->isChecked();
+        if (controls && !writable()) controls->lostWriter();
         sizing->project(view, frame, held || bool(draining) || requesting || bool(recovery));
         setAttribute(Qt::WA_InputMethodEnabled, writable() && !held);
         if (hasFocus())
             QGuiApplication::inputMethod()->update(Qt::ImEnabled);
         if (recovery) {
-            status->setText("Interrupted");
-            deskStyle(status, "color: palette(window-text)");
+            controlLabel("Interrupted");
             resume->setText("Recovery details…");
             resume->setToolTip("Inspect the original task without starting a process or requesting input");
             resume->setEnabled(true);
@@ -725,8 +755,7 @@ private:
                            frame.state == GX_ERROR ? "Unavailable" :
                            frame.state == GX_FINISHED ? "Finished" :
                            frame.state == 0 ? "Connecting" : writable() ? "Writer" : "Read-only";
-        status->setText(label);
-        deskStyle(status, writable() ? "color: palette(link)" : "color: palette(window-text)");
+        controlLabel(label);
         QString detail = requesting ? "Requesting input control…" : explanation;
         if (detail.isEmpty()) {
             if (maintenance)
@@ -800,6 +829,8 @@ private:
         const bool answered = requesting && (!canRequest() || !message.isEmpty());
         if (answered)
             requesting = false;
+        if (frame.state == GX_WRITER && state != GX_WRITER)
+            manualOnly = false;
         QString result;
         if (maintenance) {
             auto &change = *maintenance;
@@ -1674,7 +1705,9 @@ private:
     std::function<bool()> dismiss;
     QByteArray literal;
     const bool observer;
-    QLabel *status;
+    QToolButton *status;
+    QPointer<TerminalControls> controls;
+    bool manualOnly = false; // A voluntary release is not a temporary park drain.
     QLabel *reason;
     QPushButton *review;
     QPushButton *copyButton;
@@ -1741,8 +1774,9 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     auto *page = new QWidget(parent);
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
-    auto *status = new QLabel;
+    auto *status = new QToolButton;
     status->setObjectName("status");
+    status->setFocusPolicy(Qt::StrongFocus);
     auto *reason = new QLabel;
     reason->setTextFormat(Qt::PlainText);
     reason->setObjectName("hint");
@@ -1770,7 +1804,8 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     bar->setSpacing(4);
     if (grip)
         bar->addWidget(grip);
-    bar->addWidget(status, 1);
+    bar->addWidget(status);
+    bar->addStretch();
     for (auto *button : {review, copy})
         button->setStyleSheet("QPushButton { padding: 0 6px; min-height: 30px; border-radius: 4px; }");
     bar->addWidget(terminal->sizing);
@@ -1797,7 +1832,7 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     layout->addLayout(bar);
     // State changes must not push the divider. Keep the longest ownership
     // label reachable and give explanations a full line of their own.
-    status->setMinimumWidth(status->fontMetrics().horizontalAdvance("Unavailable"));
+    status->setMinimumWidth(status->fontMetrics().horizontalAdvance("Unavailable") + 10);
     layout->addWidget(reason);
     layout->addWidget(resume);
     page->setFocusProxy(terminal);

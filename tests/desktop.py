@@ -609,6 +609,55 @@ class Desktop(runtime.LocalDesk):
     def test_later_end_overrides_both_launch_choices_on_an_older_parked_snapshot(self):
         self.interrupted_layout(True, ended=True)
 
+    def test_voluntary_input_release_keeps_size_and_does_not_regrant_on_recovery(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'ready-')
+with open('received', 'wb', buffering=0) as log:
+    while data := os.read(0, 64):
+        log.write(data)
+        os.write(1, data)
+''')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--controls', 'release', pane],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'control-held')
+        sample = json.loads(self.cli('controls', pane))
+        self.assertEqual(sample['grants']['writer']['generation'], '3')
+        self.assertTrue(sample['grants']['writer']['owner'])
+        self.assertEqual(sample['grants']['size'], dict(generation='1', owner=None))
+        self.assertEqual((self.root / 'received').read_bytes(), b'ab')
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        (self.root / 'owner-changed').touch()
+        output, _ = ui.communicate(timeout=12)
+        self.assertEqual(ui.returncode, 0, output.decode())
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_observer_controls_explain_an_interrupted_paste_without_acknowledging_it(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, signal, tty
+tty.setraw(0)
+os.write(1, b'\x1b[?2004hready')
+signal.pause()
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'ready')
+        self.cli('paste', pane, '--bracketed', data=b'x' * 65536, failure='paste stopped after')
+        before = self.cli('controls', pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--controls', 'paste', pane],
+               cwd=self.root, env=env, check=True, timeout=15)
+        self.assertEqual(self.cli('controls', pane), before)
+        self.cli('send', pane, data=b'wrong', failure='Busy')
+
     def test_independent_size_control_and_committed_divider(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, signal, tty

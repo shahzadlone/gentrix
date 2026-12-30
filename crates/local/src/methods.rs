@@ -105,7 +105,7 @@ methods! {
     "viewport.images" => ("viewport", "Include active inline Kitty RGB or RGBA placements, not files or shared memory; requires viewport.v1", "Binary raster sources after rows, reuse at exact base, or explicit omission; absence clears the layer", false),
     "pane.history" => ("history PANE [FRAME START COUNT] [--target JSON]", "Read retained rows pinned to one frame", "History or Gap", false),
     "pane.styled" => ("Capture output → Styled HTML", "Request resolved cell styles with pane.history or pane.marked at a held frame", "UTF-16 paints or explicitly unstyled rows when over budget", false),
-    "program.wait" => ("wait PANE SECONDS [--target JSON]", "Wait for both leader exit and output drain", "Status", false),
+    "program.wait" => ("wait PANE SECONDS [--target JSON] | controls PANE [--target JSON]", "Wait for exit and output drain, or sample input and size grants without attaching", "Status or control snapshot; paste evidence requires terminal.paste", false),
     "program.exit" => ("wait PANE SECONDS --exit [--target JSON]", "Wait for leader exit only; output may remain open", "Status", false),
     "program.reports" => ("reports PANE [--target JSON]", "Read private, unverified OSC 7501 records for this terminal. No approval, input or acknowledgment", "ProgramReports with leader exit and EOF; empty means unknown", false),
     "output.wait" => ("output-cursor PANE [--target JSON] | wait-output PANE SECONDS (--after CURSOR | (--screen TEXT | --recent ROWS TEXT) [--physical] [--line]) [--target JSON]", "Observe PTY byte or frame progress without attaching; text uses viewport.v1 and recent rows also require pane.history", "Output progress, EOF or Gap; not a readiness report", false),

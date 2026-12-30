@@ -2844,6 +2844,176 @@ private slots:
         QTRY_VERIFY(terminal->toPlainText().contains("ab"));
     }
 
+    void terminalOwnership()
+    {
+        const QString capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto pane = panes.last();
+        const bool interrupted = panes[1] == "paste";
+        const auto activate = [](QWidget *window) {
+            window->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(window));
+        };
+        auto desk = makeDesk({}, interrupted);
+        desk->resize(1300, 745);
+        desk->show();
+        activate(desk.get());
+        QTRY_VERIFY(desk->findChild<QWidget *>(pane));
+        auto *leaf = desk->findChild<QWidget *>(pane);
+        auto *screen = leaf->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->toPlainText().contains("ready"));
+        QWidget *dialog = nullptr;
+        QLabel *evidence = nullptr, *notice = nullptr;
+        QCheckBox *clean = nullptr;
+        QPushButton *apply = nullptr, *refresh = nullptr;
+        const auto open = [&](QWidget *window) {
+            activate(window);
+            auto *status = window->findChild<QToolButton *>("status");
+            QVERIFY(status && status->isVisible() && status->accessibleName().startsWith("Terminal controls"));
+            status->setFocus();
+            QTest::keyClick(status, Qt::Key_Space);
+            dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "terminalControls");
+            evidence = dialog->findChild<QLabel *>("controlEvidence");
+            notice = dialog->findChild<QLabel *>("controlNotice");
+            apply = dialog->findChild<QPushButton *>("releaseInput");
+            clean = dialog->findChild<QCheckBox *>("controlClean");
+            refresh = dialog->findChild<QPushButton *>("refreshControls");
+            QTRY_VERIFY(refresh->isEnabled());
+            QVERIFY2(evidence->text().contains("Generation"), qPrintable(notice->text()));
+            QVERIFY(dialog->findChild<QLabel *>("controlTarget")->text().contains(pane));
+            QVERIFY(!evidence->text().contains("ready"));
+            QVERIFY(!apply->isDefault() && !apply->isEnabled());
+        };
+        const auto close = [&] {
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+        };
+        if (interrupted) {
+            open(desk.get());
+            if (QTest::currentTestFailed()) return;
+            QVERIFY(evidence->text().contains("Paste interrupted") && evidence->text().contains("of 65536 bytes"));
+            QVERIFY(!apply->isVisible() && !clean->isVisible());
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".controls-paste.png", "PNG"));
+            return;
+        }
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        auto *size = leaf->findChild<QToolButton *>("sizeControl");
+        size->click();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "sizeDialog");
+        dialog->findChild<QPushButton *>("sizeRequest")->click();
+        QTRY_VERIFY(dialog->findChild<QPushButton *>("sizeRelease")->isEnabled());
+        close();
+        activate(desk.get());
+        screen->setFocus();
+        QTest::keyClicks(screen, "a");
+        QTRY_VERIFY(screen->toPlainText().contains("ready-a"));
+        auto other = makeDesk({pane}, false);
+        other->show();
+        activate(other.get());
+        auto *second = other->findChild<QPlainTextEdit *>();
+        auto *request = other->findChild<QPushButton *>("resumeInput");
+        QTRY_VERIFY(request->isVisible() && second->toPlainText().contains("ready-a"));
+        open(other.get());
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(evidence->text().contains("Input · Another view · Generation 1"));
+        QVERIFY(evidence->text().contains("Size 80×24 · Another view · Generation 1"));
+        QVERIFY(!apply->isVisible() && !clean->isVisible());
+        close();
+        open(desk.get());
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(evidence->text().contains("Input · This view · Generation 1"));
+        QVERIFY(evidence->text().contains("Size 80×24 · This view · Generation 1"));
+        QVERIFY(clean->isVisible());
+        QTest::keyClick(clean, Qt::Key_Space);
+        QVERIFY(apply->isEnabled());
+        refresh->click();
+        QVERIFY(!apply->isEnabled());
+        QTRY_VERIFY(refresh->isEnabled() && clean->isVisible() && !clean->isChecked());
+        QTest::keyClick(dialog, Qt::Key_Return);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        open(desk.get());
+        if (QTest::currentTestFailed()) return;
+        clean->setFocus();
+        QTest::keyClick(clean, Qt::Key_Space);
+        apply->setFocus();
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".controls.png", "PNG"));
+        QTest::keyClick(apply, Qt::Key_Space);
+        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY2(notice->text().contains("Input released"), qPrintable(notice->text()));
+        refresh->click();
+        QTRY_VERIFY(evidence->text().contains("Input · No owner · Generation 1"));
+        QVERIFY(evidence->text().contains("Size 80×24 · This view · Generation 1"));
+        QVERIFY(!apply->isVisible() && !second->testAttribute(Qt::WA_InputMethodEnabled));
+        close();
+        activate(other.get());
+        request->click();
+        QTRY_VERIFY(second->testAttribute(Qt::WA_InputMethodEnabled));
+        second->setFocus();
+        QTest::keyClicks(second, "b");
+        QTRY_VERIFY(screen->toPlainText().contains("ready-ab"));
+        activate(desk.get());
+        screen->setFocus();
+        QTest::keyClicks(screen, "ignored");
+        open(desk.get());
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(evidence->text().contains("Input · Another view · Generation 2"));
+        QVERIFY(evidence->text().contains("Size 80×24 · This view · Generation 1"));
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".controls-split.png", "PNG"));
+        close();
+        size->click();
+        dialog = QApplication::activeModalWidget();
+        dialog->findChild<QPushButton *>("sizeRelease")->click();
+        QTRY_VERIFY(dialog->findChild<QPushButton *>("sizeRequest")->isEnabled());
+        close();
+        open(other.get());
+        if (QTest::currentTestFailed()) return;
+        clean->click();
+        apply->click();
+        QTRY_VERIFY(notice->text().contains("Input released"));
+        close();
+        other.reset();
+        activate(desk.get());
+        desk->findChild<QPushButton *>("parkTab")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *park = QApplication::activeModalWidget()->findChild<QPushButton *>("parkConfirm");
+        QTRY_VERIFY(park && park->isEnabled());
+        park->click();
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+        QTRY_VERIFY(shelf->isVisible() && shelf->isEnabled() && !leaf->isVisible());
+        shelf->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *recover = QApplication::activeModalWidget()->findChild<QPushButton *>("shelfRecover");
+        QTRY_VERIFY(recover && recover->isEnabled());
+        recover->click();
+        auto *resume = leaf->findChild<QPushButton *>("resumeInput");
+        QTRY_VERIFY(resume->isVisible() && resume->isEnabled());
+        open(desk.get());
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(evidence->text().contains("Input · No owner · Generation 2"));
+        close();
+        resume->click();
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        open(desk.get());
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(evidence->text().contains("Input · This view · Generation 3"));
+        clean->click();
+        QTest::mousePress(apply, Qt::LeftButton);
+        QFile notify;
+        QVERIFY(notify.open(stdout, QIODevice::WriteOnly));
+        notify.write("control-held\n");
+        notify.flush();
+        QTRY_VERIFY(!apply->isVisible() && !screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::mouseRelease(apply, Qt::LeftButton);
+        QVERIFY(notice->text().contains("Input control changed"));
+        QTRY_VERIFY(QFile::exists("owner-changed"));
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(evidence->text().isEmpty() && notice->text().contains("No verified sample"));
+        QVERIFY(!apply->isVisible());
+    }
+
     void independentSizing()
     {
         auto editor = makeDesk({panes.first()}, false);
@@ -3112,7 +3282,7 @@ private slots:
             QCOMPARE(retry->text(), "Reconnect view");
             QVERIFY(!other->testAttribute(Qt::WA_InputMethodEnabled));
         } else {
-            QTRY_COMPARE(reader->findChild<QLabel *>("status")->text(), "Read-only");
+            QTRY_COMPARE(reader->findChild<QToolButton *>("status")->text(), "Read-only");
             QVERIFY(!retry->isVisible());
         }
         desk->activateWindow();
@@ -12969,7 +13139,7 @@ private slots:
         auto checkRefusal = [&] {
             QPointer<QWidget> view = reader();
             QVERIFY(view);
-            QTRY_COMPARE(view->findChild<QLabel *>("status")->text(), "Unavailable");
+            QTRY_COMPARE(view->findChild<QToolButton *>("status")->text(), "Unavailable");
             QVERIFY(view->findChild<QLabel *>("hint")->text().startsWith("View unavailable:"));
             QVERIFY(view->findChild<QPlainTextEdit *>()->toPlainText().isEmpty());
             QVERIFY(!view->findChild<QPushButton *>("resumeInput")->isVisible());
@@ -13028,10 +13198,10 @@ private slots:
         QVERIFY(window && window->windowTitle().contains(pin.pane()));
         auto *text = window->findChild<QPlainTextEdit *>();
         QTRY_VERIFY(text->toPlainText().contains("observer-ready") ||
-                    window->findChild<QLabel *>("status")->text() == "Unavailable");
+                    window->findChild<QToolButton *>("status")->text() == "Unavailable");
         QVERIFY2(text->toPlainText().contains("observer-ready"), qPrintable(window->findChild<QLabel *>("hint")->text()));
         QVERIFY(!text->testAttribute(Qt::WA_InputMethodEnabled));
-        QCOMPARE(window->findChild<QLabel *>("status")->text(), "Read-only");
+        QCOMPARE(window->findChild<QToolButton *>("status")->text(), "Read-only");
         QVERIFY(!window->findChild<QPushButton *>("resumeInput")->isVisible());
         QTest::keyClicks(text, "must-not-send");
         QVERIFY(origin->isVisible() && !source->findChild<QWidget *>(pin.pane()));
@@ -18538,7 +18708,7 @@ private slots:
                 showTemporary(stale, false);
                 QPointer<QWidget> view = window();
                 QVERIFY(view);
-                QTRY_COMPARE(view->findChild<QLabel *>("status")->text(), "Unavailable");
+                QTRY_COMPARE(view->findChild<QToolButton *>("status")->text(), "Unavailable");
                 QVERIFY(view->findChild<QPlainTextEdit *>()->toPlainText().isEmpty());
                 view->close();
                 QTRY_VERIFY(!view);
@@ -18692,6 +18862,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedLayout"});
     }
+    if (test.panes.size() == 3 && test.panes.first() == "--controls")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "terminalOwnership"});
     if (test.panes.size() == 3 && test.panes.first() == "--sizing") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "independentSizing"});

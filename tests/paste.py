@@ -69,6 +69,10 @@ assert os.read(0, 32) == b'fresh'
 ''')
         self.cli('paste', pane, '--bracketed', data=b'z' * 65536, failure='paste stopped after')
         receipt = json.loads(self.cli('paste-status', pane))['paste_state']['interrupted']
+        controls = json.loads(self.cli('controls', pane))
+        self.assertEqual(controls['paste']['interrupted'], receipt)
+        self.assertEqual(controls['grants']['writer']['generation'], receipt['generation'])
+        self.assertNotIn('zzzz', json.dumps(controls))
         self.assertEqual(receipt['total'], 65536)
         self.assertFalse(receipt['uncertain'])
         self.cli('ack-paste', pane, '0', failure='Stale')
@@ -81,6 +85,7 @@ assert os.read(0, 32) == b'fresh'
         until(watcher, b'drained')
         self.cli('send', pane, data=b'wrong', failure='Busy')
         self.cli('ack-paste', pane, receipt['generation'])
+        self.assertEqual(json.loads(self.cli('controls', pane))['paste'], dict(pending=False, interrupted=None))
         self.cli('ack-paste', pane, receipt['generation'], failure='Stale')
         self.cli('send', pane, data=b'fresh')
         self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
@@ -112,6 +117,9 @@ with open('received', 'wb') as f: f.write(os.read(0, 4096))
                 generation = grant['outcome']['granted']['generation']
                 event = dict(view=view, target=target, kind='paste_start', generation=generation, sequence='1', length=4)
                 self.assertEqual(rpc(dict(callId='3', action=dict(input=event)), b'held')['outcome'], {'staged': {'bytes': 4}})
+                snapshot = json.loads(self.cli('controls', pane))
+                self.assertEqual(snapshot['paste'], dict(pending=True, interrupted=None))
+                self.assertEqual(snapshot['grants']['writer'], dict(owner=view, generation=generation))
                 key = dict(event, kind='key', sequence='2')
                 self.assertEqual(rpc(dict(callId='4', action=dict(input=key)), b'\x01\x04\0c')['outcome'],
                                  {'refused': 'conflict'})

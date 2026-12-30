@@ -236,6 +236,7 @@ fn acquire(mailbox: &Mailbox, target: Target) -> io::Result<View> {
     if !mailbox.active() {
         return Err(io::ErrorKind::Interrupted.into());
     }
+    mailbox.acquired(view.id());
     Ok(view)
 }
 

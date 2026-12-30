@@ -19,6 +19,7 @@ public:
     void project(GxView *view, const GxFrame &frame, bool held);
     void commitDivider();
     bool controlling() const { return fd >= 0; }
+    bool owns(const QString &sample) const { return controlling() && !generation.isEmpty() && generation == sample; }
 
 private:
     enum class Pending { None, Grant, Resize, Release };

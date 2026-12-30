@@ -1,6 +1,6 @@
 use super::{GX_ERROR, GX_FINISHED, GX_IDLE, GX_RELEASED, GX_VIEW, GX_WRITER};
 use gentrix_client::{Grid, Interrupt};
-use gentrix_protocol::{Maintenance, Revision};
+use gentrix_protocol::{Maintenance, Revision, ViewId};
 use std::{
     collections::VecDeque,
     fs::File,
@@ -42,6 +42,7 @@ struct State {
     hidden: bool,
     pending: Option<Update>,
     mode: u32,
+    writer: Option<ViewId>,
     switching: bool,   // draining the writer or requesting a new grant
     maintaining: bool, // excludes new input until the UI takes the receipt
     uncertain: bool,   // lost input credit or an unconfirmed writer release
@@ -93,6 +94,7 @@ impl Mailbox {
                 hidden: false,
                 pending: None,
                 mode: GX_VIEW,
+                writer: None,
                 switching: false,
                 maintaining: false,
                 uncertain: false,
@@ -152,6 +154,23 @@ impl Mailbox {
         s.active()
     }
 
+    // A fresh attachment has a fresh ID even when the same window resumes.
+    pub fn acquired(&self, writer: ViewId) {
+        self.state.lock().unwrap().writer = Some(writer);
+    }
+
+    pub fn input_scope(&self) -> (Option<ViewId>, bool) {
+        let s = self.state.lock().unwrap();
+        let writer = if s.active() && s.mode == GX_WRITER {
+            s.writer
+        } else {
+            None
+        };
+        let idle =
+            writer.is_some() && !s.switching && !s.maintaining && !s.uncertain && s.bytes == 0;
+        (writer, idle)
+    }
+
     pub fn uncertain(&self) -> bool {
         self.state.lock().unwrap().uncertain
     }
@@ -172,6 +191,9 @@ impl Mailbox {
                 s.uncertain = true;
             }
             s.mode = mode;
+            if mode != GX_WRITER {
+                s.writer = None;
+            }
             s.switching = false;
             reason = Some(message);
         }

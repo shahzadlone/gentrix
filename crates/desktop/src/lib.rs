@@ -323,6 +323,34 @@ pub unsafe extern "C" fn gx_take(view: *mut GxView, out: *mut GxFrame) -> bool {
     .unwrap_or(false)
 }
 
+/// Copy only the displayed target and local writer evidence on demand.
+/// This cannot acquire a writer, resize, or enumerate unrelated terminals.
+///
+/// # Safety
+/// `view` is null or live on this thread. `out` is null or writable for
+/// 1024 bytes and disjoint from the view. Returns a JSON length or zero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_control_scope(view: *const GxView, out: *mut u8) -> usize {
+    panic::catch_unwind(|| {
+        // SAFETY: a synchronous borrow of the opaque view on its owner thread.
+        let v = unsafe { view.as_ref() }?;
+        let target = v.screen.as_ref()?.target;
+        if out.is_null() {
+            return None;
+        }
+        let (writer, idle) = v.mailbox.input_scope();
+        // SAFETY: the caller provides a separate writable result buffer.
+        let mut bytes = unsafe { slice::from_raw_parts_mut(out, 1024) };
+        let data =
+            serde_json::json!({"target":target,"writer":writer,"idle":idle && v.mode == GX_WRITER});
+        serde_json::to_writer(&mut bytes, &data).ok()?;
+        Some(1024 - bytes.len())
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(0)
+}
+
 /// Compare with the identity behind the last delivered frame, not a pane
 /// lookup or an update still waiting in the mailbox. No network access.
 ///
