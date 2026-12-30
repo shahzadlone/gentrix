@@ -16,6 +16,8 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("leader =", "pane.equalize"),
     ("leader b", "navigation.back"),
     ("leader s", "sidebar.toggle"),
+    ("leader f", "files.open"),
+    ("leader r", "review.open"),
     ("leader t", "task.last"),
     ("leader [", "pane.previous"),
     ("leader ]", "pane.next"),
@@ -72,6 +74,8 @@ fn implemented(action: &str) -> bool {
             | "settings.open"
             | "navigation.back"
             | "sidebar.toggle"
+            | "files.open"
+            | "review.open"
             | "task.last"
             | "tab.list"
             | "tab.last"

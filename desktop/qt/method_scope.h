@@ -15,6 +15,7 @@ struct ActionScope {
     Ticket ticket;
     QString project;
     bool readOnly;
+    QString inspectorPin;
 };
 
 void explainCommand(QWidget *parent, const DeskCommand &command, bool setting, ActionScope scope);

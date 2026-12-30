@@ -124,7 +124,9 @@ class Config(unittest.TestCase):
         self.assertEqual(winners[True, 'ctrl+b']['action'], 'leader.send')
         self.assertEqual(winners[True, 'shift+5']['action'], 'split.right')
         self.assertEqual(winners[True, 'z']['shadows'], 'pane.zoom')
-        self.assertFalse(winners[True, 'z']['available'])
+        self.assertTrue(winners[True, 'z']['available'])
+        self.assertEqual(winners[True, 'r']['shadows'], 'review.open')
+        self.assertEqual(winners[True, 'f']['action'], 'files.open')
         self.assertTrue(winners[True, 'c']['available'])
         self.assertIn('without a picker', ' '.join(winners[True, 'c']['warnings']))
         self.assertTrue(winners[True, 'w']['available'])
@@ -148,6 +150,8 @@ class Config(unittest.TestCase):
         restored = next(r for r in reset['rules'] if r['source'] == 'leader z')
         self.assertEqual(restored['action'], 'pane.zoom')
         self.assertTrue(restored['available'])
+        self.assertEqual({r['source']: r['action'] for r in reset['rules'] if r['available'] and
+                          r['source'] in ('leader f', 'leader r')}, {'leader f':'files.open', 'leader r':'review.open'})
 
     def test_three_way_source_changes_are_exact_and_offline(self):
         base = '# base Ω\r\nschema=1\r\n[navigation]\r\npark_seconds=70\r\n# keep\r\n'.encode()
@@ -458,6 +462,10 @@ end
                              "platforms":{"linux":{"terminal.equalizePaneSizes":"Alt+="}}}''')
         self.assertEqual([r['chord'] for r in orca if r['selected']], ['alt+j', 'alt+l'])
         held(orca[-1], 'alt+=', 'pane.equalize')
+        for fmt, excerpt in [('t3', '[{"key":"alt+g","command":"filePicker.toggle"},{"key":"alt+h","command":"diff.toggle"}]'),
+                             ('orca', '{"version":1,"keybindings":{"sidebar.explorer.toggle":"Alt+G","sidebar.sourceControl.toggle":"Alt+H"}}')]:
+            rows = read(fmt, excerpt)
+            self.assertEqual({r['chord']: r['action'] for r in rows if r['selected']}, {'alt+g':'files.open', 'alt+h':'review.open'})
         desktop = read('herdr', '{"global":{"alt+g":"pane.go:left"},"terminal":{"alt+3":"tab.select:3"}}')
         self.assertEqual(desktop[0]['action'], 'pane.left')
         held(desktop[1], 'alt+3', 'tab.3')
@@ -519,6 +527,8 @@ focus_pane_left = ["prefix+h","alt+h"]
     def test_shortcut_removals_cannot_hide_physical_conflicts(self):
         source = b'schema=1\n[bindings]\n"primary+k"="palette"\n"ctrl+b"="leader"\n'
         self.apply(source)
+        self.config('shortcuts', 'plan', 'replace', '-', failure='conflict',
+                    data=b'[{"chord":"primary+i","action":"files.open"},{"chord":"ctrl+shift+i","action":"review.open"}]')
         for left, right in [
             ('primary+k', 'ctrl+shift+k'), ('primary+alt+k', 'meta+alt+k'),
             ('primary+shift+k', 'ctrl+shift+k'), ('leader primary+k', 'leader ctrl+k'),

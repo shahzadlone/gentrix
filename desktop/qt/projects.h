@@ -20,6 +20,7 @@ public:
     QSize minimumSizeHint() const override { return {1, QWidget::minimumSizeHint().height()}; }
     void follow(const QJsonObject &instance, const QString &project, const QString &space, bool browse);
     void clear();
+    QString pinnedProject() const { return pinned.project; }
 
 private:
     struct Target {

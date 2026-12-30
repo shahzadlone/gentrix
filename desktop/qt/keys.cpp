@@ -104,6 +104,11 @@ bool protectedInput(const QKeyEvent &event)
         || (mods == Qt::MetaModifier && (k == Qt::Key_C || k == Qt::Key_V));
 }
 
+bool projectToggle(const QString &command)
+{
+    return command == "files.open" || command == "review.open";
+}
+
 QString legend(int key)
 {
     return QKeySequence(QKeyCombination::fromCombined(key)).toString(QKeySequence::NativeText);
@@ -210,6 +215,7 @@ void KeyTable::install(const QJsonObject &keyboard)
     displayed = 0;
     unavailable.clear();
     entries.clear();
+    inspectorEntries.clear();
     timeout = keyboard["timeoutMs"].toInt();
     const auto prefix = legend(physical(keyboard["leader"].toString()));
     // Profile rules precede unclaimed defaults. Prefer a direct custom
@@ -241,8 +247,10 @@ void KeyTable::install(const QJsonObject &keyboard)
                     keycaps[mods][position].append(label);
             }
         }
-        if (leaf)
+        if (leaf) {
             entries.append(legend(key) + '\t' + command + (enabled ? "" : " (unavailable)"));
+            if (enabled && projectToggle(command)) inspectorEntries.append(entries.last());
+        }
     }
     guide = "Leader " + prefix + "   ·   Release, then choose within "
         + QString::number(timeout / 1000.0) + " s   ·   Esc cancels";
@@ -250,7 +258,7 @@ void KeyTable::install(const QJsonObject &keyboard)
     legends(positions, {});
 }
 
-void KeyTable::showGuide()
+void KeyTable::showGuide(const QStringList &entries)
 {
     const auto *window = hint->window();
     const int width = qMax(1, window->width() - 32);
@@ -282,7 +290,7 @@ void KeyTable::showGuide()
     panel->raise();
     panel->show();
     message(guide);
-    hint->setAccessibleDescription(hint->toolTip());
+    hint->setAccessibleDescription(guide + '\n' + entries.join('\n'));
 }
 
 void KeyTable::message(const QString &text)
@@ -410,7 +418,41 @@ void KeyTable::repeatPress(QWidget *widget, const QKeyEvent &event)
         invoke(repeat);
 }
 
-KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event)
+bool KeyTable::inspectorEvent(QWidget *widget, QEvent *event)
+{
+    if (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide) {
+        if (composingInspector == widget) composingInspector.clear();
+        cancel(widget);
+        return false;
+    }
+    if (event->type() == QEvent::InputMethod) {
+        cancel(widget);
+        composingInspector = static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty() ? nullptr : widget;
+        return false;
+    }
+    if (composingInspector == widget || !widget->hasFocus() || widget->inherits("QLineEdit") ||
+        widget->inherits("QPlainTextEdit") || widget->inherits("QTextEdit")) return false;
+    if (event->type() == QEvent::KeyRelease) {
+        release(widget, *static_cast<QKeyEvent *>(event));
+        return false;
+    }
+    if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress) return false;
+    const auto &key = *static_cast<QKeyEvent *>(event);
+    if (modifier(key.key())) return false;
+    if (composing(key) || protectedInput(key)) {
+        cancel(widget);
+        return false;
+    }
+    if (!pending()) {
+        const auto command = direct.value(physical(key));
+        if (!projectToggle(command) && !(command == "leader" && !inspectorEntries.isEmpty())) return false;
+    }
+    event->accept();
+    if (event->type() == QEvent::KeyPress && !key.isAutoRepeat()) press(widget, key, true);
+    return true;
+}
+
+KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, bool inspector)
 {
     const auto key = event.key();
     if (const int mod = modifier(key)) {
@@ -434,6 +476,11 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event)
     if (second && !released)
         return Handled;
     const auto command = (second ? leaves : direct).value(code);
+    if (inspector && second && !projectToggle(command)) {
+        reset();
+        message("Not an inspector shortcut · Nothing sent");
+        return Handled;
+    }
     if (!second && command.isEmpty())
         return Pass;
     if (second)
@@ -444,7 +491,7 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event)
         released = false;
         heldKey = strokeId(event);
         deadline = QDeadlineTimer(timeout, Qt::PreciseTimer);
-        showGuide();
+        showGuide(inspector ? inspectorEntries : entries);
         return Leader;
     }
     if (command == "leader.send")

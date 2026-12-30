@@ -30,7 +30,7 @@ QString recordChord(const QKeyEvent &event, bool afterLeader, QString &reason);
 using TabBindings = QHash<int, QStringList>;
 using TabLegends = std::function<void(const TabBindings &all, const TabBindings &held)>;
 
-// Only the focused terminal participates. Literal bytes stay in that terminal;
+// Only the project toggles also work in the inspector. Literal bytes stay in the focused terminal;
 // a table change, new owner, IME or pointer gesture cancels the pending chord.
 class KeyTable final : public QObject {
 public:
@@ -39,7 +39,8 @@ public:
     void install(const QJsonObject &keyboard);
     void setLauncher(bool empty, bool canCreate);
     bool claims(const QKeyEvent &event) const;
-    Result press(QWidget *widget, const QKeyEvent &event);
+    Result press(QWidget *widget, const QKeyEvent &event, bool inspector = false);
+    bool inspectorEvent(QWidget *widget, QEvent *event);
     void repeatPress(QWidget *widget, const QKeyEvent &event);
     void release(QWidget *widget, const QKeyEvent &event);
     void cancel(QWidget *widget = nullptr);
@@ -49,7 +50,7 @@ public:
 
 private:
     void message(const QString &text);
-    void showGuide();
+    void showGuide(const QStringList &entries);
     void reset();
     void showModifiers(QWidget *widget, int modifiers);
     TabLegends legends;
@@ -67,7 +68,8 @@ private:
     QLabel *hint, *panel;
     const QString normal;
     QString launcher, guide, repeat;
-    QStringList entries;
+    QStringList entries, inspectorEntries;
+    QPointer<QWidget> composingInspector;
     quint64 heldKey = 0;
     int timeout = 0, repeatCode = 0;
     bool released = false;

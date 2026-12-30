@@ -984,16 +984,18 @@ void ProjectInspector::refresh()
     box->setContentsMargins(0, 0, 0, 0);
     auto *state = note("Checking the selected project’s checkout…");
     state->setObjectName("changesSource");
-    state->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    state->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    auto policy = state->sizePolicy();
+    policy.setHorizontalPolicy(QSizePolicy::Ignored);
+    state->setSizePolicy(policy);
     box->addWidget(state);
-    box->addStretch();
     scroll->setWidget(page);
     if (owner.isEmpty()) {
-        state->setText("Project binding unavailable. Reconnect this desk before reviewing changes.");
+        state->setText("Project binding unavailable. Reconnect this desk before browsing its project.");
         return;
     }
     if (id.isEmpty()) {
-        state->setText("No saved project on this pane. Open a project shell from Projects to follow its changes. The shell’s current directory is not used.");
+        state->setText("No saved project on this pane. Open a project shell from Projects. The shell’s current directory is not used.");
         return;
     }
     fetch(page, QStringList{"checkout", id} + guard, [this, page, box, state, guard, project = id, working = section->currentIndex() == 0](const QJsonObject &data) {
@@ -1014,7 +1016,6 @@ void ProjectInspector::refresh()
             return;
         }
         state->setText("Checkout · " + visibleMessage(checkout["branch"].toString("Detached HEAD")));
-        delete box->takeAt(1);
         auto *listing = ProjectsDialog::listing(page, guard, project, root, pin, checkout["commit"], working, true);
         // The tree and text view already scroll. Their preferred desktop
         // heights must not force the panel's controls out of its viewport.

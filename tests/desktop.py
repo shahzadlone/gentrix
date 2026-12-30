@@ -1504,6 +1504,7 @@ while True:
 "leader c" = "tab.new"
 "leader `" = "tab.previous"
 "leader f" = "files.open"
+"alt+g" = "review.open"
 ''')
         origin = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty

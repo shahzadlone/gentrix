@@ -2046,8 +2046,8 @@ private:
                 showGentsInbox(pages->window(), owner);
         }});
         add(projects, "projects", "Review local projects and their roots without starting a program.");
-        add(files, "files", "Browse the active pane’s saved project. Read private text only by explicit selection.");
-        add(changes, "changes", "Toggle working files and staged changes for the active pane’s saved project.");
+        add(files, "files.open", "Toggle Files for the pinned or active project. Read private text only by explicit selection.", true);
+        add(changes, "review.open", "Toggle working files and staged changes for the pinned or active project.", true);
         add(settings, "settings.open", "Inspect the local profile, shortcuts and proposed changes.", true);
         if (guide)
             items.append({"guide", "Guided setup", "Resume or replay the local example. No commands, launches or profile changes.",
@@ -2110,6 +2110,7 @@ private:
         // refresh must not substitute another task while Explain is visible.
         const auto *previous = previousTask();
         auto explain = [layout, ticket, space, observer = readOnly, last = previous ? *previous : Ticket{},
+                        inspectorPin = panel ? panel->pinnedProject() : QString{},
                         back = past.isEmpty() ? Ticket{} : past.last().ticket,
                         forward = future.isEmpty() ? Ticket{} : future.last().ticket]
                        (QWidget *parent, const DeskCommand &command, bool setting) {
@@ -2138,7 +2139,7 @@ private:
                             }
                         }
                     }
-                } else if ((id.startsWith("split.") || id == "changes" || id == "files") && !target.task.isEmpty()) {
+                } else if ((id.startsWith("split.") || id == "review.open" || id == "files.open") && !target.task.isEmpty()) {
                     for (const auto &v : layout["tasks"].toArray()) {
                         const auto binding = v.toObject();
                         if (binding["task"] == target.task) {
@@ -2149,7 +2150,7 @@ private:
                 }
             }
             explainCommand(parent, command, setting, {layout["instance"].toObject(), layout["revision"].toString(),
-                                                       target, project, observer});
+                                                       target, project, observer, inspectorPin});
         };
         openPalette(dialog, fence.keys->listKeys("palette"), context, std::move(items), recentCommands,
                     std::move(route), std::move(explain));
@@ -2335,8 +2336,23 @@ private:
 
     bool dispatch(const QString &command)
     {
-        if (!active() || !active()->isAncestorOf(QApplication::focusWidget()) || interacting())
-            return false;
+        auto *focus = QApplication::focusWidget();
+        if (!focus || interacting()) return false;
+        const bool fromTerminal = active() && active()->isAncestorOf(focus);
+        if (command == "files.open" || command == "review.open") {
+            auto *button = command == "files.open" ? files : changes;
+            if (!button->isEnabled()) return false;
+            if (fromTerminal) {
+                button->click();
+            } else if (panel && panel->isAncestorOf(focus)) {
+                // Switching pages can destroy the key event receiver.
+                QTimer::singleShot(0, focus, [this, focus, button] {
+                    if (focus->hasFocus() && !interacting()) button->click();
+                });
+            } else return false;
+            return true;
+        }
+        if (!fromTerminal) return false;
         if (command.startsWith("split.") && split->isEnabled()) {
             const auto side = command.mid(6);
             placement(side == "up" ? "above" : side == "down" ? "below" : side);
@@ -2452,6 +2468,14 @@ private:
             auto *widget = qobject_cast<QWidget *>(object);
             if (widget && widget->window() == pages->window())
                 fence.keys->cancel();
+        }
+        if (panel && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress ||
+                      event->type() == QEvent::KeyRelease || event->type() == QEvent::FocusOut ||
+                      event->type() == QEvent::Hide || event->type() == QEvent::InputMethod)) {
+            auto *widget = qobject_cast<QWidget *>(object);
+            if (widget && widget->window() == pages->window() && panel->isAncestorOf(widget) &&
+                (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide || !interacting()) &&
+                fence.keys->inspectorEvent(widget, event)) return true;
         }
         // Menu dismissal and reparenting the anchor both emit focus changes.
         // Fence a late selection by a newer gesture, not by those callbacks.
@@ -3367,7 +3391,7 @@ private:
     QString launchSpace;
     quint64 launchRevision = 0;
     std::function<void()> reloadProfile;
-    ProjectInspector *panel = nullptr;
+    QPointer<ProjectInspector> panel;
     QPushButton *files, *changes;
     QPushButton *projects, *create, *split, *park, *parked, *reload, *operations, *settings = nullptr;
     quint64 visit = 0, styleRevision = 0;

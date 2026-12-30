@@ -488,8 +488,9 @@ private:
                 notes << warning.toString();
             if (!shadow.isEmpty())
                 notes << "Overrides " + shadow + " in the focused terminal.";
+            const bool inspector = action == "files.open" || action == "review.open" || action == "leader";
             const auto state = !rule["available"].toBool() ? "Unavailable" : !notes.isEmpty() ? "Check" :
-                               origin == "window" ? "Window" : "Terminal";
+                               origin == "window" ? "Window" : inspector ? "Terminal + panel" : "Terminal";
             issues += !notes.isEmpty();
             const QStringList columns{sequence, action, state, origin};
             auto *row = new QTreeWidgetItem(shortcuts, columns);
@@ -500,6 +501,7 @@ private:
             if (action == "leader.send")
                 notes << "Sends the original leader once to the same writer only.";
             const auto detail = source + "  ·  " + (origin == "window" ? "Window shortcut" :
+                inspector ? "Terminal and Files/Changes controls, outside text fields, Review and composition" :
                 "Focused terminal only, outside Review and composition") + "\n" + notes.join(' ');
             row->setData(0, Qt::UserRole, detail.trimmed());
             row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
