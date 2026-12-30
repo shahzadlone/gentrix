@@ -138,7 +138,7 @@ class Events(LocalDesk):
         for name, example in examples.items():
             program, *command = shlex.split(example['command'])
             self.assertEqual(program, 'gentrix')
-            self.assertIn(command[0], ['describe', 'address', 'health', 'footprint', 'cache', 'pending', 'projects', 'temporary',
+            self.assertIn(command[0], ['describe', 'address', 'health', 'footprint', 'cache', 'pending', 'projects', 'temporary', 'gents',
                                        'events', 'jobs', 'memory', 'pressure', 'reports', 'retention', 'evidence', 'history', 'output-cursor', 'wait',
                                        'park-review', 'move-pane-review'])
             if '--target' in command:
@@ -147,6 +147,10 @@ class Events(LocalDesk):
             else:
                 self.assertEqual(tuple(command[-3:]), guard)
                 self.cli(*command[:-1], '7'*32, failure='Stale')
+            if command[0] == 'gents':
+                self.assertEqual(command[1:], [{'gents.read': 'list', 'gents.inbox': 'inbox'}[name], *guard])
+                self.assertEqual(json.loads(self.cli(*command, failure='NotConfigured')), {'refused': 'not_configured'})
+                continue
             result = self.cli(*command, failure='timed out' if command[0] == 'wait' else None)
             if name == 'events.subscribe':
                 self.assertTrue(json.loads(result)['resume'].endswith(':' + address['tab']))
@@ -166,6 +170,9 @@ class Events(LocalDesk):
         self.cli('open', failure='StorageBlocked')
         blocked = json.loads(self.cli(*args))
         self.assertNotIn('project.inspect', blocked['examples'])
+        for name in ('gents.read', 'gents.inbox'):
+            self.assertEqual(blocked['examples'][name], desk['examples'][name])
+        self.assertNotIn('gents.origin', blocked['examples'])
         self.assertIn('viewport.cache', blocked['examples'])
         self.assertIn('events.subscribe', blocked['examples'])
         self.assertEqual(self.status(pane)['grants'], before['grants'])
@@ -188,6 +195,10 @@ class Events(LocalDesk):
             for example in sample['examples'].values():
                 program, command, *options = shlex.split(example['command'])
                 self.assertEqual(program, 'gentrix')
+                if command == 'gents':
+                    self.assertIn(options[0], ('list', 'inbox'))
+                    self.assertEqual(tuple(options[1:]), guard)
+                    continue
                 self.assertIn(command, ['describe', 'health', 'footprint', 'cache', 'pending',
                                         'projects', 'temporary', 'events', 'resources', 'memory', 'pressure', 'build-gate'])
                 self.assertEqual(tuple(options), ('--redacted', *guard) if command == 'health' else guard)

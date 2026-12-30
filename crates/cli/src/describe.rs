@@ -130,6 +130,14 @@ fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> O
             format!("describe {owner}"),
             "Discovery does not acquire a grant.",
         ),
+        "gents.inbox" => (
+            format!("gents inbox {owner}"),
+            "Contacts the configured local Gents runtime across sessions. Private question IDs, not text. No read marks.",
+        ),
+        "gents.read" => (
+            format!("gents list {owner}"),
+            "Contacts the configured local Gents runtime. Private session metadata, not messages. No session selected.",
+        ),
         "storage.status" => (
             format!("health --redacted {owner}"),
             "Count-only report. No upload.",

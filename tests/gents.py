@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import select
+import shlex
 import signal
 import socket
 import subprocess as sp
@@ -922,6 +923,12 @@ class Gents(runtime.LocalDesk):
         inbox = json.loads(self.cli('gents', 'inbox', *guard))
         self.assertEqual(inbox, dict(installation=listing['installation'], nodeDid=listing['nodeDid'],
                                      sessionCount=2, questions=entries))
+        samples = json.loads(self.cli('describe', '--examples', *guard))['examples']
+        for name, expected in (('gents.inbox', inbox), ('gents.read', listing)):
+            command = shlex.split(samples[name]['command'])
+            self.assertEqual(command[-3:], guard)
+            self.assertNotIn(first['_docID'], str(samples))
+            self.assertEqual(json.loads(self.cli(*command[1:])), expected)
         updates = json.loads(self.cli('gents', 'updates', json.dumps(scopes['focus'])))
         turn, = updates['requests']
         self.assertEqual(turn['requestId'], first['request_id'])

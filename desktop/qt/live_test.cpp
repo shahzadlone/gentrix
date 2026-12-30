@@ -5601,6 +5601,31 @@ private slots:
             QTest::keyClick(dialog, Qt::Key_Escape);
             QTRY_COMPARE(modal(), palette);
         };
+        for (bool inbox : {true, false}) {
+            const QString title = inbox ? "Question Inbox" : "Gents sessions";
+            field->setText(title);
+            QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == title);
+            QTest::keyClick(field, Qt::Key_F1);
+            inspect(inbox ? "Find linked tasks" : "Read marks are explicit and local");
+            const auto text = details->toPlainText();
+            QVERIFY(text.contains(inbox ? "gents.origin · Verify" : "gents.updates · Inspect"));
+            QVERIFY(text.contains(inbox ? "gents.question · Read one private" : "gents.queue · Read"));
+            QVERIFY(text.contains("Contacts the configured local Gents runtime"));
+            QVERIFY(!text.contains("not_configured") && !text.contains("gents.reorder"));
+            QVERIFY(copy->isEnabled());
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + (inbox ? ".explain-inbox.png" : ".explain-sessions.png"), "PNG"));
+            copy->click();
+            const auto command = QApplication::clipboard()->text();
+            const auto words = command.split(' ');
+            QCOMPARE(words.size(), 6);
+            QCOMPARE(words.mid(0, 4), QStringList({"gentrix", "gents", inbox ? "inbox" : "list", "--instance"}));
+            QVERIFY(text.contains("Local keeper " + words.last()) && !command.contains(panes[1]));
+            close();
+            QCOMPARE(field->text(), title);
+        }
+        QApplication::clipboard()->setText("original");
+        field->setText("split ri");
         if (observer) {
             QVERIFY(!go->isEnabled());
             explain->click();
@@ -5707,6 +5732,12 @@ private slots:
         query->setText("terminal.input");
         QVERIFY(!copy->isEnabled() && scope->isEnabled());
         QVERIFY(details->toPlainText().contains("no undo"));
+        query->setText("gents.origin");
+        QVERIFY(!copy->isEnabled() && details->toPlainText().contains("stdin"));
+        query->setText("gents.inbox");
+        QVERIFY(copy->isEnabled());
+        QVERIFY(details->toPlainText().contains("gentrix gents inbox --instance"));
+        QVERIFY(!details->toPlainText().contains("my-private-purpose"));
         query->setText("run.resources");
         QVERIFY(copy->isEnabled());
         QVERIFY(details->toPlainText().contains(panes[2]));

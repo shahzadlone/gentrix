@@ -48,10 +48,15 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
     if (id == "describe")
         return {"Negotiated methods · Local", {"describe"}, none, close, "describe"};
     if (id == "gents.inbox")
-        return {"All sessions visible to the configured local Gents client", {"gents.inbox"},
-                "None. Reads question identifiers and timestamps, not text. No answers, approvals or dismissals.", close};
+        return {"All sessions visible to the configured local Gents client · Not just this pane",
+                {"gents.inbox", "gents.origin", "gents.question", "gents.question_state"},
+                "None. Opening checks open questions, not their text. Find linked tasks checks one question against saved references, including earlier keepers. It never picks a pane. Read private question is separate.",
+                "Close the view. No answers, approvals or dismissals. Snoozes affect only this device.", "gents.inbox"};
     if (id == "gents.read")
-        return {"Configured local Gents client · No session chosen", {"gents.read"}, none, close};
+        return {"Configured local Gents client · No session chosen",
+                {"gents.read", "gents.updates", "gents.queue", "gents.questions", "gents.inbox"},
+                "None. Opening makes no provider read. Read sessions lists metadata. Inspect exact session before opening its history, queue or questions. Question Inbox spans sessions.",
+                "Close the view. Read marks are explicit and local. Opening does not send messages or change the queue.", "gents.read"};
     if (id == "files.open" || id == "review.open") {
         const auto target = !scope.inspectorPin.isEmpty() ? "Pinned project " + scope.inspectorPin :
             pane + (scope.project.isEmpty() ? QString(" · No saved project") : " · Project " + scope.project);
@@ -210,6 +215,14 @@ private:
             const auto methods = info["methods"].toArray();
             const auto route = effect(id, setting, scope, inactive);
             QString text = "Target: " + route.target + "\n\nEvent: " + route.event + "\nUndo: " + route.undo;
+            if (!route.example.isEmpty()) {
+                const auto sample = data["examples"].toObject()[route.example].toObject();
+                example = sample["command"].toString();
+                if (!example.isEmpty()) {
+                    text += "\n\nRead or preview only · " + sample["boundary"].toString() + "\n" + example;
+                    copy->setEnabled(true);
+                }
+            }
             if (!route.methods.isEmpty()) {
                 text += "\n\nRelated operations · Checked separately for each choice";
                 for (const auto &name : route.methods) {
@@ -230,7 +243,7 @@ private:
                     text += entry["effect"].toString() + "\n    " + entry["usage"].toString();
                 }
             }
-            text += "\n\nLocal keeper " + scope.instance["keeper"].toString();
+            text += "\n\nObserved context · Local keeper " + scope.instance["keeper"].toString();
             if (!ticket.space.isEmpty())
                 text += "\nSpace " + ticket.space + " · Layout revision " + scope.layoutRevision;
             if (!ticket.task.isEmpty())
@@ -240,14 +253,6 @@ private:
             const auto limits = info["limits"].toObject();
             text += QString("\nControl %1 bytes · Input %2 bytes · %3 outstanding")
                     .arg(limits["control"].toInt()).arg(limits["input"].toInt()).arg(limits["outstanding"].toInt());
-            if (!route.example.isEmpty()) {
-                const auto sample = data["examples"].toObject()[route.example].toObject();
-                example = sample["command"].toString();
-                if (!example.isEmpty()) {
-                    text += "\n\nRead or preview only · " + sample["boundary"].toString() + "\n" + example;
-                    copy->setEnabled(true);
-                }
-            }
             details->setPlainText(text);
             status->setText("Nothing run. This check grants no control. For actual events and operation IDs, use Activity → Watch.");
         });

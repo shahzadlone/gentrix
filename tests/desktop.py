@@ -1868,6 +1868,8 @@ with open('typed', 'wb', buffering=0) as record:
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([self.bin / 'gentrix-qt-test', mode, pane, scope], env=env, cwd=self.root, check=True, timeout=35)
+        for name in ('request-reads', 'question-snoozes'):
+            self.assertFalse((self.root / 'state/gentrix-desktop' / name).exists())
 
     def test_explain_action_pins_preview_and_fences_unrelated_layout_edits(self):
         pane = self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
