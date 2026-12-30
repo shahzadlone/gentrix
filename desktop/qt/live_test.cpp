@@ -1377,6 +1377,37 @@ private slots:
         QTest::keyClicks(right, "return > proof");
         QTest::keyClick(right, Qt::Key_Return);
         QTRY_VERIFY(QFile::exists("proof"));
+
+        // The tray has a last task, not a request to open that task.
+        QTest::keyClick(right, Qt::Key_F6);
+        auto *tab = QApplication::focusWidget();
+        QVERIFY(tab && desk->findChild<QWidget *>("tabs")->isAncestorOf(tab));
+        QTest::keyClick(tab, Qt::Key_N, Qt::ShiftModifier);
+        auto *tray = desk->findChild<QToolButton *>("minimizedList");
+        QTRY_VERIFY(tray && tray->hasFocus() && !left->isVisible() && !right->isVisible());
+        click(2);
+        QTRY_VERIFY(launcher->isVisible() && back->isEnabled());
+        back->click();
+        QTRY_VERIFY(tray->hasFocus() && forward->isEnabled());
+        QCOMPARE(tray->menu()->actions().size(), 2);
+        QVERIFY(!left->isVisible() && !right->isVisible());
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".tray-return.png", "PNG"));
+        forward->click();
+        QTRY_VERIFY(launcher->isVisible() && back->isEnabled());
+        click(0);
+        QTRY_VERIFY(tray->hasFocus() && back->isEnabled());
+        back->click();
+        QTRY_VERIFY(launcher->isVisible() && forward->isEnabled());
+        forward->click();
+        QTRY_VERIFY(tray->hasFocus() && back->isEnabled());
+        QVERIFY(!left->isVisible() && !right->isVisible());
+        QTest::keyClick(tray, Qt::Key_F6);
+        tab = QApplication::focusWidget();
+        QVERIFY(tab && desk->findChild<QWidget *>("tabs")->isAncestorOf(tab));
+        QTest::keyClick(tab, Qt::Key_U);
+        QTRY_VERIFY(right->hasFocus() && left->isVisible() && !tray->isVisible());
+        QVERIFY(right->testAttribute(Qt::WA_InputMethodEnabled));
     }
 
     void privateRail()

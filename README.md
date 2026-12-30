@@ -710,7 +710,7 @@ gentrix allocate BOOT KEEPER SPACE LAYOUT_REV PANE right TAB_REV --cwd PATH --re
 
 In **Spaces**, arrows, Home, End and Page Up/Down move the focus outline without switching spaces. The selected row stays on the active space. Release Enter to open the focused space, or Escape to return to the active one. Background updates keep the outline on the same space.
 
-Opening another space from the rail adds a **Back** point for the current pane or empty launcher. Browsing, reselecting the active space and background updates leave **Forward** intact. If a launcher now contains a new task, returning stops with a notice instead of selecting that task.
+Opening another space from the rail adds a **Back** point for the current pane, minimized tray or empty launcher. **Back** and **Forward** return to the tray if all panes were minimized and the original pane is still hidden. Choosing a pane explicitly in Search still restores it. Browsing, reselecting the active space and background updates leave **Forward** intact. If a launcher now contains a new task, returning stops with a notice instead of selecting that task.
 
 The selected row briefly underlines when you enter a different space. **Subtle** fades the line in place. **Still** and reduced motion skip it. You can type immediately.
 

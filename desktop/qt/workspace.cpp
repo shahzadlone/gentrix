@@ -841,9 +841,16 @@ public:
         updateMap();
     }
 
-    void select(const QString &pane)
+    void select(const QString &pane, bool preferTray = false)
     {
         if (auto *leaf = leaves.value(pane)) {
+            // The last active pane identifies a minimized tab; it was not
+            // necessarily visible. Don't hide newer splits or undo a restore.
+            if (preferTray && tray && tray->contains(leaf)) {
+                button->click();
+                tray->setFocus();
+                return;
+            }
             if (pane != current)
                 setZoom(false);
             button->click();
@@ -1424,6 +1431,7 @@ struct Visit {
     SearchFilter filter;
     bool zoomed = false;
     OutputAnchor anchor;
+    bool tray = false;
 };
 
 enum class Direction { Jump, Back, Forward, Recent, Recover };
@@ -3087,8 +3095,11 @@ private:
         origin.filter = filter;
         if (auto *page = active()) {
             origin.ticket = locate(snapshot["layout"].toObject(), page->current);
-            origin.zoomed = page->zoomed();
-            origin.anchor = page->heldPosition(origin.ticket);
+            origin.tray = page->collapsed();
+            if (!origin.tray) {
+                origin.zoomed = page->zoomed();
+                origin.anchor = page->heldPosition(origin.ticket);
+            }
         } else {
             origin.ticket.space = currentSpace;
         }
@@ -3186,8 +3197,8 @@ private:
             QScopedValueRollback guard(presenting, true);
             present(snapshot, {}, {}, true);
             if (auto *page = byId.value(found.tab)) {
-                page->select(found.pane());
-                if (route.direction == Direction::Back || route.direction == Direction::Forward)
+                page->select(found.pane(), route.to.tray);
+                if (!route.to.tray && (route.direction == Direction::Back || route.direction == Direction::Forward))
                     page->setZoom(route.to.zoomed);
             }
         }
