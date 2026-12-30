@@ -1681,7 +1681,7 @@ public:
                     auto *page = byId.value(id, cached.value(id));
                     auto *leaf = page ? page->findChild<QWidget *>(pane) : nullptr;
                     reviewPane(parent, leaf, tab, rows.value(space)->data(Qt::UserRole + 1).toString(),
-                               PaneReview::Stop, pane, {}, std::move(current));
+                               PaneReview::Stop, pane, {}, reviewLog(), std::move(current));
                     return true;
                 }
                 return false;
@@ -3060,6 +3060,11 @@ private:
                 Page::regions(tab, page, QRectF(0, 0, 1, 1), {}, {})};
     }
 
+    ReviewLog reviewLog()
+    {
+        return [this](const QString &operation, const QString &action) { rememberLayout(operation, action); };
+    }
+
     void rememberLayout(const QString &operation, const QString &action)
     {
         unconfirmedLayout.clear();
@@ -3271,7 +3276,7 @@ private:
         }, [this, home](const QJsonObject &tab) {
             const auto *row = rows.value(tab["space"].toString(home));
             reviewEnd(parked->window(), tab, row->data(Qt::UserRole + 1).toString(),
-                      reviewMap(tab, cached.value(tab["id"].toString())));
+                      reviewMap(tab, cached.value(tab["id"].toString())), reviewLog());
         });
     }
 
@@ -3731,7 +3736,8 @@ private:
                         active()->revision != tab["revision"].toString() || QApplication::activeModalWidget())
                         return;
                     reviewPane(leaf->window(), leaf, tab, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
-                               effect, leaf->objectName(), effect == PaneReview::Remove ? reviewMap(tab, active()) : ReviewMap{});
+                               effect, leaf->objectName(), effect == PaneReview::Remove ? reviewMap(tab, active()) : ReviewMap{},
+                               reviewLog());
                 };
                 page->bindButton(strip.add(id, page));
                 connect(page->button->pin, &QAction::triggered, this, &Workspace::controls);

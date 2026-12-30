@@ -34,10 +34,11 @@ struct ReviewMap {
     DeskScene *scene = nullptr;
     QHash<QString, QRectF> cells;
 };
-void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space, ReviewMap map);
+using ReviewLog = std::function<void(const QString &operation, const QString &action)>;
+void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space, ReviewMap map, ReviewLog record);
 enum class PaneReview { Stop, Remove, Emergency };
 void reviewEmergency(QWidget *parent, const QJsonObject &scope, const QString &space, QWidget *leaf = nullptr);
 void reviewPane(QWidget *parent, QWidget *leaf, const QJsonObject &tab, const QString &space, PaneReview effect,
-                const QString &pane, ReviewMap map, std::function<bool()> current = {});
+                const QString &pane, ReviewMap map, ReviewLog record, std::function<bool()> current = {});
 
 void reviewPark(QWidget *parent, ParkScope scope, ParkConfirmed confirm);

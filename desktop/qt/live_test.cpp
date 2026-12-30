@@ -44,6 +44,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSlider>
+#include <QSocketNotifier>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QPushButton>
@@ -53,6 +54,7 @@
 #include <QTextBlock>
 #include <QTextEdit>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/file.h>
 #include <sys/inotify.h>
 #include <unistd.h>
@@ -10762,6 +10764,72 @@ private slots:
         QTRY_VERIFY(back->isEnabled());
     }
 
+    // Take the real worker's complete response before Qt can read it. The
+    // keeper has committed; the review dialog sees only EOF. No test-only
+    // paths in the bridge, node or keeper.
+    static void loseReviewReply(QWidget *dialog, bool loseInspection = false)
+    {
+        auto *watch = dialog->findChild<QSocketNotifier *>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(watch && watch->isEnabled());
+        auto *confirm = dialog->findChild<QPushButton *>("endConfirm");
+        auto *cancel = dialog->findChild<QPushButton *>("endCancel");
+        auto *status = dialog->findChild<QLabel *>("endStatus");
+        confirm->click();
+        QVERIFY(!confirm->isEnabled() && !cancel->isEnabled());
+        pollfd fd{int(watch->socket()), POLLIN, 0};
+        QByteArray bytes;
+        while (!bytes.endsWith('\n')) {
+            QCOMPARE(::poll(&fd, 1, 4000), 1);
+            char block[4096];
+            const auto n = ::read(fd.fd, block, sizeof block);
+            QVERIFY(n > 0);
+            bytes.append(block, n);
+        }
+        const auto reply = QJsonDocument::fromJson(bytes).object();
+        const auto owner = reply["changed"].toObject()["instance"].toObject();
+        const auto operation = reply["operation"].toString();
+        QVERIFY(!owner.isEmpty() && !operation.isEmpty() && status->text().endsWith(operation));
+        const QStringList expected{"inspect", operation, "--instance", owner["boot"].toString(), owner["keeper"].toString()};
+        int requests = 0;
+        QObject scope;
+        connect(watch, &QSocketNotifier::activated, &scope, [&] {
+            for (auto *client : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (client->arguments() != expected) continue;
+                ++requests;
+                if (loseInspection) client->closeReadChannel(QProcess::StandardOutput);
+            }
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QVERIFY(dialog->isVisible() && !confirm->isEnabled() && !cancel->isEnabled());
+        });
+        QTRY_VERIFY(cancel->isEnabled());
+        QCOMPARE(requests, 1);
+        QVERIFY(status->text().endsWith(operation));
+        QVERIFY2(status->text().contains(loseInspection ? "result unknown" : "Receipt found after lost reply"),
+                 qPrintable(status->text()));
+    }
+
+    static void checkReviewHistory(QWidget *desk, const QString &operation, const QString &action, const QString &pane)
+    {
+        auto *operations = desk->findChild<QPushButton *>("operations");
+        QTRY_VERIFY(!QApplication::activeModalWidget() && operations->isEnabled());
+        operations->click();
+        auto *history = QApplication::activeModalWidget();
+        QVERIFY(history && history->objectName() == "operationsDialog");
+        auto *rows = history->findChild<QListWidget *>("pendingOperations");
+        QTRY_VERIFY(rows->isEnabled() && rows->count() == 1);
+        QCOMPARE(rows->item(0)->data(Qt::UserRole).toString(), operation);
+        QVERIFY(rows->item(0)->text().contains(action + " requested"));
+        rows->setCurrentRow(0);
+        auto *inspect = history->findChild<QPushButton *>("inspectOperation");
+        auto *details = history->findChild<QPlainTextEdit *>("operationDetails");
+        QVERIFY(inspect->isEnabled());
+        inspect->click();
+        QTRY_VERIFY(details->toPlainText().contains(pane));
+        QVERIFY(details->toPlainText().contains(action == "Remove pane" ? "No signal sent" : "not proof of exit"));
+        QTest::keyClick(history, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+    }
+
     void removeSplit()
     {
         auto desk = makeDesk({}, false);
@@ -10845,8 +10913,11 @@ private slots:
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".remove.png", "PNG"));
         saved->click();
-        QTest::mouseClick(confirm, Qt::LeftButton);
+        const bool lost = panes.value(3) == "lost";
+        if (lost) loseReviewReply(dialog);
+        else QTest::mouseClick(confirm, Qt::LeftButton);
         QTRY_VERIFY(status->text().contains("Pane removed") && status->text().contains("Operation "));
+        const auto operation = status->text().right(32);
         QCOMPARE(members->topLevelItem(0)->text(4), "Exited · 18");
         QCOMPARE(members->topLevelItem(0)->text(5), "Removed");
         QCOMPARE(effect->state(), QAbstractAnimation::Paused);
@@ -10861,6 +10932,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(right.isNull() && !stay->isVisible());
         QVERIFY(!shell->hasFocus());
+        if (lost) checkReviewHistory(desk.get(), operation, "Remove pane", panes[1]);
         QCOMPARE(left, desk->findChild<QWidget *>(panes[0]));
         QVERIFY(shell->testAttribute(Qt::WA_InputMethodEnabled));
         desk->findChild<QPushButton *>("searchTasks")->click();
@@ -11203,7 +11275,8 @@ private slots:
             QVERIFY(writer.waitForFinished(3000) && !writer.exitCode());
             QTRY_VERIFY(target->toPlainText().contains("private-change"));
         }
-        confirm->click();
+        if (panes[0] == "lost") loseReviewReply(dialog);
+        else confirm->click();
         QTRY_VERIFY(cancel->isEnabled() && status->text().contains("Operation "));
         QVERIFY(!confirm->isEnabled());
         if (panes[0] == "disconnect") {
@@ -11216,9 +11289,10 @@ private slots:
             QCOMPARE(members->topLevelItem(0)->text(5), "requested");
             QVERIFY(!dialog->findChild<QWidget *>("endMap"));
         }
+        const auto operation = status->text().right(32);
         cancel->click();
-        if (panes[0] != "approved")
-            return;
+        if (panes[0] == "lost") checkReviewHistory(desk.get(), operation, "Stop job", panes[2]);
+        else if (panes[0] != "approved") return;
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(leaf->isVisible() && origin->testAttribute(Qt::WA_InputMethodEnabled));
@@ -11317,9 +11391,25 @@ private slots:
             QVERIFY(other.waitForFinished(4000));
             QCOMPARE(other.exitCode(), 0);
         }
-        QTest::mouseClick(confirm, Qt::LeftButton);
+        const bool lost = panes[0] == "lost" || panes[0] == "unconfirmed";
+        if (lost) loseReviewReply(dialog, panes[0] == "unconfirmed");
+        else QTest::mouseClick(confirm, Qt::LeftButton);
         QVERIFY(!confirm->isEnabled());
         QTRY_VERIFY(cancel->isEnabled() && status->text().contains("Operation "));
+        const auto operation = status->text().right(32);
+        if (!capture.isEmpty() && lost)
+            QVERIFY(dialog->grab().save(capture + ".end-" + panes[0] + ".png", "PNG"));
+        if (panes[0] == "unconfirmed") {
+            QVERIFY(status->text().contains("Inspect receipt"));
+            QCOMPARE(effect->state(), QAbstractAnimation::Stopped);
+            QCOMPARE(map->grab().toImage(), before);
+            members = dialog->findChild<QTreeWidget *>("endMembers");
+            QVERIFY(members->topLevelItem(0)->text(5).isEmpty());
+            cancel->click();
+            QTRY_VERIFY(!shelf->isVisible());
+            checkReviewHistory(desk.get(), operation, "End", panes[1]);
+            return;
+        }
         if (panes[0] == "disconnect") {
             QVERIFY(status->text().contains("result unknown") && !confirm->isEnabled());
             QCOMPARE(effect->state(), QAbstractAnimation::Stopped);
@@ -11355,6 +11445,7 @@ private slots:
         }
         QTest::mouseClick(cancel, Qt::LeftButton);
         QTRY_VERIFY(!shelf->isVisible());
+        if (lost) checkReviewHistory(desk.get(), operation, "End", panes[1]);
     }
 
     void directPlacement()
@@ -19883,7 +19974,7 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "emergencyStop"});
     }
-    if (test.panes.size() == 4 && test.panes.first() == "--remove") {
+    if ((test.panes.size() == 4 || test.panes.size() == 5) && test.panes.first() == "--remove") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "removeSplit"});
     }

@@ -3162,6 +3162,12 @@ with open('typed', 'wb', buffering=0) as out:
             self.cli('journal', failure='StorageBlocked')
 
     def test_remove_finished_split_requires_review_and_preserves_the_other_writer(self):
+        self.review_remove()
+
+    def test_lost_remove_receipt_keeps_sibling_input_and_manual_inspection(self):
+        self.review_remove('lost')
+
+    def review_remove(self, *flags):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
         profile.write_text('schema=1\n[bindings]\n"alt+x"="pane.close"\n')
@@ -3175,7 +3181,7 @@ with open('typed', 'wb', buffering=0) as out:
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         with self.review_install(True) as desktop:
             task = json.loads(self.cli('address', job))['task']
-            sp.run([desktop, '--remove', first, job, task], cwd=self.root, env=env, timeout=30, check=True)
+            sp.run([desktop, '--remove', first, job, task, *flags], cwd=self.root, env=env, timeout=30, check=True)
             current, = json.loads(self.cli('tabs'))['layout']['tabs']
             self.assertEqual(current, dict(tab, splits=[], revision='3'))
             self.assertEqual(self.status(first)['grants']['writer']['generation'], '1')
@@ -3224,12 +3230,13 @@ with open('typed', 'wb', buffering=0) as out:
             else:
                 sp.run(args, cwd=self.root, env=env, timeout=25, check=True)
             current, = json.loads(self.cli('tabs'))['layout']['tabs']
-            self.assertEqual(current, dict(tab, revision='3' if mode == 'approved' else '2'))
+            approved = mode in ('approved', 'lost')
+            self.assertEqual(current, dict(tab, revision='3' if approved else '2'))
             self.assertEqual(self.status(first)['grants']['writer']['generation'], '1')
             self.assertIsNone(self.status(first)['exit'])
             self.assertEqual(self.status(job)['target'], before['target'])
             self.assertEqual(self.status(job)['grants']['size'], before['grants']['size'])
-            if mode == 'approved':
+            if approved:
                 self.assertEqual(json.loads(self.cli('wait', job, '3'))['exit'], -15)
                 self.assertEqual((self.root / 'proof').read_text(), 'sibling-alive\n')
             else:
@@ -3268,6 +3275,9 @@ with open('typed', 'wb', buffering=0) as out:
     def test_stop_preserves_sibling_draft_and_leaves_output_open(self):
         self.review_stop('approved')
 
+    def test_lost_stop_receipt_keeps_sibling_input_and_reports_signal_only(self):
+        self.review_stop('lost')
+
     def test_stop_after_new_writer_fails_closed(self):
         self.review_stop('stale')
 
@@ -3302,7 +3312,7 @@ with open('typed', 'wb', buffering=0) as out:
             else:
                 sp.run(command, cwd=self.root, env=env, timeout=25, check=True)
             current, = json.loads(self.cli('tabs'))['layout']['tabs']
-            if mode == 'approved':
+            if mode in ('approved', 'lost', 'unconfirmed'):
                 receipt = json.loads(self.cli('inspect', current['end']))['changed']
                 self.assertEqual(receipt['stops'], [dict(pane=left, state='requested'), dict(pane=right, state='exited')])
                 self.assertEqual(json.loads(self.cli('wait', left, '3'))['exit'], -15)
@@ -3315,6 +3325,12 @@ with open('typed', 'wb', buffering=0) as out:
 
     def test_desktop_end_distinguishes_signal_from_exit(self):
         self.review_end('approved')
+
+    def test_lost_end_reply_inspects_once_without_claiming_exit(self):
+        self.review_end('lost')
+
+    def test_unconfirmed_end_preserves_manual_inspection_without_a_second_request(self):
+        self.review_end('unconfirmed')
 
     def test_subtle_end_fades_the_reviewed_map_only(self):
         self.review_end('approved', motion='Subtle')

@@ -1,5 +1,6 @@
 #include "announce.h"
 #include "colors.h"
+#include "fetch.h"
 #include "park.h"
 #include "lifecycle.h"
 #include "scene.h"
@@ -23,6 +24,7 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <cerrno>
+#include <limits>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <utility>
@@ -108,9 +110,10 @@ class EndDialog final : public QDialog {
 public:
     EndDialog(QWidget *parent, const QJsonObject &tab, const QString &space, QWidget *leaf = nullptr,
               PaneReview effect = PaneReview::Stop, const QString &selected = {}, ReviewMap map = {},
-              std::function<bool()> current = {})
+              ReviewLog record = {}, std::function<bool()> current = {})
         : QDialog(parent), tab(tab), removing(effect == PaneReview::Remove), emergency(effect == PaneReview::Emergency),
-          pane(emergency ? tab["target"].toObject()["pane"].toString() : selected), current(std::move(current))
+          pane(emergency ? tab["target"].toObject()["pane"].toString() : selected), record(std::move(record)),
+          current(std::move(current))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle(emergency ? "Emergency stop · No durable record" : removing ? "Remove finished pane?" :
@@ -264,7 +267,7 @@ private:
 
     void reject() override
     {
-        if (!sent || fd < 0) {
+        if (!sent || cancel->isEnabled()) {
             disconnectReview();
             QDialog::reject();
         }
@@ -303,15 +306,26 @@ private:
         if (emergency)
             finish(sent ? "Emergency result unknown. Do not repeat. Inspect this keeper and check exit separately."
                         : "Emergency review expired or unavailable. No signal sent.");
-        else if (removing)
-            finish(sent ? "Removal result unknown. Use gentrix inspect with this operation before taking further action."
-                        : "Review expired or unavailable. No removal requested.");
+        else if (sent) {
+            // Stop listening before inspection. A late direct reply must not
+            // compete with the lookup or trigger a second request.
+            if (fd < 0) return;
+            disconnectReview();
+            const auto owner = tab["root"].toObject()["instance"].toObject();
+            status->setText("Reply lost. Checking this operation once on the original keeper…" + lookup());
+            fetch(this, {"inspect", operation, "--instance", owner["boot"].toString(), owner["keeper"].toString()},
+                  [this](const QJsonObject &receipt) {
+                if (receipt.size() == 1 && verified(receipt["changed"].toObject()))
+                    return showResult(receipt["changed"].toObject(), "Receipt found after lost reply. ");
+                const QString action = removing ? "Removal" : pane.isEmpty() ? "End" : "Stop";
+                finish(action + " result unknown. No retry sent. Check Operations → Inspect receipt before taking further action.");
+            });
+        } else if (removing)
+            finish("Review expired or unavailable. No removal requested.");
         else if (pane.isEmpty())
-            finish(sent ? "End result unknown. Use gentrix inspect with this operation before taking further action."
-                        : "Review expired or unavailable. No End sent. Recover and inspect the work first.");
+            finish("Review expired or unavailable. No End sent. Recover and inspect the work first.");
         else
-            finish(sent ? "Stop result unknown. Inspect this operation before taking further action."
-                        : "Review expired or unavailable. No signal sent. Inspect this job before resuming.");
+            finish("Review expired or unavailable. No signal sent. Inspect this job before resuming.");
     }
 
     bool checkSelection()
@@ -326,6 +340,7 @@ private:
         if (sent || fd < 0 || !saved->isChecked() || operation.isEmpty() || !checkSelection())
             return;
         sent = true;
+        if (!emergency) record(operation, removing ? "Remove pane" : pane.isEmpty() ? "End" : "Stop job");
         cancel->setEnabled(false);
         saved->setEnabled(false);
         confirm->setEnabled(false);
@@ -383,7 +398,9 @@ private:
                     members->topLevelItem(0)->setText(5, state);
                     finish("Emergency signal: " + state + ". No durable record. This does not prove exit. Check the original job.");
                 } else {
-                    showResult(data["changed"].toObject());
+                    const auto changed = data["changed"].toObject();
+                    if (!verified(changed)) return lost();
+                    showResult(changed, {});
                 }
             } else {
                 lost();
@@ -416,45 +433,52 @@ private:
         saved->setEnabled(true);
     }
 
-    void showResult(const QJsonObject &changed)
+    bool verified(const QJsonObject &changed) const
+    {
+        const auto revision = tab["revision"].toString().toULongLong();
+        if (!revision || revision == std::numeric_limits<quint64>::max() || changed.size() != 5 ||
+            changed["instance"] != tab["root"].toObject()["instance"] || changed["tab"] != tab["id"] ||
+            changed["revision"] != QString::number(revision + 1)) return false;
+        if (removing) return changed["closed"] == pane && changed["hold"].isNull();
+        const auto stops = changed["stops"].toArray();
+        if (stops.size() != members->topLevelItemCount()) return false;
+        bool partial = false;
+        for (int i = 0; i < stops.size(); ++i) {
+            const auto stop = stops[i].toObject();
+            if (stop.size() != 2 || stop["pane"] != members->topLevelItem(i)->text(0)) return false;
+            const auto state = stop["state"].toString();
+            if (state == "unknown" || state == "blocked") partial = true;
+            else if (state != "requested" && state != "exited") return false;
+        }
+        return partial ? changed["hold"] == tab["hold"] : changed["hold"].isNull();
+    }
+
+    void showResult(const QJsonObject &changed, const QString &prefix)
     {
         if (removing) {
-            if (changed["tab"] != tab["id"] || changed["closed"] != pane || changed.contains("stops"))
-                return lost();
             members->topLevelItem(0)->setText(5, "Removed");
             diagram->removed();
-            finish("Pane removed. The other panes stay open. No signal sent.");
+            finish(prefix + "Pane removed. The other panes stay open. No signal sent.");
             return;
         }
         const auto stops = changed["stops"].toArray();
-        if (changed["tab"] != tab["id"] || stops.size() != members->topLevelItemCount()) {
-            lost();
-            return;
-        }
-        for (int i = 0; i < stops.size(); ++i) {
-            const auto stop = stops[i].toObject();
-            auto *item = members->topLevelItem(i);
-            if (item->text(0) != stop["pane"].toString()) {
-                lost();
-                return;
-            }
-        }
         for (int i = 0; i < stops.size(); ++i)
             members->topLevelItem(i)->setText(5, stops[i].toObject()["state"].toString());
         if (!pane.isEmpty()) {
             const auto state = members->topLevelItem(0)->text(5);
-            finish("Signal: " + state + ". The pane stays open. This does not prove exit. Check gentrix wait "
+            finish(prefix + "Signal: " + state + ". The pane stays open. This does not prove exit. Check gentrix wait "
                    + pane + " 0 --exit. Use Resume input if the job is still running.");
             return;
         }
         const auto report = endReport(changed);
         if (report.ended) diagram->removed();
-        finish(report.text);
+        finish(prefix + report.text);
     }
 
     const QJsonObject tab;
     const bool removing, emergency;
     const QString pane;
+    const ReviewLog record;
     const std::function<bool()> current;
     int fd = -1;
     QSocketNotifier *watch = nullptr;
@@ -471,9 +495,9 @@ private:
 
 } // namespace
 
-void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space, ReviewMap map)
+void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space, ReviewMap map, ReviewLog record)
 {
-    new EndDialog(parent, tab, space, nullptr, PaneReview::Stop, {}, std::move(map));
+    new EndDialog(parent, tab, space, nullptr, PaneReview::Stop, {}, std::move(map), std::move(record));
 }
 
 void reviewEmergency(QWidget *parent, const QJsonObject &scope, const QString &space, QWidget *leaf)
@@ -482,8 +506,8 @@ void reviewEmergency(QWidget *parent, const QJsonObject &scope, const QString &s
 }
 
 void reviewPane(QWidget *parent, QWidget *leaf, const QJsonObject &tab, const QString &space, PaneReview effect,
-                const QString &pane, ReviewMap map, std::function<bool()> current)
+                const QString &pane, ReviewMap map, ReviewLog record, std::function<bool()> current)
 {
     if (pane.isEmpty() || (leaf && leaf->objectName() != pane)) return;
-    new EndDialog(parent, tab, space, leaf, effect, pane, std::move(map), std::move(current));
+    new EndDialog(parent, tab, space, leaf, effect, pane, std::move(map), std::move(record), std::move(current));
 }
