@@ -903,9 +903,15 @@ ProjectInspector::ProjectInspector(std::function<void()> close, std::function<vo
     connect(reload, &QPushButton::clicked, this, &ProjectInspector::refresh);
 }
 
-void ProjectInspector::clear()
+void ProjectInspector::rememberView()
 {
     if (review) std::exchange(review, nullptr)->remember();
+    if (browser) std::exchange(browser, nullptr)->remember();
+}
+
+void ProjectInspector::clear()
+{
+    rememberView();
     active = {};
     owner = {};
     id.clear();
@@ -944,6 +950,11 @@ bool ProjectInspector::verified(const QString &root)
     return true;
 }
 
+static QString projectScope(const QJsonObject &instance, const QString &project)
+{
+    return instance["boot"].toString() + ':' + instance["keeper"].toString() + ':' + project;
+}
+
 void ProjectInspector::bind(bool browse)
 {
     const auto &target = pinRoot->isChecked() ? pinned : active;
@@ -963,8 +974,9 @@ void ProjectInspector::bind(bool browse)
     }
     if (owner != instance || id != project) {
         destination = {};
+        const auto *position = trees.object(projectScope(instance, project));
         const QSignalBlocker block(hiddenNames);
-        hiddenNames->setChecked(false);
+        hiddenNames->setChecked(position && position->hidden);
     }
     owner = instance;
     id = project;
@@ -973,7 +985,7 @@ void ProjectInspector::bind(bool browse)
 
 void ProjectInspector::refresh()
 {
-    if (review) std::exchange(review, nullptr)->remember();
+    rememberView();
     reveal->hide();
     reveal->setProperty("selection", QVariant());
     verifiedRoot.clear();
@@ -984,7 +996,15 @@ void ProjectInspector::refresh()
             const QSignalBlocker block(hiddenNames);
             hiddenNames->setChecked(true);
         }
-        scroll->setWidget(new ProjectFiles(id, guard, hiddenNames->isChecked(), [this](const QString &root) { return verified(root); }, destination));
+        const auto scope = projectScope(owner, id);
+        auto *position = trees.object(scope);
+        if (!position) trees.insert(scope, position = new FilePosition);
+        if (position->hidden != hiddenNames->isChecked()) {
+            *position = {};
+            position->hidden = hiddenNames->isChecked();
+        }
+        browser = new ProjectFiles(id, guard, *position, [this](const QString &root) { return verified(root); }, destination);
+        scroll->setWidget(browser);
         return;
     }
     // Each request belongs to one replaceable view. Changing project, desk
@@ -1026,7 +1046,7 @@ void ProjectInspector::refresh()
             return;
         }
         state->setText("Checkout · " + visibleMessage(checkout["branch"].toString("Detached HEAD")));
-        const auto scope = guard.at(1) + ':' + guard.at(2) + ':' + project + (working ? ":working" : ":staged");
+        const auto scope = projectScope(owner, project) + (working ? ":working" : ":staged");
         auto *position = positions.object(scope);
         if (!position) positions.insert(scope, position = new ChangePosition);
         review = new ChangeSearch(position);

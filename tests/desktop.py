@@ -2040,6 +2040,9 @@ if sys.argv[1] == 'changed':
             sub = folder / 'notes'
             sub.mkdir()
             (sub / 'first.txt').write_text('read on request ' + label)
+            sibling = folder / 'other'
+            sibling.mkdir()
+            (sibling / 'beside.txt').write_text('sibling ' + label)
             nested = sub / '.more'
             nested.mkdir()
             for n in range(129):

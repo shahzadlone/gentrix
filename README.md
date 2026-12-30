@@ -459,7 +459,9 @@ If confirmation is lost, **do not repeat the move**. Use **Operations** or `gent
 
 ### Adopt an existing directory
 
-**Files** opens a folder-first tree in the same inspector as **Changes**, including for projects without Git. Expand a folder with Right. Enter on a regular file opens its private, read-only text. **Hidden** includes dotfiles, never `.git`. This is a filesystem view, not a Git ignore filter. Links, other mounts and special files cannot be opened. **Refresh** restarts at the saved root. The tree loads 128 rows per page, at most 2,048 rows per view and 8,192 directory entries per scan.
+**Files** opens a folder-first tree in the same inspector as **Changes**, including for projects without Git. Expand a folder with Right. Enter on a regular file opens its private, read-only text. **Hidden** includes dotfiles, never `.git`. This is a filesystem view, not a Git ignore filter. Links, other mounts and special files cannot be opened. The tree loads 128 rows per page, at most 2,048 rows per view and 8,192 directory entries per scan.
+
+Reopening or refreshing Files rechecks the root, expanded folders, selected revision and scroll position without reopening file contents. Replaced directories stay collapsed. Each window remembers up to 32 local project trees, restoring up to 32 pages per tree. Changing **Hidden** starts a fresh tree for just that project.
 
 Send `{}` on stdin to `gentrix files PROJECT_ID [--instance BOOT KEEPER]` for the root. For a child directory send `{"folder":KEY}` using the entry’s `key` object. Use `"hidden":true` for dotfiles. Continue with the same folder, visibility, returned `revision` and next `offset` (in steps of 128). If the listing changed, start again. Send a file’s `key` directly to `gentrix files-read PROJECT_ID [--instance BOOT KEEPER]` for up to 64 KiB of UTF-8 text. Neither command runs Git or a project tool.
 

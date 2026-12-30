@@ -14,6 +14,18 @@ class QSlider;
 class QComboBox;
 class QScrollArea;
 class ChangeSearch;
+class ProjectFiles;
+
+struct FilePosition {
+    struct Folder {
+        QString version, anchor;
+        int pages;
+    };
+    QList<Folder> folders;
+    QString selected, top;
+    int horizontal = 0;
+    bool hidden = false, limited = false;
+};
 
 struct ChangePosition {
     QString filter, pin, index, top;
@@ -37,6 +49,7 @@ private:
         bool operator==(const Target &) const = default;
     } active, pinned;
     void bind(bool browse);
+    void rememberView();
     void refresh();
     void describe();
     bool verified(const QString &root);
@@ -45,6 +58,8 @@ private:
     QPushButton *reveal;
     QJsonObject destination;
     QCache<QString, ChangePosition> positions{64};
+    QCache<QString, FilePosition> trees{32};
+    ProjectFiles *browser = nullptr;
     ChangeSearch *review = nullptr;
     QCheckBox *pinRoot;
     QLabel *context;
