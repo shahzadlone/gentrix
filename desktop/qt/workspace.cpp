@@ -674,8 +674,11 @@ public:
                    paneId(branch["target"]) == claimPane;
         };
         const bool window = plan.floating && !rewrite && old.size() + 1 == branches.size() && placed(branches.last().toObject());
-        const bool focused = isAncestorOf(QApplication::focusWidget());
-        QPointer<QWidget> prior = focused ? QApplication::focusWidget() : nullptr;
+        // A split can arrive while a modal is closing or another window
+        // owns input. Reparenting clears Qt's per-window focus chain even
+        // then. Preserve this desk's control, not the application focus.
+        QPointer<QWidget> prior = changed ? this->window()->focusWidget() : nullptr;
+        if (prior && !isAncestorOf(prior)) prior.clear();
         if (changed && (single() || partial() || !savedSizes.isEmpty())) {
             // Expand offscreen at the last full size before editing branches.
             rebuilding = true;
@@ -837,7 +840,7 @@ public:
             }
             fit(partial());
         }
-        if (rebuilding && focused && prior && prior->isVisibleTo(this))
+        if (rebuilding && prior && prior->isVisibleTo(this))
             prior->setFocus();
         rebuilding = false;
         updateMap();
@@ -3393,12 +3396,9 @@ private:
     {
         const auto operation = args[3];
         const auto guard = args.mid(7);
-        const auto valid = [owner = snapshot["layout"].toObject()["instance"].toObject()](const QJsonObject &target) {
-            return target["instance"] == owner && destinationId(paneId(target)) && target["occupant"] == "1" &&
-                   destinationId(target["run"].toString()) && destinationId(target["attempt"].toString());
-        };
+        const auto owner = snapshot["layout"].toObject()["instance"].toObject();
         const auto target = reply["target"].toObject();
-        if (reply["operation"] == operation && valid(target)) {
+        if (reply["operation"] == operation && launchTarget(target, owner)) {
             unconfirmedLayout = "Independent shell recorded · Input not requested. Check Operations for " + operation;
             run(QStringList{"tabs"} + guard, paneId(target), issued, {}, false, {}, {}, {reply, {}, true});
             return;
@@ -3409,9 +3409,9 @@ private:
         notice->setText("Checking independent shell on the original keeper · " + operation);
         notice->show();
         fetch(this, QStringList{"inspect", operation} + guard,
-              [this, valid, operation, guard, diagnostic](const QJsonObject &receipt) {
+              [this, owner, operation, guard, diagnostic](const QJsonObject &receipt) {
             const auto opened = receipt["opened"].toObject();
-            if (receipt.size() != 1 || !valid(opened)) {
+            if (receipt.size() != 1 || !launchTarget(opened, owner)) {
                 unconfirmedLayout = "Independent shell not confirmed. Check Operations for " + operation + ". No retry sent.";
                 return error(unconfirmedLayout + (diagnostic.isEmpty() ? QString() : "\n" + diagnostic));
             }

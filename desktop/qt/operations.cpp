@@ -23,6 +23,26 @@
 #include <utility>
 
 namespace {
+bool canonicalId(const QString &text)
+{
+    static const QRegularExpression pattern("\\A[0-9a-f]{32}\\z");
+    return pattern.match(text).hasMatch() && text != QStringLiteral("00000000000000000000000000000000");
+}
+} // namespace
+
+bool launchTarget(const QJsonObject &target, const QJsonObject &instance)
+{
+    return target["instance"] == instance && target["occupant"] == "1" &&
+           canonicalId(target["pane"].toString()) && canonicalId(target["run"].toString()) &&
+           canonicalId(target["attempt"].toString());
+}
+
+namespace {
+bool opened(const QJsonObject &data, const QJsonObject &instance)
+{
+    return data.size() == 1 && launchTarget(data["opened"].toObject(), instance);
+}
+
 QString receipt(const QJsonObject &data, const QJsonObject &instance, const QString &operation)
 {
     const auto refusal = data["refused"].toString();
@@ -62,7 +82,7 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance, const QStr
     const auto opened = data["opened"].toObject();
     const auto changed = data["changed"].toObject();
     const auto created = data["created_space"].toObject();
-    if (opened["instance"] == instance)
+    if (data.size() == 1 && launchTarget(opened, instance))
         return "Launch recorded. Check the live desk for current status.\nPane: " + opened["pane"].toString() +
                " · Occupant " + opened["occupant"].toString() +
                "\nRun: " + opened["run"].toString() + "\nAttempt: " + opened["attempt"].toString();
@@ -305,8 +325,7 @@ private:
         proposal = {};
         finish->hide();
         const auto operation = id->text();
-        static const QRegularExpression pattern("\\A[0-9a-f]{32}\\z");
-        const bool valid = pattern.match(operation).hasMatch() && operation != QString(32, '0');
+        const bool valid = canonicalId(operation);
         const auto &owner = selectedOwner;
         const auto ticket = tickets.value(operation);
         const bool conflict = (owners.contains(operation) && owners.value(operation) != owner) ||
@@ -359,7 +378,7 @@ private:
         ok->setObjectName("dismissConfirm");
         confirm->setDefaultButton(QMessageBox::Cancel);
         connect(confirm, &QMessageBox::finished, this, [this, confirm, ok, operation, owner, reviewed = revision] {
-            if (confirm->clickedButton() != ok || reviewed != revision)
+            if (confirm->clickedButton() != ok || reviewed != revision || QApplication::activeModalWidget() != this)
                 return;
             busy(true);
             fetch(this, {"reminders", "dismiss", operation, owner["boot"].toString(), owner["keeper"].toString()},
@@ -378,7 +397,9 @@ private:
         const auto operation = id->text();
         busy(true);
         details->setPlainText(authority + "Checking the original operation…");
-        fetch(this, QStringList{"inspect", operation} + guard(), [this, operation](const QJsonObject &data) {
+        fetch(this, QStringList{"inspect", operation} + guard(), [this, operation, issued = revision](const QJsonObject &data) {
+            if (issued != revision || QApplication::activeModalWidget() != this)
+                return busy(false);
             if (readOnly || data["refused"] != "missing" || !tickets.contains(operation)
                 || unresolved.contains(operation) || tickets.value(operation)["instance"] != instance) {
                 busy(false);
@@ -392,8 +413,9 @@ private:
                 ask->setWindowTitle("Verify starting folder");
                 ask->setLabelText("Original absolute folder path · Checked against the private fingerprint. Nothing will start.");
                 ask->setOkButtonText("Check folder");
-                connect(ask, &QDialog::finished, this, [this, operation, ask](int result) {
-                    if (result != QDialog::Accepted || !ask->textValue().startsWith('/'))
+                connect(ask, &QDialog::finished, this, [this, operation, ask, issued](int result) {
+                    if (result != QDialog::Accepted || issued != revision || QApplication::activeModalWidget() != this ||
+                        !ask->textValue().startsWith('/'))
                         return busy(false);
                     reviewFinish(operation, {"--cwd", ask->textValue()});
                 });
@@ -407,7 +429,9 @@ private:
     void reviewFinish(const QString &operation, const QStringList &folder)
     {
         details->setPlainText(authority + "Checking the original shell, placement and keeper reservation…");
-        fetch(this, QStringList{"finish-review", operation} + folder + guard(), [this, operation](const QJsonObject &plan) {
+        fetch(this, QStringList{"finish-review", operation} + folder + guard(), [this, operation, issued = revision](const QJsonObject &plan) {
+            if (issued != revision || QApplication::activeModalWidget() != this)
+                return busy(false);
             busy(false);
             const auto ticket = tickets.value(operation);
             if (operation != id->text() || plan["operation"] != operation || plan["instance"] != instance
@@ -449,18 +473,30 @@ private:
         ok->setObjectName("finishConfirm");
         confirm->setDefaultButton(QMessageBox::Cancel);
         connect(confirm, &QMessageBox::finished, this, [this, confirm, ok, operation, token, reviewed = revision] {
-            if (confirm->clickedButton() != ok || reviewed != revision)
+            if (confirm->clickedButton() != ok || reviewed != revision || QApplication::activeModalWidget() != this)
                 return;
             QStringList args{"finish", operation, token};
             if (tickets.value(operation)["needsDirectory"].toBool())
                 args << "--cwd" << proposal["cwd"].toString();
             busy(true);
             details->setPlainText(authority + "Rechecking and finishing this request… Keep the ID until confirmed.");
-            fetch(this, args + guard(), [this](const QJsonObject &result) {
-                busy(false);
-                details->setPlainText(authority + (result["opened"].isObject()
-                    ? receipt(result, instance, id->text())
-                    : "Launch not confirmed. Inspect the original operation again. No retry was sent."));
+            fetch(this, args + guard(), [this, operation, issued = revision](const QJsonObject &result) {
+                if (issued != revision || !isVisible()) return busy(false);
+                if (opened(result, instance)) {
+                    busy(false);
+                    details->setPlainText(authority + receipt(result, instance, operation));
+                    return;
+                }
+                // Do not enter lookup(): a missing receipt here is not a new
+                // invitation to supply a folder or finish the same request.
+                details->setPlainText(authority + "Checking the original operation. No retry sent.");
+                fetch(this, QStringList{"inspect", operation} + guard(), [this, operation, issued](const QJsonObject &data) {
+                    if (issued != revision) return busy(false);
+                    busy(false);
+                    details->setPlainText(authority + (opened(data, instance)
+                        ? "Checked original operation · No retry sent.\n" + receipt(data, instance, operation)
+                        : "Launch not confirmed. Inspect the original operation again. No retry was sent."));
+                });
             });
         });
         confirm->open();

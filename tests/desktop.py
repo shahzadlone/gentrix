@@ -17,6 +17,24 @@ from storage import ReceiptDesk, interrupt_before_dispatch
 
 class OperationDesk(ReceiptDesk):
     def test_finish_after_verified_absence_leaves_focus_on_the_origin(self):
+        self.finish_split('direct')
+
+    def test_lost_finish_reply_inspects_only_the_original_operation(self):
+        self.finish_split('lost')
+
+    def test_lost_finish_and_inspection_need_manual_review(self):
+        self.finish_split('unknown')
+
+    def test_finish_inspection_cannot_fill_a_reselected_operation(self):
+        self.finish_split('changed')
+
+    def test_close_during_finish_inspection_preserves_the_private_reminder(self):
+        self.finish_split('closed')
+
+    def test_background_split_preserves_the_draft_without_stealing_a_peers_input(self):
+        self.finish_split('background')
+
+    def finish_split(self, mode):
         pane = self.cli('open', '--', '/bin/sh', '-i')
         layout = json.loads(self.cli('tabs'))['layout']
         owner = layout['instance']
@@ -26,7 +44,7 @@ class OperationDesk(ReceiptDesk):
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([self.bin / 'gentrix-qt-test', '--finish', pane, op], cwd=self.root, env=env, timeout=30, check=True)
+        sp.run([self.bin / 'gentrix-qt-test', '--finish', pane, op, mode], cwd=self.root, env=env, timeout=30, check=True)
         target = json.loads(self.cli('inspect', op))['opened']
         self.assertEqual(self.status(target['pane'])['grants']['writer']['generation'], '0')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
@@ -44,7 +62,7 @@ class OperationDesk(ReceiptDesk):
         ticket = interrupt_before_dispatch(self, 'allocate', owner['boot'], owner['keeper'], layout['space'],
                                            layout['revision'], '--cwd', folder, '--review', preview['directory']['review'])
         op = ticket['operation']
-        sp.run([self.bin / 'gentrix-qt-test', '--finish', pane, op, folder], cwd=self.root,
+        sp.run([self.bin / 'gentrix-qt-test', '--finish', pane, op, 'direct', folder], cwd=self.root,
                env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=30, check=True)
         target = json.loads(self.cli('inspect', op))['opened']
         status = self.status(target['pane'])

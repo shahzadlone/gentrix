@@ -18708,7 +18708,8 @@ private slots:
             auto *finish = dialog->findChild<QPushButton *>("finishRequest");
             QTRY_VERIFY(id->text() == panes[2] && inspect->isEnabled());
             QVERIFY(!finish->isVisible());
-            const bool folder = panes.size() == 4;
+            const auto mode = panes[3];
+            const bool folder = panes.size() == 5;
             const auto verify = [&](const QString &directory) {
                 inspect->click();
                 if (!folder || readOnly)
@@ -18723,11 +18724,29 @@ private slots:
                 QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
             };
             if (folder && !readOnly) {
+                inspect->click();
+                QVERIFY(holdClient(qApp, "inspect"));
+                QDialog newer(dialog);
+                newer.open();
+                QTRY_VERIFY(inspect->isEnabled());
+                QCOMPARE(QApplication::activeModalWidget(), &newer);
+                newer.reject();
+                inspect->click();
+                QTRY_VERIFY(QApplication::activeModalWidget() != dialog);
+                auto *prompt = QApplication::activeModalWidget();
+                QVERIFY(prompt && prompt->objectName() == "originalDirectory");
+                id->clear();
+                id->setText(panes[2]);
+                auto *path = prompt->findChild<QLineEdit *>();
+                path->setText(panes[4]);
+                QTest::keyClick(path, Qt::Key_Return);
+                QTRY_VERIFY(inspect->isEnabled());
+                QVERIFY(!finish->isVisible() && !holdClient(qApp, "finish-review"));
                 verify("/");
                 QTRY_VERIFY(inspect->isEnabled() && details->toPlainText().contains("could not be verified"));
                 QVERIFY(!finish->isVisible());
             }
-            verify(panes.value(3));
+            verify(panes.value(4));
             QTRY_VERIFY(inspect->isEnabled());
             if (readOnly) {
                 QVERIFY(!finish->isVisible() && details->toPlainText().contains("No reservation found"));
@@ -18739,7 +18758,7 @@ private slots:
             QTest::keyClicks(id, "a");
             QVERIFY(!finish->isVisible());
             id->setText(panes[2]);
-            verify(panes.value(3));
+            verify(panes.value(4));
             QTRY_VERIFY(finish->isVisible());
             finish->click();
             auto *confirm = QApplication::activeModalWidget();
@@ -18755,8 +18774,19 @@ private slots:
             confirm->findChild<QPushButton *>("finishConfirm")->click();
             QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
             QVERIFY(!finish->isVisible() && inspect->isEnabled());
-            verify(panes.value(3));
+            verify(panes.value(4));
             QTRY_VERIFY(finish->isVisible());
+            finish->click();
+            confirm = QApplication::activeModalWidget();
+            QVERIFY(confirm && confirm->objectName() == "finishReview");
+            {
+                QDialog peer(dialog);
+                peer.open();
+                confirm->findChild<QPushButton *>("finishConfirm")->click();
+                QCOMPARE(QApplication::activeModalWidget(), &peer);
+                QVERIFY(!holdClient(qApp, "finish"));
+                peer.reject();
+            }
             finish->click();
             confirm = QApplication::activeModalWidget();
             QVERIFY(confirm && confirm->objectName() == "finishReview");
@@ -18764,16 +18794,63 @@ private slots:
             if (!capture.isEmpty())
                 QVERIFY(confirm->grab().save(capture + ".finish.png", "PNG"));
             QTest::mouseClick(confirm->findChild<QPushButton *>("finishConfirm"), Qt::LeftButton);
-            QTRY_VERIFY(details->toPlainText().contains("Launch recorded"));
-            QVERIFY(!finish->isVisible());
-            inspect->click();
-            QTRY_VERIFY(inspect->isEnabled() && details->toPlainText().contains("Launch recorded"));
-            QVERIFY(!finish->isVisible());
-            QTest::keyClick(dialog, Qt::Key_Escape);
+            auto *launch = holdClient(qApp, "finish");
+            QVERIFY(launch && launch->arguments()[1] == panes[2]);
+            const auto guard = launch->arguments().sliced(launch->arguments().size() - 3);
+            QVERIFY(guard.first() == "--instance" && details->toPlainText().contains(guard[1]) && details->toPlainText().contains(guard[2]));
+            const bool lost = mode != "direct";
+            QLineEdit other;
+            bool inspected = false;
+            if (lost) launch->closeReadChannel(QProcess::StandardOutput);
+            connect(launch, &QProcess::finished, desk.get(), [&, guard] {
+                auto *lookup = holdClient(qApp, "inspect");
+                QCOMPARE(bool(lookup), lost);
+                if (!lookup) return;
+                QCOMPARE(lookup->arguments(), QStringList({"inspect", panes[2]}) + guard);
+                QVERIFY(!inspect->isEnabled() && !finish->isVisible());
+                if (mode == "unknown") lookup->closeReadChannel(QProcess::StandardOutput);
+                if (mode == "changed") {
+                    id->clear();
+                    id->setText(panes[2]);
+                }
+                if (mode == "closed" || mode == "background") QTest::keyClick(dialog, Qt::Key_Escape);
+                if (mode == "background") other.show();
+                inspected = true;
+            });
+            if (mode == "closed" || mode == "background") {
+                QTRY_VERIFY(!QApplication::activeModalWidget());
+                if (mode == "background") {
+                    QVERIFY(QTest::qWaitForWindowActive(&other));
+                    QTRY_COMPARE(desk->findChildren<QPlainTextEdit *>().size(), 2);
+                    QVERIFY(other.hasFocus());
+                    QTest::keyClicks(QApplication::focusWidget(), "elsewhere");
+                    QCOMPARE(other.text(), "elsewhere");
+                    QCOMPARE(desk->focusWidget(), origin);
+                    other.close();
+                }
+            } else {
+                QTRY_VERIFY(inspect->isEnabled());
+                QVERIFY(!finish->isVisible() && !holdClient(qApp, "inspect") && !holdClient(qApp, "finish"));
+                const auto report = details->toPlainText();
+                if (mode == "changed") {
+                    QVERIFY(report.contains("Inspect the exact operation") && !report.contains("Launch recorded"));
+                } else if (mode == "unknown") {
+                    QVERIFY(report.contains("Launch not confirmed") && report.contains("No retry"));
+                } else {
+                    QVERIFY(report.contains("Launch recorded"));
+                    QCOMPARE(report.contains("Checked original operation"), lost);
+                }
+                if (!capture.isEmpty() && lost) QVERIFY(dialog->grab().save(capture + ".finish-" + mode + ".png", "PNG"));
+                inspect->click();
+                QTRY_VERIFY(inspect->isEnabled() && details->toPlainText().contains("Launch recorded"));
+                QVERIFY(!finish->isVisible());
+                QTest::keyClick(dialog, Qt::Key_Escape);
+            }
+            QCOMPARE(inspected, lost);
             desk->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
-            QTRY_VERIFY(origin->hasFocus());
-            QTest::keyClicks(origin, "-after > proof");
+            QTRY_COMPARE(QApplication::focusWidget(), origin);
+            QTest::keyClicks(QApplication::focusWidget(), "-after > proof");
             QTest::keyClick(origin, Qt::Key_Return);
             QTRY_VERIFY(QFile::exists("proof"));
             QTRY_COMPARE(desk->findChildren<QPlainTextEdit *>().size(), 2);
@@ -20536,7 +20613,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "newFolder"});
     if (test.panes.size() == 4 && test.panes.first() == "--starting-folder")
         return QTest::qExec(&test, QStringList{app.applicationName(), "startingFolder"});
-    if ((test.panes.size() == 3 || test.panes.size() == 4) && test.panes.first() == "--finish")
+    if ((test.panes.size() == 4 || test.panes.size() == 5) && test.panes.first() == "--finish")
         return QTest::qExec(&test, QStringList{app.applicationName(), "finishRequest"});
     if (test.panes.size() == 7 && test.panes.first() == "--operation-scope")
         return QTest::qExec(&test, QStringList{app.applicationName(), "operationScope"});
