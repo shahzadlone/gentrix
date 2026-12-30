@@ -10262,6 +10262,101 @@ private slots:
         }
     }
 
+    static void keepSnapshots(QWidget *desk, QPlainTextEdit *origin, QTreeWidget *&tree, QPlainTextEdit *body)
+    {
+        QPointer<QWidget> first = body->window();
+        auto *menu = desk->findChild<QToolButton *>("keptFiles");
+        auto *keep = first->findChild<QPushButton *>("keepFile");
+        QVERIFY(keep && keep->isEnabled() && menu && !menu->isVisible());
+        const auto raw = body->toPlainText();
+        const auto selection = body->textCursor().selectedText();
+        QTest::keyClick(keep, Qt::Key_Space);
+        QTRY_VERIFY(!QApplication::activeModalWidget() && menu->isVisible());
+        QVERIFY(first && first->isVisible() && !first->isModal() && first->parentWidget() == desk);
+        QVERIFY(first->findChild<QLabel *>("filePreviewState")->text().contains("Not live"));
+        QCOMPARE(body->textCursor().selectedText(), selection);
+        QCOMPARE(menu->menu()->actions().size(), 1);
+        auto *files = desk->findChild<QPushButton *>("files");
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        QTest::keyClick(files, Qt::Key_Space);
+        QTRY_VERIFY(origin->hasFocus() && !files->isChecked());
+        QTest::keyClicks(origin, "x");
+        QTRY_VERIFY(origin->toPlainText().contains("echo source-draftx"));
+        QTest::keyClick(origin, Qt::Key_Backspace);
+        QTRY_VERIFY(!origin->toPlainText().contains("echo source-draftx"));
+        QVERIFY(first && first->isVisible() && body->toPlainText() == raw);
+        QTest::keyClick(files, Qt::Key_Space);
+        const auto firstItem = [desk] {
+            auto *rows = desk->findChild<QTreeWidget *>("filesTree");
+            return rows && rows->isEnabled() ? rows->findItems("first.txt", Qt::MatchRecursive | Qt::MatchExactly).value(0) : nullptr;
+        };
+        QTRY_VERIFY(firstItem());
+        tree = firstItem()->treeWidget();
+        QCOMPARE(tree->currentItem(), firstItem());
+        QTest::keyClick(tree, Qt::Key_Return);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        keep = QApplication::activeModalWidget()->findChild<QPushButton *>("keepFile");
+        QTRY_VERIFY(keep->isVisible() && keep->text() == "Show kept snapshot");
+        QTest::keyClick(keep, Qt::Key_Space);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(menu->menu()->actions().size(), 1);
+        QCOMPARE(body->textCursor().selectedText(), selection);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        QSaveFile replacement("Tree A/work/notes/first.txt");
+        QVERIFY(replacement.open(QIODevice::WriteOnly) && replacement.write("new snapshot") > 0 && replacement.commit());
+        QTest::keyClick(tree, Qt::Key_Return);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *refused = QApplication::activeModalWidget();
+        QTRY_VERIFY(refused->findChild<QLabel *>("filePreviewState")->text().contains("changed"));
+        QVERIFY(!refused->findChild<QPushButton *>("keepFile")->isVisible());
+        QTest::keyClick(refused, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->findChild<QPushButton *>("changesRefresh")->click();
+        QTRY_VERIFY(firstItem());
+        tree = firstItem()->treeWidget();
+        QVERIFY(!tree->currentItem());
+        for (int i = 0; i < 4; ++i) {
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk));
+            auto *item = i ? tree->findItems(QString("zz-0%1-").arg(i), Qt::MatchStartsWith).value(0) : firstItem();
+            QVERIFY(item);
+            tree->setCurrentItem(item);
+            QTest::keyClick(tree, Qt::Key_Return);
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *preview = QApplication::activeModalWidget();
+            keep = preview->findChild<QPushButton *>("keepFile");
+            QTRY_VERIFY(keep->isVisible());
+            if (i == 0) QCOMPARE(preview->findChild<QPlainTextEdit *>("fileText")->toPlainText(), "new snapshot");
+            if (i == 3) {
+                QVERIFY(!keep->isEnabled() && preview->findChild<QLabel *>("filePreviewState")->text().contains("Close one"));
+                QTest::keyClick(preview, Qt::Key_Escape);
+            } else {
+                QVERIFY(keep->isEnabled() && keep->text() == "Keep snapshot");
+                QTest::keyClick(keep, Qt::Key_Space);
+            }
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+        }
+        QCOMPARE(menu->menu()->actions().size(), 4);
+        QCOMPARE(body->toPlainText(), raw);
+        QCOMPARE(body->textCursor().selectedText(), selection);
+        first->showMinimized();
+        QTRY_VERIFY(first->isMinimized());
+        menu->menu()->actions().first()->trigger();
+        QTRY_VERIFY(!first->isMinimized() && first->isActiveWindow());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(first->grab().save(capture + ".kept.png", "PNG"));
+        QTest::keyClick(body, Qt::Key_Escape);
+        QTRY_VERIFY(!first && menu->menu()->actions().size() == 3);
+        for (auto *view : desk->findChildren<QDialog *>("keptFilePreview", Qt::FindDirectChildrenOnly)) view->close();
+        QTRY_VERIFY(menu->menu()->actions().isEmpty() && !menu->isVisible());
+        QTRY_VERIFY(!desk->findChild<QPlainTextEdit *>("fileText"));
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        tree->setCurrentItem(firstItem());
+    }
+
     void projectOriginals()
     {
         const bool move = panes[5] == "move";
@@ -10338,7 +10433,9 @@ private slots:
         QTRY_VERIFY(fileText->toPlainText().contains("read on request A"));
         previewMarkdown(fileText, "read on request A", true);
         if (QTest::currentTestFailed()) return;
-        QTest::keyClick(fileText, Qt::Key_Escape);
+        if (move) QTest::keyClick(fileText, Qt::Key_Escape);
+        else keepSnapshots(desk.get(), origin, tree, fileText);
+        if (QTest::currentTestFailed()) return;
         QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));

@@ -16,6 +16,7 @@ class QComboBox;
 class QScrollArea;
 class ChangeSearch;
 class ProjectFiles;
+class KeptFiles;
 
 struct FilePosition {
     struct Folder {
@@ -66,6 +67,7 @@ private:
     QCache<QString, ChangePosition> positions{64};
     QCache<QString, FilePosition> trees{32};
     ProjectFiles *browser = nullptr;
+    KeptFiles *kept;
     ChangeSearch *review = nullptr;
     QCheckBox *pinRoot;
     QLabel *context;

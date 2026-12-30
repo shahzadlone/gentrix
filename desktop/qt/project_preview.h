@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fetch.h"
+#include "kept_files.h"
 #include "private_markdown.h"
 #include "preview_find.h"
 #include "visible_message.h"
@@ -9,6 +10,7 @@
 #include <QHBoxLayout>
 #include <QStackedWidget>
 #include <QDialog>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QPlainTextEdit>
@@ -19,7 +21,8 @@ class ProjectPreview final : public QDialog {
 public:
     enum Source { Stored, Working, File };
     ProjectPreview(QWidget *parent, const QStringList &guard, const QString &id, const QString &pin,
-                   const QString &source, const QJsonObject &selection, Source type, const QString &mode = {}) : QDialog(parent)
+                   const QString &source, const QJsonObject &selection, Source type, const QString &mode = {},
+                   KeptFiles *kept = nullptr) : QDialog(parent)
     {
         const bool working = type != Stored;
         const bool file = type == File;
@@ -64,6 +67,15 @@ public:
         format->hide();
         bar->addWidget(format);
         bar->addWidget(find);
+        QPushButton *keep = nullptr;
+        if (kept) {
+            keep = new QPushButton;
+            keep->setAutoDefault(false);
+            keep->setObjectName("keepFile");
+            keep->hide();
+            keep->installEventFilter(search);
+            bar->addWidget(keep);
+        }
         bar->addStretch();
         auto *close = new QPushButton("Close");
         for (QWidget *control : QList<QWidget *>{this, origin, state, format, find, close})
@@ -74,7 +86,7 @@ public:
         open();
         const auto command = file ? QStringList{"files-read", id} : QStringList{working ? "working-read" : "staged-read", id, pin};
         fetch(this, command + guard,
-              [id, pin, selection, working, file, mode, state, body, pages, format, note, find](const QJsonObject &data) {
+              [=, this](const QJsonObject &data) {
             if (data["project"] != id || (!file && data["pin"] != pin) || data["selection"] != selection ||
                 (!working && data["mode"] != mode) || !data["size"].isString()) {
                 const bool stale = data["refused"] == "stale";
@@ -98,6 +110,10 @@ public:
                 state->setText(size + (working ? "Working file · UTF-8 text" : mode == "120000" ? "Symbolic link target text only" : "Stored UTF-8 text"));
                 const auto text = visibleMessage(data["content"].toString());
                 body->setPlainText(text);
+                if (kept) {
+                    const QJsonObject key{{"instance", QJsonArray::fromStringList(guard)}, {"project", id}, {"selection", selection}};
+                    kept->offer(this, keep, state, key, source);
+                }
                 find->setEnabled(!text.isEmpty());
                 if (mode != "120000" && !text.isEmpty()) {
                     format->show();

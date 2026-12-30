@@ -16,8 +16,8 @@
 class ProjectFiles final : public QWidget {
 public:
     ProjectFiles(const QString &project, const QStringList &instance, FilePosition &position, std::function<bool(const QString &)> verify,
-                 const QJsonObject &destination)
-        : id(project), guard(instance), saved(position), hidden(position.hidden), verifyRoot(std::move(verify)), expected(destination["version"].toString())
+                 const QJsonObject &destination, KeptFiles *kept)
+        : kept(kept), id(project), guard(instance), saved(position), hidden(position.hidden), verifyRoot(std::move(verify)), expected(destination["version"].toString())
     {
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(0, 0, 0, 0);
@@ -108,6 +108,8 @@ public:
     }
 
 private:
+    KeptFiles *const kept;
+
     bool eventFilter(QObject *object, QEvent *event) override
     {
         if (object != tree || (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride)) return false;
@@ -245,7 +247,7 @@ private:
         } else if (row["kind"] == "folder") {
             item->setExpanded(!item->isExpanded());
         } else if (row["kind"] == "file" && row["key"].isObject()) {
-            new ProjectPreview(this, guard, id, {}, root + "\nFile: " + path(item), row["key"].toObject(), ProjectPreview::File);
+            new ProjectPreview(this, guard, id, {}, root + "\nFile: " + path(item), row["key"].toObject(), ProjectPreview::File, {}, kept);
         }
     }
 

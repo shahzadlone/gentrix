@@ -863,6 +863,8 @@ ProjectInspector::ProjectInspector(std::function<void()> close, std::function<vo
     context->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     context->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     scope->addWidget(context, 1);
+    kept = new KeptFiles;
+    scope->addWidget(kept, 0, Qt::AlignTop);
     column->addLayout(scope);
     connect(pinRoot, &QCheckBox::toggled, this, [this](bool checked) {
         if (checked) {
@@ -1005,7 +1007,7 @@ void ProjectInspector::refresh()
             *position = {};
             position->hidden = hiddenNames->isChecked();
         }
-        browser = new ProjectFiles(id, guard, *position, [this](const QString &root) { return verified(root); }, destination);
+        browser = new ProjectFiles(id, guard, *position, [this](const QString &root) { return verified(root); }, destination, kept);
         scroll->setWidget(browser);
         return;
     }
