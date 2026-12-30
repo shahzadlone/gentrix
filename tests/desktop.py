@@ -2022,6 +2022,12 @@ if sys.argv[1] == 'changed':
         def add(label):
             folder = self.root / ('Tree ' + label) / 'work'
             folder.mkdir(parents=True)
+            env = dict(self.env, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null')
+            sp.run(['/usr/bin/git', 'init', '-q', '-b', 'review/' + label], cwd=folder, env=env, timeout=5, check=True)
+            file = folder / ('selected-' + label)
+            file.write_text('index ' + label + '\n')
+            sp.run(['/usr/bin/git', 'add', '--', file.name], cwd=folder, env=env, timeout=5, check=True)
+            file.write_text('working bytes ' + label + '\n')
             return self.cli('project-add', folder, json.loads(self.cli('project-review', folder))['review'])
         a, b = add('A'), add('B')
         one = self.cli('project-open', a, home)

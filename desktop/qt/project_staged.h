@@ -15,17 +15,14 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
-class ProjectStaged final : public QDialog {
+class ProjectStaged final : public QWidget {
 public:
     ProjectStaged(QWidget *parent, const QStringList &guard, const QString &id, const QString &root,
-                  const QString &pin, const QJsonValue &base) : QDialog(parent)
+                  const QString &pin, const QJsonValue &base, bool embedded) : QWidget(parent)
     {
-        setAttribute(Qt::WA_DeleteOnClose);
-        setObjectName("projectStaged");
-        setWindowTitle("Projects · Staged changes and conflicts");
-        resize(940, 600);
         auto *box = new QVBoxLayout(this);
-        auto *origin = new QLabel("Root: " + visibleMessage(root) + "\nBase: " + base.toString("Unborn branch · empty tree"));
+        const auto source = "Root: " + visibleMessage(root) + "\nBase: " + base.toString("Unborn branch · empty tree");
+        auto *origin = new QLabel(embedded ? "Root: " + visibleMessage(root) : source);
         auto *status = new QLabel("Checking the checkout and reading its index…");
         status->setObjectName("stagedStatus");
         for (auto *label : {origin, status}) {
@@ -33,6 +30,10 @@ public:
             label->setWordWrap(true);
             label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
             box->addWidget(label);
+        }
+        if (embedded) {
+            box->setContentsMargins(0, 0, 0, 0);
+            origin->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         }
         auto *rows = new QTreeWidget;
         rows->setObjectName("stagedRows");
@@ -47,7 +48,7 @@ public:
         details->setAccessibleName("Selected path and Git objects, read only");
         details->setReadOnly(true);
         details->setTabChangesFocus(true);
-        box->addWidget(details, 1);
+        if (!embedded) box->addWidget(details, 1);
         auto *side = new QComboBox;
         side->setObjectName("stagedSide");
         side->setAccessibleName("Index version to read privately");
@@ -64,7 +65,17 @@ public:
         compare->setObjectName("stagedCompare");
         compare->setAutoDefault(false);
         compare->setEnabled(false);
-        connect(rows, &QTreeWidget::itemSelectionChanged, details, [rows, side, read, pair, compare, details] {
+        if (embedded) {
+            read->setAccessibleName(read->text());
+            compare->setAccessibleName(compare->text());
+            read->setText("Read…");
+            compare->setText("Compare…");
+            for (auto *choice : {side, pair}) {
+                choice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+                choice->setMinimumContentsLength(4);
+            }
+        }
+        connect(rows, &QTreeWidget::itemSelectionChanged, details, [this, rows, side, read, pair, compare, details, embedded, source] {
             pair->clear();
             pair->setEnabled(false);
             compare->setEnabled(false);
@@ -115,23 +126,33 @@ public:
             read->setEnabled(side->isEnabled());
             if (!side->isEnabled())
                 text += "\n\nNo readable blob on this path. Submodule commits are not opened.";
+            if (embedded) text += "\n\n" + source + "\nIndex: " + index;
             details->setPlainText(text);
         });
         auto *notice = new QLabel("Index only. Unstaged edits, untracked files and changes inside submodules are not checked. "
                                   "Only exact renames are paired. Paths use escapes for controls and unsupported bytes.");
         notice->setWordWrap(true);
+        if (embedded) notice->setText("Index only · exact renames. Working files are not checked.");
         box->addWidget(notice);
-        auto *close = new QPushButton("Close");
-        connect(close, &QPushButton::clicked, this, &QDialog::reject);
         auto *bar = new QHBoxLayout;
+        box->addLayout(bar);
         bar->addWidget(side);
         bar->addWidget(read);
-        bar->addSpacing(12);
+        if (embedded) {
+            bar = new QHBoxLayout;
+            box->addLayout(bar);
+        } else {
+            bar->addSpacing(12);
+        }
         bar->addWidget(pair);
         bar->addWidget(compare);
-        bar->addStretch();
-        bar->addWidget(close);
-        box->addLayout(bar);
+        if (embedded) box->addWidget(details, 1);
+        if (!embedded) {
+            auto *close = new QPushButton("Close");
+            connect(close, &QPushButton::clicked, parent, &QWidget::close);
+            bar->addStretch();
+            bar->addWidget(close);
+        }
         connect(compare, &QPushButton::clicked, this, [this, rows, pair, id, pin, guard, root] {
             const auto *item = rows->currentItem();
             if (!item || !item->isSelected() || pair->currentIndex() < 0)
@@ -155,8 +176,7 @@ public:
             new ProjectPreview(this, guard, id, pin, visibleMessage(root) + "\n" + side->currentText() + ": " + path,
                                selection, choice["mode"].toString());
         });
-        open();
-        fetch(this, QStringList{"staged", id, pin} + guard, [this, status, origin, rows, id, pin, base](const QJsonObject &data) {
+        fetch(this, QStringList{"staged", id, pin} + guard, [this, status, origin, rows, id, pin, base, embedded](const QJsonObject &data) {
             if (data["pin"] != pin || data["project"] != id || data["base"] != base || !data["changes"].isArray()) {
                 const auto issue = data["refused"].toString();
                 status->setText(issue == "busy" ? "Git index locked. Wait for the writer to finish, then reopen."
@@ -166,7 +186,7 @@ public:
                 return;
             }
             index = data["index"].toString();
-            origin->setText(origin->text() + "\nIndex: " + data["index"].toString("Not created yet"));
+            if (!embedded) origin->setText(origin->text() + "\nIndex: " + data["index"].toString("Not created yet"));
             int conflicts = 0;
             const auto changes = data["changes"].toArray();
             for (const auto &value : changes) {
@@ -182,7 +202,7 @@ public:
                 : QString("Staged changes: %1 · Unmerged paths: %2").arg(changes.size() - conflicts).arg(conflicts));
             if (!changes.isEmpty()) {
                 rows->setCurrentItem(rows->topLevelItem(0));
-                rows->setFocus();
+                if (!embedded) rows->setFocus();
             }
         });
     }

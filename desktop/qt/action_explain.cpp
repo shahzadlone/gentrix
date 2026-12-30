@@ -52,6 +52,9 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 "None. Reads question identifiers and timestamps, not text. No answers, approvals or dismissals.", close};
     if (id == "gents.read")
         return {"Configured local Gents client · No session chosen", {"gents.read"}, none, close};
+    if (id == "changes")
+        return {pane + (scope.project.isEmpty() ? QString(" · No saved project") : " · Project " + scope.project), {},
+                "Read-only Git snapshots follow the active project. Text and diffs require a separate selection.", "Toggle Changes again to close the panel."};
     if (id == "projects")
         return {"Local catalog · Launch destination: " + space, {"project.inspect"}, none, close, "project.inspect"};
     if (id == "map")

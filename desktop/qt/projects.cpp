@@ -6,6 +6,7 @@
 #include "project_preview.h"
 #include "project_diff.h"
 #include "project_staged.h"
+#include "rail_width.h"
 
 #include <QCoreApplication>
 #include <QDialog>
@@ -21,6 +22,8 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScrollArea>
+#include <QShortcut>
 #include <QSet>
 #include <QStackedWidget>
 #include <QSysInfo>
@@ -266,11 +269,11 @@ private:
             if (!pin.isEmpty()) {
                 working->setEnabled(true);
                 connect(working, &QPushButton::clicked, dialog, [this, dialog, id, root, pin, base = snapshot["commit"]] {
-                    showWorking(dialog, id, root, pin, base);
+                    openChanges(dialog, guard, id, root, pin, base, true);
                 });
                 staged->setEnabled(true);
                 connect(staged, &QPushButton::clicked, dialog, [this, dialog, id, root, pin, base = snapshot["commit"]] {
-                    new ProjectStaged(dialog, guard, id, root, pin, base);
+                    openChanges(dialog, guard, id, root, pin, base, false);
                 });
             }
             const bool linked = admin != common;
@@ -283,15 +286,33 @@ private:
         });
     }
 
-    void showWorking(QWidget *parent, const QString &id, const QString &root, const QString &pin, const QJsonValue &base)
+    static void openChanges(QWidget *parent, const QStringList &guard, const QString &id, const QString &root,
+                            const QString &pin, const QJsonValue &base, bool working)
     {
         auto *dialog = new QDialog(parent);
         dialog->setAttribute(Qt::WA_DeleteOnClose);
-        dialog->setObjectName("projectWorking");
-        dialog->setWindowTitle("Projects · Working files");
-        dialog->resize(840, 510);
+        dialog->setObjectName(working ? "projectWorking" : "projectStaged");
+        dialog->setWindowTitle(working ? "Projects · Working files" : "Projects · Staged changes and conflicts");
+        dialog->resize(working ? QSize(840, 510) : QSize(940, 600));
         auto *box = new QVBoxLayout(dialog);
-        auto *origin = note("Root: " + visibleMessage(root) + "\nBase: " + base.toString("Unborn branch"));
+        box->setContentsMargins(0, 0, 0, 0);
+        box->addWidget(listing(dialog, guard, id, root, pin, base, working, false));
+        dialog->open();
+    }
+
+public:
+    static QWidget *listing(QWidget *parent, const QStringList &guard, const QString &id, const QString &root,
+                            const QString &pin, const QJsonValue &base, bool working, bool embedded)
+    {
+        if (!working) return new ProjectStaged(parent, guard, id, root, pin, base, embedded);
+        auto *dialog = new QWidget(parent);
+        auto *box = new QVBoxLayout(dialog);
+        const auto source = "Root: " + visibleMessage(root) + "\nBase: " + base.toString("Unborn branch");
+        auto *origin = note(embedded ? "Root: " + visibleMessage(root) : source);
+        if (embedded) {
+            box->setContentsMargins(0, 0, 0, 0);
+            origin->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        }
         origin->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         box->addWidget(origin);
         auto *state = note("Reading local Git status without external helpers…");
@@ -301,6 +322,10 @@ private:
         rows->setObjectName("workingRows");
         rows->setAccessibleName("Working files reported by Git. Select a path for details.");
         rows->setHeaderLabels({"Working change", "Git XY", "Working mode", "Path"});
+        if (embedded) {
+            rows->setColumnHidden(2, true);
+            rows->header()->moveSection(3, 0);
+        }
         rows->setRootIsDecorated(false);
         rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
@@ -310,12 +335,18 @@ private:
         detail->setAccessibleName("Selected working path and Git status");
         detail->setReadOnly(true);
         detail->setTabChangesFocus(true);
-        box->addWidget(detail, 1);
+        if (!embedded) box->addWidget(detail, 1);
         auto *read = button("workingRead", "Read private text…");
         read->setEnabled(false);
         auto *compare = button("workingCompare", "Compare to index…");
         compare->setEnabled(false);
-        connect(rows, &QTreeWidget::itemSelectionChanged, detail, [rows, detail, read, compare] {
+        if (embedded) {
+            read->setAccessibleName(read->text());
+            compare->setAccessibleName(compare->text());
+            read->setText("Read…");
+            compare->setText("Compare…");
+        }
+        connect(rows, &QTreeWidget::itemSelectionChanged, detail, [rows, detail, read, compare, embedded] {
             auto *row = rows->currentItem();
             const bool selected = row && row->isSelected();
             const bool available = selected && row->data(0, Qt::UserRole).toJsonObject()["version"].isString();
@@ -323,16 +354,17 @@ private:
             compare->setEnabled(selected && row->data(0, Qt::UserRole + 1).isValid());
             detail->setPlainText(selected ? "Path: " + row->text(3) + "\nWorking change: " + row->text(0) +
                 " · Git XY: " + row->text(1) + " · Working mode: " + row->text(2) +
-                (available ? "" : "\nNo preview: requires one regular file, without links or mount crossings.") : QString());
+                (available ? "" : "\nNo preview: requires one regular file, without links or mount crossings.") +
+                (embedded ? "\n\n" + rows->accessibleDescription() : QString()) : QString());
         });
-        connect(read, &QPushButton::clicked, dialog, [this, dialog, rows, id, root, pin] {
+        connect(read, &QPushButton::clicked, dialog, [guard, dialog, rows, id, root, pin] {
             auto *item = rows->currentItem();
             if (!item || !item->isSelected()) return;
             const auto key = item->data(0, Qt::UserRole).toJsonObject();
             if (!key["version"].isString()) return;
             new ProjectPreview(dialog, guard, id, pin, visibleMessage(root) + "\nWorking file: " + item->text(3), key);
         });
-        connect(compare, &QPushButton::clicked, dialog, [this, dialog, rows, id, root, pin] {
+        connect(compare, &QPushButton::clicked, dialog, [guard, dialog, rows, id, root, pin] {
             const auto *item = rows->currentItem();
             if (!item || !item->isSelected()) return;
             const auto pair = item->data(0, Qt::UserRole + 1).toJsonObject();
@@ -341,18 +373,21 @@ private:
             const QJsonObject choice{{"path", key["path"]}, {"version", pair["version"]}};
             new ProjectDiff(dialog, guard, id, pin, visibleMessage(root) + "\nPath: " + item->text(3), choice, pair);
         });
-        box->addWidget(note("Git observation, not a clean-checkout guarantee. XY is index then working state, ?? is untracked. "
-                            "Staged-only paths, ignored files and edits inside submodules are not listed. Close and reopen to refresh."));
-        auto *close = button("workingClose", "Close");
+        box->addWidget(note(embedded ? "Working files only · No ignored files or edits inside submodules."
+            : "Git observation, not a clean-checkout guarantee. XY is index then working state, ?? is untracked. "
+              "Staged-only paths, ignored files and edits inside submodules are not listed. Close and reopen to refresh."));
         auto *bar = new QHBoxLayout;
         bar->addWidget(read);
         bar->addWidget(compare);
-        bar->addStretch();
-        bar->addWidget(close);
+        if (!embedded) {
+            auto *close = button("workingClose", "Close");
+            bar->addStretch();
+            bar->addWidget(close);
+            connect(close, &QPushButton::clicked, parent, &QWidget::close);
+        }
         box->addLayout(bar);
-        connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
-        dialog->open();
-        fetch(dialog, QStringList{"working", id, pin} + guard, [id, pin, base, rows, state, origin](const QJsonObject &data) {
+        if (embedded) box->addWidget(detail, 1);
+        fetch(dialog, QStringList{"working", id, pin} + guard, [id, pin, base, rows, state, origin, embedded, source](const QJsonObject &data) {
             if (data["project"] != id || data["pin"] != pin || data["base"] != base || !data["working"].isArray()) {
                 const auto why = data["refused"].toString();
                 state->setText(why == "busy" ? "Index locked. Wait for the writer to finish, then reopen."
@@ -362,7 +397,9 @@ private:
                     : "Working status unavailable. Verify this checkout and local Git support.");
                 return;
             }
-            origin->setText(origin->text() + "\nIndex: " + data["index"].toString("Not created yet"));
+            const auto evidence = source + "\nIndex: " + data["index"].toString("Not created yet");
+            if (embedded) rows->setAccessibleDescription(evidence);
+            else origin->setText(evidence);
             int untracked = 0, conflicts = 0;
             const auto entries = data["working"].toArray();
             for (const auto &entry : entries) {
@@ -387,11 +424,13 @@ private:
                 : QString("Unstaged: %1 · Unmerged: %2 · Untracked: %3").arg(entries.size() - conflicts - untracked).arg(conflicts).arg(untracked));
             if (!entries.isEmpty()) {
                 rows->setCurrentItem(rows->topLevelItem(0));
-                rows->setFocus();
+                if (!embedded) rows->setFocus();
             }
         });
+        return dialog;
     }
 
+private:
     void listWorktrees()
     {
         const auto id = selectedId();
@@ -776,6 +815,107 @@ private:
 };
 
 } // namespace
+
+ChangesPanel::ChangesPanel(std::function<void()> close)
+{
+    setObjectName("changesPanel");
+    setAccessibleName("Changes for the active pane’s saved project");
+    auto *across = new QHBoxLayout(this);
+    across->setContentsMargins(0, 0, 0, 0);
+    across->setSpacing(4);
+    across->addWidget(new RailWidth(this, Qt::LeftEdge));
+    auto *column = new QVBoxLayout;
+    across->addLayout(column, 1);
+    auto *header = new QHBoxLayout;
+    section = new QComboBox;
+    section->setObjectName("changesSection");
+    section->setAccessibleName("Changes to inspect");
+    section->addItems({"Working", "Staged"});
+    header->addWidget(section, 1);
+    auto *reload = button("changesRefresh", "Refresh");
+    auto *dismiss = button("changesClose", "Close");
+    header->addWidget(reload);
+    header->addWidget(dismiss);
+    column->addLayout(header);
+    scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setObjectName("changesScroll");
+    scroll->setFrameShape(QFrame::NoFrame);
+    column->addWidget(scroll, 1);
+    setFocusProxy(section);
+    auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this, dismiss, &QPushButton::click);
+    escape->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(dismiss, &QPushButton::clicked, this, std::move(close));
+    connect(section, &QComboBox::currentIndexChanged, this, &ChangesPanel::refresh);
+    connect(reload, &QPushButton::clicked, this, &ChangesPanel::refresh);
+}
+
+void ChangesPanel::clear()
+{
+    owner = {};
+    id.clear();
+    delete scroll->takeWidget();
+}
+
+void ChangesPanel::follow(const QJsonObject &instance, const QString &project)
+{
+    if (owner == instance && id == project && scroll->widget()) return;
+    owner = instance;
+    id = project;
+    refresh();
+}
+
+void ChangesPanel::refresh()
+{
+    // Each request belongs to one replaceable view. Changing project, desk
+    // instance or section destroys its fetch receivers before showing rows.
+    auto *page = new QWidget;
+    auto *box = new QVBoxLayout(page);
+    box->setContentsMargins(0, 0, 0, 0);
+    auto *state = note("Checking the active project’s checkout…");
+    state->setObjectName("changesSource");
+    state->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    box->addWidget(state);
+    box->addStretch();
+    scroll->setWidget(page);
+    if (owner.isEmpty()) {
+        state->setText("Project binding unavailable. Reconnect this desk before reviewing changes.");
+        return;
+    }
+    if (id.isEmpty()) {
+        state->setText("No saved project on this pane. Open a project shell from Projects to follow its changes. The shell’s current directory is not used.");
+        return;
+    }
+    const QStringList guard{"--instance", owner["boot"].toString(), owner["keeper"].toString()};
+    fetch(page, QStringList{"checkout", id} + guard, [page, box, state, guard, project = id, working = section->currentIndex() == 0](const QJsonObject &data) {
+        const auto record = data["project"].toObject();
+        const auto root = record["root"].toString();
+        if (record["id"] != project || root.isEmpty()) {
+            state->setText("The saved project or checkout could not be verified. Check Projects and refresh. No other root was used.");
+            return;
+        }
+        if (data["checkout"].isNull()) {
+            state->setText("Folder only · " + visibleMessage(root) + "\nNo Git checkout at this root. Parents were not searched.");
+            return;
+        }
+        const auto checkout = data["checkout"].toObject();
+        const auto pin = data["pin"].toString();
+        if (pin.isEmpty() || (checkout["branch"].toString().isEmpty() && checkout["commit"].toString().isEmpty())) {
+            state->setText("Checkout identity unavailable. Refresh to try again.");
+            return;
+        }
+        state->setText("Active project · " + visibleMessage(checkout["branch"].toString("Detached HEAD")));
+        delete box->takeAt(1);
+        auto *listing = ProjectsDialog::listing(page, guard, project, root, pin, checkout["commit"], working, true);
+        // The tree and text view already scroll. Their preferred desktop
+        // heights must not force the panel's controls out of its viewport.
+        for (auto *view : listing->findChildren<QAbstractScrollArea *>(Qt::FindDirectChildrenOnly)) {
+            view->setMinimumHeight(4 * view->fontMetrics().lineSpacing() + 12);
+            view->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
+        }
+        box->addWidget(listing, 1);
+    });
+}
 
 void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &instance,
                   ProjectVisit visit, bool writable, std::function<void(QString)> openShell)

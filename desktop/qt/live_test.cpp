@@ -1148,6 +1148,15 @@ private slots:
         QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
         QVERIFY(rail && size && toggle && place && more && list);
         QVERIFY(rail->isVisible() && !place->isVisible());
+        auto *changes = desk->findChild<QPushButton *>("changes");
+        QVERIFY(changes && changes->isEnabled());
+        changes->click();
+        auto *inspector = desk->findChild<QWidget *>("changesPanel");
+        QVERIFY(inspector && inspector->isVisible());
+        QVERIFY(inspector->findChild<QLabel *>("changesSource")->text().contains("No saved project"));
+        QVERIFY(!inspector->findChild<QTreeWidget *>("workingRows"));
+        inspector->findChild<QPushButton *>("changesClose")->click();
+        QTRY_VERIFY(!inspector->isVisible());
         const auto initial = rail->width();
         size->setFocus();
         QTest::keyClick(size, Qt::Key_Right);
@@ -9926,6 +9935,58 @@ private slots:
         origin->setFocus();
         QTest::keyClicks(origin, "echo source-draft");
         QTRY_VERIFY(origin->toPlainText().contains("echo source-draft"));
+        auto *changes = desk->findChild<QPushButton *>("changes");
+        QVERIFY(changes && changes->isEnabled());
+        QVERIFY(!desk->findChild<QWidget *>("changesPanel"));
+        QTest::keyClick(changes, Qt::Key_Space);
+        auto *panel = desk->findChild<QWidget *>("changesPanel");
+        QVERIFY(panel && panel->isVisible());
+        auto *section = panel->findChild<QComboBox *>("changesSection");
+        auto *resizePanel = panel->findChild<QSlider *>("changesWidth");
+        auto *refresh = panel->findChild<QPushButton *>("changesRefresh");
+        const auto selected = [panel](const QString &tree, int column) {
+            auto *rows = panel->findChild<QTreeWidget *>(tree);
+            return rows && rows->currentItem() ? rows->currentItem()->text(column) : QString();
+        };
+        QTRY_COMPARE(selected("workingRows", 3), "selected-A");
+        QVERIFY(!QApplication::activeModalWidget());
+        auto *inspect = panel->findChild<QPushButton *>("workingCompare");
+        QVERIFY(inspect->isEnabled());
+        inspect->setFocus();
+        QTest::keyClick(inspect, Qt::Key_Space);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *diff = QApplication::activeModalWidget()->findChild<QPlainTextEdit *>("workingPatch");
+        QVERIFY(diff);
+        QTRY_VERIFY(diff->toPlainText().contains("-index A\n+working bytes A"));
+        QTest::keyClick(diff, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget() && panel->isVisible());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const int initialWidth = panel->width();
+        resizePanel->setFocus();
+        QTest::keyClick(resizePanel, Qt::Key_Left);
+        QTRY_COMPARE(panel->width(), initialWidth + 12);
+        section->setFocus();
+        QTest::keyClick(section, Qt::Key_End);
+        QTRY_COMPARE(selected("stagedRows", 1), "selected-A");
+        QVERIFY(!panel->findChild<QTreeWidget *>("workingRows"));
+        const auto screenshot = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!screenshot.isEmpty())
+            QVERIFY(desk->grab().save(screenshot + ".changes.png", "PNG"));
+        desk->resize(650, 640);
+        QTRY_COMPARE(desk->width(), 650);
+        QVERIFY(origin->isVisible() && panel->isVisible());
+        auto *compareStaged = panel->findChild<QPushButton *>("stagedCompare");
+        QTRY_VERIFY(compareStaged->visibleRegion().boundingRect().contains(compareStaged->rect()));
+        QTRY_VERIFY(!panel->findChild<QScrollArea *>("changesScroll")->horizontalScrollBar()->isVisible());
+        if (!screenshot.isEmpty())
+            QVERIFY(desk->grab().save(screenshot + ".changes-narrow.png", "PNG"));
+        desk->resize(1280, 770);
+        refresh->click();
+        QTest::keyClick(section, Qt::Key_Home);
+        origin->setFocus();
+        QTRY_COMPARE(selected("workingRows", 3), "selected-A");
+        QVERIFY(origin->hasFocus() && !panel->findChild<QTreeWidget *>("stagedRows"));
         desk->findChild<QPushButton *>("projects")->click();
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();
@@ -10005,10 +10066,19 @@ private slots:
             auto *destination = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
             QTRY_VERIFY(destination->hasFocus() && !origin->isVisible());
             QVERIFY(!destination->testAttribute(Qt::WA_InputMethodEnabled));
+            QTRY_COMPARE(selected("workingRows", 3), "selected-B");
+            QVERIFY(destination->hasFocus());
+            refresh->click();
             desk->findChild<QPushButton *>("navigateBack")->click();
         }
         QTRY_VERIFY(origin->isVisible() && origin->toPlainText().contains("echo source-draft"));
         if (!move) QTRY_VERIFY(origin->hasFocus());
+        QTRY_COMPARE(selected("workingRows", 3), "selected-A");
+        section->setFocus();
+        QTest::keyClick(section, Qt::Key_Escape);
+        QTRY_VERIFY(!panel->isVisible() && !changes->isChecked());
+        QVERIFY(!panel->findChild<QTreeWidget *>("workingRows"));
+        QTRY_VERIFY(origin->hasFocus());
     }
 
     void registeredWorktrees()

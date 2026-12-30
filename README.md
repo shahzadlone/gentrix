@@ -457,6 +457,8 @@ If confirmation is lost, **do not repeat the move**. Use **Operations** or `gent
 
 ### Adopt an existing directory
 
+**Changes** in the workspace header or **Search → Actions** opens a resizable side panel. It follows the active pane’s saved project across tabs, splits and Back, not the title or current shell directory. Switch between **Working** and **Staged**. Use **Refresh** after an edit or branch change. Focus the divider and use Left/Right to resize. Escape inside the panel returns to the pane. Closing discards the panel’s snapshots; no shell or Git write is requested.
+
 **Projects → Add project** previews a local directory and its resolved path. Saving registers that root in the private catalog. It does not run setup, inspect repository contents, open a terminal or change the current space. Identical folder names can coexist at different roots. A second path to the same directory does not create another project.
 
 Use `gentrix project-review PATH`, then `gentrix project-add PATH REVIEW` with the exact `review` value. `gentrix projects` lists saved IDs, full paths and availability. **Open shell** or `gentrix project-open PROJECT SPACE` is a separate launch. It checks the saved directory identity and opens the shell there, not at a replacement directory or at home. A missing root stays listed. Directory adoption requires a filesystem that reports creation time.

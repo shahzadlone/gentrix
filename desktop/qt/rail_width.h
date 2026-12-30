@@ -19,16 +19,18 @@ public:
 // geometry to an application or changes any branch of a tab's layout.
 class RailWidth final : public QSlider {
 public:
-    explicit RailWidth(QWidget *rail) : QSlider(Qt::Horizontal, rail)
+    explicit RailWidth(QWidget *rail, Qt::Edge edge = Qt::RightEdge) : QSlider(Qt::Horizontal, rail),
+        left(edge == Qt::LeftEdge), initial(left ? 390 : 188)
     {
-        setObjectName("railWidth");
-        setAccessibleName("Workspace navigation width");
-        setToolTip("Resize navigation · Left / Right · Double-click to reset · Esc to cancel drag");
+        setObjectName(left ? "changesWidth" : "railWidth");
+        setAccessibleName(left ? "Changes panel width" : "Workspace navigation width");
+        setToolTip("Resize panel · Left / Right · Double-click to reset · Esc to cancel drag");
+        setInvertedControls(left);
         setCursor(Qt::SplitHCursor);
         setFocusPolicy(Qt::TabFocus);
         setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
         setFixedWidth(9);
-        setRange(180, 420);
+        setRange(left ? 300 : 180, left ? 680 : 420);
         setSingleStep(12);
         setPageStep(48);
         connect(this, &QSlider::valueChanged, rail, [rail](int width) {
@@ -36,7 +38,7 @@ public:
             if (rail->isVisible())
                 rail->window()->layout()->activate();
         });
-        setValue(188);
+        setValue(initial);
     }
 
 protected:
@@ -75,7 +77,7 @@ protected:
     void mouseMoveEvent(QMouseEvent *event) override
     {
         if (dragging)
-            setValue(original + event->globalPosition().toPoint().x() - start);
+            setValue(original + (left ? -1 : 1) * (event->globalPosition().toPoint().x() - start));
     }
 
     void mouseReleaseEvent(QMouseEvent *event) override
@@ -89,7 +91,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *event) override
     {
         if (event->button() == Qt::LeftButton)
-            setValue(188);
+            setValue(initial);
     }
 
     void wheelEvent(QWheelEvent *event) override { event->ignore(); }
@@ -120,6 +122,8 @@ private:
         update();
     }
 
+    const bool left;
+    const int initial;
     QPointer<QWidget> previous;
     int start = 0, original = 0;
     bool dragging = false;
