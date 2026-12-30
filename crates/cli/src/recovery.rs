@@ -103,6 +103,7 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
     };
     if saved.layout.instance == instance
         || target.instance != saved.layout.instance
+        || saved.later.iter().any(|decision| decision.target == target)
         || saved.serial.0.to_string() != *serial
         || !saved
             .layout
@@ -149,6 +150,12 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
     } else {
         None
     };
+    if !client.supports("layout.later") {
+        return blocked(
+            report,
+            "This node cannot check later stop and removal decisions",
+        );
+    }
     if !client.supports("operation.finish") {
         return blocked(report, "This keeper cannot verify a reviewed launch");
     }

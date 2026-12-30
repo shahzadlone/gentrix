@@ -15400,8 +15400,9 @@ private slots:
 
     void interruptedLayout()
     {
-        const bool fallback = panes[0] == "fallback";
-        auto desk = makeDesk({}, fallback);
+        const bool ended = panes[0] == "ended";
+        const bool fallback = panes[0] == "fallback" || ended;
+        auto desk = makeDesk({}, fallback && !ended);
         desk->show();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         auto *recovery = desk->findChild<QPushButton *>("interruptedLayout");
@@ -15422,7 +15423,8 @@ private slots:
             QVERIFY2(stamp.startsWith("Saved through " + panes[5]), qPrintable(stamp));
             QVERIFY2(stamp.endsWith(" · Generation " + panes[4]), qPrintable(stamp));
             QCOMPARE(stamp.contains("Fallback"), fallback);
-            QCOMPARE(dialog->findChild<QPushButton *>("reviewFreshShell")->isVisible(), !fallback && !pass);
+            auto *fresh = dialog->findChild<QPushButton *>("reviewFreshShell");
+            QCOMPARE(fresh->isVisible(), (!fallback || ended) && !pass);
             const auto facts = dialog->findChild<QLabel *>("recoveryFacts")->text();
             QVERIFY(facts.contains(panes[3]) && facts.contains("unverified"));
             auto *rows = dialog->findChild<QTreeWidget *>("recoveryTree");
@@ -15445,6 +15447,7 @@ private slots:
             QVERIFY(!check->isEnabled() && !copy->isEnabled() && map->text().contains("Empty space"));
             rows->setCurrentItem(tab->child(0));
             QVERIFY(preview->toPlainText().contains("Unlimited"));
+            QCOMPARE(fresh->isEnabled(), !ended);
             const auto root = map->pixmap().toImage();
             QVERIFY(!root.isNull());
             QTest::keyClick(rows, Qt::Key_Down);
@@ -15456,8 +15459,15 @@ private slots:
             QTest::mouseClick(copy, Qt::LeftButton);
             QCOMPARE(QApplication::clipboard()->text(), "task:" + panes[2]);
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (ended) {
+                QVERIFY(tab->text(0).contains("at save time"));
+                for (int i = 0; i < 2; ++i)
+                    QVERIFY(tab->child(i)->text(0).startsWith("End recorded"));
+                QVERIFY(text.contains("After this snapshot: End recorded") && text.contains(QString(32, '2')));
+                QVERIFY(!fresh->isEnabled());
+            }
             if (!capture.isEmpty() && fallback && !pass)
-                QVERIFY(dialog->grab().save(capture + ".recovery.png", "PNG"));
+                QVERIFY(dialog->grab().save(capture + (ended ? ".prior-end.png" : ".recovery.png"), "PNG"));
             if (!pass) {
                 QVERIFY(check->isEnabled());
                 QTest::mouseClick(check, Qt::LeftButton);
@@ -15469,11 +15479,15 @@ private slots:
                 const auto receipt = details->toPlainText();
                 QVERIFY2(receipt.contains("Launch recorded · Operation " + QString(32, '1')), qPrintable(receipt));
                 QVERIFY(receipt.contains("Parked at save time") && receipt.contains("Leader exit and final output: unknown"));
+                if (ended) {
+                    QVERIFY(receipt.contains("Process · End recorded") && receipt.contains(QString(32, '2')));
+                    QVERIFY(!receipt.contains("Process · Interrupted"));
+                }
                 QVERIFY(receipt.contains("Backup freshness") && !receipt.contains("private-purpose"));
                 QVERIFY(details->isReadOnly());
                 card->resize(540, 550);
                 if (!capture.isEmpty() && fallback)
-                    QVERIFY(card->grab().save(capture + ".recovery-card.png", "PNG"));
+                    QVERIFY(card->grab().save(capture + (ended ? ".prior-end-card.png" : ".recovery-card.png"), "PNG"));
                 again->click();
                 QTRY_VERIFY(again->isEnabled());
                 QCOMPARE(details->toPlainText(), receipt);

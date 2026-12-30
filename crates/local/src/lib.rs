@@ -388,6 +388,7 @@ fn node_only(name: &str) -> bool {
         name,
         "operation.pending"
             | "layout.interrupted"
+            | "layout.later"
             | "storage.footprint"
             | "files.create"
             | "gents.read"
@@ -886,7 +887,11 @@ impl Channel {
             Outcome::PartialInventory { .. } => !supports("run.managed"),
             Outcome::Tabs { layout, .. } => incompatible(layout),
             Outcome::Destinations { layout, .. } => incompatible(layout),
-            Outcome::Saved(Some(saved)) => incompatible(&saved.layout),
+            Outcome::Saved(Some(saved)) => {
+                incompatible(&saved.layout)
+                    || (!saved.later.is_empty() && !supports("layout.later"))
+            }
+            Outcome::Interrupted(record) => record.later.is_some() && !supports("layout.later"),
             Outcome::Observation(s) => {
                 incompatible(&s.layout)
                     || (!interruptions && s.programs.iter().any(|p| p.owner_loss.is_some()))

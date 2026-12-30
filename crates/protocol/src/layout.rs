@@ -472,14 +472,34 @@ pub enum InterruptedPlacement {
     Removed { operation: OperationId, exit: i32 },
 }
 
-record!(InterruptedEvidence {
-    key: InterruptedKey,
-    saved_unix_ms: Revision,
-    fallback: bool,
-    placement: InterruptedPlacement,
-    project: Option<ProjectId>,
-    launch_operation: Option<OperationId>,
+/// Later evidence never changes the dated layout, its revision or its
+/// original placement. Older removal receipts did not retain the exit code.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub enum LaterEffect {
+    Ended,
+    Removed { exit: Option<i32> },
+    Signal(StopState),
+    Unresolved,
+}
+record!(LaterDecision {
+    target: Target,
+    operation: OperationId,
+    effect: LaterEffect,
 });
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct InterruptedEvidence {
+    pub key: InterruptedKey,
+    pub saved_unix_ms: Revision,
+    pub fallback: bool,
+    pub placement: InterruptedPlacement,
+    pub project: Option<ProjectId>,
+    pub launch_operation: Option<OperationId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub later: Option<LaterDecision>,
+}
 
 /// Read-only evidence. Stored layout never confers live execution authority.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -489,4 +509,6 @@ pub struct SavedLayout {
     pub saved_unix_ms: Revision,
     pub fallback: bool,
     pub layout: Layout,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub later: Vec<LaterDecision>,
 }

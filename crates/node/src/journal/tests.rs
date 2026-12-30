@@ -48,6 +48,7 @@ fn parked() -> (SavedLayout, Edit) {
             serial: Revision(2),
             saved_unix_ms: Revision(12),
             fallback: false,
+            later: Vec::new(),
             layout: Layout {
                 instance,
                 space: SpaceId::new(7).unwrap(),
@@ -377,6 +378,82 @@ fn known(storage: &mut admission::Storage, instance: Instance, tx: Transaction) 
         panic!("unexpected dispatch or keeper reconciliation")
     };
     answer
+}
+
+#[test]
+fn terminal_evidence_is_bound_to_the_action_and_cannot_turn_partial_delivery_into_end() {
+    let (mut saved, mut request) = parked();
+    let tab = &saved.layout.tabs[0];
+    let target = tab.root;
+    let hold = tab.hold.unwrap();
+    request.change = Change::End {
+        hold: hold.operation,
+        review: ReviewId::new(123).unwrap(),
+    };
+    let intent = Intent {
+        retirement: retirement::Scope::from_edit(request),
+        ..Intent::new(request.instance, digest(&Action::Edit(request)))
+    };
+    let op = request.operation;
+    let mut changed = Changed {
+        instance: target.instance,
+        tab: tab.id,
+        revision: tab.revision.next().unwrap(),
+        hold: Some(hold),
+        destination: None,
+        closed: None,
+        stops: vec![Stop {
+            pane: target.pane,
+            state: StopState::Unknown,
+        }],
+    };
+    let observe = |c: &Changed, effect| {
+        let mut history = retirement::History::default();
+        history.observe(&saved.layout, op, c, effect).unwrap();
+        history.finish()[0].effect
+    };
+    let partial = Outcome::Changed(changed.clone());
+    let json = retirement::seal(op, &intent, &partial, Some(&saved.layout)).unwrap();
+    let (reply, terminal) = retirement::read(&json, &intent, op).unwrap();
+    assert_eq!(reply, partial);
+    assert_eq!(
+        observe(&changed, terminal),
+        LaterEffect::Signal(StopState::Unknown)
+    );
+    changed.stops[0].state = StopState::Requested;
+    changed.hold = None;
+    let reply = Outcome::Changed(changed.clone());
+    assert!(retirement::seal(op, &intent, &reply, Some(&saved.layout)).is_err());
+    // Legacy one-member receipts are only conclusive immediately after a hold.
+    assert_eq!(observe(&changed, None), LaterEffect::Ended);
+    changed.revision.0 += 2;
+    assert_eq!(
+        observe(&changed, None),
+        LaterEffect::Signal(StopState::Requested)
+    );
+    changed.revision.0 -= 2;
+    let mut older = saved.layout.clone();
+    older.tabs[0].id = TabId::new(66).unwrap();
+    older.tabs[0].hold = None;
+    edit(&mut saved.layout.tabs[0], request, Revision(946)).unwrap();
+    let json = retirement::seal(op, &intent, &reply, Some(&saved.layout)).unwrap();
+    assert!(decode_receipt(&json, &intent, hold.operation).is_err());
+    assert!(decode_receipt(&json, &Intent::new(target.instance, [0; 32]), op).is_err());
+    let (retry, terminal) = retirement::read(&json, &intent, op).unwrap();
+    assert_eq!(retry, reply);
+    let mut history = retirement::History::default();
+    history.observe(&older, op, &changed, terminal).unwrap();
+    assert_eq!(
+        history.finish(),
+        vec![LaterDecision {
+            target,
+            operation: op,
+            effect: LaterEffect::Ended
+        }]
+    );
+    let mut bad: serde_json::Value = serde_json::from_str(&json).unwrap();
+    bad["changed"]["stops"][0]["state"] = "unknown".into();
+    assert!(decode_receipt(&bad.to_string(), &intent, op).is_err());
 }
 
 #[test]

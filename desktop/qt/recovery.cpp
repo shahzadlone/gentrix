@@ -176,12 +176,45 @@ private:
     QPushButton *forget = new QPushButton("Forget focus"), *save = new QPushButton("Save focus");
 };
 
+QString laterStatus(const QJsonObject &decision)
+{
+    const auto effect = decision["effect"];
+    if (effect == "ended")
+        return "End recorded";
+    if (effect.toObject().contains("removed"))
+        return "Removed";
+    if (effect.toObject().contains("signal"))
+        return "Stop review · " + effect.toObject()["signal"].toString();
+    return "Request unresolved";
+}
+
+QString laterFacts(const QJsonObject &decision)
+{
+    const auto effect = decision["effect"];
+    const auto exit = effect.toObject()["removed"].toObject()["exit"];
+    QString text = (effect == "unresolved" ? "At this revision: " : "After this snapshot: ")
+        + laterStatus(decision) + "\nOperation: " + decision["operation"].toString();
+    if (effect.toObject().contains("removed"))
+        return text + (exit.isDouble() ? QString("\nLeader exit: %1 · Output drained before removal").arg(exit.toInt())
+                                       : "\nOutput drained before removal. Exit code not recorded.");
+    if (effect == "unresolved")
+        text += "\nNo receipt. Dispatch and delivery are unknown.";
+    if (effect.toObject()["signal"] == "exited")
+        return text + "\nLeader already exited at review. Exit code and final output unknown.";
+    return text + "\nLeader exit and final output: unknown.";
+}
+
 // These rows have no live Page, terminal view, client or operation channel.
 struct Evidence final : QTreeWidgetItem {
     using QTreeWidgetItem::QTreeWidgetItem;
     QJsonObject tab;
     QString pane, task, detail, boundary, project;
-    QJsonObject target;
+    QJsonObject target, later;
+
+    bool canReview() const
+    {
+        return !task.isEmpty() && !tab.isEmpty() && !tab.contains("end") && later.isEmpty();
+    }
 
     void identify(const QJsonObject &target, const QJsonObject &binding)
     {
@@ -310,7 +343,7 @@ public:
     RecoveryCard(QWidget *parent, const Evidence &item, const QJsonObject &checkpoint, const QJsonObject &owner)
         : QDialog(parent), instance(owner), project(item.project), serial(checkpoint["serial"].toString()),
           saved(checkpoint["savedUnixMs"].toString()), fallback(checkpoint["fallback"].toBool()),
-          key{{"task", item.task}, {"target", item.target}, {"serial", serial}}
+          key{{"task", item.task}, {"target", item.target}, {"serial", serial}}, later(item.later)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -361,7 +394,7 @@ private:
             refresh->setEnabled(true);
             const auto record = data["evidence"].toObject();
             if (data["instance"] != instance || record["key"] != key || record["savedUnixMs"] != saved ||
-                record["fallback"] != fallback || record["project"].toString() != project) {
+                record["fallback"] != fallback || record["project"].toString() != project || record["later"].toObject() != later) {
                 details->setPlainText(data["refused"] == "stale" ?
                     "The keeper or checkpoint changed. Only the original snapshot is available here. No launch requested." :
                     "Unable to verify this snapshot. The host, storage or evidence service may be unavailable. No launch requested.");
@@ -370,7 +403,9 @@ private:
             const auto placement = record["placement"].toObject();
             const auto removal = placement["removed"].toObject();
             const auto op = record["launchOperation"].toString();
-            QString text = "Process · Interrupted · Not attached\nOriginal keeper: " + key["target"].toObject()["instance"].toObject()["keeper"].toString();
+            const QString state = !later.isEmpty() ? laterStatus(later) : !removal.isEmpty() ? "Removed" :
+                                  placement.contains("ended") ? "End recorded" : "Interrupted";
+            QString text = "Process · " + state + " · Not attached\nOriginal keeper: " + key["target"].toObject()["instance"].toObject()["keeper"].toString();
             text += op.isEmpty() ? "\nLaunch receipt: unknown. No unique matching record." : "\nLaunch recorded · Operation " + op;
             if (!removal.isEmpty()) {
                 text += QString("\nLeader exit: %1 · Output drained before removal\nRemoval: ").arg(removal["exit"].toInt())
@@ -380,7 +415,7 @@ private:
                     text += "\nEnd recorded: " + placement["ended"].toString();
                 else if (placement.contains("parked"))
                     text += "\nParked at save time: " + placement["parked"].toString();
-                text += "\nLeader exit and final output: unknown.";
+                text += later.isEmpty() ? "\nLeader exit and final output: unknown." : "\n" + laterFacts(later);
             }
             text += "\n\nWorkspace · Local check\n";
             if (project.isEmpty()) {
@@ -406,7 +441,7 @@ private:
     const QJsonObject instance;
     const QString project, serial, saved;
     const bool fallback;
-    const QJsonObject key;
+    const QJsonObject key, later;
     QJsonObject checked;
     QString root;
     QPushButton *file = new QPushButton("Check one file…");
@@ -594,7 +629,7 @@ public:
         if (launch.start) {
             connect(fresh, &QPushButton::clicked, this, [this, serial = checkpoint["serial"].toString(), launch = std::move(launch)] {
                 const auto *item = static_cast<Evidence *>(rows->currentItem());
-                if (item && !item->task.isEmpty() && !item->tab.isEmpty() && !item->tab.contains("end"))
+                if (item && item->canReview())
                     new NewShell(this, *item, serial, launch);
             });
         }
@@ -608,14 +643,14 @@ public:
             if (item && !item->task.isEmpty())
                 QApplication::clipboard()->setText("task:" + item->task);
         });
-        populate(layout);
+        populate(layout, checkpoint["later"].toArray());
         connect(rows, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *current) {
             const auto *item = static_cast<Evidence *>(current);
             if (!item)
                 return;
             copy->setEnabled(!item->task.isEmpty());
             inspect->setEnabled(!item->task.isEmpty());
-            fresh->setEnabled(!item->task.isEmpty() && !item->tab.isEmpty() && !item->tab.contains("end"));
+            fresh->setEnabled(item->canReview());
             preview->setPlainText(item->detail);
             if (!item->boundary.isEmpty())
                 diagram->setText(item->boundary);
@@ -660,8 +695,13 @@ public:
     }
 
 private:
-    void populate(const QJsonObject &layout)
+    void populate(const QJsonObject &layout, const QJsonArray &later)
     {
+        QHash<QString, QJsonObject> decisions;
+        for (const auto &value : later) {
+            const auto decision = value.toObject();
+            decisions.insert(decision["target"].toObject()["pane"].toString(), decision);
+        }
         QHash<QString, Evidence *> spaces;
         auto addSpace = [&](const QString &id, const QString &name) {
             auto *row = new Evidence(rows, {name});
@@ -699,7 +739,15 @@ private:
             auto addPane = [&](const QJsonObject &target, const QString &position) {
                 auto *item = new Evidence(group, {"Pane " + target["pane"].toString().left(8) + " · " + position});
                 item->tab = tab;
-                item->detail = group->detail + "\nLeader exit and final output: unknown.";
+                item->later = decisions.value(target["pane"].toString());
+                item->detail = group->detail;
+                if (item->later.isEmpty()) {
+                    item->detail += "\nLeader exit and final output: unknown.";
+                } else {
+                    group->setText(0, "Tab " + id.left(8) + " · " + state + " at save time");
+                    item->setText(0, laterStatus(item->later) + " · " + item->text(0));
+                    item->detail += "\n" + laterFacts(item->later);
+                }
                 item->identify(target, bindings.value(target["run"].toString()));
                 return item;
             };

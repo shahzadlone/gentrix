@@ -295,7 +295,7 @@ class Desktop(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('guide'))['position'], 'done')
 
 
-    def interrupted_layout(self, fallback):
+    def interrupted_layout(self, fallback, ended=False):
         space = self.cli('space-new', 'Équipe A')
         self.cli('space-new', 'Empty')
         original = self.cli('open', '--space', space, '--', '/bin/cat')
@@ -305,7 +305,19 @@ class Desktop(runtime.LocalDesk):
         self.cli('park', location['tab'], '2', 'unlimited')
         checkpoint = json.loads(self.cli('saved'))['checkpoint']
         if fallback:
-            self.cli('space-new', 'Torn')
+            if ended:
+                from layout import Layout
+                tab, = checkpoint['layout']['tabs']
+                operation = '2' * 32
+                fd, request, _ = Layout.review(self, tab, tab['hold']['operation'], options=['--operation', operation])
+                os.write(fd, f"end {tab['id']}\n".encode())
+                receipt = json.loads(request.communicate(timeout=5)[0])
+                self.assertEqual(request.returncode, 0)
+                self.assertEqual([s['pane'] for s in receipt['changed']['stops']], [original, right])
+                checkpoint['later'] = sorted([dict(operation=operation, target=t, effect='ended')
+                                              for t in [tab['root'], location['target']]], key=lambda d: d['target']['pane'])
+            else:
+                self.cli('space-new', 'Torn')
             serial = json.loads(self.cli('saved'))['checkpoint']['serial']
         runtime.stop(self.node)
         runtime.stop(self.keeper)
@@ -318,7 +330,8 @@ class Desktop(runtime.LocalDesk):
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         saved = datetime.fromtimestamp(int(checkpoint['savedUnixMs']) / 1000, timezone.utc)
-        sp.run([runtime.BIN / 'gentrix-qt-test', '--interrupted', 'fallback' if fallback else 'complete',
+        mode = 'ended' if ended else 'fallback' if fallback else 'complete'
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--interrupted', mode,
                 right, location['task'], checkpoint['layout']['instance']['keeper'], checkpoint['serial'],
                 saved.isoformat(timespec='milliseconds').replace('+00:00', 'Z')],
                cwd=self.root, env=env, timeout=25, check=True)
@@ -427,6 +440,9 @@ class Desktop(runtime.LocalDesk):
 
     def test_observer_sees_only_complete_generation_after_torn_write(self):
         self.interrupted_layout(True)
+
+    def test_later_end_overrides_both_launch_choices_on_an_older_parked_snapshot(self):
+        self.interrupted_layout(True, ended=True)
 
     def test_independent_size_control_and_committed_divider(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''

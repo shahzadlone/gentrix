@@ -998,6 +998,97 @@ class Storage(ReceiptDesk):
         self.cli('inspect', OP, failure='Stale')
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def stale_selection(self, location, checkpoint, effect, state):
+        from events import Events
+        target, task = location['target'], 'task:' + location['task']
+        desk = json.loads(self.cli('desk', '--remember'))
+        self.assertEqual(desk['layout']['tabs'], [])
+        self.assertEqual(desk['recoveryFocus'], dict(task=location['task'], target=target, state=state))
+        decision = dict(operation=OP, effect=effect, target=target)
+        self.assertEqual(desk['interrupted'], dict(checkpoint, later=[decision]))
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], desk['interrupted'])
+        owner = desk['layout']['instance']
+        route = (task, checkpoint['serial'])
+        guard = ('--target', json.dumps(target), '--instance', owner['boot'], owner['keeper'])
+        facts = json.loads(self.cli('recovery-evidence', *route, *guard))['evidence']
+        self.assertEqual(facts['later'], decision)
+        self.assertEqual(facts['key']['target'], target)
+        self.cli('recovery-review', *route, *guard, failure='Stale')
+        self.cli('recovery-shell', *route, '2' * 32, '3' * 64, *guard, failure='Stale')
+        previous = Events.connect(self, ['layout.saved', 'layout.interrupted', 'task.resolve'])
+        self.assertEqual(previous(saved={}), {'refused':'unsupported'})
+        self.assertEqual(previous(interrupted=facts['key']), {'refused':'unsupported'})
+        self.assertEqual(json.loads(self.cli('list')), [])
+        return facts['placement']
+
+    def cold_decision(self, action, lose_receipt=False):
+        from layout import Layout
+        removing = action == 'close-pane'
+        pane = self.cli('open', '--', '/bin/sh', '-c', 'exit 19') if removing else self.cli('open', '--', '/bin/cat')
+        if removing:
+            self.cli('wait', pane, '3')
+            peer = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
+        else:
+            peer = self.cli('open', '--', '/bin/true')
+            self.cli('wait', peer, '3')
+        location = json.loads(self.cli('address', pane))
+        neighbor = json.loads(self.cli('address', peer))
+        self.cli('recovery-focus', 'save', 'none', 'task:' + location['task'], '--target', json.dumps(location['target']))
+        if action == 'end':
+            self.cli('park', location['tab'], '1', 'unlimited')
+        checkpoint = json.loads(self.cli('saved'))['checkpoint']
+        tab = checkpoint['layout']['tabs'][0]
+        if lose_receipt:
+            stop(self.node)
+            self.restricted_node(b'rename')
+        scope = tab['hold']['operation'] if action == 'end' else pane
+        fd, request, _ = Layout.review(self, tab, scope, command=action, options=['--operation', OP])
+        confirm = 'end ' + tab['id'] if action == 'end' else ('close ' if removing else 'stop ') + pane
+        os.write(fd, (confirm + '\n').encode())
+        raw = request.communicate(timeout=5)[0]
+        if lose_receipt:
+            self.assertNotEqual(request.returncode, 0)
+            self.assertEqual(json.loads(self.cli('storage'))['storage']['fault'], 'full')
+            self.assertEqual(json.loads(self.cli('tabs'))['layout']['tabs'][0]['end'], OP)
+        else:
+            self.assertEqual(request.returncode, 0)
+            receipt = json.loads(raw)
+            self.restart()
+            self.assertEqual(json.loads(self.cli('inspect', OP)), receipt)
+            head = json.loads(self.cli('saved'))['checkpoint']
+            self.assertNotIn('later', head)
+            stop(self.node)
+            (self.layouts / ("v1-" + head['serial'] + ".seal")).write_bytes(b'torn')
+        # A rejected seal rename also leaves a newer, incomplete generation.
+        checkpoint['fallback'] = True
+        self.restart(cold=True)
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        guard = ('--target', json.dumps(neighbor['target']), '--instance', owner['boot'], owner['keeper'])
+        review = json.loads(self.cli('recovery-review', 'task:' + neighbor['task'], checkpoint['serial'], *guard))
+        self.assertEqual(review['target'], neighbor['target'])
+        self.assertIn('review', review)
+        return location, checkpoint
+
+    def test_confirmed_single_end_does_not_revive_a_parked_predecessor(self):
+        location, checkpoint = self.cold_decision('end')
+        self.assertEqual(self.stale_selection(location, checkpoint, 'ended', 'ended'),
+                         dict(parked=checkpoint['layout']['tabs'][0]['hold']['operation']))
+
+    def test_removed_split_has_a_later_drained_exit_without_closing_its_neighbor(self):
+        location, checkpoint = self.cold_decision('close-pane')
+        self.assertEqual(self.stale_selection(location, checkpoint, dict(removed=dict(exit=19)), 'removed'), 'open')
+
+    def test_single_stop_is_not_an_end_or_an_exit_after_checkpoint_loss(self):
+        location, checkpoint = self.cold_decision('stop')
+        self.assertEqual(self.stale_selection(location, checkpoint, dict(signal='requested'), 'unresolved'), 'open')
+
+    def test_lost_end_acknowledgement_remains_unresolved_without_the_keeper(self):
+        location, checkpoint = self.cold_decision('end', lose_receipt=True)
+        self.stale_selection(location, checkpoint, 'unresolved', 'unresolved')
+        self.assertEqual(json.loads(self.cli('pending'))['pending'],
+                         [dict(operation=OP, instance=location['target']['instance'], sameKeeper=False)])
+        self.cli('inspect', OP, failure='Stale')
+
     def test_torn_generation_then_no_good_generation(self):
         first = self.cli('open', '--', '/bin/cat')
         self.cli('open', '--', '/bin/cat')

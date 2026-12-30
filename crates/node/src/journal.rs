@@ -169,6 +169,7 @@ fn reserve(
         Ok(key) => key,
         Err(reason) => return Ok(Decision::Known(Outcome::Refused(reason))),
     };
+    intent.retirement = edit.and_then(retirement::Scope::from_edit);
     let json = serde_json::to_string(&intent)?;
     if !db.reserve(&operation.to_string(), &json)? {
         // This writer exclusively owns the catalog and its key index.

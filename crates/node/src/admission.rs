@@ -29,6 +29,7 @@ pub(super) struct Storage {
     // The previous keeper cannot publish new receipts on this node. Never
     // promote a pending reservation or choose between conflicting openings.
     openings: HashMap<RunId, Option<(Target, OperationId)>>,
+    later: Vec<LaterDecision>,
 }
 
 fn identity(dir: &std::path::Path) -> io::Result<[(u64, u64); 3]> {
@@ -128,13 +129,22 @@ impl Storage {
             placement,
             project: binding.project,
             launch_operation,
+            later: saved.later.iter().find(|d| d.target == key.target).copied(),
         })))
     }
 
     pub fn snapshot(&self) -> io::Result<Option<Box<SavedLayout>>> {
-        let current = saved(&self.store)?;
+        let mut current = saved(&self.store)?;
         if current.as_ref().map(|s| s.serial) != self.head {
             return Err(ErrorKind::InvalidData.into());
+        }
+        if let Some(saved) = &mut current
+            && self
+                .later
+                .first()
+                .is_some_and(|d| d.target.instance == saved.layout.instance)
+        {
+            saved.later.clone_from(&self.later);
         }
         Ok(current)
     }
@@ -202,6 +212,7 @@ pub(super) fn open_at(
         .map(|s| s.layout.instance)
         .filter(|i| *i != instance);
     let mut openings = HashMap::new();
+    let mut decisions = retirement::History::default();
     let db = Catalog::open_checked(&catalog, |record| {
         let intent = Intent::parse(&record.intent)?;
         let operation = record
@@ -224,7 +235,17 @@ pub(super) fn open_at(
             file_projects.insert(project);
         }
         if let Some(body) = record.receipt {
-            match decode_receipt(&body, &intent, operation)? {
+            let (outcome, terminal) = retirement::read(&body, &intent, operation)?;
+            match outcome {
+                Outcome::Changed(changed) if Some(changed.instance) == prior => {
+                    needs_checkpoint = true;
+                    decisions.observe(
+                        &checkpoint.as_ref().unwrap().layout,
+                        operation,
+                        &changed,
+                        terminal,
+                    )?;
+                }
                 Outcome::Adopted(p) => {
                     projects::check(&projects, &p).map_err(|_| damaged())?;
                     projects.push(p);
@@ -244,6 +265,11 @@ pub(super) fn open_at(
         } else if intent.adoption.is_some() {
             return Err(damaged());
         } else {
+            if Some(intent.instance) == prior
+                && let Some(scope) = intent.retirement
+            {
+                decisions.unresolved(&checkpoint.as_ref().unwrap().layout, operation, scope);
+            }
             pending.push(PendingOperation {
                 operation,
                 instance: intent.instance,
@@ -290,5 +316,6 @@ pub(super) fn open_at(
         rescues,
         pending,
         openings,
+        later: decisions.finish(),
     })
 }

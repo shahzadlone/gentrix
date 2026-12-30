@@ -16,6 +16,7 @@ mod create_file;
 mod gents;
 mod journal;
 mod projects;
+mod retirement;
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -37,6 +38,8 @@ struct Intent {
     adoption: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rescue: Option<journal::Rescue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retirement: Option<retirement::Scope>,
 }
 
 impl Intent {
@@ -50,6 +53,7 @@ impl Intent {
             file_create: None,
             adoption: None,
             rescue: None,
+            retirement: None,
         }
     }
 
@@ -61,6 +65,7 @@ impl Intent {
             intent.file_create.is_some(),
             intent.adoption.is_some(),
             intent.rescue.is_some(),
+            intent.retirement.is_some(),
         ];
         if intent.version != VERSION || markers.into_iter().filter(|&set| set).count() > 1 {
             return Err(io::ErrorKind::InvalidData.into());
@@ -176,9 +181,7 @@ fn valid_set(
 }
 
 fn decode_receipt(receipt: &str, intent: &Intent, operation: OperationId) -> io::Result<Outcome> {
-    let result = decode::<Outcome>(receipt.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
-    validate_receipt(&result, intent, operation)?;
-    Ok(result)
+    retirement::read(receipt, intent, operation).map(|(outcome, _)| outcome)
 }
 
 fn validate_receipt(result: &Outcome, intent: &Intent, operation: OperationId) -> io::Result<()> {
@@ -292,6 +295,7 @@ fn saved(store: &Store) -> io::Result<Option<Box<SavedLayout>>> {
                 saved_unix_ms: Revision(g.saved_unix_ms),
                 fallback: g.fallback,
                 layout,
+                later: Vec::new(),
             }))
         })
         .transpose()
@@ -393,6 +397,7 @@ fn transact(
             // published one. Check the same evidence before sealing either cut.
             let original = Intent::parse(&intent)?;
             validate_receipt(&outcome, &original, operation)?;
+            let receipt = retirement::seal(operation, &original, &outcome, layout.as_ref())?;
             if let Some(layout) = layout {
                 if !original.for_keeper() {
                     return Err(io::ErrorKind::InvalidData.into());
@@ -415,11 +420,9 @@ fn transact(
                     }
                 }
             }
-            storage.db.publish(
-                &operation.to_string(),
-                &intent,
-                &serde_json::to_string(&outcome)?,
-            )?;
+            storage
+                .db
+                .publish(&operation.to_string(), &intent, &receipt)?;
             storage.pending.retain(|entry| entry.operation != operation);
             // A definitive refusal (e.g. an End preflight already held the
             // gate) leaves the hold intact. Never free an ambiguous attempt.

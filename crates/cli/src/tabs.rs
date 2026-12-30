@@ -275,6 +275,9 @@ fn report(
         && let Some(mark) = focus::project(
             focus,
             interrupted.as_ref().map_or(&layout, |saved| &saved.layout),
+            interrupted
+                .as_ref()
+                .map_or(&[], |saved| saved.later.as_slice()),
         )
     {
         report["recoveryFocus"] = mark;

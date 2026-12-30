@@ -79,6 +79,7 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
 pub(super) fn project(
     result: io::Result<Option<Mark>>,
     layout: &Layout,
+    later: &[LaterDecision],
 ) -> Option<serde_json::Value> {
     let mark = match result {
         Err(_) => return Some(serde_json::json!({"state":"unavailable"})),
@@ -93,7 +94,13 @@ pub(super) fn project(
     {
         return Some(missing());
     }
-    let state = if let Some(tab) = layout
+    let state = if let Some(decision) = later.iter().find(|d| d.target == mark.target) {
+        match decision.effect {
+            LaterEffect::Ended => "ended",
+            LaterEffect::Removed { .. } => "removed",
+            LaterEffect::Signal(_) | LaterEffect::Unresolved => "unresolved",
+        }
+    } else if let Some(tab) = layout
         .tabs
         .iter()
         .find(|t| t.targets().any(|p| p == mark.target))
