@@ -1,6 +1,7 @@
 #pragma once
 
 #include "search.h"
+#include <QCache>
 #include <QString>
 #include <QWidget>
 #include <QJsonObject>
@@ -36,6 +37,7 @@ private:
     QString id, verifiedRoot, pinnedRoot;
     QPushButton *reveal;
     QJsonObject destination;
+    QCache<QString, QString> filters{64};
     QCheckBox *pinRoot;
     QLabel *context;
     bool files = false;

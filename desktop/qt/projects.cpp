@@ -1,3 +1,4 @@
+#include "change_search.h"
 #include "colors.h"
 #include "fetch.h"
 #include "visible_message.h"
@@ -331,6 +332,8 @@ public:
         rows->setRootIsDecorated(false);
         rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        auto *search = new ChangeSearch(rows);
+        box->addWidget(search);
         box->addWidget(rows, 2);
         auto *detail = new QPlainTextEdit;
         detail->setObjectName("workingDetails");
@@ -389,7 +392,7 @@ public:
         }
         box->addLayout(bar);
         if (embedded) box->addWidget(detail, 1);
-        fetch(dialog, QStringList{"working", id, pin} + guard, [id, pin, base, rows, state, origin, embedded, source](const QJsonObject &data) {
+        fetch(dialog, QStringList{"working", id, pin} + guard, [id, pin, base, rows, search, state, origin, embedded, source](const QJsonObject &data) {
             if (data["project"] != id || data["pin"] != pin || data["base"] != base || !data["working"].isArray()) {
                 const auto why = data["refused"].toString();
                 state->setText(why == "busy" ? "Index locked. Wait for the writer to finish, then reopen."
@@ -426,10 +429,8 @@ public:
             }
             state->setText(entries.isEmpty() ? "No unstaged, unmerged or untracked paths reported."
                 : QString("Unstaged: %1 · Unmerged: %2 · Untracked: %3").arg(entries.size() - conflicts - untracked).arg(conflicts).arg(untracked));
-            if (!entries.isEmpty()) {
-                rows->setCurrentItem(rows->topLevelItem(0));
-                if (!embedded) rows->setFocus();
-            }
+            search->ready();
+            if (!embedded && !entries.isEmpty()) rows->setFocus();
         });
         return dialog;
     }
@@ -887,7 +888,14 @@ ProjectInspector::ProjectInspector(std::function<void()> close, std::function<vo
         destination = {};
     });
     setFocusProxy(section);
-    auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this, dismiss, &QPushButton::click);
+    auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this, [this, dismiss] {
+        auto *query = scroll->findChild<QLineEdit *>("changeFilter");
+        if (query && query->isVisible() && !query->text().isEmpty()) {
+            query->clear();
+            query->setFocus();
+        } else dismiss->click();
+    });
+    escape->setAutoRepeat(false);
     escape->setContext(Qt::WidgetWithChildrenShortcut);
     connect(dismiss, &QPushButton::clicked, this, std::move(close));
     connect(section, &QComboBox::currentIndexChanged, this, &ProjectInspector::refresh);
@@ -1024,6 +1032,16 @@ void ProjectInspector::refresh()
             view->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
         }
         box->addWidget(listing, 1);
+        // Only this window remembers search terms. Never replay a private
+        // filter on another keeper, checkout or side of the index.
+        const auto scope = guard.at(1) + ':' + guard.at(2) + ':' + project + (working ? ":working" : ":staged");
+        auto *query = listing->findChild<QLineEdit *>("changeFilter");
+        if (const auto *saved = filters.object(scope)) query->setText(*saved);
+        connect(query, &QLineEdit::textChanged, listing, [this, scope](const QString &text) {
+            if (text.isEmpty()) filters.remove(scope);
+            else if (auto *saved = filters.object(scope)) *saved = text;
+            else filters.insert(scope, new QString(text));
+        });
         auto *tree = listing->findChild<QTreeWidget *>();
         connect(tree, &QTreeWidget::itemSelectionChanged, listing, [this, tree] {
             const auto *item = tree->currentItem();

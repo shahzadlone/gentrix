@@ -2025,9 +2025,17 @@ if sys.argv[1] == 'changed':
             folder.mkdir(parents=True)
             env = dict(self.env, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null')
             sp.run(['/usr/bin/git', 'init', '-q', '-b', 'review/' + label], cwd=folder, env=env, timeout=5, check=True)
+            old = folder / ('previous-' + label)
+            old.write_text('exact rename ' + label + '\n')
+            def git(*args):
+                sp.run(['/usr/bin/git', '-c', 'user.name=Test', '-c', 'user.email=desk@example.invalid', *args],
+                       cwd=folder, env=env, timeout=5, check=True)
+            git('add', '--', old.name)
+            git('commit', '-qm', 'baseline')
+            git('mv', '--', old.name, 'zz-current-' + label)
             file = folder / ('selected-' + label)
             file.write_text('index ' + label + '\n')
-            sp.run(['/usr/bin/git', 'add', '--', file.name], cwd=folder, env=env, timeout=5, check=True)
+            git('add', '--', file.name)
             file.write_text('working bytes ' + label + '\n')
             sub = folder / 'notes'
             sub.mkdir()

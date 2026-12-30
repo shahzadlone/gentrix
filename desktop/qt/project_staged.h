@@ -1,5 +1,6 @@
 #pragma once
 
+#include "change_search.h"
 #include "fetch.h"
 #include "project_diff.h"
 #include "project_preview.h"
@@ -42,6 +43,8 @@ public:
         rows->setRootIsDecorated(false);
         rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        auto *search = new ChangeSearch(rows);
+        box->addWidget(search);
         box->addWidget(rows, 1);
         auto *details = new QPlainTextEdit;
         details->setObjectName("stagedDetails");
@@ -176,7 +179,7 @@ public:
             new ProjectPreview(this, guard, id, pin, visibleMessage(root) + "\n" + side->currentText() + ": " + path,
                                selection, ProjectPreview::Stored, choice["mode"].toString());
         });
-        fetch(this, QStringList{"staged", id, pin} + guard, [this, status, origin, rows, id, pin, base, embedded](const QJsonObject &data) {
+        fetch(this, QStringList{"staged", id, pin} + guard, [this, status, origin, rows, search, id, pin, base, embedded](const QJsonObject &data) {
             if (data["pin"] != pin || data["project"] != id || data["base"] != base || !data["changes"].isArray()) {
                 const auto issue = data["refused"].toString();
                 status->setText(issue == "busy" ? "Git index locked. Wait for the writer to finish, then reopen."
@@ -202,10 +205,8 @@ public:
             }
             status->setText(changes.isEmpty() ? "No staged changes or conflicts observed."
                 : QString("Staged changes: %1 · Unmerged paths: %2").arg(changes.size() - conflicts).arg(conflicts));
-            if (!changes.isEmpty()) {
-                rows->setCurrentItem(rows->topLevelItem(0));
-                if (!embedded) rows->setFocus();
-            }
+            search->ready();
+            if (!embedded && !changes.isEmpty()) rows->setFocus();
         });
     }
 

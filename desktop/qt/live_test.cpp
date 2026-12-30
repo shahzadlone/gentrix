@@ -10036,6 +10036,43 @@ private slots:
         QVERIFY(!QApplication::activeModalWidget());
         auto *inspect = panel->findChild<QPushButton *>("workingCompare");
         QVERIFY(inspect->isEnabled());
+        const auto filter = [panel] { return panel->findChild<QLineEdit *>("changeFilter"); };
+        auto *matches = panel->findChild<QLabel *>("changeMatches");
+        QVERIFY(filter() && matches);
+        workingRows->setFocus();
+        QTest::keyClick(workingRows, Qt::Key_Slash);
+        QTRY_VERIFY(filter()->hasFocus());
+        QTest::keyClicks(filter(), "No Such Path");
+        QCOMPARE(matches->text(), "No matches");
+        QVERIFY(!inspect->isEnabled() && !panel->findChild<QPushButton *>("workingRead")->isEnabled());
+        QVERIFY(!panel->findChild<QPushButton *>("revealFile")->isEnabled() && !workingRows->currentItem());
+        QVERIFY(panel->findChild<QPlainTextEdit *>("workingDetails")->toPlainText().isEmpty());
+        QInputMethodEvent partial("に", {});
+        QApplication::sendEvent(filter(), &partial);
+        QTest::keyClick(filter(), Qt::Key_Escape);
+        QVERIFY(panel->isVisible() && !filter()->text().isEmpty());
+        QInputMethodEvent committed;
+        QApplication::sendEvent(filter(), &committed);
+        QTest::keyClick(filter(), Qt::Key_Escape);
+        QTRY_VERIFY(workingRows->hasFocus() && filter()->text().isEmpty() && panel->isVisible());
+        QTest::keyClick(workingRows, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(filter()->hasFocus());
+        QTest::keyClicks(filter(), "NOTES/ untracked");
+        QVERIFY(matches->text().startsWith("2/"));
+        QCOMPARE(selected("workingRows", 3), "notes/.more/target.txt");
+        QTest::keyClick(filter(), Qt::Key_F3);
+        QCOMPARE(selected("workingRows", 3), "notes/first.txt");
+        QTest::keyClick(filter(), Qt::Key_F3);
+        QCOMPARE(selected("workingRows", 3), "notes/.more/target.txt");
+        QTest::keyClick(filter(), Qt::Key_F3, Qt::ShiftModifier);
+        QCOMPARE(selected("workingRows", 3), "notes/first.txt");
+        QTest::keyClick(filter(), Qt::Key_Down);
+        QTRY_VERIFY(workingRows->hasFocus());
+        QTest::keyClick(workingRows, Qt::Key_Escape);
+        QVERIFY(filter()->text().isEmpty() && panel->isVisible());
+        filter()->setText("selected-A");
+        QCOMPARE(selected("workingRows", 3), "selected-A");
+        QVERIFY(inspect->isEnabled());
         inspect->setFocus();
         QTest::keyClick(inspect, Qt::Key_Space);
         QTRY_VERIFY(QApplication::activeModalWidget());
@@ -10055,6 +10092,17 @@ private slots:
         QTRY_COMPARE(selected("stagedRows", 1), "selected-A");
         QVERIFY(!panel->findChild<QTreeWidget *>("workingRows"));
         const auto screenshot = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        QVERIFY(filter() && filter()->text().isEmpty());
+        filter()->setText("previous-A RENAMED");
+        QCOMPARE(selected("stagedRows", 1), "zz-current-A");
+        QVERIFY(panel->findChild<QPlainTextEdit *>("stagedDetails")->toPlainText().contains("Previous path: previous-A"));
+        if (!screenshot.isEmpty())
+            QVERIFY(desk->grab().save(screenshot + ".rename-filter.png", "PNG"));
+        filter()->setText("no such rename");
+        QVERIFY(!panel->findChild<QPushButton *>("stagedRead")->isEnabled() &&
+                !panel->findChild<QPushButton *>("stagedCompare")->isEnabled());
+        QVERIFY(!panel->findChild<QComboBox *>("stagedSide")->count());
+        filter()->clear();
         if (!screenshot.isEmpty())
             QVERIFY(desk->grab().save(screenshot + ".changes.png", "PNG"));
         desk->resize(650, 640);
@@ -10071,6 +10119,8 @@ private slots:
         origin->setFocus();
         QTRY_COMPARE(selected("workingRows", 3), "selected-A");
         QVERIFY(origin->hasFocus() && !panel->findChild<QTreeWidget *>("stagedRows"));
+        QCOMPARE(filter()->text(), "selected-A");
+        filter()->clear();
         auto *pin = panel->findChild<QCheckBox *>("inspectorPin");
         auto *context = panel->findChild<QLabel *>("inspectorContext");
         QVERIFY(pin->isEnabled() && !pin->isChecked());
@@ -10118,6 +10168,7 @@ private slots:
         QTest::keyClick(changes, Qt::Key_Space);
         QTest::keyClick(section, Qt::Key_Home);
         QTRY_COMPARE(selected("workingRows", 3), "selected-A");
+        if (!move) filter()->setText("selected-A");
         origin->setFocus();
         desk->findChild<QPushButton *>("projects")->click();
         QTRY_VERIFY(QApplication::activeModalWidget());
@@ -10233,6 +10284,7 @@ private slots:
             QTest::keyClick(changes, Qt::Key_Space);
             QVERIFY(panel->isVisible() && pin->isChecked());
             QTRY_COMPARE(selected("workingRows", 3), "selected-A");
+            QCOMPARE(filter()->text(), "selected-A");
             QDir fixture;
             QVERIFY(fixture.rename("Tree A/work", "Tree A/missing"));
             refresh->click();
@@ -10252,6 +10304,7 @@ private slots:
             destination->setFocus();
             QTRY_COMPARE(selected("workingRows", 3), "selected-B");
             QVERIFY(destination->hasFocus());
+            QVERIFY(filter()->text().isEmpty());
             refresh->click();
             desk->findChild<QPushButton *>("navigateBack")->click();
         }
@@ -10259,6 +10312,12 @@ private slots:
         if (!move) QTRY_VERIFY(origin->hasFocus());
         QTRY_COMPARE(selected("workingRows", 3), "selected-A");
         section->setFocus();
+        if (!move) {
+            QCOMPARE(filter()->text(), "selected-A");
+            QTest::keyClick(section, Qt::Key_Escape);
+            QVERIFY(panel->isVisible() && filter()->text().isEmpty());
+            section->setFocus();
+        }
         QTest::keyClick(section, Qt::Key_Escape);
         QTRY_VERIFY(!panel->isVisible() && !changes->isChecked());
         QVERIFY(!panel->findChild<QTreeWidget *>("workingRows"));
@@ -10348,6 +10407,15 @@ private slots:
         auto *workingList = modal();
         auto *workingRead = workingList->findChild<QPushButton *>("workingRead");
         QVERIFY(workingRead && workingRead->isEnabled());
+        QTest::keyClick(paths, Qt::Key_Slash);
+        auto *terms = workingList->findChild<QLineEdit *>("changeFilter");
+        QTRY_VERIFY(terms && terms->hasFocus());
+        QTest::keyClicks(terms, "private untracked bytes");
+        QVERIFY(!paths->currentItem() && !workingRead->isEnabled());
+        terms->setText("untracked note");
+        QTest::keyClick(terms, Qt::Key_Escape);
+        QTRY_VERIFY(paths->hasFocus() && workingRead->isEnabled());
+        QCOMPARE(paths->currentItem()->text(3), "untracked note");
         QTest::keyClick(workingRead, Qt::Key_Space);
         QTRY_VERIFY(modal() && modal()->objectName() == "workingPreview");
         auto *workingText = modal()->findChild<QPlainTextEdit *>("workingText");
