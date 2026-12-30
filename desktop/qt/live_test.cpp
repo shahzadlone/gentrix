@@ -5193,6 +5193,12 @@ private slots:
         QTRY_VERIFY(modal() && modal()->objectName() == "recoveryCard");
         auto *card = modal();
         QTRY_VERIFY(card->findChild<QPushButton *>("refreshEvidence")->isEnabled());
+        const auto metadata = card->findChild<QPlainTextEdit *>("recoveryEvidence")->toPlainText();
+        QVERIFY2(metadata.contains("Gents request saved · Availability not checked") && metadata.contains("Recovery folder · Saved · Location not checked"), qPrintable(metadata));
+        QVERIFY(!metadata.contains(panes[3]) && !metadata.contains("private-message") && !metadata.contains("newer"));
+        QVERIFY(card->findChild<QPushButton *>("inspectRecoveryFolder")->isEnabled());
+        const auto evidenceCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!evidenceCapture.isEmpty() && !online) QVERIFY(card->grab().save(evidenceCapture + ".offline-references.png", "PNG"));
         card->findChild<QPushButton *>("linkedHistory")->click();
         QTRY_VERIFY(modal() && modal()->objectName() == "gentsLinked");
         auto *dialog = modal();
@@ -15298,6 +15304,9 @@ private slots:
             QTRY_VERIFY(modal() && modal()->objectName() == "recoveryDialog");
             modal()->findChild<QPushButton *>("checkRecovery")->click();
             QTRY_VERIFY(modal() && modal()->objectName() == "recoveryCard");
+            QTRY_VERIFY(modal()->findChild<QPushButton *>("inspectRecoveryFolder")->isEnabled());
+            QVERIFY(!modal()->findChild<QPushButton *>("linkedHistory")->isEnabled());
+            QVERIFY(modal()->findChild<QPlainTextEdit *>("recoveryEvidence")->toPlainText().contains("No Gents reference saved"));
             modal()->findChild<QPushButton *>("inspectRecoveryFolder")->click();
             QTRY_VERIFY(modal() && modal()->objectName() == "recoveryFolder");
             auto *view = modal();
@@ -15809,6 +15818,8 @@ private slots:
                     QVERIFY(!receipt.contains("Process · Interrupted"));
                 }
                 QVERIFY(receipt.contains("Backup freshness") && !receipt.contains("private-purpose"));
+                QVERIFY(receipt.contains("No Gents reference saved") && receipt.contains("No folder saved"));
+                QVERIFY(!card->findChild<QPushButton *>("linkedHistory")->isEnabled() && !card->findChild<QPushButton *>("inspectRecoveryFolder")->isEnabled());
                 QVERIFY(details->isReadOnly());
                 card->resize(540, 550);
                 if (!capture.isEmpty() && fallback)

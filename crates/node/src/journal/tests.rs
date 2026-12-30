@@ -514,6 +514,53 @@ fn interrupted_receipt_requires_a_unique_published_exact_opening() {
 }
 
 #[test]
+fn interrupted_references_reject_a_different_occupant_or_project_even_on_the_same_task() {
+    use ReferenceState::*;
+    use history_link::{Index, Kind};
+    let (saved, _) = parked();
+    let tab = &saved.layout.tabs[0];
+    let task = TaskId::new(19).unwrap();
+    let target = tab.root;
+    let key = InterruptedKey {
+        task,
+        target,
+        serial: saved.serial,
+    };
+    let mut index = Index::default();
+    let link = TaskLink {
+        operation: op(3),
+        task,
+        target,
+        project: None,
+        space: saved.layout.space,
+        tab: tab.id,
+        tab_revision: tab.revision,
+        entry: Kind::Gents,
+    };
+    index.remember(&link, link.entry).unwrap();
+    let replaced = InterruptedKey {
+        target: Target {
+            occupant: Revision(2),
+            ..target
+        },
+        ..key
+    };
+    assert_eq!(
+        index.references(replaced, None),
+        RecoveryReferences {
+            gents: Mismatch,
+            folder: Missing
+        }
+    );
+    assert_eq!(index.references(key, ProjectId::new(2)).gents, Mismatch);
+    let foreign = InterruptedKey {
+        task: TaskId::new(20).unwrap(),
+        ..key
+    };
+    assert_eq!(index.references(foreign, None).gents, Missing);
+}
+
+#[test]
 fn immediate_exit_waits_for_its_launch_and_survives_drain_and_replacement() {
     let (mut saved, _) = parked();
     let target = saved.layout.tabs[0].root;

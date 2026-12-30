@@ -424,7 +424,6 @@ public:
         caution->setWordWrap(true);
         box->addWidget(caution);
         auto *actions = new QHBoxLayout;
-        auto *history = new QPushButton("Linked history…");
         history->setObjectName("linkedHistory");
         history->setAutoDefault(false);
         history->setToolTip("Check for a private Gents reference for this exact task. No conversation is resumed.");
@@ -432,7 +431,6 @@ public:
         connect(history, &QPushButton::clicked, this, [this] {
             inspectGentsLink(this, instance, key["task"].toString(), key["target"].toObject());
         });
-        auto *folder = new QPushButton("Recovery folder…");
         folder->setObjectName("inspectRecoveryFolder");
         folder->setAutoDefault(false);
         actions->addWidget(folder);
@@ -463,10 +461,16 @@ private:
     {
         refresh->setEnabled(false);
         details->setPlainText("Checking this saved task and its local launch receipt…");
+        history->setEnabled(false);
+        folder->setEnabled(false);
         file->hide();
         fetch(this, evidenceCommand(instance, key), [this](const QJsonObject &data) {
             refresh->setEnabled(true);
             const auto record = data["evidence"].toObject();
+            // Historical references have their own exact-target checks. A
+            // replaced checkpoint must not erase access to the original pins.
+            history->setEnabled(true);
+            folder->setEnabled(true);
             if (data["instance"] != instance || record["key"] != key || record["savedUnixMs"] != saved ||
                 record["fallback"] != fallback || record["project"].toString() != project || record["later"].toObject() != later ||
                 record["observedExit"].toObject() != observed || record["observedLoss"].toObject() != loss) {
@@ -493,9 +497,27 @@ private:
                     text += "\nParked at save time: " + placement["parked"].toString();
                 text += "\n" + laterFacts(later, observed, loss);
             }
-            text += "\n\nWorkspace · Local check\n";
+            const auto references = record["references"].toObject();
+            const auto native = references["gents"].toString(), location = references["folder"].toString();
+            auto inspectable = [](const QString &state) { return state.isEmpty() || state == "recorded"; };
+            history->setEnabled(inspectable(native));
+            folder->setEnabled(inspectable(location));
+            text += "\n\nConversation · ";
+            if (native == "recorded")
+                text += "Gents request saved · Availability not checked.\nRead only. Idle startup and fresh approval prompts are not verified.";
+            else if (native == "missing")
+                text += "No Gents reference saved. No session guessed.";
+            else if (native == "mismatch")
+                text += "Gents reference belongs to a different binding. No session selected.";
+            else
+                text += "Reference status unavailable.";
+            text += "\nPending work and external effects: unverified.\n\nRecovery folder · ";
+            text += location == "recorded" ? "Saved · Location not checked." :
+                    location == "missing" ? "No folder saved." :
+                    location == "mismatch" ? "Different binding. No folder selected." : "Reference status unavailable.";
+            text += "\nWorkspace · ";
             if (project.isEmpty()) {
-                text += "No adopted project. Inspect Recovery folder for a separately saved location.";
+                text += "No adopted project.";
             } else {
                 text += "Project: " + project + "\nRecorded root: " + data["root"].toString("unavailable") + "\n";
                 const auto state = data["rootState"].toString();
@@ -508,7 +530,7 @@ private:
                         state == "changed" ? "Directory changed. Do not substitute this folder." :
                         state == "missing" ? "Original directory missing." : "Could not verify directory identity.";
             }
-            text += "\nNo automatic file scan. Unsaved changes: unknown.\n\nConversation and external receipts: unverified."
+            text += "\nNo automatic file scan. Unsaved changes: unknown.\n"
                     "\nBackup freshness and last successful restore: unknown.\nThis checkpoint contains no terminal text. Check Saved text separately.";
             details->setPlainText(text);
         });
@@ -520,6 +542,7 @@ private:
     const QJsonObject key, later, observed, loss;
     QJsonObject checked;
     QString root;
+    QPushButton *history = new QPushButton("Linked history…"), *folder = new QPushButton("Recovery folder…");
     QPushButton *file = new QPushButton("Check one file…");
     QPlainTextEdit *details = new QPlainTextEdit;
     QPushButton *refresh = new QPushButton("Check again");

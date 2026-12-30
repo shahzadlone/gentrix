@@ -131,6 +131,7 @@ impl Storage {
             placement,
             project: binding.project,
             launch_operation,
+            references: Some(self.links.references(key, binding.project)),
             later: saved.later.iter().find(|d| d.target == key.target).copied(),
             observed_loss: saved
                 .observed_losses
@@ -238,7 +239,7 @@ pub(super) fn open_at(
     let mut openings = HashMap::new();
     let mut exits = exits::Ledger::default();
     let mut decisions = retirement::History::default();
-    let mut links = history_link::Index::new();
+    let mut links = history_link::Index::default();
     let db = Catalog::open_checked(&catalog, |record| {
         let intent = Intent::parse(&record.intent)?;
         let operation = record
@@ -274,35 +275,11 @@ pub(super) fn open_at(
                 }
                 Outcome::GentsLinked(link) => {
                     needs_checkpoint = true;
-                    if links
-                        .insert(
-                            (
-                                link.target.instance.keeper,
-                                link.task,
-                                history_link::Kind::Gents,
-                            ),
-                            operation,
-                        )
-                        .is_some()
-                    {
-                        return Err(damaged());
-                    }
+                    links.remember(&link, history_link::Kind::Gents)?;
                 }
                 Outcome::SavedFolder(link) => {
                     needs_checkpoint = true;
-                    if links
-                        .insert(
-                            (
-                                link.target.instance.keeper,
-                                link.task,
-                                history_link::Kind::Folder,
-                            ),
-                            operation,
-                        )
-                        .is_some()
-                    {
-                        return Err(damaged());
-                    }
+                    links.remember(&link, history_link::Kind::Folder)?;
                 }
                 Outcome::Adopted(p) => {
                     projects::check(&projects, &p).map_err(|_| damaged())?;

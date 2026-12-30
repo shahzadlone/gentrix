@@ -6,7 +6,49 @@ use std::collections::HashMap;
 
 // Rebuilt from validated operations. Read the exact receipt from the catalog
 // rather than caching native identifiers or writing another last-session file.
-pub(super) type Index = HashMap<(KeeperId, TaskId, Kind), OperationId>;
+#[derive(Default)]
+pub(super) struct Index(HashMap<(KeeperId, TaskId, Kind), Pin>);
+
+struct Pin {
+    operation: OperationId,
+    target: Target,
+    project: Option<ProjectId>,
+}
+
+impl Index {
+    pub fn remember<T>(&mut self, link: &TaskLink<T>, kind: Kind) -> io::Result<()> {
+        let key = (link.target.instance.keeper, link.task, kind);
+        let pin = Pin {
+            operation: link.operation,
+            target: link.target,
+            project: link.project,
+        };
+        if self.0.insert(key, pin).is_some() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(())
+    }
+
+    // Match the occupant and project, not the tab or space at review time.
+    // This query never reads a path, native ID or document from the catalog.
+    pub fn references(
+        &self,
+        key: InterruptedKey,
+        project: Option<ProjectId>,
+    ) -> RecoveryReferences {
+        let state = |kind| match self.0.get(&(key.target.instance.keeper, key.task, kind)) {
+            Some(pin) if pin.target == key.target && pin.project == project => {
+                ReferenceState::Recorded
+            }
+            Some(_) => ReferenceState::Mismatch,
+            None => ReferenceState::Missing,
+        };
+        RecoveryReferences {
+            gents: state(Kind::Gents),
+            folder: state(Kind::Folder),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Kind {
@@ -77,10 +119,13 @@ pub(super) fn get(
     target: Target,
     kind: Kind,
 ) -> io::Result<Decision> {
-    let Some(&operation) = storage.links.get(&(target.instance.keeper, task, kind)) else {
+    let Some(pin) = storage.links.0.get(&(target.instance.keeper, task, kind)) else {
         return Ok(Decision::Known(Outcome::Refused(Refusal::Missing)));
     };
-    let result = lookup(&mut storage.db, instance, operation, None)?;
+    if pin.target != target {
+        return Ok(Decision::Known(Outcome::Refused(Refusal::Stale)));
+    }
+    let result = lookup(&mut storage.db, instance, pin.operation, None)?;
     let actual = match (&result, kind) {
         (Decision::Known(Outcome::GentsLinked(link)), Kind::Gents) => (link.task, link.target),
         (Decision::Known(Outcome::SavedFolder(link)), Kind::Folder) => (link.task, link.target),
@@ -129,7 +174,7 @@ pub(super) fn save(
             prior(storage, instance, operation, record.binding())
         };
     }
-    if storage.links.contains_key(&key) {
+    if storage.links.0.contains_key(&key) {
         return Ok(conflict);
     }
     if journal::limits(storage.db.remaining()).ordinary_remaining == 0 {
@@ -162,7 +207,7 @@ pub(super) fn save(
     )? {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    storage.links.insert(key, operation);
+    storage.links.remember(&link, link.entry)?;
     Ok(Decision::Known(outcome))
 }
 

@@ -398,6 +398,7 @@ fn node_only(name: &str) -> bool {
         name,
         "operation.pending"
             | "layout.interrupted"
+            | "layout.references"
             | "layout.later"
             | "layout.exits"
             | "layout.losses"
@@ -885,6 +886,11 @@ impl Channel {
             && !supports("run.managed")
         {
             sample.managed = None;
+        }
+        if let Outcome::Interrupted(record) = &mut outcome
+            && (!supports("layout.references") || !self.review_client()?)
+        {
+            record.references = None;
         }
         let kernel = supports("run.oom");
         if !kernel || !supports("run.oomd") {

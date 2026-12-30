@@ -118,6 +118,9 @@ class Gents(runtime.LocalDesk):
         reference = json.loads(self.cli('gents', 'linked', 'task:' + location['task'], '--target',
                                         json.dumps(location['target']), *guard))
         self.assertEqual(reference['entry']['scope'], pin)
+        folder = json.loads(self.cli('recovery-folder', 'review', 'task:' + location['task'], '--target',
+                                     json.dumps(location['target']), *guard))
+        self.cli('recovery-folder', 'save', folder['review'], *guard, data=json.dumps(folder['request']).encode())
         self.query('utils', 'debug', 'request', 'submit', '--content', 'never-substitute-a-newer-request',
                    '--no-wait', '--session-id', 'original')
         runtime.stop(self.node)
@@ -197,6 +200,8 @@ class Gents(runtime.LocalDesk):
         def move(location):
             m = json.loads(self.cli('move-review', location['tab'], location['tabRevision'], dest))
             self.cli('move', location['tab'], location['tabRevision'], location['space'], dest, m['layout'])
+        folder = json.loads(self.cli('recovery-folder', 'review', *address(a), *guard))
+        self.cli('recovery-folder', 'save', folder['review'], *guard, data=json.dumps(folder['request']).encode())
         move(b)
         apply(stale, 'Stale')
         linked(b, 'Missing')
@@ -234,6 +239,15 @@ class Gents(runtime.LocalDesk):
         self.node = self.service('gentrix-node')
         guard = current()
         checkpoint = json.loads(self.cli('desk'))['interrupted']
+        raw = Events.connect(self, ['layout.interrupted', 'layout.references'])
+        for location, history, directory in [(a, 'recorded', 'recorded'), (b, 'recorded', 'missing'), (unlinked, 'missing', 'missing')]:
+            task, *target = address(location)
+            facts = json.loads(self.cli('recovery-evidence', task, checkpoint['serial'], *target, *guard))['evidence']
+            self.assertEqual(facts['references'], dict(gents=history, folder=directory))
+            for private in [*names, x['documentId'], y['requestId'], 'private-history-', str(desk)]:
+                self.assertNotIn(private, str(facts))
+            self.assertNotIn('references', raw(interrupted=facts['key'])['interrupted'])
+        self.assertEqual(json.loads(self.cli('recovery-folder', 'check', *address(a), *guard))['state'], 'missing')
         for location, expected in [(a, plan['request']), (b, second['request'])]:
             self.assertEqual(linked(location), expected)
             tab = next(t for t in checkpoint['layout']['tabs'] if t['id'] == location['tab'])

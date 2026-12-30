@@ -505,6 +505,18 @@ record!(ObservedLoss {
 });
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferenceState {
+    Recorded,
+    Missing,
+    Mismatch,
+}
+record!(RecoveryReferences {
+    gents: ReferenceState,
+    folder: ReferenceState
+});
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct InterruptedEvidence {
     pub key: InterruptedKey,
@@ -519,6 +531,8 @@ pub struct InterruptedEvidence {
     pub observed_exit: Option<ObservedExit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_loss: Option<ObservedLoss>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub references: Option<RecoveryReferences>,
 }
 
 /// Read-only evidence. Stored layout never confers live execution authority.
