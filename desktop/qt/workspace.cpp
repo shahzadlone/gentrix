@@ -1690,6 +1690,12 @@ public:
             if (const auto *previous = previousTask())
                 travel({*previous, filter}, Direction::Recent);
         });
+        interruptions->setObjectName("interruptedTasks");
+        interruptions->setFocusPolicy(Qt::TabFocus);
+        interruptions->setToolTip("Inspect all unavailable terminal owners across local spaces. No work is restarted.");
+        deskStyle(interruptions, "color: palette(link-visited)");
+        interruptions->hide();
+        place->addWidget(interruptions);
         recovery = new QPushButton("Interrupted layout");
         recovery->setObjectName("interruptedLayout");
         deskStyle(recovery, "color: palette(link-visited)");
@@ -1870,11 +1876,20 @@ public:
         activity->setObjectName("openActivity");
         activity->setFocusPolicy(Qt::TabFocus);
         activity->setToolTip("Filter local program exits, open output and tab placement");
-        connect(activity, &QPushButton::clicked, this, [this] {
-            if (this->fence.composing)
+        auto inspect = [this](bool lost) {
+            if (this->fence.composing || !ready || busy)
                 return;
+            const auto instance = snapshot["layout"].toObject()["instance"].toObject();
+            DismissInterruptions dismiss;
             std::function<QWidget *(const Ticket &)> control;
-            if (!this->readOnly) {
+            if (lost) {
+                dismiss = [this, instance](const QStringList &runs) {
+                    if (snapshot["layout"].toObject()["instance"] != instance) return;
+                    for (const auto &run : runs)
+                        dismissed.insert(run);
+                    updateInterruptions();
+                };
+            } else if (!this->readOnly) {
                 control = [this](const Ticket &ticket) -> QWidget * {
                     if (locate(snapshot["layout"].toObject(), ticket.pane()) != ticket)
                         return nullptr;
@@ -1882,11 +1897,12 @@ public:
                     return page ? page->findChild<QWidget *>(ticket.pane()) : nullptr;
                 };
             }
-            openActivity(activity->window(), snapshot["layout"].toObject()["instance"].toObject(),
-                         this->fence.keys->listKeys("activity"), [this](Ticket ticket) {
+            openActivity(activity->window(), instance, this->fence.keys->listKeys("activity"), [this](Ticket ticket) {
                 travel({std::move(ticket), filter}, Direction::Jump);
-            }, std::move(control));
-        });
+            }, std::move(control), std::move(dismiss));
+        };
+        connect(activity, &QPushButton::clicked, this, [inspect] { inspect(false); });
+        connect(interruptions, &QPushButton::clicked, this, [inspect] { inspect(true); });
         auto *reminders = new QLabel;
         reminders->setObjectName("launchReminders");
         reminders->setWordWrap(true);
@@ -2653,6 +2669,7 @@ private:
         operations->setEnabled(ready && !busy);
         reviewReminders->setEnabled(operations->isEnabled());
         activity->setEnabled(ready && !busy);
+        interruptions->setEnabled(ready && !busy);
         temporary->setEnabled(ready && !busy);
         create->setEnabled(canEdit && hostAllowed);
         list->setEnabled(ready && (!busy || navigating));
@@ -3370,13 +3387,17 @@ private:
         for (const auto &id : cached.keys())
             if (!retainedIds.contains(id))
                 delete cached.take(id);
+        interruptedRuns.clear();
         for (const auto &value : data["unavailable"].toArray()) {
             const auto program = value.toObject(), target = program["target"].toObject();
             const auto ticket = locate(layout, paneId(target));
             if (ticket.task.isEmpty() || ticket.target != target || !program["ownerLoss"].isObject()) continue;
+            if (!activeIds.contains(ticket.tab) && !retainedIds.contains(ticket.tab)) continue;
+            if (interruptedWork(program)) interruptedRuns.insert(target["run"].toString());
             if (auto *page = byId.value(ticket.tab, cached.value(ticket.tab)))
                 page->interrupt(ticket, program);
         }
+        updateInterruptions();
         if (entering && select.isEmpty() && byId.contains(preferred))
             byId[preferred]->button->click();
         if ((first || entering) && active())
@@ -3432,6 +3453,19 @@ private:
     ShelfMotion *motion;
     ShelfClock shelfClock;
     bool folded = false, compact = false, narrow = false;
+    // Acknowledge only the exact immutable runs shown in this window. New
+    // losses while the dialog is open must not be dismissed with the old cut.
+    void updateInterruptions()
+    {
+        qsizetype unseen = 0;
+        for (const auto &run : std::as_const(interruptedRuns))
+            unseen += !dismissed.contains(run);
+        if (unseen)
+            interruptions->setText(QString("Recovery · %1 new").arg(unseen));
+        interruptions->setVisible(unseen > 0);
+    }
+    QSet<QString> interruptedRuns, dismissed;
+    QPushButton *interruptions = new QPushButton;
     QPushButton *search, *back, *forward, *last, *recovery, *activity, *temporary;
     bool safeKeys = qEnvironmentVariable("GENTRIX_SAFE_KEYS") == "1";
     QJsonObject builtins, profileKeys;

@@ -11125,6 +11125,89 @@ private slots:
         QTRY_VERIFY(!modal());
     }
 
+    void groupedRecovery()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto addresses = QJsonDocument::fromJson(panes[2].toUtf8()).array();
+        const auto writerPane = addresses[0].toObject()["target"].toObject()["pane"].toString();
+        const auto parked = addresses[2].toObject();
+        auto desk = makeDesk({}, false);
+        desk->resize(1380, 745);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *badge = desk->findChild<QPushButton *>("interruptedTasks");
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(desk->findChild<QWidget *>(writerPane));
+        auto *writer = desk->findChild<QWidget *>(writerPane)->findChild<QPlainTextEdit *>();
+        const bool live = panes[1] == "live";
+        if (live) {
+            QTRY_VERIFY(writer->testAttribute(Qt::WA_InputMethodEnabled));
+            writer->setFocus();
+            QTest::keyClicks(writer, "draft-before");
+            QTRY_VERIFY(writer->toPlainText().contains("draft-before"));
+            QVERIFY(!badge->isVisible());
+            puts("writer-ready");
+            fflush(stdout);
+            QTRY_VERIFY(badge->isVisible() && badge->isEnabled() && badge->text() == "Recovery · 2 new");
+            QVERIFY(writer->hasFocus() && !modal());
+        } else {
+            QTRY_VERIFY(badge->isVisible() && badge->isEnabled() && badge->text() == "Recovery · 4 new");
+            QVERIFY(!writer->testAttribute(Qt::WA_InputMethodEnabled));
+        }
+        badge->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskActivity");
+        auto *group = modal();
+        auto *rows = group->findChild<QTreeWidget *>("activityRows");
+        auto *dismiss = group->findChild<QPushButton *>("dismissInterruptions");
+        auto *query = group->findChild<QLineEdit *>("activityQuery");
+        QTRY_COMPARE(rows->topLevelItemCount(), live ? 2 : 4);
+        QVERIFY(!group->findChild<QPushButton *>("emergencyStop")->isVisible());
+        QVERIFY(!group->findChild<QPushButton *>("activityObserver")->isVisible());
+        QVERIFY(!group->findChild<QPushButton *>("activityReports")->isVisible());
+        QVERIFY(dismiss->isEnabled());
+        query->setText(parked["task"].toString());
+        QVERIFY(!dismiss->isEnabled());
+        auto *row = rows->currentItem();
+        QVERIFY(row && row->text(2) == "Parked" && row->text(3) == "Other");
+        QVERIFY(!group->findChild<QPushButton *>("activityJump")->isEnabled());
+        QTest::keyClick(query, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "ownerRecovery");
+        const auto facts = modal()->findChild<QPlainTextEdit *>("ownerEvidence")->toPlainText();
+        QVERIFY(facts.contains(parked["task"].toString()) && facts.contains(parked["tab"].toString()) &&
+                facts.contains(parked["space"].toString()) && facts.contains("Cause · Unknown"));
+        modal()->close();
+        QTRY_COMPARE(modal(), group);
+        query->clear();
+        QVERIFY(dismiss->isEnabled());
+        if (!live) {
+            if (!capture.isEmpty()) QVERIFY(group->grab().save(capture + ".grouped-recovery.png", "PNG"));
+            return;
+        }
+        puts("snapshot-ready");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("third-lost"));
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        dismiss->click();
+        QTRY_VERIFY(!modal() && badge->isVisible() && badge->isEnabled() && badge->text() == "Recovery · 1 new");
+        badge->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskActivity");
+        QTRY_COMPARE(modal()->findChild<QTreeWidget *>("activityRows")->topLevelItemCount(), 3);
+        modal()->findChild<QPushButton *>("dismissInterruptions")->click();
+        QTRY_VERIFY(!modal() && !badge->isVisible());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(writer->hasFocus() && writer->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(writer, "-after");
+        QTest::keyClick(writer, Qt::Key_Return);
+        QTRY_VERIFY(writer->toPlainText().contains("retfa-erofeb-tfard"));
+        desk->findChild<QPushButton *>("openActivity")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskActivity");
+        auto *all = modal()->findChild<QTreeWidget *>("activityRows");
+        QTRY_COMPARE(all->topLevelItemCount(), 5);
+        QVERIFY(!modal()->findChild<QPushButton *>("dismissInterruptions"));
+        QVERIFY(modal()->findChild<QPushButton *>("activityOutput")->isVisible());
+    }
+
     void interruptedOwner()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -15956,6 +16039,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "separateObserver"});
     if (test.panes.size() == 3 && test.panes.first() == "--build-warning")
         return QTest::qExec(&test, QStringList{app.applicationName(), "buildWarning"});
+    if (test.panes.size() == 3 && test.panes.first() == "--grouped-recovery")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "groupedRecovery"});
     if (test.panes.size() == 3 && test.panes.first() == "--owner-loss")
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedOwner"});
     if (test.panes.size() == 3 && test.panes.first() == "--managed-resources")

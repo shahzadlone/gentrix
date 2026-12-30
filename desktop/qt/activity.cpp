@@ -204,12 +204,12 @@ private:
 class Activity final : public QDialog {
 public:
     Activity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys, std::function<void(Ticket)> jump,
-             std::function<QWidget *(const Ticket &)> control)
-        : QDialog(parent), instance(instance)
+             std::function<QWidget *(const Ticket &)> control, DismissInterruptions acknowledge)
+        : QDialog(parent), instance(instance), recovery(bool(acknowledge))
     {
         setObjectName("taskActivity");
         setAttribute(Qt::WA_DeleteOnClose);
-        setWindowTitle("Activity · Local · " + QSysInfo::machineHostName());
+        setWindowTitle((recovery ? "Recovery · Local · " : "Activity · Local · ") + QSysInfo::machineHostName());
         resize(880, 550);
         deskStyle(this, R"(
             QLineEdit, QTreeWidget { background: palette(base); border: 1px solid palette(mid); padding: 6px; }
@@ -223,6 +223,25 @@ public:
         query->setAccessibleName("Filter local program activity");
         query->setPlaceholderText("Filter by exit, output, placement, space or ID");
         query->setClearButtonEnabled(true);
+        if (recovery) {
+            auto *summary = new QLabel("Terminal connections lost · Grouped by host, not by cause. "
+                                       "A missing owner does not prove the process ended. Nothing restarted.");
+            summary->setWordWrap(true);
+            box->addWidget(summary);
+            query->setPlaceholderText("Filter affected tasks by placement, space or ID");
+            dismiss = new QPushButton("Dismiss notice");
+            dismiss->setObjectName("dismissInterruptions");
+            dismiss->setToolTip("Dismiss these notices in this window only. The original panes and Activity keep their evidence.");
+            dismiss->setAutoDefault(false);
+            connect(dismiss, &QPushButton::clicked, this, [this, acknowledge = std::move(acknowledge)] {
+                if (!loaded || !query->text().trimmed().isEmpty()) return;
+                QStringList runs;
+                for (int i = 0; i < rows->topLevelItemCount(); ++i)
+                    runs.append(static_cast<Program *>(rows->topLevelItem(i))->ticket.target["run"].toString());
+                acknowledge(runs);
+                accept();
+            });
+        }
         box->addWidget(query);
         counts->setObjectName("activityCounts");
         counts->setWordWrap(true);
@@ -240,6 +259,9 @@ public:
         watch->setToolTip("Watch all tabs in a separate read-only window from this snapshot");
         watch->setAutoDefault(false);
         heading->addWidget(watch);
+        watch->setVisible(!recovery);
+        reports->setVisible(!recovery);
+        if (dismiss) heading->addWidget(dismiss);
         box->addLayout(heading);
         connect(watch, &QPushButton::clicked, this, [this] {
             auto *desk = parentWidget();
@@ -247,7 +269,7 @@ public:
             watchActivity(desk, this->instance, resume);
         });
         rows->setObjectName("activityRows");
-        rows->setAccessibleName("Local programs grouped by leader exit and output");
+        rows->setAccessibleName(recovery ? "Interrupted tasks across local spaces" : "Local programs grouped by leader exit and output");
         rows->setHeaderLabels({"Leader", "Output", "Placement", "Space", "Task", "Tab"});
         rows->setRootIsDecorated(false);
         rows->setUniformRowHeights(true);
@@ -261,7 +283,8 @@ public:
         preview->setTabChangesFocus(true);
         preview->setMaximumHeight(165);
         box->addWidget(preview);
-        auto *note = new QLabel("Snapshot only · Refresh to check for changes · Down to browse · Enter to jump to an open tab");
+        auto *note = new QLabel(recovery ? "Snapshot only · Enter to inspect · Dismiss hides this notice here, not the original panes or Activity." :
+                                "Snapshot only · Refresh to check for changes · Down to browse · Enter to jump to an open tab");
         note->setWordWrap(true);
         box->addWidget(note);
         auto *actions = new QHBoxLayout;
@@ -321,9 +344,10 @@ public:
             if (loaded)
                 filter(nullptr);
         });
-        connect(query, &QLineEdit::returnPressed, go, &QPushButton::click);
+        auto *activate = recovery ? output : go;
+        connect(query, &QLineEdit::returnPressed, activate, &QPushButton::click);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Activity::describe);
-        connect(rows, &QTreeWidget::itemDoubleClicked, go, &QPushButton::click);
+        connect(rows, &QTreeWidget::itemDoubleClicked, activate, &QPushButton::click);
         rows->installEventFilter(this);
         installListKeys(query, rows, keys);
         query->setFocus();
@@ -345,7 +369,7 @@ private:
         if (!(key->modifiers() & ~Qt::KeypadModifier) &&
             (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)) {
             if (!key->isAutoRepeat())
-                go->click();
+                (recovery ? output : go)->click();
             return true;
         }
         return false;
@@ -362,8 +386,9 @@ private:
         watch->setEnabled(false);
         rows->clear();
         describe();
+        if (dismiss) dismiss->setEnabled(false);
         counts->setText("Reading local program activity…");
-        fetch(this, {"events"}, [this](const QJsonObject &data) {
+        fetch(this, {"events", "--instance", instance["boot"].toString(), instance["keeper"].toString()}, [this](const QJsonObject &data) {
             refresh->setEnabled(true);
             loaded = populate(data["snapshot"].toObject());
             if (!loaded) {
@@ -414,7 +439,8 @@ private:
                 if (program["target"] != target || target["instance"] != instance || ticket.task.isEmpty() ||
                     ticket.pane().isEmpty() || ticket.tab.isEmpty() || ticket.revision.isEmpty() || !spaces.contains(space))
                     return false;
-                new Program(groups, std::move(ticket), spaces.value(space), tab, program);
+                if (!recovery || (!tab.contains("end") && interruptedWork(program)))
+                    new Program(groups, std::move(ticket), spaces.value(space), tab, program);
                 return true;
             };
             if (!add(tab["root"].toObject()))
@@ -435,7 +461,8 @@ private:
                 !program["eof"].toBool() || !closed["exit"].isDouble() || closed["exit"] != program["exit"] ||
                 closed["operation"].toString().isEmpty())
                 return false;
-            new Program(groups, std::move(ticket), spaces.value(space), closed, program);
+            if (!recovery)
+                new Program(groups, std::move(ticket), spaces.value(space), closed, program);
         }
         if (!programs.isEmpty() || !tasks.isEmpty())
             return false;
@@ -462,8 +489,14 @@ private:
                      (item->group == Unavailable && item->interrupted["exit"].isDouble());
             draining += item->group == ExitedOpen;
         }
-        counts->setText(QString("Programs: %1 of %2 · Leader exits: %3 · Output still open after exit: %4 · No exit observed: %5")
-                            .arg(shown).arg(rows->topLevelItemCount()).arg(exits).arg(draining).arg(shown - exits));
+        if (recovery) {
+            dismiss->setEnabled(text.isEmpty() && shown);
+            counts->setText(QString("Affected tasks: %1 of %2 · No exit observed: %3 · Exit observed: %4")
+                                .arg(shown).arg(rows->topLevelItemCount()).arg(shown - exits).arg(exits));
+        } else {
+            counts->setText(QString("Programs: %1 of %2 · Leader exits: %3 · Output still open after exit: %4 · No exit observed: %5")
+                                .arg(shown).arg(rows->topLevelItemCount()).arg(exits).arg(draining).arg(shown - exits));
+        }
         rows->setCurrentItem(match);
         describe();
         if (pin && !match && shown)
@@ -478,7 +511,7 @@ private:
         reports->setEnabled(loaded && item && !lost);
         go->setEnabled(item && item->active);
         observer->setEnabled(go->isEnabled() && !lost);
-        observer->setVisible(!item || (item->active && !lost));
+        observer->setVisible(!recovery && (!item || (item->active && !lost)));
         output->setText(lost ? "Recovery details…" : "Retained output…");
         output->setVisible(item && (!item->active || lost));
         output->setEnabled(loaded && item && (!item->active || lost));
@@ -488,10 +521,13 @@ private:
         else if (item)
             preview->setPlainText(item->details);
         else
-            preview->setPlainText(rows->topLevelItemCount() ? "No matching local programs." : "No local programs in this snapshot.");
+            preview->setPlainText(rows->topLevelItemCount() ? "No matching local programs." :
+                                  recovery ? "No interrupted tasks in this snapshot." : "No local programs in this snapshot.");
     }
 
     const QJsonObject instance;
+    const bool recovery;
+    QPushButton *dismiss = nullptr;
     Ticket selected;
     bool loaded = false;
     QLineEdit *query = new QLineEdit;
@@ -511,7 +547,8 @@ private:
 } // namespace
 
 void openActivity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys,
-                  std::function<void(Ticket)> jump, std::function<QWidget *(const Ticket &)> control)
+                  std::function<void(Ticket)> jump, std::function<QWidget *(const Ticket &)> control,
+                  DismissInterruptions dismiss)
 {
-    new Activity(parent, instance, keys, std::move(jump), std::move(control));
+    new Activity(parent, instance, keys, std::move(jump), std::move(control), std::move(dismiss));
 }

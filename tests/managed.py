@@ -265,6 +265,47 @@ time.sleep(15)
         survivor, = json.loads(self.cli('list'))['partial_inventory']['live']
         self.assertEqual((other['pid'], other['target']), (survivor['pid'], survivor['target']))
 
+    @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
+    def test_loss_group_survives_empty_inventory_and_dismissal_never_hides_a_new_loss(self):
+        space = self.cli('space-new', 'Other')
+        writer = self.launch('--', '/usr/bin/python3', '-c', 'print(input()[::-1], flush=True); input()')
+        panes = [writer, *(self.launch('--space', space, '--', '/bin/cat') for _ in range(3))]
+        completed = self.launch('--space', space, '--', '/bin/true')
+        self.assertEqual(json.loads(self.cli('wait', completed, '3'))['exit'], 0)
+        panes.append(completed)
+        placed = [json.loads(self.cli('address', pane)) for pane in panes]
+        self.cli('park', placed[2]['tab'], '1', 'unlimited')
+        owners = [json.loads(self.cli('memory', pane))['managed']['ownerPid'] for pane in panes]
+        before = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(os.environ['GENTRIX_QT_CAPTURE']).resolve()))
+        def lose(index):
+            self.kill_unit('owner', placed[index]['target'], [owners[index]])
+        def start(mode):
+            child = sp.Popen([BIN / 'gentrix-qt-test', '--grouped-recovery', mode, json.dumps(placed)],
+                             cwd=self.root, env=env, stdout=sp.PIPE)
+            self.addCleanup(stop, child)
+            return child
+        def done(child):
+            output = child.communicate(timeout=20)[0]
+            self.assertEqual(child.returncode, 0, output.decode())
+        lose(4)  # A completed and drained terminal is evidence, not a new interruption.
+        ui = start('live')
+        until(ui.stdout.fileno(), b'writer-ready')
+        lose(1)
+        lose(2)
+        until(ui.stdout.fileno(), b'snapshot-ready')
+        lose(3)
+        (self.root / 'third-lost').touch()
+        done(ui)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        lose(0)
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('list'))['partial_inventory']['live'], [])
+        done(start('reopened'))
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], before)
+
     def test_owner_loss_never_invents_an_exit(self):
         first, second = self.lose_owner()
         a, b = [s['target']['pane'] for s in (first, second)]
