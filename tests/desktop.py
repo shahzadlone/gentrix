@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import socket
 import subprocess as sp
@@ -2276,6 +2277,68 @@ while True:
         self.assertEqual(profile.read_text(), source)
         self.assertEqual(self.cli('capture', pane), 'kept')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
+    def test_shared_leader_composition_and_draft_across_two_nested_tmux_detaches(self):
+        tmux = shutil.which('tmux')
+        self.assertIsNotNone(tmux, 'install tmux to qualify nested desktop input')
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"ctrl+b"="leader"\n')
+        # Disable tmux's timing-based paste inference: the test delivers
+        # genuine individual key events with no human delay between them.
+        config = self.root / 'keys.conf'
+        config.write_text('set -g status off\nset -g assume-paste-time 0\n')
+        def server(name):
+            args = [tmux, '-u', '-S', str(self.root / (name + '.sock')), '-f', str(config)]
+            self.addCleanup(sp.run, [*args, 'kill-server'], cwd=self.root, env=self.env, timeout=4,
+                            stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+            return args
+        outer, inner = server('outer'), server('inner')
+        def state(args):
+            result = sp.check_output([*args, 'display-message', '-p', '#{pane_pid} #{session_attached}'],
+                                     cwd=self.root, env=self.env, timeout=4)
+            return tuple(map(int, result.split()))
+        guest = self.root / 'guest.py'
+        guest.write_text(r'''
+import os, tty
+tty.setraw(0)
+with open('typed', 'wb', buffering=0) as log:
+    os.write(1, b'draft:')
+    while True:
+        data = os.read(0, 4096)
+        log.write(data)
+        if b'\r' in data:
+            break
+        os.write(1, data.replace(b'\x02', b'<prefix>'))
+''')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        def drive(mode, command, expected):
+            pane = self.cli('open', '--', *command)
+            self.cli('wait-output', pane, '5', '--screen', 'draft:')
+            pid, attached = state(inner)
+            self.assertEqual(attached, 1)
+            sp.run([self.bin / 'gentrix-qt-test', '--nested-mux', mode, pane], cwd=self.root,
+                   env=env, timeout=20, check=True)
+            self.assertEqual(json.loads(self.cli('wait', pane, '5'))['exit'], 0)
+            self.assertEqual((self.root / 'typed').read_bytes(), expected)
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+            if mode != 'finish':
+                tab = json.loads(self.cli('address', pane))['tab']
+                self.cli('park', tab, '1', 'unlimited')
+            return pid
+        first = 'one界e\u0301\U0001f642'.encode() + b'\x02'
+        nested = [*outer, 'new-session', '-s', 'outer', '/usr/bin/env', '-u', 'TMUX', '-u', 'TMUX_PANE',
+                  *inner, 'new-session', '-s', 'inner', '/usr/bin/python3', str(guest)]
+        pid = drive('outer', nested, first)
+        self.assertEqual(state(outer)[1], 0)
+        self.assertEqual(state(inner), (pid, 1))
+        runtime.stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(drive('inner', [*outer, 'attach-session', '-t', 'outer'], first + b'two'), pid)
+        self.assertEqual(state(inner), (pid, 0))
+        self.assertEqual(drive('finish', [*inner, 'attach-session', '-t', 'inner'], first + b'two\r'), pid)
 
     def test_terminal_bindings_are_scoped_and_literal_bytes_are_not_replayed(self):
         profile = self.root / '.config/gentrix/gentrix.toml'

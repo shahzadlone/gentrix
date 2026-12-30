@@ -152,6 +152,8 @@ Traces use geometry only, in a focused terminal with input control. They require
 
 In the desktop workspace, press and release `Ctrl+Space` for the leader. The key table appears above the footer without taking focus. Press the leader again to send it literally to the focused writer. `Z` toggles zoom, `[` and `]` cycle panes, `=` balances the tab, `P` opens Search and `B` goes Back. Escape, a click, a focus change, composition or a 2.2-second timeout cancels the sequence. An unknown second key is not sent to the terminal.
 
+If Gentrix and tmux both use `Ctrl+B`, press and release `Ctrl+B` twice, then `D` without Ctrl, to detach the first tmux client. For a second tmux inside it with the same default prefix and `send-prefix` binding, use two such pairs before `D`. Detaching a client does not exit the program inside the session.
+
 `Alt+Shift` plus an arrow previews a split without launching. Override chords under `[bindings]` in Settings. On Linux `primary` means `Ctrl+Shift` in a terminal, so `primary+k` leaves `Ctrl+K` to the program. For example:
 
 ```toml

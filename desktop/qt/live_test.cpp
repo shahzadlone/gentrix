@@ -12595,6 +12595,58 @@ private slots:
         QVERIFY(!guide->isVisible() && hidden->hasFocus());
     }
 
+    void nestedMux()
+    {
+        const auto mode = panes[1];
+        auto desk = makeDesk({}, false);
+        desk->resize(1140, 670);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *leaf = desk->findChild<QWidget *>(panes[2]);
+        auto *screen = leaf->findChild<QPlainTextEdit *>();
+        auto *guide = desk->findChild<QLabel *>("leaderGuide");
+        QTRY_VERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        const auto text = [&] { return screen->toPlainText().normalized(QString::NormalizationForm_C); };
+        QTRY_VERIFY(text().contains("draft:"));
+        const auto leader = [screen] { QTest::keyClick(screen, Qt::Key_B, Qt::ControlModifier); };
+        const auto prefix = [&] {
+            leader();
+            QVERIFY(guide->isVisible());
+            leader();
+            QVERIFY(!guide->isVisible() && screen->hasFocus());
+        };
+        if (mode == "outer") {
+            QTest::keyClicks(screen, "one");
+            leader();
+            QVERIFY(guide->isVisible());
+            QInputMethodEvent compose("かい", {}), commit;
+            QApplication::sendEvent(screen, &compose);
+            QVERIFY(!guide->isVisible());
+            QTest::keyClick(screen, Qt::Key_Space);
+            commit.setCommitString(QString::fromUtf8("界e\u0301\U0001f642"));
+            QApplication::sendEvent(screen, &commit);
+            QTRY_VERIFY2(text().contains("draft:one界é\U0001f642"), qPrintable(text()));
+            // Each pair sends one literal Ctrl+B to the first tmux. Each
+            // tmux consumes two of those to send one to the layer below.
+            for (int i = 0; i < 4; ++i) prefix();
+        }
+        QTRY_VERIFY2(text().contains("draft:one界é\U0001f642<prefix>"), qPrintable(text()));
+        if (mode == "inner") QTest::keyClicks(screen, "two");
+        if (mode != "outer") QTRY_VERIFY(text().contains("<prefix>two"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".nested-" + mode + ".png", "PNG"));
+        if (mode == "finish") {
+            QTest::keyClick(screen, Qt::Key_Return);
+        } else {
+            prefix();
+            if (mode == "inner") prefix();
+            QTest::keyClick(screen, Qt::Key_D);
+        }
+        QTRY_VERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(!guide->isVisible());
+    }
+
     void terminalBindings()
     {
         auto desk = makeDesk({}, false);
@@ -21765,6 +21817,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "agentMigration"});
     if (test.panes.size() == 2 && test.panes.first() == "--profile-export")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileExport"});
+    if (test.panes.size() == 3 && test.panes.first() == "--nested-mux")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "nestedMux"});
     if (test.panes.size() == 2 && test.panes.first() == "--key-contexts")
         return QTest::qExec(&test, QStringList{app.applicationName(), "keyContexts"});
     if (test.panes.size() == 5 && test.panes.first() == "--bindings") {
