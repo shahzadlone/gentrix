@@ -66,15 +66,9 @@ public:
         const auto report = names.panes.constFind(pane);
         if (report != names.panes.cend() && report->target == target)
             reported = report->title;
-        if (!fixed.isEmpty()) {
-            fields.append(fixed);
-            setText(5, "Tab · " + fixed);
-        }
-        if (!reported.isEmpty()) {
-            fields.append(reported);
-            if (fixed.isEmpty())
-                setText(5, "App · " + reported);
-        }
+        if (!fixed.isEmpty()) fields.append(fixed);
+        if (!reported.isEmpty()) fields.append(reported);
+        setText(5, windowName());
         const int index = recent.indexOf(task);
         recency = index < 0 ? recent.size() : index;
     }
@@ -99,16 +93,50 @@ public:
         }
     }
 
+    QString windowName() const
+    {
+        if (!fixed.isEmpty()) return "Tab · " + fixed;
+        return reported.isEmpty() ? QString() : "App · " + reported;
+    }
+
+    QString paneLabel() const
+    {
+        return fields.first() + (reported.isEmpty() ? QString() : " · " + reported) +
+               " · " + record["target"].toObject()["pane"].toString().left(10);
+    }
+
+    // Project only the matching occupants. The header is never a new
+    // authority: every preview and action still uses an original pane row.
+    void showTab()
+    {
+        setData(0, Qt::UserRole, "tab:" + record["tab"].toString());
+        setText(0, !fixed.isEmpty() ? fixed : members.size() == 1 && !reported.isEmpty() ? reported : fields.first());
+        setText(3, QString::number(members.size()));
+        setText(5, fields[2].isEmpty() ? record["project"].toString() : fields[2]);
+        for (const auto *other : std::as_const(members)) {
+            if (other->record["project"] != record["project"]) setText(5, "Multiple projects");
+            if (fixed.isEmpty() && other->fields.first() != fields.first()) setText(0, "Terminal");
+        }
+    }
+
     enum class MatchBy { Text, Names, Id, Task };
 
     void filter(const SearchFilter &scope, MatchBy by)
     {
         score = 5;
         const auto task = record["task"].toString();
+        if (!members.isEmpty()) {
+            members.clear();
+            setData(0, Qt::UserRole, task);
+            setText(0, fields.first());
+            setText(3, record["target"].toObject()["pane"].toString().left(10));
+            setText(5, windowName());
+        }
+        grouping = scope.kind == SearchFilter::Tabs;
         if ((!scope.space.isEmpty() && record["space"] != scope.space) ||
             (!scope.state.isEmpty() && text(4) != scope.state) ||
             (scope.kind == SearchFilter::Empty && !task.isEmpty()) ||
-            (scope.kind == SearchFilter::Tasks && task.isEmpty())) {
+            ((scope.kind == SearchFilter::Tasks || grouping) && task.isEmpty())) {
             setHidden(true);
             return;
         }
@@ -142,11 +170,15 @@ public:
     bool operator<(const QTreeWidgetItem &item) const override
     {
         const auto &other = static_cast<const Destination &>(item);
+        if (grouping)
+            return std::tie(score, fields[1], fields[2], recency, ordinal) <
+                   std::tie(other.score, other.fields[1], other.fields[2], other.recency, other.ordinal);
         return std::tie(score, recency, ordinal) < std::tie(other.score, other.recency, other.ordinal);
     }
 
     const QJsonObject record;
     QString fixed, reported, processPreview;
+    QList<Destination *> members;
 
 private:
     struct Program {
@@ -181,6 +213,7 @@ private:
 
     QStringList ids, fields;
     int ordinal, recency, score = 0;
+    bool grouping = false;
 };
 
 class Destinations final : public QTreeWidget {
@@ -224,6 +257,19 @@ public:
                 match = entry;
         }
         sortItems(0, Qt::AscendingOrder);
+        if (scope.kind == SearchFilter::Tabs) {
+            QHash<QString, Destination *> groups;
+            for (int i = 0; i < topLevelItemCount(); ++i) {
+                auto *entry = static_cast<Destination *>(topLevelItem(i));
+                if (entry->isHidden()) continue;
+                auto *&head = groups[entry->record["tab"].toString()];
+                if (!head) head = entry;
+                else entry->setHidden(true);
+                head->members.append(entry);
+                if (match == entry) match = head;
+            }
+            for (auto *head : std::as_const(groups)) head->showTab();
+        }
         auto *first = topLevelItem(0);
         setCurrentItem(origin ? match : first && !first->isHidden() ? first : nullptr, 0,
                        QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
@@ -497,7 +543,7 @@ public:
         auto *filters = new QHBoxLayout;
         kind->setObjectName("searchKind");
         kind->setAccessibleName("Destination type");
-        kind->addItems({"All destinations", "Tasks", "Empty spaces", "Processes"});
+        kind->addItems({"All destinations", "Tasks", "Empty spaces", "Processes", "All tabs"});
         kind->setCurrentIndex(filter.kind);
         space->setObjectName("searchSpace");
         space->setAccessibleName("Space");
@@ -532,6 +578,12 @@ public:
         hasNames = !names.tabs.isEmpty() || !names.panes.isEmpty();
         rows->setColumnHidden(5, !hasNames);
         box->addWidget(rows, 1);
+        pane->setObjectName("matchingPanes");
+        pane->setAccessibleName("Matching panes in this tab");
+        pane->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        pane->hide();
+        box->addWidget(pane);
+        connect(pane, &QComboBox::currentIndexChanged, this, &Search::describe);
         auto *panel = new QHBoxLayout;
         preview->setObjectName("searchPreview");
         preview->setAccessibleName("Destination preview");
@@ -599,8 +651,8 @@ public:
         rows->installEventFilter(this);
         installListKeys(query, rows, keys);
         connect(query, &QLineEdit::textChanged, this, &Search::filterRows);
-        connect(rows, &QTreeWidget::currentItemChanged, this, &Search::describe);
-        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Search::describe);
+        connect(rows, &QTreeWidget::currentItemChanged, this, &Search::selectRow);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Search::selectRow);
         if (!linked.isEmpty()) {
             setWindowTitle("Search · Linked task");
             query->setReadOnly(true);
@@ -758,15 +810,20 @@ private:
         auto selection = scope();
         selection.query = selection.query.trimmed();
         const bool processes = selection.kind == SearchFilter::Processes;
-        rows->setColumnHidden(5, processes || !hasNames);
+        const bool grouped = selection.kind == SearchFilter::Tabs;
+        rows->headerItem()->setText(0, grouped ? "Name" : "Purpose");
+        rows->headerItem()->setText(3, grouped ? "Matching panes" : "Pane");
+        rows->headerItem()->setText(5, grouped ? "Project" : "Window name");
+        rows->setColumnHidden(5, processes || (!grouped && !hasNames));
         rows->setColumnHidden(6, !processes);
-        query->setPlaceholderText(processes ? "Executable name or exact PID" :
+        rows->setAccessibleName(grouped ? "Tabs across spaces" : "Task destinations");
+        query->setPlaceholderText(processes ? "Executable name or exact PID" : grouped ? "Tab, pane, space, project path or ID" :
                                   "Purpose, tab name, reported title, space, project path or ID");
         scan->setVisible(processes);
         coverage->setVisible(processes);
         const bool restore = returning && (!processes || (requested && scan->isEnabled()));
         rows->apply(std::move(selection), restore ? &returning->selected : nullptr);
-        describe();
+        selectRow();
         if (restore) {
             returning->top.restore(rows);
             if (!rows->currentItem() && rows->topLevelItem(0) && !rows->topLevelItem(0)->isHidden())
@@ -860,6 +917,21 @@ private:
         });
     }
 
+    void selectRow()
+    {
+        const QSignalBlocker filling(pane);
+        pane->clear();
+        const auto *item = static_cast<Destination *>(rows->currentItem());
+        if (item && item->isSelected() && !item->isHidden() && item->members.size() > 1) {
+            for (const auto *entry : item->members)
+                pane->addItem("Pane · " + entry->paneLabel(), entry->record["task"].toString());
+            if (returning) pane->setCurrentIndex(pane->findData(returning->selected.task));
+        }
+        if (!pane->count() && pane->hasFocus()) query->setFocus();
+        pane->setVisible(pane->count() > 1);
+        describe();
+    }
+
     void describe()
     {
         activation.cancel();
@@ -879,7 +951,8 @@ private:
         if (!selected) {
             current = {};
             preview->setPlainText(item && !item->isHidden() ? "Select a destination to preview it."
-                : kind->currentIndex() == SearchFilter::Processes ? "No process selected." : "No matching local tasks or spaces.");
+                : kind->currentIndex() == SearchFilter::Processes ? "No process selected."
+                : kind->currentIndex() == SearchFilter::Tabs ? "No matching local tabs." : "No matching local tasks or spaces.");
             diagram->clear();
             if (!item && loaded) missingTask();
         }
@@ -894,6 +967,7 @@ private:
         preview->setMaximumHeight(historical ? QWIDGETSIZE_MAX : 160);
         if (!selected) return;
         const auto *entry = static_cast<Destination *>(item);
+        if (pane->count()) entry = tasks.value(pane->currentData().toString());
         const auto &r = entry->record;
         current = {r["space"].toString(), r["tab"].toString(), r["task"].toString(), r["target"].toObject(), {}};
         taskAddress->setEnabled(!current.task.isEmpty());
@@ -913,7 +987,7 @@ private:
         current.revision = tab["revision"].toString();
         const auto icon = map(tab, current.pane());
         diagram->setPixmap(icon.pixmap(144, 88));
-        QString text = "Local · " + QSysInfo::machineHostName() + " / " + item->text(1) + " / " + item->text(0)
+        QString text = "Local · " + QSysInfo::machineHostName() + " / " + item->text(1) + " / " + r["purpose"].toString("Terminal")
             + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
         if (kind->currentIndex() == SearchFilter::Processes)
             text += entry->processPreview;
@@ -935,6 +1009,7 @@ private:
     }
 
     QComboBox *kind = new QComboBox, *space = new QComboBox, *state = new QComboBox;
+    QComboBox *pane = new QComboBox;
     QPushButton *scan = new QPushButton("Read processes");
     QLabel *coverage = new QLabel("Choose Read processes for a new observation. Previous results are not reused.");
     bool requested = false, hasNames = false;

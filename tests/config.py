@@ -136,6 +136,8 @@ class Config(unittest.TestCase):
 "leader c"="tab.new"
 "leader w"="tab.list"
 "leader n"="tab.picker"
+"leader o"="tab.all"
+"alt+o"="tab.list"
 "leader shift+b"="tab.next"
 "alt+right"="navigation.forward"
 "leader r"="tab.rename"
@@ -166,6 +168,9 @@ class Config(unittest.TestCase):
         self.assertTrue(winners[True, 'n']['available'])
         self.assertEqual(winners[False, 'alt+t']['action'], 'tab.picker')
         self.assertEqual(winners[False, 'alt+t']['origin'], 'desktop')
+        self.assertEqual(winners[False, 'alt+o']['shadows'], 'tab.all')
+        self.assertEqual(winners[False, 'alt+o']['action'], 'tab.list')
+        self.assertTrue(winners[True, 'o']['available'])
         self.assertTrue(winners[True, 'r']['available'])
         self.assertTrue(winners[True, 'x']['available'])
         self.assertIn('Park review', ' '.join(winners[True, 'x']['warnings']))
@@ -182,6 +187,7 @@ class Config(unittest.TestCase):
         undo = self.config('plan', '--previous')
         reset = self.config('rollback', undo['plan'])['keyboard']
         self.assertEqual(reset['leader'], 'ctrl+space')
+        self.assertEqual(next(r for r in reset['rules'] if r['source'] == 'alt+o')['action'], 'tab.all')
         self.assertEqual(next(r for r in reset['rules'] if r['source'] == 'leader shift+b')['action'], 'navigation.forward')
         restored = next(r for r in reset['rules'] if r['source'] == 'leader z')
         self.assertEqual(restored['action'], 'pane.zoom')

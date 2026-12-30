@@ -2221,6 +2221,36 @@ with open('typed', 'wb', buffering=0) as out:
         incoming = json.loads(self.cli('address', 'label:Incoming'))['target']['pane']
         self.assertEqual(self.status(incoming)['grants']['writer']['generation'], '0')
 
+    def test_all_tabs_groups_matching_panes_and_rechecks_the_reviewed_split(self):
+        from layout import Layout
+        origin = self.cli('open', '--purpose', 'Desk', '--', '/bin/sh', '-i')
+        space = self.cli('space-new', 'Other')
+        self.cli('space-new', 'Vacant')
+        left = self.cli('open', '--space', space, '--purpose', 'Twin', '--', '/bin/cat')
+        right = self.cli('split', left, 'right', '1', '--purpose', 'Twin', '--', '/bin/cat')
+        tab = json.loads(self.cli('address', right))['tab']
+        parked = self.cli('open', '--space', space, '--purpose', 'Twin parked', '--', '/bin/cat')
+        self.cli('park', json.loads(self.cli('address', parked))['tab'], '1', 'unlimited')
+        done = self.cli('open', '--space', space, '--purpose', 'Twin ended', '--', '/bin/true')
+        self.cli('wait', done, '3')
+        ended = json.loads(self.cli('address', done))['tab']
+        self.cli('park', ended, '1', 'unlimited')
+        reviewed = next(t for t in json.loads(self.cli('tabs'))['layout']['tabs'] if t['id'] == ended)
+        fd, proc, _ = Layout.review(self, reviewed, reviewed['hold']['operation'])
+        os.write(fd, f'end {ended}\n'.encode())
+        proc.communicate(timeout=5)
+        self.assertEqual(proc.returncode, 0)
+        grants = {p: self.status(p)['grants'] for p in (left, right, parked)}
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--all-tabs', origin, left, right, tab],
+               cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual((self.root / 'proof').read_text(), 'before-after\n')
+        self.assertEqual({p: self.status(p)['grants'] for p in grants}, grants)
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertEqual(len(json.loads(self.cli('tabs'))['layout']['tabs']), 4)
+
     def test_search_and_return_to_existing_split(self):
         origin = self.cli('open', '--purpose', 'Original', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Other')

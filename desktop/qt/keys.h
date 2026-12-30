@@ -30,7 +30,7 @@ QString recordChord(const QKeyEvent &event, bool afterLeader, QString &reason);
 using TabBindings = QHash<int, QStringList>;
 using TabLegends = std::function<void(const TabBindings &all, const TabBindings &held)>;
 
-// The desk can open the chooser; inspector controls can also switch panels.
+// The desk can open the tab choosers; inspector controls can also switch panels.
 // Only the focused terminal owns literal bytes and program commands.
 class KeyTable final : public QObject {
 public:

@@ -33,7 +33,7 @@ struct WindowNames {
 };
 
 struct SearchFilter {
-    enum Kind { All, Tasks, Empty, Processes };
+    enum Kind { All, Tasks, Empty, Processes, Tabs };
     struct Position {
         Ticket selected;
         TreePlace top;

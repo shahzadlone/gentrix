@@ -11598,6 +11598,133 @@ private slots:
         QTRY_VERIFY(QFile::exists("proof"));
     }
 
+    void allTabs()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1240, 710);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *all = desk->findChild<QPushButton *>("allTabs");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        QTRY_VERIFY(all->isEnabled() && all->accessibleDescription().contains("Alt+O"));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "echo before");
+        QTRY_VERIFY(origin->toPlainText().contains("echo before"));
+        QTest::keyClick(origin, Qt::Key_O, Qt::AltModifier);
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "taskSearch");
+        auto *query = dialog->findChild<QLineEdit *>("searchQuery");
+        auto *rows = dialog->findChild<QTreeWidget *>("searchResults");
+        auto *kind = dialog->findChild<QComboBox *>("searchKind");
+        auto *state = dialog->findChild<QComboBox *>("searchState");
+        auto *space = dialog->findChild<QComboBox *>("searchSpace");
+        auto *pane = dialog->findChild<QComboBox *>("matchingPanes");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        auto *jump = dialog->findChild<QPushButton *>("searchJump");
+        auto visible = [&] {
+            int count = 0;
+            for (int i = 0; i < rows->topLevelItemCount(); ++i)
+                count += !rows->topLevelItem(i)->isHidden();
+            return count;
+        };
+        QTRY_VERIFY(query->hasFocus() && jump->isEnabled());
+        QCOMPARE(kind->currentText(), "All tabs");
+        QCOMPARE(state->currentText(), "Open");
+        QCOMPARE(visible(), 2);
+        space->setCurrentText("Vacant");
+        QVERIFY(!jump->isEnabled() && !visible() && preview->toPlainText().contains("No matching local tabs"));
+        space->setCurrentText("Other");
+        state->setCurrentText("Parked");
+        QVERIFY(visible() == 1 && !jump->isEnabled() && preview->toPlainText().contains("Recover this tab"));
+        state->setCurrentText("Ended");
+        QVERIFY(visible() == 1 && !jump->isEnabled() && preview->toPlainText().contains("No job will be restarted"));
+        state->setCurrentText("All states");
+        QCOMPARE(visible(), 3);
+        state->setCurrentText("Open");
+        query->setText(panes[3].toUpper());
+        QVERIFY(visible() == 1 && !pane->isVisible() && preview->toPlainText().contains(panes[3]));
+        query->setText(panes[4]);
+        QVERIFY(visible() == 1 && pane->count() == 2);
+        kind->setCurrentText("Tasks");
+        QVERIFY(visible() == 2 && !pane->isVisible());
+        QCOMPARE(rows->currentItem()->text(3), panes[2].left(10));
+        kind->setCurrentText("All tabs");
+        query->setText("Twin");
+        QCOMPARE(visible(), 1);
+        QVERIFY(pane->isVisible() && pane->count() == 2 && !desk->findChild<QWidget *>(panes[3]));
+        QCOMPARE(rows->currentItem()->text(3), "2");
+        QVERIFY(preview->toPlainText().contains(panes[2]));
+        QTest::keyPress(query, Qt::Key_Return);
+        pane->setCurrentIndex(1);
+        QVERIFY(preview->toPlainText().contains(panes[3]));
+        pane->setCurrentIndex(0);
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(dialog == QApplication::activeModalWidget() && !back->isEnabled());
+        QTest::mousePress(jump, Qt::LeftButton);
+        pane->setCurrentIndex(1);
+        QTest::mouseRelease(jump, Qt::LeftButton);
+        QVERIFY(dialog == QApplication::activeModalWidget() && preview->toPlainText().contains(panes[3]));
+        pane->setFocus();
+        QTest::keyClick(pane, Qt::Key_Up);
+        QVERIFY(preview->toPlainText().contains(panes[2]));
+        QTest::keyClick(pane, Qt::Key_Down);
+        QVERIFY(preview->toPlainText().contains(panes[3]));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".all-tabs.png", "PNG"));
+        query->setFocus();
+        QTest::keyClick(query, Qt::Key_Return);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[3]));
+        auto *right = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(right->hasFocus() && back->isEnabled());
+        QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
+        back->click();
+        QTRY_VERIFY(origin->hasFocus() && forward->isEnabled());
+        QTest::keyClicks(origin, "-after > proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+        forward->click();
+        QTRY_VERIFY(right->hasFocus() && all->isEnabled());
+        all->click();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        pane = dialog->findChild<QComboBox *>("matchingPanes");
+        query = dialog->findChild<QLineEdit *>("searchQuery");
+        preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        QTRY_VERIFY(pane->count() == 2 && preview->toPlainText().contains(panes[3]));
+        QCOMPARE(query->text(), "Twin");
+        QCOMPARE(dialog->findChild<QComboBox *>("searchSpace")->currentText(), "Other");
+        QTest::keyClick(query, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(right->hasFocus());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->findChild<QComboBox *>("searchKind")->currentText() == "All destinations");
+        dialog->findChild<QPushButton *>("searchActions")->click();
+        query = QApplication::activeModalWidget()->findChild<QLineEdit *>("paletteQuery");
+        query->setText("tab.all");
+        QTest::keyClick(query, Qt::Key_Return);
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "taskSearch");
+        QCOMPARE(dialog->findChild<QComboBox *>("searchKind")->currentText(), "All tabs");
+        query = dialog->findChild<QLineEdit *>("searchQuery");
+        query->setText(panes[3]);
+        QTRY_VERIFY(dialog->findChild<QPushButton *>("searchJump")->isEnabled());
+        QProcess client;
+        client.start(QCoreApplication::applicationDirPath() + "/gentrix", {"arrange", panes[4], "2", "rotate"});
+        QVERIFY(client.waitForFinished(3000));
+        QCOMPARE(client.exitCode(), 0);
+        QTest::keyClick(query, Qt::Key_Return);
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->findChild<QPlainTextEdit *>("retainedOutput"));
+        QVERIFY(origin->isVisible() && !right->isVisible());
+    }
+
     void taskNavigation()
     {
         auto desk = makeDesk({}, false);
@@ -18329,6 +18456,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "historySwipes"});
     if (test.panes.size() == 2 && test.panes.first() == "--search-place")
         return QTest::qExec(&test, QStringList{app.applicationName(), "searchReturnPlace"});
+    if (test.panes.size() == 5 && test.panes.first() == "--all-tabs")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "allTabs"});
     if (test.panes.size() == 5 && test.panes.first() == "--search") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "taskNavigation"});

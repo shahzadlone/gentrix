@@ -106,7 +106,7 @@ bool protectedInput(const QKeyEvent &event)
 
 bool chromeCommand(KeyTable::Scope scope, const QString &command)
 {
-    return command == "tab.picker" ||
+    return command == "tab.picker" || command == "tab.all" ||
            (scope == KeyTable::Scope::Inspector && (command == "files.open" || command == "review.open"));
 }
 

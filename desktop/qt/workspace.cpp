@@ -1687,7 +1687,13 @@ public:
         search->setObjectName("searchTasks");
         search->setFocusPolicy(Qt::TabFocus);
         search->setToolTip("Preview and jump to a task · Ctrl+Shift+P");
-        column->addWidget(search);
+        auto *browse = new QHBoxLayout;
+        browse->addWidget(search);
+        allTabs = new QPushButton("All tabs");
+        allTabs->setObjectName("allTabs");
+        allTabs->setFocusPolicy(Qt::TabFocus);
+        browse->addWidget(allTabs);
+        column->addLayout(browse);
         auto *find = new QShortcut(QKeySequence("Ctrl+Shift+P"), pages->window(), search, &QPushButton::click);
         find->setAutoRepeat(false);
         auto *history = new QHBoxLayout;
@@ -1746,16 +1752,20 @@ public:
             }
             inspectRecovery(recovery->window(), prior, savedMap, std::move(launch));
         });
-        connect(search, &QPushButton::clicked, this, [this, savedMap] {
-            if (this->fence.composing)
-                return;
+        const auto browseDesk = [this, savedMap](const SearchFilter &scope) {
+            if (this->fence.composing || QApplication::activeModalWidget()) return;
             QStringList order;
             for (const auto &ticket : std::as_const(recent))
                 order.append(ticket.task);
-            searchTasks(search->window(), keeper, filter, order, windowNames(true), this->fence.keys->listKeys("search"),
+            searchTasks(search->window(), keeper, scope, order, windowNames(true), this->fence.keys->listKeys("search"),
                         [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedMap, [this](Ticket ticket, SearchFilter selection) {
                 travel({std::move(ticket), std::move(selection)}, Direction::Jump);
             });
+        };
+        connect(search, &QPushButton::clicked, this, [this, browseDesk] { browseDesk(filter); });
+        connect(allTabs, &QPushButton::clicked, this, [this, browseDesk] {
+            if (filter.kind == SearchFilter::Tabs) browseDesk(filter);
+            else browseDesk({{}, {}, "Open", SearchFilter::Tabs});
         });
         connect(back, &QPushButton::clicked, this, [this] { travel(past.last(), Direction::Back); });
         connect(forward, &QPushButton::clicked, this, [this] { travel(future.last(), Direction::Forward); });
@@ -2197,6 +2207,7 @@ private:
                 showOperation(pages->window(), owner, ticket);
         }});
         add(create, "tab.picker", "Choose a Host shell or show a task view. Opening the picker starts nothing.", true);
+        add(allTabs, "tab.all", "Search tabs across local spaces and preview a matching pane before jumping.", true);
         items.append({"tab.folder", "New tab in folder", "Review the current pane’s working directory or choose another folder for a host shell.",
                       {}, create->isEnabled() && !readOnly, false, [this, layout, ticket, space] {
             chooseFolder(layout, space, ticket);
@@ -2541,9 +2552,10 @@ private:
             } else return false;
             return true;
         }
-        if (command == "tab.picker") {
-            if (!create->isEnabled()) return false;
-            create->click();
+        if (command == "tab.picker" || command == "tab.all") {
+            auto *button = command == "tab.picker" ? create : allTabs;
+            if (!button->isEnabled()) return false;
+            button->click();
             return true;
         }
         if (!fromTerminal) return false;
@@ -2665,6 +2677,11 @@ private:
     }
     void historyHelp()
     {
+        const auto shortcut = fence.keys->shortcut("tab.all");
+        QString tabsHelp = "Find tabs across local spaces";
+        if (!shortcut.isEmpty()) tabsHelp += " · " + shortcut;
+        allTabs->setToolTip(tabsHelp);
+        allTabs->setAccessibleDescription(tabsHelp);
         for (auto *button : {back, forward}) {
             const auto keys = fence.keys->shortcut(button == back ? "navigation.back" : "navigation.forward");
             const bool right = (button == back) != rail->isRightToLeft();
@@ -2946,6 +2963,7 @@ private:
         create->setEnabled(canEdit && hostAllowed);
         list->setEnabled(ready && (!busy || browsingAllowed));
         search->setEnabled(ready && !busy);
+        allTabs->setEnabled(ready && !busy);
         back->setEnabled(ready && !busy && !past.isEmpty());
         last->setEnabled(ready && !busy && previousTask());
         forward->setEnabled(ready && !busy && !future.isEmpty());
@@ -3765,7 +3783,7 @@ private:
     }
     QSet<QString> interruptedRuns, dismissed;
     QPushButton *interruptions = new QPushButton;
-    QPushButton *search, *back, *forward, *last, *recovery, *earlier, *activity, *temporary;
+    QPushButton *search, *allTabs, *back, *forward, *last, *recovery, *earlier, *activity, *temporary;
     bool safeKeys = qEnvironmentVariable("GENTRIX_SAFE_KEYS") == "1";
     QJsonObject builtins, profileKeys;
     QPushButton *restoreKeys;
