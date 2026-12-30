@@ -783,6 +783,8 @@ private:
     QLabel *status = new QLabel;
 };
 
+constexpr int UnverifiedQuestion = Qt::UserRole + 2;
+
 // A local view of an explicit Inbox snapshot. Expiry and file notifications
 // update the attention column only; neither can start another Gents read.
 class QuestionAttention final : public QWidget {
@@ -822,8 +824,9 @@ public:
     {
         selected = entry;
         oldest->setEnabled(firstActive() != nullptr);
-        const bool enabled = rows->isEnabled() && !selected.isEmpty() && !revision.isEmpty();
-        const bool quiet = asleep.contains(selected["item"].toObject()["documentId"].toString());
+        const auto doc = entry["item"].toObject().value("documentId").toString();
+        const bool enabled = rows->isEnabled() && !doc.isEmpty() && !revision.isEmpty();
+        const bool quiet = asleep.contains(doc);
         snooze->setEnabled(enabled && !quiet);
         restore->setEnabled(enabled && quiet);
     }
@@ -838,10 +841,15 @@ public:
         select(selected);
         summary->clear();
         QJsonArray entries;
-        for (int i = 0; i < rows->topLevelItemCount(); ++i)
-            entries.append(rows->topLevelItem(i)->data(0, Qt::UserRole).toJsonObject());
-        if (entries.isEmpty())
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *row = rows->topLevelItem(i);
+            if (!row->data(0, UnverifiedQuestion).toBool())
+                entries.append(row->data(0, Qt::UserRole).toJsonObject());
+        }
+        if (entries.isEmpty()) {
+            if (rows->topLevelItemCount()) summary->setText("Active count unknown · Refresh to verify questions");
             return;
+        }
         summary->setText("Checking local snoozes…");
         watch = new PrivateWatch(this, "question-snoozes", QStringList{"gents", "attention"} + guard,
             [this](const QJsonObject &data, bool armed) { observe(data, armed); },
@@ -855,7 +863,8 @@ private:
         // Keep the issuer's ordering (including the document tie break).
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *row = rows->topLevelItem(i);
-            if (!row->isHidden() && !asleep.contains(row->data(0, Qt::UserRole).toJsonObject()["item"].toObject()["documentId"].toString()))
+            if (!row->isHidden() && !row->data(0, UnverifiedQuestion).toBool() &&
+                !asleep.contains(row->data(0, Qt::UserRole).toJsonObject()["item"].toObject()["documentId"].toString()))
                 return row;
         }
         return nullptr;
@@ -873,8 +882,13 @@ private:
             const auto through = known && *elapsed > 0 ? times.at(*elapsed - 1) : 0;
             revision = known ? data["revision"].toString() : QString();
             asleep.clear();
+            int unverified = 0;
             for (int i = 0; i < rows->topLevelItemCount(); ++i) {
                 auto *row = rows->topLevelItem(i);
+                if (row->data(0, UnverifiedQuestion).toBool()) {
+                    ++unverified;
+                    continue;
+                }
                 const auto doc = row->data(0, Qt::UserRole).toJsonObject()["item"].toObject()["documentId"].toString();
                 const bool quiet = known && pending[doc].toString().toULongLong() > through;
                 if (quiet)
@@ -883,14 +897,15 @@ private:
             }
             select(selected);
             summary->setText(!known ? "Local snoozes unavailable. All questions remain visible." :
-                QString("Active: %1 · Snoozed: %2 · This device").arg(rows->topLevelItemCount() - asleep.size())
-                    .arg(asleep.size()) + (armed ? "" : " · Refresh to check other windows"));
+                QString("Active: %1 · Snoozed: %2").arg(rows->topLevelItemCount() - unverified - asleep.size())
+                    .arg(asleep.size()) + (unverified ? QString(" · Unverified: %1").arg(unverified) : QString()) +
+                    " · This device" + (armed ? "" : " · Refresh to check other windows"));
         });
     }
 
     void change(bool quiet)
     {
-        const auto doc = selected["item"].toObject()["documentId"].toString();
+        const auto doc = selected.value("item").toObject().value("documentId").toString();
         const auto input = QJsonDocument(selected).toJson(QJsonDocument::Compact);
         QStringList args{"gents"};
         if (quiet)
@@ -961,8 +976,10 @@ public:
         rows->setRootIsDecorated(false);
         if (inbox)
             rows->setHeaderLabels({"Session", "Asked", "Deadline", "Document ID", "Attention"});
-        else
-            rows->setHeaderLabels({"Document ID", "Updated", "Deadline", "Request ID", "Created"});
+        else {
+            rows->setHeaderLabels({"Document ID", "Updated", "Deadline", "Request ID", "Created", "Evidence"});
+            rows->header()->moveSection(5, 0);
+        }
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         if (inbox)
@@ -1013,10 +1030,11 @@ private:
     void controls()
     {
         const auto selection = selected();
-        read->setEnabled(rows->isEnabled() && !selection.isEmpty());
+        const bool verified = !selection.isEmpty() && !rows->currentItem()->data(0, UnverifiedQuestion).toBool();
+        read->setEnabled(rows->isEnabled() && verified);
         if (!route)
             return;
-        attention->select(selection);
+        attention->select(verified ? selection : QJsonObject{});
         const auto item = selection["item"].toObject();
         if (selection == displayed) return;
         displayed = selection;
@@ -1031,27 +1049,34 @@ private:
         controls();
     }
 
-    void clear()
+    void evidenceFor(QTreeWidgetItem *row, bool verified)
     {
-        rows->clear();
-        if (find) find->resetCount();
-        if (attention)
-            attention->reload();
+        row->setData(0, UnverifiedQuestion, !verified);
+        row->setText(inbox ? 4 : 5, !verified ? "Unverified" : inbox ? "Checking" : "Open");
     }
 
-    void failed(const QJsonObject &data)
+    // Losing contact is not an answer. Retain the last metadata and route,
+    // but never offer a private read or a snooze against uncertain evidence.
+    void failed(const QJsonObject &data, QTreeWidgetItem *one = nullptr)
     {
-        clear();
+        if (one) evidenceFor(one, false);
+        else for (int i = 0; i < rows->topLevelItemCount(); ++i)
+            evidenceFor(rows->topLevelItem(i), false);
+        if (attention) attention->reload();
         busy(false);
-        status->setText(repair(data["refused"].toString()));
+        QString message = repair(data["refused"].toString());
+        if (rows->topLevelItemCount()) message += " Last snapshot retained. Refresh to verify before acting.";
+        status->setText(message);
     }
 
     void load(bool opening)
     {
+        ++visit;
         const auto original = selected();
         const auto place = TreePlace::capture(rows);
-        clear();
         busy(true);
+        displayed = {};
+        if (route) route->clear();
         status->setText(inbox ? "Checking open questions across local Gents sessions…" : "Checking the session and open question metadata…");
         const auto args = inbox ? QStringList{"gents", "inbox"} : QStringList{"gents", "questions", encoded(scope)};
         fetch(this, args + guard, [this, original, opening, place](const QJsonObject &data) {
@@ -1068,21 +1093,28 @@ private:
                 installation = data["installation"].toString();
                 node = data["nodeDid"].toString();
             }
-            QTreeWidgetItem *match = nullptr;
             const auto questions = data["questions"].toArray();
+            for (const auto &value : questions) {
+                const auto entry = value.toObject();
+                const auto item = inbox ? entry["item"].toObject() : entry;
+                const auto owner = inbox ? entry["scope"].toObject() : scope;
+                if (item["documentId"].toString().isEmpty() || item["updatedAt"].toString().isEmpty() ||
+                    owner["sessionId"].toString().isEmpty() || (inbox && (owner["installation"] != installation || owner["nodeDid"] != node)))
+                    return failed(data);
+            }
+            rows->clear();
+            QTreeWidgetItem *match = nullptr;
             for (const auto &value : questions) {
                 const auto entry = inbox ? value.toObject() : QJsonObject{{"scope", scope}, {"item", value}};
                 const auto item = entry["item"].toObject();
                 const auto owner = entry["scope"].toObject();
-                if (item["documentId"].toString().isEmpty() || item["updatedAt"].toString().isEmpty() ||
-                    owner["sessionId"].toString().isEmpty() || (inbox && (owner["installation"] != installation || owner["nodeDid"] != node)))
-                    return failed(data);
                 const auto doc = visibleMessage(item["documentId"].toString());
                 const auto asked = visibleMessage(item["createdAt"].toString());
                 const auto deadline = visibleMessage(item["deadlineAt"].toString("None"));
                 auto *row = new QTreeWidgetItem(rows, inbox ? QStringList{visibleMessage(owner["sessionId"].toString()), asked, deadline, doc}
                     : QStringList{doc, visibleMessage(item["updatedAt"].toString()), deadline, visibleMessage(item["requestId"].toString()), asked});
                 row->setData(0, Qt::UserRole, entry);
+                evidenceFor(row, true);
                 if (inbox)
                     row->setData(0, Qt::UserRole + 1, visibleMessage("Document: " + item["documentId"].toString() +
                         "\nRequest: " + item["requestId"].toString() + " · Updated: " + item["updatedAt"].toString() +
@@ -1125,12 +1157,13 @@ private:
         status->setText("Rechecking the exact question and reading its private text…");
         fetch(this, QStringList{"gents", "question", encoded(owner), item["documentId"].toString(), item["updatedAt"].toString()} + guard,
               [this, owner, item](const QJsonObject &data) {
+            if (!isVisible()) return;
             const auto question = data["question"].toObject();
             if (data["scope"] != owner || data["item"] != item || !data["sourceHash"].toString().startsWith("sha256:") ||
                 !data["title"].isString() || !question["version"].isDouble() || !question["prompt"].isString() ||
                 !question["options"].isArray() || !question["multiSelect"].isBool() ||
                 !question["allowFreeText"].isBool() || !question["optional"].isBool())
-                return failed(data);
+                return failed(data, rows->currentItem());
             busy(false);
             status->setText("Read-only snapshot. Refresh to check which questions are still open.");
             showQuestion(data, item, question);
@@ -1239,25 +1272,30 @@ private:
         connect(reply, &QPushButton::clicked, dialog, [inspect] { inspect(RequestText::Reply); });
         connect(usage, &QPushButton::clicked, dialog, [inspect] { inspect(Activity::Usage); });
         connect(tools, &QPushButton::clicked, dialog, [inspect] { inspect(Activity::Tools); });
-        connect(check, &QPushButton::clicked, dialog, [this, dialog, check, outcome, key, evidence] {
+        connect(check, &QPushButton::clicked, dialog, [this, dialog, check, outcome, key, evidence, origin = visit] {
             evidence->hide();
             evidence->setProperty("response", {});
             outcome->setText("Checking the original question and issuer record…");
             check->setEnabled(false);
             fetch(dialog, QStringList{"gents", "question-state"} + guard,
-                  [this, check, outcome, key, evidence](const QJsonObject &result) {
+                  [this, dialog, check, outcome, key, evidence, origin](const QJsonObject &result) {
+                if (!dialog->isVisible() || !isVisible() || origin != visit) return;
                 check->setEnabled(true);
                 const auto observation = result["observation"].toObject();
                 const auto state = observation["status"].toString();
                 const auto when = observation["resolvedAt"].toString();
                 QString message;
-                if (result["pin"] == key && state == "open") {
+                bool resolved = false;
+                const bool open = result["pin"] == key && state == "open";
+                if (open) {
                     message = "Still open at last check. No resolution recorded.";
                 } else if (result["pin"] == key && !when.isEmpty() && state == "dismissed") {
+                    resolved = true;
                     message = "Dismissed in Gents · " + when + " · No answer recorded.";
                 } else if (result["pin"] == key && !when.isEmpty() && state == "acted" &&
                            !observation["requestId"].toString().isEmpty() && !observation["documentId"].toString().isEmpty() &&
                            !observation["createdAt"].toString().isEmpty() && !observation["lifecycle"].toString().isEmpty()) {
+                    resolved = true;
                     evidence->setProperty("response", observation);
                     evidence->show();
                     message = "Gents accepted a response · " + when + "\nRequest: " + observation["requestId"].toString() +
@@ -1266,19 +1304,21 @@ private:
                     message = "Resolution unknown. " + repair(result["refused"].toString());
                 }
                 outcome->setText(visibleMessage(message));
-                // Do not leave a resolved or unverifiable item actionable in
-                // the old list, or transfer selection to a neighbouring row.
                 const auto selection = selected();
-                if ((result["pin"] != key || state != "open") && key["item"] == selection["item"] && key["scope"] == selection["scope"]) {
-                    auto *row = rows->currentItem();
+                if (key["item"] != selection["item"] || key["scope"] != selection["scope"]) return;
+                auto *row = rows->currentItem();
+                if (resolved) {
                     rows->setCurrentItem(nullptr);
                     delete row;
                     if (find) find->apply();
-                    if (attention)
-                        attention->reload();
-                    controls();
-                    status->setText("The checked question is no longer verified open. Refresh the list.");
+                    status->setText("Gents confirmed the selected question is closed. Refresh the list.");
+                } else {
+                    evidenceFor(row, open);
+                    status->setText(open ? "Still open at last check. Refresh to check the list."
+                                         : "Resolution unknown. Last snapshot retained. Refresh before acting.");
                 }
+                if (attention) attention->reload();
+                controls();
             }, QJsonDocument(key).toJson(QJsonDocument::Compact));
         });
         connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
@@ -1288,6 +1328,7 @@ private:
     const QJsonObject scope;
     const bool inbox;
     const QStringList guard;
+    quint64 visit = 0;
     QString installation, node;
     GentsFind *find = nullptr;
     QJsonObject displayed;

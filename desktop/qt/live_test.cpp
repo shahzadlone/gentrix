@@ -4071,6 +4071,29 @@ private slots:
         auto *filter = dialog->findChild<QLineEdit *>("gentsInboxFind");
         auto *matches = dialog->findChild<QLabel *>("gentsInboxMatches");
         QVERIFY(oldest && oldest->isEnabled() && filter && matches);
+        // One failed private read must not suppress its sibling. A failed
+        // inventory check cannot report either absence as a resolution.
+        const auto home = qEnvironmentVariable("GENTRIX_GENTS_HOME");
+        const auto mode = QFile::permissions(home);
+        QVERIFY(QFile::setPermissions(home, mode | QFile::ExeGroup));
+        read->click();
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QTRY_VERIFY(notice->text().contains("Active: 1 · Snoozed: 0 · Unverified: 1"));
+        QCOMPARE(rows->currentItem()->text(4), "Unverified");
+        QCOMPARE(route->toPlainText(), address);
+        QVERIFY(!read->isEnabled() && !snooze->isEnabled() && !restore->isEnabled() && oldest->isEnabled());
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".inbox-unverified.png", "PNG"));
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        QVERIFY(!oldest->isEnabled() && !read->isEnabled() && !snooze->isEnabled());
+        QVERIFY(notice->text().contains("Active count unknown"));
+        QVERIFY(status->text().contains("Last snapshot retained"));
+        QVERIFY(QFile::setPermissions(home, mode));
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(snooze->isEnabled(), 9000);
+        QCOMPARE(route->toPlainText(), address);
+        QVERIFY(notice->text().contains("Active: 2 · Snoozed: 0"));
         QTest::keyClick(oldest, Qt::Key_Space);
         QTRY_VERIFY(rows->hasFocus() && rows->currentItem() == rows->topLevelItem(0));
         QVERIFY(modal() == dialog && route->toPlainText().contains(panes[4]));
@@ -4240,7 +4263,7 @@ private slots:
         QTest::keyClick(rows, Qt::Key_Return);
         QCOMPARE(modal(), list);
         refresh->click();
-        QVERIFY(!read->isEnabled() && rows->topLevelItemCount() == 0);
+        QVERIFY(!read->isEnabled() && !rows->isEnabled());
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
         QVERIFY(read->isEnabled() && rows->currentItem());
         QCOMPARE(rows->currentItem()->text(0), doc);
@@ -4249,6 +4272,28 @@ private slots:
         if (!capture.isEmpty())
             QVERIFY(list->grab().save(capture + ".questions.png", "PNG"));
 
+        if (!answered) {
+            read->click();
+            QTRY_VERIFY_WITH_TIMEOUT(modal() && modal()->objectName() == "gentsQuestion", 9000);
+            const auto home = qEnvironmentVariable("GENTRIX_GENTS_HOME");
+            const auto mode = QFile::permissions(home);
+            QVERIFY(QFile::setPermissions(home, mode | QFile::ExeGroup));
+            auto *pending = modal()->findChild<QPushButton *>("gentsCheckResolution");
+            pending->click();
+            QVERIFY(!pending->isEnabled());
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_VERIFY(modal() == list && !list->findChild<QPlainTextEdit *>("gentsQuestionBody"));
+            QCOMPARE(rows->currentItem()->text(5), "Open");
+            QVERIFY(read->isEnabled());
+            refresh->click();
+            QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+            QVERIFY(!read->isEnabled() && rows->currentItem()->text(5) == "Unverified");
+            QVERIFY(QFile::setPermissions(home, mode));
+            refresh->click();
+            QTRY_VERIFY_WITH_TIMEOUT(read->isEnabled(), 9000);
+            QCOMPARE(rows->currentItem()->text(0), doc);
+            QCOMPARE(rows->currentItem()->text(5), "Open");
+        }
         const auto before = QApplication::clipboard()->text();
         QTest::keyClick(read, Qt::Key_Space);
         QTRY_VERIFY_WITH_TIMEOUT(read->isEnabled(), 9000);
@@ -4285,6 +4330,26 @@ private slots:
         QJsonObject expected;
         QVERIFY(!input->isVisible() && !output->isVisible() && !usage->isVisible());
 
+        if (!answered) {
+            const auto home = qEnvironmentVariable("GENTRIX_GENTS_HOME");
+            const auto mode = QFile::permissions(home);
+            for (int outage = 0; outage < 2; ++outage) {
+                QVERIFY(QFile::setPermissions(home, mode | QFile::ExeGroup));
+                check->click();
+                QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
+                QVERIFY(resolution->text().contains("Resolution unknown"));
+                QVERIFY(!read->isEnabled() && !input->isVisible() && !output->isVisible());
+                QCOMPARE(rows->topLevelItemCount(), 1);
+                QCOMPARE(rows->currentItem()->text(0), doc);
+                QCOMPARE(rows->currentItem()->text(5), "Unverified");
+                QCOMPARE(body->toPlainText(), text);
+                QVERIFY(QFile::setPermissions(home, mode));
+                check->click();
+                QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
+                QVERIFY(resolution->text().contains("Still open") && read->isEnabled());
+                QCOMPARE(rows->currentItem()->text(5), "Open");
+            }
+        }
         // Only the external issuer changes the mailbox.
         if (answered) {
             QFile ready("reading-question");
@@ -4355,7 +4420,7 @@ private slots:
         QTest::keyClick(modal(), Qt::Key_Escape);
         QTRY_VERIFY(modal() == list && !list->findChild<QPlainTextEdit *>("gentsQuestionBody"));
         QVERIFY(!read->isEnabled() && rows->topLevelItemCount() == 0);
-        QVERIFY(status->text().contains("no longer verified open"));
+        QVERIFY(status->text().contains("confirmed the selected question is closed"));
         refresh->click();
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
         QVERIFY2(status->text().contains("No open questions"), qPrintable(status->text()));
