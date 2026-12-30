@@ -35,7 +35,7 @@ pub(super) struct Preview<'a> {
     content: Option<String>,
 }
 
-pub(super) fn request() -> Result<Selection, Refusal> {
+pub(super) fn request<T: serde::de::DeserializeOwned>() -> Result<T, Refusal> {
     let mut input = Vec::new();
     io::stdin()
         .take(8193)
@@ -61,28 +61,30 @@ fn object(change: Change, side: &Side) -> Option<Object> {
     }
 }
 
-pub(super) fn read<'a>(
-    git: &Git<'_>,
-    project: ProjectId,
-    pin: &'a str,
+pub(super) fn selected(
     index: Option<String>,
     changes: Vec<Change>,
-    selection: Selection,
-) -> Result<Preview<'a>, Refusal> {
-    if index.as_ref() != Some(&selection.index) {
+    expected: &str,
+    path: &str,
+) -> Result<Change, Refusal> {
+    if index.as_deref() != Some(expected) {
         return Err(Refusal::Stale);
     }
-    let mut matches = changes
-        .into_iter()
-        .filter(|row| row.path.bytes == selection.path);
+    let mut matches = changes.into_iter().filter(|row| row.path.bytes == path);
     let row = matches.next().ok_or(Refusal::Stale)?;
     if matches.next().is_some() {
         return Err(Refusal::Ambiguous);
     }
-    let object = object(row, &selection.side).ok_or(Refusal::Missing)?;
-    if object.oid != selection.oid {
-        return Err(Refusal::Stale);
-    }
+    Ok(row)
+}
+
+pub(super) struct Content {
+    pub size: Revision,
+    pub kind: &'static str,
+    pub text: Option<String>,
+}
+
+pub(super) fn load(git: &Git<'_>, object: &Object) -> Result<Content, Refusal> {
     if object.mode == "160000" {
         return Err(Refusal::Unsupported);
     }
@@ -105,13 +107,34 @@ pub(super) fn read<'a>(
             _ => ("binary", None),
         }
     };
+    Ok(Content {
+        size: Revision(size),
+        kind,
+        text: content,
+    })
+}
+
+pub(super) fn read<'a>(
+    git: &Git<'_>,
+    project: ProjectId,
+    pin: &'a str,
+    index: Option<String>,
+    changes: Vec<Change>,
+    selection: Selection,
+) -> Result<Preview<'a>, Refusal> {
+    let row = selected(index, changes, &selection.index, &selection.path)?;
+    let object = object(row, &selection.side).ok_or(Refusal::Missing)?;
+    if object.oid != selection.oid {
+        return Err(Refusal::Stale);
+    }
+    let content = load(git, &object)?;
     Ok(Preview {
         project,
         pin,
         selection,
         mode: object.mode,
-        size: Revision(size),
-        kind,
-        content,
+        size: content.size,
+        kind: content.kind,
+        content: content.text,
     })
 }

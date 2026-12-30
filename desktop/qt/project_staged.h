@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fetch.h"
+#include "project_diff.h"
 #include "visible_message.h"
 
 #include <QComboBox>
@@ -54,7 +55,18 @@ public:
         read->setObjectName("stagedRead");
         read->setAutoDefault(false);
         read->setEnabled(false);
-        connect(rows, &QTreeWidget::itemSelectionChanged, details, [rows, side, read, details] {
+        auto *pair = new QComboBox;
+        pair->setObjectName("stagedPair");
+        pair->setAccessibleName("Versions for private comparison, first to second");
+        pair->setEnabled(false);
+        auto *compare = new QPushButton("Compare privately…");
+        compare->setObjectName("stagedCompare");
+        compare->setAutoDefault(false);
+        compare->setEnabled(false);
+        connect(rows, &QTreeWidget::itemSelectionChanged, details, [rows, side, read, pair, compare, details] {
+            pair->clear();
+            pair->setEnabled(false);
+            compare->setEnabled(false);
             side->clear();
             side->setEnabled(false);
             read->setEnabled(false);
@@ -71,6 +83,13 @@ public:
                 if (!object.isEmpty() && object["mode"] != "160000")
                     side->addItem(label, QJsonObject{{"side", which}, {"oid", object["oid"]}, {"mode", object["mode"]}});
             };
+            const auto versions = [pair](const QString &comparison, const QString &left, const QString &right,
+                                          const QJsonValue &before, const QJsonValue &after) {
+                if ((before.isNull() && after.isNull()) || before.toObject()["mode"] == "160000" || after.toObject()["mode"] == "160000")
+                    return;
+                pair->addItem(left + " → " + right, QJsonObject{{"comparison", comparison}, {"before", before}, {"after", after},
+                                                              {"left", left}, {"right", right}});
+            };
             if (!item->text(2).isEmpty())
                 text += "\nPrevious path: " + item->text(2);
             if (row["stages"].isArray()) {
@@ -78,13 +97,19 @@ public:
                 add("Stage 1 · base", "stage1", stages.at(0));
                 add("Stage 2 · ours", "stage2", stages.at(1));
                 add("Stage 3 · theirs", "stage3", stages.at(2));
+                versions("ours_theirs", "Ours", "Theirs", stages.at(1), stages.at(2));
+                versions("base_ours", "Base", "Ours", stages.at(0), stages.at(1));
+                versions("base_theirs", "Base", "Theirs", stages.at(0), stages.at(2));
                 text += "\n\nUnmerged · no resolved index entry\nStage 1 · base: " + object(stages.at(0)) +
                         "\nStage 2 · ours: " + object(stages.at(1)) + "\nStage 3 · theirs: " + object(stages.at(2));
             } else {
                 text += "\n\nBase: " + object(row["base"]) + "\nStaged: " + object(row["staged"]);
                 add("Staged", "staged", row["staged"]);
                 add("Base", "base", row["base"]);
+                versions("base_staged", "Base", "Staged", row["base"], row["staged"]);
             }
+            pair->setEnabled(pair->count() > 0);
+            compare->setEnabled(pair->isEnabled());
             side->setEnabled(side->count() > 0);
             read->setEnabled(side->isEnabled());
             if (!side->isEnabled())
@@ -100,9 +125,23 @@ public:
         auto *bar = new QHBoxLayout;
         bar->addWidget(side);
         bar->addWidget(read);
+        bar->addSpacing(12);
+        bar->addWidget(pair);
+        bar->addWidget(compare);
         bar->addStretch();
         bar->addWidget(close);
         box->addLayout(bar);
+        connect(compare, &QPushButton::clicked, this, [this, rows, pair, id, pin, guard, root] {
+            const auto *item = rows->currentItem();
+            if (!item || !item->isSelected() || pair->currentIndex() < 0)
+                return;
+            const auto row = item->data(0, Qt::UserRole).toJsonObject();
+            const auto versions = pair->currentData().toJsonObject();
+            const QJsonObject selection{{"index", index}, {"path", row["path"].toObject()["bytes"]},
+                                        {"comparison", versions["comparison"]}};
+            const auto names = item->text(2).isEmpty() ? item->text(1) : item->text(2) + " → " + item->text(1);
+            new ProjectDiff(this, guard, id, pin, visibleMessage(root) + "\nPath: " + names, selection, versions);
+        });
         connect(read, &QPushButton::clicked, this, [this, rows, side, id, pin, guard, root] {
             const auto *item = rows->currentItem();
             if (!item || !item->isSelected() || side->currentIndex() < 0)

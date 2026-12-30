@@ -473,6 +473,10 @@ To inspect one stored version, select a path, choose **Staged**, **Base** or a c
 
 For `gentrix staged-read PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]`, pipe a JSON object on stdin (8 KiB maximum). Supply `index` from the comparison, `path` from the row’s `path.bytes` even for a rename, `side` (`base`, `staged`, `stage1`, `stage2` or `stage3`), and the corresponding `oid`. Output can contain private text.
 
+**Compare privately…** opens a unified diff for one staged path or a pair of conflict stages. Minus is the first version, plus the second. Use **F3** and **Shift+F3** for the next and previous hunk. Absent sides, empty files and unchanged objects are distinguished. A mode change or exact rename can have no text changes.
+
+For `gentrix staged-diff PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]`, pipe `index`, `path` and `comparison` as JSON on stdin (8 KiB maximum). Use `base_staged` for resolved paths or `ours_theirs`, `base_ours` or `base_theirs` for conflicts. This private read uses the same limits per version as **Read private text…**. A diff over 8,192 lines or a Git response over 256 KiB returns no partial patch.
+
 **Projects → Worktrees…** lists up to 64 existing Git registrations, including missing directories. Git’s **Locked** protects registration, not file contents. **Prunable** is a report, not an action. Select an available unsaved worktree and choose **Review as project…**. Review rechecks the directory, registration, branch and base. **Save project** records only the reviewed directory. It never pins a commit, launches a shell or changes Git. Open the saved project separately to work there.
 
 For the same review, use `gentrix worktrees PROJECT_ID`, then `gentrix worktree-review PROJECT_ID PIN` with that row’s `pin`. Both accept `--instance BOOT KEEPER`. Use the returned `source` and `review` with `project-add`. On a stale review, list again and choose the intended registration. Unsupported path bytes are escaped and cannot be adopted from this list. Git output over 256 KiB or more than 64 registrations returns no partial list.

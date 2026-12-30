@@ -289,6 +289,64 @@ class Projects(LocalDesk):
         self.git(root, 'add', 'empty')
         self.assertEqual(inspect(choice, 'Stale'), {'refused': 'stale'})
 
+    def test_staged_diff_exact_hunks_missing_sides_and_private_limits(self):
+        root = self.root / 'repo'
+        root.mkdir()
+        self.git(root, 'init', '-q', '-b', 'base')
+        original = b''.join(f'line {i}\n'.encode() for i in range(20))
+        self.git(root, 'fast-import', '--quiet', data=b'commit refs/heads/base\n'
+            b'committer Test <test@example.invalid> 1000000000 +0000\ndata 4\nbase\n'
+            + f'M 100644 inline file\ndata {len(original)}\n'.encode() + original +
+            b'\nM 100644 inline deleted\ndata 6\nremove\nM 100644 inline mode\ndata 4\nmode\n\ndone\n')
+        self.git(root, 'reset', '-q', '--hard', 'HEAD')
+        project = self.add(root)
+        pin = json.loads(self.cli('checkout', project))['pin']
+        (root / 'file').write_bytes(original.replace(b'line 2\n', b'@@ -fake\n').replace(b'line 19\n', b'end'))
+        (root / 'mode').chmod(0o755)
+        (root / 'deleted').unlink()
+        (root / 'added').write_bytes(b'first\nlast')
+        (root / 'empty').touch()
+        (root / 'binary').write_bytes(b'abc\0def')
+        (root / 'large').write_bytes(b'x' * 65537)
+        (root / 'many').write_bytes(b'\n' * 8192)
+        self.git(root, 'add', '--all')
+        self.conflict(root)
+        marker = self.root / 'external'
+        self.git(root, 'config', 'diff.external', f'touch {marker}')
+        self.git(root, 'config', 'diff.inspect.textconv', f'touch {marker}')
+        (root / '.gitattributes').write_text('* diff=inspect\n')
+        (root / 'file').write_text('unstaged private')
+        page = json.loads(self.cli('staged', project, pin))
+        paths = {r['path']['display']: r['path']['bytes'] for r in page['changes']}
+        def diff(path, pair='base_staged', failure=None):
+            key = dict(index=page['index'], path=paths[path], comparison=pair)
+            return json.loads(self.cli('staged-diff', project, pin, data=json.dumps(key).encode(), failure=failure))
+        patch = diff('file')['patch']
+        self.assertEqual(sum(line.startswith('@@ -') for line in patch.splitlines()), 2)
+        self.assertIn('-line 2\n+@@ -fake\n', patch)
+        self.assertIn('-line 19\n+end\n\\ No newline at end of file\n', patch)
+        self.assertNotIn('private', patch)
+        self.assertNotIn('secret', patch)
+        self.assertFalse(marker.exists())
+        self.assertEqual(diff('added')['patch'], '@@ -0,0 +1,2 @@\n+first\n+last\n\\ No newline at end of file\n')
+        self.assertEqual(diff('deleted')['patch'], '@@ -1 +0,0 @@\n-remove\n\\ No newline at end of file\n')
+        for path, kind in [('binary', 'binary'), ('mode', 'same_object'), ('large', 'too_large'), ('empty', 'empty_file')]:
+            result = diff(path)
+            self.assertEqual(result['kind'], kind)
+            self.assertIsNone(result['patch'])
+        self.assertEqual(diff('mode')['after']['mode'], '100755')
+        for pair, left, right in [('base_ours', 'base', 'our'), ('base_theirs', 'base', 'their'), ('ours_theirs', 'our', 'their')]:
+            patch = diff('conflict', pair)['patch']
+            self.assertIn(f'-{left} secret\n', patch)
+            self.assertIn(f'+{right} secret\n', patch)
+        self.assertIn('-our secret\n', diff('partial', 'ours_theirs')['patch'])
+        diff('partial', 'base_theirs', 'Missing')
+        diff('conflict', 'base_staged', 'Invalid')
+        diff('file', 'ours_theirs', 'Invalid')
+        diff('many', failure='Exhausted')
+        self.git(root, 'add', 'file')
+        self.assertEqual(diff('added', failure='Stale'), {'refused': 'stale'})
+
     def test_staged_unborn_sha256_limits_and_no_partial_index(self):
         root = self.root / 'new'
         root.mkdir()
@@ -314,6 +372,11 @@ class Projects(LocalDesk):
     def test_worktree_keyboard_review_and_save_do_not_start_a_shell(self):
         project, main, link = self.registrations()
         self.conflict(link)
+        first = b'first\n' + b'stable\n' * 12 + b'last\n'
+        second = b'changed\n' + b'stable\n' * 12 + b'@@ -not-a-hunk\x1b\n'
+        versions = [self.git(link, 'hash-object', '-w', '--stdin', data=data) for data in [first, second]]
+        self.git(link, 'update-index', '--index-info', data=''.join(
+            f'100644 {oid} {i}\tversions\n' for i, oid in enumerate(versions, 2)).encode())
         pane = self.cli('open', '--', '/bin/cat')
         before = self.layout()
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')

@@ -1,6 +1,7 @@
 //! Compare the selected base against the on-disk index only. No worktree
 //! diff, external diff driver, text conversion, submodule process or patch.
 mod blob;
+mod diff;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
@@ -15,11 +16,18 @@ const MAX_INDEX: u64 = 64 << 20;
 enum Report<'a> {
     Index(Snapshot<'a>),
     Blob(blob::Preview<'a>),
+    Diff(diff::Comparison<'a>),
 }
 
 pub(crate) enum Query {
     Index,
     Blob,
+    Diff,
+}
+
+enum Selection {
+    Text(blob::Selection),
+    Pair(diff::Selection),
 }
 
 #[derive(Serialize)]
@@ -266,7 +274,8 @@ fn digest(admin: &Path, before: &Metadata) -> Result<String, Refusal> {
 fn read<'a>(project: &Project, pin: &'a str, query: Query) -> Result<Report<'a>, Refusal> {
     let selection = match query {
         Query::Index => None,
-        Query::Blob => Some(blob::request()?),
+        Query::Blob => Some(Selection::Text(blob::request()?)),
+        Query::Diff => Some(Selection::Pair(blob::request()?)),
     };
     let git = Git::open(
         &project.root,
@@ -329,9 +338,26 @@ fn read<'a>(project: &Project, pin: &'a str, query: Query) -> Result<Report<'a>,
         },
     )?;
     if let Some(selection) = selection {
-        let preview = blob::read(&git, project.id, pin, fingerprint, changes, selection)?;
+        let report = match selection {
+            Selection::Text(key) => Report::Blob(blob::read(
+                &git,
+                project.id,
+                pin,
+                fingerprint,
+                changes,
+                key,
+            )?),
+            Selection::Pair(key) => Report::Diff(diff::read(
+                &git,
+                project.id,
+                pin,
+                fingerprint,
+                changes,
+                key,
+            )?),
+        };
         verify()?;
-        return Ok(Report::Blob(preview));
+        return Ok(report);
     }
     Ok(Report::Index(Snapshot {
         project: project.id,
