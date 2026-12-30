@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "fetch.h"
+#include "palette.h"
 #include "recovery.h"
 #include "saved_output.h"
 
@@ -65,8 +66,14 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
     output->setToolTip("Read separately saved text for this exact run. The keyring may prompt for access.");
     auto *copy = new QPushButton("Copy task reference");
     auto *close = new QPushButton("Close");
-    for (auto *button : {output, copy, close}) button->setAutoDefault(false);
+    auto *history = new QPushButton("Linked history…");
+    history->setObjectName("linkedHistory");
+    for (auto *button : {output, history, copy, close}) button->setAutoDefault(false);
     buttons->addWidget(output);
+    buttons->addWidget(history);
+    QObject::connect(history, &QPushButton::clicked, dialog, [dialog, instance, ticket] {
+        inspectGentsLink(dialog, instance, ticket.task, ticket.target);
+    });
     buttons->addWidget(copy);
     buttons->addStretch();
     buttons->addWidget(close);
@@ -365,6 +372,14 @@ public:
         caution->setWordWrap(true);
         box->addWidget(caution);
         auto *actions = new QHBoxLayout;
+        auto *history = new QPushButton("Linked history…");
+        history->setObjectName("linkedHistory");
+        history->setAutoDefault(false);
+        history->setToolTip("Check for a private Gents reference for this exact task. No conversation is resumed.");
+        actions->addWidget(history);
+        connect(history, &QPushButton::clicked, this, [this] {
+            inspectGentsLink(this, instance, key["task"].toString(), key["target"].toObject());
+        });
         actions->addStretch();
         file->setObjectName("checkRecoveryFile");
         file->setAutoDefault(false);

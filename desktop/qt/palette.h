@@ -9,7 +9,9 @@ class QDialog;
 struct Ticket;
 
 void showOperation(QWidget *parent, const QJsonObject &instance, const Ticket &ticket);
-void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified = {}, bool writable = false);
+void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified = {}, bool writable = false,
+               const Ticket *origin = nullptr);
+void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QString &task, const QJsonObject &target);
 void showGentsInbox(QWidget *parent, const QJsonObject &instance);
 
 struct DeskCommand {

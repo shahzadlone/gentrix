@@ -113,7 +113,30 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(self.query('sessions', 'show', 'original')['request_count'], 1)
         self.assertEqual(self.query('sessions', 'list', '--output', 'json')['count'], 2)
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        self.assertEqual(self.status(pane)['target']['instance'], owner)
+        location = json.loads(self.cli('address', pane))
+        reference = json.loads(self.cli('gents', 'linked', 'task:' + location['task'], '--target',
+                                        json.dumps(location['target']), *guard))
+        self.assertEqual(reference['entry']['scope'], pin)
+        self.query('utils', 'debug', 'request', 'submit', '--content', 'never-substitute-a-newer-request',
+                   '--no-wait', '--session-id', 'original')
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        before = [self.cli(c) for c in ('saved', 'pending', 'journal')]
+        def cold(mode):
+            sp.run([self.bin / 'gentrix-qt-test', '--linked-recovery', mode, location['task'], reference['entry']['requestId']],
+                   cwd=self.root, env=env, timeout=20, check=True)
+            self.assertEqual(json.loads(self.cli('list')), [])
+            self.assertEqual([self.cli(c) for c in ('saved', 'pending', 'journal')], before)
+        cold('online')
+        self.assertEqual(self.query('sessions', 'show', 'original')['request_count'], 2)
+        self.assertEqual(self.query('sessions', 'show', 'newer')['request_count'], 1)
         runtime.stop(self.server)
+        cold('offline')
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        show[-2:] = [owner['boot'], owner['keeper']]
         self.cli(*show, failure='RuntimeUnavailable')
         self.runtime.rename(self.root / 'disconnected')
         self.cli(*show, failure='HomeUnavailable')
@@ -121,7 +144,7 @@ class Gents(runtime.LocalDesk):
         self.runtime.mkdir(mode=0o700)
         self.cli(*show, failure='IdentityChanged')
         self.assertEqual(list(self.runtime.iterdir()), [])
-        self.assertEqual(self.status(pane)['target']['instance'], owner)
+        self.assertEqual(json.loads(self.cli('list')), [])
 
     def test_exact_task_history_survives_moves_lost_ack_and_cold_offline_recovery(self):
         from events import Events

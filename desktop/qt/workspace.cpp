@@ -2070,9 +2070,9 @@ private:
                 });
         }});
         items.append({"gents.read", "Gents sessions", "Work · Inspect an existing local session and its pending queue. No messages sent.",
-                      {}, !layout.isEmpty(), false, [this, current, owner = layout["instance"].toObject()] {
+                      {}, !layout.isEmpty(), false, [this, current, ticket, owner = layout["instance"].toObject()] {
             if (current())
-                showGents(pages->window(), owner, {}, !readOnly && !storageBlocked);
+                showGents(pages->window(), owner, {}, !readOnly && !storageBlocked, &ticket);
         }});
         items.append({"gents.inbox", "Question Inbox", "Work · Check open questions across all local Gents sessions. Metadata only.",
                       {}, !layout.isEmpty(), false, [this, current, owner = layout["instance"].toObject()] {

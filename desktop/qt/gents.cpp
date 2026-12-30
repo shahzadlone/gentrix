@@ -3,6 +3,7 @@
 #include "visible_message.h"
 #include "private_watch.h"
 #include "request_marks.h"
+#include "search.h"
 #include "shelf.h"
 #include "tree_place.h"
 
@@ -159,6 +160,104 @@ QString identity(const QJsonObject &scope)
         "\nAgent: " + scope["agentDid"].toString() + "\nRequester: " + scope["requesterDid"].toString() +
         "\nInstallation: " + scope["installation"].toString() + "\nCreated: " + scope["createdAt"].toString();
 }
+
+QString linkDetails(const QJsonObject &link)
+{
+    const auto target = link["target"].toObject(), entry = link["entry"].toObject();
+    const auto owner = target["instance"].toObject();
+    return visibleMessage("task:" + link["task"].toString() + "\nPane: " + target["pane"].toString() +
+        " · Occupant " + target["occupant"].toString() + "\nRun: " + target["run"].toString() +
+        "\nAttempt: " + target["attempt"].toString() + "\n\n" + identity(entry["scope"].toObject()) +
+        "\nRequest: " + entry["requestId"].toString() + " · " + entry["createdAt"].toString() +
+        "\nDocument: " + entry["documentId"].toString() + "\n\nPlacement at review · Space: " + link["space"].toString() +
+        "\nTab: " + link["tab"].toString() + " · Revision " + link["tabRevision"].toString() +
+        "\nProject: " + link["project"].toString("Not bound") + "\nKeeper: " + owner["keeper"].toString() +
+        "\nBoot: " + owner["boot"].toString() + "\nOperation: " + link["operation"].toString());
+}
+
+QStringList linkCommand(const QString &verb, const QString &task, const QJsonObject &target)
+{
+    return {"gents", verb, "task:" + task, "--target", QString::fromUtf8(QJsonDocument(target).toJson(QJsonDocument::Compact))};
+}
+
+class LinkReview final : public QDialog {
+public:
+    LinkReview(QWidget *parent, const Ticket &origin, const QStringList &guard, const QJsonObject &entry)
+        : QDialog(parent)
+    {
+        setObjectName("gentsLinkReview");
+        setWindowTitle("Review Gents history link");
+        setAttribute(Qt::WA_DeleteOnClose);
+        resize(790, 605);
+        auto *box = new QVBoxLayout(this);
+        auto *note = new QLabel("Save one permanent private reference for this task? This is your choice of history, not proof "
+                                "that the terminal started the conversation. No text, launch command or approval is saved.");
+        note->setWordWrap(true);
+        box->addWidget(note);
+        auto *proof = new QPlainTextEdit;
+        proof->setObjectName("gentsLinkProof");
+        proof->setAccessibleName("Original task and selected Gents document");
+        proof->setReadOnly(true);
+        proof->setTabChangesFocus(true);
+        box->addWidget(proof, 1);
+        auto *status = new QLabel("Checking this physical request and the original pane…");
+        status->setObjectName("gentsLinkStatus");
+        status->setWordWrap(true);
+        box->addWidget(status);
+        auto *bar = new QHBoxLayout;
+        auto *cancel = new QPushButton("Cancel"), *save = new QPushButton("Save history link");
+        cancel->setDefault(true);
+        save->setObjectName("gentsLinkConfirm");
+        save->setAutoDefault(false);
+        save->setEnabled(false);
+        bar->addStretch();
+        bar->addWidget(cancel);
+        bar->addWidget(save);
+        box->addLayout(bar);
+        connect(cancel, &QPushButton::clicked, this, &LinkReview::reject);
+        open();
+        cancel->setFocus();
+        fetch(this, linkCommand("link-review", origin.task, origin.target) + guard,
+              [this, origin, entry, guard, proof, status, cancel, save](const QJsonObject &data) {
+            const auto request = data["request"].toObject();
+            const auto token = data["review"].toString();
+            const auto issue = data["refused"].toString();
+            if (request["entry"] != entry || request["task"] != origin.task || request["target"] != origin.target ||
+                request["tab"] != origin.tab || request["tabRevision"] != origin.revision || request["space"] != origin.space ||
+                request["operation"].toString().size() != 32 || token.size() != 64) {
+                status->setText(issue == "conflict" ? "This task already has a history link. Nothing changed." :
+                    issue == "stale" || !request.isEmpty() ? "The original task or placement changed. Reopen from that task. Nothing saved." :
+                    "Cannot save a link. " + repair(issue));
+                return;
+            }
+            proof->setPlainText(linkDetails(request));
+            status->setText("Check both identities. Saving does not send a message, start a process or resume work.");
+            save->setEnabled(true);
+            connect(save, &QPushButton::clicked, this, [this, guard, request, token, cancel, save, status] {
+                busy = true;
+                cancel->setEnabled(false);
+                save->setEnabled(false);
+                status->setText("Rechecking before saving…");
+                fetch(this, QStringList{"gents", "link", token} + guard, [this, request, status, cancel](const QJsonObject &answer) {
+                    busy = false;
+                    cancel->setText("Close");
+                    cancel->setEnabled(true);
+                    cancel->setFocus();
+                    const auto issue = answer["refused"].toString();
+                    if (answer == request)
+                        status->setText("History link saved. No work started.");
+                    else if (issue.isEmpty() || issue == "unknown")
+                        status->setText("Result unknown. Check Linked history or inspect the operation before taking further action.");
+                    else
+                        status->setText("Link refused: " + issue + ". Check the task and selected request. Nothing was retried.");
+                }, QJsonDocument(request).toJson(QJsonDocument::Compact));
+            });
+        }, QJsonDocument(entry).toJson(QJsonDocument::Compact));
+    }
+private:
+    void reject() override { if (!busy) QDialog::reject(); }
+    bool busy = false;
+};
 
 QString usageDetail(const QJsonObject &call)
 {
@@ -364,7 +463,8 @@ private:
 class Requests final : public QDialog {
 public:
     enum View { History, Queue };
-    Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin, View view, bool writable)
+    Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin, View view, bool writable,
+             const Ticket &origin = {})
         : QDialog(parent), instance(instance), scope(scope), queued(view == Queue),
           guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
           args(QStringList{"gents", queued ? "queue" : "updates", pin} + guard)
@@ -414,6 +514,21 @@ public:
         reveal->setAutoDefault(false);
         reveal->setToolTip("Return to the selected request in this snapshot. No message text is read.");
         selection->addWidget(reveal);
+        if (!queued && writable && !origin.task.isEmpty()) {
+            link = new QPushButton("Link to task…");
+            link->setObjectName("gentsLink");
+            link->setAutoDefault(false);
+            link->setEnabled(false);
+            link->setToolTip("Review a private reference from task:" + origin.task + " to this request. No message sent.");
+            selection->addWidget(link);
+            connect(link, &QPushButton::clicked, this, [this, origin] {
+                if (const auto *row = find->selected()) {
+                    const QJsonObject entry{{"scope", this->scope}, {"requestId", row->text(4)}, {"createdAt", row->text(0)},
+                                            {"documentId", row->text(RequestMarks::Document)}};
+                    new LinkReview(this, origin, guard, entry);
+                }
+            });
+        }
         box->addLayout(selection);
         connect(reveal, &QPushButton::clicked, this, [this] {
             if (auto *row = find->selected()) {
@@ -539,6 +654,7 @@ private:
             }
         }
         if (marks) marks->select();
+        if (link) link->setEnabled(message->isEnabled());
         if (reply) reply->setEnabled(message->isEnabled());
         if (usage) usage->setEnabled(message->isEnabled());
         if (tools) tools->setEnabled(message->isEnabled());
@@ -769,6 +885,7 @@ private:
     QJsonObject snapshot;
     bool writing = false;
     QPushButton *earlier = nullptr, *later = nullptr;
+    QPushButton *link = nullptr;
     QLabel *outcome = nullptr;
     QPushButton *close = new QPushButton("Close");
     QVariant shown;
@@ -1342,7 +1459,8 @@ private:
 
 class Work final : public QDialog {
 public:
-    Work(QWidget *parent, const QJsonObject &owner, const QJsonObject &verified, bool writable) : QDialog(parent), instance(owner)
+    Work(QWidget *parent, const QJsonObject &owner, const QJsonObject &verified, bool writable, const Ticket &origin)
+        : QDialog(parent), instance(owner)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Work · Local Gents sessions");
@@ -1397,11 +1515,23 @@ public:
             actions->addWidget(button);
         }
         actions->insertStretch(3);
+        if (!origin.task.isEmpty()) {
+            auto *linked = new QPushButton("Linked history…");
+            linked->setObjectName("linkedHistory");
+            linked->setAutoDefault(false);
+            linked->setToolTip("Read the saved reference for task:" + origin.task + ", independent of session selection.");
+            actions->insertWidget(3, linked);
+            connect(linked, &QPushButton::clicked, this, [this, origin] {
+                inspectGentsLink(this, instance, origin.task, origin.target);
+            });
+        }
         layout->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(list, &QPushButton::clicked, this, [this] { read(false); });
         connect(inspect, &QPushButton::clicked, this, [this] { read(true); });
-        connect(history, &QPushButton::clicked, this, [this] { new Requests(this, instance, scope, encoded(), Requests::History, false); });
+        connect(history, &QPushButton::clicked, this, [this, writable, origin] {
+            new Requests(this, instance, scope, encoded(), Requests::History, writable, origin);
+        });
         connect(queue, &QPushButton::clicked, this, [this, writable] { new Requests(this, instance, scope, encoded(), Requests::Queue, writable); });
         connect(questions, &QPushButton::clicked, this, [this] { new Questions(this, instance, scope); });
         connect(inbox, &QPushButton::clicked, this, [this] { showGentsInbox(this, instance); });
@@ -1550,7 +1680,69 @@ void showGentsInbox(QWidget *parent, const QJsonObject &instance)
     new Questions(parent, instance, {});
 }
 
-void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified, bool writable)
+void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified, bool writable, const Ticket *origin)
 {
-    new Work(parent, instance, verified, writable);
+    new Work(parent, instance, verified, writable, origin ? *origin : Ticket{});
+}
+
+void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QString &task, const QJsonObject &target)
+{
+    auto *dialog = new QDialog(parent);
+    dialog->setObjectName("gentsLinked");
+    dialog->setWindowTitle("Linked history · Local · Read only");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->resize(790, 570);
+    auto *box = new QVBoxLayout(dialog);
+    auto *status = new QLabel("Checking this task’s saved reference. No Gents connection requested…");
+    status->setWordWrap(true);
+    status->setObjectName("gentsLinkedStatus");
+    box->addWidget(status);
+    auto *details = new QPlainTextEdit;
+    details->setReadOnly(true);
+    details->setTabChangesFocus(true);
+    details->setObjectName("gentsLinkedDetails");
+    details->setAccessibleName("Recorded history reference");
+    details->setPlainText("task:" + task);
+    box->addWidget(details, 1);
+    auto *note = new QLabel("Reading contacts Gents only for this request. No session is resumed, no approval is inherited and "
+                            "nothing is submitted. Task completion and external effects must be checked separately.");
+    note->setWordWrap(true);
+    box->addWidget(note);
+    auto *bar = new QHBoxLayout;
+    auto *message = new QPushButton("Read private message"), *reply = new QPushButton("Read private reply");
+    message->setObjectName("gentsReadMessage");
+    reply->setObjectName("gentsReadReply");
+    for (auto *button : {message, reply}) {
+        button->setAutoDefault(false);
+        button->setEnabled(false);
+        bar->addWidget(button);
+    }
+    auto *close = new QPushButton("Close");
+    close->setDefault(true);
+    bar->addStretch();
+    bar->addWidget(close);
+    box->addLayout(bar);
+    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+    dialog->open();
+    close->setFocus();
+    const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
+    fetch(dialog, linkCommand("linked", task, target) + guard,
+          [dialog, guard, status, details, message, reply, task, target](const QJsonObject &link) {
+        const auto entry = link["entry"].toObject();
+        if (link["task"] != task || link["target"] != target || entry["scope"].toObject().isEmpty() ||
+            entry["documentId"].toString().isEmpty() || entry["requestId"].toString().isEmpty() || entry["createdAt"].toString().isEmpty()) {
+            status->setText(link["refused"] == "missing" ? "No saved history link for this task. No session guessed." :
+                            "Cannot verify the saved reference. No other session was selected.");
+            return;
+        }
+        status->setText("Saved reference · Read only. Native availability has not been checked.");
+        details->setPlainText(linkDetails(link));
+        for (auto *button : {message, reply}) {
+            button->setEnabled(true);
+            QObject::connect(button, &QPushButton::clicked, dialog, [dialog, guard, entry, input = button == message] {
+                readText(dialog, entry["scope"].toObject(), guard, entry["requestId"].toString(), entry["createdAt"].toString(),
+                         entry["documentId"].toString(), input ? RequestText::Input : RequestText::Reply);
+            });
+        }
+    });
 }

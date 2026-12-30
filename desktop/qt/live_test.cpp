@@ -5052,7 +5052,7 @@ private slots:
             QVERIFY(!physical->currentItem() && !read->isEnabled());
             QVERIFY(requests->findChild<QLineEdit *>("gentsRequestTarget")->text().isEmpty());
             QVERIFY(!requests->findChild<QPushButton *>("gentsRevealRequest")->isEnabled());
-            for (const auto *control : {"gentsReadReply", "gentsReadUsage", "gentsReadTools"})
+            for (const auto *control : {"gentsReadReply", "gentsReadUsage", "gentsReadTools", "gentsLink"})
                 QVERIFY(!requests->findChild<QPushButton *>(control)->isEnabled());
             filter->setText("PENDING");
             QVERIFY(!read->isEnabled());
@@ -5069,6 +5069,32 @@ private slots:
             const auto requestCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
             if (!requestCapture.isEmpty())
                 QVERIFY(requests->grab().save(requestCapture + ".requests.png", "PNG"));
+            auto *link = requests->findChild<QPushButton *>("gentsLink");
+            QVERIFY(link && link->isEnabled());
+            for (int pass = 0; pass < 2; ++pass) {
+                link->click();
+                auto *review = QApplication::activeModalWidget();
+                QVERIFY(review && review->objectName() == "gentsLinkReview");
+                auto *confirm = review->findChild<QPushButton *>("gentsLinkConfirm");
+                auto *proof = review->findChild<QPlainTextEdit *>("gentsLinkProof");
+                auto *status = review->findChild<QLabel *>("gentsLinkStatus");
+                QVERIFY(!confirm->isEnabled() && !confirm->isDefault());
+                QTRY_VERIFY_WITH_TIMEOUT(!status->text().startsWith("Checking"), 9000);
+                QVERIFY2(confirm->isEnabled() && proof->isReadOnly(), qPrintable(status->text()));
+                const auto text = proof->toPlainText();
+                QVERIFY(text.contains(request) && text.contains(panes[1]) && text.contains("Session: original"));
+                QVERIFY(!text.contains("private-message") && !text.contains("unsubmitted"));
+                if (pass) {
+                    if (!requestCapture.isEmpty()) QVERIFY(review->grab().save(requestCapture + ".link-review.png", "PNG"));
+                    confirm->click();
+                    QVERIFY(!confirm->isEnabled());
+                    QTRY_VERIFY_WITH_TIMEOUT(!status->text().startsWith("Rechecking"), 9000);
+                    QVERIFY2(status->text().contains("History link saved"), qPrintable(status->text()));
+                }
+                QTest::keyClick(review, Qt::Key_Escape);
+                QTRY_COMPARE(QApplication::activeModalWidget(), requests);
+                QCOMPARE(physical->currentItem()->text(4), request);
+            }
             QVERIFY(read->isEnabled() && !requests->findChild<QPlainTextEdit *>("gentsMessageBody"));
             const auto before = QApplication::clipboard()->text();
             read->click();
@@ -5119,6 +5145,15 @@ private slots:
                 QVERIFY(work->grab().save(capture + ".gents.png", "PNG"));
             rows->setCurrentItem(newer);
             QVERIFY(!copy->isEnabled() && !history->isEnabled() && !questions->isEnabled() && !pending->isEnabled());
+            work->findChild<QPushButton *>("linkedHistory")->click();
+            auto *linked = QApplication::activeModalWidget();
+            QVERIFY(linked && linked->objectName() == "gentsLinked");
+            auto *pin = linked->findChild<QPlainTextEdit *>("gentsLinkedDetails");
+            QTRY_VERIFY(pin->toPlainText().contains(request));
+            QVERIFY(pin->toPlainText().contains("Session: original") && !pin->toPlainText().contains("Session: newer"));
+            linked->close();
+            QTRY_COMPARE(QApplication::activeModalWidget(), work);
+            QCOMPARE(rows->currentItem(), newer);
             QVERIFY(details->toPlainText().contains("Session: newer") && !details->toPlainText().contains("Latest observed"));
             rows->setCurrentItem(original);
             QVERIFY(!copy->isEnabled());
@@ -5137,6 +5172,66 @@ private slots:
         QTest::keyClicks(terminal, "-intact > proof");
         QTest::keyClick(terminal, Qt::Key_Return);
         QTRY_VERIFY(QFileInfo::exists("proof"));
+    }
+
+    void linkedRecovery()
+    {
+        const bool online = panes[1] == "online";
+        auto desk = makeDesk({}, true);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *open = desk->findChild<QPushButton *>("interruptedLayout");
+        QTRY_VERIFY(open && open->isVisible());
+        open->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "recoveryDialog");
+        auto *snapshot = modal();
+        auto *rows = snapshot->findChild<QTreeWidget *>("recoveryTree");
+        auto *initial = rows->currentItem();
+        QVERIFY(initial && !snapshot->findChild<QPushButton *>("reviewFreshShell")->isVisible());
+        snapshot->findChild<QPushButton *>("checkRecovery")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "recoveryCard");
+        auto *card = modal();
+        QTRY_VERIFY(card->findChild<QPushButton *>("refreshEvidence")->isEnabled());
+        card->findChild<QPushButton *>("linkedHistory")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsLinked");
+        auto *dialog = modal();
+        auto *details = dialog->findChild<QPlainTextEdit *>("gentsLinkedDetails");
+        auto *input = dialog->findChild<QPushButton *>("gentsReadMessage");
+        auto *reply = dialog->findChild<QPushButton *>("gentsReadReply");
+        QTRY_VERIFY(input->isEnabled() && reply->isEnabled());
+        QVERIFY(!dialog->findChild<QPushButton *>("gentsLinkConfirm"));
+        const auto text = details->toPlainText();
+        QVERIFY(details->isReadOnly() && text.contains("Session: original") && text.contains(panes[2]) && text.contains(panes[3]));
+        QVERIFY(!text.contains("private-message") && !text.contains("newer"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty() && online) QVERIFY(dialog->grab().save(capture + ".linked-history.png", "PNG"));
+        input->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsMessage");
+        auto *message = modal();
+        auto *body = message->findChild<QPlainTextEdit *>("gentsMessageBody");
+        auto *state = message->findChild<QLabel *>("gentsMessageStatus");
+        QTRY_VERIFY_WITH_TIMEOUT(!state->text().startsWith("Checking"), 9000);
+        QVERIFY(body->isReadOnly());
+        if (online) {
+            QCOMPARE(body->toPlainText(), "private-message-original\n<b>literal</b>⟨U+001B⟩[2J⟨U+202E⟩ok");
+            QVERIFY(state->text().contains("pending"));
+        } else {
+            QVERIFY(body->toPlainText().isEmpty());
+            QVERIFY2(state->text().contains("unavailable"), qPrintable(state->text()));
+        }
+        message->close();
+        QTRY_COMPARE(modal(), dialog);
+        QCOMPARE(details->toPlainText(), text);
+        dialog->close();
+        QTRY_COMPARE(modal(), card);
+        card->close();
+        QTRY_COMPARE(modal(), snapshot);
+        QCOMPARE(rows->currentItem(), initial);
+        snapshot->close();
+        QTRY_VERIFY(!modal());
+        // WA_DeleteOnClose releases the read-only views on the next event turn.
+        QTRY_VERIFY(!desk->findChild<QPlainTextEdit *>());
     }
 
     void explainAction()
@@ -11070,6 +11165,12 @@ private slots:
         QVERIFY(facts.contains(task) && facts.contains(pane) && facts.contains(location["target"].toObject()["run"].toString()));
         QVERIFY(facts.contains("No exit observed") && facts.contains("Cause · Unknown") && !facts.contains("ready-to-interrupt"));
         if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".owner-evidence.png", "PNG"));
+        card->findChild<QPushButton *>("linkedHistory")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsLinked");
+        QTRY_VERIFY(modal()->findChild<QLabel *>("gentsLinkedStatus")->text().contains("No saved history link"));
+        QVERIFY(!modal()->findChild<QPushButton *>("gentsReadMessage")->isEnabled());
+        modal()->close();
+        QTRY_COMPARE(modal(), card);
         card->findChild<QPushButton *>("ownerSavedText")->click();
         QTRY_VERIFY(modal() && modal()->objectName() == "savedOutput");
         modal()->close();
@@ -15820,6 +15921,8 @@ int main(int argc, char **argv)
     if ((test.panes.size() == 6 && test.panes.first() == "--gents-questions") ||
         (test.panes.size() == 4 && test.panes.first() == "--gents-answered"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
+    if (test.panes.size() == 4 && test.panes.first() == "--linked-recovery")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "linkedRecovery"});
     if (test.panes.size() == 5 && test.panes.first() == "--gents-updates")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsUpdates"});
     if (test.panes.size() == 5 && test.panes.first() == "--gents-reading")
