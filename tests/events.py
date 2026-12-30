@@ -87,6 +87,7 @@ class Events(LocalDesk):
         self.assertFalse(methods['gents.queue']['blocked'])
         self.assertFalse(methods['gents.questions']['blocked'])
         self.assertFalse(methods['gents.question']['blocked'])
+        self.assertFalse(methods['gents.question_state']['blocked'])
         self.assertFalse(methods['gents.reply']['blocked'])
         self.assertFalse(methods['gents.usage']['blocked'])
         self.assertTrue(methods['run.stop']['blocked'])
@@ -520,6 +521,11 @@ assert os.read(0, 1) == b'q'
         with self.assertRaises(EOFError):
             self.connect(['gents.read', 'gents.questions', 'gents.message'])(**question)
         self.assertEqual(self.connect(['gents.question'])(**question), {'refused': 'denied'})
+        state = dict(gents_question_state=dict(scope=scope, sourceHash='sha256:' + 'a' * 64,
+                     item=dict(documentId='id', requestId='request', createdAt='t', updatedAt='t', deadlineAt=None)))
+        with self.assertRaises(EOFError):
+            self.connect(['gents.question', 'gents.questions', 'gents.requests'])(**state)
+        self.assertEqual(self.connect(['gents.question_state'])(**state), {'refused': 'denied'})
         instance = json.loads(self.cli('describe'))['instance']
         move = dict(request=dict(instance=instance, operation=OP, queue=dict(scope=scope, entries=[]),
                                  source='first', destination='second'), check=False)

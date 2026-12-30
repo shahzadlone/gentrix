@@ -364,6 +364,7 @@ fn node_only(name: &str) -> bool {
             | "gents.requests"
             | "gents.questions"
             | "gents.question"
+            | "gents.question_state"
             | "gents.queue"
             | "gents.reorder"
             | "gents.message"
@@ -379,6 +380,7 @@ fn method(action: &Action) -> &'static str {
         Action::GentsRequests { .. } => "gents.requests",
         Action::GentsQuestions(_) => "gents.questions",
         Action::GentsQuestion(_) => "gents.question",
+        Action::GentsQuestionState(_) => "gents.question_state",
         Action::GentsQueue(_) => "gents.queue",
         Action::GentsReorder { .. } => "gents.reorder",
         Action::GentsMessage(_) => "gents.message",

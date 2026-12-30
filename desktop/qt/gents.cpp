@@ -753,8 +753,57 @@ private:
             "\n\n" + identity(scope));
         box->addWidget(new QLabel("Verified session and question source"));
         box->addWidget(source, 1);
+        auto *outcome = new QLabel("Open when read. Check the issuer for a later resolution.");
+        outcome->setObjectName("gentsQuestionOutcome");
+        outcome->setTextFormat(Qt::PlainText);
+        outcome->setWordWrap(true);
+        outcome->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
+        box->addWidget(outcome);
+        auto *bar = new QHBoxLayout;
+        auto *check = new QPushButton("Check resolution");
+        check->setObjectName("gentsCheckResolution");
+        check->setToolTip("Check the same question in Gents. No answer is sent or read.");
+        check->setAutoDefault(false);
+        bar->addWidget(check);
+        bar->addStretch();
         auto *close = new QPushButton("Close");
-        box->addWidget(close, 0, Qt::AlignRight);
+        bar->addWidget(close);
+        box->addLayout(bar);
+        const QJsonObject key{{"scope", scope}, {"item", item}, {"sourceHash", data["sourceHash"]}};
+        connect(check, &QPushButton::clicked, dialog, [this, dialog, check, outcome, key] {
+            outcome->setText("Checking the original question and issuer record…");
+            check->setEnabled(false);
+            fetch(dialog, QStringList{"gents", "question-state"} + guard,
+                  [this, check, outcome, key](const QJsonObject &result) {
+                check->setEnabled(true);
+                const auto observation = result["observation"].toObject();
+                const auto state = observation["status"].toString();
+                const auto when = observation["resolvedAt"].toString();
+                QString message;
+                if (result["pin"] == key && state == "open") {
+                    message = "Still open at last check. No resolution recorded.";
+                } else if (result["pin"] == key && !when.isEmpty() && state == "dismissed") {
+                    message = "Dismissed in Gents · " + when + " · No answer recorded.";
+                } else if (result["pin"] == key && !when.isEmpty() && state == "acted" &&
+                           !observation["requestId"].toString().isEmpty() && !observation["documentId"].toString().isEmpty() &&
+                           !observation["lifecycle"].toString().isEmpty()) {
+                    message = "Gents accepted a response · " + when + "\nRequest: " + observation["requestId"].toString() +
+                        " · State: " + observation["lifecycle"].toString() + "\nDocument: " + observation["documentId"].toString();
+                } else {
+                    message = "Resolution unknown. " + repair(result["refused"].toString());
+                }
+                outcome->setText(visibleMessage(message));
+                // Do not leave a resolved or unverifiable item actionable in
+                // the old list, or transfer selection to a neighbouring row.
+                if ((result["pin"] != key || state != "open") && key["item"] == selected()) {
+                    auto *row = rows->currentItem();
+                    rows->setCurrentItem(nullptr);
+                    delete row;
+                    controls();
+                    status->setText("The checked question is no longer verified open. Refresh the list.");
+                }
+            }, QJsonDocument(key).toJson(QJsonDocument::Compact));
+        });
         connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
         dialog->open();
     }

@@ -259,6 +259,7 @@ impl Keeper {
             | Action::GentsRequests { .. }
             | Action::GentsQuestions(_)
             | Action::GentsQuestion(_)
+            | Action::GentsQuestionState(_)
             | Action::GentsQueue(_)
             | Action::GentsReorder { .. }
             | Action::GentsMessage(_)

@@ -103,6 +103,44 @@ pub struct GentsQuestion {
     pub question: GentsQuestionBody,
 }
 
+/// Pins a previously displayed question without sending any private text.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsQuestionPin {
+    pub scope: GentsScope,
+    pub item: GentsQuestionItem,
+    pub source_hash: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsQuestionState {
+    pub pin: GentsQuestionPin,
+    pub observation: GentsQuestionObservation,
+}
+
+/// Acted means the issuer consumed the question, not that the turn finished.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(
+    deny_unknown_fields,
+    tag = "status",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum GentsQuestionObservation {
+    Open {},
+    Dismissed {
+        resolved_at: String,
+    },
+    Acted {
+        resolved_at: String,
+        document_id: String,
+        request_id: String,
+        created_at: String,
+        lifecycle: String,
+    },
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GentsQuestionBody {

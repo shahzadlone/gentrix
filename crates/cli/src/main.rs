@@ -87,6 +87,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
   gentrix gents questions SCOPE_JSON [--instance BOOT KEEPER]  (open agent questions, no text)\n\
   gentrix gents question SCOPE_JSON DOCUMENT_ID UPDATED_AT [--instance BOOT KEEPER]  (one private question)\n\
+  gentrix gents question-state [--instance BOOT KEEPER]  (scope, item, sourceHash JSON on stdin; no answer text)\n\
   gentrix gents queue SCOPE_JSON [--instance BOOT KEEPER]  (physical pending order, no text)\n\
   gentrix gents queue-review QUEUE_JSON SOURCE_DOC DEST_DOC --instance BOOT KEEPER\n\
   gentrix gents queue-move REQUEST_JSON REVIEW --instance BOOT KEEPER  (opt-in signed replacements)\n\
@@ -483,7 +484,17 @@ fn run() -> io::Result<()> {
             gents_move::run(&mut client, args)?;
         }
         ("gents", args) => {
+            let mut question_pin = Vec::new();
             let action = match args {
+                [verb] if verb == "question-state" => {
+                    io::stdin().take(8193).read_to_end(&mut question_pin)?;
+                    if question_pin.len() > 8192 {
+                        return Err(invalid());
+                    }
+                    Action::GentsQuestionState(
+                        serde_json::from_slice(&question_pin).map_err(|_| invalid())?,
+                    )
+                }
                 [verb] if verb == "list" => Action::GentsList {},
                 [verb, value] if verb == "show" => Action::GentsShow(serde_json::from_str(value)?),
                 [verb, value] if verb == "questions" => {
@@ -554,6 +565,12 @@ fn run() -> io::Result<()> {
                         return Err(invalid());
                     }
                     println!("{}", serde_json::to_string(&page)?);
+                }
+                Outcome::GentsQuestionState(state) if verb == "question-state" => {
+                    if state.pin != serde_json::from_slice::<GentsQuestionPin>(&question_pin)? {
+                        return Err(invalid());
+                    }
+                    print_private(&state)?;
                 }
                 Outcome::GentsQuestion(body) if verb == "question" => {
                     if body.item.document_id != args[2]

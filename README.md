@@ -407,6 +407,10 @@ Select a row and choose **Read private question**, or run `gentrix gents questio
 
 Reading never answers or dismisses a question. Use a Gents client that binds the answer to the original question. The source hash identifies the question text and originating request; it is not a receipt. In rc8, even a signed text reply can receive a request ID and then fail because the question requires a source-bound answer.
 
+Choose **Check resolution** on a private question to see whether Gents still reports it open, dismissed it without an answer, or accepted a response. The original question remains a snapshot. An accepted response shows the winning request and its separately observed state, not the answer text. If the source changed or the issuer cannot verify the record, resolution is unknown. Refresh the list before selecting another item.
+
+For the same check, pipe just `{scope, item, sourceHash}` from the original `gentrix gents question` result to `gentrix gents question-state [--instance BOOT KEEPER]` as JSON on stdin (8 KiB maximum). `observation.status` is `open`, `dismissed` or `acted`. Only `acted` includes the physical response document ID, request ID, creation time and lifecycle. The node rechecks the question source and the response’s link to that exact document. It does not send a reply, fetch answer text or infer completion from submission.
+
 After **Inspect exact session**, choose **Request history** or use `gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]`. This is a separate read of physical request IDs, timestamps, admission, origin, lifecycle and retries through the rc8 CLI. It does not request message bodies or tool arguments. Closing the view cancels the reader, not the work.
 
 Rows are newest by creation time, with request ID breaking ties, **not** execution or queue order. The default window holds 64 matches. `limited: true` means more records were observed. The session’s own request count is read separately and can differ. Pending is not a request for human approval. An unavailable reader never counts as an empty history.

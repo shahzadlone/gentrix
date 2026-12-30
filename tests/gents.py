@@ -454,11 +454,56 @@ class Gents(runtime.LocalDesk):
                          question=expected))
         return item, read
 
+    @staticmethod
+    def question_pin(snapshot):
+        return {key: snapshot[key] for key in ('scope', 'item', 'sourceHash')}
+
+    def resolution(self, pin, *guard, failure=None):
+        result = json.loads(self.cli('gents', 'question-state', *guard, data=json.dumps(pin).encode(), failure=failure))
+        if failure:
+            return result
+        self.assertEqual(set(result), {'pin', 'observation'})
+        self.assertEqual(result['pin'], pin)
+        return result['observation']
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_question_resolution_traces_the_winning_document_not_the_latest_turn(self):
+        item, read = self.ask(dict(version=1, prompt='Which file?',
+                                   options=[dict(id='one', label='Notes'), dict(id='two', label='Index')]))
+        snapshot = json.loads(self.cli(*read))
+        pin = self.question_pin(snapshot)
+        self.assertEqual(self.resolution(pin), dict(status='open'))
+        self.cli('gents', 'question-state', data=json.dumps(snapshot).encode(), failure='Gentrix')
+        self.cli('gents', 'question-state', data=b' ' * 8193, failure='Gentrix')
+        self.assertEqual(self.resolution(dict(pin, sourceHash='bad'), failure='Invalid'), {'refused': 'invalid'})
+        doc = item['_docID']
+        receipt = self.mailbox('reply', doc, 'Notes')
+        self.await_request(receipt['request_id'], 'completed')
+        answered = self.mailbox('show', doc)
+        self.assertEqual(answered['resolved_doc_id'], receipt['request_doc_id'])
+        later = self.query('utils', 'debug', 'request', 'submit', '--session-id', 'focus', '--no-wait',
+                           '--content', 'Say hello.')
+        self.await_request(later['request_id'], 'completed')
+        history = json.loads(self.cli('gents', 'requests', read[2]))['requests']
+        reply, = [r for r in history if r['requestId'] == receipt['request_id']]
+        expected = dict(status='acted', resolvedAt=answered['resolved_at'], documentId=receipt['request_doc_id'],
+                        requestId=receipt['request_id'], createdAt=reply['createdAt'], lifecycle='completed')
+        self.assertNotEqual(expected['requestId'], later['request_id'])
+        self.assertEqual(self.resolution(pin), expected)
+        self.assertEqual(self.resolution(dict(pin, sourceHash='sha256:' + '0' * 64), failure='QuestionChanged'),
+                         {'refused': 'question_changed'})
+        for key in ('documentId', 'requestId', 'createdAt', 'deadlineAt'):
+            stale = dict(pin, item=dict(pin['item'], **{key: 'elsewhere'}))
+            self.assertEqual(self.resolution(stale, failure='QuestionChanged'), {'refused': 'question_changed'})
+        self.assertEqual(self.mailbox('show', doc), answered)
+        self.assertEqual(self.query('sessions', 'show', 'focus')['request_count'], 3)
+
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
     def test_mailbox_questions_and_external_dismissal(self):
         item, read = self.ask(dict(version=1, prompt='Which file?',
                                    options=[dict(id='one', label='Notes'), dict(id='two', label='Index')]))
         pin, doc, stamp = read[2:]
+        original = self.question_pin(json.loads(self.cli(*read)))
         other = self.query('utils', 'debug', 'request', 'submit', '--session-id', 'other', '--no-wait',
                            '--content', 'Say hello.')
         self.await_request(other['request_id'], 'completed')
@@ -466,6 +511,10 @@ class Gents(runtime.LocalDesk):
                         if s['scope']['sessionId'] == 'other']
         self.assertEqual(json.loads(self.cli('gents', 'questions', json.dumps(other_scope))),
                          dict(scope=other_scope, questions=[]))
+        self.assertEqual(self.resolution(dict(original, scope=other_scope), failure='QuestionChanged'),
+                         {'refused': 'question_changed'})
+        stale = dict(original, item=dict(original['item'], updatedAt=stamp + 'x'))
+        self.assertEqual(self.resolution(stale, failure='QuestionChanged'), {'refused': 'question_changed'})
         for scope, updated in [(json.dumps(other_scope), stamp), (pin, stamp + 'x')]:
             self.assertEqual(json.loads(self.cli('gents', 'question', scope, doc, updated, failure='Gents:')),
                              {'refused': 'question_changed'})
@@ -482,6 +531,9 @@ class Gents(runtime.LocalDesk):
                 self.cli('gents', 'show', pin, *guard), CLI, ENDPOINT, doc], cwd=self.root, env=env,
                timeout=30, check=True)
         self.assertEqual(self.mailbox('show', doc)['status'], 'dismissed')
+        self.assertEqual(self.resolution(original, *guard), dict(status='dismissed', resolvedAt=self.mailbox('show', doc)['resolved_at']))
+        self.cli('gents', 'question-state', '--instance', owner['boot'], 'f' * 32,
+                 data=json.dumps(original).encode(), failure='Stale')
         self.assertEqual(self.mailbox('list'), [])
         self.assertEqual(json.loads(self.cli('gents', 'questions', pin, *guard)), dict(scope=json.loads(pin), questions=[]))
         self.assertEqual(json.loads(self.cli(*read, *guard, failure='Gents:')), {'refused': 'question_changed'})
@@ -514,7 +566,10 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(self.mailbox('show', item['_docID']), item)
         self.assertEqual(self.mailbox('list'), [item])
         self.assertEqual(json.loads(self.cli(*read)), before)
+        pin = self.question_pin(before)
+        self.assertEqual(self.resolution(pin), dict(status='open'))
         runtime.stop(self.server)
+        self.assertEqual(self.resolution(pin, failure='RuntimeUnavailable'), {'refused': 'runtime_unavailable'})
         for command in (read, ['gents', 'questions', read[2]], reply, denied):
             self.assertEqual(json.loads(self.cli(*command, failure='RuntimeUnavailable')),
                              {'refused': 'runtime_unavailable'})

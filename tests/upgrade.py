@@ -64,6 +64,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertIn('gents.queue', names)
         self.assertIn('gents.questions', names)
         self.assertIn('gents.question', names)
+        self.assertIn('gents.question_state', names)
         self.assertIn('gents.reorder', names)
         self.assertNotIn('events.follow', names)
         self.assertNotIn('program.reports', names)

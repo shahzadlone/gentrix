@@ -35,6 +35,13 @@ struct Row {
 
 impl Row {
     fn verified(self, scope: &GentsScope) -> Result<GentsQuestionItem, GentsIssue> {
+        if self.status != "open" {
+            return Err(QuestionChanged);
+        }
+        self.route(scope)
+    }
+
+    fn route(self, scope: &GentsScope) -> Result<GentsQuestionItem, GentsIssue> {
         if self.node_did != scope.node_did
             || self.target_node_did != scope.node_did
             || self.target_agent_did != scope.agent_did
@@ -43,7 +50,6 @@ impl Row {
             || self.source_kind != "agent"
             || self.kind != "ask"
             || self.action != "start_request"
-            || self.status != "open"
         {
             return Err(QuestionChanged);
         }
@@ -235,15 +241,8 @@ pub(super) fn read(reader: &Reader, key: GentsQuestionKey) -> Result<GentsQuesti
     if row.verified(&scope)? != item {
         return Err(QuestionChanged);
     }
-    if title.len() + summary.as_ref().map_or(0, String::len) + payload.len() > PRIVATE_BYTES {
-        return Err(Limit);
-    }
+    let source_hash = source_hash(&title, &summary, &payload, &item.request_id)?;
     let question = decode(&payload)?;
-    // Match rc8 question_source_hash exactly. The *original* payload string,
-    // including formatting, is signed context. A hash is not a reply receipt.
-    let mut hash = Sha256::new();
-    serde_json::to_writer(&mut hash, &(&title, &summary, &payload, &item.request_id))
-        .map_err(|_| InvalidResponse)?;
     exact(reader, &scope)?;
     reader.recheck()?;
     Ok(GentsQuestion {
@@ -252,9 +251,29 @@ pub(super) fn read(reader: &Reader, key: GentsQuestionKey) -> Result<GentsQuesti
         title,
         summary,
         question,
-        source_hash: format!("sha256:{:x}", hash.finalize()),
+        source_hash,
     })
 }
+
+// Match rc8 question_source_hash exactly. The *original* payload string,
+// including formatting, is signed context. A hash is not a reply receipt.
+fn source_hash(
+    title: &str,
+    summary: &Option<String>,
+    payload: &str,
+    request: &str,
+) -> Result<String, GentsIssue> {
+    if title.len() + summary.as_ref().map_or(0, String::len) + payload.len() > PRIVATE_BYTES {
+        return Err(Limit);
+    }
+    let mut hash = Sha256::new();
+    serde_json::to_writer(&mut hash, &(title, summary, payload, request))
+        .map_err(|_| InvalidResponse)?;
+    Ok(format!("sha256:{:x}", hash.finalize()))
+}
+
+mod state;
+pub(super) use state::{state, valid_pin};
 
 #[cfg(test)]
 mod tests;

@@ -3670,8 +3670,13 @@ private slots:
         QCOMPARE(QApplication::clipboard()->text(), before);
         if (!capture.isEmpty())
             QVERIFY(modal()->grab().save(capture + ".question.png", "PNG"));
-        QTest::keyClick(modal(), Qt::Key_Escape);
-        QTRY_VERIFY(modal() == list && !list->findChild<QPlainTextEdit *>("gentsQuestionBody"));
+        auto *check = modal()->findChild<QPushButton *>("gentsCheckResolution");
+        auto *resolution = modal()->findChild<QLabel *>("gentsQuestionOutcome");
+        QTest::keyClick(check, Qt::Key_Space);
+        QVERIFY(!check->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
+        QVERIFY2(resolution->text().contains("Still open"), qPrintable(resolution->text()));
+        QCOMPARE(rows->currentItem()->text(0), panes[5]);
 
         // Only the external issuer changes the mailbox.
         QProcess issuer;
@@ -3679,11 +3684,22 @@ private slots:
         QVERIFY(issuer.waitForFinished(8000));
         QCOMPARE(issuer.exitStatus(), QProcess::NormalExit);
         QCOMPARE(issuer.exitCode(), 0);
-        refresh->click();
+        check->click();
+        QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
+        QVERIFY2(resolution->text().contains("Dismissed in Gents"), qPrintable(resolution->text()));
+        QVERIFY(resolution->text().contains("No answer recorded"));
+        QCOMPARE(body->toPlainText(), text);
+        QCOMPARE(source->toPlainText(), route);
+        QCOMPARE(QApplication::clipboard()->text(), before);
+        if (!capture.isEmpty())
+            QVERIFY(modal()->grab().save(capture + ".question-resolution.png", "PNG"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_VERIFY(modal() == list && !list->findChild<QPlainTextEdit *>("gentsQuestionBody"));
         QVERIFY(!read->isEnabled() && rows->topLevelItemCount() == 0);
+        QVERIFY(status->text().contains("no longer verified open"));
+        refresh->click();
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
         QVERIFY2(status->text().contains("No open questions"), qPrintable(status->text()));
-        QVERIFY(status->text().contains("changed or closed"));
         QVERIFY(!read->isEnabled() && rows->topLevelItemCount() == 0 && rows->selectedItems().isEmpty());
         list->close();
         work->close();

@@ -87,6 +87,7 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
             Action::GentsShow(s) | Action::GentsQueue(s) | Action::GentsQuestions(s) => {
                 Some(s.as_ref())
             }
+            Action::GentsQuestionState(pin) if questions::valid_pin(pin) => Some(&pin.scope),
             Action::GentsQuestion(key)
                 if identifier(&key.document_id) && identifier(&key.updated_at) =>
             {
@@ -116,6 +117,10 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
             Action::GentsQuestion(key) => {
                 let question = questions::read(&reader, *key)?;
                 Ok(Outcome::GentsQuestion(Box::new(question)))
+            }
+            Action::GentsQuestionState(pin) => {
+                let state = questions::state(&reader, *pin)?;
+                Ok(Outcome::GentsQuestionState(Box::new(state)))
             }
             Action::GentsQueue(_) => {
                 let session = view.sessions.pop().ok_or(SessionUnavailable)?;
