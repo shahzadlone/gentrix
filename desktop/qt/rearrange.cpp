@@ -1,4 +1,5 @@
 #include "colors.h"
+#include "list_activation.h"
 #include "rearrange.h"
 
 #include <QComboBox>
@@ -116,10 +117,9 @@ public:
         confirm->setEnabled(false);
         buttons->addWidget(confirm);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        connect(confirm, &QPushButton::clicked, this, [this, apply = std::move(apply)] {
+        activation.bind(confirm, [this, apply = std::move(apply)] {
             auto args = std::move(reviewed);
-            accept();
-            apply(std::move(args));
+            if (acceptLayer(this)) apply(std::move(args));
         });
         for (auto *control : {choice, side, target})
             connect(control, &QComboBox::currentIndexChanged, this, &ArrangementDialog::review);
@@ -164,6 +164,7 @@ private:
 
     void review()
     {
+        activation.cancel();
         confirm->setEnabled(false);
         reviewed.clear();
         preview->clear();
@@ -281,6 +282,7 @@ private:
     QComboBox *choice = new QComboBox, *side = new QComboBox, *target = new QComboBox;
     QLabel *targetMap = new QLabel, *preview = new QLabel, *status = note({});
     QPushButton *confirm = new QPushButton("Apply");
+    ButtonActivation activation{this};
     QProcess *active = nullptr;
     QByteArray diagnostic;
     QStringList reviewed;

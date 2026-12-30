@@ -140,6 +140,28 @@ static QProcess *holdClient(QObject *desk, const QString &command)
     return nullptr;
 }
 
+// Deliver another modal synchronously, before the outgoing review is
+// deleted. Neither a duplicate click nor a second close owns the new field.
+static void replaceReview(QWidget *desk, QPushButton *button, QWidget *closing, const QString &command)
+{
+    auto *review = qobject_cast<QDialog *>(closing);
+    QVERIFY(review && button->isEnabled());
+    QDialog winner(desk);
+    QLineEdit field(&winner);
+    QObject::connect(review, &QDialog::finished, &winner, &QDialog::open, Qt::SingleShotConnection);
+    button->click();
+    QCOMPARE(QApplication::activeModalWidget(), &winner);
+    button->click();
+    review->reject();
+    QCOMPARE(QApplication::activeModalWidget(), &winner);
+    QVERIFY(!holdClient(desk, command));
+    QTRY_VERIFY(field.hasFocus());
+    QTest::keyClicks(QApplication::focusWidget(), "peer");
+    QCOMPARE(field.text(), "peer");
+    QTest::keyClick(&field, Qt::Key_Escape);
+    QVERIFY(!winner.isVisible());
+}
+
 class LiveTest final : public QObject {
     Q_OBJECT
 public:
@@ -401,6 +423,25 @@ private slots:
         activate();
         QTRY_VERIFY(terminal->hasFocus() && !first->isVisible());
         QVERIFY(from->isAncestorOf(moving) && moving->parentWidget()->objectName() == "paneFloat");
+        for (const bool closeStage : {false, true}) {
+            stage();
+            review = QApplication::activeModalWidget();
+            QVERIFY(review && review->objectName() == "transferDialog");
+            auto *placement = review->parentWidget();
+            QVERIFY(placement && placement->objectName() == "splitPlacement");
+            auto *confirm = review->findChild<QPushButton *>("moveApply");
+            QTRY_VERIFY(confirm->isEnabled());
+            replaceReview(desk.get(), confirm, closeStage ? placement : review, "move-pane");
+            if (!closeStage) {
+                QCOMPARE(QApplication::activeModalWidget(), placement);
+                QCOMPARE(placement->findChild<QSpinBox *>("splitShare")->value(), 39);
+                QTest::keyClick(placement, Qt::Key_Escape);
+            }
+            activate();
+            QVERIFY(from->isAncestorOf(moving) && to->isAncestorOf(terminal));
+            terminal->setFocus();
+            QTRY_VERIFY(terminal->hasFocus());
+        }
         stage();
         review = QApplication::activeModalWidget();
         auto *apply = review->findChild<QPushButton *>("moveApply");
@@ -621,9 +662,13 @@ private slots:
         auto *apply = review->findChild<QPushButton *>("moveApply");
         QCOMPARE(tabs->currentData().toString(), tabId(dest));
         QTRY_VERIFY(apply->isEnabled());
+        QTest::mousePress(apply, Qt::LeftButton);
         side->setCurrentIndex(side->findData("below"));
         QVERIFY(!apply->isEnabled());
         QTRY_VERIFY(apply->isEnabled());
+        QTest::mouseRelease(apply, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), review);
+        QVERIFY(!holdClient(desk.get(), "move-pane"));
         if (!capture.isEmpty())
             QVERIFY(review->grab().save(capture + ".transfer.png", "PNG"));
         QProcess cli;
@@ -10103,6 +10148,18 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         right->setFocus();
         QTRY_VERIFY(right->testAttribute(Qt::WA_InputMethodEnabled));
+        park->click();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "parkDialog");
+        auto *superseded = dialog->findChild<QPushButton *>("parkConfirm");
+        QTRY_VERIFY(superseded->isEnabled());
+        replaceReview(desk.get(), superseded, dialog, "park");
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QVERIFY(left->accessibleDescription().contains("Writer") && !left->testAttribute(Qt::WA_InputMethodEnabled));
+        QCOMPARE(left->textCursor().selectedText(), "e");
+        QVERIFY(right->testAttribute(Qt::WA_InputMethodEnabled));
+        right->setFocus();
         QTest::keyClicks(right, "gh");
         QTest::mouseClick(park, Qt::LeftButton);
         QTRY_VERIFY(QApplication::activeModalWidget());
@@ -10116,6 +10173,14 @@ private slots:
         QCOMPARE(members->topLevelItemCount(), 2);
         QCOMPARE(unit->currentIndex(), 0);
         QCOMPARE(duration->text(), "173");
+        QTest::mousePress(confirm, Qt::LeftButton);
+        duration->setText("174");
+        duration->setText("173");
+        QTest::mouseRelease(confirm, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(left->accessibleDescription().contains("Writer") && !left->testAttribute(Qt::WA_InputMethodEnabled));
+        QCOMPARE(left->textCursor().selectedText(), "e");
+        QVERIFY(right->testAttribute(Qt::WA_InputMethodEnabled));
         auto *message = dialog->findChild<QLabel *>("parkStatus");
         auto *plus = dialog->findChild<QPushButton *>("parkPlus");
         auto *minus = dialog->findChild<QPushButton *>("parkMinus");
@@ -11734,6 +11799,12 @@ private slots:
         QVERIFY(apply && dialog->findChild<QPushButton *>("arrangeCancel")->isDefault());
         QTRY_VERIFY(apply->isEnabled());
         auto *choice = dialog->findChild<QComboBox *>("arrangeChoice");
+        QTest::mousePress(apply, Qt::LeftButton);
+        choice->setCurrentIndex(choice->findData("swap"));
+        QTRY_VERIFY(apply->isEnabled());
+        QTest::mouseRelease(apply, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(!holdClient(desk.get(), "arrange"));
         choice->setCurrentIndex(choice->findData("undo"));
         QVERIFY(!apply->isEnabled());
         QTRY_VERIFY(dialog->findChild<QLabel *>("arrangeStatus")->text().contains("No shared arrangement to undo"));
@@ -11745,6 +11816,17 @@ private slots:
         QCOMPARE(columns->sizes(), original);
         QCOMPARE(branch(a), columns);
 
+        leader(Qt::Key_R);
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "arrangeDialog");
+        apply = dialog->findChild<QPushButton *>("arrangeApply");
+        QTRY_VERIFY(apply->isEnabled());
+        replaceReview(desk.get(), apply, dialog, "arrange");
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(shell->hasFocus());
+        QCOMPARE(columns->sizes(), original);
+        QCOMPARE(held->textCursor().selectedText(), "keep");
         leader(Qt::Key_R);
         QTRY_VERIFY(QApplication::activeModalWidget());
         dialog = QApplication::activeModalWidget();
@@ -18463,8 +18545,15 @@ private slots:
             QTRY_VERIFY(create->isEnabled());
             QVERIFY(details->isReadOnly() && details->toPlainText().contains(panes[2]));
             if (cancel) {
+                QTest::mousePress(create, Qt::LeftButton);
                 path->clear();
                 QVERIFY(!create->isEnabled() && !details->toPlainText().contains(panes[2]));
+                path->setText(panes[2]);
+                review->click();
+                QTRY_VERIFY(create->isEnabled());
+                QTest::mouseRelease(create, Qt::LeftButton);
+                QCOMPARE(QApplication::activeModalWidget(), dialog);
+                QVERIFY(!holdClient(desk.get(), "allocate"));
                 QTest::keyClick(dialog, Qt::Key_Escape);
             } else {
                 if (panes[3] == "inherit") {
@@ -19252,7 +19341,8 @@ private slots:
         QVERIFY(review && review->isVisible() && review->isEnabled());
         QString operation;
         bool pinned = false, inspected = false, changed = false;
-        for (int pass = 0; pass < 2; ++pass) {
+        const int attempts = mode.isEmpty() ? 4 : 2;
+        for (int pass = 0; pass < attempts; ++pass) {
             review->click();
             QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog);
             auto *proposal = QApplication::activeModalWidget();
@@ -19272,6 +19362,20 @@ private slots:
                 QTest::keyClick(proposal, Qt::Key_Return);
                 QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
                 QVERIFY(dialog->findChild<QPlainTextEdit *>("recoveryDetails")->toPlainText().contains(panes[1]));
+            } else if (pass < attempts - 1) {
+                replaceReview(desk.get(), confirm, pass == 1 ? proposal : dialog, "recovery-shell");
+                if (pass == 1) {
+                    QCOMPARE(QApplication::activeModalWidget(), dialog);
+                } else {
+                    QVERIFY(!QApplication::activeModalWidget());
+                    desk->activateWindow();
+                    QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+                    open->click();
+                    QTRY_VERIFY(QApplication::activeModalWidget());
+                    dialog = QApplication::activeModalWidget();
+                    review = dialog->findChild<QPushButton *>("reviewFreshShell");
+                    QVERIFY(review && review->isEnabled());
+                }
             } else {
                 confirm->click();
                 auto *client = holdClient(desk.get(), "recovery-shell");

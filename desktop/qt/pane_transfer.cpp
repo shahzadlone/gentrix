@@ -1,6 +1,7 @@
 #include "pane_transfer.h"
 #include "colors.h"
 #include "fetch.h"
+#include "list_activation.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -132,10 +133,10 @@ public:
         confirm->setObjectName("moveApply");
         buttons->addWidget(confirm);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        connect(confirm, &QPushButton::clicked, this, [this, apply = std::move(apply)] {
+        activation.bind(confirm, [this, apply = std::move(apply)] {
             auto change = std::move(approved);
-            accept();
-            apply(std::move(change));
+            auto *stage = this->split.anchor.isEmpty() ? nullptr : qobject_cast<QDialog *>(parentWidget());
+            if (acceptLayer(this, stage)) apply(std::move(change));
         });
         connect(destination, &QComboBox::currentIndexChanged, this, &MoveDialog::choose);
         for (auto *combo : {anchor, side})
@@ -172,6 +173,7 @@ private:
 
     void review()
     {
+        activation.cancel();
         ++generation;
         delay.stop();
         approved = {};
@@ -279,6 +281,7 @@ private:
     QComboBox *destination = new QComboBox, *anchor = new QComboBox, *side = new QComboBox;
     QLabel *left = new QLabel, *right = new QLabel, *status = new QLabel;
     QPushButton *confirm = new QPushButton("Move pane");
+    ButtonActivation activation{this};
     PaneTransfer approved;
     QTimer delay;
     quint64 generation = 0;

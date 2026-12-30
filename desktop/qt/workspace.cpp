@@ -2507,8 +2507,7 @@ private:
             }, [this, stage, plan](const PaneTransfer &change) {
                 if (busy || readOnly || storageBlocked || fence.composing || (!plan.anchor.isEmpty() && !stage))
                     return;
-                if (stage)
-                    stage->accept();
+                if (stage && !acceptLayer(stage)) return;
                 run(change.args, change.request["pane"].toString(), visit, {}, false, {}, {}, {{}, plan}, change);
             }, plan);
         if (stage)

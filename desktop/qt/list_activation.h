@@ -16,26 +16,17 @@
 inline bool acceptLayer(QDialog *dialog, QDialog *parent = nullptr)
 {
     if (QApplication::activeModalWidget() != dialog) return false;
-    QPointer<QDialog> next(parent);
+    QPointer<QDialog> current(dialog), next(parent);
     dialog->accept();
-    return (!parent || next) && QApplication::activeModalWidget() == next.data();
+    return current && !current->isVisible() && (!parent || next) && QApplication::activeModalWidget() == next.data();
 }
 
-// The query and results share a preview, not a keystroke. Cancel on every
-// new projection or choice, even after a round trip to the same result.
-class ListActivation final : public QObject {
+// Invalidate a held confirmation on any new preview, even a round trip to
+// the same choice. Hiding or covering the review also ends the gesture.
+class ButtonActivation : public QObject {
 public:
-    template<class Rows> ListActivation(QWidget *layer, Rows *rows, QPushButton *action)
-        : selected([rows] {
-            const auto *row = rows->currentItem();
-            return row && row->isSelected() && !row->isHidden();
-        }), action(action)
-    {
-        layer->installEventFilter(this);
-    }
-
-    bool composing() const { return preedit; }
-    void cancel() { owner = nullptr; pressed = nullptr; }
+    explicit ButtonActivation(QWidget *layer) { layer->installEventFilter(this); }
+    virtual void cancel() { pressed = nullptr; }
 
     // Clicks include Space and accessibility activation. A button can stay
     // enabled across a change of destination, so check the entire gesture.
@@ -49,6 +40,38 @@ public:
             if (std::exchange(pressed, nullptr) == button && available(button)) run();
         });
     }
+
+protected:
+    bool preedit = false;
+    bool available(QPushButton *button) const
+    {
+        auto *modal = QApplication::activeModalWidget();
+        return !preedit && button->isEnabled() && button->isVisible() &&
+               button->window() == (modal ? modal : QApplication::activeWindow());
+    }
+
+private:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::WindowBlocked || event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide)
+            cancel();
+        return false;
+    }
+
+    QPushButton *pressed = nullptr;
+};
+
+// The query and results share a preview, not a keystroke.
+class ListActivation final : public ButtonActivation {
+public:
+    template<class Rows> ListActivation(QWidget *layer, Rows *rows, QPushButton *action)
+        : ButtonActivation(layer), selected([rows] {
+            const auto *row = rows->currentItem();
+            return row && row->isSelected() && !row->isHidden();
+        }), action(action) {}
+
+    bool composing() const { return preedit; }
+    void cancel() override { owner = nullptr; ButtonActivation::cancel(); }
 
     bool filter(QObject *object, QEvent *event, QPushButton *submit = nullptr)
     {
@@ -84,24 +107,8 @@ public:
     }
 
 private:
-    bool available(QPushButton *button) const
-    {
-        auto *modal = QApplication::activeModalWidget();
-        return !preedit && button->isEnabled() && button->isVisible() &&
-               button->window() == (modal ? modal : QApplication::activeWindow());
-    }
-
-    bool eventFilter(QObject *, QEvent *event) override
-    {
-        if (event->type() == QEvent::WindowBlocked || event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide)
-            cancel();
-        return false;
-    }
-
-    QPushButton *pressed = nullptr;
     const std::function<bool()> selected;
     QPushButton *action;
     QObject *owner = nullptr;
     quint64 stroke = 0;
-    bool preedit = false;
 };

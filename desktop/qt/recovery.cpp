@@ -642,11 +642,11 @@ public:
         actions->addWidget(confirm);
         box->addLayout(actions);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        connect(confirm, &QPushButton::clicked, this, [this, parent] {
-            confirm->setEnabled(false);
-            accept();
-            parent->accept();
-            this->launch.start(command);
+        activation.bind(confirm, [this, parent] {
+            if (!acceptLayer(this, parent)) return;
+            auto start = std::move(this->launch.start);
+            auto args = std::move(command);
+            if (acceptLayer(parent)) start(std::move(args));
         });
         open();
         cancel->setFocus();
@@ -693,6 +693,7 @@ private:
     QStringList command;
     QPlainTextEdit *details = new QPlainTextEdit;
     QPushButton *confirm = new QPushButton("Start independent shell");
+    ButtonActivation activation{this};
 };
 
 class Recovery final : public QDialog {

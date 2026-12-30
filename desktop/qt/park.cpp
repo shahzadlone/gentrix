@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "park.h"
 #include "duration.h"
+#include "list_activation.h"
 
 #include <QCoreApplication>
 #include <QDialog>
@@ -99,10 +100,9 @@ public:
         row->addWidget(park);
         box->addLayout(row);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        connect(park, &QPushButton::clicked, this, [this, confirm = std::move(confirm)] {
+        activation.bind(park, [this, confirm = std::move(confirm)] {
             const auto value = duration->seconds().toVariant().toString();
-            accept();
-            confirm(scope, value);
+            if (acceptLayer(this)) confirm(scope, value);
         });
         cancel->setFocus();
         open();
@@ -240,6 +240,7 @@ private:
 
     void updateDuration()
     {
+        activation.cancel();
         park->setEnabled(!duration->seconds().isUndefined());
         const auto preview = duration->preview("Review %1 after acceptance.", "No review deadline.");
         status->setText(preview + (scope.tabs.size() == 1 ? " This tab only." : " Selected tabs only."));
@@ -250,6 +251,7 @@ private:
     QLabel *warning = note({}), *status = note("Checking terminals and parking duration…");
     RecoveryDuration *duration = new RecoveryDuration("park", "Parking");
     QPushButton *park = new QPushButton("Park whole tab");
+    ButtonActivation activation{this};
     QByteArray output, errors;
     bool oversized = false;
 };

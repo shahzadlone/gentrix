@@ -95,7 +95,7 @@ public:
             dialog->open();
         });
         connect(review, &QPushButton::clicked, this, &NewFolder::inspect);
-        connect(create, &QPushButton::clicked, this, [this] {
+        activation.bind(create, [this] {
             if (proposal.isEmpty())
                 return;
             auto args = std::move(proposal);
@@ -113,6 +113,7 @@ public:
 private:
     void invalidate()
     {
+        activation.cancel();
         ++generation;
         proposal.clear();
         create->setEnabled(false);
@@ -169,6 +170,7 @@ private:
     QPlainTextEdit *details = new QPlainTextEdit;
     QPushButton *review = new QPushButton("&Review folder");
     QPushButton *create = new QPushButton("&Open new tab");
+    ButtonActivation activation{this};
 };
 } // namespace
 
