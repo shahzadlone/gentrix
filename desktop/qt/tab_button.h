@@ -125,12 +125,22 @@ protected:
             // Keep the accessible name, chooser title and diagram intact. Only
             // the painted label yields space to the rail and to other tabs.
             int room = width() - 34;
-            if (!overlay.isEmpty() || room < option.iconSize.width() + 70)
+            const auto metrics = fontMetrics();
+            const bool identity = overlay.isEmpty() && mode == "full" && !name.isEmpty();
+            const auto address = identity ? " · " + id.left(6) : QString();
+            const int reserved = identity ? metrics.horizontalAdvance(address) : 0;
+            if (!overlay.isEmpty() || room < option.iconSize.width() + 4 + qMax(70, reserved + 44))
                 option.icon = {};
             if (!option.icon.isNull())
                 room -= option.iconSize.width() + 4;
-            const auto label = overlay.isEmpty() ? option.text.replace("&&", "&") : overlay;
-            option.text = fontMetrics().elidedText(label, Qt::ElideRight, qMax(1, room)).replace('&', "&&");
+            auto label = overlay.isEmpty() ? option.text.replace("&&", "&") : overlay;
+            if (identity && metrics.horizontalAdvance(label) > room) {
+                // Keep same-named tasks distinguishable. The full title and
+                // pane state remain available through the chooser and AT.
+                const auto title = metrics.elidedText(name, Qt::ElideRight, qMax(0, room - reserved));
+                label = title.isEmpty() ? id.left(6) : title + address;
+            }
+            option.text = metrics.elidedText(label, Qt::ElideRight, qMax(1, room)).replace('&', "&&");
             QStylePainter(this).drawControl(QStyle::CE_PushButton, option);
         }
         if (pinned) {

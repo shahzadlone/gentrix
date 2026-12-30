@@ -66,7 +66,7 @@ public:
         });
         setAccessibleName("Tabs");
         setObjectName("tabStrip");
-        setMinimumWidth(206);
+        setMinimumWidth(horizontalMinimum);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         setFocusPolicy(Qt::NoFocus);
         setFrameShape(NoFrame);
@@ -75,7 +75,7 @@ public:
         setWidget(new QWidget);
         widget()->setObjectName("tabs");
         row = new QHBoxLayout(widget());
-        row->setContentsMargins(2, 2, 2, 2);
+        row->setContentsMargins(inset, inset, inset, inset);
         row->setSpacing(6);
         row->setAlignment(Qt::AlignLeft);
         row->setSizeConstraint(QLayout::SetMinimumSize);
@@ -385,6 +385,10 @@ private:
         row->setStretch(index, even && !vertical ? 1 : 0);
     }
 
+    // Leave a complete, readable tab between the two counters and chooser.
+    static constexpr int counter = 48, chooser = 32, inset = 2;
+    static constexpr int horizontalMinimum = 2 * counter + chooser + 2 * inset + 140;
+
     void sizeStrip()
     {
         if (vertical) {
@@ -394,7 +398,7 @@ private:
         } else {
             const int height = row->count() ? row->itemAt(0)->widget()->sizeHint().height() + 6 : 46;
             setMaximumSize(QWIDGETSIZE_MAX, height);
-            setMinimumSize(206, height);
+            setMinimumSize(horizontalMinimum, height);
             setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         }
         updateGeometry();
@@ -651,16 +655,12 @@ private:
 
     void revealTab(QWidget *tab)
     {
+        revealed = tab;
         const auto r = tab->geometry();
         const int span = extent(viewport()->size());
         auto *bar = axis();
-        // A wide title may exceed the whole viewport. Align Home and End
-        // with the actual ends instead of centering and hiding both edges.
-        if (leading(r) <= 2) bar->setValue(0);
-        else if (trailing(r) >= extent(widget()->size()) - 3) bar->setValue(bar->maximum());
-        else if (extent(r.size()) > span) bar->setValue(leading(r) + (extent(r.size()) - span) / 2);
-        else if (leading(r) < bar->value()) bar->setValue(leading(r) - 2);
-        else if (trailing(r) >= bar->value() + span) bar->setValue(trailing(r) + 3 - span);
+        if (leading(r) < bar->value() + inset) bar->setValue(leading(r) - inset);
+        else if (trailing(r) >= bar->value() + span - inset) bar->setValue(trailing(r) + 1 + inset - span);
     }
 
     void showDrop()
@@ -687,8 +687,23 @@ private:
         }
         if (isHidden())
             return;
-        const int lane = vertical ? 36 : 48, menu = vertical ? 0 : 32;
-        const bool overflow = extent(row->minimumSize()) > extent(size());
+        const int lane = vertical ? 36 : counter, menu = vertical ? 0 : chooser;
+        // Decide from unconstrained labels, never the previous viewport. A
+        // wide button must not count as hidden on both sides, or consume two
+        // arrow presses. Clear the cap when returning to a vertical strip.
+        int needed = 2 * inset;
+        for (int i = 0; !vertical && i < row->count() && needed <= width(); ++i) {
+            auto *tab = row->itemAt(i)->widget();
+            needed += (i ? row->spacing() : 0) + (even ? tab->minimumSizeHint() : tab->sizeHint()).width();
+        }
+        const bool overflow = vertical ? row->minimumSize().height() > height() : row->count() > 1 && needed > width();
+        const int cap = vertical ? QWIDGETSIZE_MAX : width() - 2 * inset - (overflow ? 2 * lane + menu : 0);
+        for (int i = 0; i < row->count(); ++i) {
+            auto *tab = row->itemAt(i)->widget();
+            if (tab->maximumWidth() != cap)
+                tab->setMaximumWidth(cap);
+        }
+        row->activate();
         const auto margins = !overflow ? QMargins{} : vertical ? QMargins(0, lane, 0, lane)
                              : mirrored() ? QMargins(lane + menu, 0, lane, 0)
                                           : QMargins(lane, 0, lane + menu, 0);
@@ -718,6 +733,10 @@ private:
                 revealTab(tab);
             else if (active)
                 revealTab(active);
+        } else if (!pressed && (revealed || active)) {
+            // Follow the explored identity across title, map and window
+            // changes without activating it or snapping back to the writer.
+            revealTab(revealed ? revealed.data() : active);
         }
         if (choices && choices->isVisible())
             choices->place();
@@ -761,12 +780,11 @@ private:
         auto *bar = axis();
         const int span = extent(viewport()->size());
         const int start = bar->value(), end = start + span;
-        // Include partially clipped tabs. Align the obscured edge even for
-        // a Detailed map wider than the entire viewport.
         for (int i = 0; i < row->count(); ++i) {
-            const auto rect = row->itemAt(left ? row->count() - 1 - i : i)->geometry();
+            auto *item = row->itemAt(left ? row->count() - 1 - i : i);
+            const auto rect = item->geometry();
             if (left ? leading(rect) < start : trailing(rect) >= end) {
-                bar->setValue(left ? leading(rect) - 2 : trailing(rect) + 3 - span);
+                revealTab(item->widget());
                 return;
             }
         }
@@ -856,6 +874,7 @@ private:
     QToolButton *before = new QToolButton(this), *after = new QToolButton(this), *edge = nullptr;
     QToolButton *more = new QToolButton(this);
     QPointer<TabList> choices;
+    QPointer<QWidget> revealed;
     QTimer relayout, scroll;
     QElapsedTimer lastWheel;
     int distance = 48, remainder = 0;
