@@ -10,8 +10,8 @@
 
 class ProjectFiles final : public QWidget {
 public:
-    ProjectFiles(const QString &project, const QStringList &instance, bool hidden)
-        : id(project), guard(instance), hidden(hidden)
+    ProjectFiles(const QString &project, const QStringList &instance, bool hidden, std::function<bool(const QString &)> verify)
+        : id(project), guard(instance), hidden(hidden), verifyRoot(std::move(verify))
     {
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(0, 0, 0, 0);
@@ -124,7 +124,8 @@ private:
             if (data["project"] != id || data["root"].toString().isEmpty() || (!root.isEmpty() && visibleMessage(data["root"].toString()) != root) ||
                 data["folder"].toObject() != key || !data["entries"].isArray() || data["hidden"].toBool() != hidden ||
                 data["offset"].toInt(-1) != offset || total < offset || entries.size() != qMin(128, total - offset) ||
-                data["revision"].toString().isEmpty() || (more && data["revision"] != cursor["revision"])) {
+                data["revision"].toString().isEmpty() || (more && data["revision"] != cursor["revision"]) ||
+                !verifyRoot(data["root"].toString())) {
                 const auto why = data["refused"].toString();
                 const QString message = why == "exhausted" ? "Folder exceeds 8,192 entries. No partial page."
                     : why == "stale" || why == "missing" ? "Folder changed or unavailable. Refresh Files."
@@ -172,6 +173,7 @@ private:
     const QString id;
     const QStringList guard;
     const bool hidden;
+    const std::function<bool(const QString &)> verifyRoot;
     bool invalid = false;
     int count = 0, inFlight = 0;
     QString root;

@@ -2405,6 +2405,8 @@ private:
 
     void pauseUpdates()
     {
+        layoutOffline = true;
+        followInspector();
         notice->setText("Live layout updates paused. Refresh to reconnect. No jobs were restarted.");
         notice->show();
     }
@@ -2535,7 +2537,7 @@ private:
     {
         if (!panel || panel->isHidden() || presenting) return;
         const auto layout = snapshot["layout"].toObject();
-        const auto owner = ready && !storageBlocked ? layout["instance"].toObject() : QJsonObject{};
+        const auto owner = ready && !storageBlocked && !layoutOffline ? layout["instance"].toObject() : QJsonObject{};
         const auto ticket = active() ? locate(layout, active()->current) : Ticket{};
         QString id;
         if (!owner.isEmpty() && !ticket.task.isEmpty() && ticket.space == currentSpace) {
@@ -2547,7 +2549,8 @@ private:
                 }
             }
         }
-        panel->follow(owner, id, files->isChecked());
+        const auto *row = rows.value(currentSpace);
+        panel->follow(owner, id, row ? row->data(Qt::UserRole + 1).toString() : currentSpace, files->isChecked());
     }
 
     void controls()
@@ -2936,6 +2939,7 @@ private:
             bool ok = false;
             const auto next = layout["revision"].toString().toULongLong(&ok);
             if (!ok || peer.isEmpty() || (ready && (peer != keeper || next < revision))) {
+                layoutOffline = true;
                 error("Local keeper changed or layout is stale. Reopen this window to inspect the new desk.");
                 return;
             }
@@ -2946,6 +2950,7 @@ private:
             }
             if (next != revision && receipt.operation.isEmpty())
                 motion->settle();
+            layoutOffline = false;
             keeper = peer;
             revision = next;
             // Recovery is independent of the file watcher. A newer profile
@@ -3347,7 +3352,7 @@ private:
     QHash<QString, QListWidgetItem *> rows;
     QStackedWidget *pages;
     InputFence &fence;
-    bool readOnly, busy = false, ready = false, storageBlocked = false;
+    bool readOnly, busy = false, ready = false, storageBlocked = false, layoutOffline = false;
     Strip strip;
     QHash<QString, Page *> byId, cached;
     PaneLinks moving;

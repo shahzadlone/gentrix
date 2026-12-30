@@ -846,6 +846,29 @@ ProjectInspector::ProjectInspector(std::function<void()> close)
     header->addWidget(reload);
     header->addWidget(dismiss);
     column->addLayout(header);
+    auto *scope = new QHBoxLayout;
+    pinRoot = new QCheckBox("Pin");
+    pinRoot->setAccessibleName("Pin the current project for Files and Changes");
+    pinRoot->setToolTip("Keep this project when moving between panes. Uncheck to follow the active pane.");
+    pinRoot->setObjectName("inspectorPin");
+    pinRoot->setEnabled(false);
+    scope->addWidget(pinRoot, 0, Qt::AlignTop);
+    context = note({});
+    context->setObjectName("inspectorContext");
+    context->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    context->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    scope->addWidget(context, 1);
+    column->addLayout(scope);
+    connect(pinRoot, &QCheckBox::toggled, this, [this](bool checked) {
+        if (checked) {
+            pinned = active;
+            pinnedRoot = verifiedRoot;
+        } else {
+            pinned = {};
+            pinnedRoot.clear();
+        }
+        bind(files);
+    });
     scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     scroll->setObjectName("changesScroll");
@@ -862,13 +885,52 @@ ProjectInspector::ProjectInspector(std::function<void()> close)
 
 void ProjectInspector::clear()
 {
+    active = {};
     owner = {};
     id.clear();
+    verifiedRoot.clear();
     delete scroll->takeWidget();
 }
 
-void ProjectInspector::follow(const QJsonObject &instance, const QString &project, bool browse)
+void ProjectInspector::follow(const QJsonObject &instance, const QString &project, const QString &space, bool browse)
 {
+    const Target next{instance, project, space};
+    if (active == next && files == browse && scroll->widget()) return;
+    active = next;
+    bind(browse);
+}
+
+void ProjectInspector::describe()
+{
+    const bool held = pinRoot->isChecked();
+    const auto &target = held ? pinned : active;
+    QString description = (held ? "Pinned · " : "Following · ") + QSysInfo::machineHostName() + " / " + visibleMessage(target.space);
+    if (held) {
+        description += "\n" + visibleMessage(pinnedRoot);
+        if (active.owner != pinned.owner) description += "\nOriginal desk unavailable";
+        else if (active.project != pinned.project) description += "\nActive pane has a different project binding";
+    }
+    context->setText(description);
+    context->setAccessibleDescription(target.project);
+    pinRoot->setEnabled(held || !verifiedRoot.isEmpty());
+}
+
+bool ProjectInspector::verified(const QString &root)
+{
+    if (root.isEmpty() || (pinRoot->isChecked() && root != pinnedRoot)) return false;
+    verifiedRoot = root;
+    pinRoot->setEnabled(true);
+    return true;
+}
+
+void ProjectInspector::bind(bool browse)
+{
+    const auto &target = pinRoot->isChecked() ? pinned : active;
+    // The old pin may stay visible after a reconnect, but a new local
+    // instance cannot service it, even if its project IDs happen to match.
+    const auto instance = target.owner == active.owner ? target.owner : QJsonObject{};
+    const auto &project = target.project;
+    describe();
     if (owner == instance && id == project && files == browse && scroll->widget()) return;
     if (files != browse) {
         (files ? filesWidth : changesWidth) = divider->value();
@@ -889,9 +951,11 @@ void ProjectInspector::follow(const QJsonObject &instance, const QString &projec
 
 void ProjectInspector::refresh()
 {
+    verifiedRoot.clear();
+    describe();
     const QStringList guard{"--instance", owner["boot"].toString(), owner["keeper"].toString()};
     if (files && !id.isEmpty() && !owner.isEmpty()) {
-        scroll->setWidget(new ProjectFiles(id, guard, hiddenNames->isChecked()));
+        scroll->setWidget(new ProjectFiles(id, guard, hiddenNames->isChecked(), [this](const QString &root) { return verified(root); }));
         return;
     }
     // Each request belongs to one replaceable view. Changing project, desk
@@ -899,7 +963,7 @@ void ProjectInspector::refresh()
     auto *page = new QWidget;
     auto *box = new QVBoxLayout(page);
     box->setContentsMargins(0, 0, 0, 0);
-    auto *state = note("Checking the active project’s checkout…");
+    auto *state = note("Checking the selected project’s checkout…");
     state->setObjectName("changesSource");
     state->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     box->addWidget(state);
@@ -913,10 +977,10 @@ void ProjectInspector::refresh()
         state->setText("No saved project on this pane. Open a project shell from Projects to follow its changes. The shell’s current directory is not used.");
         return;
     }
-    fetch(page, QStringList{"checkout", id} + guard, [page, box, state, guard, project = id, working = section->currentIndex() == 0](const QJsonObject &data) {
+    fetch(page, QStringList{"checkout", id} + guard, [this, page, box, state, guard, project = id, working = section->currentIndex() == 0](const QJsonObject &data) {
         const auto record = data["project"].toObject();
         const auto root = record["root"].toString();
-        if (record["id"] != project || root.isEmpty()) {
+        if (record["id"] != project || !verified(root)) {
             state->setText("The saved project or checkout could not be verified. Check Projects and refresh. No other root was used.");
             return;
         }
@@ -930,7 +994,7 @@ void ProjectInspector::refresh()
             state->setText("Checkout identity unavailable. Refresh to try again.");
             return;
         }
-        state->setText("Active project · " + visibleMessage(checkout["branch"].toString("Detached HEAD")));
+        state->setText("Checkout · " + visibleMessage(checkout["branch"].toString("Detached HEAD")));
         delete box->takeAt(1);
         auto *listing = ProjectsDialog::listing(page, guard, project, root, pin, checkout["commit"], working, true);
         // The tree and text view already scroll. Their preferred desktop

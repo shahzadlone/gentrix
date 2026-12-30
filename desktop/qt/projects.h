@@ -7,6 +7,7 @@
 #include <functional>
 
 class QCheckBox;
+class QLabel;
 class QSlider;
 class QComboBox;
 class QScrollArea;
@@ -16,13 +17,23 @@ public:
     explicit ProjectInspector(std::function<void()> close);
     QSize sizeHint() const override { return {maximumWidth(), QWidget::sizeHint().height()}; }
     QSize minimumSizeHint() const override { return {1, QWidget::minimumSizeHint().height()}; }
-    void follow(const QJsonObject &instance, const QString &project, bool browse);
+    void follow(const QJsonObject &instance, const QString &project, const QString &space, bool browse);
     void clear();
 
 private:
+    struct Target {
+        QJsonObject owner;
+        QString project, space;
+        bool operator==(const Target &) const = default;
+    } active, pinned;
+    void bind(bool browse);
     void refresh();
+    void describe();
+    bool verified(const QString &root);
     QJsonObject owner;
-    QString id;
+    QString id, verifiedRoot, pinnedRoot;
+    QCheckBox *pinRoot;
+    QLabel *context;
     bool files = false;
     int filesWidth = 340, changesWidth = 390;
     QSlider *divider;
