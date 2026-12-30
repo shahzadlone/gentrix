@@ -6,7 +6,10 @@ use std::{
     ffi::{CStr, CString},
     fs::File,
     io::Read,
-    os::{fd::AsRawFd, unix::fs::MetadataExt},
+    os::{
+        fd::AsRawFd,
+        unix::fs::{FileExt, MetadataExt},
+    },
     sync::Arc,
 };
 
@@ -164,6 +167,79 @@ fn pin_unit(path: &str, id: GroupId) -> Option<File> {
         return None;
     }
     Some(dir)
+}
+
+/// A cgroup pathname may be reused by a later unit. Read the local kernel
+/// counters only through the directory pinned before guest exec.
+pub struct OomWatch {
+    events: File,
+    invocation: InvocationId,
+    id: GroupId,
+    since_ms: Revision,
+    baseline: u64,
+}
+
+impl OomWatch {
+    pub fn pin(
+        pid: u32,
+        unit: &str,
+        id: GroupId,
+        invocation: Option<InvocationId>,
+        since_ms: Revision,
+    ) -> Option<Self> {
+        let invocation = invocation?;
+        let proc = File::open(format!("/proc/{pid}")).ok()?;
+        let mut record = String::new();
+        let path = placement(read(&proc, c"cgroup", &mut record, 8192)?)?;
+        if path.rsplit('/').next()? != unit {
+            return None;
+        }
+        let dir = pin_unit(path, id)?;
+        let mut buf = String::new();
+        if read(&dir, c"cgroup.procs", &mut buf, 64)?
+            .trim()
+            .parse::<u32>()
+            .ok()?
+            != pid
+            || placement(read(&proc, c"cgroup", &mut buf, 8192)?)? != path
+        {
+            return None;
+        }
+        let events = open_at(&dir, c"memory.events.local", libc::O_RDONLY, 0).ok()?;
+        let baseline = Self::kills(&events)?;
+        Some(Self {
+            events,
+            invocation,
+            id,
+            since_ms,
+            baseline,
+        })
+    }
+
+    fn kills(events: &File) -> Option<u64> {
+        let mut buf = [0; 4096];
+        let n = events.read_at(&mut buf, 0).ok()?;
+        if n == buf.len() || !buf[..n].ends_with(b"\n") {
+            return None;
+        }
+        number(entry(std::str::from_utf8(&buf[..n]).ok()?, "oom_kill")?)
+    }
+
+    pub fn finish(self, clock: impl FnOnce() -> Option<Revision>) -> Option<ScopeOom> {
+        let kills = Self::kills(&self.events)?.checked_sub(self.baseline)?;
+        let observed_ms = clock()?;
+        if kills == 0 || observed_ms < self.since_ms {
+            return None;
+        }
+        Some(ScopeOom {
+            invocation: self.invocation,
+            device: self.id.0,
+            inode: self.id.1,
+            since_ms: self.since_ms,
+            observed_ms,
+            kills: Revision(kills),
+        })
+    }
 }
 
 impl BuildGroup {

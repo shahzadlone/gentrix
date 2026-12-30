@@ -885,6 +885,38 @@ impl Channel {
         {
             sample.managed = None;
         }
+        if !supports("run.oom") {
+            let strip = |program: &mut Program| {
+                program.workload_oom = None;
+                if let Some(loss) = &mut program.owner_loss {
+                    loss.owner_oom = None;
+                }
+            };
+            match &mut outcome {
+                Outcome::Tabs { unavailable, .. } => unavailable.iter_mut().for_each(strip),
+                Outcome::Observation(snapshot) => snapshot.programs.iter_mut().for_each(strip),
+                Outcome::Events { events, .. } => {
+                    for event in events {
+                        if let Activity::Program(program) | Activity::Opened { program, .. } =
+                            &mut event.activity
+                        {
+                            strip(program);
+                        }
+                    }
+                }
+                Outcome::Saved(Some(saved)) => {
+                    for observed in &mut saved.observed_exits {
+                        observed.workload_oom = None;
+                    }
+                }
+                Outcome::Interrupted(record) => {
+                    if let Some(exit) = &mut record.observed_exit {
+                        exit.workload_oom = None;
+                    }
+                }
+                _ => (),
+            }
+        }
         let interruptions = supports("run.interruptions");
         if !interruptions && let Outcome::Tabs { unavailable, .. } = &mut outcome {
             unavailable.clear();
@@ -1071,6 +1103,7 @@ impl Peer {
                     "storage.temporary"
                         | "run.managed"
                         | "run.interruptions"
+                        | "run.oom"
                         | "operation.finish"
                         | "shell.directory"
                         | "shell.split_directory"

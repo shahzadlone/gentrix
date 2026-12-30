@@ -235,6 +235,68 @@ time.sleep(15)
         self.assertEqual(json.loads(self.cli('saved')), checkpoint)
         self.assertEqual(json.loads(self.cli('events', '--after', page['resume']))['events'], [])
 
+    def test_kernel_oom_is_specific_to_the_managed_workload_not_a_signal_or_a_neighbor(self):
+        # Only this disposable group has a 24 MiB hard cap; never drive the
+        # host, keeper, terminal owner or another task towards exhaustion.
+        # Minimize throttling before reaching the hard cap.
+        args = ('managed', '23', '24', '0', '--', '/usr/bin/python3', '-c', '''
+import os
+print(os.environ.get('INVOCATION_ID', 'missing'), flush=True)
+input()
+x = bytearray(40 * 1024 * 1024)
+''')
+        pane = self.cli(*args)
+        neighbor = self.launch('--', '/bin/cat')
+        target = self.status(pane)['target']
+        other = self.status(neighbor)['target']
+        unit = leaf(self.status(pane)['pid'])
+        invocation = sp.check_output(['systemctl', '--user', 'show', unit.name, '-p', 'InvocationID', '--value'], text=True, timeout=3).strip()
+        self.assertEqual(len(invocation), 32)
+        self.cli('wait-output', pane, '3', '--screen', invocation)
+        self.assertEqual((unit / 'memory.max').read_text().strip(), str(24 << 20))
+        self.assertEqual((unit / 'memory.swap.max').read_text().strip(), '0')
+        meta = unit.stat()
+        cut = json.loads(self.cli('events'))
+        self.cli('send', pane, data=b'go\n')
+        self.assertEqual(json.loads(self.cli('wait', pane, '5'))['exit'], -signal.SIGKILL)
+        prior = cut['resume']
+        def latest():
+            return {p['target']['pane']: p for p in json.loads(self.cli('events'))['snapshot']['programs']}
+        page = json.loads(self.cli('events', '--after', prior, '--wait', '3000', '--explain'))
+        records = latest()
+        if not records[pane]['eof'] or records[pane]['exit'] is None:
+            page = json.loads(self.cli('events', '--after', page['resume'], '--wait', '3000', '--explain'))
+            records = latest()
+        fact = records[pane]['workloadOom']
+        self.assertEqual((fact['device'], fact['inode'], fact['invocation']), (str(meta.st_dev), str(meta.st_ino), invocation))
+        self.assertGreaterEqual(int(fact['kills']), 1)
+        self.assertLessEqual(int(fact['sinceMs']), int(fact['observedMs']))
+        self.assertNotIn('ownerLoss', records[pane])
+        explanation = json.loads(self.cli('events', '--after', prior, '--explain'))['explanations']
+        self.assertTrue(any('Kernel OOM kills' in e['scope'] and invocation in e['scope'] for e in explanation))
+        self.assertNotIn('workloadOom', records[neighbor])
+        self.cli('send', neighbor, data=b'live-neighbor\n')
+        self.cli('wait-output', neighbor, '3', '--screen', 'live-neighbor')
+        self.kill_unit('work', other, [self.status(neighbor)['pid']])
+        self.assertEqual(json.loads(self.cli('wait', neighbor, '3'))['exit'], -signal.SIGKILL)
+        self.assertNotIn('workloadOom', latest()[neighbor])
+        previous = events.Events.connect(self, ['events.subscribe', 'run.managed'])
+        for prog in previous(observe={'tab': None})['observation']['programs']:
+            self.assertNotIn('workloadOom', prog)
+        self.cli('journal')
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        cold, unclassified = json.loads(self.cli('saved'))['checkpoint']['observedExits']
+        self.assertEqual((cold['target'], cold['workloadOom']), (target, fact))
+        self.assertEqual((unclassified['target'], unclassified['code']), (other, -signal.SIGKILL))
+        self.assertNotIn('workloadOom', unclassified)
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(capture).resolve()))
+            sp.run([BIN / 'gentrix-qt-test', '--managed-oom', invocation], cwd=self.root, env=env, check=True, timeout=20)
+            self.assertEqual(self.cli('list'), '[]')
+
     def test_loss_after_exit_keeps_observed_result(self):
         pane = self.launch('--', '/bin/sh', '-c', 'exit 22')
         final = json.loads(self.cli('wait', pane, '3'))

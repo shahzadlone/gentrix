@@ -179,21 +179,19 @@ impl Catalog {
 
     /// Append a fact to an exact published opening, not a second operation.
     /// The launch receipt returned by inspect and replay stays immutable.
-    /// Only an independently observed EOF can advance an existing exit.
+    /// Drain and scope evidence can advance independently, never regress.
     pub fn observe_exit(
         &mut self,
         operation: OperationId,
-        observed: ObservedExit,
+        mut observed: ObservedExit,
     ) -> io::Result<()> {
         let tx = self.node.begin(false)?;
         let row = lookup(&tx, &operation.to_string(), self.keys.contains(&operation))?
             .ok_or_else(invalid_store)?;
         let opening = serde_json::to_string(&Outcome::Opened(observed.target))?;
         if let Some(old) = row.observation()? {
-            if old.target != observed.target || old.code != observed.code {
-                return Err(invalid_store());
-            }
-            if old.drained || !observed.drained {
+            observed = old.merge(observed).ok_or_else(invalid_store)?;
+            if old == observed {
                 return tx.rollback();
             }
         } else if row.receipt != opening {
@@ -298,6 +296,11 @@ impl Document {
     }
 
     fn sealed(&self, observed_exit: ObservedExit) -> io::Result<ExitReceipt> {
+        if observed_exit.workload_oom.is_some_and(|e| {
+            observed_exit.code != -libc::SIGKILL || e.since_ms > e.observed_ms || e.kills.0 == 0
+        }) {
+            return Err(invalid_store());
+        }
         let mut digest = Sha256::new();
         digest.update(b"gentrix.catalog.opened.exit.v1\0");
         serde_json::to_writer(&mut digest, &(&self.operation, &self.intent, observed_exit))?;

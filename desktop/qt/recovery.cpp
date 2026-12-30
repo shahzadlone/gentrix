@@ -28,6 +28,20 @@ QString savedThrough(const QJsonObject &checkpoint)
         + (checkpoint["fallback"].toBool() ? " · Fallback: newer generation incomplete" : "");
 }
 
+QString scopeEvidence(const QJsonObject &record)
+{
+    QString text;
+    auto append = [&text](const QString &label, const QJsonObject &event) {
+        if (event.isEmpty()) return;
+        text += "\n" + label + " scope · Kernel OOM kills: " + event["kills"].toString() + " · Victim PID unverified" +
+                "\nInvocation: " + event["invocation"].toString() + " · Cgroup: " + event["device"].toString() + ":" + event["inode"].toString() +
+                "\nObserved between " + event["sinceMs"].toString() + " and " + event["observedMs"].toString() + " ms since boot";
+    };
+    append("Workload", record["workloadOom"].toObject());
+    append("Terminal owner", record["ownerLoss"].toObject()["ownerOom"].toObject());
+    return text;
+}
+
 void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &program)
 {
     if (ticket.task.isEmpty() || ticket.target != program["target"] || !program["ownerLoss"].isObject()) return;
@@ -54,7 +68,7 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
         return loss[key].isString() ? loss[key].toString() + " ms since boot" : QString("Unknown");
     };
     details->setPlainText("Leader · " + leader + "\nOutput · " + (program["eof"].toBool() ? "Drained" : "Unknown") +
-        "\nCause · Unknown\nLast owner update · " + time("lastContactMs") + "\nLoss observed · " + time("observedMs") +
+        "\nCause · Unknown" + scopeEvidence(program) + "\nLast owner update · " + time("lastContactMs") + "\nLoss observed · " + time("observedMs") +
         "\n\nTask · task:" + ticket.task + "\nSpace · " + ticket.space + "\nTab · " + ticket.tab + " · Revision " + ticket.revision +
         "\nPane · " + ticket.pane() + "\nRun · " + ticket.target["run"].toString() + "\nAttempt · " + ticket.target["attempt"].toString() +
         "\nKeeper · " + instance["keeper"].toString() + "\nBoot · " + instance["boot"].toString() +
@@ -213,7 +227,7 @@ QString exitFacts(const QJsonObject &observation)
     if (observation.isEmpty()) return "Leader exit and final output: unknown.";
     QString text = exitStatus(observation) + (observation["drained"].toBool() ? " · Output drained" : " · Final output unknown");
     if (observation["code"].toInteger() < 0) text += "\nSignal source unknown.";
-    return text;
+    return text + scopeEvidence(observation);
 }
 
 QString laterFacts(const QJsonObject &decision, const QJsonObject &observation)

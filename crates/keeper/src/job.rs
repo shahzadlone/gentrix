@@ -420,6 +420,7 @@ impl Owner {
             exit: self.exit,
             eof: self.eof,
             owner_loss: None,
+            workload_oom: None,
         };
         match &self.feed {
             Some(Reporter::Desk(feed)) => feed.program(program),

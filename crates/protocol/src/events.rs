@@ -7,10 +7,25 @@ record!(EventCursor {
     tab: Option<TabId>,
     sequence: Revision
 });
-record!(OwnerLoss {
-    last_contact_ms: Option<Revision>,
-    observed_ms: Option<Revision>,
+// An observation about one cgroup lifetime, not proof of who killed a
+// particular PID. The containing target supplies the boot and run.
+record!(ScopeOom {
+    invocation: InvocationId,
+    device: Revision,
+    inode: Revision,
+    since_ms: Revision,
+    observed_ms: Revision,
+    kills: Revision,
 });
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct OwnerLoss {
+    pub last_contact_ms: Option<Revision>,
+    pub observed_ms: Option<Revision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_oom: Option<ScopeOom>,
+}
 
 /// Exit and EOF are positive observations, never inferred from owner loss.
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +37,8 @@ pub struct Program {
     pub eof: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_loss: Option<OwnerLoss>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workload_oom: Option<ScopeOom>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]

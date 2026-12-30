@@ -64,13 +64,11 @@ impl Ledger {
         Ok(())
     }
 
-    pub fn record(&mut self, db: &mut Catalog, fact: ObservedExit) -> io::Result<()> {
+    pub fn record(&mut self, db: &mut Catalog, mut fact: ObservedExit) -> io::Result<()> {
         let entry = self.live.entry(fact.target.run).or_default();
         if let Some(old) = entry.observed {
-            if old.target != fact.target || old.code != fact.code {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            if old.drained || !fact.drained {
+            fact = old.merge(fact).ok_or(io::ErrorKind::InvalidData)?;
+            if old == fact {
                 return Ok(());
             }
         }
@@ -97,6 +95,7 @@ fn fact(program: Program) -> Option<ObservedExit> {
         target: program.target,
         code: program.exit?,
         drained: program.eof,
+        workload_oom: program.workload_oom,
     })
 }
 

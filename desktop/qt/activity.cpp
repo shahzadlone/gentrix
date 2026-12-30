@@ -62,6 +62,7 @@ public:
             "\nPane: " + ticket.pane() + "\nRun: " + ticket.target["run"].toString();
         if (group == Unavailable)
             details.prepend("Owner unavailable · Last observations only · Cause unknown\n");
+        details += scopeEvidence(program);
         if (closed)
             details += "\nOriginal placement at removal · Operation " + tab["operation"].toString() +
                        "\nRead retained output with gentrix capture task:" + ticket.task;

@@ -5,7 +5,7 @@ use super::*;
 use crate::events::Feed;
 use gentrix_local::{
     OwnerPipe,
-    memory::{GroupId, Scan},
+    memory::{GroupId, OomWatch, Scan},
     scope,
 };
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,8 @@ struct Workload {
 struct Ready {
     pid: u32,
     placement: ManagedPlacement,
+    owner_invocation: Option<InvocationId>,
+    work_invocation: Option<InvocationId>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -180,11 +182,38 @@ pub(crate) fn start(
     let notify = done.clone();
     let pidfd = Arc::downgrade(&handle);
     let ready_ms = crate::desk::clock().ok();
+    let placement = ready.placement;
+    let owner_watch = ready_ms.and_then(|at| {
+        OomWatch::pin(
+            placement.owner_pid,
+            &owner_name(target.run),
+            (placement.owner_device, placement.owner_inode),
+            ready.owner_invocation,
+            at,
+        )
+    });
+    let work_watch = ready_ms.and_then(|at| {
+        OomWatch::pin(
+            ready.pid,
+            &workload_name(target.run),
+            (placement.device, placement.inode),
+            ready.work_invocation,
+            at,
+        )
+    });
     thread::Builder::new()
         .name("pty-supervisor".into())
         .spawn(move || {
             if published.recv().is_ok() {
-                observe(notices, target, &feed, &notify, ready_ms);
+                observe(
+                    notices,
+                    target,
+                    &feed,
+                    &notify,
+                    ready_ms,
+                    owner_watch,
+                    (work_watch, &handle),
+                );
             }
             drop(handle);
             drop(supervisor);
@@ -218,18 +247,65 @@ pub(crate) fn start(
     ))
 }
 
+// memory.events notifications can be coalesced past cgroup removal.
+// Take the final counter sample at pidfd readiness, before the owner has
+// necessarily reaped or reported an exit. Only its wait can establish -9.
+fn next_notice(
+    notices: &mut OwnerPipe,
+    work: &mut Option<OomWatch>,
+    pidfd: &File,
+    observed: &mut Option<ScopeOom>,
+) -> io::Result<Notice> {
+    let fd = |fd| libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    while work.is_some() {
+        let mut fds = [fd(notices.as_fd().as_raw_fd()), fd(pidfd.as_raw_fd())];
+        // SAFETY: the socket and leader pidfd stay borrowed throughout poll.
+        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, -1) } < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
+        }
+        if fds[1].revents != 0 {
+            *observed = work.take().and_then(finish);
+        }
+        if fds[0].revents != 0 {
+            return notices.receive();
+        }
+    }
+    notices.next_record()
+}
+
+fn finish(watch: OomWatch) -> Option<ScopeOom> {
+    watch.finish(|| crate::desk::clock().ok())
+}
+
 fn observe(
     mut notices: OwnerPipe,
     target: Target,
     feed: &Feed,
     done: &Watch,
     mut last_contact_ms: Option<Revision>,
+    owner: Option<OomWatch>,
+    (mut work, pidfd): (Option<OomWatch>, &File),
 ) {
-    while let Ok(notice) = notices.next_record::<Notice>() {
+    let mut observed = None;
+    while let Ok(notice) = next_notice(&mut notices, &mut work, pidfd, &mut observed) {
         last_contact_ms = crate::desk::clock().ok();
-        if let Some(program) = notice.program {
+        if let Some(mut program) = notice.program {
             if program.target != target {
                 break;
+            }
+            if program.exit == Some(-libc::SIGKILL) {
+                if let Some(watch) = work.take() {
+                    observed = finish(watch);
+                }
+                program.workload_oom = observed;
             }
             feed.program(program);
         }
@@ -243,11 +319,14 @@ fn observe(
         progress.eof = notice.eof;
         done.1.notify_all();
     }
+    let owner_oom = owner.and_then(finish);
+    let observed_ms = crate::desk::clock().ok();
     feed.owner_lost(
         target,
         OwnerLoss {
             last_contact_ms,
-            observed_ms: crate::desk::clock().ok(),
+            observed_ms,
+            owner_oom,
         },
     );
     let mut progress = done.0.lock().unwrap();
@@ -303,7 +382,10 @@ pub(crate) fn serve() -> io::Result<()> {
     let pty = Pty::from_child(master, child);
     let request = Workload { setup, owner };
     release.send(&request)?;
-    let ready: Ready = release.receive()?;
+    let mut ready: Ready = release.receive()?;
+    ready.owner_invocation = std::env::var("INVOCATION_ID")
+        .ok()
+        .and_then(|id| id.parse().ok());
     if ready.pid != pty.pid() || ready.placement.owner_pid != std::process::id() {
         return Err(invalid());
     }
@@ -379,6 +461,10 @@ pub(crate) fn execute() -> io::Result<()> {
     let owner_pid = unsafe { libc::getppid() } as u32;
     control.send(&Ready {
         pid: std::process::id(),
+        owner_invocation: None,
+        work_invocation: std::env::var("INVOCATION_ID")
+            .ok()
+            .and_then(|id| id.parse().ok()),
         placement: ManagedPlacement {
             owner_pid,
             owner_device: owner.0,

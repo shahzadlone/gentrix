@@ -106,8 +106,9 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
     let opening = serde_json::to_string(&Outcome::Opened(target)).unwrap();
     let fact = ObservedExit {
         target,
-        code: 17,
+        code: -libc::SIGKILL,
         drained: false,
+        workload_oom: None,
     };
     let done = ObservedExit {
         drained: true,
@@ -138,6 +139,41 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
         Some(fact)
     );
     db.observe_exit(op, done).unwrap();
+    let scope = ScopeOom {
+        invocation: InvocationId::new(6).unwrap(),
+        device: Revision(1),
+        inode: Revision(42),
+        since_ms: Revision(1),
+        observed_ms: Revision(2),
+        kills: Revision(1),
+    };
+    let scoped = |event| ObservedExit {
+        workload_oom: Some(event),
+        ..fact
+    };
+    for invalid in [
+        ScopeOom {
+            kills: Revision(0),
+            ..scope
+        },
+        ScopeOom {
+            since_ms: Revision(3),
+            ..scope
+        },
+    ] {
+        assert!(db.observe_exit(op, scoped(invalid)).is_err());
+    }
+    db.observe_exit(op, scoped(scope)).unwrap();
+    assert!(
+        db.observe_exit(
+            op,
+            scoped(ScopeOom {
+                invocation: InvocationId::new(7).unwrap(),
+                ..scope
+            })
+        )
+        .is_err()
+    );
     db.observe_exit(op, fact).unwrap();
     assert!(
         db.observe_exit(op, ObservedExit { code: 0, ..done })
@@ -149,7 +185,13 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
     db.publish(FIRST, INTENT, &opening).unwrap();
     let restored = db.inspect(FIRST).unwrap().unwrap();
     assert_eq!(restored.receipt, Some(opening));
-    assert_eq!(restored.observed_exit, Some(done));
+    assert_eq!(
+        restored.observed_exit,
+        Some(ObservedExit {
+            workload_oom: Some(scope),
+            ..done
+        })
+    );
 }
 
 #[test]

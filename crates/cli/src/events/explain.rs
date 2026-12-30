@@ -24,10 +24,24 @@ fn process(program: Program) -> String {
     } else {
         "open"
     };
-    format!(
+    let mut text = format!(
         "Pane {} · Occupant {}\nRun {} · Attempt {}\n{} × {} · {exit} · Output {output}",
         t.pane, t.occupant.0, t.run, t.attempt, program.size.cols, program.size.rows
-    )
+    );
+    for (name, fact) in [
+        ("Workload", program.workload_oom),
+        (
+            "Terminal owner",
+            program.owner_loss.and_then(|loss| loss.owner_oom),
+        ),
+    ] {
+        if let Some(fact) = fact {
+            use std::fmt::Write;
+            write!(text, "\n{name} scope · Kernel OOM kills: {} · Invocation {} · {}–{} ms since boot · Victim PID unverified",
+                fact.kills.0, fact.invocation, fact.since_ms.0, fact.observed_ms.0).unwrap();
+        }
+    }
+    text
 }
 
 fn signal(stop: Stop) -> String {

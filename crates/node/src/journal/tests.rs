@@ -535,6 +535,7 @@ fn immediate_exit_waits_for_its_launch_and_survives_drain_and_replacement() {
         target,
         code: 19,
         drained: false,
+        workload_oom: None,
     };
     store.exits.record(&mut store.db, fact).unwrap();
     assert!(

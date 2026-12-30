@@ -15200,6 +15200,34 @@ private slots:
         QTRY_VERIFY(QFile::exists("proof"));
     }
 
+    void managedOom()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *open = desk->findChild<QPushButton *>("interruptedLayout");
+        QTRY_VERIFY(open && open->isVisible());
+        open->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *rows = dialog->findChild<QTreeWidget *>("recoveryTree");
+        auto *details = dialog->findChild<QPlainTextEdit *>("recoveryDetails");
+        const auto text = details->toPlainText();
+        QVERIFY2(text.contains("Kernel OOM kills: ") && text.contains("Victim PID unverified") && text.contains(panes[1]), qPrintable(text));
+        QVERIFY(!text.contains("systemd-oomd"));
+        dialog->findChild<QPushButton *>("checkRecovery")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog);
+        auto *card = QApplication::activeModalWidget();
+        auto *facts = card->findChild<QPlainTextEdit *>("recoveryEvidence");
+        QTRY_VERIFY2(facts->toPlainText().contains(panes[1]), qPrintable(facts->toPlainText()));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".kernel-oom.png", "PNG"));
+        card->close();
+        rows->setCurrentItem(rows->topLevelItem(0)->child(1)->child(0));
+        QVERIFY(details->toPlainText().contains("Signal source unknown") && !details->toPlainText().contains("OOM"));
+    }
+
     void recordedExit()
     {
         auto desk = makeDesk({}, false);
@@ -15953,6 +15981,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "dataHealth"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--managed-oom")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "managedOom"});
     if (test.panes.size() == 3 && test.panes.first() == "--recorded-exit")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recordedExit"});
     if (test.panes.size() == 3 && test.panes.first() == "--recovery-folder")

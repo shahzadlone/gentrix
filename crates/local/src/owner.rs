@@ -5,6 +5,12 @@ use std::os::fd::{AsFd, OwnedFd};
 
 pub struct OwnerPipe(Channel);
 
+impl AsFd for OwnerPipe {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.stream.as_fd()
+    }
+}
+
 impl OwnerPipe {
     fn new(stream: UnixStream) -> io::Result<Self> {
         let mut channel = Channel::new(stream)?;

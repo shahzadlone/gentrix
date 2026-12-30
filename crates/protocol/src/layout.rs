@@ -488,11 +488,33 @@ record!(LaterDecision {
     effect: LaterEffect,
 });
 
-record!(ObservedExit {
-    target: Target,
-    code: i32,
-    drained: bool,
-});
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ObservedExit {
+    pub target: Target,
+    pub code: i32,
+    pub drained: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workload_oom: Option<ScopeOom>,
+}
+
+impl ObservedExit {
+    // Wait, events and a fresh snapshot may independently witness different
+    // parts of the same result. No later partial observation may erase one.
+    pub fn merge(self, other: Self) -> Option<Self> {
+        if self.target != other.target
+            || self.code != other.code
+            || matches!((self.workload_oom, other.workload_oom), (Some(a), Some(b)) if a != b)
+        {
+            return None;
+        }
+        Some(Self {
+            drained: self.drained || other.drained,
+            workload_oom: self.workload_oom.or(other.workload_oom),
+            ..self
+        })
+    }
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

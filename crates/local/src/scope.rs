@@ -40,7 +40,9 @@ fn scope(unit: &str, description: &str) -> Command {
         ])
         .arg(format!("--unit={unit}"))
         .arg(format!("--description={description}"))
-        .arg("--property=OOMPolicy=kill");
+        .arg("--property=OOMPolicy=kill")
+        // Never accept an inherited invocation as this newly allocated unit.
+        .env_remove("INVOCATION_ID");
     command
 }
 

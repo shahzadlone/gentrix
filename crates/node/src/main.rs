@@ -813,6 +813,7 @@ impl Writer {
                         target: status.target,
                         code,
                         drained: status.eof,
+                        workload_oom: None,
                     }));
                 }
                 return Ok(result);

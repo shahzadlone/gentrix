@@ -42,6 +42,7 @@ identity!(
     ProjectId,
     RunId,
     AttemptId,
+    InvocationId,
     ViewId,
     OperationId,
     ConnectionId

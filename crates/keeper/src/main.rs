@@ -222,6 +222,7 @@ impl Keeper {
                         exit: None,
                         eof: false,
                         owner_loss: None,
+                        workload_oom: None,
                     },
                 },
             );
