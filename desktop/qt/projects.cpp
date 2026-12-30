@@ -161,7 +161,11 @@ public:
         box->addLayout(row);
 
         connect(cancel, &QPushButton::clicked, this, &ProjectsDialog::reject);
-        connect(refresh, &QPushButton::clicked, this, [this] { load(selectedId()); });
+        connect(refresh, &QPushButton::clicked, this, &ProjectsDialog::refreshCatalog);
+        refresh->setToolTip("Refresh projects and original panes · F5");
+        auto *reload = new QShortcut(QKeySequence(Qt::Key_F5), catalog, refresh, &QPushButton::click);
+        reload->setContext(Qt::WidgetWithChildrenShortcut);
+        reload->setAutoRepeat(false);
         activation.bind(checkout, [this] { inspectCheckout(); });
         activation.bind(worktrees, [this] { listWorktrees(); });
         connect(list, &QTreeWidget::itemSelectionChanged, this, &ProjectsDialog::selectionChanged);
@@ -184,7 +188,7 @@ public:
         connect(path, &QLineEdit::textChanged, this, &ProjectsDialog::invalidateReview);
         activation.bind(review, [this] { reviewPath(); });
         activation.bind(save, [this] { adopt(); });
-        connect(list, &QTreeWidget::currentItemChanged, this, [this] { activation.cancel(); });
+        connect(list, &QTreeWidget::currentItemChanged, this, &ProjectsDialog::selectionChanged);
         activation.bind(launch, [this, openShell = std::move(openShell)] {
             const auto project = selectedId();
             if (validId(project) && acceptLayer(this)) openShell(project);
@@ -607,15 +611,19 @@ private:
     QString selectedId() const
     {
         const auto *item = list->currentItem();
-        return item && item->isSelected() ? item->text(3) : QString();
+        return item && item->isSelected() && !item->isHidden() ? item->text(3) : QString();
     }
 
     void selectionChanged()
     {
         activation.cancel();
-        const bool selected = !selectedId().isEmpty();
+        if (!catalogAvailable) return;
+        const auto project = selectedId();
+        const bool selected = !project.isEmpty();
         const bool available = selected && list->currentItem()->text(2) == "available";
         launch->setEnabled(writable && validId(space) && available);
+        launch->setAccessibleDescription({});
+        launch->setToolTip({});
         checkout->setEnabled(available);
         worktrees->setEnabled(available);
         if (!writable)
@@ -626,8 +634,16 @@ private:
         else if (!available)
             status->setText("Root is " + list->currentItem()->text(2) + ". Restore the original directory and refresh. "
                             "No other directory will be used.");
-        else
-            status->setText("Project available · Opening a shell is a separate action.");
+        else {
+            // The catalog and pane list scroll independently. The visible
+            // pane preview need not be the destination of Open shell.
+            const auto root = visibleMessage(list->currentItem()->text(1)).replace('\n', "\\n").replace('\t', "\\t");
+            const auto label = "Open shell · Project " + project + " · ";
+            const auto room = qMax(220, width() - 48 - status->fontMetrics().horizontalAdvance(label));
+            status->setText(label + status->fontMetrics().elidedText(root, Qt::ElideMiddle, room));
+            launch->setAccessibleDescription(label + root);
+            launch->setToolTip("<qt>" + (label + root).toHtmlEscaped() + "</qt>");
+        }
     }
 
     bool present(const QJsonDocument &data, const QString &selection)
@@ -645,12 +661,49 @@ private:
                 return false;
             ids.insert(id);
             auto *item = new QTreeWidgetItem(list, {name, root, state, id});
+            item->setData(0, Qt::UserRole, id);
             if (id == selection)
                 selected = item;
         }
         if (selected)
             list->setCurrentItem(selected);
         return true;
+    }
+
+    void refreshCatalog()
+    {
+        if (!originals->freeze()) return load(selectedId());
+        activation.cancel();
+        catalogAvailable = false;
+        for (auto *button : {refresh, add, launch, checkout, worktrees}) button->setEnabled(false);
+        launch->setAccessibleDescription({});
+        launch->setToolTip({});
+        status->setText("Refreshing projects and original panes · Showing the previous list…");
+        const auto unavailable = [this] {
+            refresh->setEnabled(true);
+            add->setEnabled(writable);
+            status->setText("Refresh unavailable. Previous pane list only. Refresh before opening a project or visiting a pane.");
+        };
+        run({"projects"}, [this, unavailable](const Reply &reply) {
+            if (!reply.success) return unavailable();
+            const auto catalog = QJsonDocument::fromJson(reply.output);
+            if (!catalog.isArray()) return unavailable();
+            originals->read([this, catalog, unavailable](const QJsonObject &data) {
+                if (data.isEmpty()) return unavailable();
+                const auto place = TreePlace::capture(list);
+                const QSignalBlocker block(list);
+                list->clear();
+                if (!present(catalog, {})) {
+                    list->clear();
+                    return unavailable();
+                }
+                catalogAvailable = true;
+                originals->populate(data, true);
+                place.restore(list);
+                refresh->setEnabled(true);
+                add->setEnabled(writable);
+            });
+        });
     }
 
     void load(const QString &selection, const QString &receipt = {})

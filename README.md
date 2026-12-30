@@ -711,6 +711,8 @@ Moving a project tab keeps its binding. New splits in that tab start at the veri
 
 **Projects** also shows original panes across local spaces. It opens on the current project or **No project**, not on a matching folder name. Use **All projects** to compare groups. Filter by folder, host, space, purpose, fixed tab name, layout state or ID. Counts reflect matching original tabs and panes, not agents or pending requests. This is a snapshot; use **Refresh** for a fresh one.
 
+Use **Refresh** or `F5` in the project and pane lists or filter. You can keep reading and filtering while the two lists update. Your selection and reading position are separate. Check the project ID and root above **Open shell** even if the selected folder has scrolled out of view. If the selected pane moved, disappeared or its tab changed, choose a row again. A failed refresh leaves the previous pane list available for reading, not for jumping or launching.
+
 Press `/` to filter, Down or Enter to focus the pane list, then release Enter on the selected pane to **Go to original**. Changing the selection or filter during the press cancels the jump. The map highlights the selected split. Escape clears the filter before closing. A jump rechecks the placement without starting a shell or taking input; **Back** returns to the previous pane. A parked tab must be recovered separately. **Open shell** remains a separate action on an available registered root.
 
 ### Start a new tab or split in a working directory

@@ -17139,6 +17139,142 @@ private slots:
         QCOMPARE(unified->toPlainText(), full);
     }
 
+    void refreshProjects()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        QTRY_VERIFY(origin->toPlainText().contains("draft"));
+        desk->findChild<QPushButton *>("projects")->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "projectsDialog");
+        auto *roots = dialog->findChild<QTreeWidget *>("projectList");
+        auto *rows = dialog->findChild<QTreeWidget *>("projectPanes");
+        auto *query = dialog->findChild<QLineEdit *>("projectFilter");
+        auto *detail = dialog->findChild<QPlainTextEdit *>("projectOriginal");
+        auto *go = dialog->findChild<QPushButton *>("projectVisit");
+        auto *open = dialog->findChild<QPushButton *>("projectOpen");
+        auto *refresh = dialog->findChild<QPushButton *>("projectsRefresh");
+        auto *status = dialog->findChild<QLabel *>("projectsStatus");
+        QTRY_VERIFY(query->isEnabled() && rows->topLevelItemCount() == 17);
+        roots->setCurrentItem(roots->findItems(panes[2], Qt::MatchExactly, 3).value(0));
+        QVERIFY(open->isEnabled());
+        query->setFocus();
+        query->setText("wor");
+        const auto selected = [&]() -> QTreeWidgetItem * {
+            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+                auto *row = rows->topLevelItem(i);
+                const auto target = row->data(0, Qt::UserRole).toJsonObject().value("target").toObject();
+                if (target["pane"] == panes[4]) return row;
+            }
+            return nullptr;
+        };
+        QVERIFY(selected());
+        rows->setCurrentItem(selected());
+        QVERIFY(go->isEnabled() && detail->toPlainText().contains(panes[4]));
+        // Both catalogs have many identical visible names. The selected
+        // pane and root need not be the ones under the reading cursor.
+        const auto position = [](QTreeWidget *tree) {
+            tree->scrollToItem(tree->topLevelItem(3), QAbstractItemView::PositionAtTop);
+            auto *bar = tree->verticalScrollBar();
+            bar->setValue(bar->value() + 5);
+        };
+        position(roots);
+        position(rows);
+        const auto root = roots->itemAt(1, 0)->text(3);
+        const auto reading = rows->itemAt(1, 0)->text(4);
+        const auto checkPlace = [&] {
+            QVERIFY(roots->currentItem() && roots->currentItem()->text(3) == panes[2]);
+            const auto path = roots->currentItem()->text(1);
+            QVERIFY(status->text().contains(path) && status->text().contains(panes[2]));
+            QVERIFY(open->accessibleDescription().contains(path) && open->accessibleDescription().contains(panes[2]));
+            QVERIFY(roots->itemAt(1, 0) && rows->itemAt(1, 0));
+            QCOMPARE(roots->itemAt(1, 0)->text(3), root);
+            QCOMPARE(rows->itemAt(1, 0)->text(4), reading);
+            for (auto *tree : {roots, rows}) QCOMPARE(tree->visualItemRect(tree->itemAt(1, 0)).top(), -5);
+        };
+        checkPlace();
+        const auto binary = QCoreApplication::applicationDirPath() + "/gentrix";
+        QProcess command;
+        command.start(binary, {"split", panes[3], "right", "1", "--", "/bin/cat"});
+        QVERIFY(command.waitForFinished(3000) && !command.exitCode());
+        QTest::keyClick(query, Qt::Key_F5);
+        QVERIFY(!refresh->isEnabled() && !go->isEnabled() && !open->isEnabled());
+        QTest::keyClicks(query, "k");
+        query->setSelection(3, -2);
+        QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(rows->topLevelItemCount(), 18);
+        QVERIFY(query->hasFocus() && query->text() == "work" && query->selectedText() == "or" && query->cursorPosition() == 1);
+        QVERIFY(open->isEnabled() && go->isEnabled() && detail->toPlainText().contains(panes[4]));
+        checkPlace();
+        // Lose each inventory in turn. The old rows must remain searchable
+        // but unusable, even if the selection is changed and restored.
+        for (bool catalog : {true, false}) {
+            rows->setFocus();
+            QTest::keyPress(rows, Qt::Key_Return);
+            QTest::keyClick(rows, Qt::Key_F5);
+            auto *client = holdClient(qApp, "projects");
+            QVERIFY(client && !refresh->isEnabled());
+            if (catalog) client->closeReadChannel(QProcess::StandardOutput);
+            else connect(client, &QProcess::finished, dialog, [] {
+                auto *search = holdClient(qApp, "search");
+                QVERIFY(search);
+                search->closeReadChannel(QProcess::StandardOutput);
+            });
+            QTRY_VERIFY(refresh->isEnabled() && status->text().contains("unavailable"));
+            rows->setCurrentItem(rows->topLevelItem(4));
+            rows->setCurrentItem(selected());
+            QVERIFY(!open->isEnabled() && !go->isEnabled());
+            refresh->click();
+            QTRY_VERIFY(refresh->isEnabled() && open->isEnabled() && go->isEnabled());
+            QTest::keyRelease(rows, Qt::Key_Return);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+            QCOMPARE(rows->currentItem(), selected());
+        }
+        rows->clearSelection();
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(!go->isEnabled() && !rows->currentItem());
+        refresh->click();
+        rows->setCurrentItem(selected());
+        QVERIFY(!go->isEnabled());
+        QTRY_VERIFY(go->isEnabled());
+        QCOMPARE(rows->currentItem(), selected());
+        command.start(binary, {"move-review", panes[5], "1", panes[7]});
+        QVERIFY(command.waitForFinished(3000) && !command.exitCode());
+        const auto plan = QJsonDocument::fromJson(command.readAllStandardOutput()).object();
+        command.start(binary, {"move", panes[5], "1", panes[6], panes[7], plan["layout"].toString()});
+        QVERIFY(command.waitForFinished(3000) && !command.exitCode());
+        QTest::mousePress(go, Qt::LeftButton);
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QTest::mouseRelease(go, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(!rows->currentItem() && !go->isEnabled() && detail->toPlainText().contains("Previous pane"));
+        QVERIFY(selected() && selected()->text(2) == "Destination");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".projects-refresh.png", "PNG"));
+        QVERIFY(open->isEnabled() && status->text().contains("Tree 13/work") && status->text().contains(panes[2]));
+        roots->clearSelection();
+        QVERIFY(!open->isEnabled() && open->accessibleDescription().isEmpty());
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(!open->isEnabled() && !roots->currentItem() && open->accessibleDescription().isEmpty());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_COMPARE(QApplication::focusWidget(), origin);
+        QTest::keyClicks(QApplication::focusWidget(), "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void registeredWorktrees()
     {
         auto desk = makeDesk({}, false);
@@ -21189,6 +21325,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() >= 6 && test.panes.first() == "--originals")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectOriginals"});
+    if (test.panes.size() == 8 && test.panes.first() == "--refresh-projects")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "refreshProjects"});
     if (test.panes.size() == 4 && test.panes.first() == "--worktrees")
         return QTest::qExec(&test, QStringList{app.applicationName(), "registeredWorktrees"});
     if (test.panes.size() == 2 && test.panes.first() == "--projects")

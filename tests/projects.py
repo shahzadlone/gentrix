@@ -1133,6 +1133,32 @@ class Projects(LocalDesk):
             file.truncate((64 << 20) + 1)
         self.cli(*read, failure='Exhausted')
 
+    def test_project_refresh_preserves_independent_reading_places_and_revokes_moved_selection(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        source = self.cli('space-new', 'Source')
+        destination = self.cli('space-new', 'Destination')
+        projects = []
+        for i in range(14):
+            folder = self.root / f'Tree {i:02}' / 'work'
+            folder.mkdir(parents=True)
+            projects.append(self.add(folder))
+        project = projects[-1]
+        others = [self.cli('project-open', project, source) for _ in range(16)]
+        selected = json.loads(self.cli('address', others[-1]))
+        before = {row['target']['pane']: row['grants'] for row in json.loads(self.cli('list'))}
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--refresh-projects', origin, project, others[0], others[-1],
+                selected['tab'], source, destination], cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(json.loads(self.cli('address', others[-1]))['space'], destination)
+        after = {row['target']['pane']: row['grants'] for row in json.loads(self.cli('list'))}
+        self.assertEqual({p: after[p] for p in others}, {p: before[p] for p in others})
+        incoming, = after.keys() - before.keys()
+        self.assertEqual(after[incoming]['writer']['generation'], '0')
+        self.assertEqual(after[origin]['writer']['generation'], '1')
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+
     def test_worktree_keyboard_review_and_save_do_not_start_a_shell(self):
         project, main, link = self.registrations()
         self.conflict(link)

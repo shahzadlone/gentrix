@@ -1,6 +1,7 @@
 #pragma once
 
 #include "projects.h"
+#include "announce.h"
 #include "fetch.h"
 #include "list_activation.h"
 
@@ -41,6 +42,7 @@ public:
         }
         box->addLayout(filters);
         catalog->setHeaderLabels({"Name", "Root", "Status", "Project ID", "Tabs", "Panes"});
+        catalog->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         catalog->header()->moveSection(4, 1);
         catalog->header()->moveSection(5, 2);
         box->addWidget(catalog, 2);
@@ -53,6 +55,7 @@ public:
         panes->setHeaderLabels({"Purpose", "Project", "Space", "Tab", "Pane", "Layout"});
         panes->setRootIsDecorated(false);
         panes->setUniformRowHeights(true);
+        panes->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         panes->header()->setStretchLastSection(false);
         panes->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         panes->header()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -77,10 +80,11 @@ public:
             control->installEventFilter(this);
         connect(all, &QPushButton::clicked, this, [this] { group({}); });
         connect(unbound, &QPushButton::clicked, this, [this] { group(None); });
-        connect(search, &QLineEdit::textChanged, this, &ProjectOriginals::filter);
+        connect(search, &QLineEdit::textChanged, this, [this] { filter(); });
         connect(catalog, &QTreeWidget::itemSelectionChanged, this, [this] {
             auto *row = this->catalog->currentItem();
             if (row && row->isSelected()) group(row->text(3));
+            else if (loaded && !scope.isEmpty() && scope != None) group({});
         });
         connect(panes, &QTreeWidget::itemSelectionChanged, this, &ProjectOriginals::preview);
         connect(panes, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *row) {
@@ -106,7 +110,8 @@ public:
     {
         activation.cancel();
         ++generation;
-        loaded = false;
+        loaded = stale = false;
+        current = {};
         panes->clear();
         tabs.clear();
         go->setEnabled(false);
@@ -123,39 +128,78 @@ public:
             scope = selected;
             search->clear();
         }
-        const auto issued = generation;
-        fetch(this, {"search", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
-              [this, issued](const QJsonObject &data) {
-            if (issued != generation) return;
-            const auto layout = data["layout"].toObject();
-            if (layout["instance"] != instance || !data["results"].isArray()) {
+        read([this](const QJsonObject &data) {
+            if (data.isEmpty()) {
                 coverage->setText("Original pane inventory unavailable. Refresh to check the same desk again.");
                 return;
             }
-            for (const auto &value : layout["tabs"].toArray()) {
-                const auto tab = value.toObject();
-                tabs.insert(tab["id"].toString(), tab);
-            }
-            for (const auto &v : data["results"].toArray()) {
-                const auto r = v.toObject();
-                const auto project = r["project"].toString(None);
-                const auto root = r["root"].toString();
-                const auto tab = r["tab"].toString();
-                const auto pane = r["target"].toObject()["pane"].toString();
-                const auto state = r["ended"].toBool() ? "Ended" : r["parked"].toBool() ? "Parked" : "Open";
-                const auto name = project == None ? "No project" : root.isEmpty() ? "Root unavailable" : root == "/" ? root : root.section('/', -1);
-                auto *row = new QTreeWidgetItem(panes, {r["purpose"].toString("Terminal"), name, r["spaceName"].toString(),
-                    this->visit.names.value(tab, tab.left(10)), pane.left(10), state});
-                row->setData(0, Qt::UserRole, r);
-                if (r["task"] == this->visit.origin.task && r["target"] == this->visit.origin.target) {
-                    if (!initialized && scope.isEmpty()) scope = project;
-                    panes->setCurrentItem(row);
-                }
-            }
-            initialized = loaded = true;
-            search->setEnabled(true);
-            filter();
+            populate(data, false);
         });
+    }
+
+    bool freeze()
+    {
+        if (!loaded) return false;
+        activation.cancel();
+        stale = true;
+        go->setEnabled(false);
+        return true;
+    }
+
+    void read(std::function<void(const QJsonObject &)> done)
+    {
+        fetch(this, {"search", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+              [this, issued = generation, done = std::move(done)](const QJsonObject &data) {
+            if (issued != generation) return;
+            if (data["layout"].toObject()["instance"] != instance || !data["results"].isArray()) return done({});
+            done(data);
+        });
+    }
+
+    void populate(const QJsonObject &data, bool preserve)
+    {
+        // Capture at publication, not at dispatch: reading and filtering the
+        // old snapshot while both lookups are in flight is intentional.
+        const auto place = preserve ? TreePlace::capture(panes) : TreePlace{};
+        const auto chosen = preserve ? current : visit.origin;
+        const QSignalBlocker block(panes);
+        if (preserve) {
+            panes->clear();
+            tabs.clear();
+        }
+        for (const auto &value : data["layout"].toObject()["tabs"].toArray()) {
+            const auto tab = value.toObject();
+            tabs.insert(tab["id"].toString(), tab);
+        }
+        QTreeWidgetItem *selected = nullptr;
+        for (const auto &v : data["results"].toArray()) {
+            const auto r = v.toObject();
+            const auto project = r["project"].toString(None);
+            const auto root = r["root"].toString();
+            const auto tab = r["tab"].toString();
+            const auto pane = r["target"].toObject()["pane"].toString();
+            const auto state = r["ended"].toBool() ? "Ended" : r["parked"].toBool() ? "Parked" : "Open";
+            const auto name = project == None ? "No project" : root.isEmpty() ? "Root unavailable" : root == "/" ? root : root.section('/', -1);
+            auto *row = new QTreeWidgetItem(panes, {r["purpose"].toString("Terminal"), name, r["spaceName"].toString(),
+                visit.names.value(tab, tab.left(10)), pane.left(10), state});
+            row->setData(0, Qt::UserRole, r);
+            if (r["task"] == chosen.task && r["target"] == chosen.target &&
+                (!preserve || (r["space"] == chosen.space && tab == chosen.tab && tabs.value(tab).value("revision") == chosen.revision))) {
+                if (!initialized && scope.isEmpty()) scope = project;
+                selected = row;
+            }
+        }
+        panes->setCurrentItem(selected);
+        initialized = loaded = true;
+        stale = false;
+        search->setEnabled(true);
+        filter(preserve);
+        place.restore(panes);
+        if (preserve && !chosen.task.isEmpty() && current.task.isEmpty()) {
+            const QString lost = "Previous pane changed, moved or disappeared. Select an original again.";
+            detail->setPlainText(lost);
+            announce(coverage, lost);
+        }
     }
 
 private:
@@ -189,7 +233,7 @@ private:
         if (loaded) filter();
     }
 
-    void filter()
+    void filter(bool preserve = false)
     {
         if (!loaded) return;
         const auto words = search->text().simplified().split(' ', Qt::SkipEmptyParts);
@@ -247,7 +291,7 @@ private:
             const auto r = row->data(0, Qt::UserRole).toJsonObject();
             row->setHidden(!row->data(0, Qt::UserRole + 1).toBool() || (!scope.isEmpty() && r["project"].toString(None) != scope));
             if (row->isHidden()) continue;
-            if (!first || row == panes->currentItem()) first = row;
+            if ((!first && !preserve) || row == panes->currentItem()) first = row;
             ++visible;
             visibleTabs.insert(r["tab"].toString());
         }
@@ -264,7 +308,8 @@ private:
         diagram->clear();
         const auto *row = panes->currentItem();
         if (!row || !row->isSelected() || row->isHidden()) {
-            detail->setPlainText("No matching original panes. Clear the filter or choose another project.");
+            current = {};
+            detail->setPlainText("No original selected. Select a pane or change the filter.");
             return;
         }
         const auto r = row->data(0, Qt::UserRole).toJsonObject();
@@ -279,7 +324,7 @@ private:
         QString text = project + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
         if (r["parked"].toBool()) text.prepend("Recover this tab from Parked first.\n");
         else if (r["ended"].toBool()) text.prepend("Ended tab. No program will be restarted.\n");
-        else go->setEnabled(true);
+        else go->setEnabled(!stale);
         detail->setPlainText(text);
     }
 
@@ -291,7 +336,7 @@ private:
     QHash<QString, QJsonObject> tabs;
     Ticket current;
     quint64 generation = 0;
-    bool loaded = false, initialized = false, composing = false;
+    bool loaded = false, initialized = false, composing = false, stale = false;
     QLineEdit *search = new QLineEdit;
     QTreeWidget *panes = new QTreeWidget;
     QPushButton *all = new QPushButton, *unbound = new QPushButton, *go = new QPushButton("Go to original");
