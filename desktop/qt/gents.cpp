@@ -1,5 +1,6 @@
 #include "palette.h"
 #include "fetch.h"
+#include "visible_message.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -44,23 +45,6 @@ QString repair(const QString &issue)
     if (issue == "limit")
         return "This response exceeded the read limit. No partial result is shown. Inspect it in Gents.";
     return "Could not verify this response. Check the original Gentrix node and Gents version.";
-}
-
-// Untrusted input. Preserve ordinary line breaks and script joining, but make
-// terminal controls and direction overrides visible rather than executing them.
-QString visibleMessage(const QString &text)
-{
-    QString result;
-    result.reserve(text.size());
-    for (auto c : text) {
-        if ((c.category() == QChar::Other_Control && c != '\n' && c != '\t') ||
-            (c.category() == QChar::Other_Format && c != QChar(0x200c) && c != QChar(0x200d)) ||
-            c == QChar::LineSeparator || c == QChar::ParagraphSeparator)
-            result += QString("⟨U+%1⟩").arg(uint(c.unicode()), 4, 16, QChar('0')).toUpper();
-        else
-            result += c;
-    }
-    return result;
 }
 
 QString noReply(const QString &selection)

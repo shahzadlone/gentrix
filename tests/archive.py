@@ -187,6 +187,37 @@ class Protected(ArchiveDesk):
         self.archive('read', first, failure='Missing')
         self.assertEqual([e['id'] for e in self.archive('list')['entries']], [replacement] + ids[1:])
 
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
+    def test_keyboard_review_cold_observer_and_permanent_discard(self):
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        task = self.scope[0][5:]
+        def desk(mode):
+            sp.run([self.bin / 'gentrix-qt-test', '--saved-output', mode, self.pane, task],
+                   cwd=self.root, env=env, timeout=28, check=True)
+        desk('save')
+        first, = self.archive('list')['entries']
+        self.assertEqual(first['cut']['task'], task)
+        self.assertIn('private-screen', self.archive('read', first['id'])['text']['screen'])
+        other = self.cli('open', '--', '/bin/sh', '-c', 'echo other-task-private; exec cat')
+        self.cli('wait-output', other, '3', '--screen', 'other-task-private')
+        address = json.loads(self.cli('address', other))
+        self.scope = ('task:' + address['task'], '--target', json.dumps(address['target']))
+        second = self.save()
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        original = self.files()
+        desk('observer')
+        self.assertEqual(self.files(), original)
+        desk('discard')
+        self.assertEqual([entry['id'] for entry in self.archive('list')['entries']], [second])
+        self.assertIn('other-task-private', self.archive('read', second)['text']['screen'])
+        self.archive('read', first['id'], failure='Missing')
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_removed_or_replaced_device_key_preserves_all_slots(self):
         item = self.save()
         prior = self.files()

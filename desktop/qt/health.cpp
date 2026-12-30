@@ -2,6 +2,7 @@
 #include "fetch.h"
 #include "recovery.h"
 #include "resource_overview.h"
+#include "saved_output.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -201,12 +202,20 @@ public:
         section("Private storage and operation journal", admission, "healthAdmission");
         section("Storage and privacy", new QLabel(
             "The checkpoint keeps layout and task references, not terminal contents, process memory or file backups. "
-            "The private catalog also retains project paths and operation records. Temporary shells and retained "
-            "output live on this keeper only. Use Review in a terminal to inspect or purge its scrollback."), "healthPrivacy");
+            "The private catalog retains project paths and operation records. Live history stays on this keeper. "
+            "Save text separately from the tab menu. Opening Saved text may ask to unlock your keyring."), "healthPrivacy");
         auto *focus = new QPushButton("Review recovery focus…");
         focus->setObjectName("reviewRecoveryFocus");
         focus->setAutoDefault(false);
-        facts->addWidget(focus, 0, Qt::AlignLeft);
+        auto *privateActions = new QHBoxLayout;
+        privateActions->addWidget(focus);
+        auto *output = new QPushButton("Saved text…");
+        output->setObjectName("manageSavedOutput");
+        output->setAutoDefault(false);
+        privateActions->addWidget(output);
+        privateActions->addStretch();
+        facts->addLayout(privateActions);
+        connect(output, &QPushButton::clicked, this, [this] { manageSavedOutput(this); });
         connect(focus, &QPushButton::clicked, this, [this] { reviewRecoveryFocus(this); });
         facts->addStretch();
         tabs->addTab(summary, "Data health");
@@ -250,7 +259,7 @@ public:
         usage->addWidget(sizes);
         auto *limits = new QLabel("Allocated space is the estimate reported by the filesystem. It can differ from file lengths "
                                   "for sparse, compressed or shared data. Files can change during measurement.\n\n"
-                                  "Excludes directory overhead, desktop preferences, reminders, project files and terminal memory. "
+                                  "Excludes directory overhead, desktop preferences, reminders, saved text, project files and terminal memory. "
                                   "These totals do not establish available space, a quota, backup status or data integrity.");
         limits->setWordWrap(true);
         usage->addWidget(limits);

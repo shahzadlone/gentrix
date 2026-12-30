@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "fetch.h"
 #include "recovery.h"
+#include "saved_output.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -343,7 +344,7 @@ private:
                         state == "missing" ? "Original directory missing." : "Could not verify directory identity.";
             }
             text += "\nNo automatic file scan. Unsaved changes: unknown.\n\nConversation and external receipts: unverified."
-                    "\nBackup freshness and last successful restore: unknown.\nScreen, scrollback and draft: not recorded.";
+                    "\nBackup freshness and last successful restore: unknown.\nThis checkpoint contains no terminal text. Check Saved text separately.";
             details->setPlainText(text);
         });
     }
@@ -493,18 +494,34 @@ public:
         inspect->setAutoDefault(false);
         inspect->setEnabled(false);
         inspect->setVisible(!launch.instance.isEmpty());
-        card->addWidget(inspect, 0, Qt::AlignLeft);
+        auto *checks = new QHBoxLayout;
+        checks->addWidget(inspect);
         connect(inspect, &QPushButton::clicked, this, [this, checkpoint, owner = launch.instance] {
             const auto *item = static_cast<Evidence *>(rows->currentItem());
             if (item && !item->task.isEmpty())
                 new RecoveryCard(this, *item, checkpoint, owner);
+        });
+        auto *output = new QPushButton("Saved text…");
+        output->setObjectName("interruptedOutput");
+        output->setAutoDefault(false);
+        output->setEnabled(false);
+        output->setToolTip("Inspect private snapshots for this exact run. The keyring may prompt for access.");
+        checks->addWidget(output);
+        checks->addStretch();
+        card->addLayout(checks);
+        connect(rows, &QTreeWidget::currentItemChanged, this, [output](QTreeWidgetItem *row) {
+            output->setEnabled(row && !static_cast<Evidence *>(row)->task.isEmpty());
+        });
+        connect(output, &QPushButton::clicked, this, [this] {
+            const auto *item = static_cast<Evidence *>(rows->currentItem());
+            inspectSavedOutput(this, item->task, item->target);
         });
         body->addLayout(card, 3);
         box->addLayout(body, 1);
         const auto layout = checkpoint["layout"].toObject();
         const auto instance = layout["instance"].toObject();
         auto *facts = new QLabel("Original keeper: " + instance["keeper"].toString() + " · Boot: " + instance["boot"].toString()
-            + "\nScreen, history and drafts: not recorded. Files, backups, conversations and external receipts: unverified.");
+            + "\nNo text in layout. Saved text is separate. Files, backups, conversations and external receipts: unverified.");
         facts->setObjectName("recoveryFacts");
         facts->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         facts->setWordWrap(true);

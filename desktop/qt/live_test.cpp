@@ -11068,6 +11068,130 @@ private slots:
         QVERIFY(!save->isEnabled());
     }
 
+    void savedOutput()
+    {
+        const auto mode = panes[1], pane = panes[2], task = panes[3];
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const bool observer = mode == "observer";
+        auto desk = makeDesk({}, observer);
+        desk->resize(1210, 745);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QApplication::clipboard()->setText("untouched");
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        auto button = [](QWidget *owner, const QString &name) { return owner->findChild<QPushButton *>(name); };
+        if (mode == "save") {
+            QTRY_VERIFY(desk->findChild<QWidget *>(pane));
+            auto *leaf = desk->findChild<QWidget *>(pane);
+            auto *terminal = leaf->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled) && terminal->toPlainText().contains("private-screen"));
+            auto *save = desk->findChild<QAction *>("saveTerminalText");
+            QVERIFY(save && save->isEnabled());
+            for (int pass = 0; pass < 2; ++pass) {
+                save->trigger();
+                QTRY_VERIFY(modal() && modal()->objectName() == "outputSnapshot");
+                auto *dialog = modal();
+                auto *apply = button(dialog, "snapshotApply");
+                auto *status = dialog->findChild<QLabel *>("snapshotStatus");
+                QTRY_VERIFY2(apply->isEnabled(), qPrintable(status->text()));
+                auto *screen = dialog->findChild<QPlainTextEdit *>("snapshotScreen");
+                auto *history = dialog->findChild<QPlainTextEdit *>("snapshotHistory");
+                QVERIFY(screen->isReadOnly() && screen->toPlainText().contains("private-screen"));
+                QVERIFY(history->isReadOnly() && history->toPlainText().contains("17955"));
+                QVERIFY(dialog->findChild<QLabel *>("snapshotRange")->text().contains("Earlier history lost"));
+                QVERIFY(dialog->findChild<QLabel *>("snapshotScope")->text().contains(task));
+                QVERIFY(button(dialog, "snapshotClose")->isDefault() && !apply->isDefault());
+                if (!pass) {
+                    QTest::keyClick(dialog, Qt::Key_Return);
+                    QTRY_VERIFY(!modal());
+                    QVERIFY(!QFile::exists(QDir::home().filePath("state/gentrix-output/vault")));
+                    continue;
+                }
+                dialog->resize(670, 485);
+                QVERIFY(screen->find("private-screen"));
+                if (!capture.isEmpty())
+                    QVERIFY(dialog->grab().save(capture + ".output-save.png", "PNG"));
+                apply->setFocus();
+                QTest::keyClick(apply, Qt::Key_Space);
+                QTRY_VERIFY2(status->text().contains("Saved locally"), qPrintable(status->text()));
+                QVERIFY(!apply->isVisible());
+                QTest::keyClick(dialog, Qt::Key_Escape);
+                QTRY_VERIFY(!modal());
+            }
+            QVERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+            QCOMPARE(QApplication::clipboard()->text(), "untouched");
+            return;
+        }
+        if (observer) {
+            QVERIFY(!desk->findChild<QAction *>("saveTerminalText"));
+            auto *open = button(desk.get(), "interruptedLayout");
+            QTRY_VERIFY(open->isVisible());
+            open->click();
+            QTRY_VERIFY(modal());
+            auto *tree = modal()->findChild<QTreeWidget *>("recoveryTree");
+            auto *detail = modal()->findChild<QPlainTextEdit *>("recoveryDetails");
+            QTreeWidgetItemIterator iterator(tree);
+            while (*iterator && !detail->toPlainText().contains(task)) {
+                tree->setCurrentItem(*iterator);
+                ++iterator;
+            }
+            QVERIFY(detail->toPlainText().contains(task) && !detail->toPlainText().contains("private-screen"));
+            auto *openText = button(modal(), "interruptedOutput");
+            QVERIFY(openText->isVisible() && openText->isEnabled());
+            QTest::keyClick(openText, Qt::Key_Space);
+        } else {
+            QTRY_VERIFY(button(desk.get(), "interruptedLayout")->isVisible());
+            button(desk.get(), "profileSettings")->click();
+            QTRY_VERIFY(modal());
+            QVERIFY(button(modal(), "dataHealth")->isEnabled());
+            button(modal(), "dataHealth")->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "healthDialog");
+            button(modal(), "manageSavedOutput")->click();
+        }
+        QTRY_VERIFY(modal() && modal()->objectName() == "savedOutput");
+        auto *collection = modal();
+        auto *rows = collection->findChild<QTreeWidget *>("outputRows");
+        auto *read = button(collection, "readOutput");
+        QTRY_COMPARE(rows->topLevelItemCount(), observer ? 1 : 2);
+        QVERIFY(!collection->findChild<QPlainTextEdit *>("snapshotScreen"));
+        if (!observer && rows->currentItem()->text(3) != task)
+            rows->setCurrentItem(rows->topLevelItem(1));
+        QCOMPARE(rows->currentItem()->text(3), task);
+        if (!capture.isEmpty() && !observer)
+            QVERIFY(collection->grab().save(capture + ".output-list.png", "PNG"));
+        for (int pass = 0; pass < 2; ++pass) {
+            QTest::keyClick(read, Qt::Key_Space);
+            QTRY_VERIFY(modal() && modal()->objectName() == "outputSnapshot");
+            auto *dialog = modal();
+            auto *screen = dialog->findChild<QPlainTextEdit *>("snapshotScreen");
+            auto *apply = button(dialog, "snapshotApply");
+            auto *status = dialog->findChild<QLabel *>("snapshotStatus");
+            QTRY_VERIFY2(screen->toPlainText().contains("private-screen"), qPrintable(status->text()));
+            QVERIFY(screen->isReadOnly() && !screen->toPlainText().contains("other-task-private"));
+            QCOMPARE(QApplication::clipboard()->text(), "untouched");
+            if (observer) {
+                QVERIFY(!apply->isVisible());
+                return;
+            }
+            apply->click();
+            QTRY_VERIFY(apply->isEnabled() && status->text().contains("No undo"));
+            QVERIFY(button(dialog, "snapshotClose")->isDefault());
+            if (!pass) {
+                if (!capture.isEmpty())
+                    QVERIFY(dialog->grab().save(capture + ".output-discard.png", "PNG"));
+                QTest::keyClick(dialog, Qt::Key_Return);
+                QTRY_COMPARE(modal(), collection);
+                QCOMPARE(rows->topLevelItemCount(), 2);
+            } else {
+                apply->setFocus();
+                QTest::keyClick(apply, Qt::Key_Space);
+                QTRY_COMPARE(modal(), collection);
+                QTRY_COMPARE(rows->topLevelItemCount(), 1);
+                QVERIFY(rows->currentItem()->text(3) != task);
+            }
+        }
+    }
+
     void recoveryFile()
     {
         auto desk = makeDesk({}, true);
@@ -11445,6 +11569,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "independentShell"});
     if (test.panes.size() == 4 && test.panes.first() == "--recovery-focus")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFocus"});
+    if (test.panes.size() == 4 && test.panes.first() == "--saved-output")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "savedOutput"});
     if (test.panes.size() == 2 && test.panes.first() == "--recovery-file")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFile"});
     if (test.panes.size() == 5 && test.panes.first() == "--cold-removal")

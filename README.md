@@ -537,6 +537,8 @@ For automation, run `gentrix recovery-review task:ID SERIAL --target JSON --inst
 
 ### Save terminal text privately
 
+Right-click a tab → **Save terminal text…** to preview its selected pane. Check **Screen** and **Recent history**, then choose **Save encrypted snapshot** or close to cancel. **Settings → Data health → Saved text…** lists snapshots on this device. Choose **Read snapshot…** to see one or review its permanent removal. **Interrupted layout → Saved text…** shows only the selected run and never offers discard. Opening either list may prompt for keyring access.
+
 By default, terminal output stays in memory. To keep **one** text snapshot, run `gentrix archive review task:ID --target JSON` using the task and target from `gentrix address PANE`. Inspect `text` before saving. It can contain passwords, commands, drafts and other secrets. The preview itself is private: don't put it in logs or shell arguments. For that exact cut, pipe only the returned `review` string to `gentrix archive save task:ID --target JSON`. No automatic saving or input replay. A changed cut or changed collection needs a new review.
 
 The snapshot contains the ordinary screen and up to 256 preceding physical rows, not images, formatting, an alternate screen or program state. `wrapped` connects history rows; `omittedRows` counts older retained rows outside this snapshot and `historyGap` indicates earlier history loss. Limit: 128 KiB including JSON encoding. Oversized cuts are refused, not silently shortened. `savedUnixMs` dates the local observation, not later output or the time of exit.
@@ -547,7 +549,7 @@ On Linux the first save creates a random device key using `/usr/bin/secret-tool`
 - No automatic eviction. At capacity, inspect `gentrix archive discard-review ID`, then pipe only its `review` string to `gentrix archive discard ID`. This permanently removes that snapshot from the collection, not live history, the keyring key, filesystem remnants or other copies.
 - A damaged or missing slot is counted under `unavailable`. Read intact snapshots separately. Changes are blocked until the original set is recovered. An incomplete first setup or unreadable header blocks the collection, not terminal use.
 
-To exercise the protected path, set `GENTRIX_TEST_KEYRING` to an absolute `gnome-keyring-daemon` executable and run `python3 -B tests/archive.py`. The tests start a separate session bus and temporary login collection, never the desktop's keyring.
+To exercise the protected path, set `GENTRIX_TEST_KEYRING` to an absolute `gnome-keyring-daemon` executable and run `python3 -B tests/archive.py`. Add `GENTRIX_TEST_ARCHIVE_QT=1` after building the desktop to test keyboard review, cold viewing and discard. The tests start a separate session bus and temporary login collection, never the desktop's keyring.
 
 ### Choose a return point
 

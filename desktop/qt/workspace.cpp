@@ -20,6 +20,7 @@
 #include "fetch.h"
 #include "recovery.h"
 #include "resource_overview.h"
+#include "saved_output.h"
 #include "search.h"
 #include "session_map.h"
 #include "shelf.h"
@@ -3129,15 +3130,21 @@ private:
                 page->bindButton(strip.add(id, page));
                 connect(page->button->pin, &QAction::triggered, this, &Workspace::controls);
                 if (!readOnly) {
-                    auto *mark = new QAction("Recovery focus…", page->button);
-                    mark->setObjectName("recoveryFocus");
-                    page->button->addAction(mark);
-                    connect(mark, &QAction::triggered, page, [this, page] {
-                        if (busy || fence.composing || QApplication::activeModalWidget())
-                            return;
-                        const auto candidate = locate(snapshot["layout"].toObject(), page->current);
-                        if (candidate.tab == page->id && !candidate.task.isEmpty())
-                            reviewRecoveryFocus(pages->window(), candidate);
+                    auto taskAction = [this, page](const QString &label, const QString &name, auto review) {
+                        auto *action = new QAction(label, page->button);
+                        action->setObjectName(name);
+                        page->button->addAction(action);
+                        connect(action, &QAction::triggered, page, [this, page, review] {
+                            if (busy || fence.composing || QApplication::activeModalWidget())
+                                return;
+                            const auto candidate = locate(snapshot["layout"].toObject(), page->current);
+                            if (candidate.tab == page->id && !candidate.task.isEmpty())
+                                review(pages->window(), candidate);
+                        });
+                    };
+                    taskAction("Recovery focus…", "recoveryFocus", reviewRecoveryFocus);
+                    taskAction("Save terminal text…", "saveTerminalText", [](QWidget *owner, const Ticket &ticket) {
+                        reviewOutputSave(owner, ticket.task, ticket.target);
                     });
                     auto *select = new QAction("Select tabs…", page->button);
                     select->setObjectName("selectTabs");
