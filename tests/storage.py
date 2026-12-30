@@ -1488,7 +1488,7 @@ while True: signal.pause()
         for name in ('gentrix', 'gentrix-node', 'gentrix-keeper'):
             (node.parent / name).hardlink_to(self.bin / name)
         source = self.bin.parent / 'native/defra/libdefra_ffi.so'
-        for kind in ('missing', 'wrong digest', 'pipe'):
+        for kind in ('missing', 'wrong digest', 'short', 'oversized', 'pipe'):
             with self.subTest(kind=kind):
                 if kind == 'wrong digest':
                     shutil.copy2(source, kit)
@@ -1496,7 +1496,22 @@ while True: signal.pause()
                         file.write(b'broken')
                 elif kind == 'pipe':
                     os.mkfifo(kit)
-                self.node = self.service(node)
+                if kind in ('short', 'oversized'):
+                    with kit.open('xb') as file:
+                        file.truncate(source.stat().st_size - 1 if kind == 'short' else 1 << 40)
+                    # A sparse unrelated file must not consume the startup
+                    # budget or leave a reader running after rescue begins.
+                    libc = c.CDLL(None, use_errno=True)
+                    watch = libc.inotify_init1(os.O_CLOEXEC)
+                    self.assertGreaterEqual(watch, 0)
+                    try:
+                        self.assertGreaterEqual(libc.inotify_add_watch(watch, os.fsencode(kit), 1), 0)  # IN_ACCESS
+                        self.node = self.service(node)
+                        self.assertFalse(select.select([watch], [], [], 0)[0])
+                    finally:
+                        os.close(watch)
+                else:
+                    self.node = self.service(node)
                 self.blocked('unavailable')
                 self.assertFalse(self.state.exists())
                 stop(self.node)

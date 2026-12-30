@@ -5,7 +5,7 @@ use serde::{Deserialize, de::DeserializeOwned, de::IgnoredAny};
 use sha2::{Digest, Sha256};
 use std::ffi::{CStr, c_char, c_int};
 use std::fs::File;
-use std::io::{self, Error, ErrorKind};
+use std::io::{self, Error, ErrorKind, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::ptr::null;
@@ -106,6 +106,7 @@ impl Api {
         .ok_or(ErrorKind::InvalidInput)?;
         let kit = root.join("native/defra/libdefra_ffi.so");
         const SHA256: &str = "64ee011709b74e688352456a0ebf6f2ac28b0f6b110ca9e101fb7393ea1cd934";
+        const KIT_BYTES: u64 = 38_275_104;
         let mut file = File::options()
             .read(true)
             .custom_flags(libc::O_NONBLOCK)
@@ -116,12 +117,18 @@ impl Api {
                     "DefraDB unavailable; run tools/bootstrap-defra.sh",
                 )
             })?;
-        if !file.metadata()?.is_file() {
-            return Err(Error::other("DefraDB kit is not a regular file"));
+        // Don't spend the rescue deadline hashing an unrelated file. Cap the
+        // read too: a growing file must not keep a blocked node doing I/O.
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.len() != KIT_BYTES {
+            return Err(Error::new(
+                ErrorKind::InvalidData,
+                "Unexpected DefraDB kit size or type",
+            ));
         }
         let mut hash = Sha256::new();
-        io::copy(&mut file, &mut hash)?;
-        if format!("{:x}", hash.finalize()) != SHA256 {
+        let bytes = io::copy(&mut file.by_ref().take(KIT_BYTES + 1), &mut hash)?;
+        if bytes != KIT_BYTES || format!("{:x}", hash.finalize()) != SHA256 {
             return Err(Error::new(
                 ErrorKind::InvalidData,
                 "DefraDB v0.20.0 lean kit mismatch",
