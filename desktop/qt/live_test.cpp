@@ -10649,6 +10649,75 @@ private slots:
         QTRY_VERIFY(terminal->toPlainText().contains("beforeafter"));
     }
 
+    void savedMatches()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1180, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        desk->findChild<QPushButton *>("profileSettings")->click();
+        auto *profile = QApplication::activeModalWidget();
+        QVERIFY(profile && profile->objectName() == "profileDialog");
+        auto *draft = profile->findChild<QPlainTextEdit *>("profileSource");
+        QTRY_VERIFY(draft->toPlainText().contains("atlas-checkout"));
+        draft->appendPlainText("# private work");
+        puts("settings-ready");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("compare-now"));
+        profile->findChild<QPushButton *>("compareSetups")->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "setupDialog");
+        auto button = [dialog](const char *name) { return dialog->findChild<QPushButton *>(name); };
+        auto *routes = dialog->findChild<QTreeWidget *>("setupRoutes");
+        auto *refresh = button("setupRefresh"), *remove = button("setupRemove");
+        auto *identity = dialog->findChild<QLabel *>("setupIdentity");
+        auto *status = dialog->findChild<QLabel *>("setupStatus");
+        dialog->findChild<QTabWidget *>("setupPages")->setCurrentIndex(1);
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(!button("setupCopy")->isEnabled() && !button("setupBind")->isEnabled());
+        QVERIFY(!button("setupCopy")->isVisible() && !button("setupBind")->isVisible());
+        QVERIFY(dialog->findChild<QPlainTextEdit *>("setupPreview")->toPlainText().isEmpty());
+        QVERIFY(!remove->isEnabled() && routes->selectedItems().isEmpty());
+        if (panes[3] == "damaged") {
+            QCOMPARE(routes->topLevelItemCount(), 0);
+            QVERIFY(identity->text().contains("saved matches unavailable"));
+            QVERIFY(!identity->text().contains("No matches saved"));
+            return;
+        }
+        QTRY_COMPARE(routes->topLevelItemCount(), 2);
+        QCOMPARE(routes->topLevelItem(1)->text(0), "beacon");
+        QCOMPARE(routes->topLevelItem(1)->text(1), "Not checked");
+        QCOMPARE(routes->topLevelItem(1)->text(5), panes[2]);
+        routes->setCurrentItem(routes->topLevelItem(1));
+        QVERIFY(remove->isEnabled() && !button("setupBind")->isEnabled());
+        refresh->click();
+        QTRY_VERIFY(remove->isEnabled());
+        QCOMPARE(routes->currentItem()->text(0), "beacon");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".setup-saved.png", "PNG"));
+        remove->click();
+        auto *prompt = QApplication::activeModalWidget();
+        QVERIFY(prompt && prompt->objectName() == "setupReview");
+        auto *proof = prompt->findChild<QPlainTextEdit *>("setupProof");
+        QVERIFY(proof->toPlainText().contains("beacon") && proof->toPlainText().contains(panes[2]));
+        puts("forget-ready");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("other-changed"));
+        prompt->findChild<QPushButton *>("setupConfirm")->click();
+        QTRY_VERIFY(refresh->isEnabled() && status->text().contains("not confirmed"));
+        QCOMPARE(routes->topLevelItemCount(), 1);
+        QVERIFY(remove->isEnabled() && routes->currentItem()->text(0) == "beacon");
+        remove->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() != dialog);
+        QApplication::activeModalWidget()->findChild<QPushButton *>("setupConfirm")->click();
+        QTRY_VERIFY(refresh->isEnabled() && identity->text().contains("No matches saved"));
+        QVERIFY(!remove->isEnabled() && !button("setupCopy")->isEnabled() && !routes->topLevelItemCount());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), profile);
+        QVERIFY(draft->toPlainText().contains("# private work"));
+    }
+
     void compareSetups()
     {
         auto desk = makeDesk({}, false);
@@ -22730,6 +22799,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "backgroundInput"});
     if (test.panes == QStringList{"--scenes"})
         return QTest::qExec(&test, QStringList{app.applicationName(), "paletteContrast", "scenes"});
+    if (test.panes.size() == 4 && test.panes.first() == "--saved-matches")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "savedMatches"});
     if (test.panes.size() == 2 && test.panes.first() == "--setups")
         return QTest::qExec(&test, QStringList{app.applicationName(), "compareSetups"});
     if (test.panes.size() == 2 && test.panes.first() == "--profile-conflict")

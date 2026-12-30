@@ -2,6 +2,7 @@
 #include "guide.h"
 #include "fetch.h"
 #include "confirm_choice.h"
+#include "tree_place.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -43,6 +44,7 @@ QTreeWidget *table(const QString &name, const QStringList &columns, QWidget *par
     tree->setRootIsDecorated(false);
     tree->setHeaderLabels(columns);
     tree->setUniformRowHeights(true);
+    tree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     tree->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     tree->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     return tree;
@@ -57,8 +59,9 @@ void addRoutes(QTreeWidget *routes, const QJsonArray &entries)
 {
     for (const auto &v : entries) {
         const auto row = v.toObject(), r = row["route"].toObject();
-        new QTreeWidgetItem(routes, {r["id"].toString(), row["state"].toString(), r["place"].toString(),
+        auto *item = new QTreeWidgetItem(routes, {r["id"].toString(), row["state"].toString(), r["place"].toString(),
             r["workspace"].toString(), r["entry"].toString(), row["project"].toString()});
+        item->setData(0, Qt::UserRole, r);
     }
 }
 
@@ -104,6 +107,7 @@ public:
         tabs->addTab(device, "This device");
         local->addWidget(note("Local · " + QSysInfo::machineHostName() + " · Saved profile, not the Settings draft. "
                               "Only a route with place = local can use a project here. Add directories in Projects first."));
+        identity->setObjectName("setupIdentity");
         local->addWidget(identity);
         routes->setAccessibleName("Private local workspace matches");
         local->addWidget(routes, 1);
@@ -115,8 +119,7 @@ public:
         controls->addWidget(bind);
         controls->addWidget(remove);
         local->addLayout(controls);
-        local->addWidget(note("Report preview · Includes the profile fingerprint, time, default shell choice, layout support, route IDs "
-                              "and directory status. Check for private names before copying. No paths, project IDs or binding records."));
+        local->addWidget(reportNote);
         preview->setReadOnly(true);
         preview->setTabChangesFocus(true);
         preview->setObjectName("setupPreview");
@@ -171,9 +174,17 @@ private:
     void pending(bool value)
     {
         busy = value;
+        if (!busy) {
+            const bool available = !report.isEmpty();
+            for (int column : {2, 3, 4}) routes->setColumnHidden(column, !available);
+            projects->setVisible(available);
+            bind->setVisible(available);
+            reportNote->setVisible(available);
+            preview->setVisible(available);
+            copy->setVisible(available);
+        }
         for (auto *button : {pasteA, pasteB, refresh, copy, useLocal})
             button->setEnabled(!busy);
-        refresh->setEnabled(!busy && !instance.isEmpty());
         copy->setEnabled(!busy && !report.isEmpty());
         useLocal->setEnabled(copy->isEnabled() && !localA);
         routes->setEnabled(!busy);
@@ -181,8 +192,37 @@ private:
         selection();
     }
 
+    void addMatches(const QJsonObject &matches, const QString &state)
+    {
+        for (auto it = matches.begin(); it != matches.end(); ++it) {
+            const auto project = it.value().toString();
+            auto *row = new QTreeWidgetItem(routes, {it.key(), state, {}, {}, {}, project});
+            row->setData(0, Qt::UserRole, QStringList{it.key(), project});
+        }
+    }
+
     void load(const QString &message = {})
     {
+        const auto *row = routes->currentItem();
+        const auto selected = row && row->isSelected() ? row->data(0, Qt::UserRole) : QVariant();
+        const auto loaded = [this, message, selected, place = TreePlace::capture(routes), first = !observed] {
+            observed = true;
+            QTreeWidgetItem *match = nullptr;
+            if (first && !report.isEmpty()) match = routes->topLevelItem(0);
+            else if (selected.isValid()) {
+                for (int i = 0; i < routes->topLevelItemCount(); ++i) {
+                    auto *item = routes->topLevelItem(i);
+                    if (item->data(0, Qt::UserRole) == selected) { match = item; break; }
+                }
+            }
+            routes->setCurrentItem(match);
+            place.restore(routes);
+            status->setText(!message.isEmpty() ? message : selected.isValid() && !match ?
+                "The previous match changed or disappeared. Select a row again." :
+                report.isEmpty() ? "Saved matches only. You can still compare two pasted reports." : "Local observation refreshed.");
+            display();
+            pending(false);
+        };
         pending(true);
         routes->clear();
         projects->clear();
@@ -194,11 +234,10 @@ private:
         if (localA)
             display();
         status->setText("Checking the saved profile and this device…");
-        if (instance.isEmpty())
-            return unavailable();
-        fetch(this, QStringList{"route", "details"} + guard, [this, message](const QJsonObject &data) {
+        if (instance.isEmpty()) return savedOnly(loaded);
+        fetch(this, QStringList{"route", "details"} + guard, [this, loaded](const QJsonObject &data) {
             if (data["instance"] != instance || !data["report"].isObject() || !data["routes"].isArray())
-                return unavailable();
+                return savedOnly(loaded);
             revision = data["revision"].toString();
             report = data["report"].toObject();
             preview->setPlainText(QString::fromUtf8(QJsonDocument(report).toJson(QJsonDocument::Compact)));
@@ -208,22 +247,29 @@ private:
                 projects->addItem(p["root"].toString(), p["id"].toString());
             }
             addRoutes(routes, data["routes"].toArray());
-            const auto removed = data["removed"].toObject();
-            for (auto it = removed.begin(); it != removed.end(); ++it)
-                new QTreeWidgetItem(routes, {it.key(), "removed route", {}, {}, {}, it.value().toString()});
-            if (routes->topLevelItemCount())
-                routes->setCurrentItem(routes->topLevelItem(0));
-            status->setText(message.isEmpty() ? "Local observation refreshed." : message);
-            display();
-            pending(false);
+            addMatches(data["removed"].toObject(), "removed route");
+            loaded();
         });
     }
 
-    void unavailable()
+    void savedOnly(std::function<void()> loaded)
     {
-        identity->setText("Local profile, project catalog or private matches unavailable. Nothing is assumed empty.");
-        status->setText("Local lookup unavailable. You can still paste two reports.");
-        pending(false);
+        // This local read does not depend on a host, profile or checkout.
+        // Never turn private bindings into a readiness report.
+        fetch(this, {"route", "saved"}, [this, loaded = std::move(loaded)](const QJsonObject &data) {
+            if (!data["bindings"].isObject()) {
+                identity->setText("Local report and saved matches unavailable. Nothing is assumed empty.");
+                status->setText("Check private storage. You can still paste two reports.");
+                pending(false);
+                return;
+            }
+            revision = data["revision"].toString();
+            const auto matches = data["bindings"].toObject();
+            identity->setText(matches.isEmpty() ? "Local report unavailable. No matches saved on this device." :
+                "Local report unavailable. These are private saved matches, not verified routes or available directories.");
+            addMatches(matches, "Not checked");
+            loaded();
+        });
     }
 
     void paste(bool first)
@@ -331,10 +377,12 @@ private:
     QJsonObject instance, report, left, right;
     QStringList guard;
     QString revision;
-    bool busy = false, localA = true;
+    bool busy = false, localA = true, observed = false;
     QLabel *identity = note(), *summary = note(), *status = note();
     QTreeWidget *routes = routeTable();
     QTreeWidget *diff = table("setupDiff", {"Reported capability or route", "A", "B"});
+    QLabel *reportNote = note("Report preview · Includes the profile fingerprint, time, default shell choice, layout support, route IDs "
+                              "and directory status. Check for private names before copying. No paths, project IDs or binding records.");
     QPlainTextEdit *preview = new QPlainTextEdit;
     QComboBox *projects = new QComboBox;
     QPushButton *refresh = action("setupRefresh", "Refresh this device");

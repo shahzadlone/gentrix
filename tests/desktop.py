@@ -2225,6 +2225,64 @@ search_next = "ctrl+j"
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(json.loads(self.cli('tabs'))['appearance']['theme'], 'Source')
 
+    def test_saved_matches_survive_a_broken_profile_without_claiming_readiness(self):
+        self.saved_matches('profile')
+
+    def test_saved_matches_can_be_forgotten_after_keeper_loss_without_restarting(self):
+        self.saved_matches('offline')
+
+    def test_damaged_matches_are_not_an_empty_local_report(self):
+        self.saved_matches('damaged')
+
+    def saved_matches(self, mode):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        source = (Path(__file__).resolve().parents[1] / 'examples/gentrix.toml').read_bytes()
+        profile.write_bytes(source.replace(b'"studio"', b'"local"').replace(b'"lab"', b'"local"'))
+        pane = self.cli('open', '--', '/bin/cat')
+        for route in ('atlas', 'beacon'):
+            folder = self.root / route / 'same'
+            folder.mkdir(parents=True)
+            project = self.cli('project-add', folder, json.loads(self.cli('project-review', folder))['review'])
+            plan = json.loads(self.cli('route', 'review', route, project))
+            self.cli('route', 'bind', route, project, plan['review'])
+        book = self.root / 'state/gentrix-desktop/route-bindings'
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--saved-matches', pane, project, mode],
+                      env=env, cwd=self.root, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'settings-ready')
+        if mode == 'offline':
+            runtime.stop(self.node)
+            runtime.stop(self.keeper)
+            folder.rename(self.root / 'missing')
+        elif mode == 'profile':
+            profile.write_bytes(b'schema = [')
+        else:
+            book.write_bytes(b'damaged')
+        before = profile.read_bytes()
+        (self.root / 'compare-now').touch()
+        if mode != 'damaged':
+            runtime.until(ui.stdout.fileno(), b'forget-ready')
+            saved = json.loads(self.cli('route', 'saved'))
+            self.assertEqual(saved['bindings']['beacon'], project)
+            self.cli('route', 'forget', 'atlas', saved['revision'])
+            (self.root / 'other-changed').touch()
+        output, _ = ui.communicate(timeout=20)
+        self.assertEqual(ui.returncode, 0, output.decode())
+        self.assertEqual(profile.read_bytes(), before)
+        if mode == 'damaged':
+            self.assertEqual(book.read_bytes(), b'damaged')
+        else:
+            self.assertEqual(json.loads(self.cli('route', 'saved'))['bindings'], {})
+        if mode == 'offline':
+            self.cli('list', failure='cannot connect')
+            self.assertFalse(folder.exists())
+        else:
+            self.assertEqual([row['target']['pane'] for row in json.loads(self.cli('list'))], [pane])
+
     def test_compare_setups_keeps_local_workspace_matches_out_of_shared_reports(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
