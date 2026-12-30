@@ -49,6 +49,16 @@ with open('delivered', 'wb', buffering=0) as record:
             dict(id=f'{i:032x}', kind='local', name='Duplicate', order=i) for i in range(10000, 0, -1)])))
         token = json.loads(self.cli('map', 'preview', path))['review']
         self.cli('map', 'import', path, token)
+        # Prepare a replacement library with the same labels but neither
+        # the selected entry nor its immediate successor. Publish it mid-visit.
+        book = self.root / 'state/gentrix-desktop/session-map'
+        book.rename(self.root / 'large-map')
+        path.write_text(json.dumps(dict(version=1, entries=[
+            dict(id=f'{i:032x}', kind='local', name='Duplicate', order=i) for i in (17, 43)])))
+        token = json.loads(self.cli('map', 'preview', path))['review']
+        self.cli('map', 'import', path, token)
+        book.rename(self.root / 'other-map')
+        (self.root / 'large-map').rename(book)
         self.run_reader('map', source)
         self.assertEqual(self.cli('capture', source), 'ab')
         self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
@@ -204,6 +214,20 @@ def map_journey(screen, desk, bus, events, source):
     move('Return', 5000, 1, 1)
     move('Escape', 5000, 5000, 10000)
     capture_desktop(screen, '.map.png')
+    Path('other-map').replace(Path(os.environ['XDG_STATE_HOME']) / 'gentrix-desktop/session-map')
+    events.drain()
+    type_keys(screen, ['F5'])
+    def notified():
+        events.drain()
+        return events.announcements
+    wait_for(notified, 'missing bookmark selection announcement')
+    (label, message), = events.announcements
+    assert message == 'Previous entry unavailable or hidden. Choose an entry to continue.', message
+    assert read_node(bus, label).name == message
+    capture_desktop(screen, '.map-lost.png')
+    move('Home', 17, 1, 2)
+    move('Down', 43, 2, 2)
+    assert events.announcements == [(label, message)]
     type_keys(screen, ['Escape'])
     desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
     screen.conn.sync()

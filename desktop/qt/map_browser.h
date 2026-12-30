@@ -49,7 +49,9 @@ public:
             const auto term = text.trimmed();
             if (term == filter) return;
             filter = term;
-            rebuild(nullptr, model.key(rows->currentIndex()));
+            // A deselected cursor is not authority to restore a bookmark.
+            const auto current = rows->currentIndex();
+            rebuild(nullptr, rows->selectionModel()->isSelected(current) ? model.key(current) : QString());
         });
         connect(rows, &QTreeView::collapsed, this, [this](const QModelIndex &index) {
             if (rebuilding) return;

@@ -1,4 +1,6 @@
 #include "session_map.h"
+#include "announce.h"
+#include "colors.h"
 #include "fetch.h"
 #include "map_browser.h"
 #include "palette.h"
@@ -10,6 +12,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QShortcut>
 #include <QTextDocument>
 #include <QVBoxLayout>
 #include <utility>
@@ -91,6 +94,13 @@ public:
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("mapDialog");
         setWindowTitle("Search · Import map");
+        // A focused list can have no current row after a refresh.
+        deskStyle(this, R"(
+            QTreeView, QLineEdit { border: 1px solid palette(mid); background: palette(base); color: palette(text);
+                                   selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
+            QLineEdit { padding: 5px; }
+            QTreeView:focus, QLineEdit:focus { border-color: palette(bright-text); }
+        )");
         resize(920, 620);
         auto *box = new QVBoxLayout(this);
         box->addWidget(note("Session Map v1 · Preview a local file before adding entries to this device. No launches, downloads or approvals. "
@@ -130,6 +140,10 @@ public:
 
         connect(close, &QPushButton::clicked, this, &SessionMap::reject);
         connect(refresh, &QPushButton::clicked, this, [this] { load({}, {}, true); });
+        refresh->setToolTip("Refresh the library · F5 in the list or filter");
+        auto *reload = new QShortcut(QKeySequence(Qt::Key_F5), rows, refresh, &QPushButton::click);
+        reload->setContext(Qt::WidgetWithChildrenShortcut);
+        reload->setAutoRepeat(false);
         connect(browse, &QPushButton::clicked, this, [this] {
             auto *picker = new QFileDialog(this, "Choose a Session Map", QDir::homePath(), "JSON files (*.json);;All files (*)");
             picker->setAttribute(Qt::WA_DeleteOnClose);
@@ -178,7 +192,9 @@ private:
         const bool local = !busy && !revision.isEmpty() && entry.value("kind") == "local" &&
             (!bindings.contains(id()) || !binding.isEmpty());
         const bool live = local && !instance.isEmpty();
-        rows->setEnabled(!busy);
+        // The previous snapshot remains navigable during an explicit refresh.
+        // No bookmark action is live until we have a fresh revision.
+        rows->setEnabled(!busy || refreshing);
         path->setEnabled(!busy);
         browse->setEnabled(!busy);
         preview->setEnabled(!busy && !path->text().isEmpty() && !path->text().contains(QChar::Null));
@@ -211,6 +227,7 @@ private:
             if (!isVisible())
                 return;
             busy = false;
+            refreshing = false;
             writing = false;
             controls();
             if (targeted && before != generation)
@@ -229,16 +246,25 @@ private:
         binding = {};
         details->clear();
         if (!preserve) scope->clear();
-        request({"map", "list"}, "Reading this device’s map…", [this, selected, receipt, preserve](const QJsonObject &data) {
+        refreshing = preserve;
+        request({"map", "list"}, preserve ? "Refreshing · Showing the previous list…" : "Reading this device’s map…",
+                [this, selected, receipt, preserve](const QJsonObject &data) {
             if (!data["entries"].isArray() || !data["bindings"].isObject())
                 return failed(data, receipt + "Library unavailable. Check private storage and refresh.");
             revision = data["revision"].toString();
             bindings = data["bindings"].toObject();
+            // Follow the latest choice, not the row that owned F5 at dispatch.
+            const bool hadSelection = preserve ? !entry.isEmpty() : !selected.isEmpty();
             if (preserve) rows->refresh(data);
             else rows->load(data, selected);
-            status->setText(receipt + (!selected.isEmpty() && id().isEmpty() ? "Previous entry unavailable or hidden. Choose an entry to continue."
-                : rows->empty() ? "No entries yet. Choose a file to preview."
-                : "Bookmarks are not checked for availability until you ask."));
+            if (hadSelection && entry.isEmpty()) {
+                const QString lost = "Previous entry unavailable or hidden. Choose an entry to continue.";
+                status->setText(receipt + lost);
+                announce(status, lost);
+            } else {
+                status->setText(receipt + (rows->empty() ? "No entries yet. Choose a file to preview."
+                    : "Bookmarks are not checked for availability until you ask."));
+            }
             if (preserve) return;
             if (!rows->empty())
                 rows->setFocus();
@@ -253,7 +279,7 @@ private:
         if (!reloaded && next == entry) return;
         ++visit;
         inspectDelay.stop();
-        status->clear();
+        if (!refreshing) status->clear();
         if (entry != next) scope->clear();
         entry = next;
         binding = {};
@@ -423,7 +449,7 @@ private:
     QJsonObject bindings, entry, binding;
     QTimer inspectDelay;
     quint64 generation = 0, visit = 0;
-    bool busy = false, writing = false;
+    bool busy = false, writing = false, refreshing = false;
     QLineEdit *path = new QLineEdit;
     MapBrowser *rows = new MapBrowser("mapTree", "Session Map library on this device");
     QPlainTextEdit *details = plain("mapDetails", "Portable entry and private bookmark");

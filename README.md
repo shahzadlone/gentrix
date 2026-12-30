@@ -451,7 +451,7 @@ The original file stays untouched. The library preserves nesting and sibling ran
 
 Use `Ctrl+F` in the library or preview to find a name, entry ID, Bay ID, kind or state. Matching branches open with their parent groups for context. Down or Enter moves to a match without opening a destination. A screen reader can check the name cell’s description for its position among the filtered siblings, parent, status and full entry ID. Escape in the list or filter clears the search and restores group folds. A hidden selection cannot be used for a bookmark. Clear the preview filter before importing: the action adds **all** new entries, not only matches.
 
-**Refresh** keeps your filter, group folds and place in the library even when entries are inserted above it. A pasted Gents scope stays only with the same entry. If the entry disappears or changes, choose a destination again. A refresh never focuses a terminal or resumes a session.
+**Refresh** (`F5` in the list or filter) keeps your filter, group folds and place in the library even when entries are inserted above it. Keep moving or typing while it reads. Bookmark actions wait for the new list. A pasted Gents scope stays only with the same entry. If the entry disappears or changes, the selection clears and a screen reader can announce the loss without reading the entry’s name or ID. Choose a destination again. A refresh never focuses a terminal or resumes a session.
 
 For a **local** entry, choose one private bookmark:
 
