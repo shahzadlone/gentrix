@@ -157,6 +157,31 @@ fn read_memory(client: &mut Client, target: Option<Target>) -> io::Result<Box<Me
     Ok(sample)
 }
 
+pub(super) fn alerts(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let after = match args {
+        [] => None,
+        [flag, value] if flag == "--after" => {
+            let number: u64 = value.parse().map_err(|_| invalid())?;
+            if number == 0 || number.to_string() != *value {
+                return Err(invalid());
+            }
+            Some(Revision(number))
+        }
+        _ => return Err(invalid()),
+    };
+    let report = match client.wait_pressure(after, &io::stdout())? {
+        Outcome::PressureAlerts(report) => report,
+        Outcome::Refused(reason) => return print_outcome(Outcome::Refused(reason)),
+        _ => return Err(invalid()),
+    };
+    if report.instance != client.instance() || report.revision <= after.unwrap_or_default() {
+        return Err(invalid());
+    }
+    let mut out = io::stdout().lock();
+    serde_json::to_writer(&mut out, &report)?;
+    writeln!(out)
+}
+
 pub(super) fn pressure(client: &mut Client, target: Option<Target>) -> io::Result<()> {
     let Outcome::Pressure(report) = tabs::checked(client, Action::Pressure { target })? else {
         return Err(invalid());

@@ -284,6 +284,15 @@ impl Keeper {
             }
             Action::Observe { tab } => return self.observe(tab),
             Action::Events { after, millis } => return self.events(after, millis),
+            Action::FollowPressure { instance, after } => {
+                if attached.is_some() {
+                    return Err(Refusal::Busy);
+                }
+                if instance != self.instance {
+                    return Err(Refusal::Stale);
+                }
+                return self.pressure.follow(instance, after, channel);
+            }
             Action::FollowEvents { after } => {
                 if attached.is_some() {
                     return Err(Refusal::Busy);

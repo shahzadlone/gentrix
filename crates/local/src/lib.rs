@@ -420,6 +420,7 @@ fn method(action: &Action) -> &'static str {
         Action::GentsTools(_) => "gents.tools",
         Action::Observe { .. } | Action::Events { .. } => "events.subscribe",
         Action::FollowEvents { .. } => "events.follow",
+        Action::FollowPressure { .. } => "pressure.follow",
         Action::WaitExit { .. } => "program.exit",
         Action::WaitOutput { .. } => "output.wait",
         Action::Open(_) => "run.open",
@@ -716,6 +717,7 @@ impl Channel {
             }) => self.methods.iter().any(|m| m == "pane.arrange"),
             Action::Follow { .. } => self.methods.iter().any(|m| m == "viewport.v1"),
             Action::FollowEvents { .. } => self.methods.iter().any(|m| m == "events.subscribe"),
+            Action::FollowPressure { .. } => self.methods.iter().any(|m| m == "run.pressure"),
             Action::History { styled: true, .. } | Action::Marked { styled: true, .. } => {
                 self.methods.iter().any(|m| m == "pane.styled")
             }
@@ -1000,6 +1002,7 @@ impl Peer {
                         | "run.resources"
                         | "run.memory"
                         | "run.pressure"
+                        | "pressure.follow"
                         | "pane.retention"
                         | "viewport.release"
                         | "viewport.cache"
@@ -1054,6 +1057,18 @@ impl Peer {
         self.exchange(action, &[], Some(Downstream::Protocol(client)))
     }
 
+    pub fn wait_pressure(
+        &mut self,
+        after: Option<Revision>,
+        consumer: BorrowedFd<'_>,
+    ) -> io::Result<Outcome> {
+        let action = Action::FollowPressure {
+            instance: self.instance,
+            after,
+        };
+        self.exchange(action, &[], Some(Downstream::Consumer(consumer)))
+    }
+
     pub fn wait_events(
         &mut self,
         after: EventCursor,
@@ -1080,7 +1095,10 @@ impl Peer {
         bytes: &[u8],
         downstream: Option<Downstream<'_>>,
     ) -> io::Result<Outcome> {
-        let follow = matches!(action, Action::Follow { .. } | Action::FollowEvents { .. });
+        let follow = matches!(
+            action,
+            Action::Follow { .. } | Action::FollowEvents { .. } | Action::FollowPressure { .. }
+        );
         if !self.channel.supports(&action) {
             return Ok(Outcome::Refused(Refusal::Unsupported));
         }

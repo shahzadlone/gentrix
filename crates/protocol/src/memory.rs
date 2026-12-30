@@ -122,3 +122,38 @@ pub struct PressureReport {
     pub host: PressureZone,
     pub groups: Option<Vec<GroupPressure>>,
 }
+
+// Alerts carry transitions, not fluctuating percentages. A missing group
+// denotes the host, not an unresolved task or an implicit selection.
+record!(AlertSignal {
+    signal: PressureSignal,
+    phase: PressurePhase,
+    since_ms: Revision,
+});
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AlertGroup {
+    pub device: Revision,
+    pub inode: Revision,
+    pub keeper: bool,
+    pub runs: Vec<RunId>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PressureAlert {
+    pub group: Option<AlertGroup>,
+    pub opened_ms: Revision,
+    pub critical: bool,
+    pub reasons: Vec<AlertSignal>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PressureAlerts {
+    pub instance: Instance,
+    pub revision: Revision,
+    pub sampled_ms: Revision,
+    pub alerts: Vec<PressureAlert>,
+}

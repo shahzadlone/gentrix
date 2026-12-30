@@ -332,6 +332,8 @@ Use `task:ID` instead of a pane ID for subsequent CLI operations. The child rece
 
 An episode is identified by the keeper instance, host or group device/inode, and `openedMs`. Reasons can join it or escalate it in place. `sinceMs` marks the start of the triggering interval. Missing evidence breaks continuity but does not clear an active warning. Read `unknown` separately from `disabled`. Each signal needs six continuous seconds to warn or escalate and twelve seconds of relief to clear. A gap over 3.5 seconds breaks dwell. No machine policy is changed and no warning guarantees time before a kill.
 
+For a changing desk, `gentrix pressure --alerts --instance BOOT KEEPER` returns the current warnings, once per host or group, with the affected run IDs. Use `--after REV` with that same instance to wait for a change in membership, reasons or severity. A closed reader cancels the wait. The result replaces the previous set; it is not an event log. A missing warning is not proof of recovery: a group can disappear or lose coverage. Requires `pressure.follow` and `run.pressure`.
+
 The initial local thresholds below are advisory, not a prediction of the machine’s OOM policy. `basisPoints` measures remaining capacity or newly stalled time in hundredths of a percent. Stall warnings use differences in cumulative PSI counters, not the fading ten-second average.
 
 | Signal | Warn | Critical | Relief |

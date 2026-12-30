@@ -607,6 +607,52 @@ raise SystemExit(13)
         self.assertEqual((final['exit'], final['eof']), (13, True))
         self.assertEqual([(r['state'], r['id']) for r in final['osc7501']], [('done', 'other')])
 
+    def test_pressure_alerts_are_instance_bound_and_quiet_wait_is_cancellable(self):
+        pane = self.cli('open', '--purpose', 'private-pressure', '--', '/bin/cat')
+        before = self.status(pane)
+        instance = before['target']['instance']
+        guard = ('--instance', instance['boot'], instance['keeper'])
+        for method in ['pressure.follow', 'run.pressure']:
+            with self.assertRaises(EOFError):
+                self.connect([method])(follow_pressure=dict(instance=instance))
+        peer = self.connect(['run.pressure', 'pressure.follow', 'view.attach'])
+        wrong = dict(instance, keeper='7' * 32)
+        self.assertEqual(peer(follow_pressure=dict(instance=wrong)), {'refused': 'stale'})
+        self.assertEqual(peer(follow_pressure=dict(instance=instance, after='999999999')), {'refused': 'gap'})
+        snapshot = peer(follow_pressure=dict(instance=instance))['pressure_alerts']
+        self.assertEqual(snapshot['instance'], instance)
+        peer(attach=dict(target=before['target']))
+        self.assertEqual(peer(follow_pressure=dict(instance=instance, after=snapshot['revision'])), {'refused': 'busy'})
+        self.cli('pressure', '--alerts', failure='Gentrix · local runtime')
+        self.cli('pressure', '--alerts', '--after', '01', *guard, failure='Gentrix · local runtime')
+        self.cli('pressure', '--alerts', '--after', '999999999', *guard, failure='Gap')
+        args = ('pressure', '--alerts')
+        raw = self.cli(*args, *guard)
+        self.assertNotIn('private-pressure', raw)
+        self.assertNotIn(pane, raw)
+        live = json.loads(raw)
+        self.assertEqual(live['instance'], instance)
+        self.assertGreaterEqual(int(live['revision']), int(snapshot['revision']))
+        # An actual host event can legitimately win the race with closing
+        # the reader. In that case wait on its new revision instead.
+        for _ in range(3):
+            proc = sp.Popen([BIN / 'gentrix', *args, '--after', live['revision'], *guard],
+                            env=self.env, cwd=self.root, stdout=sp.PIPE, stderr=sp.DEVNULL)
+            self.addCleanup(stop, proc)
+            if select.select([proc.stdout], [], [], .15)[0]:
+                out, _ = proc.communicate(timeout=2)
+                self.assertEqual(proc.returncode, 0)
+                changed = json.loads(out)
+                self.assertGreater(int(changed['revision']), int(live['revision']))
+                live = changed
+                continue
+            proc.stdout.close()
+            self.assertNotEqual(proc.wait(timeout=2), 0)
+            break
+        else:
+            self.fail('pressure subscription did not sleep between samples')
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+
     def test_wait_change_is_scoped_cancellable_and_returns_just_one_page(self):
         left = self.cli('open', '--', '/bin/cat')
         tab = json.loads(self.cli('address', left))['tab']

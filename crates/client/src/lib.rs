@@ -58,6 +58,13 @@ impl Client {
     ) -> io::Result<Outcome> {
         self.peer.wait_events(after, consumer.as_fd())
     }
+    pub fn wait_pressure(
+        &mut self,
+        after: Option<Revision>,
+        consumer: &impl std::os::fd::AsFd,
+    ) -> io::Result<Outcome> {
+        self.peer.wait_pressure(after, consumer.as_fd())
+    }
     pub fn request(&mut self, action: Action) -> io::Result<Outcome> {
         self.peer.call(action, &[])
     }

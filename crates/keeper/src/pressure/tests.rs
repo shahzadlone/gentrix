@@ -1,6 +1,72 @@
 use super::*;
 use PressureSignal::*;
 
+#[test]
+fn shared_group_notifies_all_observers_only_on_episode_changes() {
+    use std::os::fd::AsRawFd;
+    let id = (Revision(3), Revision(4));
+    let first = RunId::new(1).unwrap();
+    let second = RunId::new(2).unwrap();
+    let levels: Levels = vec![id].into();
+    let monitor = Monitor::default();
+    let mut detector = Detector::default();
+    let mut publish = |t, available| {
+        let zone = detector.host(t, host(available, 90));
+        monitor.publish(Cut {
+            start_ms: Revision(t),
+            end_ms: Revision(t),
+            host: PressureZone {
+                unknown: vec![],
+                disabled: vec![],
+                episode: None,
+            },
+            keeper: Some(levels.clone()),
+            leaders: BTreeMap::from([(first, levels.clone()), (second, levels.clone())]),
+            groups: BTreeMap::from([(id, zone)]),
+        });
+        let state = monitor.0.lock().unwrap();
+        (state.revision.0, state.alerts.clone())
+    };
+    let awake = |fd: &std::fs::File| {
+        let mut pfd = libc::pollfd {
+            fd: fd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one initialized pollfd with a live descriptor.
+        unsafe { libc::poll(&mut pfd, 1, 0) == 1 }
+    };
+    assert_eq!(publish(0, 11).0, 1);
+    let listener = || monitor.0.lock().unwrap().changed.listen().unwrap();
+    let (a, b) = (listener(), listener());
+    for t in [2000, 4000] {
+        assert_eq!(publish(t, 10).0, 1);
+    }
+    assert!(!awake(&a) && !awake(&b));
+    let (revision, notices) = publish(6000, 9);
+    assert_eq!(revision, 2);
+    assert!(awake(&a) && awake(&b));
+    assert_eq!(notices.len(), 1);
+    let scope = notices[0].group.as_ref().unwrap();
+    assert!(scope.keeper);
+    assert_eq!(scope.runs, [first, second]);
+    let next = listener();
+    for t in [8000, 10000, 12000] {
+        assert_eq!(publish(t, 2).0, 2);
+    }
+    assert!(!awake(&next));
+    let (revision, critical) = publish(14000, 1);
+    assert!(awake(&next) && critical[0].critical);
+    assert_eq!(revision, 3);
+    assert_eq!(critical[0].opened_ms, notices[0].opened_ms);
+    for t in (16..=26).step_by(2) {
+        assert_eq!(publish(t * 1000, 60).0, 4);
+    }
+    let (revision, clear) = publish(28000, 80);
+    assert_eq!(revision, 5);
+    assert!(clear.is_empty());
+}
+
 fn host(ram: u64, swap: u64) -> HostMemory {
     HostMemory {
         total_bytes: Some(Revision(100)),

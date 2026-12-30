@@ -567,6 +567,10 @@ pub enum Action {
     FollowEvents {
         after: EventCursor,
     },
+    FollowPressure {
+        instance: Instance,
+        after: Option<Revision>,
+    },
     WaitExit {
         target: Target,
         millis: u32,
@@ -879,6 +883,7 @@ pub enum Outcome {
     Processes(Box<ProcessTree>),
     Memory(Box<MemorySample>),
     Pressure(Box<PressureReport>),
+    PressureAlerts(Box<PressureAlerts>),
     Reports(Box<ProgramReports>),
     Viewport(Box<Viewport>),
     Snapshot {

@@ -99,6 +99,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix resources [--instance BOOT KEEPER]  (compare local task samples without attaching)\n\
   gentrix memory [PANE [--target JSON]] [--instance BOOT KEEPER]  (host and keeper or task leader pressure)\n\
   gentrix pressure [PANE [--target JSON]] [--instance BOOT KEEPER]  (shared sustained memory warnings)\n\
+  gentrix pressure --alerts [--after REV] --instance BOOT KEEPER  (wait only for warning changes)\n\
   gentrix retention PANE [--actions] [--target JSON] | cache [--instance BOOT KEEPER]\n\
   gentrix release-cache PANE CACHED_FRAME EVICTIONS --target JSON  (encoded viewport only)\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
@@ -949,6 +950,12 @@ fn run() -> io::Result<()> {
         ("resources", []) => resources::run(&mut client)?,
         ("memory", []) => resources::memory(&mut client, None)?,
         ("pressure", []) => resources::pressure(&mut client, None)?,
+        ("pressure", [flag, args @ ..]) if flag == "--alerts" => {
+            if expected.is_none() {
+                return Err(invalid());
+            }
+            resources::alerts(&mut client, args)?;
+        }
         ("processes", []) => search::processes(&mut client, "")?,
         ("processes", [query]) => search::processes(&mut client, query)?,
         ("evidence", [task, args @ ..]) => search::evidence(&mut client, task, args)?,

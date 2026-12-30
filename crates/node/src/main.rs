@@ -813,7 +813,7 @@ fn main() -> io::Result<()> {
             let (request, bytes) = client.next_request()?;
             if matches!(
                 request.action,
-                Action::Follow { .. } | Action::FollowEvents { .. }
+                Action::Follow { .. } | Action::FollowEvents { .. } | Action::FollowPressure { .. }
             ) {
                 // This read does not touch the catalog. If the viewer goes
                 // away, drop the upstream stream rather than leave it asleep.
