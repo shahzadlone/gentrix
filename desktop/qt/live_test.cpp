@@ -2,6 +2,7 @@
 #include "colors.h"
 #include "scene.h"
 #include "lifecycle.h"
+#include "park.h"
 #include "memory_strip.h"
 #include "pressure.h"
 #include "palette.h"
@@ -7665,7 +7666,7 @@ private slots:
         connect(transition, &QAbstractAnimation::stateChanged, transition, [transition](auto state) {
             if (state == QAbstractAnimation::Running) transition->pause();
         });
-        for (const auto &name : {"Enter space", "Park tab", "Recover tab"}) {
+        for (const auto &name : {"Enter space", "Park tab", "Recover tab", "End tab"}) {
             kind->setCurrentText(name);
             QCOMPARE(transition->state(), QAbstractAnimation::Paused);
             QCOMPARE(transition->startValue().toDouble(), name == QString("Recover tab") ? 1. : 0.);
@@ -9164,6 +9165,9 @@ private slots:
             confirm->click();
             QTRY_VERIFY2_WITH_TIMEOUT(status->text().contains("does not prove exit"), qPrintable(status->text()), 3000);
             QVERIFY(status->text().contains("gentrix emergency-inspect") && status->text().contains(panes[i]));
+            QCOMPARE(members->topLevelItem(0)->text(4), "Active");
+            QCOMPARE(members->topLevelItem(0)->text(5), "requested");
+            QVERIFY(!dialog->findChild<QWidget *>("endMap"));
             QVERIFY(!confirm->isEnabled());
             if (!capture.isEmpty() && temporary)
                 QVERIFY(dialog->grab().save(capture + ".emergency-result.png", "PNG"));
@@ -9278,12 +9282,29 @@ private slots:
         QCOMPARE(members->topLevelItemCount(), 1);
         QCOMPARE(members->topLevelItem(0)->text(0), panes[1]);
         QVERIFY(members->topLevelItem(0)->text(4).contains("18"));
+        auto *map = dialog->findChild<QWidget *>("endMap");
+        QVERIFY(map && map->isVisible());
+        auto *effect = map->findChild<QVariantAnimation *>("endTransition");
+        QVERIFY(effect && effect->state() == QAbstractAnimation::Stopped);
+        const auto before = map->grab().toImage();
+        connect(effect, &QAbstractAnimation::stateChanged, effect, [effect](auto state) {
+            if (state == QAbstractAnimation::Running) effect->pause();
+        });
         QVERIFY(!confirm->isEnabled() && !dialog->findChild<QPushButton *>("stopInspect"));
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".remove.png", "PNG"));
         saved->click();
         QTest::mouseClick(confirm, Qt::LeftButton);
         QTRY_VERIFY(status->text().contains("Pane removed") && status->text().contains("Operation "));
+        QCOMPARE(members->topLevelItem(0)->text(4), "Exited · 18");
+        QCOMPARE(members->topLevelItem(0)->text(5), "Removed");
+        QCOMPARE(effect->state(), QAbstractAnimation::Paused);
+        effect->setCurrentTime(effect->duration() / 2);
+        const auto halfway = map->grab().toImage();
+        const QRect sibling(0, 0, before.width() / 2, before.height());
+        QVERIFY(halfway != before && halfway.copy(sibling) == before.copy(sibling));
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".removed.png", "PNG"));
         QTest::keyClick(dialog, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -9527,7 +9548,8 @@ private slots:
                 QVERIFY(update(4, {run, absent}));
                 confirm->click();
                 QTRY_VERIFY(state->text().contains("does not prove exit"));
-                QCOMPARE(members->topLevelItem(0)->text(4), "requested");
+                QCOMPARE(members->topLevelItem(0)->text(4), "Active");
+                QCOMPARE(members->topLevelItem(0)->text(5), "requested");
             }
             cancel->click();
             QTRY_COMPARE(modal(), warning);
@@ -9639,7 +9661,9 @@ private slots:
             QVERIFY(status->text().contains("Stop refused"));
         } else {
             QVERIFY(status->text().contains("does not prove exit") && status->text().contains("stays open"));
-            QCOMPARE(members->topLevelItem(0)->text(4), "requested");
+            QCOMPARE(members->topLevelItem(0)->text(4), "Active");
+            QCOMPARE(members->topLevelItem(0)->text(5), "requested");
+            QVERIFY(!dialog->findChild<QWidget *>("endMap"));
         }
         cancel->click();
         if (panes[0] != "approved")
@@ -9656,6 +9680,11 @@ private slots:
 
     void shelfEnd()
     {
+        const auto partial = endReport({{"hold", QJsonObject{{"operation", panes[4]}}},
+                                        {"stops", QJsonArray{QJsonObject{{"state", "requested"}}, QJsonObject{{"state", "unknown"}},
+                                                             QJsonObject{{"state", "blocked"}}}}});
+        QVERIFY(!partial.ended && partial.text.contains("remains parked") && partial.text.contains("Unknown: 1") &&
+                partial.text.contains("Blocked: 1") && partial.text.contains("does not prove exit"));
         auto desk = makeDesk({}, false);
         desk->resize(1260, 820);
         desk->show();
@@ -9665,6 +9694,8 @@ private slots:
         QPushButton *cancel = nullptr, *confirm = nullptr;
         QCheckBox *saved = nullptr;
         QLabel *status = nullptr;
+        QVariantAnimation *effect = nullptr;
+        QWidget *map = nullptr;
         const auto review = [&] {
             desk->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -9673,7 +9704,8 @@ private slots:
             QTRY_VERIFY(QApplication::activeModalWidget());
             auto *end = QApplication::activeModalWidget()->findChild<QPushButton *>("shelfEnd");
             QTRY_VERIFY(end && end->isEnabled());
-            QTest::mouseClick(end, Qt::LeftButton);
+            end->setFocus();
+            QTest::keyClick(end, Qt::Key_Return);
             QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "endDialog");
             dialog = QApplication::activeModalWidget();
             cancel = dialog->findChild<QPushButton *>("endCancel");
@@ -9682,6 +9714,14 @@ private slots:
             status = dialog->findChild<QLabel *>("endStatus");
             QVERIFY(cancel && confirm && saved && status && !confirm->isEnabled());
             QTRY_VERIFY(cancel->hasFocus() && cancel->isDefault());
+            map = dialog->findChild<QWidget *>("endMap");
+            QVERIFY(map && map->isVisible() && map->testAttribute(Qt::WA_TransparentForMouseEvents));
+            QVERIFY(QAccessible::queryAccessibleInterface(map)->state().invisible);
+            effect = map->findChild<QVariantAnimation *>("endTransition");
+            QVERIFY(effect && effect->state() == QAbstractAnimation::Stopped);
+            connect(effect, &QAbstractAnimation::stateChanged, effect, [effect](auto state) {
+                if (state == QAbstractAnimation::Running) effect->pause();
+            });
         };
         review();
         if (panes[0] == "denied") {
@@ -9697,14 +9737,19 @@ private slots:
         QCOMPARE(members->topLevelItem(1)->text(0), panes[2]);
         QVERIFY(members->topLevelItem(0)->text(1).endsWith("/cat"));
         QVERIFY(members->topLevelItem(1)->text(4).contains("23"));
+        QVERIFY(status->text().contains("1 active · 1 exited"));
+        QSignalSpy canceled(effect, &QAbstractAnimation::stateChanged);
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".end.png", "PNG"));
         QTest::keyClick(cancel, Qt::Key_Return);
         QTRY_VERIFY(!QApplication::activeModalWidget());
+        QVERIFY(canceled.isEmpty());
         review();
         QTRY_VERIFY(saved->isEnabled());
+        const auto before = map->grab().toImage();
         QTest::keyClick(saved, Qt::Key_Space);
+        QCOMPARE(effect->state(), QAbstractAnimation::Stopped);
         QVERIFY(confirm->isEnabled());
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".end-checked.png", "PNG"));
@@ -9726,17 +9771,36 @@ private slots:
         QTRY_VERIFY(cancel->isEnabled() && status->text().contains("Operation "));
         if (panes[0] == "disconnect") {
             QVERIFY(status->text().contains("result unknown") && !confirm->isEnabled());
+            QCOMPARE(effect->state(), QAbstractAnimation::Stopped);
+            QCOMPARE(map->grab().toImage(), before);
             QTest::mouseClick(cancel, Qt::LeftButton);
             QVERIFY(shelf->isVisible());
             return;
         }
         if (panes[0] == "stale") {
             QVERIFY(status->text().contains("End refused"));
+            QCOMPARE(effect->state(), QAbstractAnimation::Stopped);
+            QCOMPARE(map->grab().toImage(), before);
         } else {
             members = dialog->findChild<QTreeWidget *>("endMembers");
-            QCOMPARE(members->topLevelItem(0)->text(4), QString("requested"));
-            QCOMPARE(members->topLevelItem(1)->text(4), QString("exited"));
-            QVERIFY(status->text().contains("does not prove exit"));
+            QCOMPARE(members->topLevelItem(0)->text(4), "Active");
+            QCOMPARE(members->topLevelItem(1)->text(4), "Exited · 23");
+            QCOMPARE(members->topLevelItem(0)->text(5), "requested");
+            QCOMPARE(members->topLevelItem(1)->text(5), "exited");
+            QVERIFY(status->text().contains("does not prove exit") && status->text().contains("Already exited: 1"));
+            const auto mode = desk->findChild<DeskScene *>("deskScene")->effectiveMotion();
+            if (mode == "Still") {
+                QCOMPARE(effect->state(), QAbstractAnimation::Stopped);
+            } else {
+                QCOMPARE(effect->state(), QAbstractAnimation::Paused);
+                if (mode == "Subtle") QCOMPARE(effect->duration(), 95);
+                effect->setCurrentTime(effect->duration() / 2);
+                if (!capture.isEmpty())
+                    QVERIFY(dialog->grab().save(capture + ".ended-" + mode + ".png", "PNG"));
+            }
+            QVERIFY(before != map->grab().toImage());
+            desk->findChild<DeskScene *>("deskScene")->configure({{"motion", "Still"}});
+            QCOMPARE(effect->state(), QAbstractAnimation::Stopped);
         }
         QTest::mouseClick(cancel, Qt::LeftButton);
         QTRY_VERIFY(!shelf->isVisible());

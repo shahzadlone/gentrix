@@ -1,6 +1,8 @@
 #include "announce.h"
 #include "colors.h"
 #include "park.h"
+#include "lifecycle.h"
+#include "scene.h"
 #include "terminal.h"
 #include "gentrix.h"
 
@@ -12,6 +14,7 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QPainter>
 #include <QPointer>
 #include <QPushButton>
 #include <QSocketNotifier>
@@ -24,12 +27,88 @@
 #include <unistd.h>
 #include <utility>
 
+EndReport endReport(const QJsonObject &changed)
+{
+    const bool ended = changed["hold"].isNull();
+    QString text = ended ? "Tab ended." : "Partial result. Tab remains parked.";
+    int requested = 0, exited = 0, blocked = 0, unknown = 0;
+    for (const auto &value : changed["stops"].toArray()) {
+        const auto state = value.toObject()["state"].toString();
+        if (state == "requested") ++requested;
+        else if (state == "exited") ++exited;
+        else if (state == "blocked") ++blocked;
+        else ++unknown;
+    }
+    if (exited) text += QString(" Already exited: %1.").arg(exited);
+    if (requested) text += QString(" Signals requested: %1. A requested signal does not prove exit.").arg(requested);
+    if (blocked) text += QString(" Blocked: %1.").arg(blocked);
+    if (unknown) text += QString(" Unknown: %1.").arg(unknown);
+    if (!ended) text += " Inspect each pane before taking further action.";
+    else if (requested) text += " Use gentrix wait for each pane.";
+    return {text, ended};
+}
+
 namespace {
+
+// A parked tab may have no live surface at all. Keep the cue on the exact
+// layout reviewed in this dialog, never on the foreground workspace.
+class ReviewDiagram final : public QWidget {
+public:
+    ReviewDiagram(ReviewMap map, const QString &pane) : map(std::move(map)), pane(pane)
+    {
+        setObjectName("endMap");
+        DeskScene::decorate(this);
+        setFixedSize(132, 66);
+        clock.setObjectName("endTransition");
+        connect(&clock, &QVariantAnimation::valueChanged, this, [this] { update(); });
+        connect(this->map.scene, &DeskScene::motionChanged, this, &ReviewDiagram::settle);
+    }
+
+    void removed()
+    {
+        committed = true;
+        update();
+        const auto &motion = map.scene->effectiveMotion();
+        if (isVisible() && !window()->isMinimized() && motion != "Still")
+            playRemoval(clock, motion == "Subtle");
+    }
+
+private:
+    void settle()
+    {
+        clock.stop();
+        update();
+    }
+    void hideEvent(QHideEvent *) override { settle(); }
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        const auto phase = !committed ? 0. : clock.state() == QAbstractAnimation::Stopped ? 1. : clock.currentValue().toDouble();
+        for (auto it = map.cells.cbegin(); it != map.cells.cend(); ++it) {
+            const auto &cell = it.value();
+            const auto tile = QRectF(cell.x() * width(), cell.y() * height(), cell.width() * width(),
+                                     cell.height() * height()).adjusted(2, 2, -2, -2);
+            if (tile.isEmpty()) continue;
+            if (!pane.isEmpty() && pane != it.key()) {
+                p.fillRect(tile, palette().shadow());
+                continue;
+            }
+            p.setPen(QPen(palette().windowText(), 1., Qt::DashLine));
+            p.drawRect(tile);
+            paintRemoval(p, tile, palette().linkVisited().color(), phase, map.scene->effectiveMotion() == "Subtle");
+        }
+    }
+    ReviewMap map;
+    const QString pane;
+    QVariantAnimation clock{this};
+    bool committed = false;
+};
 
 class EndDialog final : public QDialog {
 public:
     EndDialog(QWidget *parent, const QJsonObject &tab, const QString &space, QWidget *leaf = nullptr,
-              PaneReview effect = PaneReview::Stop, const QString &selected = {}, std::function<bool()> current = {})
+              PaneReview effect = PaneReview::Stop, const QString &selected = {}, ReviewMap map = {},
+              std::function<bool()> current = {})
         : QDialog(parent), tab(tab), removing(effect == PaneReview::Remove), emergency(effect == PaneReview::Emergency),
           pane(emergency ? tab["target"].toObject()["pane"].toString() : selected), current(std::move(current))
     {
@@ -62,10 +141,16 @@ public:
                           " · This pane stays open. Other jobs are not included."));
         path->setTextFormat(Qt::PlainText);
         path->setWordWrap(true);
-        box->addWidget(path);
+        auto *scope = new QHBoxLayout;
+        scope->addWidget(path, 1);
+        if (removing || pane.isEmpty()) {
+            diagram = new ReviewDiagram(std::move(map), pane);
+            scope->addWidget(diagram);
+        }
+        box->addLayout(scope);
         members->setObjectName("endMembers");
         members->setAccessibleName("Reviewed processes and results");
-        members->setHeaderLabels({"Pane", "Program", "PID", "Frame", "State"});
+        members->setHeaderLabels({"Pane", "Program", "PID", "Frame", "At review", "Result"});
         members->setRootIsDecorated(false);
         members->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         members->header()->setStretchLastSection(false);
@@ -295,7 +380,7 @@ private:
                     if (receipt["scope"] != tab || receipt["review"] != operation || receipt["durable"].toBool(true))
                         return lost();
                     const auto state = receipt["state"].toString();
-                    members->topLevelItem(0)->setText(4, state);
+                    members->topLevelItem(0)->setText(5, state);
                     finish("Emergency signal: " + state + ". No durable record. This does not prove exit. Check the original job.");
                 } else {
                     showResult(data["changed"].toObject());
@@ -316,15 +401,18 @@ private:
             lost();
             return;
         }
+        int active = 0;
         for (const auto &value : rows) {
             const auto row = value.toObject();
             const auto exit = row["exit"];
+            if (exit.isNull()) ++active;
             const auto state = exit.isNull() ? QString("Active") : QString("Exited · %1").arg(exit.toInt());
             new QTreeWidgetItem(members, {row["pane"].toString(), row["program"].toString("—"),
                                  QString::number(row["pid"].toInt()), row["frame"].toString(), state});
         }
-        status->setText(QString("Review valid for at most 60 seconds. Changed work blocks confirmation. Enter cancels.")
-                        + (emergency ? lookup() : QString()));
+        status->setText(QString("At review: %1 active · %2 exited. Unsaved work unknown.\n"
+                                "Review valid for at most 60 seconds. Changed work blocks confirmation. Enter cancels.")
+                        .arg(active).arg(rows.size() - active) + (emergency ? lookup() : QString()));
         saved->setEnabled(true);
     }
 
@@ -333,7 +421,8 @@ private:
         if (removing) {
             if (changed["tab"] != tab["id"] || changed["closed"] != pane || changed.contains("stops"))
                 return lost();
-            members->topLevelItem(0)->setText(4, "Removed");
+            members->topLevelItem(0)->setText(5, "Removed");
+            diagram->removed();
             finish("Pane removed. The other panes stay open. No signal sent.");
             return;
         }
@@ -349,17 +438,18 @@ private:
                 lost();
                 return;
             }
-            item->setText(4, stop["state"].toString());
         }
+        for (int i = 0; i < stops.size(); ++i)
+            members->topLevelItem(i)->setText(5, stops[i].toObject()["state"].toString());
         if (!pane.isEmpty()) {
-            const auto state = members->topLevelItem(0)->text(4);
+            const auto state = members->topLevelItem(0)->text(5);
             finish("Signal: " + state + ". The pane stays open. This does not prove exit. Check gentrix wait "
                    + pane + " 0 --exit. Use Resume input if the job is still running.");
             return;
         }
-        const QString state = changed["hold"].isObject() ? "Partial result. Tab remains parked. Inspect each pane."
-                                                          : "Tab ended.";
-        finish(state + " A requested signal does not prove exit. Use gentrix wait for each pane.");
+        const auto report = endReport(changed);
+        if (report.ended) diagram->removed();
+        finish(report.text);
     }
 
     const QJsonObject tab;
@@ -372,6 +462,7 @@ private:
     QByteArray line;
     QString operation;
     bool sent = false;
+    ReviewDiagram *diagram = nullptr;
     QTreeWidget *members = new QTreeWidget;
     QCheckBox *saved = new QCheckBox("I checked every pane and saved the work I need.");
     QLabel *status = new QLabel("Checking processes and the original hold…");
@@ -380,9 +471,9 @@ private:
 
 } // namespace
 
-void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space)
+void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space, ReviewMap map)
 {
-    new EndDialog(parent, tab, space);
+    new EndDialog(parent, tab, space, nullptr, PaneReview::Stop, {}, std::move(map));
 }
 
 void reviewEmergency(QWidget *parent, const QJsonObject &scope, const QString &space, QWidget *leaf)
@@ -391,8 +482,8 @@ void reviewEmergency(QWidget *parent, const QJsonObject &scope, const QString &s
 }
 
 void reviewPane(QWidget *parent, QWidget *leaf, const QJsonObject &tab, const QString &space, PaneReview effect,
-                const QString &pane, std::function<bool()> current)
+                const QString &pane, ReviewMap map, std::function<bool()> current)
 {
     if (pane.isEmpty() || (leaf && leaf->objectName() != pane)) return;
-    new EndDialog(parent, tab, space, leaf, effect, pane, std::move(current));
+    new EndDialog(parent, tab, space, leaf, effect, pane, std::move(map), std::move(current));
 }

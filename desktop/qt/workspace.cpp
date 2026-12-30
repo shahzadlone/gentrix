@@ -1663,7 +1663,7 @@ public:
                     auto *page = byId.value(id, cached.value(id));
                     auto *leaf = page ? page->findChild<QWidget *>(pane) : nullptr;
                     reviewPane(parent, leaf, tab, rows.value(space)->data(Qt::UserRole + 1).toString(),
-                               PaneReview::Stop, pane, std::move(current));
+                               PaneReview::Stop, pane, {}, std::move(current));
                     return true;
                 }
                 return false;
@@ -1880,7 +1880,8 @@ public:
                     tab["space"].toString(home));
             }, [this, home](const QJsonObject &tab) {
                 const auto *row = rows.value(tab["space"].toString(home));
-                reviewEnd(parked->window(), tab, row->data(Qt::UserRole + 1).toString());
+                reviewEnd(parked->window(), tab, row->data(Qt::UserRole + 1).toString(),
+                          reviewMap(tab, cached.value(tab["id"].toString())));
             });
         });
         reload = actions->add("Refresh");
@@ -2875,6 +2876,12 @@ private:
         }
     }
 
+    ReviewMap reviewMap(const QJsonObject &tab, const Page *page) const
+    {
+        return {pages->window()->findChild<DeskScene *>("deskScene"),
+                Page::regions(tab, page, QRectF(0, 0, 1, 1), {}, {})};
+    }
+
     void reviewMove(const QStringList &ids, const QString &initial)
     {
         if (!move->isEnabled() || ids.isEmpty() || fence.composing)
@@ -3434,7 +3441,7 @@ private:
                         active()->revision != tab["revision"].toString() || QApplication::activeModalWidget())
                         return;
                     reviewPane(leaf->window(), leaf, tab, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
-                               effect, leaf->objectName());
+                               effect, leaf->objectName(), effect == PaneReview::Remove ? reviewMap(tab, active()) : ReviewMap{});
                 };
                 page->bindButton(strip.add(id, page));
                 connect(page->button->pin, &QAction::triggered, this, &Workspace::controls);

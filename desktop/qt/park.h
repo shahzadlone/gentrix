@@ -1,4 +1,6 @@
 #pragma once
+#include <QHash>
+#include <QRectF>
 #include <QJsonObject>
 #include <QStringList>
 #include <functional>
@@ -20,10 +22,22 @@ struct ParkScope {
 };
 using ParkConfirmed = std::function<void(const ParkScope &, const QString &)>;
 
-void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space);
+// A validated End receipt may still leave the tab parked.
+struct EndReport {
+    QString text;
+    bool ended;
+};
+EndReport endReport(const QJsonObject &changed);
+
+class DeskScene;
+struct ReviewMap {
+    DeskScene *scene = nullptr;
+    QHash<QString, QRectF> cells;
+};
+void reviewEnd(QWidget *parent, const QJsonObject &tab, const QString &space, ReviewMap map);
 enum class PaneReview { Stop, Remove, Emergency };
 void reviewEmergency(QWidget *parent, const QJsonObject &scope, const QString &space, QWidget *leaf = nullptr);
 void reviewPane(QWidget *parent, QWidget *leaf, const QJsonObject &tab, const QString &space, PaneReview effect,
-                const QString &pane, std::function<bool()> current = {});
+                const QString &pane, ReviewMap map, std::function<bool()> current = {});
 
 void reviewPark(QWidget *parent, ParkScope scope, ParkConfirmed confirm);

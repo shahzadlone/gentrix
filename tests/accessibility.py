@@ -274,7 +274,7 @@ def review_journey(screen, desk, bus, events, source, tab, ended_pane=None):
         press('I checked every pane and saved the work I need.', 'toggle')
         assert announcements() == steps
         press('End now')
-        result = steps + ['Tab ended. A requested signal does not prove exit. Use gentrix wait for each pane.']
+        result = steps + ['Tab ended. Already exited: 1.']
         expect(result)
         capture_desktop(screen, '.ended.png')
         press('Close')

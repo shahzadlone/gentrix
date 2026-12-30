@@ -198,6 +198,35 @@ bool ShelfMotion::eventFilter(QObject *object, QEvent *event)
     return false;
 }
 
+void playRemoval(QVariantAnimation &clock, bool subtle)
+{
+    clock.setDuration(subtle ? 95 : 260);
+    clock.setStartValue(0.);
+    clock.setEndValue(1.);
+    clock.setEasingCurve(QEasingCurve::Linear);
+    clock.start();
+}
+
+void paintRemoval(QPainter &p, const QRectF &tile, const QColor &ink, double phase, bool subtle)
+{
+    if (tile.isEmpty() || phase >= 1.) return;
+    p.save();
+    p.setClipRect(tile, Qt::IntersectClip);
+    if (subtle || phase <= 0.) {
+        p.setOpacity(1. - phase);
+        p.fillRect(tile, ink);
+    } else {
+        // Short strips recede inside the affected cell. Nothing travels to
+        // the shelf and no pixels from the underlying terminal are sampled.
+        for (int i = 0; i < 12; ++i) {
+            const auto width = tile.width() * (1. - qBound(0., phase * 1.4 - (i * 7 % 12) / 30., 1.));
+            const auto dy = tile.height() / 12.;
+            p.fillRect(QRectF(tile.x(), tile.y() + i * dy, width, dy), ink);
+        }
+    }
+    p.restore();
+}
+
 void playSpaceEntry(QVariantAnimation &clock, bool subtle)
 {
     clock.setDuration(subtle ? 95 : 230);

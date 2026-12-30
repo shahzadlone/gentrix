@@ -37,6 +37,9 @@ struct ShelfShape {
     void paint(QPainter &p, const QColor &ink, double phase) const;
 };
 
+void playRemoval(QVariantAnimation &clock, bool subtle);
+void paintRemoval(QPainter &p, const QRectF &tile, const QColor &ink, double phase, bool subtle);
+
 void playSpaceEntry(QVariantAnimation &clock, bool subtle);
 void paintSpaceEntry(QPainter &p, const QRect &row, const QColor &ink, double phase, bool subtle, bool rtl);
 

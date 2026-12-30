@@ -133,7 +133,7 @@ Under `[appearance]`, set `theme` to one of the [34 palettes](design/palettes.js
 
 In **Expressive**, toggle **Pointer shadow** and **Caret echo** independently (`pointer_shadow` and `caret_echo`, both on by default). Subtle, Still and reduced motion suppress both effects without erasing your choices.
 
-In the appearance sample, choose **Cursor**, **Enter space**, **Park tab** or **Recover tab**. Use the arrows to move the cursor or compare before and after. **Replay** uses the selected motion preference. **Still** freezes only the example. These are sample shapes, not live tabs: no input is sent and no work is parked or recovered.
+In the appearance sample, choose **Cursor**, **Enter space**, **Park tab**, **Recover tab** or **End tab**. Use the arrows to move the cursor or compare before and after. **Replay** uses the selected motion preference. **Still** freezes only the example. These are sample shapes, not live tabs: no input is sent and no work is parked, recovered or ended.
 
 Traces use geometry only, in a focused terminal with input control. They require a live report of canonical PTY echo (`viewport.echo`). They stay off in raw or no-echo modes, including many interactive editors and shells, and with older hosts. Selection, composition, program mouse tracking and focus loss clear them. The PTY report is a snapshot, not a way to identify passwords.
 
@@ -722,6 +722,8 @@ The footer shows the confirmed operation ID. With **Expressive** motion the acti
 Select a whole tab and release Enter in the search field or results to recover it in its original space. If a program match arrives after your search, use Down to select it. Changing the search, scope or selection cancels a held action. Enter on a button operates that button, not the search result.
 
 **Review End now** opens a separate, irreversible review. Cancel is focused. Check each pane and save your work before confirming. If the scope is uncertain or changes, recover and inspect it instead. The receipt distinguishes a signal request from an observed exit. If the result is unknown, use `gentrix inspect OPERATION` before taking another action.
+
+**At review** keeps the original process state and exit code beside **Result**. The dashed cells in the review diagram mark the layout in scope. Their fill disappears only after a confirmed End or pane removal. A partial End leaves the tab parked. Check each result: an individual job may already have received a signal.
 
 For scripts, inspect `gentrix park-review TAB REV` and disconnect writers and size controllers first. `gentrix park TAB REV` holds the whole layout, including every split. Output continues but a new writer or resize requires recovery. `gentrix parked` shows the holds. Use `gentrix recover TAB REV HOLD_OPERATION` with the **parked** revision and original hold operation. Recovery restores eligibility for a new grant, never an old writer.
 

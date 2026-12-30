@@ -2761,13 +2761,16 @@ with open('typed', 'wb', buffering=0) as out:
     def test_uninstalled_client_cannot_stop_a_live_job(self):
         self.review_stop('denied')
 
-    def review_end(self, mode):
+    def review_end(self, mode, motion='Expressive', reduced=False):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text(f'schema=1\n[appearance]\nmotion="{motion}"\n')
         left = self.cli('open', '--', '/bin/cat')
         right = self.cli('split', left, 'below', '1', '--', '/bin/sh', '-c', 'echo final; exit 23')
         self.cli('wait', right, '3')
         tab = json.loads(self.cli('address', left))['tab']
         hold = json.loads(self.cli('park', tab, '2', 'unlimited'))['changed']['hold']['operation']
-        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_REDUCE_MOTION=str(int(reduced)))
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         with self.review_install(mode != 'denied') as desktop:
@@ -2796,6 +2799,12 @@ with open('typed', 'wb', buffering=0) as out:
 
     def test_desktop_end_distinguishes_signal_from_exit(self):
         self.review_end('approved')
+
+    def test_subtle_end_fades_the_reviewed_map_only(self):
+        self.review_end('approved', motion='Subtle')
+
+    def test_reduced_motion_end_keeps_the_receipt(self):
+        self.review_end('approved', reduced=True)
 
     def test_desktop_end_loses_to_concurrent_recovery(self):
         self.review_end('stale')

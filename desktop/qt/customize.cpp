@@ -35,7 +35,7 @@ constexpr const char *backgrounds[] = {"Matrix", "Aurora", "Constellation", "Rip
 
 class MotionSample final : public QWidget {
 public:
-    enum Kind { Cursor, Space, Park, Recover };
+    enum Kind { Cursor, Space, Park, Recover, End };
 
     MotionSample(QWidget *parent, DeskScene *scene) : QWidget(parent), scene(scene)
     {
@@ -75,6 +75,8 @@ public:
         const bool subtle = motion == "Subtle";
         if (kind == Space) {
             playSpaceEntry(clock, subtle);
+        } else if (kind == End) {
+            playRemoval(clock, subtle);
         } else {
             shape.regions = subtle ? QList<QRectF>{} : panes;
             shape.play(clock, subtle, kind == Recover, kind == Recover ? 1. : 0.);
@@ -112,6 +114,11 @@ private:
     QPoint position() const { return {start + step * 18, 63}; }
     static QPoint pointer(QPoint point) { return point + QPoint(8, -27); }
     void hideEvent(QHideEvent *) override { settle(); }
+    QRect sampleCell(const QRectF &r) const
+    {
+        return QRectF(shape.full.x() + shape.full.width() * r.x(), shape.full.y(),
+                      r.width() * shape.full.width(), shape.full.height()).toRect().adjusted(1, 0, -1, 0);
+    }
     void drawDesk(QPainter &p)
     {
         const auto colors = palette();
@@ -136,17 +143,26 @@ private:
                 paintSpaceEntry(p, row, ink, clock.currentValue().toDouble(), scene->effectiveMotion() == "Subtle", isRightToLeft());
             return;
         }
+        if (kind == End) {
+            label({170, 9, 86, 64}, after ? "Ended" : "Parked", false);
+            const auto phase = !after ? 0. : playing ? clock.currentValue().toDouble() : 1.;
+            for (const auto &pane : panes) {
+                const auto tile = sampleCell(pane);
+                p.setPen(QPen(colors.windowText(), 1., Qt::DashLine));
+                p.setBrush(Qt::NoBrush);
+                p.drawRect(tile);
+                paintRemoval(p, tile, colors.linkVisited().color(), phase, scene->effectiveMotion() == "Subtle");
+            }
+            return;
+        }
         const bool held = (kind == Park) == after;
         label(shape.target.toRect(), held ? "Parked · 1" : "Parked · 0", held);
         label({170, 9, 86, 30}, held ? "Held" : "2 panes", !held);
         if (held) {
             label(shape.full.toRect(), "Empty space", false);
         } else {
-            for (const auto &r : panes) {
-                const auto area = QRectF(shape.full.x() + shape.full.width() * r.x(), shape.full.y(),
-                                         r.width() * shape.full.width(), shape.full.height());
-                label(area.toRect().adjusted(1, 0, -1, 0), r.x() ? "B" : "A", false);
-            }
+            for (const auto &r : panes)
+                label(sampleCell(r), r.x() ? "B" : "A", false);
         }
         if (playing) {
             shape.folded = clock.currentValue().toDouble();
@@ -211,6 +227,7 @@ public:
         case MotionSample::Space: setAccessibleDescription("Left: Home. Right: Studio opens its launcher."); break;
         case MotionSample::Park: setAccessibleDescription("Left: one split tab. Right: both panes parked together."); break;
         case MotionSample::Recover: setAccessibleDescription("Left: a parked tab. Right: both panes restored together."); break;
+        case MotionSample::End: setAccessibleDescription("Left: a parked tab. Right: its layout has ended. No jobs are signaled."); break;
         }
     }
 
@@ -365,7 +382,7 @@ public:
         auto *example = new QComboBox;
         example->setObjectName("motionExample");
         example->setAccessibleName("Motion example");
-        example->addItems({"Cursor", "Enter space", "Park tab", "Recover tab"});
+        example->addItems({"Cursor", "Enter space", "Park tab", "Recover tab", "End tab"});
         connect(example, &QComboBox::currentIndexChanged, sample, &Sample::choose);
         actions->addWidget(example);
         action("sampleLeft", "←", "Move left or show before", [this] { sample->advance(-1); });
