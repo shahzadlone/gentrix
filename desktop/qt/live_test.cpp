@@ -5525,6 +5525,62 @@ private slots:
         QTRY_VERIFY(QFileInfo::exists("proof"));
     }
 
+    void linkedActivity()
+    {
+        const bool online = panes[1] == "online";
+        auto desk = makeDesk({}, true);
+        desk->resize(1200, 700);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *open = desk->findChild<QPushButton *>("openActivity");
+        QTRY_VERIFY(open->isEnabled());
+        open->click();
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskActivity");
+        auto *list = modal();
+        auto *rows = list->findChild<QTreeWidget *>("activityRows");
+        auto *field = list->findChild<QLineEdit *>("activityQuery");
+        auto *linked = list->findChild<QPushButton *>("linkedHistory");
+        auto *info = list->findChild<QPlainTextEdit *>("activityPreview");
+        QTRY_COMPARE(rows->topLevelItemCount(), 3);
+        for (int index : {2, 3}) {
+            const auto record = QJsonDocument::fromJson(panes[index].toUtf8()).object();
+            const auto task = record["task"].toString(), document = record["document"].toString();
+            field->setText(task);
+            auto *row = rows->currentItem();
+            QVERIFY(row && row->text(3) == "Other" && linked->isEnabled());
+            const auto summary = info->toPlainText();
+            QVERIFY(summary.contains(task) && !summary.contains(document));
+            linked->setFocus();
+            QTest::keyClick(linked, Qt::Key_Space);
+            QTRY_VERIFY(modal() && modal()->objectName() == "gentsLinked");
+            auto *link = modal();
+            auto *check = link->findChild<QPushButton *>("gentsCheckRequest");
+            auto *progress = link->findChild<QLabel *>("gentsLinkedStatus");
+            auto *details = link->findChild<QPlainTextEdit *>("gentsLinkedDetails");
+            QTRY_VERIFY(check->isEnabled());
+            const auto text = details->toPlainText();
+            QVERIFY(text.contains("task:" + task) && text.contains("Document: " + document));
+            QVERIFY(text.contains("Placement at review · Space: " + record["space"].toString()));
+            QVERIFY(text.contains("Session: " + record["session"].toString()));
+            QVERIFY(!text.contains("private-history-") && !text.contains("newer"));
+            QVERIFY(progress->text().contains("not been checked"));
+            check->click();
+            QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
+            QVERIFY2(progress->text().contains(online ? "Request: pending" : "status unknown"), qPrintable(progress->text()));
+            QCOMPARE(details->toPlainText(), text);
+            QVERIFY(!link->findChild<QPlainTextEdit *>("gentsMessageBody"));
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (index == 2 && !capture.isEmpty())
+                QVERIFY(link->grab().save(capture + (online ? ".activity-linked.png" : ".activity-offline.png"), "PNG"));
+            QTest::keyClick(link, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), list);
+            QCOMPARE(field->text(), task);
+            QCOMPARE(rows->currentItem(), row);
+            QCOMPARE(info->toPlainText(), summary);
+        }
+    }
+
     void linkedRecovery()
     {
         const bool online = panes[1] == "online";
@@ -5730,6 +5786,12 @@ private slots:
             close();
             QCOMPARE(field->text(), "split ri");
             QCOMPARE(rows->currentItem()->text(0), "Split right");
+            field->setText("Activity");
+            QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == "Activity");
+            explain->click();
+            inspect("private terminal claims");
+            QVERIFY(details->toPlainText().contains("gents.link_check") && !copy->isEnabled());
+            close();
             field->setText("nav park sec");
             QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == "navigation.park_seconds");
             explain->click();
@@ -9547,6 +9609,13 @@ private slots:
             QTRY_VERIFY(start && start->isEnabled() && start->isVisible());
             if (!temporary) {
                 auto *field = list->findChild<QLineEdit *>("activityQuery");
+                list->findChild<QPushButton *>("linkedHistory")->click();
+                auto *link = QApplication::activeModalWidget();
+                QVERIFY(link && link->objectName() == "gentsLinked");
+                QTRY_VERIFY(link->findChild<QLabel *>("gentsLinkedStatus")->text().contains("storage blocked"));
+                QVERIFY(!link->findChild<QPushButton *>("gentsCheckRequest")->isEnabled());
+                link->close();
+                QTRY_COMPARE(QApplication::activeModalWidget(), list);
                 QTest::mousePress(start, Qt::LeftButton);
                 // The first signal can already have ended the live pane.
                 // On the held pane, change the query but keep the same target.
@@ -11991,10 +12060,12 @@ private slots:
         QVERIFY(preview->toPlainText().contains(pane) && !preview->toPlainText().contains("private-screen"));
         auto *reports = dialog->findChild<QPushButton *>("activityReports");
         QVERIFY(!preview->toPlainText().contains("Continue?"));
+        auto *linked = dialog->findChild<QPushButton *>("linkedHistory");
+        QVERIFY(linked && linked->isEnabled());
         auto *copy = dialog->findChild<QPushButton *>("activityCopy");
         auto *emergency = dialog->findChild<QPushButton *>("emergencyStop");
         QApplication::clipboard()->setText("untouched");
-        for (auto *button : {reports, copy, jump, observer, emergency}) {
+        for (auto *button : {reports, linked, copy, jump, observer, emergency}) {
             QVERIFY(button->isEnabled());
             QTest::mousePress(button, Qt::LeftButton);
             select(button == emergency ? 4 : 3);
@@ -12022,7 +12093,7 @@ private slots:
         QCOMPARE(QApplication::activeModalWidget(), dialog);
         rows->clearSelection();
         QVERIFY(rows->currentItem() && preview->toPlainText().contains("Select a program"));
-        for (auto *button : {reports, copy, jump, observer, emergency}) QVERIFY(!button->isEnabled());
+        for (auto *button : {reports, linked, copy, jump, observer, emergency}) QVERIFY(!button->isEnabled());
         QTest::keyClick(rows, Qt::Key_C, Qt::ControlModifier);
         QCOMPARE(QApplication::clipboard()->text(), "untouched");
         refresh->click();
@@ -12037,6 +12108,14 @@ private slots:
         QTest::keyRelease(rows, Qt::Key_Enter);
         QCOMPARE(QApplication::activeModalWidget(), dialog);
         QVERIFY(!preview->toPlainText().contains("Continue?"));
+        linked->click();
+        auto *missing = QApplication::activeModalWidget();
+        QVERIFY(missing && missing->objectName() == "gentsLinked");
+        QTRY_VERIFY(missing->findChild<QLabel *>("gentsLinkedStatus")->text().contains("No saved history link"));
+        QCOMPARE(missing->findChild<QPlainTextEdit *>("gentsLinkedDetails")->toPlainText(), "task:" + task(2));
+        QVERIFY(!missing->findChild<QPushButton *>("gentsCheckRequest")->isEnabled());
+        QTest::keyClick(missing, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
         reports->click();
         auto *claims = QApplication::activeModalWidget();
         QVERIFY(claims && claims->objectName() == "programReports");
@@ -12386,11 +12465,20 @@ private slots:
         QVERIFY(!group->findChild<QPushButton *>("emergencyStop")->isVisible());
         QVERIFY(!group->findChild<QPushButton *>("activityObserver")->isVisible());
         QVERIFY(!group->findChild<QPushButton *>("activityReports")->isVisible());
+        auto *history = group->findChild<QPushButton *>("linkedHistory");
+        QVERIFY(history && history->isVisible() && history->isEnabled());
         QVERIFY(dismiss->isEnabled());
         query->setText(parked["task"].toString());
         QVERIFY(!dismiss->isEnabled());
         auto *row = rows->currentItem();
         QVERIFY(row && row->text(2) == "Parked" && row->text(3) == "Other");
+        history->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsLinked");
+        QTRY_VERIFY(modal()->findChild<QLabel *>("gentsLinkedStatus")->text().contains("No saved history link"));
+        QCOMPARE(modal()->findChild<QPlainTextEdit *>("gentsLinkedDetails")->toPlainText(), "task:" + parked["task"].toString());
+        modal()->close();
+        QTRY_COMPARE(modal(), group);
+        QCOMPARE(rows->currentItem(), row);
         QVERIFY(!group->findChild<QPushButton *>("activityJump")->isEnabled());
         QTest::keyPress(query, Qt::Key_Return);
         query->clear();
@@ -17538,6 +17626,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "scopedListNavigation"});
     if (test.panes.size() == 2 && test.panes.first() == "--watch-activity")
         return QTest::qExec(&test, QStringList{app.applicationName(), "watchActivityEvents"});
+    if (test.panes.size() == 4 && test.panes.first() == "--linked-activity")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "linkedActivity"});
     if (test.panes.size() == 6 && test.panes.first() == "--activity")
         return QTest::qExec(&test, QStringList{app.applicationName(), "programActivity"});
     if (test.panes.size() == 4 && test.panes.first() == "--observer")

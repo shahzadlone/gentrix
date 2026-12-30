@@ -1901,8 +1901,8 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
     details->setAccessibleName("Recorded history reference");
     details->setPlainText("task:" + task);
     box->addWidget(details, 1);
-    auto *note = new QLabel("Check request reads status only. Nothing is resumed, approved or submitted. "
-                            "Verify task completion and external effects separately.");
+    auto *note = new QLabel("A saved Gents link is a return point, not proof of what ran in this terminal. "
+                            "Check request reads status only. Nothing is resumed or submitted. Verify task completion separately.");
     note->setWordWrap(true);
     box->addWidget(note);
     auto *bar = new QHBoxLayout;
@@ -1930,7 +1930,10 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
         const auto entry = link["entry"].toObject();
         if (link["task"] != task || link["target"] != target || entry["scope"].toObject().isEmpty() ||
             entry["documentId"].toString().isEmpty() || entry["requestId"].toString().isEmpty() || entry["createdAt"].toString().isEmpty()) {
-            status->setText(link["refused"] == "missing" ? "No saved history link for this task. No session guessed." :
+            const auto refusal = link["refused"].toString();
+            status->setText(refusal == "missing" ? "No saved history link for this task. No session guessed." :
+                            refusal == "storage_blocked" ? "Private storage blocked. Check Data health before looking up this task again." :
+                            refusal == "unsupported" ? "This host does not support saved Gents links. No session guessed." :
                             "Cannot verify the saved reference. No other session was selected.");
             return;
         }

@@ -8,6 +8,7 @@
 #include "fetch.h"
 #include "keys.h"
 #include "list_activation.h"
+#include "palette.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QDialog>
@@ -256,6 +257,14 @@ public:
         activation.bind(reports, [this] {
             if (const auto *item = current(); loaded && item)
                 new Reports(this, item->ticket);
+        });
+        linked->setObjectName("linkedHistory");
+        linked->setAutoDefault(false);
+        linked->setToolTip("Look up this task’s saved Gents reference, not a terminal claim. No provider read.");
+        heading->addWidget(linked);
+        activation.bind(linked, [this] {
+            const auto &ticket = current()->ticket;
+            inspectGentsLink(this, this->instance, ticket.task, ticket.target);
         });
         watch->setObjectName("activityWatchOpen");
         watch->setToolTip("Watch all tabs in a separate read-only window from this snapshot");
@@ -525,6 +534,9 @@ private:
         copy->setEnabled(item);
         const bool lost = item && item->group == Unavailable;
         reports->setEnabled(loaded && item && !lost);
+        // Saved references survive the terminal owner. They do not attest
+        // to the identity of a program that wrote to this terminal.
+        linked->setEnabled(item);
         go->setEnabled(item && item->active);
         observer->setEnabled(go->isEnabled() && !lost);
         observer->setVisible(!recovery && (!item || (item->active && !lost)));
@@ -553,6 +565,7 @@ private:
     QPlainTextEdit *preview = new QPlainTextEdit;
     QString resume;
     QPushButton *reports = new QPushButton("Program reports…");
+    QPushButton *linked = new QPushButton("Linked history…");
     QPushButton *watch = new QPushButton("Watch…");
     QPushButton *refresh = new QPushButton("Refresh");
     QPushButton *copy = new QPushButton("Copy task address");

@@ -258,8 +258,23 @@ class Gents(runtime.LocalDesk):
         self.assertEqual([self.query('sessions', 'show', n)['request_count'] for n in names], [2, 1])
         legacy = Events.connect(self, ['run.inspect'])
         self.assertEqual(legacy(inspect=dict(operation=plan['request']['operation'])), {'refused':'unsupported'})
+        def activity(mode):
+            env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+            if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+                env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+            refs = [json.dumps(dict(task=r['task'], space=r['space'], document=r['entry']['documentId'],
+                                    session=r['entry']['scope']['sessionId'])) for r in (plan['request'], second['request'])]
+            state = [self.status(p)['grants'] for p in panes]
+            journal = self.cli('journal')
+            sp.run([self.bin / 'gentrix-qt-test', '--linked-activity', mode, *refs], cwd=self.root, env=env,
+                   timeout=30, check=True)
+            self.assertEqual([self.status(p)['grants'] for p in panes], state)
+            self.assertEqual(self.cli('journal'), journal)
+            self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
+        activity('online')
         runtime.stop(self.server)
         self.configure(CLI)
+        activity('offline')
         after = self.cli('journal')
         apply(plan)
         apply(second)
