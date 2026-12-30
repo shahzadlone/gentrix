@@ -7096,6 +7096,76 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("done"));
     }
 
+    void fullInput()
+    {
+        const auto mode = panes[1];
+        auto desk = makeDesk({panes.last()}, false);
+        desk->resize(900, 480);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        auto *hint = desk->findChild<QLabel *>("hint");
+        QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(hint->text().contains("Program mouse") && screen->toPlainText().contains("queue-ready"));
+        screen->setFocus();
+        puts("writer-attached");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("paused-" + mode));
+        // A single bracketed paste fills the byte budget even after the
+        // writer has popped the gesture but before its receipt comes back.
+        QApplication::clipboard()->setText(QString(65536, 'x'));
+        const auto paste = [&] { QTest::keyClick(screen, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier); };
+        paste();
+        QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QString refused = "Input not accepted";
+        if (mode == "paste") {
+            QApplication::clipboard()->setText("rejected-paste");
+            paste();
+            refused = "Paste not accepted";
+        } else if (mode == "mouse") {
+            QTextCursor cursor(screen->document()->firstBlock());
+            QTest::mouseClick(screen->viewport(), Qt::LeftButton, {}, screen->cursorRect(cursor).center() + QPoint(1, 0));
+            refused = "Mouse input not accepted";
+        } else if (mode == "ime") {
+            QInputMethodEvent both("つぎ", {});
+            both.setCommitString("拒否");
+            QApplication::sendEvent(screen, &both);
+        } else {
+            QTest::keyClick(screen, Qt::Key_X);
+        }
+        QVERIFY2(hint->text().startsWith(refused), qPrintable(hint->text()));
+        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(screen, "unsafe-tail");
+        QTest::keyClick(screen, Qt::Key_Return);
+        puts("writer-full");
+        fflush(stdout);
+        QTRY_VERIFY(hint->text().contains("New output"));
+        QVERIFY(hint->text().startsWith(refused) && screen->accessibleDescription().contains(refused));
+        QVERIFY(!screen->toPlainText().contains("queue-drained"));
+        QTest::keyClick(screen, Qt::Key_Left, Qt::ShiftModifier);
+        QTest::keyClick(screen, Qt::Key_Return);
+        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(hint->text().contains("Check the program before leaving Review"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".full-" + mode + ".png", "PNG"));
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(screen->toPlainText().contains("queue-drained"));
+        QVERIFY(!hint->text().contains(refused));
+        if (mode == "ime") {
+            QInputMethodEvent stale;
+            stale.setCommitString("つぎ");
+            QApplication::sendEvent(screen, &stale);
+            QVERIFY(hint->text().contains("Composition cancelled"));
+        }
+        QInputMethodEvent preedit("に", {}), commit;
+        commit.setCommitString("日");
+        QApplication::sendEvent(screen, &preedit);
+        QApplication::sendEvent(screen, &commit);
+        QTest::keyClicks(screen, "!");
+        QTRY_VERIFY(screen->toPlainText().contains("queue-done"));
+    }
+
     void mouseReporting()
     {
         auto desk = makeDesk({panes.last()}, false);
@@ -21375,6 +21445,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedLayout"});
     }
+    if (test.panes.size() == 3 && test.panes.first() == "--full-input")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "fullInput"});
     if (test.panes.size() == 3 && test.panes.first() == "--ack-paste")
         return QTest::qExec(&test, QStringList{app.applicationName(), "acknowledgePaste"});
     if (test.panes.size() == 3 && test.panes.first() == "--controls")

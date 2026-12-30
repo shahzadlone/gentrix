@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import subprocess as sp
 import tempfile
@@ -895,6 +896,48 @@ with open('received', 'wb', buffering=0) as log:
         output, _ = ui.communicate(timeout=12)
         self.assertEqual(ui.returncode, 0, output.decode())
         self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_full_writer_queue_pauses_key_paste_mouse_and_combined_ime_without_replaying(self):
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        for mode in ('key', 'paste', 'mouse', 'ime'):
+            with self.subTest(mode=mode):
+                pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, sys, tty
+tty.setraw(0)
+os.write(1, b'\x1b[?2004h\x1b[?1002h\x1b[?1006hqueue-ready')
+with open('typed-' + sys.argv[1], 'wb', buffering=0) as log:
+    received = 0
+    while True:
+        data = os.read(0, 4096)
+        log.write(data)
+        received += len(data)
+        if received == 65536 + 12:
+            os.write(1, b'\r\nqueue-drained')
+        if b'!' in data:
+            os.write(1, b'\r\nqueue-done')
+            break
+''', mode)
+                ui = sp.Popen([self.bin / 'gentrix-qt-test', '--full-input', mode, pane],
+                              cwd=self.root, env=env, stdout=sp.PIPE)
+                self.addCleanup(runtime.stop, ui)
+                runtime.until(ui.stdout.fileno(), b'writer-attached')
+                # Stop only the private node after attachment. No input credit
+                # can return until the GUI has handled the refused gesture.
+                self.node.send_signal(signal.SIGSTOP)
+                try:
+                    _, status = os.waitpid(self.node.pid, os.WUNTRACED)
+                    self.assertTrue(os.WIFSTOPPED(status))
+                    (self.root / ('paused-' + mode)).touch()
+                    runtime.until(ui.stdout.fileno(), b'writer-full')
+                finally:
+                    self.node.send_signal(signal.SIGCONT)
+                output, _ = ui.communicate(timeout=15)
+                self.assertEqual(ui.returncode, 0, output.decode())
+                self.assertEqual((self.root / ('typed-' + mode)).read_bytes(),
+                                 b'\x1b[200~' + b'x' * 65536 + b'\x1b[201~' + '日!'.encode())
+                self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
     def interrupted_paste(self, mode):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''

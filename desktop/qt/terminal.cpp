@@ -212,6 +212,7 @@ public:
             resetInput();
             setCursorWidth(held ? 1 : 0);
             if (!held) {
+                rejectedInput.clear();
                 pendingReturn.reset();
                 motions.reset();
                 copyNotice.clear();
@@ -786,7 +787,11 @@ private:
     void setHint(const QString &text)
     {
         hint = text;
-        reason->setText(imagesOmitted ? hint + " · Terminal images omitted (display limit)" : hint);
+        auto message = hint;
+        if (!rejectedInput.isEmpty())
+            message = rejectedInput + " · Check the program before leaving Review · " + message;
+        if (imagesOmitted) message += " · Terminal images omitted (display limit)";
+        reason->setText(message);
         setAccessibleDescription(status->text() + ". " + reason->text());
     }
 
@@ -1347,14 +1352,25 @@ private:
         QPlainTextEdit::focusOutEvent(event);
     }
 
+    void rejectInput(const QString &message)
+    {
+        // Older gestures may still arrive. Keep the first refusal visible
+        // through repaint and selection changes until Review is dismissed.
+        if (!rejectedInput.isEmpty()) return;
+        rejectedInput = message;
+        if (review->isChecked())
+            updateMode();
+        else
+            review->setChecked(true);
+    }
+
     void send(const QByteArray &bytes, bool gesture = false)
     {
         const auto submit = gesture ? gx_key : gx_send;
         if (!bytes.isEmpty() && acceptsInput() &&
             !submit(view, reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size())) {
             // Don't submit the remainder of a line after dropping a key.
-            review->setChecked(true);
-            setHint("Input not accepted · Check the line before resuming with Esc");
+            rejectInput("Input not accepted");
         }
     }
 
@@ -1397,9 +1413,10 @@ private:
             preview = true;
         }
         auto insert = [this, bytes, bracketed, cut = frame.frame] {
-            if (!isVisible() || review->isChecked() || !writable() || cut != frame.frame ||
-                !gx_paste(view, reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size(), bracketed)) {
+            if (!isVisible() || review->isChecked() || !writable() || cut != frame.frame) {
                 setHint("Paste not accepted · Check the destination and input mode");
+            } else if (!gx_paste(view, reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size(), bracketed)) {
+                rejectInput("Paste not accepted");
             }
         };
         if (!preview) {
@@ -1678,6 +1695,13 @@ private:
             else
                 send(event->commitString().toUtf8());
         }
+        // A commit and the next preedit can share a single platform event.
+        // Sending the commit or cancelling a drag may have just entered Review.
+        if (!acceptsInput()) {
+            if (!event->preeditString().isEmpty()) fence.cancelledPreedit = true;
+            event->accept();
+            return;
+        }
         preedit = event->preeditString();
         fence.composing = !preedit.isEmpty();
         if (!preedit.isEmpty() && fence.cancelledPreedit) {
@@ -1806,10 +1830,8 @@ private:
     bool imagesOmitted = false;
     QString hint;
     int shownColumns = 0;
-    Pointer pointer{this, [this] {
-        review->setChecked(true);
-        setHint("Mouse input not accepted · Check the program before resuming");
-    }};
+    QString rejectedInput;
+    Pointer pointer{this, [this] { rejectInput("Mouse input not accepted"); }};
     Rectangle rectangle{this};
     std::optional<CopyMode> motions;
     QString copyNotice;

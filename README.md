@@ -345,6 +345,8 @@ After pressing **Start**, Escape prevents the view from opening. It **does not c
 
 Keep the keeper running. Preserve the state directory, fix the underlying storage problem, then restart **only `gentrix-node`**. The node checks the live keeper's operation IDs and intent fingerprints against the private catalog before admitting new work. Do not remove the catalog or restore one half by itself. A cold checkpoint is dated evidence, not proof that the newest generation survived or that any process is running.
 
+If the desktop cannot queue a key, composition, paste or program mouse gesture, it pauses input in **Review**. The warning stays visible as output arrives. Earlier input can still reach the program. Check the program before leaving Review; the rejected gesture is not retried. Start a fresh composition if the old one was cancelled. This is different from a lost delivery receipt, which keeps the view read-only.
+
 ### Paste without sending Return
 
 `Ctrl+Shift+V` and `Shift+Insert` use the program's paste mode. Plain paste accepts one UTF-8 line without control characters (up to 16 KiB). If the program enables bracketed paste, you can insert up to 64 KiB, including tabs and newlines. Review multiline text before inserting; Cancel is the default. Gentrix adds no Return key, but the receiving program decides what to do with the text.
