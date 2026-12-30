@@ -8,13 +8,13 @@ pub(super) struct Ledger {
     // A program can finish before its launch receipt reaches the writer.
     // Only the exact published opening may make a buffered fact durable.
     live: HashMap<RunId, Entry>,
-    prior: HashMap<RunId, ObservedExit>,
+    prior: HashMap<RunId, RunObservation>,
 }
 
 #[derive(Default)]
 struct Entry {
     opening: Option<(Target, OperationId)>,
-    observed: Option<ObservedExit>,
+    observed: Option<RunObservation>,
 }
 
 impl Ledger {
@@ -22,7 +22,7 @@ impl Ledger {
         &mut self,
         target: Target,
         operation: OperationId,
-        fact: Option<ObservedExit>,
+        fact: Option<RunObservation>,
         current: Instance,
     ) -> io::Result<()> {
         if target.instance == current {
@@ -58,13 +58,13 @@ impl Ledger {
         if entry.opening.is_none() {
             entry.opening = Some((target, operation));
             if let Some(fact) = entry.observed {
-                db.observe_exit(operation, fact)?;
+                db.observe(operation, fact)?;
             }
         }
         Ok(())
     }
 
-    pub fn record(&mut self, db: &mut Catalog, mut fact: ObservedExit) -> io::Result<()> {
+    pub fn record(&mut self, db: &mut Catalog, mut fact: RunObservation) -> io::Result<()> {
         let entry = self.live.entry(fact.target.run).or_default();
         if let Some(old) = entry.observed {
             fact = old.merge(fact).ok_or(io::ErrorKind::InvalidData)?;
@@ -76,13 +76,13 @@ impl Ledger {
             if target != fact.target {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            db.observe_exit(operation, fact)?;
+            db.observe(operation, fact)?;
         }
         entry.observed = Some(fact);
         Ok(())
     }
 
-    pub fn previous(&self, target: Target) -> Option<ObservedExit> {
+    pub fn previous(&self, target: Target) -> Option<RunObservation> {
         self.prior
             .get(&target.run)
             .filter(|f| f.target == target)
@@ -90,12 +90,16 @@ impl Ledger {
     }
 }
 
-fn fact(program: Program) -> Option<ObservedExit> {
-    Some(ObservedExit {
+fn fact(program: Program) -> Option<RunObservation> {
+    if program.exit.is_none() && program.owner_loss.is_none() {
+        return None;
+    }
+    Some(RunObservation {
         target: program.target,
-        code: program.exit?,
+        code: program.exit,
         drained: program.eof,
         workload_oom: program.workload_oom,
+        owner_loss: program.owner_loss,
     })
 }
 
@@ -107,9 +111,9 @@ pub(super) fn follow(mut peer: Peer, queue: mpsc::SyncSender<Work>) -> io::Resul
             Some(after) => Action::FollowEvents { after },
         };
         let send = |program| -> io::Result<()> {
-            if let Some(exit) = fact(program) {
+            if let Some(observed) = fact(program) {
                 queue
-                    .send(Work::Exit(exit))
+                    .send(Work::Observed(observed))
                     .map_err(|_| io::ErrorKind::BrokenPipe)?;
             }
             Ok(())

@@ -400,6 +400,7 @@ fn node_only(name: &str) -> bool {
             | "layout.interrupted"
             | "layout.later"
             | "layout.exits"
+            | "layout.losses"
             | "layout.folder"
             | "storage.footprint"
             | "files.create"
@@ -914,11 +915,17 @@ impl Channel {
                     }
                 }
                 Outcome::Saved(Some(saved)) => {
+                    for loss in &mut saved.observed_losses {
+                        filter(&mut loss.owner_loss.owner_oom);
+                    }
                     for observed in &mut saved.observed_exits {
                         filter(&mut observed.workload_oom);
                     }
                 }
                 Outcome::Interrupted(record) => {
+                    if let Some(loss) = &mut record.observed_loss {
+                        filter(&mut loss.owner_loss.owner_oom);
+                    }
                     if let Some(exit) = &mut record.observed_exit {
                         filter(&mut exit.workload_oom);
                     }
@@ -947,10 +954,12 @@ impl Channel {
                 incompatible(&saved.layout)
                     || (!saved.later.is_empty() && !supports("layout.later"))
                     || (!saved.observed_exits.is_empty() && !supports("layout.exits"))
+                    || (!saved.observed_losses.is_empty() && !supports("layout.losses"))
             }
             Outcome::Interrupted(record) => {
                 (record.later.is_some() && !supports("layout.later"))
                     || (record.observed_exit.is_some() && !supports("layout.exits"))
+                    || (record.observed_loss.is_some() && !supports("layout.losses"))
             }
             Outcome::Observation(s) => {
                 incompatible(&s.layout)

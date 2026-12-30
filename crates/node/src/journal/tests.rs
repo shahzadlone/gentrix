@@ -50,6 +50,7 @@ fn parked() -> (SavedLayout, Edit) {
             fallback: false,
             later: Vec::new(),
             observed_exits: Vec::new(),
+            observed_losses: Vec::new(),
             layout: Layout {
                 instance,
                 space: SpaceId::new(7).unwrap(),
@@ -531,11 +532,12 @@ fn immediate_exit_waits_for_its_launch_and_survives_drain_and_replacement() {
     let intent = serde_json::to_string(&Intent::new(target.instance, [5; 32])).unwrap();
     let op = op(9);
     store.db.reserve(&op.to_string(), &intent).unwrap();
-    let fact = ObservedExit {
+    let fact = RunObservation {
         target,
-        code: 19,
+        code: Some(19),
         drained: false,
         workload_oom: None,
+        owner_loss: None,
     };
     store.exits.record(&mut store.db, fact).unwrap();
     assert!(
@@ -557,15 +559,32 @@ fn immediate_exit_waits_for_its_launch_and_survives_drain_and_replacement() {
         known(&mut store, target.instance, tx),
         Outcome::Opened(target)
     );
-    let done = ObservedExit {
+    let lost = RunObservation {
+        code: None,
+        owner_loss: Some(OwnerLoss {
+            last_contact_ms: Some(Revision(2)),
+            observed_ms: Some(Revision(3)),
+            owner_oom: None,
+        }),
+        ..fact
+    };
+    store.exits.record(&mut store.db, lost).unwrap();
+    let done = RunObservation {
         drained: true,
         ..fact
     };
     store.exits.record(&mut store.db, done).unwrap();
+    store.exits.record(&mut store.db, lost).unwrap();
     assert!(
         store
             .exits
-            .record(&mut store.db, ObservedExit { code: 0, ..fact })
+            .record(
+                &mut store.db,
+                RunObservation {
+                    code: Some(0),
+                    ..fact
+                }
+            )
             .is_err()
     );
     let serial = store.head.unwrap();
@@ -580,7 +599,15 @@ fn immediate_exit_waits_for_its_launch_and_survives_drain_and_replacement() {
     else {
         panic!()
     };
-    assert_eq!(evidence.observed_exit, Some(done));
+    assert_eq!(evidence.observed_exit, done.exit());
+    assert_eq!(
+        evidence.observed_loss,
+        RunObservation {
+            drained: true,
+            ..lost
+        }
+        .loss()
+    );
     let switched = Target {
         occupant: Revision(2),
         ..target

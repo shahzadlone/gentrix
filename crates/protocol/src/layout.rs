@@ -498,23 +498,11 @@ pub struct ObservedExit {
     pub workload_oom: Option<ScopeOom>,
 }
 
-impl ObservedExit {
-    // Wait, events and a fresh snapshot may independently witness different
-    // parts of the same result. No later partial observation may erase one.
-    pub fn merge(self, other: Self) -> Option<Self> {
-        if self.target != other.target
-            || self.code != other.code
-            || matches!((self.workload_oom, other.workload_oom), (Some(a), Some(b)) if a != b)
-        {
-            return None;
-        }
-        Some(Self {
-            drained: self.drained || other.drained,
-            workload_oom: self.workload_oom.or(other.workload_oom),
-            ..self
-        })
-    }
-}
+record!(ObservedLoss {
+    target: Target,
+    drained: bool,
+    owner_loss: OwnerLoss,
+});
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -529,6 +517,8 @@ pub struct InterruptedEvidence {
     pub later: Option<LaterDecision>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_exit: Option<ObservedExit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_loss: Option<ObservedLoss>,
 }
 
 /// Read-only evidence. Stored layout never confers live execution authority.
@@ -543,4 +533,6 @@ pub struct SavedLayout {
     pub later: Vec<LaterDecision>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub observed_exits: Vec<ObservedExit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub observed_losses: Vec<ObservedLoss>,
 }

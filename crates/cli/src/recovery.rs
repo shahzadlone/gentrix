@@ -105,6 +105,10 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
         || target.instance != saved.layout.instance
         || saved.later.iter().any(|decision| decision.target == target)
         || saved
+            .observed_losses
+            .iter()
+            .any(|loss| loss.target == target)
+        || saved
             .observed_exits
             .iter()
             .any(|fact| fact.target == target)
@@ -180,6 +184,12 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
     } else {
         None
     };
+    if !client.supports("layout.losses") {
+        return blocked(
+            report,
+            "This node cannot verify recorded terminal owner losses",
+        );
+    }
     if !client.supports("layout.exits") {
         return blocked(report, "This node cannot verify recorded leader exits");
     }

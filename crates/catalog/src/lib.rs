@@ -9,7 +9,9 @@ pub mod footprint;
 mod payload;
 
 use defra::{Node, Transaction};
-use gentrix_protocol::{ObservedExit, OperationId, Outcome};
+use gentrix_protocol::{
+    ObservedExit, ObservedLoss, OperationId, Outcome, OwnerLoss, ScopeOom, Target,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -33,7 +35,69 @@ pub struct Record {
     pub operation: String,
     pub intent: String,
     pub receipt: Option<String>,
-    pub observed_exit: Option<ObservedExit>,
+    pub observation: Option<RunObservation>,
+}
+
+/// The original exit-only representation serializes identically. Owner
+/// loss may instead be witnessed without an exit, even after EOF.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct RunObservation {
+    pub target: Target,
+    pub code: Option<i32>,
+    pub drained: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workload_oom: Option<ScopeOom>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_loss: Option<OwnerLoss>,
+}
+
+impl RunObservation {
+    fn valid(self) -> bool {
+        (self.code.is_some() || self.owner_loss.is_some())
+            && self.workload_oom.is_none_or(|e| self.code == Some(-libc::SIGKILL) && e.valid())
+            && self.owner_loss.is_none_or(|loss| {
+                !matches!((loss.last_contact_ms, loss.observed_ms), (Some(last), Some(at)) if last > at)
+                    && loss.owner_oom.is_none_or(|e| e.valid() && loss.observed_ms.is_some_and(|at| e.observed_ms <= at))
+            })
+    }
+
+    // Wait and the event feed may witness the same result in either order.
+    pub fn merge(self, other: Self) -> Option<Self> {
+        fn combine<T: Copy + Eq>(a: Option<T>, b: Option<T>) -> Option<Option<T>> {
+            if a.is_some() && b.is_some() && a != b {
+                return None;
+            }
+            Some(a.or(b))
+        }
+        if self.target != other.target {
+            return None;
+        }
+        Some(Self {
+            target: self.target,
+            code: combine(self.code, other.code)?,
+            drained: self.drained || other.drained,
+            workload_oom: combine(self.workload_oom, other.workload_oom)?,
+            owner_loss: combine(self.owner_loss, other.owner_loss)?,
+        })
+    }
+
+    pub fn exit(self) -> Option<ObservedExit> {
+        Some(ObservedExit {
+            target: self.target,
+            code: self.code?,
+            drained: self.drained,
+            workload_oom: self.workload_oom,
+        })
+    }
+
+    pub fn loss(self) -> Option<ObservedLoss> {
+        Some(ObservedLoss {
+            target: self.target,
+            drained: self.drained,
+            owner_loss: self.owner_loss?,
+        })
+    }
 }
 
 pub struct Catalog {
@@ -179,12 +243,15 @@ impl Catalog {
 
     /// Append a fact to an exact published opening, not a second operation.
     /// The launch receipt returned by inspect and replay stays immutable.
-    /// Drain and scope evidence can advance independently, never regress.
-    pub fn observe_exit(
+    /// Exit, drain and owner evidence advance independently, never regress.
+    pub fn observe(
         &mut self,
         operation: OperationId,
-        mut observed: ObservedExit,
+        mut observed: RunObservation,
     ) -> io::Result<()> {
+        if !observed.valid() {
+            return Err(invalid_store());
+        }
         let tx = self.node.begin(false)?;
         let row = lookup(&tx, &operation.to_string(), self.keys.contains(&operation))?
             .ok_or_else(invalid_store)?;
@@ -277,8 +344,9 @@ struct Document {
 // reject it instead of silently dropping evidence of an exited process.
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct ExitReceipt {
-    observed_exit: ObservedExit,
+struct ObservationReceipt {
+    #[serde(rename = "observed_exit")]
+    observation: RunObservation,
     seal: [u8; 32],
 }
 
@@ -295,37 +363,31 @@ impl Document {
         key(&self.operation).map_err(|_| invalid_store())
     }
 
-    fn sealed(&self, observed_exit: ObservedExit) -> io::Result<ExitReceipt> {
-        if observed_exit
-            .workload_oom
-            .is_some_and(|e| observed_exit.code != -libc::SIGKILL || !e.valid())
-        {
-            return Err(invalid_store());
-        }
+    fn sealed(&self, observation: RunObservation) -> io::Result<ObservationReceipt> {
         let mut digest = Sha256::new();
         digest.update(b"gentrix.catalog.opened.exit.v1\0");
-        serde_json::to_writer(&mut digest, &(&self.operation, &self.intent, observed_exit))?;
-        Ok(ExitReceipt {
-            observed_exit,
+        serde_json::to_writer(&mut digest, &(&self.operation, &self.intent, observation))?;
+        Ok(ObservationReceipt {
+            observation,
             seal: digest.finalize().into(),
         })
     }
 
-    fn observation(&self) -> io::Result<Option<ObservedExit>> {
+    fn observation(&self) -> io::Result<Option<RunObservation>> {
         if !self.receipt.starts_with(r#"{"observed_exit":"#) {
             return Ok(None);
         }
-        let record: ExitReceipt =
+        let record: ObservationReceipt =
             gentrix_protocol::decode(self.receipt.as_bytes()).map_err(|_| invalid_store())?;
-        if self.sealed(record.observed_exit)? != record {
+        if !record.observation.valid() || self.sealed(record.observation)? != record {
             return Err(invalid_store());
         }
-        Ok(Some(record.observed_exit))
+        Ok(Some(record.observation))
     }
 
     fn record(self) -> io::Result<Record> {
-        let observed_exit = self.observation()?;
-        let receipt = match observed_exit {
+        let observation = self.observation()?;
+        let receipt = match observation {
             Some(fact) => Some(serde_json::to_string(&Outcome::Opened(fact.target))?),
             None => (!self.receipt.is_empty()).then_some(self.receipt),
         };
@@ -333,7 +395,7 @@ impl Document {
             operation: self.operation,
             intent: self.intent,
             receipt,
-            observed_exit,
+            observation,
         })
     }
 }

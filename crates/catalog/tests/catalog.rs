@@ -1,4 +1,4 @@
-use gentrix_catalog::{Catalog, Record};
+use gentrix_catalog::{Catalog, Record, RunObservation};
 use std::env;
 use std::fs::{self, DirBuilder};
 use std::io::ErrorKind;
@@ -75,13 +75,13 @@ fn publication_is_immutable_and_queries_use_exact_bytes() {
                 operation: FIRST.into(),
                 intent: INTENT.into(),
                 receipt: Some(RECEIPT.into()),
-                observed_exit: None,
+                observation: None,
             },
             Record {
                 operation: SECOND.into(),
                 intent: INTENT.into(),
                 receipt: None,
-                observed_exit: None,
+                observation: None,
             },
         ]
     );
@@ -104,18 +104,19 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
         occupant: Revision(1),
     };
     let opening = serde_json::to_string(&Outcome::Opened(target)).unwrap();
-    let fact = ObservedExit {
+    let fact = RunObservation {
         target,
-        code: -libc::SIGKILL,
+        code: Some(-libc::SIGKILL),
+        owner_loss: None,
         drained: false,
         workload_oom: None,
     };
-    let done = ObservedExit {
+    let done = RunObservation {
         drained: true,
         ..fact
     };
     db.reserve(FIRST, INTENT).unwrap();
-    assert!(db.observe_exit(op, fact).is_err());
+    assert!(db.observe(op, fact).is_err());
     assert!(db.inspect(FIRST).unwrap().unwrap().receipt.is_none());
     db.publish(FIRST, INTENT, &opening).unwrap();
     let left = db.remaining();
@@ -124,21 +125,65 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
         ..target
     };
     assert!(
-        db.observe_exit(
+        db.observe(
             op,
-            ObservedExit {
+            RunObservation {
                 target: changed,
                 ..fact
             }
         )
         .is_err()
     );
-    db.observe_exit(op, fact).unwrap();
-    assert_eq!(
-        db.inspect(FIRST).unwrap().unwrap().observed_exit,
-        Some(fact)
+    db.observe(op, fact).unwrap();
+    assert_eq!(db.inspect(FIRST).unwrap().unwrap().observation, Some(fact));
+    db.observe(op, done).unwrap();
+    let loss = OwnerLoss {
+        last_contact_ms: Some(Revision(2)),
+        observed_ms: Some(Revision(4)),
+        owner_oom: None,
+    };
+    let lost = RunObservation {
+        code: None,
+        owner_loss: Some(loss),
+        ..fact
+    };
+    assert!(
+        db.observe(
+            op,
+            RunObservation {
+                owner_loss: None,
+                ..lost
+            }
+        )
+        .is_err()
     );
-    db.observe_exit(op, done).unwrap();
+    assert!(
+        db.observe(
+            op,
+            RunObservation {
+                owner_loss: Some(OwnerLoss {
+                    observed_ms: Some(Revision(1)),
+                    ..loss
+                }),
+                ..lost
+            }
+        )
+        .is_err()
+    );
+    db.observe(op, lost).unwrap();
+    assert!(
+        db.observe(
+            op,
+            RunObservation {
+                owner_loss: Some(OwnerLoss {
+                    observed_ms: Some(Revision(5)),
+                    ..loss
+                }),
+                ..lost
+            }
+        )
+        .is_err()
+    );
     let scope = ScopeOom {
         invocation: InvocationId::new(6).unwrap(),
         device: Revision(1),
@@ -148,7 +193,7 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
         kills: Some(Revision(1)),
         oomd: None,
     };
-    let scoped = |event| ObservedExit {
+    let scoped = |event| RunObservation {
         workload_oom: Some(event),
         ..fact
     };
@@ -162,7 +207,7 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
             ..scope
         },
     ] {
-        assert!(db.observe_exit(op, scoped(invalid)).is_err());
+        assert!(db.observe(op, scoped(invalid)).is_err());
     }
     let report = OomdReport {
         received_ms: Revision(2),
@@ -178,10 +223,10 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
             observed_ms: Revision(end),
             ..scope
         };
-        assert!(db.observe_exit(op, scoped(stale)).is_err());
+        assert!(db.observe(op, scoped(stale)).is_err());
     }
     assert!(
-        db.observe_exit(
+        db.observe(
             op,
             scoped(ScopeOom {
                 kills: None,
@@ -194,9 +239,9 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
         oomd: Some(report),
         ..scope
     };
-    db.observe_exit(op, scoped(scope)).unwrap();
+    db.observe(op, scoped(scope)).unwrap();
     assert!(
-        db.observe_exit(
+        db.observe(
             op,
             scoped(ScopeOom {
                 invocation: InvocationId::new(7).unwrap(),
@@ -205,10 +250,16 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
         )
         .is_err()
     );
-    db.observe_exit(op, fact).unwrap();
+    db.observe(op, fact).unwrap();
     assert!(
-        db.observe_exit(op, ObservedExit { code: 0, ..done })
-            .is_err()
+        db.observe(
+            op,
+            RunObservation {
+                code: Some(0),
+                ..done
+            }
+        )
+        .is_err()
     );
     drop(db);
     let mut db = Catalog::open(&dir.0).unwrap();
@@ -217,9 +268,10 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
     let restored = db.inspect(FIRST).unwrap().unwrap();
     assert_eq!(restored.receipt, Some(opening));
     assert_eq!(
-        restored.observed_exit,
-        Some(ObservedExit {
+        restored.observation,
+        Some(RunObservation {
             workload_oom: Some(scope),
+            owner_loss: Some(loss),
             ..done
         })
     );

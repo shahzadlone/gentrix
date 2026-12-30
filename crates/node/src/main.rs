@@ -1,6 +1,6 @@
 //! Layout effects use the catalog writer. An attached view uses its own
 //! keeper stream and cannot be queued behind a database write.
-use gentrix_catalog::{Catalog, checkpoint::Store};
+use gentrix_catalog::{Catalog, RunObservation, checkpoint::Store};
 use gentrix_local::{Channel, Listener, Peer, Service, digest, private_dir};
 use gentrix_protocol::*;
 use serde::{Deserialize, Serialize};
@@ -329,6 +329,7 @@ fn saved(store: &Store) -> io::Result<Option<Box<SavedLayout>>> {
                 layout,
                 later: Vec::new(),
                 observed_exits: Vec::new(),
+                observed_losses: Vec::new(),
             }))
         })
         .transpose()
@@ -483,7 +484,7 @@ enum Work {
         txn: Transaction,
         reply: mpsc::Sender<io::Result<Decision>>,
     },
-    Exit(ObservedExit),
+    Observed(RunObservation),
 }
 struct Writer {
     queue: mpsc::SyncSender<Work>,
@@ -529,7 +530,7 @@ impl Writer {
                             }
                             let _ = reply.send(result);
                         }
-                        Work::Exit(fact) => {
+                        Work::Observed(fact) => {
                             if fact.target.instance != instance {
                                 let _ = fault.set(StorageFault::Damaged);
                             } else if let Err(error) = storage
@@ -809,11 +810,12 @@ impl Writer {
                 if let Outcome::Status(status) = &result
                     && let Some(code) = status.exit
                 {
-                    let _ = self.queue.try_send(Work::Exit(ObservedExit {
+                    let _ = self.queue.try_send(Work::Observed(RunObservation {
                         target: status.target,
-                        code,
+                        code: Some(code),
                         drained: status.eof,
                         workload_oom: None,
+                        owner_loss: None,
                     }));
                 }
                 return Ok(result);
@@ -900,10 +902,12 @@ fn main() -> io::Result<()> {
     if writer.fault.get().is_none() && keeper.supports("events.follow") {
         let queue = writer.queue.clone();
         thread::Builder::new()
-            .name("exit-observer".into())
+            .name("run-observer".into())
             .spawn(move || {
                 if exits::follow(keeper, queue).is_err() {
-                    eprintln!("Keeper exit feed unavailable; unobserved exits remain unknown");
+                    eprintln!(
+                        "Keeper feed unavailable; unobserved exits and owner losses remain unknown"
+                    );
                 }
             })?;
     } else {

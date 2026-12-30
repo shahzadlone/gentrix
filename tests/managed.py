@@ -207,6 +207,8 @@ time.sleep(15)
         tab, neighbor = [json.loads(self.cli('address', p))['tab'] for p in (pane, other)]
         current = json.loads(self.cli('events', '--tab', tab))
         sibling = json.loads(self.cli('events', '--tab', neighbor))
+        address = json.loads(self.cli('address', pane))
+        self.cli('recovery-focus', 'save', 'none', 'task:' + address['task'], '--target', json.dumps(before['target']))
         checkpoint = json.loads(self.cli('saved'))
         old = events.Events.connect(self, ['tab.inspect', 'events.subscribe'])
         self.kill_unit('owner', before['target'], [owner])
@@ -234,6 +236,26 @@ time.sleep(15)
         self.assertEqual(json.loads(self.cli('tabs'))['unavailable'], [observation])
         self.assertEqual(json.loads(self.cli('saved')), checkpoint)
         self.assertEqual(json.loads(self.cli('events', '--after', page['resume']))['events'], [])
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        desk = json.loads(self.cli('desk', '--remember'))
+        self.assertEqual(desk['recoveryFocus']['state'], 'owner_unavailable')
+        record = dict(target=before['target'], drained=False, ownerLoss=loss)
+        self.assertEqual(desk['interrupted'], dict(checkpoint['checkpoint'], observedLosses=[record]))
+        instance = desk['layout']['instance']
+        key = ('task:' + address['task'], desk['interrupted']['serial'], '--target', json.dumps(before['target']),
+               '--instance', instance['boot'], instance['keeper'])
+        evidence = json.loads(self.cli('recovery-evidence', *key))['evidence']
+        self.assertEqual(evidence['observedLoss'], record)
+        self.assertNotIn('observedExit', evidence)
+        old = events.Events.connect(self, ['layout.saved', 'layout.interrupted', 'layout.exits', 'layout.later', 'task.resolve'])
+        self.assertEqual(old(saved={}), {'refused': 'unsupported'})
+        self.assertEqual(old(interrupted=evidence['key']), {'refused': 'unsupported'})
+        self.cli('recovery-review', *key, failure='Stale')
+        self.cli('recovery-shell', *key[:2], '2'*32, '3'*64, *key[2:], failure='Stale')
+        self.assertEqual(self.cli('list'), '[]')
 
     def test_kernel_oom_is_specific_to_the_managed_workload_not_a_signal_or_a_neighbor(self):
         # Only this disposable group has a 24 MiB hard cap; never drive the
@@ -410,12 +432,19 @@ x = bytearray(40 * 1024 * 1024)
         stop(self.keeper)
         self.keeper = self.service('gentrix-keeper')
         self.node = self.service('gentrix-node')
-        first, second = json.loads(self.cli('saved'))['checkpoint']['observedExits']
+        saved = json.loads(self.cli('saved'))['checkpoint']
+        first, second = saved['observedExits']
+        lost, = saved['observedLosses']
+        self.assertEqual(lost, dict(target=jobs[2]['target'], ownerLoss=now[panes[2]]['ownerLoss'], drained=False))
+        limited = events.Events.connect(self, ['layout.saved', 'layout.exits', 'layout.losses', 'run.oom'])
+        summary = limited(saved={})['saved']
+        self.assertNotIn('ownerOom', summary['observedLosses'][0]['ownerLoss'])
+        self.assertNotIn('workloadOom', summary['observedExits'][0])
         self.assertEqual(first['workloadOom'], workload)
         self.assertNotIn('workloadOom', second)
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(capture).resolve()))
-            sp.run([BIN / 'gentrix-qt-test', '--oomd-report', invocations[0]], cwd=self.root, env=env, check=True, timeout=20)
+            sp.run([BIN / 'gentrix-qt-test', '--oomd-report', invocations[0], invocations[2]], cwd=self.root, env=env, check=True, timeout=20)
             self.assertEqual(self.cli('list'), '[]')
 
     def test_loss_after_exit_keeps_observed_result(self):
@@ -428,6 +457,14 @@ x = bytearray(40 * 1024 * 1024)
         last = event['activity']['program']
         self.assertEqual((last['exit'], last['eof']), (22, True))
         self.assertIn('ownerLoss', last)
+        self.cli('journal')
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        saved = json.loads(self.cli('saved'))['checkpoint']
+        self.assertEqual(saved['observedExits'], [dict(target=final['target'], code=22, drained=True)])
+        self.assertEqual(saved['observedLosses'], [dict(target=final['target'], drained=True, ownerLoss=last['ownerLoss'])])
 
     @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
     def test_original_pane_keeps_recovery_and_neighbor_draft(self):

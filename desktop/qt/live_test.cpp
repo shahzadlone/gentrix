@@ -15228,6 +15228,20 @@ private slots:
         card->close();
         rows->setCurrentItem(rows->topLevelItem(0)->child(1)->child(0));
         QVERIFY(details->toPlainText().contains("Signal source unknown") && !details->toPlainText().contains("OOM") && !details->toPlainText().contains("oomd"));
+        if (!oomd) return;
+        rows->setCurrentItem(rows->topLevelItem(0)->child(2)->child(0));
+        const auto owner = details->toPlainText();
+        QVERIFY2(owner.contains("Terminal owner unavailable") && owner.contains("Leader exit and final output: unknown.") &&
+                 owner.contains("Terminal owner scope · Targeted by systemd-oomd (memory and swap use)") &&
+                 owner.contains(panes[2]) && !owner.contains(panes[1]) && !owner.contains("Signal source"), qPrintable(owner));
+        QVERIFY(!dialog->findChild<QPushButton *>("reviewFreshShell")->isEnabled());
+        dialog->findChild<QPushButton *>("checkRecovery")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog);
+        card = QApplication::activeModalWidget();
+        facts = card->findChild<QPlainTextEdit *>("recoveryEvidence");
+        QTRY_VERIFY2(facts->toPlainText().contains(panes[2]), qPrintable(facts->toPlainText()));
+        QVERIFY(facts->toPlainText().contains("Process · Unknown after owner loss") && !facts->toPlainText().contains("Leader ended"));
+        if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".cold-owner.png", "PNG"));
     }
 
     void recordedExit()
@@ -15983,7 +15997,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "dataHealth"});
     }
-    if (test.panes.size() == 2 && (test.panes.first() == "--managed-oom" || test.panes.first() == "--oomd-report"))
+    if ((test.panes.size() == 2 && test.panes.first() == "--managed-oom") ||
+        (test.panes.size() == 3 && test.panes.first() == "--oomd-report"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "managedOom"});
     if (test.panes.size() == 3 && test.panes.first() == "--recorded-exit")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recordedExit"});

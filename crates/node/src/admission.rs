@@ -132,6 +132,11 @@ impl Storage {
             project: binding.project,
             launch_operation,
             later: saved.later.iter().find(|d| d.target == key.target).copied(),
+            observed_loss: saved
+                .observed_losses
+                .iter()
+                .find(|f| f.target == key.target)
+                .copied(),
             observed_exit: saved
                 .observed_exits
                 .iter()
@@ -158,9 +163,12 @@ impl Storage {
         {
             // Do not mutate a hot snapshot or attach facts to an unconfirmed
             // or ambiguous opening. Removed panes already carry final status.
-            saved.observed_exits = saved.layout.tabs.iter().flat_map(Tab::targets)
+            for fact in saved.layout.tabs.iter().flat_map(Tab::targets)
                 .filter(|target| matches!(self.openings.get(&target.run), Some(Some((original, _))) if original == target))
-                .filter_map(|target| self.exits.previous(target)).collect();
+                .filter_map(|target| self.exits.previous(target)) {
+                saved.observed_exits.extend(fact.exit());
+                saved.observed_losses.extend(fact.loss());
+            }
         }
         Ok(current)
     }
@@ -306,7 +314,7 @@ pub(super) fn open_at(
                 Outcome::Opened(target) => {
                     needs_checkpoint = true;
                     if Some(target.instance) == prior || target.instance == instance {
-                        exits.restore(target, operation, record.observed_exit, instance)?;
+                        exits.restore(target, operation, record.observation, instance)?;
                     }
                     if Some(target.instance) == prior {
                         openings

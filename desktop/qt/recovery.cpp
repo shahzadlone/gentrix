@@ -50,10 +50,20 @@ QString scopeEvidence(const QJsonObject &record)
     return text;
 }
 
+static QString lossFacts(const QJsonObject &record)
+{
+    const auto loss = record["ownerLoss"].toObject();
+    if (loss.isEmpty()) return {};
+    auto time = [loss](const char *key) {
+        return loss[key].isString() ? loss[key].toString() + " ms since boot" : QString("Unknown");
+    };
+    return "\nTerminal owner unavailable · Cause · Unknown" + scopeEvidence(record) +
+        "\nLast owner update · " + time("lastContactMs") + "\nLoss observed · " + time("observedMs");
+}
+
 void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &program)
 {
     if (ticket.task.isEmpty() || ticket.target != program["target"] || !program["ownerLoss"].isObject()) return;
-    const auto loss = program["ownerLoss"].toObject();
     auto *dialog = new QDialog(parent);
     dialog->setObjectName("ownerRecovery");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -72,11 +82,8 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
     const auto leader = program["exit"].isNull() ? QString("Unknown · No exit observed") :
                         code < 0 ? QString("Signal %1").arg(-code) : QString("Exited (%1)").arg(code);
     const auto instance = ticket.target["instance"].toObject();
-    auto time = [loss](const char *key) {
-        return loss[key].isString() ? loss[key].toString() + " ms since boot" : QString("Unknown");
-    };
     details->setPlainText("Leader · " + leader + "\nOutput · " + (program["eof"].toBool() ? "Drained" : "Unknown") +
-        "\nCause · Unknown" + scopeEvidence(program) + "\nLast owner update · " + time("lastContactMs") + "\nLoss observed · " + time("observedMs") +
+        lossFacts(program) +
         "\n\nTask · task:" + ticket.task + "\nSpace · " + ticket.space + "\nTab · " + ticket.tab + " · Revision " + ticket.revision +
         "\nPane · " + ticket.pane() + "\nRun · " + ticket.target["run"].toString() + "\nAttempt · " + ticket.target["attempt"].toString() +
         "\nKeeper · " + instance["keeper"].toString() + "\nBoot · " + instance["boot"].toString() +
@@ -230,17 +237,17 @@ QString exitStatus(const QJsonObject &observation)
     return code < 0 ? QString("Leader ended by signal %1").arg(-code) : QString("Leader exited (%1)").arg(code);
 }
 
-QString exitFacts(const QJsonObject &observation)
+QString exitFacts(const QJsonObject &observation, const QJsonObject &loss)
 {
-    if (observation.isEmpty()) return "Leader exit and final output: unknown.";
+    if (observation.isEmpty()) return loss["drained"].toBool() ? "Leader exit unknown · Output drained" : "Leader exit and final output: unknown.";
     QString text = exitStatus(observation) + (observation["drained"].toBool() ? " · Output drained" : " · Final output unknown");
     if (observation["code"].toInteger() < 0) text += "\nSignal source unknown.";
     return text + scopeEvidence(observation);
 }
 
-QString laterFacts(const QJsonObject &decision, const QJsonObject &observation)
+QString laterFacts(const QJsonObject &decision, const QJsonObject &observation, const QJsonObject &loss)
 {
-    if (decision.isEmpty()) return exitFacts(observation);
+    if (decision.isEmpty()) return exitFacts(observation, loss) + lossFacts(loss);
     const auto effect = decision["effect"];
     const auto exit = effect.toObject()["removed"].toObject()["exit"];
     QString text = (effect == "unresolved" ? "At this revision: " : "After this snapshot: ")
@@ -251,8 +258,9 @@ QString laterFacts(const QJsonObject &decision, const QJsonObject &observation)
     if (effect == "unresolved")
         text += "\nNo receipt. Dispatch and delivery are unknown.";
     if (observation.isEmpty() && effect.toObject()["signal"] == "exited")
-        return text + "\nLeader already exited at review. Exit code and final output unknown.";
-    return text + "\n" + exitFacts(observation);
+        return text + "\nLeader already exited at review. Exit code unknown." +
+            (loss["drained"].toBool() ? " Output drained." : " Final output unknown.") + lossFacts(loss);
+    return text + "\n" + exitFacts(observation, loss) + lossFacts(loss);
 }
 
 // These rows have no live Page, terminal view, client or operation channel.
@@ -260,11 +268,11 @@ struct Evidence final : QTreeWidgetItem {
     using QTreeWidgetItem::QTreeWidgetItem;
     QJsonObject tab;
     QString pane, task, detail, boundary, project;
-    QJsonObject target, later, observed;
+    QJsonObject target, later, observed, loss;
 
     bool canReview() const
     {
-        return !task.isEmpty() && !tab.isEmpty() && !tab.contains("end") && later.isEmpty() && observed.isEmpty();
+        return !task.isEmpty() && !tab.isEmpty() && !tab.contains("end") && later.isEmpty() && observed.isEmpty() && loss.isEmpty();
     }
 
     void identify(const QJsonObject &target, const QJsonObject &binding)
@@ -394,7 +402,7 @@ public:
     RecoveryCard(QWidget *parent, const Evidence &item, const QJsonObject &checkpoint, const QJsonObject &owner)
         : QDialog(parent), instance(owner), project(item.project), serial(checkpoint["serial"].toString()),
           saved(checkpoint["savedUnixMs"].toString()), fallback(checkpoint["fallback"].toBool()),
-          key{{"task", item.task}, {"target", item.target}, {"serial", serial}}, later(item.later), observed(item.observed)
+          key{{"task", item.task}, {"target", item.target}, {"serial", serial}}, later(item.later), observed(item.observed), loss(item.loss)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -461,7 +469,7 @@ private:
             const auto record = data["evidence"].toObject();
             if (data["instance"] != instance || record["key"] != key || record["savedUnixMs"] != saved ||
                 record["fallback"] != fallback || record["project"].toString() != project || record["later"].toObject() != later ||
-                record["observedExit"].toObject() != observed) {
+                record["observedExit"].toObject() != observed || record["observedLoss"].toObject() != loss) {
                 details->setPlainText(data["refused"] == "stale" ?
                     "The keeper or checkpoint changed. Only the original snapshot is available here. No launch requested." :
                     "Unable to verify this snapshot. The host, storage or evidence service may be unavailable. No launch requested.");
@@ -471,7 +479,8 @@ private:
             const auto removal = placement["removed"].toObject();
             const auto op = record["launchOperation"].toString();
             const QString state = !later.isEmpty() ? laterStatus(later) : !removal.isEmpty() ? "Removed" :
-                                  placement.contains("ended") ? "End recorded" : observed.isEmpty() ? "Interrupted" : "Exit observed";
+                                  placement.contains("ended") ? "End recorded" : !observed.isEmpty() ? "Exit observed" :
+                                  !loss.isEmpty() ? "Unknown after owner loss" : "Interrupted";
             QString text = "Process · " + state + " · Not attached\nOriginal keeper: " + key["target"].toObject()["instance"].toObject()["keeper"].toString();
             text += op.isEmpty() ? "\nLaunch receipt: unknown. No unique matching record." : "\nLaunch recorded · Operation " + op;
             if (!removal.isEmpty()) {
@@ -482,7 +491,7 @@ private:
                     text += "\nEnd recorded: " + placement["ended"].toString();
                 else if (placement.contains("parked"))
                     text += "\nParked at save time: " + placement["parked"].toString();
-                text += "\n" + laterFacts(later, observed);
+                text += "\n" + laterFacts(later, observed, loss);
             }
             text += "\n\nWorkspace · Local check\n";
             if (project.isEmpty()) {
@@ -508,7 +517,7 @@ private:
     const QJsonObject instance;
     const QString project, serial, saved;
     const bool fallback;
-    const QJsonObject key, later, observed;
+    const QJsonObject key, later, observed, loss;
     QJsonObject checked;
     QString root;
     QPushButton *file = new QPushButton("Check one file…");
@@ -712,7 +721,7 @@ public:
             if (item && !item->task.isEmpty())
                 QApplication::clipboard()->setText("task:" + item->task);
         });
-        populate(layout, checkpoint["later"].toArray(), checkpoint["observedExits"].toArray());
+        populate(layout, checkpoint["later"].toArray(), checkpoint["observedExits"].toArray(), checkpoint["observedLosses"].toArray());
         connect(rows, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *current) {
             const auto *item = static_cast<Evidence *>(current);
             if (!item)
@@ -764,9 +773,13 @@ public:
     }
 
 private:
-    void populate(const QJsonObject &layout, const QJsonArray &later, const QJsonArray &exits)
+    void populate(const QJsonObject &layout, const QJsonArray &later, const QJsonArray &exits, const QJsonArray &losses)
     {
-        QHash<QString, QJsonObject> decisions, observations;
+        QHash<QString, QJsonObject> decisions, observations, unavailable;
+        for (const auto &value : losses) {
+            const auto fact = value.toObject();
+            unavailable.insert(fact["target"].toObject()["pane"].toString(), fact);
+        }
         for (const auto &value : exits) {
             const auto fact = value.toObject();
             observations.insert(fact["target"].toObject()["pane"].toString(), fact);
@@ -815,10 +828,12 @@ private:
                 item->later = decisions.value(target["pane"].toString());
                 const auto observed = observations.value(target["pane"].toString());
                 if (observed["target"] == target) item->observed = observed;
-                item->detail = group->detail + "\n" + laterFacts(item->later, item->observed);
-                if (!item->later.isEmpty() || !item->observed.isEmpty()) {
+                const auto loss = unavailable.value(target["pane"].toString());
+                if (loss["target"] == target) item->loss = loss;
+                item->detail = group->detail + "\n" + laterFacts(item->later, item->observed, item->loss);
+                if (!item->later.isEmpty() || !item->observed.isEmpty() || !item->loss.isEmpty()) {
                     group->setText(0, "Tab " + id.left(8) + " · " + state + " at save time");
-                    const auto label = !item->later.isEmpty() ? laterStatus(item->later) : exitStatus(item->observed);
+                    const auto label = !item->later.isEmpty() ? laterStatus(item->later) : !item->observed.isEmpty() ? exitStatus(item->observed) : QString("Owner unavailable");
                     item->setText(0, label + " · " + item->text(0));
                 }
                 item->identify(target, bindings.value(target["run"].toString()));
