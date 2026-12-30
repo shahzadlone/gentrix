@@ -65,11 +65,16 @@ class Viewport(LocalDesk):
             methods.extend(['terminal.input', 'terminal.mouse'])
         rpc, reader = self._connect(target, methods)
 
-        def request(after=None, stall=False):
+        def request(after=None, stall=False, defer=False):
             if after == 'history':
                 history = dict(target=target, frame=None, start=0, count=1)
                 return rpc(history=history)['history']['rows'][0]
-            outcome = rpc(viewport=dict(target=target, after=after))
+            stream, finish = rpc(viewport=dict(target=target, after=after), defer=True)
+            if defer:
+                return stream, lambda: decode(finish(), stall)
+            return decode(finish(), stall)
+
+        def decode(outcome, stall):
             if 'refused' in outcome:
                 return outcome['refused']
             cut = outcome['viewport']
@@ -998,6 +1003,117 @@ for data in [b'private-row\r\nfirst\r\nsecond\r\nthird', b'\r\nnext', b'\x1b[?10
         self.assertEqual(json.loads(self.cli('cache'))['encodedBytes'], cuts[0])
         self.assertEqual(self.status(held['pane']), before)
         self.assertEqual(json.loads(self.cli('storage'))['storage']['fault'], 'access')
+
+    def _fragment_guest(self, *fragments):
+        # No parser fence can be injected into a partial control sequence.
+        # Wait on consumed bytes, and fence replies at the slave with '!'.
+        self.pane = self.cli('open', '--grid', '30x3', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'base')
+for data, reply in %r:
+    assert os.read(0, 1) == b'!'
+    assert os.write(1, data) == len(data)
+    for byte in reply:
+        assert os.read(0, 1) == bytes([byte])
+assert os.read(0, 1) == b'!'
+''' % (fragments,))
+        self.cli('wait-output', self.pane, '3', '--screen', 'base')
+        self.target = self.status(self.pane)['target']
+        self.rpc, _ = self._connect(self.target, ['view.attach', 'terminal.input', 'terminal.resize'])
+        self.view = self.rpc(attach=dict(target=self.target))['attached']['view']
+        self.generation = self.rpc(grant=dict(view=self.view, right='write', expected='0'))['granted']['generation']
+        monitor, _ = self._connect(self.target, ['output.wait'])
+        parsed = len(b'base')
+        for seq, (data, _) in enumerate(fragments, 1):
+            self.assertEqual(self._input(seq, b'!', 'bytes'), {'written': {'bytes': 1}})
+            end = parsed + len(data)
+            while parsed < end:
+                marker = dict(target=self.target, after=dict(parsed=str(parsed)), millis=3000)
+                progress = monitor(wait_output=marker)['output']
+                self.assertGreater(int(progress['parsed']), parsed)
+                parsed = int(progress['parsed'])
+            self.assertEqual(parsed, end)
+            yield progress
+        self.assertEqual(self._input(len(fragments) + 1, b'!', 'bytes'), {'written': {'bytes': 1}})
+        self.assertEqual(json.loads(self.cli('wait', self.pane, '3'))['exit'], 0)
+
+    def test_two_viewers_join_inside_utf8_title_cursor_and_size_queries(self):
+        guest = self._fragment_guest(
+            (b'\xe7\x95', b''),
+            (b'\x8c\x1b]2;new title', b''),
+            (b'\x1b\\\x1b[6', b''),
+            (b'n\x1b[18', b'\x1b[1;7R'),
+            (b't\x1b[6n', b'\x1b[8;4;36t\x1b[1;7R'))
+        prior = None
+        for index, progress in enumerate(guest):
+            before = self.status(self.pane)
+            first, second = [self.connect_view(self.target, mapped=True, title=True) for _ in range(2)]
+            cut, rows = first()
+            self.assertEqual(second(), (cut, rows))
+            self.assertEqual(self.status(self.pane), before)
+            self.assertEqual(cut['parsed'], progress['parsed'])
+            self.assertEqual(cut['frame'], progress['frame'])
+            self.assertEqual(cut.get('title'), 'new title' if index >= 2 else None)
+            self.assertEqual(rows[0], ('base界', 0, [], [(4, 2, 1)]) if index else ('base', 0, [], []))
+            self.assertEqual(cut['cursor'], dict(column=6 if index else 4, row=0, utf16=5 if index else 4))
+            if prior:
+                reader, frame, grid = prior
+                delta, changed = reader(frame)
+                self.assertEqual(delta['base'], frame)
+                self.assertEqual(delta['frame'], cut['frame'])
+                self.assertEqual(grid | changed, rows)
+            if index == 3:
+                size = dict(cols=36, rows=4)
+                generation = self.rpc(grant=dict(view=self.view, right='size', expected='0'))['granted']['generation']
+                resized = self.rpc(resize=dict(view=self.view, generation=generation, size=size))['status']
+                cut, rows = first(cut['frame'])
+                self.assertIsNone(cut['base'])
+                self.assertEqual(cut['size'], size)
+                self.assertEqual(cut['frame'], resized['frame'])
+                self.assertEqual(cut['parsed'], progress['parsed'])
+                self.assertEqual(second(), (cut, rows))
+            prior = second, cut['frame'], rows
+
+    def test_synchronized_joins_publish_a_single_screen_and_release_stuck_output(self):
+        guest = self._fragment_guest(
+            (b'\x1b[?2026h\x1b[?1049h\x1b[Hpartial\x1b[6n', b'\x1b[1;8R'),
+            (b'\r\x1b[2Kcomplete\x1b[?2026l\x1b[6n', b'\x1b[1;9R'),
+            (b'\x1b[?2026h\x1b[?1049l!\x1b[6n', b'\x1b[1;6R'),
+            (b'\x1b[?2026l\x1b[5n', b'\x1b[0n'))
+        held = next(guest)
+        viewers = [self.connect_view(self.target, mapped=True) for _ in range(2)]
+        waiting = [view(defer=True) for view in viewers]
+        self.assertFalse(select.select([stream for stream, _ in waiting], [], [], 0)[0])
+        self.assertEqual(self.status(self.pane)['frame'], held['frame'])
+        released = next(guest)
+        self.assertGreater(int(released['frame']), int(held['frame']))
+        left, right = [finish() for _, finish in waiting]
+        self.assertEqual(left, right)
+        cut, rows = left
+        self.assertTrue(cut['modes']['alternate'])
+        self.assertEqual(cut['frame'], released['frame'])
+        self.assertEqual([rows[y][0] for y in range(3)], ['complete', '', ''])
+        # No DEC 2026 release yet. Both viewers must still get a coherent
+        # replacement for the old alternate screen within the socket bound.
+        stuck = next(guest)
+        self.assertEqual(stuck['frame'], cut['frame'])
+        waiting = [view(cut['frame'], defer=True) for view in viewers]
+        left, right = [finish() for _, finish in waiting]
+        self.assertEqual(left, right)
+        published, rows = left
+        self.assertIsNone(published['base'])
+        self.assertFalse(published['modes']['alternate'])
+        self.assertEqual(published['parsed'], stuck['parsed'])
+        self.assertGreater(int(published['frame']), int(stuck['frame']))
+        self.assertEqual([rows[y][0] for y in range(3)], ['base!', '', ''])
+        final = next(guest)
+        for view in viewers:
+            delta, changed = view(published['frame'])
+            self.assertEqual(delta['frame'], final['frame'])
+            self.assertEqual(delta['base'], published['frame'])
+            self.assertEqual(changed, {})
+        self.assertIsNone(next(guest, None))
 
     def test_damage_is_relative_to_each_observer_and_resize_rebases(self):
         os.mkfifo(self.root / 'ready')
