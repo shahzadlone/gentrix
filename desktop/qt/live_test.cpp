@@ -10860,6 +10860,16 @@ private slots:
         reason["phase"] = "warning";
         QVERIFY(update(6));
         QVERIFY(!rows->currentItem() && !inspect->isEnabled());
+        group["keeper"] = false;
+        group["runs"] = QJsonArray{};
+        reason["phase"] = "unknown";
+        QVERIFY(update(7));
+        auto *uncertain = rows->topLevelItem(0);
+        QCOMPARE(uncertain->text(0), "Unverified group 104");
+        QCOMPARE(uncertain->text(4), "Unknown");
+        QCOMPARE(uncertain->text(5), "Unknown");
+        rows->setCurrentItem(uncertain);
+        QVERIFY(!runs->isEnabled() && !inspect->isEnabled());
         QVERIFY(!notice->receive(owner, {{"instance", QJsonObject{}}, {"revision", "8"}}));
         QVERIFY(!notice->current() && notice->text().contains("paused"));
         QVERIFY(!inspect->isEnabled() && rows->topLevelItemCount() == 1);

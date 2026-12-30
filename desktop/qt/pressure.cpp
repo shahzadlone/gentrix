@@ -46,7 +46,8 @@ QString scopeName(const QJsonObject &alert)
 {
     if (alert["group"].isNull()) return "Host";
     const auto group = alert["group"].toObject();
-    return (group["keeper"].toBool() ? QString("Keeper group ") : QString("Group ")) + group["inode"].toString();
+    if (group["keeper"].toBool()) return "Keeper group " + group["inode"].toString();
+    return (group["runs"].toArray().isEmpty() ? QString("Unverified group ") : QString("Group ")) + group["inode"].toString();
 }
 
 class Warnings final : public QDialog {
@@ -152,12 +153,14 @@ private:
                 signalsText << reasonName(reason["signal"]);
                 states << phaseName(reason["phase"]);
                 const auto since = reason["sinceMs"].toString().toULongLong();
-                durations << (sampled >= since ? QString::number((sampled - since) / 1000) + " s" : QString("Unknown"));
+                durations << (sampled >= since && reason["phase"] != "unknown" ?
+                              QString::number((sampled - since) / 1000) + " s" : QString("Unknown"));
             }
             const auto id = identity(alert);
             auto *row = new QTreeWidgetItem(rows, {scopeName(alert), alert["critical"].toBool() ? "Critical" : "Warning",
                 signalsText.join('\n'), states.join('\n'), durations.join('\n'),
-                group.isEmpty() ? QString("All") : QString::number(affected.size())});
+                group.isEmpty() ? QString("All") : affected.isEmpty() && !group["keeper"].toBool() ?
+                    QString("Unknown") : QString::number(affected.size())});
             row->setData(0, Qt::UserRole, id);
             row->setData(0, Qt::UserRole + 1, affected);
             if (id == key || (initial && !match)) match = row;

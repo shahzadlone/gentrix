@@ -13,11 +13,11 @@ use crate::{
 use detector::{Detector, MAX_GAP_MS};
 use gentrix_protocol::*;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io,
     sync::{Arc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const PERIOD: Duration = Duration::from_secs(2);
@@ -89,19 +89,32 @@ impl Cut {
                 .iter()
                 .filter_map(|(&run, levels)| levels.contains(&id).then_some(run))
                 .collect();
-            if keeper || !runs.is_empty() {
-                alerts.push(alert(
-                    episode,
-                    Some(AlertGroup {
-                        device: id.0,
-                        inode: id.1,
-                        keeper,
-                        runs,
-                    }),
-                ));
-            }
+            // No verified members means this is an earlier, unresolved
+            // warning. Keep the identity but never an old actionable run.
+            alerts.push(alert(
+                episode,
+                Some(AlertGroup {
+                    device: id.0,
+                    inode: id.1,
+                    keeper,
+                    runs,
+                }),
+            ));
         }
         alerts
+    }
+}
+
+impl Published {
+    fn remaining(&self, now: Revision) -> Result<Duration, Refusal> {
+        let Some(cut) = &self.cut else {
+            return Ok(Duration::from_millis(MAX_GAP_MS));
+        };
+        let age = now.0.saturating_sub(cut.start_ms.0);
+        if age > MAX_GAP_MS {
+            return Err(Refusal::Offline);
+        }
+        Ok(Duration::from_millis(MAX_GAP_MS + 1 - age))
     }
 }
 
@@ -131,6 +144,7 @@ impl Monitor {
             if after.is_some_and(|r| r > state.revision) {
                 return Err(Refusal::Gap);
             }
+            let remaining = state.remaining(clock()?)?;
             if let Some(cut) = &state.cut
                 && after != Some(state.revision)
             {
@@ -138,9 +152,6 @@ impl Monitor {
                 let revision = state.revision;
                 let alerts = state.alerts.clone();
                 drop(state);
-                if clock()?.0.saturating_sub(sampled_ms.0) > MAX_GAP_MS {
-                    return Err(Refusal::Offline);
-                }
                 return Ok(Outcome::PressureAlerts(Box::new(PressureAlerts {
                     instance,
                     revision,
@@ -150,10 +161,15 @@ impl Monitor {
             }
             let wake = state.changed.listen()?;
             drop(state);
-            channel
-                .wait_for_change(&wake)
-                .map_err(|_| Refusal::Offline)?;
+            // Quiet samples do not wake subscribers. Recheck freshness
+            // locally at expiry even if the sampler is stuck or has failed.
+            let waited = channel.wait_for_reader(&*wake, Instant::now() + remaining);
             state = self.0.lock().unwrap();
+            if let Err(e) = waited
+                && (e.kind() != io::ErrorKind::TimedOut || state.cut.is_none())
+            {
+                return Err(Refusal::Offline);
+            }
         }
     }
 
@@ -190,9 +206,65 @@ impl Monitor {
 struct Sampler {
     host: Detector,
     groups: BTreeMap<GroupId, Detector>,
+    last_keeper: Option<Levels>,
+    last_leaders: BTreeMap<RunId, Levels>,
 }
 
 impl Sampler {
+    fn classify(
+        &mut self,
+        now: u64,
+        samples: BTreeMap<GroupId, MemoryGroup>,
+        keeper: Option<&Levels>,
+        leaders: &BTreeMap<RunId, Levels>,
+        unplaced: &BTreeSet<RunId>,
+    ) -> BTreeMap<GroupId, PressureZone> {
+        // A read can populate the scan before membership verification fails.
+        // Admit only levels positively associated with a current subject.
+        let mut groups = BTreeMap::new();
+        for levels in keeper.into_iter().chain(leaders.values()) {
+            for &id in levels.iter() {
+                groups
+                    .entry(id)
+                    .or_insert_with(|| self.groups.entry(id).or_default().group(now, samples[&id]));
+            }
+        }
+        let mut uncertain = BTreeSet::new();
+        if let Some(levels) = keeper {
+            self.last_keeper = Some(levels.clone());
+        } else if let Some(levels) = &self.last_keeper {
+            uncertain.extend(levels.iter().copied());
+        }
+        self.last_leaders.retain(|run, levels| {
+            if unplaced.contains(run) {
+                uncertain.extend(levels.iter().copied());
+                true
+            } else {
+                leaders.contains_key(run)
+            }
+        });
+        for (&run, levels) in leaders {
+            self.last_leaders.insert(run, levels.clone());
+        }
+        // Bound unresolved episodes independently from this pass's samples.
+        let mut missing = 0;
+        self.groups.retain(|id, detector| {
+            if groups.contains_key(id) {
+                return true;
+            }
+            if missing < crate::memory::MAX_GROUPS
+                && uncertain.contains(id)
+                && let Some(zone) = detector.missing(now)
+            {
+                groups.insert(*id, zone);
+                missing += 1;
+                return true;
+            }
+            false
+        });
+        groups
+    }
+
     fn collect(&mut self, keeper: &Keeper) -> Result<Cut, Refusal> {
         let start_ms = clock()?;
         let jobs: Vec<_> = {
@@ -213,38 +285,21 @@ impl Sampler {
         let host = scan.machine();
         let owner = scan.levels(std::process::id());
         let mut leaders = BTreeMap::new();
+        let mut unplaced = BTreeSet::new();
         for job in jobs {
-            if let Some(pid) = job.live_pid()
-                && let Some(levels) = scan.levels(pid)
-                && job.live_pid() == Some(pid)
-            {
+            let Some(pid) = job.live_pid() else { continue };
+            let levels = scan.levels(pid);
+            if job.live_pid() != Some(pid) {
+                continue;
+            }
+            if let Some(levels) = levels {
                 leaders.insert(job.target.run, levels);
+            } else {
+                unplaced.insert(job.target.run);
             }
         }
         let end_ms = clock()?;
-        // Never infer recovery on a failed membership lookup. Keep at most
-        // one pass worth of unresolved groups, keyed by kernel ID, not path.
-        let mut missing = 0;
-        self.groups.retain(|key, detector| {
-            if scan.groups.contains_key(key) {
-                return true;
-            }
-            if missing < crate::memory::MAX_GROUPS && detector.missing() {
-                missing += 1;
-                return true;
-            }
-            false
-        });
-        let groups = scan
-            .groups
-            .into_iter()
-            .map(|(key, sample)| {
-                (
-                    key,
-                    self.groups.entry(key).or_default().group(end_ms.0, sample),
-                )
-            })
-            .collect();
+        let groups = self.classify(end_ms.0, scan.groups, owner.as_ref(), &leaders, &unplaced);
         Ok(Cut {
             start_ms,
             end_ms,

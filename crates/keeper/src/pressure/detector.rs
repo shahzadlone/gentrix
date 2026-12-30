@@ -167,9 +167,22 @@ pub(super) struct Detector {
 impl Detector {
     // Keep a proven warning across lost placement. Recovery and all other
     // pending dwells must start afresh if this same kernel group returns.
-    pub fn missing(&mut self) -> bool {
+    pub fn missing(&mut self, now: u64) -> Option<PressureZone> {
+        self.opened?;
+        let zone = self.step(
+            now,
+            MemoryStalls {
+                some: None,
+                full: None,
+            },
+            &[
+                (High, Reading::Unknown),
+                (Max, Reading::Unknown),
+                (SwapMax, Reading::Unknown),
+            ],
+        );
         self.last = None;
-        self.opened.is_some()
+        Some(zone)
     }
 
     pub fn host(&mut self, now: u64, host: HostMemory) -> PressureZone {

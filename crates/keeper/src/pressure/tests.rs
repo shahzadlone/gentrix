@@ -108,6 +108,81 @@ fn cache_pressure_tracks_the_keeper_ancestors_and_host_not_an_isolated_leader() 
     assert_eq!(cut.cache_pressure(), Some(true));
 }
 
+#[test]
+fn lost_membership_retains_the_episode_but_never_the_old_action() {
+    let mut sampler = Sampler::default();
+    let run = RunId::new(5).unwrap();
+    let id = (Revision(1), Revision(2));
+    let sample = MemoryGroup {
+        device: id.0,
+        inode: id.1,
+        current_bytes: Some(Revision(96)),
+        max: Some(MemoryLimit::Bytes(Revision(100))),
+        high: None,
+        swap_max: None,
+        swap_current_bytes: None,
+        stalls: host(90, 90).stalls,
+        high_events: None,
+        oom_events: None,
+        oom_kills: None,
+    };
+    let monitor = Monitor::default();
+    let mut publish = |now, placed, live| {
+        let mut leaders = BTreeMap::new();
+        let mut unknown = BTreeSet::new();
+        if placed {
+            leaders.insert(run, vec![id].into());
+        } else if live {
+            unknown.insert(run);
+        }
+        // Even a sampled counter is not evidence of membership.
+        let groups = sampler.classify(
+            now,
+            BTreeMap::from([(id, sample)]),
+            None,
+            &leaders,
+            &unknown,
+        );
+        monitor.publish(Cut {
+            start_ms: Revision(now),
+            end_ms: Revision(now + 1),
+            host: sampler.host.host(now, host(80, 80)),
+            keeper: None,
+            leaders,
+            groups,
+        });
+        let state = monitor.0.lock().unwrap();
+        (state.revision, state.alerts.clone())
+    };
+    for t in [0, 2, 4] {
+        assert!(publish(t * 1000, true, true).1.is_empty());
+    }
+    assert!(publish(6000, false, true).1.is_empty());
+    for t in [8, 10, 12] {
+        assert!(publish(t * 1000, true, true).1.is_empty());
+    }
+    let (active, first) = publish(14000, true, true);
+    assert_eq!(first[0].group.as_ref().unwrap().runs, [run]);
+    let (paused, lost) = publish(16000, false, true);
+    assert!(paused > active);
+    assert_eq!(lost[0].opened_ms, first[0].opened_ms);
+    assert!(lost[0].group.as_ref().unwrap().runs.is_empty());
+    assert_eq!(lost[0].reasons[0].phase, PressurePhase::Unknown);
+    assert_eq!(publish(18000, false, true).0, paused);
+    assert_eq!(publish(20000, true, true).1, first);
+    assert!(publish(22000, false, false).1.is_empty());
+    assert!(publish(24000, true, true).1.is_empty());
+    let state = monitor.0.lock().unwrap();
+    assert_eq!(
+        state.remaining(Revision(24000 + MAX_GAP_MS)),
+        Ok(Duration::from_millis(1))
+    );
+    assert_eq!(
+        state.remaining(Revision(24001 + MAX_GAP_MS)),
+        Err(Refusal::Offline)
+    );
+}
+
 fn host(ram: u64, swap: u64) -> HostMemory {
     HostMemory {
         total_bytes: Some(Revision(100)),
