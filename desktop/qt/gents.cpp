@@ -164,7 +164,8 @@ QString usageDetail(const QJsonObject &call)
         " · Window (minutes): " + value("limitMinutes") + "\nLimit resets: " + value("limitResetsAt");
 }
 
-void showUsage(QWidget *parent, const QJsonObject &scope, const QStringList &guard, const QString &id, const QString &created)
+void showUsage(QWidget *parent, const QJsonObject &scope, const QStringList &guard, const QString &id,
+               const QString &created, const QString &document)
 {
     auto *dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -206,8 +207,13 @@ void showUsage(QWidget *parent, const QJsonObject &scope, const QStringList &gua
     QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
     dialog->open();
     const auto pin = QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact));
-    const QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}};
-    fetch(dialog, QStringList{"gents", "usage", pin, id, created} + guard, [key, status, origin, calls](const QJsonObject &data) {
+    QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}};
+    QStringList args{"gents", "usage", pin, id, created};
+    if (!document.isEmpty()) {
+        args << "--document" << document;
+        key["documentId"] = document;
+    }
+    fetch(dialog, args + guard, [key, status, origin, calls](const QJsonObject &data) {
         bool valid = false;
         const auto observed = data["observedUnixMs"].toString().toLongLong(&valid);
         if (data["key"] != key || data["documentId"].toString().isEmpty() || !valid ||
@@ -306,7 +312,7 @@ public:
             connect(usage, &QPushButton::clicked, this, [this] {
                 const auto *row = rows->currentItem();
                 if (row && row->isSelected())
-                    showUsage(this, this->scope, guard, row->text(4), row->text(0));
+                    showUsage(this, this->scope, guard, row->text(4), row->text(0), {});
             });
             reply = new QPushButton("Read private reply");
             reply->setObjectName("gentsReadReply");
@@ -951,16 +957,47 @@ private:
         check->setToolTip("Check the same question in Gents. No answer is sent or read.");
         check->setAutoDefault(false);
         bar->addWidget(check);
+        auto *evidence = new QWidget;
+        auto *links = new QHBoxLayout(evidence);
+        links->setContentsMargins(0, 0, 0, 0);
+        auto *answer = new QPushButton("Read private response");
+        auto *reply = new QPushButton("Read assistant reply");
+        auto *usage = new QPushButton("Request usage…");
+        answer->setObjectName("gentsWinningInput");
+        reply->setObjectName("gentsWinningOutput");
+        usage->setObjectName("gentsWinningUsage");
+        for (auto *button : {answer, reply, usage}) {
+            button->setAutoDefault(false);
+            links->addWidget(button);
+        }
+        evidence->hide();
+        bar->addWidget(evidence);
         bar->addStretch();
         auto *close = new QPushButton("Close");
         bar->addWidget(close);
         box->addLayout(bar);
         const QJsonObject key{{"scope", data["scope"]}, {"item", item}, {"sourceHash", data["sourceHash"]}};
-        connect(check, &QPushButton::clicked, dialog, [this, dialog, check, outcome, key] {
+        const auto inspect = [this, dialog, evidence, owner = data["scope"].toObject()](std::optional<RequestText> field) {
+            const auto request = evidence->property("response").toJsonObject();
+            if (request.isEmpty())
+                return;
+            const auto id = request["requestId"].toString(), created = request["createdAt"].toString();
+            const auto document = request["documentId"].toString();
+            if (field)
+                readText(dialog, owner, guard, id, created, document, *field);
+            else
+                showUsage(dialog, owner, guard, id, created, document);
+        };
+        connect(answer, &QPushButton::clicked, dialog, [inspect] { inspect(RequestText::Input); });
+        connect(reply, &QPushButton::clicked, dialog, [inspect] { inspect(RequestText::Reply); });
+        connect(usage, &QPushButton::clicked, dialog, [inspect] { inspect(std::nullopt); });
+        connect(check, &QPushButton::clicked, dialog, [this, dialog, check, outcome, key, evidence] {
+            evidence->hide();
+            evidence->setProperty("response", {});
             outcome->setText("Checking the original question and issuer record…");
             check->setEnabled(false);
             fetch(dialog, QStringList{"gents", "question-state"} + guard,
-                  [this, check, outcome, key](const QJsonObject &result) {
+                  [this, check, outcome, key, evidence](const QJsonObject &result) {
                 check->setEnabled(true);
                 const auto observation = result["observation"].toObject();
                 const auto state = observation["status"].toString();
@@ -972,7 +1009,9 @@ private:
                     message = "Dismissed in Gents · " + when + " · No answer recorded.";
                 } else if (result["pin"] == key && !when.isEmpty() && state == "acted" &&
                            !observation["requestId"].toString().isEmpty() && !observation["documentId"].toString().isEmpty() &&
-                           !observation["lifecycle"].toString().isEmpty()) {
+                           !observation["createdAt"].toString().isEmpty() && !observation["lifecycle"].toString().isEmpty()) {
+                    evidence->setProperty("response", observation);
+                    evidence->show();
                     message = "Gents accepted a response · " + when + "\nRequest: " + observation["requestId"].toString() +
                         " · State: " + observation["lifecycle"].toString() + "\nDocument: " + observation["documentId"].toString();
                 } else {

@@ -552,6 +552,18 @@ class Gents(runtime.LocalDesk):
         self.cli('gents', 'question-state', data=b' ' * 8193, failure='Gentrix')
         self.assertEqual(self.resolution(dict(pin, sourceHash='bad'), failure='Invalid'), {'refused': 'invalid'})
         doc = item['_docID']
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--gents-answered', json.dumps(owner),
+                       self.cli('gents', 'show', read[2]), doc], cwd=self.root, env=env)
+        self.addCleanup(runtime.stop, ui)
+        deadline = time.monotonic() + 15
+        while not (self.root / 'reading-question').exists():
+            self.assertIsNone(ui.poll())
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.02)
         receipt = self.mailbox('reply', doc, 'Notes')
         self.await_request(receipt['request_id'], 'completed')
         answered = self.mailbox('show', doc)
@@ -565,6 +577,17 @@ class Gents(runtime.LocalDesk):
                         requestId=receipt['request_id'], createdAt=reply['createdAt'], lifecycle='completed')
         self.assertNotEqual(expected['requestId'], later['request_id'])
         self.assertEqual(self.resolution(pin), expected)
+        args = [read[2], reply['requestId'], reply['createdAt'], '--document', receipt['request_doc_id']]
+        message = json.loads(self.cli('gents', 'message', *args))['content']
+        output = json.loads(self.cli('gents', 'reply', *args))
+        usage = json.loads(self.cli('gents', 'usage', *args))
+        self.assertIn('Notes', message)
+        self.assertEqual(output['selection'], 'terminal_message')
+        self.assertTrue(usage['calls'])
+        (self.root / 'linked-request').write_text(json.dumps(dict(expected, message=message,
+            reply=output['message']['content'], call=usage['calls'][0]['callId'])))
+        (self.root / 'check-response').touch()
+        self.assertEqual(ui.wait(timeout=40), 0)
         self.assertEqual(self.resolution(dict(pin, sourceHash='sha256:' + '0' * 64), failure='QuestionChanged'),
                          {'refused': 'question_changed'})
         for key in ('documentId', 'requestId', 'createdAt', 'deadlineAt'):

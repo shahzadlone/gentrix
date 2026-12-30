@@ -3726,6 +3726,8 @@ private slots:
 
     void gentsQuestions()
     {
+        const bool answered = panes.first() == "--gents-answered";
+        const auto doc = panes.last();
         const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
         const auto verified = QJsonDocument::fromJson(panes[2].toUtf8()).object();
         const auto scope = verified["sessions"].toArray().first().toObject()["scope"].toObject();
@@ -3749,7 +3751,7 @@ private slots:
         QVERIFY2(rows->topLevelItemCount() == 1, qPrintable(status->text()));
         QVERIFY(rows->selectedItems().isEmpty() && !read->isEnabled());
         auto *row = rows->topLevelItem(0);
-        QCOMPARE(row->text(0), panes[5]);
+        QCOMPARE(row->text(0), doc);
         const auto stamp = row->text(1), request = row->text(3);
         QVERIFY(!stamp.isEmpty() && !request.isEmpty());
         for (int i = 0; i < rows->columnCount(); ++i) {
@@ -3764,7 +3766,7 @@ private slots:
         QVERIFY(!read->isEnabled() && rows->topLevelItemCount() == 0);
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
         QVERIFY(read->isEnabled() && rows->currentItem());
-        QCOMPARE(rows->currentItem()->text(0), panes[5]);
+        QCOMPARE(rows->currentItem()->text(0), doc);
         QCOMPARE(rows->currentItem()->text(1), stamp);
         QVERIFY(!list->findChild<QPlainTextEdit *>("gentsQuestionBody"));
         if (!capture.isEmpty())
@@ -3784,7 +3786,7 @@ private slots:
         auto *source = modal()->findChild<QPlainTextEdit *>("gentsQuestionSource");
         QVERIFY(source && source->isReadOnly());
         const auto route = source->toPlainText();
-        QVERIFY(route.contains(panes[5]) && route.contains(stamp) && route.contains(request) && route.contains("sha256:"));
+        QVERIFY(route.contains(doc) && route.contains(stamp) && route.contains(request) && route.contains("sha256:"));
         for (const auto *key : {"sessionId", "nodeDid", "agentDid", "requesterDid"})
             QVERIFY(route.contains(scope[key].toString()));
         QCOMPARE(QApplication::clipboard()->text(), before);
@@ -3796,23 +3798,71 @@ private slots:
         QVERIFY(!check->isEnabled());
         QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
         QVERIFY2(resolution->text().contains("Still open"), qPrintable(resolution->text()));
-        QCOMPARE(rows->currentItem()->text(0), panes[5]);
+        QCOMPARE(rows->currentItem()->text(0), doc);
+        auto *question = modal();
+        auto *input = question->findChild<QPushButton *>("gentsWinningInput");
+        auto *output = question->findChild<QPushButton *>("gentsWinningOutput");
+        auto *usage = question->findChild<QPushButton *>("gentsWinningUsage");
+        QVERIFY(!input->isVisible() && !output->isVisible() && !usage->isVisible());
 
         // Only the external issuer changes the mailbox.
-        QProcess issuer;
-        issuer.start(panes[3], {"automation", "mailbox", "dismiss", panes[5], "--graphql", panes[4], "--output", "json"});
-        QVERIFY(issuer.waitForFinished(8000));
-        QCOMPARE(issuer.exitStatus(), QProcess::NormalExit);
-        QCOMPARE(issuer.exitCode(), 0);
-        check->click();
-        QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
-        QVERIFY2(resolution->text().contains("Dismissed in Gents"), qPrintable(resolution->text()));
-        QVERIFY(resolution->text().contains("No answer recorded"));
+        if (answered) {
+            QFile ready("reading-question");
+            QVERIFY(ready.open(QIODevice::WriteOnly));
+            ready.close();
+            QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("check-response"), 85000);
+            QFile file("linked-request");
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const auto expected = QJsonDocument::fromJson(file.readAll()).object();
+            check->click();
+            QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
+            QVERIFY2(resolution->text().contains("accepted a response"), qPrintable(resolution->text()));
+            QVERIFY(resolution->text().contains(expected["documentId"].toString()));
+            QVERIFY(resolution->text().contains(expected["requestId"].toString()));
+            QVERIFY(!question->findChild<QPlainTextEdit *>("gentsMessageBody"));
+            QVERIFY(!question->findChild<QPlainTextEdit *>("gentsReplyBody"));
+            QVERIFY(input->isVisible() && output->isVisible() && usage->isVisible());
+            if (!capture.isEmpty())
+                QVERIFY(question->grab().save(capture + ".question-accepted.png", "PNG"));
+            for (auto *button : {input, output}) {
+                const bool answer = button == input;
+                QTest::keyClick(button, Qt::Key_Space);
+                QVERIFY(modal() && modal() != question);
+                auto *snapshot = modal()->findChild<QPlainTextEdit *>(answer ? "gentsMessageBody" : "gentsReplyBody");
+                auto *state = modal()->findChild<QLabel *>(answer ? "gentsMessageStatus" : "gentsReplyStatus");
+                QVERIFY(snapshot && snapshot->isReadOnly() && state);
+                QTRY_VERIFY_WITH_TIMEOUT(!state->text().startsWith("Checking"), 9000);
+                QVERIFY2(state->text().contains("completed"), qPrintable(state->text()));
+                QCOMPARE(snapshot->toPlainText(), expected[answer ? "message" : "reply"].toString());
+                QTest::keyClick(modal(), Qt::Key_Escape);
+                QTRY_COMPARE(modal(), question);
+            }
+            QTest::keyClick(usage, Qt::Key_Space);
+            auto *details = modal()->findChild<QPlainTextEdit *>("gentsCallDetails");
+            QVERIFY(details && details->isReadOnly());
+            QTRY_VERIFY_WITH_TIMEOUT(details->toPlainText().contains(expected["call"].toString()), 9000);
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_COMPARE(modal(), question);
+            check->click();
+            QVERIFY(!input->isVisible() && !output->isVisible() && !usage->isVisible());
+            QTRY_VERIFY_WITH_TIMEOUT(input->isVisible(), 9000);
+        } else {
+            QProcess issuer;
+            issuer.start(panes[3], {"automation", "mailbox", "dismiss", doc, "--graphql", panes[4], "--output", "json"});
+            QVERIFY(issuer.waitForFinished(8000));
+            QCOMPARE(issuer.exitStatus(), QProcess::NormalExit);
+            QCOMPARE(issuer.exitCode(), 0);
+            check->click();
+            QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
+            QVERIFY2(resolution->text().contains("Dismissed in Gents"), qPrintable(resolution->text()));
+            QVERIFY(resolution->text().contains("No answer recorded"));
+            QVERIFY(!input->isVisible() && !output->isVisible() && !usage->isVisible());
+        }
         QCOMPARE(body->toPlainText(), text);
         QCOMPARE(source->toPlainText(), route);
         QCOMPARE(QApplication::clipboard()->text(), before);
         if (!capture.isEmpty())
-            QVERIFY(modal()->grab().save(capture + ".question-resolution.png", "PNG"));
+            QVERIFY(modal()->grab().save(capture + (answered ? ".accepted-again.png" : ".question-resolution.png"), "PNG"));
         QTest::keyClick(modal(), Qt::Key_Escape);
         QTRY_VERIFY(modal() == list && !list->findChild<QPlainTextEdit *>("gentsQuestionBody"));
         QVERIFY(!read->isEnabled() && rows->topLevelItemCount() == 0);
@@ -12001,7 +12051,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsReply"});
     if (test.panes.size() == 6 && test.panes.first() == "--gents-inbox")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsInbox"});
-    if (test.panes.size() == 6 && test.panes.first() == "--gents-questions")
+    if ((test.panes.size() == 6 && test.panes.first() == "--gents-questions") ||
+        (test.panes.size() == 4 && test.panes.first() == "--gents-answered"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
     if (test.panes.size() == 7 && test.panes.first() == "--gents-queue")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQueue"});
