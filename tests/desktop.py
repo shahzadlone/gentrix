@@ -2745,6 +2745,27 @@ input()
         self.assertEqual(self.status(duplicate)['grants'], held['grants'])
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_return_to_each_live_visit_restores_its_own_held_cells_not_a_later_selection(self):
+        origin = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, time
+rows = [f'row {i:03} 界 cell' for i in range(180)]
+os.write(1, '\n'.join(rows).encode())
+while not os.path.exists('advance'):
+    time.sleep(.01)
+os.write(1, b'\r\nnewer frame')
+''')
+        self.cli('wait-output', origin, '3', '--screen', 'row 179')
+        other = self.cli('open', '--space', self.cli('space-new', 'Elsewhere'), '--', '/bin/cat')
+        before = [self.status(p)['grants'] for p in (origin, other)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        for mode in ('held', 'released', 'changed'):
+            with self.subTest(mode=mode):
+                sp.run([self.bin / 'gentrix-qt-test', '--visit-output', mode, origin, other],
+                       cwd=self.root, env=env, check=True, timeout=25)
+                self.assertEqual([self.status(p)['grants'] for p in (origin, other)], before)
+
     def test_parked_return_highlights_only_verified_held_positions(self):
         for mode in ('mixed', 'screen', 'large', 'rectangle', 'changed'):
             with self.subTest(mode=mode):

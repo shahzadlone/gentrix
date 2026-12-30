@@ -14,6 +14,7 @@ struct OutputAnchor {
     int top = 0;
     int left = 0;
     bool rectangle = false;
+    bool operator==(const OutputAnchor &) const = default;
 
     int firstRow() const { return qMin(start.y(), end.y()); }
     int lastRow() const { return qMax(start.y(), end.y()); }

@@ -298,7 +298,17 @@ public:
 
     void returnTo(const QJsonObject &target, const OutputAnchor &anchor)
     {
-        if (anchor.frame.isEmpty() || review->isChecked()) return;
+        if (anchor.frame.isEmpty()) return;
+        if (review->isChecked()) {
+            // A pane survives many visits. Never reset an unchanged selection
+            // (including its direction) or replace an active editing gesture.
+            if (heldPosition(target) == anchor) return;
+            if (selecting || motions || allPending || (finder && !finder->isHidden())) {
+                copyNotice = "Saved position not applied · Current review kept";
+                updateMode();
+                return;
+            }
+        }
         pendingReturn = std::make_unique<Reading>(target, anchor);
         if (shown) beginReturn();
     }
@@ -367,7 +377,13 @@ private:
         const auto &point = pendingReturn->position;
         if (!matches(pendingReturn->target) || point.frame != QString::number(*shown)) {
             pendingReturn.reset();
-            setHint("Saved position expired · No selection restored · " + hint);
+            if (review->isChecked()) {
+                copyNotice = "Saved position expired · Current review kept";
+                updateMode();
+            } else {
+                updateMode();
+                setHint("Saved position expired · No selection restored · " + hint);
+            }
             return;
         }
         review->setChecked(true);
@@ -396,6 +412,7 @@ private:
             verticalScrollBar()->setValue(point.top - base);
             horizontalScrollBar()->setValue(point.left);
         } else {
+            clearRectangle();
             copyNotice = restoreOutputAnchor(this, point, base, true);
         }
         updateMode();

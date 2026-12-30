@@ -12775,6 +12775,106 @@ private slots:
         QTRY_VERIFY(a->toPlainText().contains("020021"));
     }
 
+    void visitOutput()
+    {
+        auto desk = makeDesk({}, true);
+        desk->resize(1160, 620);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *pane = desk->findChild<QWidget *>(panes[2]);
+        auto *screen = pane->findChild<QPlainTextEdit *>();
+        auto *last = desk->findChild<QPushButton *>("lastTask");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        auto *bar = screen->verticalScrollBar();
+        QTRY_VERIFY(screen->toPlainText().contains("row 179"));
+        QApplication::clipboard()->setText("not shared");
+        const auto find = [&](const QString &needle) {
+            screen->setFocus();
+            QTest::keyClick(screen, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+            auto *query = pane->findChild<QLineEdit *>("findQuery");
+            QVERIFY(query && query->isVisible());
+            query->setText(needle);
+            QTRY_COMPARE(screen->textCursor().selectedText(), needle);
+            QTest::keyClick(query, Qt::Key_Escape);
+        };
+        find("row 032");
+        QTest::keyClick(screen, Qt::Key_R, Qt::AltModifier);
+        QTest::keyClick(screen, Qt::Key_Down);
+        QTest::keyClick(screen, Qt::Key_Right);
+        const auto cells = screen->extraSelections();
+        QCOMPARE(cells.size(), 2);
+        QVERIFY(cells.first().cursor.selectedText().contains("界"));
+        bar->setValue(24);
+        QCOMPARE(bar->value(), 24);
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *search = QApplication::activeModalWidget();
+        auto *field = search->findChild<QLineEdit *>("searchQuery");
+        field->setText(panes[3]);
+        QTRY_VERIFY(search->findChild<QPushButton *>("searchJump")->isEnabled());
+        QTest::keyClick(field, Qt::Key_Return);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(last->isEnabled() && !screen->isVisible());
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[3]));
+        auto *other = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
+        last->click();
+        QTRY_VERIFY(screen->hasFocus() && back->isEnabled());
+        QCOMPARE(screen->extraSelections().size(), 2);
+        QTest::keyClick(screen, Qt::Key_Escape);
+        const bool changed = panes[1] == "changed";
+        if (panes[1] != "held") {
+            QTest::keyClick(screen, Qt::Key_Escape);
+            QTRY_COMPARE(screen->document()->blockCount(), 24);
+        }
+        if (changed) {
+            QFile gate("advance");
+            QVERIFY(gate.open(QIODevice::WriteOnly));
+            gate.close();
+            QTRY_VERIFY(screen->toPlainText().contains("newer frame"));
+        }
+        const QString second = changed ? "newer frame" : "row 165";
+        if (panes[1] != "released") {
+            find(second);
+            bar->setValue(97); // Deliberately scroll away from the selected hit.
+        }
+        back->click();
+        QTRY_VERIFY(other->hasFocus() && back->isEnabled() && forward->isEnabled());
+        back->click();
+        QTRY_VERIFY(screen->hasFocus() && !back->isEnabled() && forward->isEnabled());
+        if (changed) {
+            QTRY_VERIFY(pane->findChild<QLabel *>("hint")->text().contains("Saved position expired"));
+            QCOMPARE(screen->textCursor().selectedText(), second);
+            QCOMPARE(bar->value(), 97);
+            QVERIFY(screen->extraSelections().isEmpty());
+        } else {
+            QTRY_COMPARE(screen->extraSelections().size(), 2);
+            for (int i : {0, 1}) {
+                const auto cursor = screen->extraSelections().at(i).cursor;
+                QCOMPARE(cursor.blockNumber(), 32 + i);
+                QVERIFY(cursor.selectedText().contains("界"));
+            }
+            QCOMPARE(bar->value(), 24);
+            QVERIFY(!screen->textCursor().hasSelection());
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty())
+                QVERIFY(desk->grab().save(capture + ".visit-" + panes[1] + ".png", "PNG"));
+        }
+        forward->click();
+        QTRY_VERIFY(other->hasFocus() && forward->isEnabled());
+        forward->click();
+        QTRY_VERIFY(screen->hasFocus() && !forward->isEnabled() && back->isEnabled());
+        if (panes[1] == "held") {
+            QTRY_COMPARE(screen->textCursor().selectedText(), second);
+            QCOMPARE(bar->value(), 97);
+            QVERIFY(screen->extraSelections().isEmpty());
+        }
+        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QCOMPARE(QApplication::clipboard()->text(), "not shared");
+    }
+
     void heldReturn()
     {
         const auto mode = panes[1];
@@ -21523,6 +21623,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalBindings"});
     }
+    if (test.panes.size() == 4 && test.panes.first() == "--visit-output")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "visitOutput"});
     if (test.panes.size() == 5 && test.panes.first() == "--held-return")
         return QTest::qExec(&test, QStringList{app.applicationName(), "heldReturn"});
     if (test.panes.size() == 4 && test.panes.first() == "--history-swipes")

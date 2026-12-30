@@ -435,11 +435,11 @@ public:
         return leaf ? heldOutputPosition(leaf, ticket.target) : OutputAnchor{};
     }
 
-    void returnTo(const Ticket &ticket, const QJsonObject &position)
+    void restorePosition(const Ticket &ticket, const OutputAnchor &position)
     {
-        select(ticket.pane());
-        if (auto *leaf = leaves.value(ticket.pane()); leaf && !position.isEmpty())
-            restoreHeldOutput(leaf, ticket.target, OutputAnchor::fromJson(position));
+        if (position.frame.isEmpty()) return;
+        if (auto *leaf = leaves.value(ticket.pane()))
+            restoreHeldOutput(leaf, ticket.target, position);
     }
 
     bool partial() const { return !floats.isEmpty() || (tray && tray->count()); }
@@ -3279,8 +3279,10 @@ private:
             present(snapshot, {}, {}, true);
             if (auto *page = byId.value(found.tab)) {
                 page->select(found.pane(), route.to.tray);
-                if (!route.to.tray && (route.direction == Direction::Back || route.direction == Direction::Forward))
+                if (!route.to.tray && (route.direction == Direction::Back || route.direction == Direction::Forward)) {
                     page->setZoom(route.to.zoomed);
+                    page->restorePosition(found, route.to.anchor);
+                }
             }
         }
         remember();
@@ -3914,7 +3916,8 @@ private:
                 else
                     page->select(select);
             } else if (id == restored.tab) {
-                page->returnTo(restored, focus["position"].toObject());
+                page->select(restored.pane());
+                page->restorePosition(restored, OutputAnchor::fromJson(focus["position"].toObject()));
             } else if (!select.isEmpty()) {
                 page->select(select);
             }
