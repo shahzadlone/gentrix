@@ -26,6 +26,7 @@
 #include "session_map.h"
 #include "shelf.h"
 #include "spaces.h"
+#include "space_list.h"
 #include "space_status.h"
 #include "start_folder.h"
 #include "tab_button.h"
@@ -1759,7 +1760,7 @@ public:
         connect(back, &QPushButton::clicked, this, [this] { travel(past.last(), Direction::Back); });
         connect(forward, &QPushButton::clicked, this, [this] { travel(future.last(), Direction::Forward); });
         column->addWidget(new QLabel("Spaces"));
-        list = new QListWidget;
+        list = new SpaceList;
         list->setObjectName("spaceList");
         list->setAccessibleName("Spaces");
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -2790,7 +2791,7 @@ private:
         interruptions->setEnabled(ready && !busy);
         temporary->setEnabled(ready && !busy);
         create->setEnabled(canEdit && hostAllowed);
-        list->setEnabled(ready && (!busy || navigating));
+        list->setEnabled(ready && (!busy || browsingAllowed));
         search->setEnabled(ready && !busy);
         back->setEnabled(ready && !busy && !past.isEmpty());
         last->setEnabled(ready && !busy && previousTask());
@@ -2839,6 +2840,8 @@ private:
                 previews.insert(owner, tab);
         }
         list->setIconSize(Page::mapSize(detailed));
+        const auto spaces = layout["spaces"].toArray();
+        int position = 0;
         auto display = [&](const QString &id, const QString &name) {
             auto *&row = rows[id];
             if (!row) {
@@ -2849,6 +2852,8 @@ private:
             }
             const auto count = counts.value(id);
             row->setText(name + (count ? QString(" · %1").arg(count) : QString(" · Empty")));
+            row->setData(Qt::AccessibleDescriptionRole, QString("%1Space %2 of %3 · Local · ID %4")
+                .arg(id == currentSpace ? "Active · " : "").arg(++position).arg(spaces.size() + 1).arg(id));
             if (count) {
                 const auto tab = previews.value(id);
                 const auto tabId = tab["id"].toString();
@@ -2858,12 +2863,12 @@ private:
                 row->setIcon({});
             }
             if (id == currentSpace) {
-                list->setCurrentItem(row);
+                list->reflect(row);
                 compactPlace->setText("Local · " + QSysInfo::machineHostName() + "   /   " + name);
             }
         };
         display(home, "Home");
-        for (const auto &value : layout["spaces"].toArray()) {
+        for (const auto &value : spaces) {
             const auto space = value.toObject();
             display(space["id"].toString(), space["name"].toString());
         }
@@ -2890,7 +2895,7 @@ private:
 
     void enter(QListWidgetItem *item)
     {
-        if ((busy && !navigating) || !item)
+        if ((busy && !browsingAllowed) || !item)
             return;
         const auto id = item->data(Qt::UserRole).toString();
         if (id != currentSpace) {
@@ -3078,7 +3083,7 @@ private:
     }
     void error(QString message)
     {
-        busy = navigating = false;
+        busy = browsingAllowed = false;
         if (!releasing.isEmpty()) {
             finishRelease();
             message += "\nRefresh to check the tabs. Use Resume input for released terminals.";
@@ -3095,7 +3100,9 @@ private:
         if (busy)
             return;
         busy = true;
-        navigating = route.has_value();
+        // Background reads reconcile against the space selected at delivery.
+        // Disabling the rail mid-read would move focus to an unrelated action.
+        browsingAllowed = automatic || route.has_value();
         controls();
         const auto operation = HoldReceipt::address(args);
         auto *proc = new QProcess(this);
@@ -3109,7 +3116,7 @@ private:
         connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, operation, receipt, automatic, destination,
                 issued = visit, style = styleRevision, route, launch, transfer](int code, QProcess::ExitStatus status) {
             proc->deleteLater();
-            busy = navigating = false;
+            busy = browsingAllowed = false;
             if (route && (intent != visit || interacting())) {
                 controls();
                 return;
@@ -3600,8 +3607,8 @@ private:
     const QPointingDevice *swipeDevice = nullptr;
     qreal travelX = 0, driftY = 0;
     SearchFilter filter;
-    bool navigating = false;
-    QListWidget *list;
+    bool browsingAllowed = false;
+    SpaceList *list;
     SpaceDrop *spaceDrop = nullptr;
     QPushButton *addSpace, *move;
     QJsonObject snapshot;

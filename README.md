@@ -682,6 +682,8 @@ gentrix allocate BOOT KEEPER SPACE LAYOUT_REV PANE right TAB_REV --cwd PATH --re
 
 **New space** (`Alt+N`) asks for a name on the current machine. Space names are private layout metadata, not shell commands. Home and newly created spaces stay on the rail even when empty. **New tab** opens in the selected space; splits always belong to their tab. The rail shows each space’s last visited layout, not a capture of the terminal.
 
+In **Spaces**, arrows, Home, End and Page Up/Down move the focus outline without switching spaces. The selected row stays on the active space. Release Enter to open the focused space, or Escape to return to the active one. Background updates keep the outline on the same space.
+
 New spaces start empty by default. Inside the space, open a plain shell at Home, review a folder or choose a project. **Search** finds existing work; **Parked** appears when there are held tabs. The launcher is not a tab. Returning to an empty space or parking its last tab never starts a program.
 
 In **Settings → Workspace**, choose **Show launcher** to turn off automatic startup without losing the preferred tool. Choose **Plain shell** to request one shell when you create a space. Review the program and directory in **New space**. Changing the setting does not start anything or replace an existing tab.
