@@ -1495,11 +1495,11 @@ while True: signal.pause()
         self.assertNotIn(sibling, json.dumps(sample['examples']))
         self.assertTrue({'events.subscribe', 'tab.inspect', 'pane.transfer'}.isdisjoint(sample['examples']))
         self.assertIn('pane.capture', sample['examples'])
-        for example in sample['examples'].values():
+        for name, example in sample['examples'].items():
             _, *command = shlex.split(example['command'])
             if '--target' in command:
-                self.assertEqual(json.loads(command[-1]), location['target'])
-                self.cli(*command)
+                self.assertEqual(json.loads(command[command.index('--target') + 1]), location['target'])
+                self.cli(*command, failure='Missing' if name in ('gents.link', 'layout.folder') else None)
         self.cli('describe', '--examples', task, '--target', json.dumps(self.status(sibling)['target']), failure='Stale')
         self.assertEqual(self.cli('capture', task), 'final')
         cut = json.loads(self.cli('evidence', task, '--target', json.dumps(location['target'])))

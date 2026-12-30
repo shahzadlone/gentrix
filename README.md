@@ -289,6 +289,8 @@ In **Search → Actions**, select a command or setting and press **F1**, or righ
 
 **Search → Actions → Show operation** filters the negotiated methods by capability or syntax. Inspect the protocol, limits, storage status, effect, result and exact selected pane. **Copy scope JSON** copies context only, not a request. **Copy example** is available for pinned reads and previews, never an input, launch or layout change. Running a read can still disclose sensitive output. Refresh rejects a moved or changed tab instead of switching the example to a different pane.
 
+For the focused pane, search Actions for **Recovery focus**, **Recovery folder** or **Save terminal text**. Press **F1** to check the task, privacy and undo limits without reading its folder or terminal text. Each opens a separate review. In **Show operation**, the `layout.folder` and `gents.link` examples read the saved references, not the live directory or conversation. The commands contain identifiers only; running them can reveal private paths or session IDs.
+
 `gentrix describe --examples` returns host examples. Add `task:ID --target JSON` for a specific occupant or `space:ID` to check a space’s layout revision and whether it has open tabs, without picking a member. Add `--instance BOOT KEEPER` to require that keeper. Use `address` to get the target. `address`, `jobs`, `output-cursor` and `wait` also accept a trailing `--target JSON`. `park-review` and `move-pane-review` accept `--instance BOOT KEEPER` after their normal arguments.
 
 - Each page carries up to 64 opens, tab changes, resizes, leader exits or PTY drains. These are keeper observations, not durable receipts. Use `inspect OPERATION` for a receipt.

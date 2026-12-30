@@ -2196,6 +2196,16 @@ private:
         };
     }
 
+    struct TaskReview {
+        const char *id, *name, *title, *detail;
+    };
+    static constexpr TaskReview focusReview{"recovery.focus", "recoveryFocus", "Recovery focus…",
+        "Remember this pane and optional reading position on this device. No terminal text is saved."};
+    static constexpr TaskReview folderReview{"recovery.folder", "reviewRecoveryFolder", "Recovery folder…",
+        "Inspect a saved folder or review the leader’s current directory. No new shell or file copy."};
+    static constexpr TaskReview textReview{"recovery.text", "saveTerminalText", "Save terminal text…",
+        "Preview the screen and recent history for a private encrypted snapshot. May include drafts and secrets."};
+
     void commands(QDialog *dialog)
     {
         QList<DeskCommand> items;
@@ -2259,6 +2269,11 @@ private:
                       fence.keys->shortcut("attention.next"), !layout.isEmpty(), true, [this, current, linked, owner = layout["instance"].toObject()] {
             if (current()) showGentsInbox(pages->window(), owner, linked, InboxSelection::OldestActive);
         }});
+        for (const auto &review : {focusReview, folderReview, textReview}) {
+            const QPointer<QAction> action = active() ? active()->button->findChild<QAction *>(review.name) : nullptr;
+            items.append({review.id, review.title, review.detail, {}, action && action->isEnabled() && !ticket.task.isEmpty(), false,
+                          [current, action] { if (current() && action && action->isEnabled()) action->trigger(); }});
+        }
         add(projects, "projects", "Review local projects and their roots without starting a program.");
         add(files, "files.open", "Toggle Files for the pinned or active project. Read private text only by explicit selection.", true);
         add(changes, "review.open", "Toggle working files and staged changes for the pinned or active project.", true);
@@ -3885,9 +3900,9 @@ private:
                 page->bindButton(strip.add(id, page));
                 connect(page->button->pin, &QAction::triggered, this, &Workspace::controls);
                 if (!readOnly) {
-                    auto taskAction = [this, page](const QString &label, const QString &name, auto review) {
-                        auto *action = new QAction(label, page->button);
-                        action->setObjectName(name);
+                    auto taskAction = [this, page](const TaskReview &choice, auto review) {
+                        auto *action = new QAction(choice.title, page->button);
+                        action->setObjectName(choice.name);
                         page->button->addAction(action);
                         connect(action, &QAction::triggered, page, [this, page, review] {
                             if (busy || fence.composing || QApplication::activeModalWidget())
@@ -3897,13 +3912,13 @@ private:
                                 review(pages->window(), candidate);
                         });
                     };
-                    taskAction("Recovery focus…", "recoveryFocus", [page](QWidget *owner, const Ticket &ticket) {
+                    taskAction(focusReview, [page](QWidget *owner, const Ticket &ticket) {
                         reviewRecoveryFocus(owner, ticket, page->reading(ticket).held);
                     });
-                    taskAction("Recovery folder…", "reviewRecoveryFolder", [this](QWidget *owner, const Ticket &ticket) {
+                    taskAction(folderReview, [this](QWidget *owner, const Ticket &ticket) {
                         inspectRecoveryFolder(owner, ticket.target["instance"].toObject(), ticket, referenceLog());
                     });
-                    taskAction("Save terminal text…", "saveTerminalText", [](QWidget *owner, const Ticket &ticket) {
+                    taskAction(textReview, [](QWidget *owner, const Ticket &ticket) {
                         reviewOutputSave(owner, ticket.task, ticket.target);
                     });
                     auto *select = new QAction("Select tabs…", page->button);

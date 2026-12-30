@@ -193,7 +193,7 @@ public:
         actions->addWidget(close);
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(save, &QPushButton::clicked, this, [this] {
+        activation.bind(save, [this] {
             QStringList args{"save", revision, "task:" + this->candidate.task, "--target",
                              QString::fromUtf8(QJsonDocument(this->candidate.target).toJson(QJsonDocument::Compact))};
             if (track->isChecked()) args << "--track-output";
@@ -201,15 +201,21 @@ public:
             if (!point.isEmpty()) args << "--position" << QString::fromUtf8(QJsonDocument(point).toJson(QJsonDocument::Compact));
             submit(std::move(args));
         });
-        connect(forget, &QPushButton::clicked, this, [this] { submit({"forget", revision}); });
+        activation.bind(forget, [this] { submit({"forget", revision}); });
         open();
         close->setFocus();
         submit({});
     }
 private:
+    void reject() override
+    {
+        if (!writing) QDialog::reject();
+    }
+
     void submit(QStringList args)
     {
         const auto action = args.value(0);
+        writing = !action.isEmpty();
         forget->setEnabled(false);
         save->setEnabled(false);
         track->setEnabled(false);
@@ -217,6 +223,7 @@ private:
         status->setText(action.isEmpty() ? "Reading private focus…" : "Updating private focus…");
         args.prepend("recovery-focus");
         fetch(this, args, [this, action](const QJsonObject &data) {
+            writing = false;
             const auto value = data["focus"];
             const auto mark = value.toObject(), target = mark["target"].toObject();
             const auto task = mark["task"].toString();
@@ -261,6 +268,7 @@ private:
             position->setVisible(position->count() > 1);
             position->setEnabled(true);
             const auto offer = [this, same, tracked, point, existing = !value.isNull()] {
+                activation.cancel();
                 const bool changed = point != position->currentData().toJsonObject();
                 save->setEnabled(!same || changed || tracked || track->isChecked());
                 save->setText(!same ? (existing ? "Replace saved focus" : "Save focus") : changed ? "Update focus" :
@@ -272,6 +280,8 @@ private:
         });
     }
 
+    ButtonActivation activation{this};
+    bool writing = false;
     const Ticket candidate;
     const QJsonObject proposedPosition;
     QComboBox *position = new QComboBox;

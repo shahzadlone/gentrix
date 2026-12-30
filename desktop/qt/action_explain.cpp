@@ -70,6 +70,18 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
             return {target, {}, "Lists one folder at a time. Reading file contents requires a separate action.", "Toggle Files again to close the panel."};
         return {target, {}, "Read-only Git snapshots. Text and diffs require a separate selection.", "Toggle Changes again to close the panel."};
     }
+    if (id == "recovery.focus")
+        return {pane + " · This device", {"task.resolve", "output.wait"},
+                "Opening checks the private startup choice. Saving can include a PTY byte count and Review coordinates. No text or input grant is stored.",
+                "Replace or forget the choice in Data health. A matching live pane opens without requesting input.", "task.resolve"};
+    if (id == "recovery.folder")
+        return {pane + " · Original task and run", {"layout.folder"},
+                "Opening reads only the saved reference. Review checks the leader’s current directory. Save records a private operation, not a launch.",
+                "Cancel before saving. The reference is permanent and does not follow later directory changes.", "layout.folder"};
+    if (id == "recovery.text")
+        return {pane + " · This device", {"pane.capture", "pane.history"},
+                "Preview reads private text. Only confirmation saves a local encrypted snapshot. No upload or automatic expiry.",
+                "Close before saving or discard the snapshot in Data health. Separate copies are not removed.", "pane.capture"};
     if (id == "projects")
         return {"Local catalog · Launch destination: " + space, {"project.inspect"}, none, close, "project.inspect"};
     if (id == "map")

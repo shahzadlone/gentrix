@@ -210,6 +210,14 @@ fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> O
                     format!("address task:{task} {pin}"),
                     "Resolves the original occupant. Its placement can change.",
                 ),
+                "layout.folder" => (
+                    format!("recovery-folder show task:{task} {pin} {owner}"),
+                    "Shows the private saved path and checkout identity. No filesystem check or launch.",
+                ),
+                "gents.link" => (
+                    format!("gents linked task:{task} {pin} {owner}"),
+                    "Shows the private saved session and request IDs. Does not contact Gents or read messages.",
+                ),
                 "run.processes" => (
                     format!("jobs task:{task} {pin}"),
                     "Process ancestry can be incomplete.",

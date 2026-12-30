@@ -7222,13 +7222,34 @@ private slots:
             const auto text = details->toPlainText();
             QVERIFY2(text.contains(expected), qPrintable(text + dialog->findChild<QLabel *>("explainStatus")->text()));
             QVERIFY(text.contains("Undo:") && text.contains("Control ") && text.contains("outstanding"));
-            QVERIFY(!text.contains("private-purpose") && !text.contains("kept-draft") && !text.contains("writer"));
+            QVERIFY(!text.contains("private-purpose") && !text.contains("kept-draft"));
+            // A read boundary can say “No writer requested”; no grant belongs in the example.
+            QVERIFY2(!text.contains("\"writer\"") && !text.contains("\"grants\"") && !text.contains("\"generation\""), qPrintable(text));
             QVERIFY(details->isReadOnly());
         };
         const auto close = [&] {
             QTest::keyClick(dialog, Qt::Key_Escape);
             QTRY_COMPARE(modal(), palette);
         };
+        for (const auto &title : {QString("Recovery focus"), QString("Recovery folder"), QString("Save terminal text")}) {
+            field->setText(title);
+            QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == title + "…");
+            QCOMPARE(go->isEnabled(), !observer);
+            QTest::keyClick(field, Qt::Key_F1);
+            const bool folder = title == "Recovery folder";
+            inspect(folder ? "reference is permanent" : title == "Recovery focus" ? "forget the choice" : "Separate copies");
+            QCOMPARE(copy->isEnabled(), !observer);
+            const auto text = details->toPlainText();
+            QCOMPARE(text.contains(panes[1]), !observer);
+            QCOMPARE(text.contains("No active pane"), observer);
+            if (folder && !observer) {
+                QVERIFY(text.contains("gentrix recovery-folder show task:") && text.contains("--instance"));
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".explain-folder.png", "PNG"));
+            }
+            close();
+        }
+        QCOMPARE(QApplication::clipboard()->text(), "original");
         field->setText("attention.next");
         QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == "Oldest active question");
         QTest::keyClick(field, Qt::Key_F1);
@@ -20885,6 +20906,21 @@ private slots:
         QVERIFY(fresh->isEnabled() && preview->toPlainText().contains("Leader exit and final output: unknown"));
     }
 
+    static void openTaskReview(QWidget *screen, const QString &title)
+    {
+        screen->setFocus();
+        QTest::keyClick(screen, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+        modal()->findChild<QPushButton *>("searchActions")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "commandPalette");
+        auto *field = modal()->findChild<QLineEdit *>("paletteQuery");
+        auto *rows = modal()->findChild<QTreeWidget *>("paletteRows");
+        field->setText(title);
+        QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == title + "…");
+        QTest::keyClick(field, Qt::Key_Return);
+    }
+
     void recoveryFolder()
     {
         auto desk = makeDesk({}, false);
@@ -20922,7 +20958,10 @@ private slots:
         QTRY_VERIFY(desk->findChild<QAction *>("reviewRecoveryFolder"));
         auto *action = desk->findChild<QAction *>("reviewRecoveryFolder");
         for (int pass = 0; pass < 2; ++pass) {
-            action->trigger();
+            if (!pass) {
+                QTRY_VERIFY(desk->findChild<QPlainTextEdit *>()->testAttribute(Qt::WA_InputMethodEnabled));
+                openTaskReview(desk->findChild<QPlainTextEdit *>(), "Recovery folder");
+            } else action->trigger();
             QTRY_VERIFY(modal() && modal()->objectName() == "recoveryFolder");
             auto *view = modal();
             auto *status = view->findChild<QLabel *>("folderObservation");
@@ -21224,7 +21263,10 @@ private slots:
             auto *forget = review->findChild<QPushButton *>("forgetFocus");
             QTRY_VERIFY(forget->isEnabled());
             QVERIFY(review->findChild<QLabel *>("savedFocus")->text().contains(task));
+            coverConfirmation(review, forget);
             forget->click();
+            QTest::keyClick(review, Qt::Key_Escape);
+            QCOMPARE(QApplication::activeModalWidget(), review);
             QTRY_VERIFY(review->findChild<QLabel *>("focusStatus")->text().contains("forgotten"));
             return;
         }
@@ -21317,6 +21359,12 @@ private slots:
             QTest::keyClick(position, mode == "expired" ? Qt::Key_Home : Qt::Key_End);
             QVERIFY(save->isEnabled());
             if (mode == "select-rectangle") QVERIFY(position->currentText().contains("rectangle"));
+            const auto selected = position->currentIndex();
+            QTest::mousePress(save, Qt::LeftButton);
+            position->setCurrentIndex(1 - selected);
+            position->setCurrentIndex(selected);
+            QTest::mouseRelease(save, Qt::LeftButton);
+            QVERIFY(save->isEnabled() && !holdClient(qApp, "recovery-focus"));
             if (!capture.isEmpty() && mode == "select-history") QVERIFY(dialog->grab().save(capture + ".focus-position.png", "PNG"));
             save->click();
             auto *status = dialog->findChild<QLabel *>("focusStatus");
@@ -21342,20 +21390,28 @@ private slots:
         QTRY_VERIFY(terminal->toPlainText().contains("same-draft"));
         auto *action = desk->findChild<QAction *>("recoveryFocus");
         QVERIFY(action && action->isEnabled());
-        action->trigger();
-        QTRY_VERIFY(QApplication::activeModalWidget());
+        openTaskReview(terminal, "Recovery focus");
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "focusReview");
         auto *dialog = QApplication::activeModalWidget();
         auto *save = dialog->findChild<QPushButton *>("saveFocus");
         QTRY_VERIFY(save->isEnabled());
         QVERIFY(!dialog->findChild<QPushButton *>("forgetFocus")->isEnabled());
         auto *track = dialog->findChild<QCheckBox *>("focusTrackOutput");
         QVERIFY(track && track->isVisible() && !track->isChecked());
+        coverConfirmation(dialog, save);
+        QTest::mousePress(save, Qt::LeftButton);
+        track->setChecked(true);
+        track->setChecked(false);
+        QTest::mouseRelease(save, Qt::LeftButton);
+        QVERIFY(save->isEnabled() && !holdClient(qApp, "recovery-focus"));
         track->setFocus();
         QTest::keyClick(track, Qt::Key_Space);
         QVERIFY(track->isChecked());
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".focus-review.png", "PNG"));
         save->click();
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
         QTRY_VERIFY(dialog->findChild<QLabel *>("focusStatus")->text().contains("saved"));
         QVERIFY(dialog->findChild<QLabel *>("savedFocus")->text().contains(task));
         QVERIFY(dialog->findChild<QLabel *>("savedFocus")->text().contains("Output counter saved"));
@@ -21395,7 +21451,8 @@ private slots:
             auto *save = desk->findChild<QAction *>("saveTerminalText");
             QVERIFY(save && save->isEnabled());
             for (int pass = 0; pass < 2; ++pass) {
-                save->trigger();
+                if (!pass) openTaskReview(terminal, "Save terminal text");
+                else save->trigger();
                 QTRY_VERIFY(modal() && modal()->objectName() == "outputSnapshot");
                 auto *dialog = modal();
                 auto *apply = button(dialog, "snapshotApply");

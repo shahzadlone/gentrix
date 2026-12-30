@@ -162,6 +162,15 @@ class Gents(runtime.LocalDesk):
         folder = json.loads(self.cli('recovery-folder', 'review', 'task:' + location['task'], '--target',
                                      json.dumps(location['target']), *guard))
         self.cli('recovery-folder', 'save', folder['review'], *guard, data=json.dumps(folder['request']).encode())
+        samples = json.loads(self.cli('describe', '--examples', 'task:' + location['task'], '--target',
+                                      json.dumps(location['target']), *guard))['examples']
+        for name, expected in [('layout.folder', folder['request']), ('gents.link', reference)]:
+            command = shlex.split(samples[name]['command'])[1:]
+            self.assertNotIn(reference['entry']['requestId'], samples[name]['command'])
+            self.assertNotIn(folder['request']['entry']['path'], samples[name]['command'])
+            self.assertEqual(json.loads(self.cli(*command)), expected)
+            command[command.index('--target') + 1] = json.dumps(dict(location['target'], occupant='2'))
+            self.cli(*command, failure='Stale')
         self.query('utils', 'debug', 'request', 'submit', '--content', 'never-substitute-a-newer-request',
                    '--no-wait', '--session-id', 'original')
         runtime.stop(self.node)

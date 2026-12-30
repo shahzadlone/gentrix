@@ -156,13 +156,21 @@ class Events(LocalDesk):
             self.assertNotIn(secret, json.dumps([sample['scope'], sample['examples']]))
         examples = sample['examples']
         self.assertTrue({'tab.inspect','pane.transfer','program.wait','program.exit','run.processes','task.resolve',
-                         'storage.stage','journal.status',
+                         'storage.stage','journal.status','layout.folder','gents.link',
                          'pane.history','pane.retention','events.subscribe','output.wait','program.reports'} <= examples.keys())
         self.assertTrue({'terminal.input','terminal.resize','tab.end','pane.close','run.open','run.stop',
                          'viewport.release'}.isdisjoint(examples))
         for name, example in examples.items():
             program, *command = shlex.split(example['command'])
             self.assertEqual(program, 'gentrix')
+            if name in ('layout.folder', 'gents.link'):
+                verb = ['recovery-folder', 'show'] if name == 'layout.folder' else ['gents', 'linked']
+                self.assertEqual(command[:4], [*verb, task, '--target'])
+                self.assertEqual(json.loads(command[4]), target)
+                self.assertEqual(tuple(command[5:]), guard)
+                self.cli(*command[:-1], '7' * 32, failure='Stale')
+                self.assertEqual(json.loads(self.cli(*command, failure='Missing')), {'refused': 'missing'})
+                continue
             self.assertIn(command[0], ['describe', 'address', 'health', 'storage', 'journal', 'footprint', 'cache', 'pending', 'projects', 'temporary', 'gents',
                                        'events', 'jobs', 'memory', 'pressure', 'reports', 'retention', 'evidence', 'history', 'output-cursor', 'wait',
                                        'park-review', 'move-pane-review'])
@@ -203,6 +211,7 @@ class Events(LocalDesk):
         for name in ('gents.runtime', 'gents.read', 'gents.inbox'):
             self.assertEqual(blocked['examples'][name], desk['examples'][name])
         self.assertNotIn('gents.origin', blocked['examples'])
+        self.assertTrue({'layout.folder', 'gents.link'}.isdisjoint(blocked['examples']))
         self.assertIn('viewport.cache', blocked['examples'])
         self.assertIn('events.subscribe', blocked['examples'])
         self.assertEqual(self.status(pane)['grants'], before['grants'])
