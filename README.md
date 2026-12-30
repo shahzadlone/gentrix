@@ -350,6 +350,8 @@ Compare `scanned` with `eligible` before treating an empty result as a miss. At 
 
 Exact IDs rank above matching labels, then exact places and reported titles, prefixes and substrings. Ties prefer recently visited tasks in this window. The map highlights the exact destination, not the last active split. Empty spaces appear separately. **Jump** rechecks the selection without starting a job or requesting a writer. If a space gained a tab during preview, search again.
 
+In the Search field or results, Enter jumps on release. Changing the query, selection or filter, refreshing process matches, leaving the control or starting text composition cancels a held Enter. Select the intended result and press Enter again.
+
 **View in new window** opens a separate read-only terminal for the selected task or process result. It checks the original task, occupant and tab revision before showing output. A parked, ended or changed destination cannot be opened from an old preview. Neither input nor size control is requested. Closing either window leaves the other window and the job running.
 
 In Search, choose **Actions and settings** or type `>` in an empty All destinations query. Search by action name or setting path. Check the target and shortcut before opening a review. **Edit shortcut…** opens the shortcut table filtered to that action. Opening a setting selects it without applying anything. Escape returns to the previous list with its selection intact. Recent choices stay in this window. `gentrix config keys` lists setting names without values or profile source.

@@ -348,7 +348,7 @@ private:
             if (!candidate->isHidden()) row = candidate;
         }
         if (row) {
-            rows->setCurrentItem(row, 0, QItemSelectionModel::ClearAndSelect);
+            rows->setCurrentItem(row, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
             rows->scrollToItem(row);
             rows->setFocus();
         }

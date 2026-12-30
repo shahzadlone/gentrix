@@ -198,7 +198,8 @@ public:
         }
         sortItems(0, Qt::AscendingOrder);
         auto *first = topLevelItem(0);
-        setCurrentItem(origin ? match : first && !first->isHidden() ? first : nullptr);
+        setCurrentItem(origin ? match : first && !first->isHidden() ? first : nullptr, 0,
+                       QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     }
 };
 
@@ -506,7 +507,7 @@ public:
         panel->addWidget(preview, 1);
         box->addLayout(panel);
         auto *actions = new QHBoxLayout;
-        auto *guide = new QLabel("Down to browse · Enter to jump · No launch or input request");
+        auto *guide = new QLabel("Down to browse · Release Enter to jump · No launch or input request");
         guide->setWordWrap(true);
         actions->addWidget(guide, 1);
         resources->setObjectName("searchResources");
@@ -560,6 +561,7 @@ public:
         installListKeys(query, rows, keys);
         connect(query, &QLineEdit::textChanged, this, &Search::filterRows);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Search::describe);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Search::describe);
         connect(go, &QPushButton::clicked, this, [this, jump = std::move(jump)] {
             const auto dest = current;
             const auto selected = scope();
@@ -610,15 +612,28 @@ public:
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (object == query && event->type() == QEvent::InputMethod)
+        if (object == query && event->type() == QEvent::InputMethod) {
+            enterOwner = nullptr;
             composing = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
-        if (object == query && event->type() == QEvent::FocusOut)
-            composing = false;
-        if (event->type() != QEvent::KeyPress)
+        }
+        if (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide) {
+            enterOwner = nullptr;
+            if (object == query) composing = false;
+        }
+        if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease)
             return false;
         const auto *key = static_cast<QKeyEvent *>(event);
-        if (composing)
-            return false;
+        const bool enter = key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter;
+        if (event->type() == QEvent::KeyRelease) {
+            if (!enter || key->isAutoRepeat()) return false;
+            const bool commit = enterOwner == object && strokeId(*key) == enterStroke &&
+                !(key->modifiers() & ~Qt::KeypadModifier) && !composing && go->isEnabled() &&
+                rows->currentItem() && rows->currentItem()->isSelected() && !rows->currentItem()->isHidden();
+            enterOwner = nullptr;
+            if (commit) go->click();
+            return commit;
+        }
+        if (composing || layoutCommit(*key)) return false;
         if (object == query && key->text() == ">" && !(key->modifiers() & ~Qt::ShiftModifier)
             && (query->text().isEmpty() || query->selectedText() == query->text())
             && kind->currentIndex() == SearchFilter::All) {
@@ -633,9 +648,11 @@ private:
         }
         if (key->modifiers() & ~Qt::KeypadModifier)
             return false;
-        if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
-            if (!key->isAutoRepeat() && go->isEnabled())
-                go->click();
+        if (enter) {
+            if (!key->isAutoRepeat()) {
+                enterOwner = go->isEnabled() ? object : nullptr;
+                enterStroke = strokeId(*key);
+            }
             return true;
         }
         return false;
@@ -697,14 +714,18 @@ private:
 
     void describe()
     {
+        // Every projection or selection transition ends the previous visit,
+        // even if it lands back on the same task before Enter is released.
+        enterOwner = nullptr;
         go->setEnabled(false);
         copy->setEnabled(false);
         resources->setEnabled(false);
         observer->setEnabled(false);
         auto *item = rows->currentItem();
-        if (!item || item->isHidden()) {
-            preview->setPlainText(kind->currentIndex() == SearchFilter::Processes
-                ? "No process selected." : "No matching local tasks or spaces.");
+        if (!item || item->isHidden() || !item->isSelected()) {
+            current = {};
+            preview->setPlainText(item && !item->isHidden() ? "Select a destination to preview it."
+                : kind->currentIndex() == SearchFilter::Processes ? "No process selected." : "No matching local tasks or spaces.");
             diagram->clear();
             return;
         }
@@ -768,6 +789,8 @@ private:
     QPushButton *resources = new QPushButton("Resources");
     QAction *taskAddress, *paneId, *exactTarget, *tabId;
     bool composing = false;
+    QObject *enterOwner = nullptr;
+    quint64 enterStroke = 0;
     QHash<QString, QJsonObject> tabs;
     Ticket current;
     PreviewMap map;
