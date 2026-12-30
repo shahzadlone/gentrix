@@ -1,6 +1,8 @@
 #include "palette.h"
 #include "fetch.h"
 #include "visible_message.h"
+#include "private_watch.h"
+#include "shelf.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -12,6 +14,8 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QSet>
+#include <algorithm>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -571,6 +575,128 @@ private:
     QLabel *status = new QLabel;
 };
 
+// A local view of an explicit Inbox snapshot. Expiry and file notifications
+// update the attention column only; neither can start another Gents read.
+class QuestionAttention final : public QWidget {
+public:
+    QuestionAttention(QTreeWidget *rows, QLabel *status, const QStringList &guard, std::function<void(bool)> busy)
+        : rows(rows), status(status), guard(guard), busy(std::move(busy))
+    {
+        auto *bar = new QHBoxLayout(this);
+        bar->setContentsMargins(0, 0, 0, 0);
+        summary->setObjectName("gentsAttention");
+        summary->setWordWrap(true);
+        bar->addWidget(summary, 1);
+        snooze->setObjectName("gentsSnooze");
+        restore->setObjectName("gentsRestore");
+        for (auto *button : {snooze, restore}) {
+            button->setAutoDefault(false);
+            button->setToolTip("This device only. No answer, dismissal or change to the question deadline.");
+            bar->addWidget(button);
+        }
+        connect(snooze, &QPushButton::clicked, this, [this] { change(true); });
+        connect(restore, &QPushButton::clicked, this, [this] { change(false); });
+        select({});
+    }
+
+    void select(const QJsonObject &entry)
+    {
+        selected = entry;
+        const bool enabled = rows->isEnabled() && !selected.isEmpty() && !revision.isEmpty();
+        const bool quiet = asleep.contains(selected["item"].toObject()["documentId"].toString());
+        snooze->setEnabled(enabled && !quiet);
+        restore->setEnabled(enabled && quiet);
+    }
+
+    void reload()
+    {
+        delete watch;
+        watch = nullptr;
+        clock.watch({}, [](auto) {});
+        revision.clear();
+        asleep.clear();
+        select(selected);
+        summary->clear();
+        QJsonArray entries;
+        for (int i = 0; i < rows->topLevelItemCount(); ++i)
+            entries.append(rows->topLevelItem(i)->data(0, Qt::UserRole).toJsonObject());
+        if (entries.isEmpty())
+            return;
+        summary->setText("Checking local snoozes…");
+        watch = new PrivateWatch(this, "question-snoozes", QStringList{"gents", "attention"} + guard,
+            [this](const QJsonObject &data, bool armed) { observe(data, armed); },
+            QJsonDocument(entries).toJson(QJsonDocument::Compact));
+    }
+
+private:
+    void observe(const QJsonObject &data, bool armed)
+    {
+        QList<quint64> times;
+        const auto pending = data["snoozed"].toObject();
+        for (const auto &value : pending)
+            times.append(value.toString().toULongLong());
+        std::sort(times.begin(), times.end());
+        clock.watch(times, [this, data, times, pending, armed](std::optional<int> elapsed) {
+            const bool known = elapsed && data["snoozed"].isObject() && !data["revision"].toString().isEmpty();
+            const auto through = known && *elapsed > 0 ? times.at(*elapsed - 1) : 0;
+            revision = known ? data["revision"].toString() : QString();
+            asleep.clear();
+            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+                auto *row = rows->topLevelItem(i);
+                const auto doc = row->data(0, Qt::UserRole).toJsonObject()["item"].toObject()["documentId"].toString();
+                const bool quiet = known && pending[doc].toString().toULongLong() > through;
+                if (quiet)
+                    asleep.insert(doc);
+                row->setText(4, !known ? "Unknown" : quiet ? "Snoozed" : "Active");
+            }
+            select(selected);
+            summary->setText(!known ? "Local snoozes unavailable. All questions remain visible." :
+                QString("Active: %1 · Snoozed: %2 · This device").arg(rows->topLevelItemCount() - asleep.size())
+                    .arg(asleep.size()) + (armed ? "" : " · Refresh to check other windows"));
+        });
+    }
+
+    void change(bool quiet)
+    {
+        const auto doc = selected["item"].toObject()["documentId"].toString();
+        const auto input = QJsonDocument(selected).toJson(QJsonDocument::Compact);
+        QStringList args{"gents"};
+        if (quiet)
+            args << "snooze" << "600";
+        else
+            args << "restore-question";
+        args << revision;
+        busy(true);
+        summary->setText("Rechecking this question before changing local attention…");
+        fetch(this, args + guard, [this, doc, quiet](const QJsonObject &result) {
+            revision.clear();
+            busy(false);
+            watch->request();
+            if (result["documentId"] == doc && !result["revision"].toString().isEmpty())
+                status->setText(quiet ? "Snoozed for 10 minutes on this device. No answer sent."
+                                      : "Local snooze removed. No answer sent.");
+            else if (result["refused"] == "stale")
+                status->setText("The question or local snoozes changed. Refresh before changing attention again.");
+            else if (result["refused"] == "exhausted")
+                status->setText("Local snoozes full. Restore a question or wait for expiry.");
+            else
+                status->setText("Could not verify the change. Refresh to check the question and local snoozes.");
+        }, input);
+    }
+
+    QTreeWidget *rows;
+    QLabel *status;
+    const QStringList guard;
+    const std::function<void(bool)> busy;
+    PrivateWatch *watch = nullptr;
+    ShelfClock clock;
+    QString revision;
+    QJsonObject selected;
+    QSet<QString> asleep;
+    QLabel *summary = new QLabel;
+    QPushButton *snooze = new QPushButton("Snooze 10 min"), *restore = new QPushButton("Restore now");
+};
+
 class Questions final : public QDialog {
 public:
     Questions(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope)
@@ -594,7 +720,7 @@ public:
         rows->setAccessibleName(inbox ? "Open local Gents questions, metadata only" : "Open agent questions for this session, metadata only");
         rows->setRootIsDecorated(false);
         if (inbox)
-            rows->setHeaderLabels({"Session", "Asked", "Deadline", "Document ID"});
+            rows->setHeaderLabels({"Session", "Asked", "Deadline", "Document ID", "Attention"});
         else
             rows->setHeaderLabels({"Document ID", "Updated", "Deadline", "Request ID", "Created"});
         rows->header()->setStretchLastSection(false);
@@ -609,7 +735,9 @@ public:
             route->setReadOnly(true);
             route->setTabChangesFocus(true);
             box->addWidget(route, 1);
-            resize(930, 560);
+            attention = new QuestionAttention(rows, status, guard, [this](bool active) { busy(active); });
+            box->addWidget(attention);
+            resize(960, 600);
         }
         status->setObjectName("gentsQuestionStatus");
         status->setTextFormat(Qt::PlainText);
@@ -647,6 +775,7 @@ private:
         read->setEnabled(rows->isEnabled() && !selection.isEmpty());
         if (!route)
             return;
+        attention->select(selection);
         const auto item = selection["item"].toObject();
         route->setPlainText(item.isEmpty() ? QString() : visibleMessage("Document: " + item["documentId"].toString() +
             "\nRequest: " + item["requestId"].toString() + " · Updated: " + item["updatedAt"].toString() +
@@ -660,9 +789,16 @@ private:
         controls();
     }
 
-    void failed(const QJsonObject &data)
+    void clear()
     {
         rows->clear();
+        if (attention)
+            attention->reload();
+    }
+
+    void failed(const QJsonObject &data)
+    {
+        clear();
         busy(false);
         status->setText(repair(data["refused"].toString()));
         refresh->setFocus();
@@ -671,7 +807,7 @@ private:
     void load()
     {
         const auto original = selected();
-        rows->clear();
+        clear();
         busy(true);
         status->setText(inbox ? "Checking open questions across local Gents sessions…" : "Checking the session and open question metadata…");
         const auto args = inbox ? QStringList{"gents", "inbox"} : QStringList{"gents", "questions", encoded(scope)};
@@ -708,6 +844,8 @@ private:
                     match = row;
             }
             rows->setCurrentItem(match);
+            if (attention)
+                attention->reload();
             busy(false);
             QString summary = questions.isEmpty() ? QString("No open questions.") : QString("Open questions: %1.").arg(questions.size());
             if (inbox)
@@ -848,6 +986,8 @@ private:
                     auto *row = rows->currentItem();
                     rows->setCurrentItem(nullptr);
                     delete row;
+                    if (attention)
+                        attention->reload();
                     controls();
                     status->setText("The checked question is no longer verified open. Refresh the list.");
                 }
@@ -862,6 +1002,7 @@ private:
     const QStringList guard;
     QString installation, node;
     QPlainTextEdit *route = nullptr;
+    QuestionAttention *attention = nullptr;
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *read = new QPushButton("Read private question");
     QPushButton *refresh = new QPushButton("Refresh");

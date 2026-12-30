@@ -1,5 +1,6 @@
 mod archive;
 mod arrange;
+mod attention;
 mod config;
 mod describe;
 mod events;
@@ -86,6 +87,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
   gentrix gents inbox [--instance BOOT KEEPER]  (all local open agent questions, no text)\n\
+  gentrix gents attention [--instance BOOT KEEPER]  (inbox questions array on stdin; local snoozes only)\n\
+  gentrix gents snooze SECONDS REV --instance BOOT KEEPER | gents restore-question REV --instance BOOT KEEPER\n\
+      one inbox row on stdin; changes local attention, never the question\n\
   gentrix gents questions SCOPE_JSON [--instance BOOT KEEPER]  (open agent questions, no text)\n\
   gentrix gents question SCOPE_JSON DOCUMENT_ID UPDATED_AT [--instance BOOT KEEPER]  (one private question)\n\
   gentrix gents question-state [--instance BOOT KEEPER]  (scope, item, sourceHash JSON on stdin; no answer text)\n\
@@ -483,6 +487,12 @@ fn run() -> io::Result<()> {
             if matches!(verb.as_str(), "queue-review" | "queue-move") && expected.is_some() =>
         {
             gents_move::run(&mut client, args)?;
+        }
+        ("gents", [verb]) if verb == "attention" => attention::project(&mut client)?,
+        ("gents", args @ [verb, ..])
+            if matches!(verb.as_str(), "snooze" | "restore-question") && expected.is_some() =>
+        {
+            attention::change(&mut client, args)?;
         }
         ("gents", args) => {
             let mut question_pin = Vec::new();

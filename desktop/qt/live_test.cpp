@@ -3644,8 +3644,56 @@ private slots:
         QVERIFY2(address.contains(panes[5]) && !address.contains(panes[4]), qPrintable(address));
         QVERIFY(!address.contains("Which file?") && !address.contains("Local review"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto *snooze = dialog->findChild<QPushButton *>("gentsSnooze");
+        auto *restore = dialog->findChild<QPushButton *>("gentsRestore");
+        auto *notice = dialog->findChild<QLabel *>("gentsAttention");
+        QTRY_VERIFY(snooze->isEnabled() && !restore->isEnabled());
+        QVERIFY(notice->text().contains("Active: 2 · Snoozed: 0"));
+        QTest::keyClick(snooze, Qt::Key_Space);
+        QVERIFY(!read->isEnabled() && !refresh->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
+        QVERIFY(!snooze->isEnabled() && read->isEnabled() && refresh->isEnabled());
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        QCOMPARE(rows->currentItem()->text(4), "Snoozed");
+        QCOMPARE(rows->topLevelItem(0)->text(4), "Active");
+        QVERIFY(notice->text().contains("Active: 1 · Snoozed: 1"));
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".inbox-snooze.png", "PNG"));
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
+        QCOMPARE(route->toPlainText(), address);
+        QTest::keyClick(restore, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(snooze->isEnabled(), 9000);
+        QCOMPARE(rows->currentItem()->text(4), "Active");
+        QVERIFY(notice->text().contains("Active: 2 · Snoozed: 0"));
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".inbox.png", "PNG"));
+        // A second local client changes attention while this snapshot is
+        // open. Neither the file notification nor timer may move the row.
+        const auto entry = rows->currentItem()->data(0, Qt::UserRole).toJsonObject();
+        QProcess client;
+        client.setProgram(QCoreApplication::applicationDirPath() + "/gentrix");
+        client.setArguments({"gents", "attention"});
+        client.start();
+        client.write(QJsonDocument(QJsonArray{entry}).toJson());
+        client.closeWriteChannel();
+        QVERIFY(client.waitForFinished(3000) && client.exitCode() == 0);
+        const auto revision = QJsonDocument::fromJson(client.readAllStandardOutput()).object()["revision"].toString();
+        QVERIFY(!revision.isEmpty());
+        client.setArguments({"tabs"});
+        client.start();
+        QVERIFY(client.waitForFinished(3000) && client.exitCode() == 0);
+        const auto owner = QJsonDocument::fromJson(client.readAllStandardOutput()).object()["layout"].toObject()["instance"].toObject();
+        client.setArguments({"gents", "snooze", "2", revision, "--instance", owner["boot"].toString(), owner["keeper"].toString()});
+        client.start();
+        client.write(QJsonDocument(entry).toJson());
+        client.closeWriteChannel();
+        QVERIFY(client.waitForFinished(9000) && client.exitCode() == 0);
+        QTRY_VERIFY(restore->isEnabled());
+        QCOMPARE(rows->currentItem()->text(4), "Snoozed");
+        QTRY_VERIFY(snooze->isEnabled());
+        QCOMPARE(rows->currentItem()->text(4), "Active");
+        QCOMPARE(route->toPlainText(), address);
         QTest::keyClick(read, Qt::Key_Space);
         QTRY_VERIFY_WITH_TIMEOUT(read->isEnabled(), 9000);
         QVERIFY2(modal() && modal()->objectName() == "gentsQuestion", qPrintable(status->text()));

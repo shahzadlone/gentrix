@@ -485,10 +485,49 @@ class Gents(runtime.LocalDesk):
         self.assertEqual((self.root / 'inbox-proof').read_text(), 'kept-draft\n')
         self.assertEqual(self.mailbox('list'), [second])
         self.assertEqual(json.loads(self.cli('gents', 'inbox'))['questions'], entries[1:])
+        def local():
+            return json.loads(self.cli('gents', 'attention', *guard, data=json.dumps(entries).encode()))
+        def edit(entry, rev, *args, failure=None):
+            return self.cli('gents', *args, rev, *guard, data=json.dumps(entry).encode(), failure=failure)
+        state = local()
+        self.assertEqual((state['active'], state['snoozed']), (2, {}))   # local snapshot, not an issuer read
+        original = state['revision']
+        edit(entries[0], original, 'snooze', '600', failure='Stale')
+        changed = dict(entries[1], item=dict(entries[1]['item'], updatedAt='another'))
+        edit(changed, original, 'snooze', '600', failure='Stale')
+        for n in ('0', '86401'):
+            edit(entries[1], original, 'snooze', n, failure='1..86400')
+        self.assertEqual(local()['revision'], original)
+        saved = json.loads(edit(entries[1], original, 'snooze', '2'))
+        record = self.root / 'state/gentrix-desktop/question-snoozes'
+        content = record.read_bytes()
+        for value in (second['_docID'], second['request_id'], second['target_agent_did'], 'Which file?', 'second'):
+            self.assertNotIn(value.encode(), content)
+        observed = local()
+        self.assertEqual(observed['snoozed'], {second['_docID']: saved['untilMs']})
+        self.assertEqual(observed['active'], 1)
+        self.assertEqual(json.loads(self.cli('gents', 'attention', data=json.dumps([changed]).encode()))['snoozed'], {})
+        edit(entries[1], original, 'restore-question', failure='Stale')
+        self.assertEqual(self.mailbox('list'), [second])
+        self.assertEqual(record.read_bytes(), content)
+        self.assertEqual(local()['revision'], saved['revision'])
+        remaining = int(saved['untilMs']) - time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1_000_000
+        time.sleep(max(0, remaining + 10) / 1000)
+        self.assertEqual(local()['snoozed'], {})
+        edit(entries[1], saved['revision'], 'restore-question', failure='Stale')
+        record.write_bytes(content[:-1])
+        self.cli('gents', 'attention', data=b'[]', failure='damaged')
+        edit(entries[1], saved['revision'], 'snooze', '60', failure='damaged')
+        self.assertEqual(record.read_bytes(), content[:-1])
+        self.assertEqual(json.loads(self.cli('gents', 'inbox'))['questions'], entries[1:])
+        record.write_bytes(content)
         for name in scopes:
             self.assertEqual(self.query('sessions', 'show', name)['request_count'], 1)
         runtime.stop(self.server)
         self.assertEqual(json.loads(self.cli('gents', 'inbox', failure='RuntimeUnavailable')), {'refused': 'runtime_unavailable'})
+        self.assertEqual(local()['active'], 2)
+        edit(entries[1], saved['revision'], 'snooze', '60', failure='RuntimeUnavailable')
+        self.assertEqual(record.read_bytes(), content)
 
     @staticmethod
     def question_pin(snapshot):
