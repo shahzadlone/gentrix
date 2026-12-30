@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QShortcut>
+#include <QScrollBar>
 #include <QTreeView>
 #include <QVBoxLayout>
 #include <functional>
@@ -32,6 +33,7 @@ public:
         rows->setModel(&model);
         rows->setUniformRowHeights(true);
         rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setEditTriggers(QAbstractItemView::NoEditTriggers);
         rows->setSelectionBehavior(QAbstractItemView::SelectRows);
         rows->header()->setStretchLastSection(false);
@@ -63,11 +65,11 @@ public:
             if (!rebuilding && !filtered()) folds.remove(model.key(index));
         });
         connect(rows->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
-            if (!rebuilding && selected) selected();
+            if (!rebuilding && selected) selected(false);
         });
     }
 
-    std::function<void()> selected;
+    std::function<void(bool)> selected;
     bool filtered() const { return !filter.isEmpty(); }
     bool empty() const { return !model.count(); }
     QJsonObject entry() const
@@ -77,6 +79,27 @@ public:
     }
     QString state() const { return rows->currentIndex().siblingAtColumn(2).data().toString(); }
     void load(const QJsonObject &data, const QString &id = {}) { rebuild(&data, id); }
+
+    void refresh(const QJsonObject &data)
+    {
+        // The selection can be many pages from what is being read. Anchor
+        // the top entry independently of the selected bookmark and its rank.
+        const auto top = rows->indexAt(QPoint(rows->viewport()->width() / 2, 0));
+        const auto anchor = model.key(top);
+        const int offset = top.isValid() ? -rows->visualRect(top).top() : 0;
+        const int horizontal = rows->horizontalScrollBar()->value();
+        const auto held = entry();
+        rebuild(&data, held["id"].toString(), &held);
+        const auto target = model.find(anchor);
+        if (!target.isValid()) return;
+        for (auto parent = target.parent(); parent.isValid(); parent = parent.parent())
+            if (!rows->isExpanded(parent)) return;
+        rows->scrollTo(target, QAbstractItemView::PositionAtTop);
+        auto *bar = rows->verticalScrollBar();
+        const auto rect = rows->visualRect(target);
+        bar->setValue(bar->value() + rect.top() + qBound(0, offset, qMax(0, rect.height() - 1)));
+        rows->horizontalScrollBar()->setValue(horizontal);
+    }
 
 private:
     bool eventFilter(QObject *object, QEvent *event) override
@@ -103,7 +126,7 @@ private:
         return true;
     }
 
-    void rebuild(const QJsonObject *data, const QString &id)
+    void rebuild(const QJsonObject *data, const QString &id, const QJsonObject *held = nullptr)
     {
         rebuilding = true;
         if (data) model.load(*data, filter);
@@ -113,7 +136,8 @@ private:
             for (const auto &group : std::as_const(folds)) rows->collapse(model.find(group));
         }
         auto current = model.find(id);
-        if (data && id.isEmpty() && !filtered()) current = model.index(0, 0);
+        if (held && current.data(Qt::UserRole).toJsonObject() != *held) current = {};
+        if (!held && data && id.isEmpty() && !filtered()) current = model.index(0, 0);
         for (auto parent = current.parent(); parent.isValid(); parent = parent.parent()) {
             if (!rows->isExpanded(parent)) {
                 current = {};
@@ -126,7 +150,7 @@ private:
                                   : QString("%1 entries").arg(model.count()));
         rows->setAccessibleDescription(count->text() + ". Left and Right fold and expand groups. Ctrl+F finds entries.");
         rebuilding = false;
-        if (selected) selected();
+        if (selected) selected(data != nullptr);
     }
 
     MapEntries model;

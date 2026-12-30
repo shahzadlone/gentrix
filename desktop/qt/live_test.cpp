@@ -3673,6 +3673,77 @@ private slots:
         plainRetained(screen, true);
     }
 
+    static void refreshMap(QWidget *map, QTreeView *tree, QLineEdit *query, int count)
+    {
+        auto *model = tree->model();
+        auto *scope = map->findChild<QPlainTextEdit *>("mapScope");
+        auto *refresh = map->findChild<QPushButton *>("mapRefresh");
+        auto *status = map->findChild<QLabel *>("mapStatus");
+        auto *close = map->findChild<QPushButton *>("mapClose");
+        const auto held = tree->currentIndex().siblingAtColumn(3).data().toString();
+        query->setText("DUPLICATE");
+        scope->setPlainText("unfinished private scope");
+        auto cursor = scope->textCursor();
+        cursor.movePosition(QTextCursor::NextWord, QTextCursor::KeepAnchor);
+        scope->setTextCursor(cursor);
+        auto *bar = tree->verticalScrollBar();
+        const auto top = [&] { return tree->indexAt(QPoint(10, 0)); };
+        tree->scrollTo(model->index(42, 0), QAbstractItemView::PositionAtTop);
+        bar->setValue(bar->value() + 5);
+        const int offset = tree->visualRect(top()).top();
+        QCOMPARE(offset, -5);
+        const auto anchor = top().siblingAtColumn(3).data().toString();
+        QVERIFY(held != anchor && !tree->viewport()->rect().intersects(tree->visualRect(tree->currentIndex())));
+        // A second writer publishes an entry above the anchor. Keep both
+        // positions and do not let the response take back newer focus.
+        const auto publish = [&](const QString &name) {
+            const auto tool = QCoreApplication::applicationDirPath() + "/gentrix";
+            QProcess writer;
+            writer.start(tool, {"map", "preview", name});
+            QVERIFY(writer.waitForFinished(3000) && !writer.exitCode());
+            const auto token = QJsonDocument::fromJson(writer.readAllStandardOutput()).object()["review"].toString();
+            writer.start(tool, {"map", "import", name, token});
+            QVERIFY(writer.waitForFinished(3000) && !writer.exitCode());
+        };
+        publish("insert.json");
+        refresh->click();
+        close->setFocus();
+        QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(model->rowCount(), count + 1);
+        QVERIFY(close->hasFocus());
+        QCOMPARE(query->text(), "DUPLICATE");
+        QCOMPARE(top().row(), 43);
+        QCOMPARE(top().siblingAtColumn(3).data().toString(), anchor);
+        QCOMPARE(tree->visualRect(top()).top(), offset);
+        QCOMPARE(tree->currentIndex().siblingAtColumn(3).data().toString(), held);
+        QCOMPARE(scope->toPlainText(), "unfinished private scope");
+        QCOMPARE(scope->textCursor().selectedText(), cursor.selectedText());
+        // Replace the test library with a second, valid library. Reuse the
+        // selected ID with different metadata, then remove it altogether.
+        const auto book = qEnvironmentVariable("XDG_STATE_HOME") + "/gentrix-desktop/session-map";
+        QVERIFY(QFile::rename(book, book + ".original"));
+        publish("replacement.json");
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(model->rowCount(), 1);
+        QVERIFY(!tree->currentIndex().isValid() && !scope->isEnabled() && scope->document()->isEmpty());
+        QVERIFY(status->text().contains("unavailable"));
+        tree->setCurrentIndex(model->index(0, 0));
+        QVERIFY(scope->isEnabled());
+        scope->setPlainText("do not retarget");
+        QVERIFY(QFile::rename(book, book + ".replacement"));
+        publish("insert.json");
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(!tree->currentIndex().isValid() && !scope->isEnabled() && scope->document()->isEmpty());
+        QVERIFY(status->text().contains("unavailable"));
+        QVERIFY(QFile::rename(book, book + ".other") && QFile::rename(book + ".original", book));
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(model->rowCount(), count + 1);
+        QVERIFY(!tree->currentIndex().isValid() && !scope->isEnabled());
+    }
+
     static void largeMap(QWidget *map, int count)
     {
         auto *tree = map->findChild<QTreeView *>("mapTree");
@@ -3694,7 +3765,7 @@ private slots:
         QTest::keyClick(tree, Qt::Key_Home);
         QCOMPARE(tree->currentIndex().row(), 0);
         QTest::keyClick(tree, Qt::Key_End);
-        const auto target = count == 10000 ? 5000 : count / 2;
+        const auto target = count >= 9999 ? 5000 : count / 2;
         const auto id = QString("%1").arg(target, 32, 16, QChar('0'));
         QTest::keyClick(tree, Qt::Key_F, Qt::ControlModifier);
         QVERIFY(query->hasFocus());
@@ -3718,6 +3789,12 @@ private slots:
         if (count == 10000) {
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
             if (!capture.isEmpty()) QVERIFY(map->grab().save(capture + ".map-large.png", "PNG"));
+        }
+        if (count == 9999) {
+            refreshMap(map, tree, query, count);
+            if (QTest::currentTestFailed()) return;
+            ++count;
+            tree->setFocus();
         }
         QTest::keyClick(tree, Qt::Key_F, Qt::ControlModifier);
         query->setText("no such entry");

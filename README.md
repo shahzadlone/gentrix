@@ -380,6 +380,8 @@ The original file stays untouched. The library preserves nesting and sibling ran
 
 Use `Ctrl+F` in the library or preview to find a name, entry ID, Bay ID, kind or state. Matching branches open with their parent groups for context. Down or Enter moves to a match without opening a destination. Escape in the list or filter clears the search and restores group folds. A hidden selection cannot be used for a bookmark. Clear the preview filter before importing: the action adds **all** new entries, not only matches.
 
+**Refresh** keeps your filter, group folds and place in the library even when entries are inserted above it. A pasted Gents scope stays only with the same entry. If the entry disappears or changes, choose a destination again. A refresh never focuses a terminal or resumes a session.
+
 For a **local** entry, choose one private bookmark:
 
 - From the intended terminal, **Review current pane**. Check the workspace, task and run before saving. **Focus terminal** rechecks the original occupant, never acquires input or starts anything. Use **Back** to return. A parked tab must be recovered separately. If work moved to another space, review a replacement explicitly.

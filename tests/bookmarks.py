@@ -133,14 +133,27 @@ class Bookmarks(runtime.LocalDesk):
         self.cli('map', 'review', FIRST, rev, *self.place(pane), failure='Project directory')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
 
+    def test_refresh_keeps_reading_anchor_and_only_the_exact_selected_draft(self):
+        for file, entry in [('insert', dict(id='e' * 32, name='A duplicate', kind='local', order=1)),
+                            ('replacement', dict(id=f'{5000:032x}', name='Different duplicate', kind='local'))]:
+            (self.root / (file + '.json')).write_text(json.dumps(dict(version=1, entries=[entry])))
+        self.exercise_library((9999,))
+        extra = self.root / 'extra.json'
+        extra.write_text(json.dumps(dict(version=1, entries=[dict(id='f' * 32, name='Duplicate', kind='local')])))
+        self.cli('map', 'preview', extra, failure='10,000')
+        self.assertEqual(len(json.loads(self.cli('map', 'list'))['entries']), 10000)
+
     def test_search_large_maps_by_identity_across_rendering_boundaries(self):
+        self.exercise_library((199, 200, 201, 10000))
+
+    def exercise_library(self, sizes):
         path = self.root / 'duplicate names.json'
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         pane = self.cli('open', '--', '/bin/cat')
         previous = 0
-        for visit, count in enumerate((199, 200, 201, 10000), start=1):
+        for visit, count in enumerate(sizes, start=1):
             with self.subTest(count=count):
                 path.write_text(json.dumps(dict(version=1, entries=[
                     dict(id=f'{i:032x}', kind='local', name='Duplicate', order=i)

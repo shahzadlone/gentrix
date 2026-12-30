@@ -128,7 +128,7 @@ public:
         box->addLayout(footer);
 
         connect(close, &QPushButton::clicked, this, &SessionMap::reject);
-        connect(refresh, &QPushButton::clicked, this, [this] { load(); });
+        connect(refresh, &QPushButton::clicked, this, [this] { load({}, {}, true); });
         connect(browse, &QPushButton::clicked, this, [this] {
             auto *picker = new QFileDialog(this, "Choose a Session Map", QDir::homePath(), "JSON files (*.json);;All files (*)");
             picker->setAttribute(Qt::WA_DeleteOnClose);
@@ -141,7 +141,7 @@ public:
         });
         connect(path, &QLineEdit::textChanged, this, &SessionMap::changed);
         connect(scope, &QPlainTextEdit::textChanged, this, &SessionMap::changed);
-        rows->selected = [this] { select(); };
+        rows->selected = [this](bool reloaded) { select(reloaded); };
         inspectDelay.setSingleShot(true);
         connect(&inspectDelay, &QTimer::timeout, this, &SessionMap::readBookmark);
         connect(preview, &QPushButton::clicked, this, &SessionMap::previewFile);
@@ -219,20 +219,26 @@ private:
         });
     }
 
-    void load(const QString &receipt = {}, const QString &selection = {})
+    void load(const QString &receipt = {}, const QString &selection = {}, bool preserve = false)
     {
         const auto selected = selection.isEmpty() ? id() : selection;
+        ++visit;
+        inspectDelay.stop();
         revision.clear();
-        rows->load({});
-        request({"map", "list"}, "Reading this device’s map…", [this, selected, receipt](const QJsonObject &data) {
+        binding = {};
+        details->clear();
+        if (!preserve) scope->clear();
+        request({"map", "list"}, "Reading this device’s map…", [this, selected, receipt, preserve](const QJsonObject &data) {
             if (!data["entries"].isArray() || !data["bindings"].isObject())
                 return failed(data, receipt + "Library unavailable. Check private storage and refresh.");
             revision = data["revision"].toString();
             bindings = data["bindings"].toObject();
-            rows->load(data, selected);
-            status->setText(receipt + (rows->empty() ? "No entries yet. Choose a file to preview."
-                : !selected.isEmpty() && id().isEmpty() ? "Previous entry unavailable or hidden. Choose an entry to continue."
+            if (preserve) rows->refresh(data);
+            else rows->load(data, selected);
+            status->setText(receipt + (!selected.isEmpty() && id().isEmpty() ? "Previous entry unavailable or hidden. Choose an entry to continue."
+                : rows->empty() ? "No entries yet. Choose a file to preview."
                 : "Bookmarks are not checked for availability until you ask."));
+            if (preserve) return;
             if (!rows->empty())
                 rows->setFocus();
             else
@@ -240,16 +246,16 @@ private:
         });
     }
 
-    void select()
+    void select(bool reloaded)
     {
         const auto next = rows->entry();
-        if (next == entry) return;
+        if (!reloaded && next == entry) return;
         ++visit;
         inspectDelay.stop();
         status->clear();
+        if (entry != next) scope->clear();
         entry = next;
         binding = {};
-        scope->clear();
         changed();
         details->setPlainText(entry.isEmpty() ? QString() : rows->state() + "\n" + routeText(entry));
         if (!revision.isEmpty() && bindings.contains(id()))
@@ -344,7 +350,7 @@ private:
         auto *approve = button(importing ? "mapImport" : "mapConfirm", title);
         const auto added = candidate["added"].toArray();
         if (candidateRows) {
-            candidateRows->selected = [candidateRows, proof, text, approve, any = !added.isEmpty()] {
+            candidateRows->selected = [candidateRows, proof, text, approve, any = !added.isEmpty()](bool) {
                 const auto entry = candidateRows->entry();
                 const bool filtered = candidateRows->filtered();
                 const auto warning = filtered ? QString("Clear the filter to import. Import applies to all additions.\n") : QString();
