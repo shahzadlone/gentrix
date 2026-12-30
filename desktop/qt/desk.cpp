@@ -11,6 +11,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QButtonGroup>
 #include <QElapsedTimer>
 #include <QFocusEvent>
 #include <QHBoxLayout>
@@ -180,7 +181,9 @@ public:
         tab->setAccessibleName(id);
         tab->describe(id.toHtmlEscaped(), "Arrows to explore, M for more tabs, Enter to open, Ctrl+Left or Ctrl+Right to move");
         tab->setCheckable(true);
-        tab->setAutoExclusive(true);
+        // A sole autoExclusive button can toggle itself off when a space
+        // restores its active tab. A group keeps even one tab selected.
+        selection.addButton(tab);
         // Only the explicit left-button path takes focus. In particular a
         // middle click must not send a background terminal any input.
         tab->setFocusPolicy(Qt::TabFocus);
@@ -805,6 +808,7 @@ private:
     QWidget *marker;
     QStringList order, pins;
     QHash<QString, TabButton *> visible;
+    QButtonGroup selection;
     QPushButton *active = nullptr;
     QPushButton *pressed = nullptr;
     QPushButton *anchor = nullptr;

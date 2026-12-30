@@ -990,7 +990,7 @@ void ProjectInspector::refresh()
     reveal->setProperty("selection", QVariant());
     verifiedRoot.clear();
     describe();
-    const QStringList guard{"--instance", owner["boot"].toString(), owner["keeper"].toString()};
+    const QStringList guard{"--instance", owner.value("boot").toString(), owner.value("keeper").toString()};
     if (files && !id.isEmpty() && !owner.isEmpty()) {
         if (destination.value("hidden").toBool()) {
             const QSignalBlocker block(hiddenNames);

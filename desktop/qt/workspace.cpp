@@ -1769,16 +1769,12 @@ public:
                                                  [this] { files->click(); });
                     body->addWidget(panel);
                 }
-                if (open) {
-                    (button == files ? changes : files)->setChecked(false);
-                    panel->show();
-                    followInspector();
-                    panel->setFocus();
-                } else {
-                    panel->hide();
-                    panel->clear();
-                    if (active()) active()->setFocus();
-                }
+                inspectorViews.insert(currentSpace, open ? button : nullptr);
+                followInspector();
+                if (open) panel->setFocus();
+                else if (active()) active()->setFocus();
+                else if (list->isVisible()) list->setFocus();
+                else toggle->setFocus();
             });
         }
         create = actions->add("New tab", !readOnly);
@@ -2560,7 +2556,28 @@ private:
 
     void followInspector()
     {
-        if (!panel || panel->isHidden() || presenting) return;
+        if (!panel || presenting) return;
+        // A workspace is bound to one keeper. A null choice is an explicit
+        // close, not an invitation to copy a pinned panel from another space.
+        if (!inspectorViews.contains(currentSpace)) {
+            auto *previous = files->isChecked() ? files : changes->isChecked() ? changes : nullptr;
+            inspectorViews.insert(currentSpace, panel->pinnedProject().isEmpty() ? nullptr : previous);
+        }
+        auto *choice = inspectorViews.value(currentSpace);
+        for (auto *button : {files, changes}) {
+            button->setChecked(button == choice);
+            button->setEnabled(button == choice || projects->isEnabled());
+        }
+        if (!choice) {
+            if (!panel->isHidden()) {
+                panel->hide();
+                panel->clear();
+            }
+            return;
+        }
+        // Space changes already placed focus on their destination. Never
+        // simulate a header click or take focus on an automatic restore.
+        if (panel->isHidden()) panel->show();
         const auto layout = snapshot["layout"].toObject();
         const auto owner = ready && !storageBlocked && !layoutOffline ? layout["instance"].toObject() : QJsonObject{};
         const auto ticket = active() ? locate(layout, active()->current) : Ticket{};
@@ -2585,9 +2602,10 @@ private:
         reload->setEnabled(!busy);
         const bool canEdit = ready && !busy && !readOnly && !storageBlocked;
         projects->setEnabled(ready && !busy && !storageBlocked);
-        files->setEnabled(files->isChecked() || projects->isEnabled());
-        changes->setEnabled(changes->isChecked() || projects->isEnabled());
-        followInspector();
+        if (!panel || presenting) {
+            files->setEnabled(files->isChecked() || projects->isEnabled());
+            changes->setEnabled(changes->isChecked() || projects->isEnabled());
+        } else followInspector();
         operations->setEnabled(ready && !busy);
         reviewReminders->setEnabled(operations->isEnabled());
         activity->setEnabled(ready && !busy);
@@ -3392,6 +3410,7 @@ private:
     quint64 launchRevision = 0;
     std::function<void()> reloadProfile;
     QPointer<ProjectInspector> panel;
+    QHash<QString, QPushButton *> inspectorViews;
     QPushButton *files, *changes;
     QPushButton *projects, *create, *split, *park, *parked, *reload, *operations, *settings = nullptr;
     quint64 visit = 0, styleRevision = 0;

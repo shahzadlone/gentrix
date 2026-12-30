@@ -473,6 +473,8 @@ Returning to Changes rechecks the checkout and restores the selected row, scroll
 
 **Pin** keeps Files and Changes on the verified local project, even when you switch spaces or close and reopen the inspector in this window. Check the pinned machine, source space and root above the list. If the desk or root becomes unavailable, the inspector does not substitute another project. Uncheck **Pin** to follow the active pane again. A pin selects a root, not a frozen file version, branch or terminal input grant.
 
+Each window remembers which panel each space showed, including when you closed both. Switching spaces or using Back restores that choice without moving focus into the panel. A visible pin carries into a space with no prior panel choice. It never overrides an explicit close.
+
 **Reveal in Files** on a Changes row expands the path without reading text. A working revision must still match. A staged entry locates the current path, not necessarily the same contents. Missing files are not replaced by a similar name. Hidden paths explicitly turn on **Hidden**. To locate a directory page from the CLI, pass `around` with a single entry’s `name.bytes` instead of a revision and offset. The result includes the page’s actual offset.
 
 **Projects → Add project** previews a local directory and its resolved path. Saving registers that root in the private catalog. It does not run setup, inspect repository contents, open a terminal or change the current space. Identical folder names can coexist at different roots. A second path to the same directory does not create another project.
