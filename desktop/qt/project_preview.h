@@ -1,8 +1,12 @@
 #pragma once
 
 #include "fetch.h"
+#include "private_markdown.h"
 #include "visible_message.h"
 
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QStackedWidget>
 #include <QDialog>
 #include <QJsonDocument>
 #include <QLabel>
@@ -37,19 +41,30 @@ public:
         body->setObjectName(file ? "fileText" : working ? "workingText" : "stagedText");
         body->setReadOnly(true);
         body->setTabChangesFocus(true);
-        box->addWidget(body, 1);
+        auto *pages = new QStackedWidget;
+        pages->addWidget(body);
+        box->addWidget(pages, 1);
         auto *note = new QLabel(working
             ? "Read-only working file snapshot, not a stored Git version. Controls and direction marks are shown as code points. Links are not followed."
             : "Read-only Git snapshot, not the working file. Controls and direction marks are shown as code points. Links are not followed.");
         note->setWordWrap(true);
         box->addWidget(note);
+        auto *bar = new QHBoxLayout;
+        auto *format = new QComboBox;
+        format->setObjectName("previewFormat");
+        format->setAccessibleName("Private snapshot display");
+        format->addItems({"Raw text", "Markdown"});
+        format->hide();
+        bar->addWidget(format);
+        bar->addStretch();
         auto *close = new QPushButton("Close");
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        box->addWidget(close, 0, Qt::AlignRight);
+        bar->addWidget(close);
+        box->addLayout(bar);
         open();
         const auto command = file ? QStringList{"files-read", id} : QStringList{working ? "working-read" : "staged-read", id, pin};
         fetch(this, command + guard,
-              [id, pin, selection, working, file, mode, state, body](const QJsonObject &data) {
+              [id, pin, selection, working, file, mode, state, body, pages, format, note](const QJsonObject &data) {
             if (data["project"] != id || (!file && data["pin"] != pin) || data["selection"] != selection ||
                 (!working && data["mode"] != mode) || !data["size"].isString()) {
                 const bool stale = data["refused"] == "stale";
@@ -71,7 +86,17 @@ public:
                 state->setText(size + "Over the 64 KiB limit. No partial preview.");
             else if (data["kind"] == "text" && data["content"].isString()) {
                 state->setText(size + (working ? "Working file · UTF-8 text" : mode == "120000" ? "Symbolic link target text only" : "Stored UTF-8 text"));
-                body->setPlainText(visibleMessage(data["content"].toString()));
+                const auto text = visibleMessage(data["content"].toString());
+                body->setPlainText(text);
+                if (mode != "120000" && !text.isEmpty()) {
+                    format->show();
+                    connect(format, &QComboBox::currentIndexChanged, pages, [pages, note, text, raw = note->text()](int page) {
+                        if (page && pages->count() == 1) pages->addWidget(new PrivateMarkdown(text));
+                        pages->setCurrentIndex(page);
+                        note->setText(page ? "Read-only Markdown · images omitted, links inactive, HTML not rendered. Use Raw text to inspect the source." : raw);
+                        pages->currentWidget()->setFocus();
+                    });
+                }
                 body->setFocus();
             } else {
                 state->setText("Could not verify the selected text.");

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess as sp
 import tempfile
 import time
@@ -2020,6 +2021,13 @@ if sys.argv[1] == 'changed':
         home = json.loads(self.cli('tabs'))['layout']['space']
         studio = self.cli('space-new', 'Studio')
         third = self.cli('space-new', 'Receiving')
+        listener = socket.socket()
+        self.addCleanup(listener.close)
+        listener.bind(('127.0.0.1', 0))
+        listener.listen()
+        listener.setblocking(False)
+        local = self.root / 'reference.ppm'
+        local.write_bytes(b'P6\n1 1\n255\n\xff\x00\x00')
         def add(label):
             folder = self.root / ('Tree ' + label) / 'work'
             folder.mkdir(parents=True)
@@ -2053,7 +2061,14 @@ if sys.argv[1] == 'changed':
             file.write_text('working bytes ' + label + '\n')
             sub = folder / 'notes'
             sub.mkdir()
-            (sub / 'first.txt').write_text('read on request ' + label)
+            (sub / 'first.txt').write_text(
+                '# Review notes\n\n**read on request ' + label + '** and *keep the draft*.\n\n'
+                '- [destination](https://example.invalid/private-target "hidden tooltip")\n'
+                '- Local ![sample](' + local.as_uri() + ')\n'
+                f'- Remote ![sample](http://127.0.0.1:{listener.getsockname()[1]}/remote.png)\n\n'
+                '<img src="' + local.as_uri() + '">\n\n'
+                'Directions: \u202e and &#x202e;\n\n```sh\necho "$project"\n```\n\n'
+                + 'Paragraph with `inline code`.\n\n' * 55)
             sibling = folder / 'other'
             sibling.mkdir()
             (sibling / 'beside.txt').write_text('sibling ' + label)
@@ -2095,6 +2110,8 @@ if sys.argv[1] == 'changed':
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([self.bin / 'gentrix-qt-test', '--originals', one, split, a, b, *args],
                env=env, cwd=self.root, timeout=30, check=True)
+        with self.assertRaises(BlockingIOError):
+            listener.accept()
         self.assertEqual({s['target']['pane']: s['pid'] for s in json.loads(self.cli('list'))}, before)
         self.assertEqual(self.status(one)['grants']['writer']['generation'], '1')
         for pane in [two, split, held]:

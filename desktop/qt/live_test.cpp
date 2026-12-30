@@ -44,6 +44,9 @@
 #include <QSplitter>
 #include <QTabWidget>
 #include <QTextBlock>
+#include <QTextEdit>
+#include <sys/inotify.h>
+#include <unistd.h>
 #include <QToolButton>
 #include <QtTest>
 
@@ -10128,6 +10131,73 @@ private slots:
         query->clear();
     }
 
+    static void previewMarkdown(QPlainTextEdit *raw, const QString &expected, bool rich = false)
+    {
+        auto *dialog = raw->window();
+        auto *format = dialog->findChild<QComboBox *>("previewFormat");
+        QVERIFY(format && format->isVisible() && format->currentIndex() == 0);
+        QVERIFY(!dialog->findChild<QTextEdit *>("privateMarkdown"));
+        const auto source = raw->toPlainText();
+        if (rich) {
+            QVERIFY(source.contains("**read on request A**") && source.contains("private-target"));
+            QVERIFY(raw->find("read on request A"));
+            QTRY_VERIFY(raw->verticalScrollBar()->maximum() > 5);
+            raw->verticalScrollBar()->setValue(5);
+        }
+        const auto offset = raw->verticalScrollBar()->value();
+        const auto selection = raw->textCursor().selectedText();
+        QFile watch;
+        if (rich) {
+            const int fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+            QVERIFY(fd >= 0 && watch.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle));
+            QVERIFY(inotify_add_watch(fd, "reference.ppm", IN_OPEN) >= 0);
+        }
+        format->setFocus();
+        QTest::keyClick(format, Qt::Key_End);
+        auto *view = dialog->findChild<QTextEdit *>("privateMarkdown");
+        QTRY_VERIFY(view && view->isVisible() && view->hasFocus() && view->isReadOnly() && !raw->isVisible());
+        QVERIFY(view->toPlainText().contains(expected));
+        if (rich) {
+            const auto plain = view->toPlainText();
+            QVERIFY(plain.startsWith("Review notes\nread on request A"));
+            QVERIFY(plain.contains("destination") && !plain.contains("private-target") && !plain.contains("hidden tooltip"));
+            QVERIFY(plain.count("[image omitted]") == 2 && !plain.contains("remote.png"));
+            QVERIFY(plain.contains("⟨U+202E⟩") && !plain.contains(QChar(0x202e)));
+            QCOMPARE(view->document()->begin().blockFormat().headingLevel(), 1);
+            QVERIFY(view->document()->find("read on request A").charFormat().fontWeight() >= QFont::Bold);
+            for (auto block = view->document()->begin(); block.isValid(); block = block.next()) {
+                for (auto it = block.begin(); !it.atEnd(); ++it) {
+                    const auto style = it.fragment().charFormat();
+                    QVERIFY(!style.isAnchor() && !style.isImageFormat() && style.anchorHref().isEmpty());
+                }
+            }
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".markdown.png", "PNG"));
+            view->selectAll();
+            QTest::keyClick(view, Qt::Key_C, Qt::ControlModifier);
+            const auto *copied = QApplication::clipboard()->mimeData();
+            QVERIFY(copied->hasText() && !copied->hasHtml() && !copied->hasUrls());
+            QCOMPARE(copied->text(), plain);
+            QTest::keyClick(view, Qt::Key_End, Qt::ControlModifier);
+            QTRY_VERIFY(view->verticalScrollBar()->value() > 0);
+        }
+        const int formattedOffset = view->verticalScrollBar()->value();
+        format->setFocus();
+        QTest::keyClick(format, Qt::Key_Home);
+        QTRY_VERIFY(raw->hasFocus());
+        QCOMPARE(raw->textCursor().selectedText(), selection);
+        QCOMPARE(raw->verticalScrollBar()->value(), offset);
+        QCOMPARE(raw->toPlainText(), source);
+        if (rich) {
+            format->setCurrentIndex(1);
+            QCOMPARE(view->verticalScrollBar()->value(), formattedOffset);
+            format->setCurrentIndex(0);
+            inotify_event event{};
+            QCOMPARE(::read(watch.handle(), &event, sizeof(event)), -1);
+            QCOMPARE(errno, EAGAIN);
+        }
+    }
+
     void projectOriginals()
     {
         const bool move = panes[5] == "move";
@@ -10201,7 +10271,9 @@ private slots:
         QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "filePreview");
         auto *fileText = QApplication::activeModalWidget()->findChild<QPlainTextEdit *>("fileText");
         QVERIFY(fileText && fileText->isReadOnly());
-        QTRY_COMPARE(fileText->toPlainText(), "read on request A");
+        QTRY_VERIFY(fileText->toPlainText().contains("read on request A"));
+        previewMarkdown(fileText, "read on request A", true);
+        if (QTest::currentTestFailed()) return;
         QTest::keyClick(fileText, Qt::Key_Escape);
         QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
@@ -10991,6 +11063,8 @@ private slots:
         auto *workingText = modal()->findChild<QPlainTextEdit *>("workingText");
         QVERIFY(workingText && workingText->isReadOnly());
         QTRY_COMPARE(workingText->toPlainText(), QString("private untracked bytes"));
+        previewMarkdown(workingText, "private untracked bytes");
+        if (QTest::currentTestFailed()) return;
         if (!capture.isEmpty())
             QVERIFY(modal()->grab().save(capture + ".working-preview.png", "PNG"));
         QTest::keyClick(workingText, Qt::Key_Escape);
@@ -11093,6 +11167,8 @@ private slots:
         auto *accessible = QAccessible::queryAccessibleInterface(body);
         QVERIFY(accessible && accessible->textInterface());
         QCOMPARE(accessible->textInterface()->text(0, body->toPlainText().size()), "their secret");
+        previewMarkdown(body, "their secret");
+        if (QTest::currentTestFailed()) return;
         if (!capture.isEmpty())
             QVERIFY(modal()->grab().save(capture + ".staged-preview.png", "PNG"));
         QTest::keyClick(modal(), Qt::Key_Escape);
@@ -11161,6 +11237,7 @@ private slots:
         auto *result = modal()->findChild<QLabel *>("stagedPreviewState");
         QTRY_VERIFY_WITH_TIMEOUT(result->text().contains("index changed"), 7000);
         QVERIFY(modal()->findChild<QPlainTextEdit *>("stagedText")->toPlainText().isEmpty());
+        QVERIFY(!modal()->findChild<QComboBox *>("previewFormat")->isVisible() && !modal()->findChild<QTextEdit *>("privateMarkdown"));
         QTest::keyClick(modal(), Qt::Key_Escape);
         QTRY_COMPARE(modal(), comparison);
         QTest::keyClick(modal(), Qt::Key_Escape);
