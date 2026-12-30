@@ -132,7 +132,7 @@ private:
         if (last) example = step;
         if (!step) example = chooser + 1;
         progress->setText(QString("Practice  %1 / %2").arg(qMin(step, chooser + 1) + 1).arg(chooser + 2));
-        next->setText(last ? "Finish" : "Next");
+        next->setText(last || (step == chooser && example == steps.size()) ? "Finish" : "Next");
         auto *page = new QWidget;
         auto *box = new QVBoxLayout(page);
         box->setSpacing(10);
@@ -329,7 +329,7 @@ GuideBar::GuideBar(KeyTable *keys, GuideMap map, std::function<bool()> available
     dismiss->hide();
     hide();
     connect(dismiss, &QPushButton::clicked, this, &QWidget::hide);
-    connect(guided, &QPushButton::clicked, this, &GuideBar::openGuide);
+    connect(guided, &QPushButton::clicked, this, [this] { openGuide(window()); });
     connect(quiet, &QPushButton::clicked, this, [this] {
         if (!this->available()) return;
         quiet->hide();
@@ -358,9 +358,9 @@ void GuideBar::shortcutsChanged()
                       "    ·    Start agent needs a harness adapter. Reopen Guided setup in Search → Actions.");
 }
 
-void GuideBar::openGuide()
+void GuideBar::openGuide(QWidget *parent)
 {
     if (!available()) return;
     hide();
-    new Tour(window(), keys, map);
+    new Tour(parent, keys, map);
 }

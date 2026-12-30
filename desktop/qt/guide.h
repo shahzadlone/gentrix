@@ -19,7 +19,7 @@ public:
     GuideBar(KeyTable *keys, GuideMap map, std::function<bool()> available);
     void offer(const QJsonObject &state);
     void shortcutsChanged();
-    void openGuide();
+    void openGuide(QWidget *parent);
 
 private:
     KeyTable *keys;

@@ -3,6 +3,7 @@
 #include <functional>
 #include <optional>
 
+class GuideBar;
 class QObject;
 class QString;
 class QWidget;
@@ -34,7 +35,7 @@ struct ShortcutOverride {
 };
 
 void openProfile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
-                 const QString &setting, const QString &action, ShortcutOverride shortcuts);
+                 const QString &setting, const QString &action, ShortcutOverride shortcuts, GuideBar &guide);
 
 void compareSetups(QWidget *parent, const QJsonObject &instance);
 

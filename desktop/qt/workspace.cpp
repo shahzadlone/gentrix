@@ -2029,7 +2029,7 @@ private:
             applyPresentation(navigation["tabs"].toString(), navigation["tab_wheel"].toString(),
                               data["keyboard"].toObject(), data["intent"].toObject()["appearance"].toObject(), navigation);
             reloadProfile();
-        }, setting, action, std::move(keys));
+        }, setting, action, std::move(keys), *guide);
     }
 
     WindowNames windowNames(bool includeReported) const
@@ -2151,7 +2151,7 @@ private:
         if (guide)
             items.append({"guide", "Guided setup", "Resume or replay the local example. No commands, launches or profile changes.",
                           {}, true, false, [this, current] {
-                if (current()) guide->openGuide();
+                if (current()) guide->openGuide(pages->window());
             }});
         items.append({"keyboard.recover", safeKeys ? "Restore profile shortcuts" : "Use built-in shortcuts",
                       "Switch terminal and list shortcuts for this window only. The saved profile is unchanged.",

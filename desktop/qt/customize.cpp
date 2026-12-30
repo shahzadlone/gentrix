@@ -2,6 +2,7 @@
 #include "cursor_trace.h"
 #include "colors.h"
 #include "draft_request.h"
+#include "guide.h"
 #include "lifecycle.h"
 #include "profile.h"
 #include "scene.h"
@@ -293,7 +294,7 @@ private:
 
 class Customize final : public QDialog {
 public:
-    Customize(QWidget *parent, const QByteArray &draft, Staged staged)
+    Customize(QWidget *parent, const QByteArray &draft, Staged staged, GuideBar &guide)
         : QDialog(parent), draft(draft), staged(std::move(staged))
     {
         setWindowTitle("Customize appearance");
@@ -482,12 +483,18 @@ public:
                 display();
             }
         });
-        auto *footer = new QHBoxLayout;
-        layout->addLayout(footer);
         status->setObjectName("appearanceStatus");
         status->setWordWrap(true);
         status->setTextFormat(Qt::PlainText);
-        footer->addWidget(status, 1);
+        layout->addWidget(status);
+        auto *footer = new QHBoxLayout;
+        layout->addLayout(footer);
+        practice->setObjectName("appearanceGuide");
+        practice->setAutoDefault(false);
+        practice->setToolTip("Resume or replay local practice using the active shortcuts. Your draft stays here.");
+        connect(practice, &QPushButton::clicked, this, [this, &guide] { guide.openGuide(this); });
+        footer->addWidget(practice);
+        footer->addStretch();
         auto *cancel = new QPushButton("Cancel");
         cancel->setObjectName("cancelAppearance");
         cancel->setAutoDefault(false);
@@ -616,6 +623,7 @@ private:
     {
         loading = true;
         body->setEnabled(false);
+        practice->setEnabled(!review);
         stage->setEnabled(false);
         status->setText("Checking the profile draft locally…");
         QStringList args{"appearance"};
@@ -629,6 +637,7 @@ private:
                 !scenes.contains(value["background"].toString()) || !value["theme"].isString()) {
                 loading = !review;
                 body->setEnabled(review);
+                practice->setEnabled(true);
                 stage->setEnabled(review);
                 status->setText(error.isEmpty() ? "No matching appearance response. Draft unchanged." : error);
                 return;
@@ -666,6 +675,7 @@ private:
     QComboBox *motion = new QComboBox;
     QCheckBox *shadow = new QCheckBox("Pointer shadow"), *echo = new QCheckBox("Caret echo");
     bool frozen = false;
+    QPushButton *practice = new QPushButton("Guided setup…");
     QPushButton *stage = new QPushButton("Review changes");
     QHash<QString, QToolButton *> scenes, pickers;
     QHash<QString, QLineEdit *> edits;
@@ -673,7 +683,7 @@ private:
 };
 } // namespace
 
-void editAppearance(QWidget *parent, const QByteArray &draft, Staged staged)
+void editAppearance(QWidget *parent, const QByteArray &draft, Staged staged, GuideBar &guide)
 {
-    (new Customize(parent, draft, std::move(staged)))->open();
+    (new Customize(parent, draft, std::move(staged), guide))->open();
 }

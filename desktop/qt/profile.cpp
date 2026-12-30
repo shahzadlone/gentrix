@@ -193,7 +193,7 @@ void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &or
 class Profile final : public QDialog {
 public:
     Profile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
-            const QString &setting, const QString &action, ShortcutOverride overrideKeys)
+            const QString &setting, const QString &action, ShortcutOverride overrideKeys, GuideBar &guide)
         : QDialog(parent), applied(std::move(applied)), target(action.isEmpty() ? setting : action),
           targetShortcut(!action.isEmpty())
     {
@@ -309,7 +309,7 @@ public:
         tools->addWidget(editKeys);
         tools->addWidget(editLists);
         keyBox->addLayout(tools);
-        const auto edit = [this](auto editor) {
+        const auto edit = [this](auto editor, auto &...context) {
             if (const auto bytes = draftBytes()) {
                 editor(this, *bytes, [this, base = source->revision()](const QByteArray &updated) {
                     if (base != source->revision()) {
@@ -319,7 +319,7 @@ public:
                     discardPlan();
                     setDraft(QString::fromUtf8(updated), updated);
                     review();
-                });
+                }, context...);
             }
         };
         connect(importGroups, &QPushButton::clicked, this, [edit] { edit(importSettings); });
@@ -328,7 +328,7 @@ public:
         connect(workspace, &QPushButton::clicked, this, [edit] { edit(editWorkspace); });
         connect(editTabs, &QPushButton::clicked, this, [edit] { edit(editTabDisplay); });
         connect(editTimers, &QPushButton::clicked, this, [edit] { edit(editRecovery); });
-        connect(customize, &QPushButton::clicked, this, [edit] { edit(editAppearance); });
+        connect(customize, &QPushButton::clicked, this, [edit, &guide] { edit(editAppearance, guide); });
         keyBox->addWidget(shortcuts, 1);
         auto *details = new QScrollArea;
         details->setFrameShape(QFrame::NoFrame);
@@ -837,7 +837,7 @@ private:
 } // namespace
 
 void openProfile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
-                 const QString &setting, const QString &action, ShortcutOverride shortcuts)
+                 const QString &setting, const QString &action, ShortcutOverride shortcuts, GuideBar &guide)
 {
-    (new Profile(parent, instance, std::move(applied), setting, action, std::move(shortcuts)))->open();
+    (new Profile(parent, instance, std::move(applied), setting, action, std::move(shortcuts), guide))->open();
 }

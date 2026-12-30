@@ -1553,13 +1553,15 @@ search_next = "ctrl+j"
     def test_customize_uses_draft_without_touching_pty_or_publishing_on_preview(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
-        profile.write_bytes(b'schema=1\r\n[appearance]\r\neffect = "Matrix" # alias\r\nfont = "My Mono" # unchanged\r\n')
+        profile.write_bytes(b'schema=1\r\n[appearance]\r\neffect = "Matrix" # alias\r\nfont = "My Mono" # unchanged\r\n'
+                            b'[bindings]\r\n"ctrl+g"="split.right"\r\n')
         pane = self.cli('open', '--', '/bin/cat')
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([self.bin / 'gentrix-qt-test', '--customize', pane], env=env, cwd=self.root, timeout=45, check=True)
         self.assertEqual(self.cli('capture', pane), 'firstlast')
+        self.assertEqual(json.loads(self.cli('guide'))['position'], 'pair')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(json.loads(self.cli('config', 'desktop'))['appearance'],
                          dict(theme='Custom', background='Contours', motion='Still', intensity=154, speed=72,

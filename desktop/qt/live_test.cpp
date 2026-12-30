@@ -7263,6 +7263,12 @@ private slots:
             QTest::keyClick(choice, Qt::Key_End);
             QCOMPARE(choice->currentText(), "Skip");
             QCOMPARE(next->text(), "Finish");
+            QTest::keyClick(back, Qt::Key_Space);
+            QTRY_VERIFY(next->isEnabled() && progress->text().contains("6 / 8"));
+            advance(next);
+            QTRY_VERIFY(next->isEnabled() && progress->text().contains("7 / 8"));
+            QCOMPARE(tour->findChild<QComboBox *>("guideExamples")->currentText(), "Skip");
+            QCOMPARE(next->text(), "Finish");
             QTest::keyClick(next, Qt::Key_Space);
             QTRY_VERIFY(!QApplication::activeModalWidget());
             desk->activateWindow();
@@ -7986,6 +7992,44 @@ private slots:
         QVERIFY(!stage->isEnabled());
         QVERIFY(dialog->findChild<QLabel *>("appearanceStatus")->text().contains("Incomplete"));
         QCOMPARE(contents(), initial);
+        const auto beforePractice = draft->toPlainText();
+        auto *practice = dialog->findChild<QPushButton *>("appearanceGuide");
+        QVERIFY(practice && practice->isEnabled());
+        const auto wide = dialog->size();
+        dialog->resize(480, 385);
+        for (int pass = 0; pass < 2; ++pass) {
+            auto *cancel = dialog->findChild<QPushButton *>("cancelAppearance");
+            cancel->setFocus();
+            QTest::keyClick(cancel, Qt::Key_Backtab, Qt::ShiftModifier);
+            QTRY_VERIFY(practice->hasFocus() && practice->visibleRegion().contains(practice->rect().center()));
+            QTest::keyClick(practice, Qt::Key_Space);
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "guidedSetup");
+            auto *tour = QApplication::activeModalWidget();
+            QCOMPARE(tour->parentWidget(), dialog);
+            auto *next = tour->findChild<QPushButton *>("guideNext");
+            QTRY_VERIFY(next->isEnabled() && next->hasFocus());
+            if (!pass) {
+                QVERIFY(next->accessibleDescription().contains("Ctrl+G"));
+                QTest::keyClick(next, Qt::Key_Return);
+                QTRY_VERIFY(next->isEnabled() && next->accessibleDescription().contains("Two panes"));
+            } else {
+                QVERIFY(tour->findChild<QLabel *>("guideProgress")->text().contains("Resumed"));
+                QVERIFY(next->accessibleDescription().contains("Two panes"));
+            }
+            QTest::keyClick(tour, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            dialog->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(dialog));
+            QTRY_VERIFY(practice->hasFocus());
+            QCOMPARE(secondary->text(), "#ff");
+            QVERIFY(!stage->isEnabled() && sample->text().contains("Custom"));
+            QCOMPARE(draft->toPlainText(), beforePractice);
+            QCOMPARE(terminal->palette().base().color(), QColor("#0b0b0b"));
+            QCOMPARE(contents(), initial);
+        }
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".customize-guide.png", "PNG"));
+        dialog->resize(wide);
+        secondary->setFocus();
         secondary->selectAll();
         QTest::keyClicks(secondary, "#fafbff");
         auto *details = dialog->findChild<QLabel *>("contrastDetails");
