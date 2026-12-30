@@ -442,11 +442,15 @@ private:
             query->clear();
             return true;
         }
-        if (object != query || (key->key() != Qt::Key_Return && key->key() != Qt::Key_Enter && key->key() != Qt::Key_Down))
+        // QTreeView can start at row zero for End with no current index.
+        // Select the actual visible endpoint, never a filtered-out neighbor.
+        const bool edge = object == rows && (key->key() == Qt::Key_Home || key->key() == Qt::Key_End);
+        if (!edge && (object != query || (key->key() != Qt::Key_Return && key->key() != Qt::Key_Enter && key->key() != Qt::Key_Down)))
             return false;
-        auto *row = selected();
-        for (int i = 0; !row && i < rows->topLevelItemCount(); ++i) {
-            auto *candidate = rows->topLevelItem(i);
+        auto *row = edge ? nullptr : selected();
+        const int count = rows->topLevelItemCount();
+        for (int i = 0; !row && i < count; ++i) {
+            auto *candidate = rows->topLevelItem(key->key() == Qt::Key_End ? count - 1 - i : i);
             if (!candidate->isHidden()) row = candidate;
         }
         if (row) {
@@ -941,10 +945,29 @@ public:
         select({});
     }
 
+    // The shortcut asks once, not whenever the list, clock or private file
+    // changes. A newer gesture wins even if it leaves no selected row.
+    void seekOldest()
+    {
+        seeking = true;
+        qApp->installEventFilter(this);
+    }
+
+    bool seekingOldest() const { return seeking; }
+
+    bool cancelSeek()
+    {
+        if (!seeking) return false;
+        qApp->removeEventFilter(this);
+        seeking = false;
+        return true;
+    }
+
     void select(const QJsonObject &entry)
     {
         // This projection can change at expiry without changing the row.
         activation.cancel();
+        if (!entry.isEmpty()) cancelSeek();
         selected = entry;
         oldest->setEnabled(firstActive() != nullptr);
         const auto doc = entry["item"].toObject().value("documentId").toString();
@@ -971,6 +994,7 @@ public:
         }
         if (entries.isEmpty()) {
             if (rows->topLevelItemCount()) summary->setText("Active count unknown · Refresh to verify questions");
+            cancelSeek();
             return;
         }
         summary->setText("Checking local snoozes…");
@@ -980,6 +1004,17 @@ public:
     }
 
 private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        const auto type = event->type();
+        if (type == QEvent::MouseButtonPress || type == QEvent::KeyPress || type == QEvent::Shortcut ||
+            type == QEvent::Wheel || type == QEvent::TouchBegin || type == QEvent::InputMethod ||
+            (object == rows && type == QEvent::FocusOut) ||
+            ((type == QEvent::WindowDeactivate || type == QEvent::WindowBlocked || type == QEvent::Hide) && object == window()))
+            cancelSeek();
+        return false;
+    }
+
     QTreeWidgetItem *firstActive() const
     {
         if (revision.isEmpty() || !rows->isEnabled()) return nullptr;
@@ -1023,6 +1058,7 @@ private:
                 QString("Active: %1 · Snoozed: %2").arg(rows->topLevelItemCount() - unverified - asleep.size())
                     .arg(asleep.size()) + (unverified ? QString(" · Unverified: %1").arg(unverified) : QString()) +
                     " · This device" + (armed ? "" : " · Refresh to check other windows"));
+            if (cancelSeek() && rows->hasFocus() && oldest->isEnabled()) oldest->click();
         });
     }
 
@@ -1063,6 +1099,7 @@ private:
     QString revision;
     QJsonObject selected;
     QSet<QString> asleep;
+    bool seeking = false;
     QLabel *summary = new QLabel;
     QPushButton *oldest = new QPushButton("Oldest active");
     QPushButton *snooze = new QPushButton("Snooze 10 min"), *restore = new QPushButton("Restore now");
@@ -1213,7 +1250,8 @@ private:
 
 class Questions final : public QDialog {
 public:
-    Questions(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview)
+    Questions(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview,
+              InboxSelection selection = InboxSelection::None)
         : QDialog(parent), scope(scope), inbox(scope.isEmpty()),
           guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}
     {
@@ -1232,7 +1270,7 @@ public:
         box->addWidget(note);
         if (inbox) {
             find = new GentsFind(rows, "gentsInbox", "Find session, agent, requester, document or request ID");
-            find->changed = [this] { controls(); };
+            find->changed = [this] { attention->cancelSeek(); controls(); };
             box->addWidget(find);
         }
         questionColumns(rows, inbox);
@@ -1271,7 +1309,11 @@ public:
         connect(rows, &QTreeWidget::currentItemChanged, this, &Questions::controls);
         activation.bind(read, [this] { readSelected(); });
         activation.bind(originTasks, [this, preview] { checkOrigin(preview); });
+        // Disabling the filter and rows during the issuer read would move
+        // focus into the route editor, indistinguishable from a chosen focus.
+        if (selection == InboxSelection::OldestActive) close->setFocus();
         open();
+        if (selection == InboxSelection::OldestActive) attention->seekOldest();
         load(true);
     }
 
@@ -1329,6 +1371,8 @@ private:
     void load(bool opening)
     {
         ++visit;
+        if (!opening && attention) attention->cancelSeek();
+        const bool seeking = attention && attention->seekingOldest();
         const auto original = selected();
         const auto place = TreePlace::capture(rows);
         busy(true);
@@ -1336,7 +1380,7 @@ private:
         if (route) route->clear();
         status->setText(inbox ? "Checking open questions across local Gents sessions…" : "Checking the session and open question metadata…");
         const auto args = inbox ? QStringList{"gents", "inbox"} : QStringList{"gents", "questions", encoded(scope)};
-        fetch(this, args + guard, [this, original, opening, place](const QJsonObject &data) {
+        fetch(this, args + guard, [this, original, opening, place, seeking](const QJsonObject &data) {
             if ((!inbox && data["scope"] != scope) || !data["questions"].isArray())
                 return failed(data);
             if (inbox) {
@@ -1380,7 +1424,7 @@ private:
                 summary += " The selected question changed or closed.";
             status->setText(summary);
             place.restore(rows);
-            if (opening && (!route || !route->hasFocus())) {
+            if (opening && (!seeking || attention->seekingOldest()) && (!route || !route->hasFocus())) {
                 if (questions.isEmpty()) refresh->setFocus();
                 else rows->setFocus();
             }
@@ -1869,9 +1913,9 @@ QWidget *practiceInbox(const QJsonArray &questions, const QJsonObject &chosen)
     return rows;
 }
 
-void showGentsInbox(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview)
+void showGentsInbox(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview, InboxSelection selection)
 {
-    new Questions(parent, instance, {}, preview);
+    new Questions(parent, instance, {}, preview, selection);
 }
 
 void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified, bool writable,

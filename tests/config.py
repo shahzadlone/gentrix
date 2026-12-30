@@ -102,6 +102,10 @@ class Config(unittest.TestCase):
         self.assertEqual(bare['fingerprint'], minimal['fingerprint'])
         report = self.config('check', '--strict', EXAMPLE)
         intent = report['intent']
+        attention, = [rule for rule in report['keyboard']['rules'] if rule['action'] == 'attention.next']
+        self.assertTrue(attention['available'])
+        self.assertEqual(attention['chord'], 'ctrl+shift+n')
+        self.assertIn('Gents question metadata', ' '.join(attention['warnings']))
         expected = hashlib.sha256(json.dumps(intent, ensure_ascii=False, separators=(',', ':'),
                                              sort_keys=True).encode()).hexdigest()
         self.assertEqual(report['fingerprint'], expected)

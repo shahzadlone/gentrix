@@ -52,6 +52,8 @@
 #include <QTabWidget>
 #include <QTextBlock>
 #include <QTextEdit>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/inotify.h>
 #include <unistd.h>
 #include <QToolButton>
@@ -4298,6 +4300,119 @@ private slots:
         QTRY_VERIFY(QFile::exists("origin-proof"));
     }
 
+    void gentsOldest()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo still");
+        QTRY_VERIFY(terminal->toPlainText().contains("echo still"));
+        QWidget *dialog = nullptr;
+        QTreeWidget *rows = nullptr;
+        QLabel *notice = nullptr;
+        QPlainTextEdit *route = nullptr;
+        QPushButton *snooze = nullptr, *restore = nullptr, *read = nullptr;
+        const auto open = [&](bool leader = false) {
+            QVERIFY(terminal->hasFocus());
+            if (leader) {
+                QTest::keyClick(terminal, Qt::Key_Space, Qt::ControlModifier);
+                QTest::keyClick(terminal, Qt::Key_N);
+            } else {
+                QTest::keyClick(terminal, Qt::Key_N, Qt::ControlModifier | Qt::ShiftModifier);
+            }
+            QTRY_VERIFY(modal() && modal()->objectName() == "gentsInbox");
+            dialog = modal();
+            rows = dialog->findChild<QTreeWidget *>("gentsQuestionRows");
+            notice = dialog->findChild<QLabel *>("gentsAttention");
+            route = dialog->findChild<QPlainTextEdit *>("gentsInboxRoute");
+            snooze = dialog->findChild<QPushButton *>("gentsSnooze");
+            restore = dialog->findChild<QPushButton *>("gentsRestore");
+            read = dialog->findChild<QPushButton *>("gentsReadQuestion");
+            QTRY_COMPARE_WITH_TIMEOUT(rows->topLevelItemCount(), 2, 9000);
+        };
+        const auto close = [&] {
+            QCOMPARE(modal(), dialog);
+            QVERIFY(!dialog->findChild<QPlainTextEdit *>("gentsQuestionBody"));
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(terminal->hasFocus());
+        };
+        for (int i : {0, 1}) {
+            open(i == 1);
+            QTRY_VERIFY(notice->text().contains("Active:"));
+            QVERIFY2(snooze->isEnabled(), qPrintable(notice->text() + " · focus: " +
+                     (dialog->focusWidget() ? dialog->focusWidget()->objectName() : QString("none"))));
+            QVERIFY(rows->hasFocus() && rows->currentItem() == rows->topLevelItem(i));
+            QVERIFY(read->isEnabled() && dialog->findChild<QPushButton *>("gentsOriginTasks")->isEnabled());
+            QVERIFY(route->toPlainText().contains(panes[2 + i]) && !route->toPlainText().contains("Which file?"));
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (i && !capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".oldest-active.png", "PNG"));
+            snooze->click();
+            QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
+            QCOMPARE(rows->currentItem(), rows->topLevelItem(i));
+            close();
+        }
+        open();
+        QTRY_VERIFY(notice->text().contains("Active: 0 · Snoozed: 2"));
+        QVERIFY(!read->isEnabled() && rows->selectedItems().isEmpty() && route->toPlainText().isEmpty());
+        for (int i : {1, 0}) {
+            rows->setCurrentItem(rows->topLevelItem(i));
+            QVERIFY(restore->isEnabled());
+            restore->click();
+            QTRY_VERIFY_WITH_TIMEOUT(snooze->isEnabled(), 9000);
+            QCOMPARE(rows->currentItem(), rows->topLevelItem(i));
+        }
+        close();
+        const auto area = qEnvironmentVariable("XDG_STATE_HOME") + "/gentrix-desktop";
+        // Delay the real projection. A newer choice or a cleared filter
+        // must win even when the action was waiting for the first row.
+        for (bool browse : {true, false}) {
+            const int fd = ::open(QFile::encodeName(area), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+            QVERIFY(fd >= 0 && ::flock(fd, LOCK_EX) == 0);
+            open();
+            QVERIFY(!read->isEnabled() && notice->text().contains("Checking local snoozes"));
+            if (browse) {
+                QTest::keyClick(rows, Qt::Key_End);
+                QCOMPARE(rows->currentItem(), rows->topLevelItem(1));
+                QVERIFY(read->isEnabled() && route->toPlainText().contains(panes[3]));
+            } else {
+                auto *find = dialog->findChild<QLineEdit *>("gentsInboxFind");
+                QTest::keyClick(rows, Qt::Key_F, Qt::ControlModifier);
+                QTRY_VERIFY(find->hasFocus());
+                QTest::keyClicks(find, "second");
+                QTest::keyClick(find, Qt::Key_Escape);
+                QVERIFY(find->text().isEmpty());
+                rows->setFocus();
+            }
+            QCOMPARE(::close(fd), 0);
+            QTRY_VERIFY(notice->text().contains("Active: 2"));
+            QCOMPARE(read->isEnabled(), browse);
+            if (browse) QVERIFY(route->toPlainText().contains(panes[3]));
+            else QVERIFY(rows->selectedItems().isEmpty() && route->toPlainText().isEmpty());
+            close();
+        }
+        const auto record = area + "/question-snoozes";
+        const auto mode = QFile::permissions(record);
+        QVERIFY(QFile::setPermissions(record, mode | QFile::ReadGroup));
+        open();
+        QTRY_VERIFY(notice->text().contains("Local snoozes unavailable"));
+        QVERIFY(!read->isEnabled() && rows->selectedItems().isEmpty());
+        QVERIFY(QFile::setPermissions(record, mode));
+        QTRY_VERIFY(notice->text().contains("Active: 2"));
+        QVERIFY(!read->isEnabled() && rows->selectedItems().isEmpty());
+        close();
+        QTest::keyClicks(terminal, "-here > oldest-proof");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(QFileInfo::exists("oldest-proof"));
+    }
+
     void gentsInbox()
     {
         auto desk = makeDesk({}, false);
@@ -4415,6 +4530,8 @@ private slots:
         QVERIFY(oldest->isEnabled() && !read->isEnabled() && rows->topLevelItem(0)->isHidden());
         QTest::keyClick(filter, Qt::Key_Down);
         QVERIFY(rows->hasFocus() && rows->currentItem() == rows->topLevelItem(1));
+        QTest::keyClick(rows, Qt::Key_Home);
+        QCOMPARE(rows->currentItem(), rows->topLevelItem(1));
         QCOMPARE(route->toPlainText(), address);
         QTest::keyClick(snooze, Qt::Key_Space);
         QVERIFY(!read->isEnabled() && !refresh->isEnabled());
@@ -5261,6 +5378,21 @@ private slots:
         QTest::keyClick(terminal, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_VERIFY(QApplication::activeModalWidget());
         QApplication::activeModalWidget()->findChild<QPushButton *>("searchActions")->click();
+        auto *next = QApplication::activeModalWidget()->findChild<QLineEdit *>("paletteQuery");
+        next->setText("Oldest active question");
+        QTest::keyClick(next, Qt::Key_Return);
+        auto *oldest = QApplication::activeModalWidget();
+        QVERIFY(oldest && oldest->objectName() == "gentsInbox");
+        QTRY_VERIFY_WITH_TIMEOUT(oldest->findChild<QPushButton *>("gentsQuestionRefresh")->isEnabled(), 9000);
+        QVERIFY(oldest->findChild<QLabel *>("gentsQuestionStatus")->text().contains(panes.size() == 2 ? "Not configured" : "No open questions"));
+        QVERIFY(!oldest->findChild<QPushButton *>("gentsReadQuestion")->isEnabled());
+        QTest::keyClick(oldest, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClick(terminal, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        QApplication::activeModalWidget()->findChild<QPushButton *>("searchActions")->click();
         auto *field = QApplication::activeModalWidget()->findChild<QLineEdit *>("paletteQuery");
         field->setText("gents sessions");
         QTest::keyClick(field, Qt::Key_Return);
@@ -5746,6 +5878,12 @@ private slots:
             QTest::keyClick(dialog, Qt::Key_Escape);
             QTRY_COMPARE(modal(), palette);
         };
+        field->setText("attention.next");
+        QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == "Oldest active question");
+        QTest::keyClick(field, Qt::Key_F1);
+        inspect("local snoozes once");
+        QVERIFY(copy->isEnabled() && details->toPlainText().contains("gentrix gents inbox --instance"));
+        close();
         for (bool inbox : {true, false}) {
             const QString title = inbox ? "Question Inbox" : "Gents sessions";
             field->setText(title);
@@ -17657,6 +17795,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsReply"});
     if (test.panes.size() == 8 && test.panes.first() == "--gents-origin")
         return QTest::qExec(&test, QStringList{app.applicationName(), "questionTasks"});
+    if (test.panes.size() == 4 && test.panes.first() == "--gents-oldest")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "gentsOldest"});
     if (test.panes.size() == 6 && test.panes.first() == "--gents-inbox")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsInbox"});
     if ((test.panes.size() == 6 && test.panes.first() == "--gents-questions") ||

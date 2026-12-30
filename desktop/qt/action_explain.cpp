@@ -48,6 +48,11 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
         return {"Local reservations and reminders", {"operation.pending"}, none, close, "operation.pending"};
     if (id == "describe")
         return {"Negotiated methods · Local", {"describe"}, none, close, "describe"};
+    if (id == "attention.next")
+        return {"Oldest active question across local Gents sessions · Not just this pane",
+                {"gents.inbox", "gents.origin", "gents.question"},
+                "None. Checks question metadata and local snoozes once. Selects a route, not private text. The example lists all open questions before snoozes.",
+                "Close the Inbox. No read marks, answers or dismissals.", "gents.inbox"};
     if (id == "gents.inbox")
         return {"All sessions visible to the configured local Gents client · Not just this pane",
                 {"gents.inbox", "gents.origin", "gents.question", "gents.question_state"},

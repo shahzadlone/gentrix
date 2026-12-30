@@ -76,6 +76,7 @@ fn implemented(action: &str) -> bool {
             | "navigation.back"
             | "navigation.forward"
             | "sidebar.toggle"
+            | "attention.next"
             | "files.open"
             | "review.open"
             | "task.last"
@@ -119,6 +120,8 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
     let mut notes = Vec::new();
     if action == "tab.new" {
         notes.push("Starts a new terminal in the current space, without a picker.");
+    } else if action == "attention.next" {
+        notes.push("Checks local Gents question metadata and selects the oldest active question. No text is read.");
     } else if action == "tab.close" {
         notes.push(PARK_REVIEW);
     } else if action == "pane.close" {

@@ -1719,9 +1719,7 @@ public:
         deskStyle(recovery, "color: palette(link-visited)");
         recovery->hide();
         place->addWidget(recovery);
-        const PreviewMap savedMap = [this](const QJsonObject &tab, const QString &pane) {
-            return Page::diagram(this->pages->window()->palette(), tab, true, nullptr, pane, {}, QSize(200, 112));
-        };
+        const auto savedMap = savedPreview();
         earlier = new QPushButton("Earlier layouts…");
         earlier->setObjectName("earlierLayouts");
         earlier->setToolTip("Inspect saved placements from earlier keepers. No work is restarted.");
@@ -1754,7 +1752,7 @@ public:
             for (const auto &ticket : std::as_const(recent))
                 order.append(ticket.task);
             searchTasks(search->window(), keeper, filter, order, windowNames(true), this->fence.keys->listKeys("search"),
-                        [this, savedMap](QDialog *dialog) { commands(dialog, savedMap); }, previewMap(), savedMap, [this](Ticket ticket, SearchFilter selection) {
+                        [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedMap, [this](Ticket ticket, SearchFilter selection) {
                 travel({std::move(ticket), std::move(selection)}, Direction::Jump);
             });
         });
@@ -2040,6 +2038,13 @@ private:
         return names;
     }
 
+    PreviewMap savedPreview() const
+    {
+        return [this](const QJsonObject &tab, const QString &pane) {
+            return Page::diagram(pages->window()->palette(), tab, true, nullptr, pane, {}, QSize(200, 112));
+        };
+    }
+
     PreviewMap previewMap() const
     {
         return [this](const QJsonObject &tab, const QString &pane) {
@@ -2069,7 +2074,30 @@ private:
         });
     }
 
-    void commands(QDialog *dialog, const PreviewMap &savedMap)
+    LinkedPreview linkedPreview(const std::function<bool()> &current)
+    {
+        return [this, current](QDialog *source, const QJsonObject &link) {
+            searchLinkedTask(source, keeper, link, windowNames(true), fence.keys->listKeys("search"), previewMap(), savedPreview(),
+                [this, current, source](Ticket destination) {
+                    // Only unwind the dialogs that lead back to this desk.
+                    // A new modal opened by a finished handler wins.
+                    QPointer<QDialog> layer(source);
+                    while (layer) {
+                        auto *parent = layer->parentWidget();
+                        QPointer<QDialog> next(qobject_cast<QDialog *>(parent));
+                        if ((!next && parent != pages->window()) || !acceptLayer(layer, next)) return;
+                        layer = next;
+                    }
+                    if (current()) travel({std::move(destination), filter}, Direction::Jump);
+                    else {
+                        notice->setText("The original desk changed. Check the linked task again.");
+                        notice->show();
+                    }
+                });
+        };
+    }
+
+    void commands(QDialog *dialog)
     {
         QList<DeskCommand> items;
         const auto space = currentSpace;
@@ -2101,25 +2129,7 @@ private:
                       {}, create->isEnabled() && !readOnly, false, [this, layout, ticket, space] {
             chooseFolder(layout, space, ticket);
         }});
-        const LinkedPreview linked = [this, current, savedMap](QDialog *source, const QJsonObject &link) {
-            searchLinkedTask(source, keeper, link, windowNames(true), fence.keys->listKeys("search"), previewMap(), savedMap,
-                [this, current, source](Ticket destination) {
-                    // Only unwind the dialogs that lead back to this desk.
-                    // A new modal opened by a finished handler wins.
-                    QPointer<QDialog> layer(source);
-                    while (layer) {
-                        auto *parent = layer->parentWidget();
-                        QPointer<QDialog> next(qobject_cast<QDialog *>(parent));
-                        if ((!next && parent != pages->window()) || !acceptLayer(layer, next)) return;
-                        layer = next;
-                    }
-                    if (current()) travel({std::move(destination), filter}, Direction::Jump);
-                    else {
-                        notice->setText("The original desk changed. Check the linked task again.");
-                        notice->show();
-                    }
-                });
-        };
+        const auto linked = linkedPreview(current);
         items.append({"map", "Import map", "Preview a Session Map or focus a saved local bookmark without starting a program.",
                       {}, !layout.isEmpty(), false, [this, current, ticket, space, linked, owner = layout["instance"].toObject()] {
             auto origin = ticket;
@@ -2143,6 +2153,10 @@ private:
                       {}, !layout.isEmpty(), false, [this, current, linked, owner = layout["instance"].toObject()] {
             if (current())
                 showGentsInbox(pages->window(), owner, linked);
+        }});
+        items.append({"attention.next", "Oldest active question", "Check local Gents metadata and select the first question not snoozed on this device. No private text opened.",
+                      fence.keys->shortcut("attention.next"), !layout.isEmpty(), true, [this, current, linked, owner = layout["instance"].toObject()] {
+            if (current()) showGentsInbox(pages->window(), owner, linked, InboxSelection::OldestActive);
         }});
         add(projects, "projects", "Review local projects and their roots without starting a program.");
         add(files, "files.open", "Toggle Files for the pinned or active project. Read private text only by explicit selection.", true);
@@ -2453,6 +2467,16 @@ private:
             return true;
         }
         if (!fromTerminal) return false;
+        if (command == "attention.next") {
+            const auto layout = snapshot["layout"].toObject();
+            if (busy || layout.isEmpty()) return false;
+            const auto ticket = locate(layout, active()->current);
+            if (ticket.task.isEmpty()) return false;
+            showGentsInbox(pages->window(), layout["instance"].toObject(), linkedPreview([this, ticket] {
+                return currentTarget(ticket.space, ticket);
+            }), InboxSelection::OldestActive);
+            return true;
+        }
         if (command.startsWith("split.") && split->isEnabled()) {
             const auto side = command.mid(6);
             placement(side == "up" ? "above" : side == "down" ? "below" : side);

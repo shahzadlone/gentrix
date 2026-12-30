@@ -956,6 +956,17 @@ class Gents(runtime.LocalDesk):
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True, exist_ok=True)
+        profile.write_text('schema=1\n[bindings]\n"primary+shift+n"="attention.next"\n"leader n"="attention.next"\n')
+        marks = self.root / 'state/gentrix-desktop/request-reads'
+        unchanged = marks.read_bytes()
+        sp.run([self.bin / 'gentrix-qt-test', '--gents-oldest', pane, first['_docID'], second['_docID']],
+               cwd=self.root, env=env, timeout=45, check=True)
+        self.assertEqual((self.root / 'oldest-proof').read_text(), 'still-here\n')
+        self.assertEqual(marks.read_bytes(), unchanged)
+        self.assertEqual(json.loads(self.cli('gents', 'inbox', *guard)), inbox)
+        self.assertEqual(json.loads(self.cli('gents', 'attention', data=json.dumps(entries).encode()))['snoozed'], {})
         sp.run([self.bin / 'gentrix-qt-test', '--gents-inbox', pane, CLI, ENDPOINT, first['_docID'], second['_docID']],
                cwd=self.root, env=env, timeout=35, check=True)
         self.assertEqual((self.root / 'inbox-proof').read_text(), 'kept-draft\n')

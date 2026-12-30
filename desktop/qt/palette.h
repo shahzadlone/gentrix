@@ -13,7 +13,9 @@ void showOperation(QWidget *parent, const QJsonObject &instance, const Ticket &t
 void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified = {}, bool writable = false,
                const Ticket *origin = nullptr, const LinkedPreview &preview = {});
 void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QString &task, const QJsonObject &target);
-void showGentsInbox(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview);
+enum class InboxSelection { None, OldestActive };
+void showGentsInbox(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview,
+                    InboxSelection selection = InboxSelection::None);
 
 struct DeskCommand {
     QString id, title, detail, shortcut;
