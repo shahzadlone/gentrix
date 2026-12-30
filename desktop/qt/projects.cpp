@@ -117,10 +117,9 @@ public:
         list->header()->setStretchLastSection(false);
         list->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         visit.jump = [this, jump = std::move(visit.jump)](Ticket target) {
-            accept();
-            jump(std::move(target));
+            if (acceptLayer(this)) jump(std::move(target));
         };
-        originals = new ProjectOriginals(list, std::move(visit), instance, [this] {
+        originals = new ProjectOriginals(this, list, std::move(visit), instance, [this] {
             if (pages->currentWidget() != form && catalogAvailable) selectionChanged();
         });
         items->addWidget(originals, 1);
@@ -163,10 +162,10 @@ public:
 
         connect(cancel, &QPushButton::clicked, this, &ProjectsDialog::reject);
         connect(refresh, &QPushButton::clicked, this, [this] { load(selectedId()); });
-        connect(checkout, &QPushButton::clicked, this, &ProjectsDialog::inspectCheckout);
-        connect(worktrees, &QPushButton::clicked, this, &ProjectsDialog::listWorktrees);
+        activation.bind(checkout, [this] { inspectCheckout(); });
+        activation.bind(worktrees, [this] { listWorktrees(); });
         connect(list, &QTreeWidget::itemSelectionChanged, this, &ProjectsDialog::selectionChanged);
-        connect(add, &QPushButton::clicked, this, [this] {
+        activation.bind(add, [this] {
             setAdding(true);
             path->clear();
             invalidateReview();
@@ -183,8 +182,8 @@ public:
             picker->open();
         });
         connect(path, &QLineEdit::textChanged, this, &ProjectsDialog::invalidateReview);
-        connect(review, &QPushButton::clicked, this, &ProjectsDialog::reviewPath);
-        connect(save, &QPushButton::clicked, this, &ProjectsDialog::adopt);
+        activation.bind(review, [this] { reviewPath(); });
+        activation.bind(save, [this] { adopt(); });
         connect(list, &QTreeWidget::currentItemChanged, this, [this] { activation.cancel(); });
         activation.bind(launch, [this, openShell = std::move(openShell)] {
             const auto project = selectedId();
@@ -443,7 +442,18 @@ private:
         if (!validId(id))
             return;
         const auto root = list->currentItem()->text(1);
-        auto *dialog = new QDialog(this);
+        class Worktrees final : public QDialog {
+        public:
+            using QDialog::QDialog;
+            ButtonActivation activation{this};
+            quint64 choice = 0;
+            bool event(QEvent *event) override
+            {
+                if (event->type() == QEvent::WindowBlocked) ++choice;
+                return QDialog::event(event);
+            }
+        };
+        auto *dialog = new Worktrees(this);
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->setWindowTitle("Projects · Existing worktrees");
         dialog->setObjectName("worktreesDialog");
@@ -477,6 +487,13 @@ private:
         bar->addWidget(reviewRoot);
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+        const auto changed = [dialog] {
+            dialog->activation.cancel();
+            ++dialog->choice;
+        };
+        connect(list, &QTreeWidget::itemSelectionChanged, dialog, changed);
+        connect(rows, &QTreeWidget::itemSelectionChanged, dialog, changed);
+        connect(rows, &QTreeWidget::currentItemChanged, dialog, changed);
         connect(rows, &QTreeWidget::itemSelectionChanged, dialog, [this, rows, detail, state, reviewRoot] {
             const auto *item = rows->currentItem();
             const auto row = item && item->isSelected() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
@@ -500,25 +517,29 @@ private:
             else
                 state->setText("Review this directory before saving it as a separate project.");
         });
-        connect(reviewRoot, &QPushButton::clicked, dialog, [this, dialog, id, rows, reviewRoot, state] {
+        dialog->activation.bind(reviewRoot, [this, dialog, id, rows, reviewRoot, state] {
             const auto *item = rows->currentItem();
             if (!item || !item->isSelected())
                 return;
             const auto row = item->data(0, Qt::UserRole).toJsonObject();
             const auto pin = row["pin"].toString(), source = row["path"].toString();
-            if (!writable || pin.isEmpty())
+            if (!writable || pin.isEmpty() || id != selectedId())
                 return;
             reviewRoot->setEnabled(false);
             rows->setEnabled(false);
             state->setText("Checking this worktree and its recorded base again…");
-            fetch(dialog, QStringList{"worktree-review", id, pin} + guard, [this, dialog, source, state](const QJsonObject &data) {
-                if (!dialog->isVisible())
+            fetch(dialog, QStringList{"worktree-review", id, pin} + guard,
+                  [this, dialog, id, source, state, requested = dialog->choice](const QJsonObject &data) {
+                if (!dialog->isVisible()) return;
+                if (requested != dialog->choice || id != selectedId() || QApplication::activeModalWidget() != dialog) {
+                    state->setText("Review interrupted. Reopen Worktrees and select the intended directory again.");
                     return;
+                }
                 if (data["source"] != source || data["root"] != source || !data["existing"].isNull()) {
                     state->setText("Worktree no longer verified. Close and reopen Worktrees before reviewing again.");
                     return;
                 }
-                dialog->accept();
+                if (!acceptLayer(dialog, this) || requested != dialog->choice || id != selectedId()) return;
                 setAdding(true);
                 path->setText(source);
                 presentReview(source, data, {});
@@ -555,6 +576,7 @@ private:
 
     void setAdding(bool adding)
     {
+        activation.cancel();
         setWindowTitle(adding ? "Add project" : "Projects");
         launch->setEnabled(false);
         save->setEnabled(false);
@@ -661,6 +683,7 @@ private:
 
     void invalidateReview()
     {
+        activation.cancel();
         if (pending || pages->currentWidget() != form || !pages->isEnabled())
             return;
         // Even returning to the same spelling requires a fresh directory observation.
@@ -813,7 +836,7 @@ private:
     QPushButton *checkout = button("projectCheckout", "Inspect checkout…");
     QPushButton *worktrees = button("projectWorktrees", "Worktrees…");
     QPushButton *launch = button("projectOpen", "Open shell");
-    ListActivation activation{this, list, launch};
+    ButtonActivation activation{this};
     QPushButton *cancel = button("projectsClose", "Close");
     QString reviewedPath, digest;
     QProcess *active = nullptr;

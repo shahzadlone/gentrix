@@ -2,6 +2,7 @@
 
 #include "projects.h"
 #include "fetch.h"
+#include "list_activation.h"
 
 #include <QHeaderView>
 #include <QJsonArray>
@@ -20,8 +21,8 @@
 // catalog rows, so neither can become the destination of an Open shell.
 class ProjectOriginals final : public QWidget {
 public:
-    ProjectOriginals(QTreeWidget *catalog, ProjectVisit visit, const QJsonObject &instance, std::function<void()> changed)
-        : catalog(catalog), visit(std::move(visit)), instance(instance), changed(std::move(changed))
+    ProjectOriginals(QDialog *layer, QTreeWidget *catalog, ProjectVisit visit, const QJsonObject &instance, std::function<void()> changed)
+        : catalog(catalog), visit(std::move(visit)), instance(instance), changed(std::move(changed)), activation(layer, panes, go)
     {
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(0, 0, 0, 0);
@@ -81,11 +82,14 @@ public:
             auto *row = this->catalog->currentItem();
             if (row && row->isSelected()) group(row->text(3));
         });
-        connect(panes, &QTreeWidget::currentItemChanged, this, &ProjectOriginals::preview);
-        connect(panes, &QTreeWidget::itemActivated, go, &QPushButton::click);
-        connect(go, &QPushButton::clicked, this, [this] {
-            if (go->isEnabled()) this->visit.jump(current);
+        connect(panes, &QTreeWidget::itemSelectionChanged, this, &ProjectOriginals::preview);
+        connect(panes, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *row) {
+            if (!row || !row->isSelected()) preview();
         });
+        connect(panes, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *row) {
+            if (row == panes->currentItem() && row->isSelected()) go->click();
+        });
+        activation.bind(go, [this] { this->visit.jump(current); });
     }
 
     void focusSearch() { search->setFocus(); }
@@ -100,6 +104,7 @@ public:
 
     void reset()
     {
+        activation.cancel();
         ++generation;
         loaded = false;
         panes->clear();
@@ -158,8 +163,12 @@ private:
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (object == search && event->type() == QEvent::InputMethod)
+        if (object == panes && activation.filter(object, event)) return true;
+        if (object == search && event->type() == QEvent::InputMethod) {
+            activation.cancel();
             composing = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
+        }
+        if (object == search && event->type() == QEvent::FocusOut) composing = false;
         if (event->type() != QEvent::KeyPress) return false;
         const auto *key = static_cast<QKeyEvent *>(event);
         if (key->modifiers() != Qt::NoModifier) return false;
@@ -171,8 +180,6 @@ private:
             if (!composing && !key->isAutoRepeat() && panes->currentItem()) panes->setFocus();
             return true;
         }
-        if (object == panes && key->isAutoRepeat() && (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter))
-            return true;
         return false;
     }
 
@@ -252,10 +259,11 @@ private:
 
     void preview()
     {
+        activation.cancel();
         go->setEnabled(false);
         diagram->clear();
         const auto *row = panes->currentItem();
-        if (!row || row->isHidden()) {
+        if (!row || !row->isSelected() || row->isHidden()) {
             detail->setPlainText("No matching original panes. Clear the filter or choose another project.");
             return;
         }
@@ -287,6 +295,7 @@ private:
     QLineEdit *search = new QLineEdit;
     QTreeWidget *panes = new QTreeWidget;
     QPushButton *all = new QPushButton, *unbound = new QPushButton, *go = new QPushButton("Go to original");
+    ListActivation activation;
     QPlainTextEdit *detail = new QPlainTextEdit;
     QLabel *diagram = new QLabel, *coverage = new QLabel;
 };

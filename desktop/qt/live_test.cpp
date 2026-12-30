@@ -16803,7 +16803,24 @@ private slots:
         filter()->setText("selected-A");
         if (move) filter()->clear();
         origin->setFocus();
-        desk->findChild<QPushButton *>("projects")->click();
+        auto *openProjects = desk->findChild<QPushButton *>("projects");
+        openProjects->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        {
+            auto *outgoing = QApplication::activeModalWidget();
+            auto *query = outgoing->findChild<QLineEdit *>("projectFilter");
+            auto *go = outgoing->findChild<QPushButton *>("projectVisit");
+            QTRY_VERIFY(query->isEnabled());
+            query->setText(panes[2]);
+            QTRY_VERIFY(go->isEnabled() && outgoing->findChild<QPlainTextEdit *>("projectOriginal")->toPlainText().contains(panes[2]));
+            replaceReview(desk.get(), go, outgoing, "search");
+            QVERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_COMPARE(QApplication::focusWidget(), origin);
+            QVERIFY(origin->isVisible() && origin->toPlainText().contains("echo source-draft"));
+        }
+        openProjects->click();
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();
         auto *roots = dialog->findChild<QTreeWidget *>("projectList");
@@ -16856,6 +16873,25 @@ private slots:
         QApplication::sendEvent(query, &end);
         QTest::keyClick(query, Qt::Key_Down);
         QTRY_VERIFY(rows->hasFocus());
+        QTest::keyPress(rows, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        query->setText("parked");
+        query->setText("work studio linux");
+        QTest::keyRelease(rows, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QTest::keyClick(rows, Qt::Key_Enter, Qt::ShiftModifier);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(go->isEnabled() && detail->toPlainText().contains(panes[2]));
+        QTest::mousePress(go, Qt::LeftButton);
+        query->setText("parked");
+        query->setText("work studio linux");
+        QTest::mouseRelease(go, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        auto *original = rows->currentItem();
+        rows->clearSelection();
+        QVERIFY(!go->isEnabled());
+        rows->setCurrentItem(original, 0, QItemSelectionModel::ClearAndSelect);
+        QVERIFY(go->isEnabled() && detail->toPlainText().contains(panes[2]));
         if (move) {
             QProcess command;
             command.start(QCoreApplication::applicationDirPath() + "/gentrix", panes.mid(6));
@@ -17126,6 +17162,52 @@ private slots:
         QTRY_VERIFY(projects->currentItem() && projects->currentItem()->text(3) == panes[2]);
         auto *worktrees = dialog->findChild<QPushButton *>("projectWorktrees");
         QVERIFY(worktrees->isEnabled());
+        for (int pass : {0, 1, 2}) {
+            worktrees->click();
+            auto *picker = qobject_cast<QDialog *>(modal());
+            QVERIFY(picker && picker->objectName() == "worktreesDialog");
+            auto *rows = picker->findChild<QTreeWidget *>("worktreeRows");
+            auto *review = picker->findChild<QPushButton *>("worktreeReview");
+            auto *state = picker->findChild<QLabel *>("worktreeState");
+            QTRY_COMPARE_WITH_TIMEOUT(rows->topLevelItemCount(), 4, 7000);
+            auto *linked = rows->findItems(panes[3], Qt::MatchExactly, 4).value(0);
+            QVERIFY(linked);
+            rows->setCurrentItem(linked);
+            QVERIFY(review->isEnabled());
+            const auto change = [&] {
+                rows->setCurrentItem(rows->topLevelItem(0));
+                rows->setCurrentItem(linked);
+            };
+            QTest::mousePress(review, Qt::LeftButton);
+            change();
+            QTest::mouseRelease(review, Qt::LeftButton);
+            QVERIFY(review->isEnabled() && !holdClient(qApp, "worktree-review"));
+            QDialog peer(dialog);
+            QLineEdit field(&peer);
+            if (pass == 2) connect(picker, &QDialog::finished, &peer, &QDialog::open);
+            review->click();
+            QVERIFY(holdClient(qApp, "worktree-review"));
+            if (pass == 0) change();
+            if (pass == 1) {
+                peer.open();
+                peer.reject();
+            }
+            if (pass < 2) {
+                QTRY_VERIFY_WITH_TIMEOUT(state->text().contains("interrupted"), 7000);
+                QVERIFY(modal() == picker && !review->isEnabled());
+                picker->reject();
+            } else {
+                QTRY_COMPARE_WITH_TIMEOUT(modal(), &peer, 7000);
+                QTRY_VERIFY(field.hasFocus());
+                QTest::keyClicks(QApplication::focusWidget(), "keep this review");
+                QCOMPARE(field.text(), "keep this review");
+                peer.reject();
+            }
+            QCOMPARE(modal(), dialog);
+            QVERIFY(worktrees->isVisible() && !dialog->findChild<QPushButton *>("projectSave")->isVisible());
+            QVERIFY(dialog->findChild<QLineEdit *>("projectPath")->text().isEmpty());
+            QCOMPARE(projects->topLevelItemCount(), 1);
+        }
         QTest::keyClick(worktrees, Qt::Key_Space);
         QTRY_VERIFY(modal() && modal()->objectName() == "worktreesDialog");
         auto *picker = modal();
@@ -17420,15 +17502,23 @@ private slots:
         QVERIFY(!inspect->isEnabled());
         QTest::mouseClick(add, Qt::LeftButton);
         path->setText("alias");
+        QTest::keyPress(review, Qt::Key_Space);
+        path->setText("Tree B/work");
+        path->setText("alias");
+        QTest::keyRelease(review, Qt::Key_Space);
+        QVERIFY(review->isEnabled() && !holdClient(qApp, "project-review"));
         QTest::mouseClick(review, Qt::LeftButton);
         QTRY_VERIFY(save->isEnabled());
         QVERIFY(preview->toPlainText().contains("/alias"));
         QVERIFY(preview->toPlainText().contains("/Tree A/work"));
+        QTest::mousePress(save, Qt::LeftButton);
         path->setText("Tree B/work");
         QVERIFY(!save->isEnabled() && preview->toPlainText().isEmpty());
         QTest::mouseClick(review, Qt::LeftButton);
         QTRY_VERIFY(save->isEnabled());
         QVERIFY(preview->toPlainText().contains("/Tree B/work"));
+        QTest::mouseRelease(save, Qt::LeftButton);
+        QVERIFY(save->isEnabled() && !holdClient(qApp, "project-add"));
         QTest::mouseClick(save, Qt::LeftButton);
         QTRY_COMPARE(list->topLevelItemCount(), 1);
         QTRY_VERIFY(launch->isEnabled());
@@ -17462,11 +17552,14 @@ private slots:
             QVERIFY(dialog->grab().save(capture + ".projects.png", "PNG"));
         const auto selected = list->currentItem()->text(3);
         auto *chosen = list->currentItem();
-        QTest::mousePress(launch, Qt::LeftButton);
-        list->setCurrentItem(list->topLevelItem(chosen == list->topLevelItem(0) ? 1 : 0));
-        list->setCurrentItem(chosen);
-        QTest::mouseRelease(launch, Qt::LeftButton);
-        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        for (auto *action : {launch, inspect, add, dialog->findChild<QPushButton *>("projectWorktrees")}) {
+            QTest::mousePress(action, Qt::LeftButton);
+            list->setCurrentItem(list->topLevelItem(chosen == list->topLevelItem(0) ? 1 : 0));
+            list->setCurrentItem(chosen);
+            QTest::mouseRelease(action, Qt::LeftButton);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+            QVERIFY(launch->isVisible() && !save->isVisible());
+        }
         QTest::keyClick(inspect, Qt::Key_Space);
         QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "projectCheckoutDialog");
         auto *checkout = QApplication::activeModalWidget();
