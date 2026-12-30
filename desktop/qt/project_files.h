@@ -1,7 +1,7 @@
 #pragma once
 
 #include "fetch.h"
-#include "file_create.h"
+#include "file_drafts.h"
 #include "file_lookup.h"
 #include "file_trail.h"
 #include "file_tree.h"
@@ -20,8 +20,8 @@
 class ProjectFiles final : public QWidget {
 public:
     ProjectFiles(const QString &project, const QStringList &instance, FilePosition &position, std::function<bool(const QString &)> verify,
-                 const QJsonObject &destination, KeptFiles *kept, bool writable)
-        : kept(kept), id(project), guard(instance), saved(position), hidden(position.hidden), verifyRoot(std::move(verify)),
+                 const QJsonObject &destination, KeptFiles *kept, FileDrafts *drafts)
+        : kept(kept), drafts(drafts), id(project), guard(instance), saved(position), hidden(position.hidden), verifyRoot(std::move(verify)),
           justCreated(destination["created"].toBool()), expected(destination["version"].toString())
     {
         auto *box = new QVBoxLayout(this);
@@ -56,7 +56,7 @@ public:
         peek->setToolTip("Read the file you select by click or keyboard in this tree · off after refresh");
         previewBar->addWidget(peek);
         previewBar->addStretch();
-        if (writable) {
+        if (drafts) {
             add = new QPushButton("New file…");
             add->setObjectName("filesNew");
             add->setAutoDefault(false);
@@ -145,8 +145,6 @@ public:
         load(nullptr);
     }
 
-    std::function<void(const QJsonObject &)> created;
-
     void remember()
     {
         if (root.isEmpty() || invalid || !tree->isEnabled()) return;
@@ -162,6 +160,7 @@ public:
 
 private:
     KeptFiles *const kept;
+    FileDrafts *const drafts;
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
@@ -180,22 +179,13 @@ private:
 
     void newFile()
     {
-        if (!add->isEnabled() || !created) return;
+        if (!add->isEnabled()) return;
         auto *folder = tree->currentItem();
         if (folder && !folder->isSelected()) return;
         if (folder && folder->data(0, Qt::UserRole).toJsonObject()["kind"] == "file") folder = folder->parent();
         const auto key = folder ? folder->data(0, Qt::UserRole).toJsonObject()["key"].toObject() : QJsonObject{};
         if (folder && key.isEmpty()) return;
-        auto *dialog = new FileCreate(window(), guard, id, root, path(folder), key);
-        // Changing project, losing storage or replacing the tree must fence
-        // the review without destroying the draft or aborting publication.
-        connect(this, &QObject::destroyed, dialog, &FileCreate::invalidate);
-        connect(dialog, &QDialog::accepted, this, [this, dialog] {
-            if (!dialog->created.isEmpty()) {
-                QTimer::singleShot(0, this, [reveal = created, key = dialog->created] { reveal(key); });
-            }
-        });
-        dialog->open();
+        drafts->start(this, path(folder), key);
     }
 
     void lookup()
@@ -459,6 +449,7 @@ private:
             if (key.isEmpty()) {
                 rawRoot = data["root"].toString();
                 root = visibleMessage(rawRoot);
+                if (drafts) drafts->bind(this, guard, id, root);
                 describeRoot();
             }
             const bool advance = more && tree->currentItem() == pending;

@@ -824,7 +824,7 @@ private:
 } // namespace
 
 ProjectInspector::ProjectInspector(std::function<void()> close, std::function<void()> showFiles, bool writable)
-    : writable(writable)
+    : drafts(writable ? new FileDrafts : nullptr)
 {
     setObjectName("changesPanel");
     setAccessibleName("Files and changes for the active pane’s saved project");
@@ -864,6 +864,18 @@ ProjectInspector::ProjectInspector(std::function<void()> close, std::function<vo
     context->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     context->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     scope->addWidget(context, 1);
+    if (drafts) {
+        scope->addWidget(drafts, 0, Qt::AlignTop);
+        drafts->created = [this](const QJsonObject &key) {
+            destination = key;
+            destination["created"] = true;
+            const auto raw = QByteArray::fromBase64(key["path"].toString().toLatin1());
+            destination["hidden"] = raw.startsWith('.') || raw.contains("/.");
+            refresh();
+            destination = {};
+            browser->setFocus();
+        };
+    }
     kept = new KeptFiles;
     scope->addWidget(kept, 0, Qt::AlignTop);
     column->addLayout(scope);
@@ -1008,16 +1020,7 @@ void ProjectInspector::refresh()
             *position = {};
             position->hidden = hiddenNames->isChecked();
         }
-        browser = new ProjectFiles(id, guard, *position, [this](const QString &root) { return verified(root); }, destination, kept, writable);
-        browser->created = [this](const QJsonObject &key) {
-            destination = key;
-            destination["created"] = true;
-            const auto raw = QByteArray::fromBase64(key["path"].toString().toLatin1());
-            destination["hidden"] = raw.startsWith('.') || raw.contains("/.");
-            refresh();
-            destination = {};
-            browser->setFocus();
-        };
+        browser = new ProjectFiles(id, guard, *position, [this](const QString &root) { return verified(root); }, destination, kept, drafts);
         scroll->setWidget(browser);
         return;
     }

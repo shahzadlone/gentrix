@@ -17,6 +17,7 @@ class QScrollArea;
 class ChangeSearch;
 class ProjectFiles;
 class KeptFiles;
+class FileDrafts;
 
 struct FilePosition {
     struct Folder {
@@ -71,7 +72,7 @@ private:
     ChangeSearch *review = nullptr;
     QCheckBox *pinRoot;
     QLabel *context;
-    const bool writable;
+    FileDrafts *const drafts;
     bool files = false;
     int filesWidth = 340, changesWidth = 390;
     QSlider *divider;

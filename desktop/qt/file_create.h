@@ -8,6 +8,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMimeData>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -22,10 +23,9 @@ class FileCreate final : public QDialog {
 public:
     FileCreate(QWidget *parent, const QStringList &guard, const QString &id, const QString &root,
                const QString &directory, const QJsonObject &folder)
-        : QDialog(parent), guard(guard), id(id), folder(folder),
+        : QDialog(parent), guard(guard), id(id), root(root), folder(folder),
           instance{{"boot", guard.value(1)}, {"keeper", guard.value(2)}}
     {
-        setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("fileCreate");
         setWindowTitle("Files · New file");
@@ -54,7 +54,7 @@ public:
         box->addWidget(initial);
         text->setObjectName("newFileText");
         text->setAccessibleName("Private initial text for the new file");
-        text->setPlaceholderText("Leave blank for an empty file. Closing discards this draft.");
+        text->setPlaceholderText("Leave blank for an empty file. Escape keeps an unfinished draft in this window only.");
         text->setInputMethodHints(Qt::ImhSensitiveData | Qt::ImhNoPredictiveText);
         text->setTabChangesFocus(true);
         box->addWidget(text, 1);
@@ -67,16 +67,20 @@ public:
         auto *actions = new QHBoxLayout;
         review->setObjectName("newFileReview");
         create->setObjectName("newFileCreate");
-        for (auto *button : {review, cancel, create}) {
+        discard->setObjectName("discardFileDraft");
+        cancel->setObjectName("keepFileDraft");
+        for (auto *button : {review, discard, cancel, create}) {
             button->setAutoDefault(false);
             button->installEventFilter(this);
         }
         actions->addWidget(review);
+        actions->addWidget(discard);
         actions->addStretch();
         actions->addWidget(cancel);
         actions->addWidget(create);
         box->addLayout(actions);
         connect(cancel, &QPushButton::clicked, this, &FileCreate::reject);
+        connect(discard, &QPushButton::clicked, this, &FileCreate::confirmDiscard);
         connect(name, &QLineEdit::textChanged, this, &FileCreate::edited);
         connect(text, &QPlainTextEdit::textChanged, this, &FileCreate::edited);
         connect(review, &QPushButton::clicked, this, &FileCreate::inspect);
@@ -85,41 +89,92 @@ public:
 
         // Display names may be escaped, including non-UTF-8 folder names.
         // Derive the expected reply only from the exact key and typed name.
-        if (folder.isEmpty() != directory.isEmpty()) {
-            invalidate();
-            return;
-        }
+        if (folder.isEmpty() != directory.isEmpty()) return;
         if (!folder.isEmpty()) {
             const auto path = folder["path"].toString();
             prefix = QByteArray::fromBase64(path.toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
             if (prefix.isEmpty() || QString::fromLatin1(prefix.toBase64()) != path || !validKey(folder)) {
-                invalidate();
                 return;
             }
             prefix += '/';
         }
-        edited();
+        validFolder = true;
     }
 
     QJsonObject created;
+
+    bool matches(const QStringList &desk, const QString &project, const QString &verifiedRoot) const
+    {
+        return validFolder && guard == desk && id == project && root == verifiedRoot;
+    }
+
+    bool keep() const
+    {
+        return created.isEmpty() && !discarded && (uncertain || !name->text().isEmpty() || !text->document()->isEmpty());
+    }
+
+    QString description() const
+    {
+        auto label = visibleMessage(name->text().simplified().left(80));
+        if (label.isEmpty()) label = "Unnamed file";
+        return label + " · " + id.left(8) + (uncertain ? " · Result unknown" : "");
+    }
+
+    void resume(bool sameProject)
+    {
+        if (!uncertain) {
+            revoked = !sameProject;
+            name->setReadOnly(revoked);
+            text->setReadOnly(revoked);
+            if (revoked) state->setText(scopeChanged);
+            else edited();
+        }
+        cancel->setText(keep() ? "Keep draft" : "Cancel");
+        discard->setEnabled(keep());
+        open();
+    }
 
     void invalidate()
     {
         if (revoked) return;
         revoked = true;
         if (sending) return;
+        name->setReadOnly(true);
+        text->setReadOnly(true);
         clearReview();
         state->setText(scopeChanged);
     }
 
     void reject() override
     {
-        if (!sending) QDialog::reject();
+        if (sending) return;
+        if (!uncertain) clearReview();
+        QDialog::reject();
     }
 
 private:
     static constexpr int maxBytes = 65536;
-    static inline const QString scopeChanged = QStringLiteral("Destination or desk changed. Copy your draft before closing, then refresh Files and choose the folder again.");
+    static inline const QString scopeChanged = QStringLiteral("Original destination unavailable. Keep this draft, return to the original project in Files, then reopen it from Drafts and review again.");
+
+    void confirmDiscard()
+    {
+        if (sending || !keep()) return;
+        auto *prompt = new QMessageBox(QMessageBox::Warning, "Discard this draft?",
+            uncertain ? "The create result is unknown. Discarding this draft also forgets the operation ID here. It cannot cancel a write or delete a file."
+                      : "The name and initial text will be lost. No file on disk will change.",
+            QMessageBox::Cancel, this);
+        prompt->setAttribute(Qt::WA_DeleteOnClose);
+        prompt->setObjectName("discardFileReview");
+        auto *remove = prompt->addButton("Discard draft", QMessageBox::DestructiveRole);
+        remove->setObjectName("discardFileConfirm");
+        prompt->setDefaultButton(QMessageBox::Cancel);
+        connect(prompt, &QDialog::finished, this, [this, prompt, remove] {
+            if (prompt->clickedButton() != remove) return;
+            discarded = true;
+            reject();
+        });
+        prompt->open();
+    }
 
     class InitialText final : public QPlainTextEdit {
     public:
@@ -183,6 +238,8 @@ private:
     {
         if (revoked || sending) return;
         clearReview();
+        discard->setEnabled(keep());
+        cancel->setText(keep() ? "Keep draft" : "Cancel");
         const auto file = name->text();
         if (file.isEmpty()) return state->setText("Enter a file name. Existing files and folders will not be replaced.");
         static const QRegularExpression unsafe("[/\\p{Cc}\\x{061c}\\x{200e}\\x{200f}\\x{2028}-\\x{202e}\\x{2066}-\\x{2069}]");
@@ -237,19 +294,20 @@ private:
         static const QRegularExpression known("\\A(invalid|unsupported|denied|missing|stale|busy|conflict|offline|storage_blocked|exhausted|cancelled)\\z");
         if (sending && (data.size() != 1 || !known.match(reason).hasMatch())) {
             sending = false;
-            revoked = true;
+            revoked = uncertain = true;
             cancel->setEnabled(true);
-            cancel->setText("Close");
+            discard->setEnabled(true);
             state->setText("Creation result unknown. Do not submit again. Inspect this operation on the original desk:\ngentrix inspect " +
                            operation + " " + guard.join(' '));
             return;
         }
         sending = false;
         cancel->setEnabled(true);
-        name->setReadOnly(false);
-        text->setReadOnly(false);
+        discard->setEnabled(true);
         clearReview();
         if (reason == "stale" || reason == "missing") revoked = true;
+        name->setReadOnly(revoked);
+        text->setReadOnly(revoked);
         if (!revoked) review->setEnabled(true);
         QString message = reason == "conflict" ? "That name already exists. Nothing replaced. Choose another name."
             : reason == "denied" ? "Access denied. Check the folder permissions."
@@ -269,6 +327,7 @@ private:
         sending = true;
         create->setEnabled(false);
         cancel->setEnabled(false);
+        discard->setEnabled(false);
         name->setReadOnly(true);
         text->setReadOnly(true);
         state->setText("Creating file once…\nOperation: " + operation);
@@ -286,15 +345,16 @@ private:
     }
 
     const QStringList guard;
-    const QString id;
+    const QString id, root;
     const QJsonObject folder, instance;
     QByteArray prefix, input;
     QString path, operation, token;
     qsizetype bytes = 0;
-    bool revoked = false, sending = false;
+    bool revoked = false, sending = false, validFolder = false, uncertain = false, discarded = false;
     QObject *check = nullptr;
     QLineEdit *name = new QLineEdit;
     InitialText *text = new InitialText(this);
     QLabel *state = new QLabel;
+    QPushButton *discard = new QPushButton("Discard…");
     QPushButton *review = new QPushButton("&Review"), *cancel = new QPushButton("Cancel"), *create = new QPushButton("Create file");
 };
