@@ -528,7 +528,7 @@ Use the returned library revision for `REV`. For a terminal, take the task ID an
 
 ### Inspect an existing Gents session
 
-Open **Search → Actions → Gents sessions**. Nothing contacts Gents until you choose a check. **Check runtime** (`gentrix gents runtime [--instance BOOT KEEPER]`) asks the configured local rc8 runtime for status without listing sessions. It shows the private installation and node IDs, observation time, reported readiness and runnable agent count. Zero runnable agents is different from a failed check or an unknown count. A reachable runtime does not verify a model, account or session. A previous list stays visible; inspect a session again before using it.
+Open **Search → Actions → Gents sessions**. Nothing contacts Gents until you choose a check. **Check runtime** (`gentrix gents runtime [--instance BOOT KEEPER]`) asks the configured local rc8 runtime for status without listing sessions. It shows the private installation and node IDs, observation time, reported readiness and runnable agent count. Zero runnable agents is different from a failed check or an unknown count. A reachable runtime does not verify a model, account or session. A previous list stays visible; inspect a session again before using it. If the installation or node changed, the previous list is for reference only. Choose **Read sessions** and select a session again, even if the names match.
 
 **Read sessions** lists existing session metadata. Select a row and **Inspect exact session** before copying its private scope. The session state, agent availability and request count are independent. A missing latest request means unknown. This does not open a conversation, run a model, continue the latest session, answer a question or connect a terminal to an agent.
 

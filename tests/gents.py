@@ -31,6 +31,9 @@ class Gents(runtime.LocalDesk):
         self.runtime = self.root / '.gents'
         self.install = self.root / 'gents'
         self.install.symlink_to(CLI)
+        self.start_installation()
+
+    def start_installation(self):
         init = self.query('init', '--node-name', 'desk', '--tool-package', 'minimal', '--backend-preset',
                           'llama-cpp', '--inference-url', 'http://127.0.0.1:8080/v1', '--model-name', 'local',
                           '--openai-wire-api', 'chat-completions', live=False)
@@ -65,6 +68,30 @@ class Gents(runtime.LocalDesk):
         runtime.stop(self.node)
         self.env.update(GENTRIX_GENTS_RC8=str(executable), GENTRIX_GENTS_HOME=str(self.runtime))
         self.node = self.service('gentrix-node')
+
+    def test_runtime_replacement_does_not_retarget_same_named_session(self):
+        self.configure(CLI)
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        def create():
+            self.query('utils', 'debug', 'request', 'submit', '--content', 'private', '--no-wait', '--session-id', 'twin')
+            entry, = json.loads(self.cli('gents', 'list'))['sessions']
+            return entry['scope']
+        initial = create()
+        verified = self.cli('gents', 'show', json.dumps(initial))
+        runtime.stop(self.server)
+        self.runtime.rename(self.root / 'previous-home')
+        self.start_installation()
+        current = create()
+        self.assertNotEqual(initial['installation'], current['installation'])
+        self.assertEqual(initial['sessionId'], current['sessionId'])
+        self.cli('gents', 'show', json.dumps(initial), failure='IdentityChanged')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--gents-source', json.dumps(owner), verified, json.dumps(current)],
+               cwd=self.root, env=env, timeout=30, check=True)
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        self.assertEqual((session['scope'], session['requestCount']), (current, '1'))
 
     def test_verified_scope_and_offline_recovery(self):
         pane = self.cli('open', '--', '/bin/sh', '-i')

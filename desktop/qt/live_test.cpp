@@ -6029,6 +6029,66 @@ private slots:
         work->close();
     }
 
+    void gentsSource()
+    {
+        const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        const auto verified = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto previous = verified["sessions"].toArray().first().toObject()["scope"].toObject();
+        const auto current = QJsonDocument::fromJson(panes[3].toUtf8()).object();
+        QWidget parent;
+        parent.show();
+        showGents(&parent, owner, verified);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *work = QApplication::activeModalWidget();
+        auto *rows = work->findChild<QTreeWidget *>("gentsRows");
+        auto *status = work->findChild<QLabel *>("gentsStatus");
+        auto *details = work->findChild<QPlainTextEdit *>("gentsDetails");
+        auto *list = work->findChild<QPushButton *>("gentsList");
+        auto *probe = work->findChild<QPushButton *>("gentsRuntime");
+        auto *inspect = work->findChild<QPushButton *>("gentsInspect");
+        auto *copy = work->findChild<QPushButton *>("gentsCopy");
+        auto *query = work->findChild<QLineEdit *>("gentsSessionFind");
+        QVERIFY(copy->isEnabled() && rows->currentItem());
+        query->setText("twin");
+        probe->click();
+        auto *client = holdClient(qApp, "gents");
+        QVERIFY(client && client->waitForReadyRead(7000));
+        rows->setCurrentItem(nullptr);
+        rows->setCurrentItem(rows->topLevelItem(0));
+        details->setFocus();
+        details->selectAll();
+        const auto saved = details->textCursor().selectedText();
+        QTRY_VERIFY_WITH_TIMEOUT(probe->isEnabled(), 9000);
+        QVERIFY2(status->text().contains("source changed"), qPrintable(status->text()));
+        QVERIFY(details->hasFocus() && !saved.isEmpty());
+        QCOMPARE(details->textCursor().selectedText(), saved);
+        QCOMPARE(rows->currentItem()->data(0, Qt::UserRole).toJsonObject(), previous);
+        rows->setCurrentItem(nullptr);
+        rows->setCurrentItem(rows->topLevelItem(0));
+        QVERIFY(status->text().contains("source changed") && !inspect->isEnabled() && !copy->isEnabled());
+        for (const auto *name : {"gentsHistory", "gentsPending", "gentsOpenQuestions"})
+            QVERIFY(!work->findChild<QPushButton *>(name)->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Return);
+        QVERIFY(!holdClient(qApp, "gents"));
+        probe->click();
+        QTRY_VERIFY_WITH_TIMEOUT(probe->isEnabled(), 9000);
+        QVERIFY(!inspect->isEnabled() && details->toPlainText().contains(current["installation"].toString()));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(work->grab().save(capture + ".gents-source.png", "PNG"));
+        list->click();
+        QTRY_VERIFY_WITH_TIMEOUT(list->isEnabled(), 9000);
+        QCOMPARE(query->text(), "twin");
+        QCOMPARE(rows->topLevelItemCount(), 1);
+        QVERIFY(!rows->currentItem() && !inspect->isEnabled() && !copy->isEnabled());
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(rows->currentItem()->data(0, Qt::UserRole).toJsonObject(), current);
+        QVERIFY(inspect->isEnabled() && !copy->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(copy->isEnabled(), 9000);
+        copy->click();
+        QCOMPARE(QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object(), current);
+    }
+
     void gentsUpdates()
     {
         const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
@@ -22270,6 +22330,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
     if (test.panes.size() == 7 && test.panes.first() == "--linked-recovery")
         return QTest::qExec(&test, QStringList{app.applicationName(), "linkedRecovery"});
+    if (test.panes.size() == 4 && test.panes.first() == "--gents-source")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "gentsSource"});
     if (test.panes.size() == 5 && test.panes.first() == "--gents-updates")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsUpdates"});
     if (test.panes.size() == 5 && test.panes.first() == "--gents-reading")

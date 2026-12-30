@@ -1809,7 +1809,7 @@ private:
     void actionsFor(bool verified)
     {
         activation.cancel();
-        inspect->setEnabled(list->isEnabled() && !scope.isEmpty());
+        inspect->setEnabled(list->isEnabled() && !oldSource && !scope.isEmpty());
         for (auto *button : {copy, history, queue, questions}) button->setEnabled(verified);
     }
 
@@ -1822,8 +1822,8 @@ private:
         scope = next;
         actionsFor(false);
         if (scope.isEmpty()) details->clear();
-        else details->setPlainText("List preview · Inspect to verify the exact session.\n" + identity(scope));
-        if (list->isEnabled()) status->setText("Select an existing session and inspect it to verify its route.");
+        else details->setPlainText("List preview · Session not verified.\n" + identity(scope));
+        if (list->isEnabled()) status->setText(oldSource ? sourceWarning : "Select an existing session and inspect it to verify its route.");
     }
 
     void read(Query query)
@@ -1834,14 +1834,15 @@ private:
         else
             args << (query == Query::Runtime ? "runtime" : "list");
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
-        const auto wanted = scope;
-        const auto place = query == Query::Sessions ? TreePlace::capture(rows) : TreePlace{};
+        const auto wanted = oldSource ? QJsonObject{} : scope;
+        const auto place = query == Query::Sessions && !oldSource ? TreePlace::capture(rows) : TreePlace{};
         runtime->setEnabled(false);
         list->setEnabled(false);
         inbox->setEnabled(false);
         actionsFor(false);
         details->clear();
         if (query == Query::Sessions) {
+            oldSource = false;
             rows->clear();
             find->resetCount();
             find->setEnabled(false);
@@ -1854,18 +1855,18 @@ private:
             list->setEnabled(true);
             inbox->setEnabled(true);
             actionsFor(false);
+            if (query == Query::Runtime) return presentRuntime(data, at == visit);
             // A → B → A is not the visit that requested this inspection.
-            if (query != Query::Sessions && at != visit) {
+            if (query == Query::Exact && at != visit) {
                 status->setText("Selection changed during inspection. Inspect the current session again.");
                 return;
             }
-            if (query == Query::Runtime) return presentRuntime(data);
             present(data, wanted, query == Query::Exact);
             place.restore(rows);
         });
     }
 
-    void presentRuntime(const QJsonObject &data)
+    void presentRuntime(const QJsonObject &data, bool sameVisit)
     {
         bool valid;
         const auto observed = data["observedUnixMs"].toString().toLongLong(&valid);
@@ -1873,16 +1874,22 @@ private:
         const auto installation = data["installation"].toString(), node = data["nodeDid"].toString();
         if (!valid || installation.isEmpty() || node.isEmpty() || data["readiness"].toString().isEmpty() ||
             (!count.isNull() && !count.isDouble())) {
-            status->setText(repair(data["refused"].toString()));
+            status->setText((oldSource ? QString(sourceWarning) + " " : QString()) + repair(data["refused"].toString()));
             return;
         }
         const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);
         const auto *first = rows->topLevelItem(0);
         const auto listed = first ? first->data(0, Qt::UserRole).toJsonObject() : QJsonObject{};
-        const bool changed = first && (listed["installation"] != installation || listed["nodeDid"] != node);
-        status->setText(changed ? "Gents source changed. Read sessions again. No session verified."
+        // A different source invalidates every route, even if the user moved
+        // through the list while the check was running. Only relisting resets it.
+        if (first && (listed["installation"] != installation || listed["nodeDid"] != node)) {
+            oldSource = true;
+            actionsFor(false);
+        }
+        status->setText(oldSource ? sourceWarning
             : first ? "Runtime checked · Session list unchanged. Inspect the exact session again."
                     : "Runtime checked · No sessions read. Choose Read sessions to list them.");
+        if (!sameVisit) return;
         details->setPlainText("Local Gents rc8 · " + when + "\nReadiness: " + data["readiness"].toString() +
             "\nRunnable agents: " + (count.isNull() ? QString("unknown") : QString::number(count.toInteger())) +
             "\nNode: " + node + "\nInstallation: " + installation +
@@ -1942,6 +1949,8 @@ private:
     const QJsonObject instance;
     GentsFind *find;
     quint64 visit = 0;
+    bool oldSource = false;
+    static constexpr auto sourceWarning = "Gents source changed. Previous list only. Choose Read sessions and select a session again.";
     QJsonObject scope;
     QLabel *status = new QLabel("No provider read yet.");
     QTreeWidget *rows = new QTreeWidget;
