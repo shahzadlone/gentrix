@@ -2006,6 +2006,20 @@ if sys.argv[1] == 'changed':
                 self.assertEqual([self.status(p)['grants'] for p in (pane, dest)], before)
                 self.cli('park', json.loads(self.cli('address', dest))['tab'], '1', 'unlimited')
 
+    def test_search_visit_restores_reading_place_without_selecting_a_replacement(self):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        for i in range(24):
+            self.cli('space-new', f'Bench {i:02}')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--search-place', origin],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'proof').read_text(), 'held-draft\n')
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+        incoming = json.loads(self.cli('address', 'label:Incoming'))['target']['pane']
+        self.assertEqual(self.status(incoming)['grants']['writer']['generation'], '0')
+
     def test_search_and_return_to_existing_split(self):
         origin = self.cli('open', '--purpose', 'Original', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Other')

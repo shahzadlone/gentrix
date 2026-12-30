@@ -1,12 +1,14 @@
 #pragma once
 
 #include "output_anchor.h"
+#include "tree_place.h"
 
 #include <QHash>
 #include <QIcon>
 #include <QJsonObject>
 #include <QStringList>
 #include <functional>
+#include <optional>
 
 class QDialog;
 class QWidget;
@@ -32,8 +34,13 @@ struct WindowNames {
 
 struct SearchFilter {
     enum Kind { All, Tasks, Empty, Processes };
+    struct Position {
+        Ticket selected;
+        TreePlace top;
+    };
     QString query, space, state;
     Kind kind = All;
+    std::optional<Position> position;
 };
 
 // Read-only sample. No lookup, process scan, jump or clipboard actions.

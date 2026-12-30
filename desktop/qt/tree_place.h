@@ -29,8 +29,8 @@ struct TreePlace {
         tree->horizontalScrollBar()->setValue(horizontal);
     }
 
-    // Bounded, flat Gents snapshots. Never reveal a filtered row or use its
-    // successor as a substitute when the old physical document disappears.
+    // Bounded, flat snapshots. Never reveal a filtered row or use its
+    // successor as a substitute when the saved identity disappears.
     void restore(QTreeWidget *tree) const
     {
         if (!key.isValid()) return;

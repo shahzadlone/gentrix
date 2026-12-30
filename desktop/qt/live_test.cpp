@@ -9724,6 +9724,118 @@ private slots:
         QVERIFY(desk->findChild<QWidget *>(panes[3])->isVisible());
     }
 
+    void searchReturnPlace()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        QTRY_VERIFY(search->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo held");
+        QTRY_VERIFY(origin->toPlainText().contains("echo held"));
+        QWidget *dialog = nullptr;
+        QTreeWidget *rows = nullptr;
+        QLineEdit *query = nullptr;
+        QPlainTextEdit *preview = nullptr;
+        QPushButton *go = nullptr;
+        const auto show = [&] {
+            QTRY_VERIFY(search->isEnabled());
+            search->click();
+            dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "taskSearch");
+            rows = dialog->findChild<QTreeWidget *>("searchResults");
+            query = dialog->findChild<QLineEdit *>("searchQuery");
+            preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+            go = dialog->findChild<QPushButton *>("searchJump");
+        };
+        const auto resume = [&] {
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        };
+        const auto issue = [](const QStringList &args) {
+            QProcess client;
+            client.start(QCoreApplication::applicationDirPath() + "/gentrix", args);
+            QVERIFY(client.waitForFinished(3000) && !client.exitCode());
+        };
+        show();
+        query->setText("Bench");
+        QTRY_VERIFY(go->isEnabled());
+        dialog->findChild<QComboBox *>("searchKind")->setCurrentText("Empty spaces");
+        rows->setCurrentItem(rows->topLevelItem(2));
+        const auto choice = rows->currentItem()->text(1);
+        rows->scrollToItem(rows->topLevelItem(10), QAbstractItemView::PositionAtTop);
+        auto *bar = rows->verticalScrollBar();
+        bar->setValue(bar->value() + 5);
+        auto *top = rows->itemAt(1, 0);
+        QVERIFY(top && rows->visualItemRect(top).top() == -5);
+        const auto reading = top->text(1);
+        QVERIFY(!rows->viewport()->rect().intersects(rows->visualItemRect(rows->currentItem())));
+        go->click();
+        resume();
+        QTRY_VERIFY(back->isEnabled() && rail->currentItem()->text().contains(choice));
+        const auto space = rail->currentItem()->data(Qt::UserRole).toString();
+        back->click();
+        QTRY_VERIFY(origin->hasFocus() && forward->isEnabled());
+        show();
+        QVERIFY(query->text().isEmpty());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        resume();
+        // A new exact match outranks every prefix, shifting every old row.
+        issue({"space-new", "Bench"});
+        QTRY_COMPARE(rail->count(), 26);
+        QTRY_VERIFY(forward->isEnabled());
+        forward->click();
+        QTRY_VERIFY(rail->currentItem()->text().contains(choice) && back->isEnabled());
+        show();
+        auto font = rows->font();
+        font.setPixelSize(19);
+        rows->setFont(font);
+        QTRY_VERIFY(go->isEnabled());
+        QCOMPARE(query->text(), "Bench");
+        QCOMPARE(rows->topLevelItem(0)->text(1), "Bench");
+        QCOMPARE(rows->currentItem()->text(1), choice);
+        QVERIFY(preview->toPlainText().contains(space));
+        QVERIFY(rows->itemAt(1, 0));
+        QCOMPARE(rows->itemAt(1, 0)->text(1), reading);
+        QCOMPARE(rows->visualItemRect(rows->itemAt(1, 0)).top(), -5);
+        QVERIFY(!rows->viewport()->rect().intersects(rows->visualItemRect(rows->currentItem())));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".search-return.png", "PNG"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        resume();
+        show();
+        query->setText("Bench 1");
+        query->setText("Bench"); // user input wins even before the model arrives
+        QTRY_VERIFY(go->isEnabled());
+        QCOMPARE(rows->currentItem()->text(1), "Bench");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        resume();
+        issue({"open", "--space", space, "--purpose", "Incoming", "--", "/bin/cat"});
+        show();
+        QTRY_VERIFY(preview->toPlainText().contains("Previous destination"));
+        QVERIFY(!rows->currentItem() && !go->isEnabled());
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QTest::keyClick(query, Qt::Key_Down);
+        QTRY_VERIFY(rows->hasFocus() && go->isEnabled());
+        QCOMPARE(rows->currentItem()->text(1), "Bench");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        resume();
+        QTRY_VERIFY(back->isEnabled());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-draft > proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+    }
+
     void taskNavigation()
     {
         auto desk = makeDesk({}, false);
@@ -15131,6 +15243,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 5 && test.panes.first() == "--held-return")
         return QTest::qExec(&test, QStringList{app.applicationName(), "heldReturn"});
+    if (test.panes.size() == 2 && test.panes.first() == "--search-place")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "searchReturnPlace"});
     if (test.panes.size() == 5 && test.panes.first() == "--search") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "taskNavigation"});

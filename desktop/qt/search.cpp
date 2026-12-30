@@ -46,6 +46,7 @@ public:
         const auto pane = target["pane"].toString();
         const auto space = record["spaceName"].toString();
         const bool empty = task.isEmpty();
+        setData(0, Qt::UserRole, empty ? "space:" + record["space"].toString() : task);
         const auto purpose = empty ? QString() : record["purpose"].toString("Terminal");
         const auto state = empty ? "Empty" : record["ended"].toBool() ? "Ended" :
                            record["parked"].toBool() ? "Parked" : "Open";
@@ -178,6 +179,7 @@ public:
     {
         setObjectName("searchResults");
         setAccessibleName("Task destinations");
+        setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         setHeaderLabels({"Purpose", "Space", "Tab", "Pane", "State", "Window name", "Process"});
         setRootIsDecorated(false);
         setUniformRowHeights(true);
@@ -193,8 +195,8 @@ public:
             auto *entry = static_cast<Destination *>(topLevelItem(i));
             entry->filter(scope);
             const auto &r = entry->record;
-            if (origin && !entry->isHidden() && r["space"] == origin->space && r["tab"] == origin->tab &&
-                r["task"] == origin->task && r["target"] == origin->target)
+            if (origin && !entry->isHidden() && r["space"] == origin->space && r["tab"].toString() == origin->tab &&
+                r["task"].toString() == origin->task && r["target"].toObject() == origin->target)
                 match = entry;
         }
         sortItems(0, Qt::AscendingOrder);
@@ -434,6 +436,7 @@ public:
         query->setAccessibleName("Search local tasks and spaces");
         query->setText(filter.query);
         query->selectAll();
+        returning = filter.position;
         auto *top = new QHBoxLayout;
         top->addWidget(query, 1);
         auto *output = new QPushButton("Find in output…");
@@ -445,7 +448,7 @@ public:
         connect(output, &QPushButton::clicked, this, [this, keys, jump] {
             if (activation.composing())
                 return;
-            const auto previous = scope();
+            const auto previous = returnPoint();
             searchOutput(this, snapshot, previous, keys, [this, previous, jump](Ticket ticket) {
                 accept();
                 jump(ticket, previous);
@@ -565,7 +568,7 @@ public:
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Search::describe);
         connect(go, &QPushButton::clicked, this, [this, jump = std::move(jump)] {
             const auto dest = current;
-            const auto selected = scope();
+            const auto selected = returnPoint();
             accept();
             jump(dest, selected);
         });
@@ -584,8 +587,10 @@ public:
                 const auto place = v.toObject();
                 space->addItem(place["name"].toString(), place["id"].toString());
             }
-            if (!filter.space.isEmpty())
+            if (!filter.space.isEmpty()) {
+                const QSignalBlocker initializing(space);
                 space->setCurrentIndex(qMax(0, space->findData(filter.space)));
+            }
             for (auto *choice : {kind, space, state})
                 choice->setEnabled(true);
             for (const auto &v : layout["tabs"].toArray()) {
@@ -606,7 +611,7 @@ public:
             connect(state, &QComboBox::currentIndexChanged, this, allowOutput);
             allowOutput();
             loaded = true;
-            filterRows();
+            projectRows();
         });
     }
 
@@ -617,6 +622,14 @@ private:
         if (activation.composing() || event->type() != QEvent::KeyPress) return false;
         const auto *key = static_cast<QKeyEvent *>(event);
         if (layoutCommit(*key)) return false;
+        if (object == query && key->key() == Qt::Key_Down && !key->modifiers() && !rows->currentItem()) {
+            auto *first = rows->topLevelItem(0);
+            if (first && !first->isHidden()) {
+                rows->setCurrentItem(first);
+                rows->setFocus();
+                return true;
+            }
+        }
         if (object == query && key->text() == ">" && !(key->modifiers() & ~Qt::ShiftModifier)
             && (query->text().isEmpty() || query->selectedText() == query->text())
             && kind->currentIndex() == SearchFilter::All) {
@@ -638,14 +651,23 @@ private:
                 SearchFilter::Kind(kind->currentIndex())};
     }
 
+    SearchFilter returnPoint() const
+    {
+        auto point = scope();
+        point.position = SearchFilter::Position{current, TreePlace::capture(rows)};
+        return point;
+    }
+
     void readProcesses()
     {
+        if (rows->currentItem())
+            returning = SearchFilter::Position{current, TreePlace::capture(rows)};
         requested = true;
         scan->setEnabled(false);
         for (auto *entry : std::as_const(tasks))
             entry->setProcesses({});
         coverage->setText("Reading local process names and PIDs…");
-        filterRows();
+        projectRows();
         fetch(this, {"processes", "--instance", owner["boot"].toString(), owner["keeper"].toString()},
               [this](const QJsonObject &data) {
             scan->setEnabled(true);
@@ -665,14 +687,20 @@ private:
             }
             // A late result cannot change a selection in another mode.
             if (kind->currentIndex() == SearchFilter::Processes)
-                filterRows();
+                projectRows();
         });
     }
 
     void filterRows()
     {
-        if (!loaded)
-            return;
+        // An edit wins even if the user types back to the old query while
+        // a lookup is in flight. A new visit cannot reclaim that choice.
+        returning.reset();
+        if (loaded) projectRows();
+    }
+
+    void projectRows()
+    {
         auto selection = scope();
         selection.query = selection.query.trimmed();
         const bool processes = selection.kind == SearchFilter::Processes;
@@ -682,8 +710,15 @@ private:
                                   "Purpose, tab name, reported title, space, project path or ID");
         scan->setVisible(processes);
         coverage->setVisible(processes);
-        rows->apply(selection);
+        const bool restore = returning && (!processes || (requested && scan->isEnabled()));
+        rows->apply(selection, restore ? &returning->selected : nullptr);
         describe();
+        if (restore) {
+            returning->top.restore(rows);
+            if (!rows->currentItem() && rows->topLevelItem(0) && !rows->topLevelItem(0)->isHidden())
+                preview->setPlainText("Previous destination no longer matches. Press Down or select a result to preview it.");
+            returning.reset();
+        }
     }
 
     void describe()
@@ -746,6 +781,7 @@ private:
     QPushButton *scan = new QPushButton("Read processes");
     QLabel *coverage = new QLabel("Choose Read processes for a new observation. Previous results are not reused.");
     bool requested = false, hasNames = false;
+    std::optional<SearchFilter::Position> returning;
     QJsonObject owner;
     QString revision;
     QHash<QString, Destination *> tasks;
