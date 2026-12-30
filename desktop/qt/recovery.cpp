@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
 #include <QHash>
@@ -132,7 +133,8 @@ namespace {
 
 class FocusReview final : public QDialog {
 public:
-    FocusReview(QWidget *parent, const Ticket &candidate) : QDialog(parent), candidate(candidate)
+    FocusReview(QWidget *parent, const Ticket &candidate, const OutputAnchor &held)
+        : QDialog(parent), candidate(candidate), proposedPosition(held.json())
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("focusReview");
@@ -144,7 +146,7 @@ public:
                                  "Interrupted layout. Nothing is restarted, unparked or typed.");
         scope->setWordWrap(true);
         box->addWidget(scope);
-        auto *privateData = new QLabel("Stores identifiers and optionally a byte count on this device. No terminal text, commands, grants or paths. "
+        auto *privateData = new QLabel("Stores identifiers and optional byte count or reading coordinates on this device. No terminal text, searches, commands, grants or paths. "
                                        "Forgetting this choice does not remove the pane or change the checkpoint.");
         privateData->setWordWrap(true);
         box->addWidget(privateData);
@@ -163,6 +165,11 @@ public:
         track->setVisible(!candidate.task.isEmpty());
         track->setToolTip("Count PTY output, including control sequences. This does not measure unread messages or work completed.");
         box->addWidget(track);
+        position->setObjectName("focusPosition");
+        position->setAccessibleName("Remembered reading position");
+        position->setToolTip("Hold output with Review to remember the visible row and linear selection. Only the same frame can restore them.");
+        position->hide();
+        box->addWidget(position);
         auto *actions = new QHBoxLayout;
         forget->setObjectName("forgetFocus");
         save->setObjectName("saveFocus");
@@ -182,6 +189,8 @@ public:
             QStringList args{"save", revision, "task:" + this->candidate.task, "--target",
                              QString::fromUtf8(QJsonDocument(this->candidate.target).toJson(QJsonDocument::Compact))};
             if (track->isChecked()) args << "--track-output";
+            const auto point = position->currentData().toJsonObject();
+            if (!point.isEmpty()) args << "--position" << QString::fromUtf8(QJsonDocument(point).toJson(QJsonDocument::Compact));
             submit(std::move(args));
         });
         connect(forget, &QPushButton::clicked, this, [this] { submit({"forget", revision}); });
@@ -196,6 +205,7 @@ private:
         forget->setEnabled(false);
         save->setEnabled(false);
         track->setEnabled(false);
+        position->setEnabled(false);
         status->setText(action.isEmpty() ? "Reading private focus…" : "Updating private focus…");
         args.prepend("recovery-focus");
         fetch(this, args, [this, action](const QJsonObject &data) {
@@ -203,9 +213,11 @@ private:
             const auto mark = value.toObject(), target = mark["target"].toObject();
             const auto task = mark["task"].toString();
             const bool tracked = mark["parsed"].isString();
+            const auto point = mark["position"].toObject();
             revision = mark["revision"].toString("none");
             if ((!value.isNull() && (revision == "none" || task.isEmpty() || !target["pane"].isString())) ||
-                (action == "save" && (task != candidate.task || target != candidate.target || tracked != track->isChecked())) ||
+                (action == "save" && (task != candidate.task || target != candidate.target || tracked != track->isChecked() ||
+                                      point != position->currentData().toJsonObject())) ||
                 (action == "forget" && !value.isNull())) {
                 saved->clear();
                 status->setText(action.isEmpty() ? "Private focus unavailable. No changes made." :
@@ -213,7 +225,8 @@ private:
                 return;
             }
             saved->setText(value.isNull() ? "No pane remembered" : "Remembered: task:" + task + "\nPane: " + target["pane"].toString() +
-                           (tracked ? "\nOutput counter saved: " + mark["parsed"].toString() + " bytes" : QString()));
+                           (tracked ? "\nOutput counter saved: " + mark["parsed"].toString() + " bytes" : QString()) +
+                           (point.isEmpty() ? QString() : "\nReading position saved · Frame " + point["frame"].toString()));
             if (!action.isEmpty()) {
                 status->setText(value.isNull() ? "Recovery focus forgotten." : "Recovery focus saved.");
                 return;
@@ -224,17 +237,33 @@ private:
             const bool same = task == candidate.task && target == candidate.target;
             track->setChecked(same && tracked);
             track->setEnabled(true);
-            const auto offer = [this, same, tracked, existing = !value.isNull()] {
-                save->setEnabled(!same || tracked || track->isChecked());
-                save->setText(!same ? (existing ? "Replace saved focus" : "Save focus") :
+            position->addItem("Do not save a reading position");
+            if (same && !point.isEmpty()) {
+                position->addItem("Keep saved position · Frame " + point["frame"].toString(), point);
+                position->setCurrentIndex(1);
+            }
+            if (!proposedPosition.isEmpty() && (!same || point != proposedPosition)) {
+                const auto held = OutputAnchor::fromJson(proposedPosition);
+                const QString what = held.start == held.end ? "Save this Review position" : "Save this Review position and selection";
+                position->addItem(what + " · Frame " + held.frame, proposedPosition);
+            }
+            position->setVisible(position->count() > 1);
+            position->setEnabled(true);
+            const auto offer = [this, same, tracked, point, existing = !value.isNull()] {
+                const bool changed = point != position->currentData().toJsonObject();
+                save->setEnabled(!same || changed || tracked || track->isChecked());
+                save->setText(!same ? (existing ? "Replace saved focus" : "Save focus") : changed ? "Update focus" :
                               !tracked ? "Save counter" : track->isChecked() ? "Update counter" : "Remove counter");
             };
+            connect(position, &QComboBox::currentIndexChanged, this, offer);
             connect(track, &QCheckBox::toggled, this, offer);
             offer();
         });
     }
 
     const Ticket candidate;
+    const QJsonObject proposedPosition;
+    QComboBox *position = new QComboBox;
     QString revision;
     QLabel *saved = new QLabel, *proposed = new QLabel, *status = new QLabel;
     QCheckBox *track = new QCheckBox("Show output bytes since this save on the next warm return");
@@ -722,7 +751,11 @@ public:
         checks->addWidget(output);
         checks->addStretch();
         card->addLayout(checks);
-        activation.bind(output, [this] { inspectSavedOutput(this, selected->task, selected->target); });
+        activation.bind(output, [this, focus = checkpoint["recoveryFocus"].toObject()] {
+            const bool same = focus["task"] == selected->task && focus["target"] == selected->target;
+            inspectSavedOutput(this, selected->task, selected->target,
+                               same ? OutputAnchor::fromJson(focus["position"].toObject()) : OutputAnchor{});
+        });
         body->addLayout(card, 3);
         box->addLayout(body, 1);
         const auto layout = checkpoint["layout"].toObject();
@@ -949,9 +982,9 @@ private:
 };
 } // namespace
 
-void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate)
+void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate, const OutputAnchor &held)
 {
-    new FocusReview(parent, candidate);
+    new FocusReview(parent, candidate, held);
 }
 
 void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map, RecoveryLaunch launch)

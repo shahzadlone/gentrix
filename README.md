@@ -827,6 +827,10 @@ To exercise the protected path, set `GENTRIX_TEST_KEYRING` to an absolute `gnome
 
 Choose **Show output bytes since this save** to include a private counter. On a warm return, check the number of PTY bytes received since you saved focus. This includes control sequences, not resizes. It isn't an unread-message count. **Output closed** means no more PTY output, not proof of a successful exit. Opening the desk doesn't reset the count. Reopen **Recovery focus** to update or remove it.
 
+To remember where you were reading, enter **Review**, scroll or select text, then choose **Save this Review position** in **Recovery focus**. Only the frame number, scroll position and linear selection coordinates are added. On the same terminal frame, the desk opens in Review; press Esc to leave it. Changed output or a resize can expire the position. Gentrix never searches for similar text. After a cold start, **Interrupted layout → Saved text…** can highlight the position only if you separately saved and opened a snapshot of that frame. Reopen **Recovery focus** to keep, replace or remove a saved position.
+
+For scripts, `--position JSON` takes `{"frame":"42","start":[0,-2],"end":[5,-2],"top":-3,"left":0}`. Pairs are UTF-16 offsets and physical rows. Row 0 starts the screen; negative rows count backwards into history. `top` uses the same rows and `left` is the horizontal scroll offset in pixels. Omitting the option on replacement removes the position.
+
 `gentrix recovery-focus` shows the local choice or `null`. Use `gentrix recovery-focus save none task:ID --target JSON` with the exact target from `address`. Append `--track-output` to include the current `parsed` byte count. `gentrix desk --remember` reports `recoveryFocus.outputSinceSave` for a matching open pane: `newBytes` and `eof`, or `null` if the change couldn't be verified. To replace an existing choice, use its `revision` instead of `none`. `gentrix recovery-focus forget REV` clears only that revision, even offline. No titles, terminal text, paths, typed text or grants are stored.
 
 ### Native Linux client

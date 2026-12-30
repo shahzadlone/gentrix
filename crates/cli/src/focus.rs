@@ -10,6 +10,38 @@ pub(super) struct Mark {
     target: Target,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parsed: Option<Revision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    position: Option<Position>,
+}
+
+// Physical UTF-16 columns and rows relative to the top of the grid.
+// No selected text, search expression, scrollback or terminal capabilities.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Position {
+    frame: Revision,
+    start: (u16, i16),
+    end: (u16, i16),
+    top: i16,
+    left: i32,
+}
+
+impl Position {
+    fn validate(&self) -> io::Result<()> {
+        let (x, y) = self.start;
+        let (end_x, end_y) = self.end;
+        // Same bounds as the desktop history reader and maximum PTY grid.
+        let rows = -16_384..=255;
+        if !rows.contains(&y)
+            || !rows.contains(&end_y)
+            || !rows.contains(&self.top)
+            || (y, x) > (end_y, end_x)
+            || self.left < 0
+        {
+            return Err(io::Error::other("Invalid reading position"));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -21,6 +53,9 @@ enum Book {
 fn open() -> io::Result<(private::Record, Option<Mark>)> {
     let record = private::Record::open("recovery-focus", 1024)?;
     let Book::V1(mark) = record.read()?.unwrap_or(Book::V1(None));
+    if let Some(position) = mark.as_ref().and_then(|m| m.position.as_ref()) {
+        position.validate()?;
+    }
     Ok((record, mark))
 }
 
@@ -38,11 +73,25 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
         [action, expected, task, flag, exact, options @ ..]
             if action == "save" && flag == "--target" =>
         {
-            let track = match options {
-                [] => false,
-                [option] if option == "--track-output" => true,
-                _ => return Err(invalid()),
-            };
+            let mut track = false;
+            let mut position = None;
+            let mut rest = options;
+            while let [option, tail @ ..] = rest {
+                rest = match (option.as_str(), tail) {
+                    ("--track-output", tail) if !track => {
+                        track = true;
+                        tail
+                    }
+                    ("--position", [json, tail @ ..]) if position.is_none() => {
+                        let point: Position = serde_json::from_str(json)
+                            .map_err(|_| io::Error::other("Invalid reading position"))?;
+                        point.validate()?;
+                        position = Some(point);
+                        tail
+                    }
+                    _ => return Err(invalid()),
+                };
+            }
             let Selector::Task(task) = selector(task, false)? else {
                 return Err(invalid());
             };
@@ -72,6 +121,7 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
                     task,
                     target,
                     parsed,
+                    position,
                 }),
             )
         }
@@ -143,6 +193,9 @@ pub(super) fn project(
         return Some(missing());
     };
     let mut report = serde_json::json!({"state":state, "task":mark.task, "target":mark.target});
+    if let Some(position) = mark.position {
+        report["position"] = serde_json::json!(position);
+    }
     if state == "open"
         && let (Some(client), Some(saved)) = (live, mark.parsed)
         && client.instance() == mark.target.instance

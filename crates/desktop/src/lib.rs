@@ -323,6 +323,30 @@ pub unsafe extern "C" fn gx_take(view: *mut GxView, out: *mut GxFrame) -> bool {
     .unwrap_or(false)
 }
 
+/// Compare with the identity behind the last delivered frame, not a pane
+/// lookup or an update still waiting in the mailbox. No network access.
+///
+/// # Safety
+/// `view` must be null or live on the caller thread. `data` must be null or
+/// span `len` readable bytes for this call only.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gx_matches_target(
+    view: *const GxView,
+    data: *const u8,
+    len: usize,
+) -> bool {
+    // SAFETY: the caller retains the view and the bounded JSON for this call.
+    let Some(screen) = (unsafe { view.as_ref() }).and_then(|v| v.screen.as_ref()) else {
+        return false;
+    };
+    if data.is_null() || len > 1024 {
+        return false;
+    }
+    // SAFETY: the caller supplies the bytes of one serialized target.
+    let bytes = unsafe { slice::from_raw_parts(data, len) };
+    serde_json::from_slice(bytes).ok() == Some(screen.target)
+}
+
 /// # Safety
 /// `view` must be null or live. `data` must span `len` readable bytes for
 /// this call only. Acceptance copies the bytes; it is not a write receipt.

@@ -62,7 +62,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix tabs --local-font | config desktop --local-font  (includes private font family)\n\
   gentrix guide [set none|REV quiet|split|pair|changes|question|source|search|return|shortcuts|harness|remote|bay|done]  (device only)\n\
   gentrix guide example remote|bay  (built-in sample only; no connections or saved matches)\n\
-  gentrix recovery-focus [save none|REV task:ID --target JSON [--track-output] | forget REV]  (device only)\n\
+  gentrix recovery-focus [save none|REV task:ID --target JSON [--track-output] [--position JSON] | forget REV]  (device only)\n\
   gentrix archive review|save task:ID --target JSON  (local encrypted screen and recent history)\n\
   gentrix archive list | archive read|discard-review|discard ID  (offline)\n\
       save and discard require the exact review on stdin\n\

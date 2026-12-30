@@ -404,6 +404,28 @@ class Storage(ReceiptDesk):
         self.assertNotIn(two['task'].encode(), path.read_bytes())
         self.cli('list', failure='cannot connect')
 
+    def test_private_focus_rejects_invalid_reading_positions_without_overwriting_the_mark(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        address = json.loads(self.cli('address', pane))
+        scope = ['task:' + address['task'], '--target', json.dumps(address['target'])]
+        point = dict(frame='0', start=[5, -16384], end=[0, 255], top=-16384, left=0)
+        mark = json.loads(self.cli('recovery-focus', 'save', 'none', *scope, '--position', json.dumps(point),
+                                   '--track-output'))['focus']
+        self.assertEqual(mark['position'], point)
+        self.assertIn('parsed', mark)
+        before = self.cli('saved'), self.cli('list')
+        for invalid in [dict(frame='00'), dict(frame=1), dict(top=-16385), dict(left=-1), dict(start=[-1, 0]),
+                        dict(start=[8, 0], end=[7, 0]), dict(start=[3, 1], end=[7, 0]), dict(end=[4, 256]),
+                        dict(start=[65536, 0]), dict(query='do not store'), dict(end=[7, 0, 3])]:
+            with self.subTest(invalid=invalid):
+                self.cli('recovery-focus', 'save', mark['revision'], *scope, '--position', json.dumps(point | invalid),
+                         failure='Invalid reading position')
+        self.assertEqual(json.loads(self.cli('recovery-focus'))['focus'], mark)
+        self.assertEqual(json.loads(self.cli('desk', '--remember'))['recoveryFocus']['position'], point)
+        self.assertEqual((self.cli('saved'), self.cli('list')), before)
+        self.assertNotIn('position', json.loads(self.cli('recovery-focus', 'save', mark['revision'], *scope))['focus'])
+        self.assertNotIn('position', json.loads(self.cli('desk', '--remember'))['recoveryFocus'])
+
     def test_recovery_output_counter_is_private_exact_and_never_treated_as_a_grant(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty

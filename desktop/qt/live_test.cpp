@@ -17844,6 +17844,71 @@ private slots:
         QTRY_VERIFY(desk->findChild<QWidget *>(pane));
         auto *leaf = desk->findChild<QWidget *>(pane);
         auto *terminal = leaf->findChild<QPlainTextEdit *>();
+        if (mode.startsWith("select-") || mode.startsWith("position-") || mode == "expired") {
+            const bool grid = mode.endsWith("-grid");
+            const QString phrase = grid ? "private-grid" : "private-界-history";
+            auto *hint = leaf->findChild<QLabel *>("hint");
+            auto *resume = leaf->findChild<QPushButton *>("resumeInput");
+            QApplication::clipboard()->setText("not shared");
+            QTRY_VERIFY(terminal->toPlainText().contains("private-grid"));
+            if (mode.startsWith("position-")) {
+                if (mode == "position-unavailable") {
+                    QTRY_VERIFY2(hint->text().contains("Earlier rows missing"), qPrintable(hint->text()));
+                    QVERIFY(!terminal->textCursor().hasSelection());
+                } else {
+                    if (mode == "position-scroll") {
+                        QTRY_VERIFY2(hint->text().contains("Saved position"), qPrintable(hint->text()));
+                        QVERIFY(!terminal->textCursor().hasSelection());
+                        QVERIFY(terminal->verticalScrollBar()->value() > 0);
+                        QCOMPARE(terminal->textCursor().blockNumber(), terminal->verticalScrollBar()->value());
+                    } else {
+                        QTRY_VERIFY2(terminal->textCursor().selectedText() == phrase, qPrintable(hint->text()));
+                        QVERIFY(hint->text().contains("Saved selection"));
+                    }
+                    QVERIFY(terminal->viewport()->rect().intersects(terminal->cursorRect()));
+                }
+                QVERIFY(terminal->hasFocus() && !terminal->testAttribute(Qt::WA_InputMethodEnabled));
+                QVERIFY(!resume->isEnabled());
+                QCOMPARE(QApplication::clipboard()->text(), "not shared");
+                if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".focus-" + mode + ".png", "PNG"));
+                QTest::keyClick(terminal, Qt::Key_Escape);
+                QTRY_VERIFY(resume->isEnabled() && !terminal->textCursor().hasSelection());
+                QVERIFY(!terminal->testAttribute(Qt::WA_InputMethodEnabled));
+                return;
+            }
+            if (mode == "expired") {
+                QTRY_VERIFY2(hint->text().contains("Saved position expired"), qPrintable(hint->text()));
+                QVERIFY(terminal->toPlainText().contains(phrase));
+                QVERIFY(!terminal->textCursor().hasSelection() && resume->isEnabled());
+                if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".focus-expired.png", "PNG"));
+            } else {
+                terminal->setFocus();
+                QTest::keyClick(terminal, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+                auto *query = leaf->findChild<QLineEdit *>("findQuery");
+                QVERIFY(query);
+                query->setText(phrase);
+                QTRY_COMPARE(terminal->textCursor().selectedText(), phrase);
+                QTest::keyClick(query, Qt::Key_Escape);
+            }
+            desk->findChild<QAction *>("recoveryFocus")->trigger();
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "focusReview");
+            auto *position = dialog->findChild<QComboBox *>("focusPosition");
+            auto *save = dialog->findChild<QPushButton *>("saveFocus");
+            QTRY_VERIFY(position->isVisible() && position->isEnabled());
+            QCOMPARE(position->count(), 2);
+            QCOMPARE(position->currentIndex(), mode == "expired" ? 1 : 0);
+            position->setFocus();
+            QTest::keyClick(position, mode == "expired" ? Qt::Key_Home : Qt::Key_End);
+            QVERIFY(save->isEnabled());
+            if (!capture.isEmpty() && mode == "select-history") QVERIFY(dialog->grab().save(capture + ".focus-position.png", "PNG"));
+            save->click();
+            auto *status = dialog->findChild<QLabel *>("focusStatus");
+            QTRY_VERIFY2(status->text().contains("saved"), qPrintable(status->text()));
+            QCOMPARE(dialog->findChild<QLabel *>("savedFocus")->text().contains("Reading position saved"), mode != "expired");
+            QCOMPARE(QApplication::clipboard()->text(), "not shared");
+            return;
+        }
         if (mode == "warm") {
             QTRY_VERIFY(terminal->hasFocus() && terminal->toPlainText().contains("same-draft-later"));
             QVERIFY(notice->text().contains("Viewing only"));
@@ -17898,6 +17963,7 @@ private slots:
         const auto mode = panes[1], pane = panes[2], task = panes[3];
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         const bool observer = mode == "observer";
+        const bool fromTree = observer || mode == "position";
         auto desk = makeDesk({}, observer);
         desk->resize(1210, 745);
         desk->show();
@@ -17947,7 +18013,7 @@ private slots:
             QCOMPARE(QApplication::clipboard()->text(), "untouched");
             return;
         }
-        if (observer) {
+        if (fromTree) {
             QVERIFY(!desk->findChild<QAction *>("saveTerminalText"));
             auto *open = button(desk.get(), "interruptedLayout");
             QTRY_VERIFY(open->isVisible());
@@ -17977,12 +18043,12 @@ private slots:
         auto *collection = modal();
         auto *rows = collection->findChild<QTreeWidget *>("outputRows");
         auto *read = button(collection, "readOutput");
-        QTRY_COMPARE(rows->topLevelItemCount(), observer ? 1 : 2);
+        QTRY_COMPARE(rows->topLevelItemCount(), fromTree ? 1 : 2);
         QVERIFY(!collection->findChild<QPlainTextEdit *>("snapshotScreen"));
-        if (!observer && rows->currentItem()->text(3) != task)
+        if (!fromTree && rows->currentItem()->text(3) != task)
             rows->setCurrentItem(rows->topLevelItem(1));
         QCOMPARE(rows->currentItem()->text(3), task);
-        if (!capture.isEmpty() && !observer)
+        if (!capture.isEmpty() && !fromTree)
             QVERIFY(collection->grab().save(capture + ".output-list.png", "PNG"));
         for (int pass = 0; pass < 2; ++pass) {
             QTest::keyClick(read, Qt::Key_Space);
@@ -17994,8 +18060,13 @@ private slots:
             QTRY_VERIFY2(screen->toPlainText().contains("private-screen"), qPrintable(status->text()));
             QVERIFY(screen->isReadOnly() && !screen->toPlainText().contains("other-task-private"));
             QCOMPARE(QApplication::clipboard()->text(), "untouched");
-            if (observer) {
+            if (fromTree) {
                 QVERIFY(!apply->isVisible());
+                if (observer) QVERIFY(!screen->textCursor().hasSelection());
+                else {
+                    QCOMPARE(screen->textCursor().selectedText(), "private-screen");
+                    if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".focus-archive.png", "PNG"));
+                }
                 return;
             }
             apply->click();

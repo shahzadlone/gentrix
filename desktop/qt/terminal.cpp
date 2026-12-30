@@ -25,6 +25,8 @@
 #include <QFontMetricsF>
 #include <QHBoxLayout>
 #include <QInputMethod>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
@@ -42,6 +44,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -154,6 +157,8 @@ public:
         setCursorWidth(0);
         connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &Terminal::clearTraces);
         connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, &Terminal::clearTraces);
+        for (auto *bar : {horizontalScrollBar(), verticalScrollBar()})
+            connect(bar, &QScrollBar::actionTriggered, this, [this] { pendingReturn.reset(); });
         connect(resume, &QPushButton::clicked, this, [this] {
             if (recovery) return recovery();
             if (frame.state == GX_ERROR)
@@ -181,6 +186,7 @@ public:
             resetInput();
             setCursorWidth(held ? 1 : 0);
             if (!held) {
+                pendingReturn.reset();
                 motions.reset();
                 copyNotice.clear();
                 stopSelection();
@@ -251,9 +257,9 @@ public:
         updateMode();
     }
 
-    OutputAnchor heldPosition() const
+    OutputAnchor heldPosition(const QJsonObject &target) const
     {
-        if (!shown || !review->isChecked() || selecting || !isVisible())
+        if (!shown || !review->isChecked() || selecting || !isVisible() || pendingReturn || !matches(target))
             return {};
         const int grid = document()->blockCount() - shownRows;
         const int top = firstVisibleBlock().blockNumber() - grid;
@@ -268,10 +274,18 @@ public:
                 top, horizontalScrollBar()->value()};
     }
 
+    void returnTo(const QJsonObject &target, const OutputAnchor &anchor)
+    {
+        if (anchor.frame.isEmpty() || review->isChecked()) return;
+        pendingReturn = std::make_unique<Reading>(target, anchor);
+        if (shown) beginReturn();
+    }
+
     void findOutput()
     {
         if (!shown || !preedit.isEmpty() || selecting)
             return;
+        pendingReturn.reset();
         leaveMotions();
         clearRectangle();
         review->setChecked(true);
@@ -318,6 +332,41 @@ public:
     }
 
 private:
+    bool matches(const QJsonObject &target) const
+    {
+        const auto bytes = QJsonDocument(target).toJson(QJsonDocument::Compact);
+        return gx_matches_target(view, reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size());
+    }
+
+    void beginReturn()
+    {
+        // Commit to the first actual cut only. Don't wait for a future frame
+        // number to match an old or unverified position.
+        const auto &point = pendingReturn->position;
+        if (!matches(pendingReturn->target) || point.frame != QString::number(*shown)) {
+            pendingReturn.reset();
+            setHint("Saved position expired · No selection restored · " + hint);
+            return;
+        }
+        review->setChecked(true);
+        if ((point.start.y() < 0 || point.top < 0) && history()->loading()) {
+            setHint("Reading saved position · Esc to cancel");
+            return;
+        }
+        finishReturn();
+    }
+
+    void finishReturn()
+    {
+        const auto reading = std::move(pendingReturn);
+        const int base = shownRows - document()->blockCount();
+        const auto &point = reading->position;
+        copyNotice = point.start.y() < base || point.top < base
+            ? "Saved position unavailable · Earlier rows missing"
+            : restoreOutputAnchor(this, point, base, true);
+        updateMode();
+    }
+
     FindBar *history()
     {
         if (!finder) {
@@ -326,6 +375,7 @@ private:
             static_cast<QVBoxLayout *>(parentWidget()->layout())->insertWidget(0, finder);
             connect(finder, &FindBar::queryChanged, this, [this](const FindQuery &query) { lastQuery = query; });
             connect(finder, &FindBar::ready, this, [this] {
+                if (pendingReturn) return finishReturn();
                 if (std::exchange(allPending, false))
                     selectAll();
                 if (motions && !motions->ready())
@@ -860,6 +910,7 @@ private:
                 echo.stop();
             pendingEcho.invalidate();
         }
+        if (pendingReturn) beginReturn();
     }
 
     void changeEvent(QEvent *event) override
@@ -1067,6 +1118,7 @@ private:
 
     void mousePressEvent(QMouseEvent *event) override
     {
+        pendingReturn.reset();
         clearTraces();
         if (event->button() == Qt::LeftButton)
             leaveMotions();
@@ -1152,6 +1204,7 @@ private:
 
     void wheelEvent(QWheelEvent *event) override
     {
+        pendingReturn.reset();
         if (pointer.wheel(event, livePointer())) {
             event->accept();
             return;
@@ -1344,6 +1397,7 @@ private:
         const int key = event->key();
         if (!hasFocus())
             return;
+        pendingReturn.reset();
         clearTraces();
         // A repeat can continue its original gesture, never start a new one.
         // In particular a cancelled resize must not become a guest arrow.
@@ -1644,6 +1698,8 @@ private:
     QElapsedTimer pendingEcho;
     QPoint beforeEcho;
     std::optional<uint64_t> shown;
+    struct Reading { QJsonObject target; OutputAnchor position; };
+    std::unique_ptr<Reading> pendingReturn;
     InlineImages images;
     bool imagesOmitted = false;
     QString hint;
@@ -1753,9 +1809,14 @@ void watchMinimizedPane(QWidget *pane, QAction *restore)
     static_cast<Terminal *>(pane->focusProxy())->watchMinimized(restore);
 }
 
-OutputAnchor heldOutputPosition(QWidget *pane)
+OutputAnchor heldOutputPosition(QWidget *pane, const QJsonObject &target)
 {
-    return static_cast<Terminal *>(pane->focusProxy())->heldPosition();
+    return static_cast<Terminal *>(pane->focusProxy())->heldPosition(target);
+}
+
+void restoreHeldOutput(QWidget *pane, const QJsonObject &target, const OutputAnchor &anchor)
+{
+    static_cast<Terminal *>(pane->focusProxy())->returnTo(target, anchor);
 }
 
 bool canDrainPane(QWidget *pane)

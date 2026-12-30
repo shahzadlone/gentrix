@@ -447,6 +447,60 @@ class Desktop(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], json.loads(saved)['checkpoint'])
         self.assertIsNone(json.loads(self.cli('recovery-focus'))['focus'])
 
+    def test_recovery_focus_restores_only_the_same_held_grid_and_history_after_a_move(self):
+        pane = self.cli('open', '--', '/bin/sh', '-c',
+                        'seq 1 75; echo private-界-history; seq 1 80; echo private-grid; exec cat')
+        self.cli('wait-output', pane, '3', '--screen', 'private-grid')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        location = json.loads(self.cli('address', pane))
+        def run(mode):
+            sp.run([self.bin / 'gentrix-qt-test', '--recovery-focus', mode, pane, location['task']],
+                   cwd=self.root, env=env, timeout=20, check=True)
+        def mark():
+            return json.loads(self.cli('recovery-focus'))['focus']
+        path = self.root / 'state/gentrix-desktop/recovery-focus'
+        run('select-grid')
+        grid = mark()
+        self.assertGreaterEqual(grid['position']['start'][1], 0)
+        self.assertNotIn('parsed', grid)
+        self.assertNotIn(b'private-', path.read_bytes())
+        prior = self.cli('list')
+        run('position-grid')
+        self.assertEqual(self.cli('list'), prior)
+        self.cli('recovery-focus', 'forget', grid['revision'])
+        run('select-history')
+        held = mark()
+        self.assertLess(held['position']['start'][1], 0)
+        self.assertLess(held['position']['top'], 0)
+        self.assertNotIn(b'private-', path.read_bytes())
+        space = self.cli('space-new', 'Moved')
+        review = json.loads(self.cli('move-review', location['tab'], '1', space))
+        self.cli('move', location['tab'], '1', location['space'], space, review['layout'])
+        runtime.stop(self.node)
+        self.node = self.service('gentrix-node')
+        before = self.cli('list'), self.cli('saved'), self.cli('journal')
+        run('position-history')
+        self.assertEqual(mark(), held)
+        def move_point(point):
+            self.cli('recovery-focus', 'save', mark()['revision'], 'task:' + location['task'],
+                     '--target', json.dumps(location['target']), '--position', json.dumps(point))
+        top = held['position']['top']
+        move_point(dict(held['position'], start=[0, top], end=[0, top]))
+        run('position-scroll')
+        move_point(dict(held['position'], top=-16384, start=[0, -16384]))
+        run('position-unavailable')
+        move_point(held['position'])
+        self.assertEqual((self.cli('list'), self.cli('saved'), self.cli('journal')), before)
+        self.cli('resize', pane, '100', '32')
+        self.cli('send', pane, data=b'private-\xe7\x95\x8c-history')
+        self.cli('wait-output', pane, '3', '--screen', 'private-界-history')
+        before = self.cli('list')
+        run('expired')
+        self.assertNotIn('position', mark())
+        self.assertEqual(self.cli('list'), before)
+
     def test_cold_exit_signal_and_unobserved_neighbor_remain_distinct(self):
         first = self.cli('open', '--', '/bin/sh', '-c', 'echo private-output; exit 0')
         second = self.cli('split', first, 'right', '1', '--', '/bin/sh', '-c', 'kill -KILL $$')

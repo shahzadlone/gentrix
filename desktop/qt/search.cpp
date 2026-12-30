@@ -1120,7 +1120,25 @@ void searchLinkedTask(QDialog *parent, const QString &keeper, const QJsonObject 
                [jump = std::move(jump)](Ticket ticket, const SearchFilter &) { jump(std::move(ticket)); }, link);
 }
 
-QString restoreOutputAnchor(QPlainTextEdit *view, const OutputAnchor &anchor, int base)
+QJsonObject OutputAnchor::json() const
+{
+    if (frame.isEmpty()) return {};
+    return {{"frame", frame}, {"start", QJsonArray{start.x(), start.y()}}, {"end", QJsonArray{end.x(), end.y()}},
+            {"top", top}, {"left", left}};
+}
+
+OutputAnchor OutputAnchor::fromJson(const QJsonObject &position)
+{
+    // The local recovery reader validates both row bounds and offset order.
+    const auto point = [&](const char *key) {
+        const auto pair = position[key].toArray();
+        return QPoint(pair.at(0).toInt(), pair.at(1).toInt());
+    };
+    if (position.isEmpty()) return {};
+    return {position["frame"].toString(), point("start"), point("end"), position["top"].toInt(), position["left"].toInt()};
+}
+
+QString restoreOutputAnchor(QPlainTextEdit *view, const OutputAnchor &anchor, int base, bool passive)
 {
     const auto offset = [view, base](QPoint point) {
         const auto block = view->document()->findBlockByNumber(point.y() - base);
@@ -1136,9 +1154,13 @@ QString restoreOutputAnchor(QPlainTextEdit *view, const OutputAnchor &anchor, in
     view->setTextCursor(cursor);
     view->verticalScrollBar()->setValue(anchor.top - base);
     view->horizontalScrollBar()->setValue(anchor.left);
-    if (!view->viewport()->rect().intersects(view->cursorRect()))
-        view->centerCursor();
-    view->setFocus();
+    // An automatic return preserves the viewport even if its selection is
+    // off-screen. A history response must never pull focus from another pane.
+    if (!passive) {
+        if (!view->viewport()->rect().intersects(view->cursorRect()))
+            view->centerCursor();
+        view->setFocus();
+    }
     return finish < begin ? "Saved start only · Selection extends beyond this view" :
            finish == begin ? "Saved position" : "Saved selection";
 }

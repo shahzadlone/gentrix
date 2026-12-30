@@ -23,7 +23,8 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
                   std::function<bool()> dismiss = {}, QWidget *grip = nullptr, const QByteArray &selection = {},
                   QAction *minimize = nullptr, QAction *remove = nullptr);
 void watchMinimizedPane(QWidget *pane, QAction *restore);
-OutputAnchor heldOutputPosition(QWidget *pane);
+OutputAnchor heldOutputPosition(QWidget *pane, const QJsonObject &target);
+void restoreHeldOutput(QWidget *pane, const QJsonObject &target, const OutputAnchor &anchor);
 
 // Only for widgets returned by makePane. Completion means the keeper
 // acknowledged every queued gesture and the writer's detach, not guest exit.

@@ -125,6 +125,28 @@ fn rejects_incompatible_frames_and_invalid_handles_before_starting() {
 }
 
 #[test]
+fn output_position_requires_the_delivered_occupant() {
+    let mut view = GxView::new().unwrap();
+    let grid = screen(42);
+    let matches = |view: &GxView, target: Target| {
+        let json = serde_json::to_vec(&target).unwrap();
+        // SAFETY: both borrows cover the synchronous call.
+        unsafe { gx_matches_target(view, json.as_ptr(), json.len()) }
+    };
+    let mut target = grid.target;
+    view.mailbox
+        .publish(Some(grid), Some((GX_IDLE, String::new())));
+    assert!(!matches(&view, target));
+    take(&mut view);
+    assert!(matches(&view, target));
+    target.occupant = Revision(2);
+    assert!(!matches(&view, target));
+    target.occupant = Revision(1);
+    target.instance.keeper = KeeperId::new(7).unwrap();
+    assert!(!matches(&view, target));
+}
+
+#[test]
 fn lost_observer_discards_undispatched_terminal_change() {
     let mut view = GxView::new().unwrap();
     view.mailbox.maintenance_supported.set(true).unwrap();

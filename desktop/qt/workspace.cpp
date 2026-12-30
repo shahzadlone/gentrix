@@ -426,10 +426,17 @@ public:
             savedSizes.insert(split, split->sizes());
     }
 
-    OutputAnchor heldPosition() const
+    OutputAnchor heldPosition(const Ticket &ticket) const
     {
-        auto *leaf = leaves.value(current);
-        return leaf ? heldOutputPosition(leaf) : OutputAnchor{};
+        auto *leaf = leaves.value(ticket.pane());
+        return leaf ? heldOutputPosition(leaf, ticket.target) : OutputAnchor{};
+    }
+
+    void returnTo(const Ticket &ticket, const QJsonObject &position)
+    {
+        select(ticket.pane());
+        if (auto *leaf = leaves.value(ticket.pane()); leaf && !position.isEmpty())
+            restoreHeldOutput(leaf, ticket.target, OutputAnchor::fromJson(position));
     }
 
     bool partial() const { return !floats.isEmpty() || (tray && tray->count()); }
@@ -3081,7 +3088,7 @@ private:
         if (auto *page = active()) {
             origin.ticket = locate(snapshot["layout"].toObject(), page->current);
             origin.zoomed = page->zoomed();
-            origin.anchor = page->heldPosition();
+            origin.anchor = page->heldPosition(origin.ticket);
         } else {
             origin.ticket.space = currentSpace;
         }
@@ -3682,7 +3689,9 @@ private:
                                 review(pages->window(), candidate);
                         });
                     };
-                    taskAction("Recovery focus…", "recoveryFocus", reviewRecoveryFocus);
+                    taskAction("Recovery focus…", "recoveryFocus", [page](QWidget *owner, const Ticket &ticket) {
+                        reviewRecoveryFocus(owner, ticket, page->heldPosition(ticket));
+                    });
                     taskAction("Recovery folder…", "reviewRecoveryFolder", [](QWidget *owner, const Ticket &ticket) {
                         inspectRecoveryFolder(owner, ticket.target["instance"].toObject(), ticket, true);
                     });
@@ -3742,7 +3751,7 @@ private:
                 else
                     page->select(select);
             } else if (id == restored.tab) {
-                page->select(restored.pane());
+                page->returnTo(restored, focus["position"].toObject());
             } else if (!select.isEmpty()) {
                 page->select(select);
             }
@@ -3815,7 +3824,9 @@ private:
                 if (progress.isNull()) message += " Output since save unknown.";
                 if (observation["newBytes"].isString())
                     message += " PTY output since save: " + observation["newBytes"].toString() + " bytes.";
-                message += observation["eof"].toBool() ? " Output closed." : " Request input to type.";
+                if (observation["eof"].toBool()) message += " Output closed.";
+                else if (focus["position"].isObject()) message += " Request input to type (Esc if in Review).";
+                else message += " Request input to type.";
             }
             notice->setText(message);
             notice->show();
