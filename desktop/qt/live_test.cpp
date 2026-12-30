@@ -19172,6 +19172,17 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         auto *open = desk->findChild<QPushButton *>("interruptedLayout");
         QTRY_VERIFY(open && open->isVisible());
+        const auto cards = desk->findChildren<QPushButton *>("coldPane");
+        QCOMPARE(cards.size(), 3);
+        QTRY_VERIFY(cards[0]->x() < cards[1]->x() && cards[0]->y() < cards[2]->y());
+        QVERIFY(cards[0]->text().contains("Leader exit 0 · Drained"));
+        QVERIFY(cards[1]->text().contains("Signal 9 · Drained"));
+        QVERIFY(cards[2]->text().contains("Process unknown"));
+        QCOMPARE(cards[0]->property("pane").toString(), panes[1]);
+        QCOMPARE(cards[1]->property("pane").toString(), panes[2]);
+        for (auto *card : cards) QVERIFY(!card->text().contains("private-output"));
+        const auto screen = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!screen.isEmpty()) QVERIFY(desk->grab().save(screen + ".cold-exit.png", "PNG"));
         open->click();
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();
@@ -19496,6 +19507,21 @@ private slots:
         if (mode == "cold") {
             auto *recovery = desk->findChild<QPushButton *>("interruptedLayout");
             QTRY_VERIFY(recovery->isVisible());
+            auto *tabs = desk->findChild<QComboBox *>("coldTabs");
+            QVERIFY(tabs && tabs->currentText().startsWith("Other") && tabs->currentText().contains("Parked"));
+            const auto cards = desk->findChildren<QPushButton *>("coldPane");
+            QCOMPARE(cards.size(), 2);
+            QCOMPARE(cards[1]->property("pane").toString(), pane);
+            QVERIFY(cards[1]->text().contains("Saved focus") && !cards[0]->text().contains("Saved focus"));
+            cards[0]->click();
+            auto *picked = QApplication::activeModalWidget();
+            QVERIFY(picked && picked->objectName() == "recoveryDialog");
+            auto *original = picked->findChild<QPlainTextEdit *>("recoveryDetails");
+            QVERIFY(original->toPlainText().contains(cards[0]->property("pane").toString()));
+            QVERIFY(!original->toPlainText().contains(task));
+            QTest::keyClick(picked, Qt::Key_Escape);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
             recovery->click();
             QTRY_VERIFY(QApplication::activeModalWidget());
             auto *dialog = QApplication::activeModalWidget();
@@ -19926,6 +19952,57 @@ private slots:
         QVERIFY(!desk->findChild<QWidget *>(panes[2]));
     }
 
+    void coldDecision()
+    {
+        const auto mode = panes[1];
+        auto desk = makeDesk({}, false);
+        desk->resize(1160, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QComboBox *>("coldTabs"));
+        auto *tabs = desk->findChild<QComboBox *>("coldTabs");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        QVERIFY(!desk->findChild<QPlainTextEdit *>() && !QApplication::activeModalWidget());
+        if (mode == "missing") {
+            QCOMPARE(tabs->currentIndex(), -1);
+            QVERIFY(!desk->findChild<QPushButton *>("coldPane"));
+            QVERIFY(desk->findChild<QLabel *>("coldHint")->text().contains("No substitute"));
+            if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".cold-missing.png", "PNG"));
+            tabs->setFocus();
+            QTest::keyClick(tabs, Qt::Key_Home);
+        }
+        auto *card = desk->findChild<QPushButton *>("coldPane");
+        if (mode == "drained") {
+            QCOMPARE(desk->findChild<QPushButton *>("interruptedLayout")->text(), "Saved layout");
+            const auto cards = desk->findChildren<QPushButton *>("coldPane");
+            QCOMPARE(cards.size(), 5);
+            for (int i = 1; i < cards.size(); ++i)
+                QTRY_VERIFY(cards[i - 1]->geometry().bottom() < cards[i]->y());
+            card = cards.last();
+            QVERIFY(card->text().contains("Leader exit 19 · Drained"));
+        } else {
+            QVERIFY(card && card->text().contains(mode == "missing" ? "Process unknown" :
+                                                 mode == "unknown" ? "Request unresolved" : "Stop · Check receipt"));
+        }
+        QVERIFY(card->isVisible());
+        QCOMPARE(card->property("pane").toString(), panes[2]);
+        QCOMPARE(card->property("savedFocus").toBool(), mode == "unknown" || mode == "signal");
+        QVERIFY(!card->text().contains("End recorded"));
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".cold-decision-" + mode + ".png", "PNG"));
+        QTest::mouseClick(card, Qt::LeftButton);
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "recoveryDialog");
+        const auto detail = dialog->findChild<QPlainTextEdit *>("recoveryDetails")->toPlainText();
+        QVERIFY(detail.contains(panes[2]) && detail.contains("task:" + panes[3]));
+        if (mode == "drained") {
+            QVERIFY(detail.contains("Leader exited (19) · Output drained"));
+            QVERIFY(!dialog->findChild<QPushButton *>("reviewFreshShell")->isVisible());
+        } else if (mode != "missing") {
+            QVERIFY(detail.contains(mode == "unknown" ? "No receipt" : "Stop review · requested"));
+            QVERIFY(!dialog->findChild<QPushButton *>("reviewFreshShell")->isEnabled());
+        }
+    }
+
     void interruptedLayout()
     {
         const bool earlier = panes[0].startsWith("earlier-");
@@ -19942,7 +20019,53 @@ private slots:
         QVERIFY(recovery->isVisible());
         auto *live = desk->findChild<QListWidget *>("spaceList");
         QCOMPARE(live->count(), earlier ? 2 : 1);
+        if (!earlier) {
+            desk->resize(1260, 780);
+            auto *tabs = desk->findChild<QComboBox *>("coldTabs");
+            QVERIFY(tabs && tabs->isVisible());
+            QCOMPARE(tabs->count(), 3);
+            QVERIFY(tabs->currentText().contains("Équipe A") && tabs->currentText().contains("Parked"));
+            QCOMPARE(recovery->text(), ended ? "Saved layout" : "Interrupted layout");
+            const auto cards = desk->findChildren<QPushButton *>("coldPane");
+            QCOMPARE(cards.size(), 2);
+            QTRY_VERIFY(cards[0]->geometry().right() < cards[1]->x());
+            for (auto *card : cards) {
+                QVERIFY(card->text().contains(ended ? "End recorded" : "Process unknown"));
+                QVERIFY(!card->text().contains("private-purpose"));
+            }
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + (ended ? ".cold-ended.png" : ".cold.png"), "PNG"));
+            desk->resize(420, 540);
+            QTRY_VERIFY2(cards[0]->geometry().bottom() < cards[1]->y(),
+                         qPrintable(QString("Desk %1 · Saved canvas %2").arg(desk->width()).arg(cards[0]->parentWidget()->width())));
+            QTRY_VERIFY(!desk->findChild<QScrollArea *>("spaceLauncher")->horizontalScrollBar()->isVisible());
+            if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".cold-narrow.png", "PNG"));
+            QTest::mousePress(cards[1], Qt::LeftButton);
+            tabs->setCurrentIndex(2);
+            QVERIFY(tabs->currentText().contains("Empty at save time"));
+            tabs->setCurrentIndex(1);
+            QTest::mouseRelease(cards[1], Qt::LeftButton);
+            QVERIFY(!QApplication::activeModalWidget());
+            desk->resize(1260, 780);
+            auto *panel = desk->findChild<QWidget *>("coldCards");
+            QTRY_COMPARE(panel->findChildren<QPushButton *>().size(), 2);
+            auto *right = panel->findChildren<QPushButton *>().last();
+            QCOMPARE(right->property("pane").toString(), panes[1]);
+            right->setFocus();
+            QTest::keyClick(right, Qt::Key_Space);
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "recoveryDialog");
+            const auto text = dialog->findChild<QPlainTextEdit *>("recoveryDetails")->toPlainText();
+            QVERIFY(text.contains(panes[1]) && text.contains("task:" + panes[2]) && !text.contains("private-purpose"));
+            QVERIFY(!dialog->findChild<QPushButton *>("reviewFreshShell")->isVisible() || !ended);
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(right->hasFocus());
+            QTRY_VERIFY(!desk->findChild<QPlainTextEdit *>());
+        }
         if (earlier) {
+            QVERIFY(!desk->findChild<QWidget *>("coldLayout"));
             // The live terminal owns its editor. No historical pane or
             // recovery details should be opened just by listing the cuts.
             QVERIFY(!desk->findChild<QWidget *>(panes[1]));
@@ -20065,7 +20188,7 @@ private slots:
             QVERIFY2(stamp.endsWith(" · Generation " + panes[4]), qPrintable(stamp));
             QCOMPARE(stamp.contains("Fallback"), fallback);
             auto *fresh = dialog->findChild<QPushButton *>("reviewFreshShell");
-            QCOMPARE(fresh->isVisible(), !earlier && (!fallback || ended) && !pass);
+            QCOMPARE(fresh->isVisible(), !earlier && !fallback && !pass);
             const auto facts = dialog->findChild<QLabel *>("recoveryFacts")->text();
             QVERIFY(facts.contains(panes[3]) && facts.contains("unverified"));
             auto *rows = dialog->findChild<QTreeWidget *>("recoveryTree");
@@ -20183,12 +20306,16 @@ private slots:
                 break;
             // An unrelated live edit advances storage. The old layout stays
             // inspectable in this window without entering the current tree.
+            auto *card = desk->findChild<QPushButton *>("coldPane");
+            QTest::mousePress(card, Qt::LeftButton);
             QProcess external;
             external.start(QCoreApplication::applicationDirPath() + "/gentrix", {"space-new", "New live space"});
             QVERIFY(external.waitForFinished(4000));
             QCOMPARE(external.exitCode(), 0);
             QTRY_COMPARE(live->count(), 2);
-            QVERIFY(recovery->isVisible());
+            QVERIFY(recovery->isVisible() && !card->isVisible());
+            QTest::mouseRelease(card, Qt::LeftButton);
+            QVERIFY(!QApplication::activeModalWidget());
         }
     }
 
@@ -20376,6 +20503,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFile"});
     if (test.panes.size() == 5 && test.panes.first() == "--cold-removal")
         return QTest::qExec(&test, QStringList{app.applicationName(), "coldRemoval"});
+    if (test.panes.size() == 4 && test.panes.first() == "--cold-decision")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "coldDecision"});
     if (test.panes.size() == 7 && test.panes.first() == "--interrupted") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedLayout"});

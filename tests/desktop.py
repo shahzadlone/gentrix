@@ -273,6 +273,63 @@ class OperationDesk(ReceiptDesk):
         self.assertEqual(self.cli('capture', job), '')
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
 
+    def test_cold_landing_does_not_substitute_a_pane_for_missing_saved_focus(self):
+        self.cold_landing('missing')
+
+    def test_cold_landing_never_reports_a_lost_end_as_confirmed(self):
+        self.cold_landing('unknown')
+
+    def test_cold_landing_distinguishes_stop_receipt_from_exit(self):
+        self.cold_landing('signal')
+
+    def cold_landing(self, mode):
+        from layout import Layout
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', '''
+import signal
+signal.signal(signal.SIGTERM, lambda *_: print('handled', flush=True))
+print('ready', flush=True)
+while True: signal.pause()
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'ready')
+        location = json.loads(self.cli('address', pane))
+        if mode == 'missing':
+            other = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
+            marked = json.loads(self.cli('address', other))
+        else:
+            marked = location
+        self.cli('recovery-focus', 'save', 'none', 'task:' + marked['task'], '--target', json.dumps(marked['target']))
+        if mode != 'missing':
+            if mode == 'unknown':
+                self.cli('park', location['tab'], '1', 'unlimited')
+                runtime.stop(self.node)
+                self.restricted_node(b'rename')
+            tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+            end = mode == 'unknown'
+            command = 'end' if end else 'stop'
+            scope = tab['hold']['operation'] if end else pane
+            fd, request, _ = Layout.review(self, tab, scope, command=command, options=['--operation', runtime.OP])
+            os.write(fd, f"{command} {tab['id'] if end else pane}\n".encode())
+            request.communicate(timeout=5)
+            self.assertEqual(request.returncode != 0, end)
+            self.cli('wait-output', pane, '3', '--screen', 'handled')
+            self.assertIsNone(self.status(pane)['exit'])
+        if mode != 'unknown':
+            serial = json.loads(self.cli('saved'))['checkpoint']['serial']
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        if mode != 'unknown':
+            (self.root / 'state/gentrix/layouts' / f'v1-{serial}.seal').write_bytes(b'torn')
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        before = self.cli('saved'), self.cli('pending'), self.cli('journal')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--cold-decision', mode, pane, location['task']],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.cli('saved'), self.cli('pending'), self.cli('journal')), before)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_cold_reservation_is_not_actionable(self):
         self.exercise('cold')
 
@@ -582,6 +639,28 @@ class Desktop(runtime.LocalDesk):
         self.cli('wait-output', pane, '3', '--screen', 'new-frame')
         run('expired')
         self.assertNotIn('position', mark())
+
+    def test_cold_deep_split_of_drained_exits_does_not_prompt_for_recovery(self):
+        root = self.cli('open', '--', '/bin/sh', '-c', 'exit 0')
+        self.cli('wait', root, '3')
+        last = root
+        for revision in range(1, 5):
+            last = self.cli('split', root, 'below', str(revision), '--', '/bin/sh', '-c', 'exit 19')
+            self.cli('wait', last, '3')
+        self.cli('journal')
+        task = json.loads(self.cli('address', last))['task']
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        before = self.cli('saved')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--cold-decision', 'drained', last, task],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(self.cli('saved'), before)
+        self.assertEqual(json.loads(self.cli('list')), [])
 
     def test_cold_exit_signal_and_unobserved_neighbor_remain_distinct(self):
         first = self.cli('open', '--', '/bin/sh', '-c', 'echo private-output; exit 0')

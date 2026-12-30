@@ -1,3 +1,4 @@
+#include "cold_layout.h"
 #include "colors.h"
 #include "fetch.h"
 #include "list_activation.h"
@@ -698,12 +699,16 @@ private:
 
 class Recovery final : public QDialog {
 public:
-    Recovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map, RecoveryLaunch launch)
+    Recovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map, RecoveryLaunch launch, const QJsonObject &picked)
         : QDialog(parent), map(std::move(map))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("recoveryDialog");
-        setWindowTitle(checkpoint["earlier"].toBool() ? "Earlier layout · Local · Read only" : "Interrupted layout · Local · Read only");
+        const SavedObservations factsAtSave(checkpoint);
+        const auto layout = checkpoint["layout"].toObject();
+        const bool interrupted = factsAtSave.interrupted(layout);
+        setWindowTitle(checkpoint["earlier"].toBool() ? "Earlier layout · Local · Read only" :
+                       interrupted ? "Interrupted layout · Local · Read only" : "Saved layout · Local · Read only");
         resize(890, 590);
         deskStyle(this, R"(
             QTreeWidget { background: palette(base); border: 1px solid palette(mid); padding: 5px; }
@@ -762,7 +767,6 @@ public:
         });
         body->addLayout(card, 3);
         box->addLayout(body, 1);
-        const auto layout = checkpoint["layout"].toObject();
         const auto instance = layout["instance"].toObject();
         auto *facts = new QLabel("Original keeper: " + instance["keeper"].toString() + " · Boot: " + instance["boot"].toString()
             + "\nNo text in layout. Saved text is separate. Files, backups, conversations and external receipts: unverified.");
@@ -779,7 +783,7 @@ public:
         fresh->setObjectName("reviewFreshShell");
         fresh->setAutoDefault(false);
         fresh->setEnabled(false);
-        fresh->setVisible(bool(launch.start));
+        fresh->setVisible(interrupted && bool(launch.start));
         actions->addWidget(fresh);
         if (launch.start) {
             activation.bind(fresh, [this, serial = checkpoint["serial"].toString(), launch = std::move(launch)] {
@@ -792,7 +796,7 @@ public:
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         activation.bind(copy, [this] { QApplication::clipboard()->setText("task:" + selected->task); });
-        populate(layout, checkpoint["later"].toArray(), checkpoint["observedExits"].toArray(), checkpoint["observedLosses"].toArray());
+        populate(layout, factsAtSave);
         rows->expandAll();
         connect(rows, &QTreeWidget::currentItemChanged, this, &Recovery::describe);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Recovery::describe);
@@ -807,20 +811,23 @@ public:
         }
         const bool searched = checkpoint.contains("searchMatch");
         const auto focus = checkpoint[searched ? "searchMatch" : "recoveryFocus"].toObject();
-        if (!focus.isEmpty()) {
+        if (!picked.isEmpty() || !focus.isEmpty()) {
             Evidence *found = nullptr;
             for (QTreeWidgetItemIterator it(rows); *it; ++it) {
                 auto *entry = static_cast<Evidence *>(*it);
-                if (!entry->task.isEmpty() && entry->task == focus["task"].toString() && entry->target == focus["target"]) {
+                if (!picked.isEmpty() ? entry->target == picked :
+                    !entry->task.isEmpty() && entry->task == focus["task"].toString() && entry->target == focus["target"]) {
                     found = entry;
                     break;
                 }
             }
             if (found) {
                 initial = found;
-                found->setText(0, searched ? "Search match · " + found->text(0) : found->text(0) + " · Saved focus");
+                if (picked.isEmpty() || picked == focus["target"])
+                    found->setText(0, searched ? "Search match · " + found->text(0) : found->text(0) + " · Saved focus");
             }
-            const QString selection = searched ?
+            const QString selection = !picked.isEmpty() ?
+                (found ? "Selected saved pane · Read only." : "Saved pane unavailable · No substitute selected.") : searched ?
                 (found ? "Exact task address · Read only." : "Task unavailable in this snapshot · No substitute selected.") :
                 (found ? "Selected this device’s saved focus · Read only." : "Saved focus unavailable in this snapshot · No substitute selected.");
             facts->setText(facts->text() + "\n" + selection);
@@ -866,21 +873,8 @@ private:
             diagram->setPixmap(map(item->tab, item->pane).pixmap(200, 112));
     }
 
-    void populate(const QJsonObject &layout, const QJsonArray &later, const QJsonArray &exits, const QJsonArray &losses)
+    void populate(const QJsonObject &layout, const SavedObservations &facts)
     {
-        QHash<QString, QJsonObject> decisions, observations, unavailable;
-        for (const auto &value : losses) {
-            const auto fact = value.toObject();
-            unavailable.insert(fact["target"].toObject()["pane"].toString(), fact);
-        }
-        for (const auto &value : exits) {
-            const auto fact = value.toObject();
-            observations.insert(fact["target"].toObject()["pane"].toString(), fact);
-        }
-        for (const auto &value : later) {
-            const auto decision = value.toObject();
-            decisions.insert(decision["target"].toObject()["pane"].toString(), decision);
-        }
         QHash<QString, Evidence *> spaces;
         auto addSpace = [&](const QString &id, const QString &name) {
             auto *row = new Evidence(rows, {name});
@@ -918,11 +912,9 @@ private:
             auto addPane = [&](const QJsonObject &target, const QString &position) {
                 auto *item = new Evidence(group, {"Pane " + target["pane"].toString().left(8) + " · " + position});
                 item->tab = tab;
-                item->later = decisions.value(target["pane"].toString());
-                const auto observed = observations.value(target["pane"].toString());
-                if (observed["target"] == target) item->observed = observed;
-                const auto loss = unavailable.value(target["pane"].toString());
-                if (loss["target"] == target) item->loss = loss;
+                item->later = facts.decision(target);
+                item->observed = facts.exit(target);
+                item->loss = facts.loss(target);
                 item->detail = group->detail + "\n" + laterFacts(item->later, item->observed, item->loss);
                 if (!item->later.isEmpty() || !item->observed.isEmpty() || !item->loss.isEmpty()) {
                     group->setText(0, "Tab " + id.left(8) + " · " + state + " at save time");
@@ -991,9 +983,10 @@ void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate, const OutputA
     new FocusReview(parent, candidate, held);
 }
 
-void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map, RecoveryLaunch launch)
+void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map, RecoveryLaunch launch,
+                     const QJsonObject &selected)
 {
-    new Recovery(parent, checkpoint, std::move(map), std::move(launch));
+    new Recovery(parent, checkpoint, std::move(map), std::move(launch), selected);
 }
 
 void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const QJsonObject &index, PreviewMap map, bool remember)

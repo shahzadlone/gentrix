@@ -11,7 +11,8 @@ struct RecoveryLaunch {
     QJsonObject instance;
     std::function<void(QStringList)> start;
 };
-void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map, RecoveryLaunch launch);
+void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map, RecoveryLaunch launch,
+                     const QJsonObject &selected = {});
 void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const QJsonObject &index, PreviewMap map, bool remember);
 struct LayoutRequest {
     QString operation, action;

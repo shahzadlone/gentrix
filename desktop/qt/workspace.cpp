@@ -20,6 +20,7 @@
 #include "rail_width.h"
 #include "rearrange.h"
 #include "fetch.h"
+#include "cold_layout.h"
 #include "recovery.h"
 #include "resource_overview.h"
 #include "saved_output.h"
@@ -1491,10 +1492,8 @@ public:
         auto *canvas = new QWidget;
         auto *row = new QHBoxLayout(canvas);
         row->setContentsMargins(0, 0, 0, 0);
-        auto *panel = new QWidget;
         panel->setMaximumWidth(panelWidth);
         row->addWidget(panel);
-        auto *box = new QVBoxLayout(panel);
         box->setContentsMargins(inset, inset, inset, inset);
         box->setSpacing(8);
         box->addStretch();
@@ -1529,9 +1528,23 @@ public:
         )");
     }
 
+    void saved(const QJsonObject &checkpoint, std::function<void(QJsonObject)> inspect)
+    {
+        if (!checkpoint.isEmpty() && !cold) {
+            cold = coldLayout(panel, checkpoint, [](const QJsonObject &tab) {
+                return Page::regions(tab, nullptr, QRectF(0, 0, 1, 1), {}, {});
+            }, std::move(inspect));
+            box->insertWidget(1, cold);
+        }
+        if (cold) {
+            cold->setVisible(!checkpoint.isEmpty());
+            panel->setMaximumWidth(checkpoint.isEmpty() ? panelWidth : 660);
+        }
+    }
+
     void display(const QString &space, const QString &message, bool writable, bool hostAllowed, bool hasHolds)
     {
-        title->setAccessibleName(space);
+        title->setAccessibleName(cold && !cold->isHidden() ? "Live · " + space : space);
         title->setToolTip(space.toHtmlEscaped());
         hint->setText(message);
         const bool canStart = writable && hostAllowed;
@@ -1574,7 +1587,7 @@ private:
     void fit()
     {
         // The panel can still be as wide as the old two-column minimum.
-        const int width = qMin(viewport()->width(), panelWidth) - 2 * inset;
+        const int width = qMin(viewport()->width(), panel->maximumWidth()) - 2 * inset;
         title->setText(title->fontMetrics().elidedText(title->accessibleName(), Qt::ElideRight, width));
         const auto direction = width < folder->sizeHint().width() + projects->sizeHint().width() + start->spacing()
             ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
@@ -1583,6 +1596,8 @@ private:
     }
 
     static constexpr int inset = 12, panelWidth = 408;
+    QWidget *panel = new QWidget, *cold = nullptr;
+    QVBoxLayout *box = new QVBoxLayout(panel);
     QLabel *title = new QLabel, *hint = new QLabel;
     QHBoxLayout *start = new QHBoxLayout, *find = new QHBoxLayout;
 };
@@ -1753,22 +1768,7 @@ public:
             const auto owner = snapshot["layout"].toObject()["instance"].toObject();
             inspectEarlierLayouts(earlier->window(), owner, snapshot["earlierLayouts"].toObject(), savedMap, !this->readOnly);
         });
-        connect(recovery, &QPushButton::clicked, this, [this, savedMap] {
-            RecoveryLaunch launch;
-            if (!storageBlocked && snapshot.contains("interrupted"))
-                launch.instance = snapshot["layout"].toObject()["instance"].toObject();
-            if (!this->readOnly && !busy && !launch.instance.isEmpty()) {
-                launch.start = [this](QStringList command) {
-                    if (busy || storageBlocked || !snapshot.contains("interrupted")) {
-                        notice->setText("Desk changed. No shell requested. Refresh to inspect it.");
-                        notice->show();
-                        return;
-                    }
-                    run(std::move(command));
-                };
-            }
-            inspectRecovery(recovery->window(), prior, savedMap, std::move(launch));
-        });
+        connect(recovery, &QPushButton::clicked, this, [this] { reviewSaved({}); });
         const auto browseDesk = [this, savedMap](const SearchFilter &scope) {
             if (this->fence.composing || QApplication::activeModalWidget()) return;
             QStringList order;
@@ -2628,11 +2628,14 @@ private:
 
     bool interacting(bool membershipOnly = false) const
     {
-        // Allow only a passive layout refresh during a local tab reorder.
-        // The strip needs departures before release to invalidate its target.
+        // The strip needs departures before drop. On a cold desk there is
+        // no live pane to disturb, and a first arrival must revoke held
+        // launcher actions before release. Neither path requests input.
         const auto held = QApplication::mouseButtons();
+        const bool passive = membershipOnly && held == Qt::LeftButton &&
+                             (strip.reordering() || snapshot.contains("interrupted"));
         return fence.composing || QApplication::activeModalWidget() || QApplication::activePopupWidget() ||
-               (held && !(membershipOnly && held == Qt::LeftButton && strip.reordering()));
+               (held && !passive);
     }
 
     void reconcile()
@@ -2870,6 +2873,26 @@ private:
         fence.keys->setLauncher(ready && byId.isEmpty(), !readOnly && !storageBlocked, hostAllowed);
     }
 
+    void reviewSaved(const QJsonObject &target)
+    {
+        if (prior.isEmpty() || fence.composing || QApplication::activeModalWidget()) return;
+        if (!target.isEmpty() && (busy || !snapshot.contains("interrupted") || !byId.isEmpty())) return;
+        RecoveryLaunch launch;
+        if (!storageBlocked && snapshot.contains("interrupted"))
+            launch.instance = snapshot["layout"].toObject()["instance"].toObject();
+        if (!readOnly && !busy && !launch.instance.isEmpty()) {
+            launch.start = [this](QStringList command) {
+                if (busy || storageBlocked || !snapshot.contains("interrupted")) {
+                    notice->setText("Desk changed. No shell requested. Refresh to inspect it.");
+                    notice->show();
+                    return;
+                }
+                run(std::move(command));
+            };
+        }
+        inspectRecovery(recovery->window(), prior, savedPreview(), std::move(launch), target);
+    }
+
     void updateLauncher()
     {
         launcherKeys();
@@ -2909,6 +2932,9 @@ private:
                 "\nHost launches unavailable. Check the profile and the terminal default in Workspace.";
         if (snapshot["temporaryCount"].toInt() > 0)
             hint += "\nReview unsaved work in Temporary shells.";
+        launcher->saved(snapshot.contains("interrupted") ? prior : QJsonObject{}, [this](const QJsonObject &target) {
+            reviewSaved(target);
+        });
         launcher->display(rows.value(currentSpace)->data(Qt::UserRole + 1).toString(), hint,
                           !readOnly && !storageBlocked, hostAllowed, hasHolds);
     }
@@ -3554,6 +3580,10 @@ private:
                 prior = data["interrupted"].toObject();
                 if (data.contains("recoveryFocus"))
                     prior["recoveryFocus"] = data["recoveryFocus"];
+                if (!SavedObservations(prior).interrupted(prior["layout"].toObject())) {
+                    recovery->setText("Saved layout");
+                    recovery->setStyleSheet({});
+                }
                 recovery->setToolTip(savedThrough(prior));
                 recovery->show();
             }
@@ -3922,7 +3952,7 @@ private:
         if (storageBlocked) {
             notice->setText(QString("Private storage blocked (%1) · No saved launches. Repair storage and restart the node, not the keeper.").arg(fault));
         } else if (data.contains("interrupted")) {
-            notice->setText(savedThrough(prior) + " · Inspect Interrupted layout. No jobs restarted.");
+            notice->setText(savedThrough(prior) + " · " + recovery->text() + " · No jobs restarted.");
         } else if (first && data["initialBlocked"].toBool()) {
             notice->setText("First shell skipped · Nothing started. Review Settings → Workspace.");
         } else if (!focus.isEmpty()) {
