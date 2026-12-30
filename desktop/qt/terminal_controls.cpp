@@ -21,9 +21,9 @@ QString grantLine(const QString &name, const QJsonObject &grant, bool here)
 }
 }
 
-TerminalControls::TerminalControls(QWidget *parent, GxView *view, SizeControl *sizing, bool temporary, Release release,
-                                   std::function<bool()> canAcknowledge)
-    : QDialog(parent), view(view), sizing(sizing), temporary(temporary), release(std::move(release)),
+TerminalControls::TerminalControls(QWidget *parent, GxView *view, SizeControl *sizing, const FrameTrail &trail,
+                                   bool temporary, Release release, std::function<bool()> canAcknowledge)
+    : QDialog(parent), view(view), sizing(sizing), trail(trail), temporary(temporary), release(std::move(release)),
       canAcknowledge(std::move(canAcknowledge))
 {
     setAttribute(Qt::WA_WindowPropagation);
@@ -43,6 +43,7 @@ TerminalControls::TerminalControls(QWidget *parent, GxView *view, SizeControl *s
         return item;
     };
     identity = label("controlTarget");
+    progress = label("controlFrames");
     evidence = label("controlEvidence");
     box->addStretch();
     notice = label("controlNotice");
@@ -109,13 +110,22 @@ void TerminalControls::sample()
 {
     resetChoice();
     evidence->clear();
-    target = scope()["target"].toObject();
+    const auto local = scope();
+    progress->clear();
+    target = local["target"].toObject();
     if (target.isEmpty()) {
         notice->setText("Waiting for the first verified screen. Refresh to check again.");
         return;
     }
     const auto pane = target["pane"].toString();
     identity->setText("Pane " + pane + " · Occupant " + target["occupant"].toString() + "\nRun " + target["run"].toString());
+    QString frames = QString("This view · Displayed %1 · Received %2 · Last full transfer %3")
+                         .arg(trail.displayed ? QString::number(*trail.displayed) : "—",
+                              local["frame"].toString(), local["fullFrame"].toString());
+    if (trail.after)
+        frames += QString("\nLast catch-up: %1 → %2 · Skipped intermediate frames, not a history check.")
+                      .arg(trail.before).arg(trail.after);
+    progress->setText(frames);
     refresh->setEnabled(false);
     notice->setText("Checking the original terminal…");
     fetch(this, pinned({"controls"}), [this](const QJsonObject &data) { offer(data); });

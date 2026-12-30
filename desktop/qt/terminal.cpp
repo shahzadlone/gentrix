@@ -186,7 +186,7 @@ public:
                 };
             }
             const bool temporary = access == Access::TemporaryObserve || access == Access::TemporaryWrite;
-            controls = new TerminalControls(this, view, sizing, temporary, std::move(release), [this] {
+            controls = new TerminalControls(this, view, sizing, trail, temporary, std::move(release), [this] {
                 // Delivery uncertainty fences this connection permanently. Checking an
                 // interruption in a live desk must not relax that input fence.
                 return isVisible() && !observer && !recovery && !requesting && !this->review->isChecked() &&
@@ -983,6 +983,7 @@ private:
                 setHint(hint);
             }
             shown = frame.frame;
+            trail.display(frame.frame);
             shownColumns = frame.cols;
             shownRows = int(frame.count);
             shownCursor = {frame.cursor_x, frame.cursor_y};
@@ -1823,6 +1824,7 @@ private:
     std::optional<QPoint> lastPointer;
     QElapsedTimer pendingEcho;
     QPoint beforeEcho;
+    FrameTrail trail;
     std::optional<uint64_t> shown;
     struct Reading { QJsonObject target; OutputAnchor position; };
     std::unique_ptr<Reading> pendingReturn;

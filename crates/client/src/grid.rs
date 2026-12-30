@@ -7,6 +7,8 @@ use std::sync::Arc;
 pub struct Grid {
     pub target: Target,
     pub frame: Revision,
+    /// Most recent full transfer on this reader, including the initial cut.
+    pub full_frame: Revision,
     pub geometry: Revision,
     pub parsed: Revision,
     pub size: Size,
@@ -34,7 +36,7 @@ impl Grid {
         {
             return Err(Refusal::Stale);
         }
-        let mut rows = match packet.base {
+        let (mut rows, full_frame) = match packet.base {
             Some(base) => {
                 let old = previous.ok_or(Refusal::Gap)?;
                 if old.frame != base
@@ -44,9 +46,9 @@ impl Grid {
                 {
                     return Err(Refusal::Gap);
                 }
-                old.rows.clone()
+                (old.rows.clone(), old.full_frame)
             }
-            None => Vec::with_capacity(packet.size.rows.into()),
+            None => (Vec::with_capacity(packet.size.rows.into()), packet.frame),
         };
         let images = match packet.images {
             Some(ImageUpdate::Reuse) => {
@@ -101,6 +103,7 @@ impl Grid {
         Ok(Self {
             target: packet.target,
             frame: packet.frame,
+            full_frame,
             geometry: packet.geometry,
             parsed: packet.parsed,
             size: packet.size,

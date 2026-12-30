@@ -89,7 +89,7 @@ int gx_notify_fd(const GxView *view); // borrowed fd, wake via QSocketNotifier
 void gx_visible(const GxView *view, bool visible); // projection cadence only; no grant or geometry change
 // Exact target JSON of the last delivered screen, not a lookup by pane ID.
 bool gx_matches_target(const GxView *view, const uint8_t *data, size_t len);
-// On-demand local target, writer attachment and input readiness. No IPC.
+// On-demand local target, received and full frames, writer and input readiness. No IPC.
 size_t gx_control_scope(const GxView *view, uint8_t out[1024]);
 // Disable the notifier first. On success the fd is invalid but the last
 // borrowed screen stays valid. On refusal re-enable the same notifier.

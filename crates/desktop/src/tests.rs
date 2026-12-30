@@ -20,6 +20,7 @@ fn screen(frame: u64) -> Arc<Grid> {
             attempt: AttemptId::new(5).unwrap(),
         },
         frame: Revision(frame),
+        full_frame: Revision(frame),
         geometry: Revision(0),
         parsed: Revision(frame),
         size: Size { cols: 80, rows: 1 },

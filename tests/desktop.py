@@ -897,6 +897,45 @@ with open('received', 'wb', buffering=0) as log:
         self.assertEqual(ui.returncode, 0, output.decode())
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_terminal_progress_distinguishes_full_transfer_from_catching_up_after_review(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, time, tty
+tty.setraw(0)
+os.write(1, b'private-origin')
+for step in ('rebase', 'damage', 'latest'):
+    while not os.path.exists(step): time.sleep(.01)
+    os.write(1, b'\r\nprivate-' + step.encode())
+os.read(0, 1)
+''')
+        cursor = json.loads(self.cli('wait-output', pane, '3', '--screen', 'private-origin'))['resume']
+        before = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--frame-trail', pane, before['frame']],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'holding-origin')
+        sample = json.loads(self.cli('retention', pane))
+        self.assertEqual(sample['cachedFrame'], before['frame'])
+        self.cli('release-cache', pane, sample['cachedFrame'], sample['evictions'], '--target', json.dumps(before['target']))
+        for step in ('rebase', 'damage', 'latest'):
+            (self.root / step).touch()
+            # A screen wait would itself repopulate the released cache at
+            # the old frame before the child has written the next row.
+            cursor = json.loads(self.cli('wait-output', pane, '3', '--after', cursor))['resume']
+            now = self.status(pane)
+            if step == 'rebase':
+                (self.root / 'full-frame').write_text(now['frame'])
+                (self.root / 'sample-first').touch()
+                runtime.until(ui.stdout.fileno(), b'full-received')
+        (self.root / 'last-frame').write_text(now['frame'])
+        (self.root / 'sample-last').touch()
+        output, _ = ui.communicate(timeout=20)
+        self.assertEqual(ui.returncode, 0, output.decode())
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+        self.assertFalse(json.loads(self.cli('retention', pane))['historyGap'])
+
     def test_full_writer_queue_pauses_key_paste_mouse_and_combined_ime_without_replaying(self):
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):

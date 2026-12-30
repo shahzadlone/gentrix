@@ -7096,6 +7096,80 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("done"));
     }
 
+    void frameTrail()
+    {
+        const auto pane = panes[1], initial = panes[2];
+        auto desk = makeDesk({pane}, true);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->toPlainText().contains("private-origin"));
+        screen->setFocus();
+        QTest::keyClick(screen, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(desk->findChild<QLabel *>("hint")->text().contains("Output held"));
+        puts("holding-origin");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("sample-first"));
+        QTRY_VERIFY(desk->findChild<QLabel *>("hint")->text().contains("New output"));
+        QFile fullFile("full-frame");
+        QVERIFY(fullFile.open(QIODevice::ReadOnly));
+        const QString full = fullFile.readAll();
+        const auto sample = [](QWidget *window) {
+            window->findChild<QToolButton *>("status")->click();
+            return QApplication::activeModalWidget();
+        };
+        auto *review = sample(desk.get());
+        QVERIFY(review);
+        auto *progress = review->findChild<QLabel *>("controlFrames");
+        auto *refresh = review->findChild<QPushButton *>("refreshControls");
+        QVERIFY(progress);
+        QCOMPARE(progress->text(), "This view · Displayed " + initial + " · Received " + full + " · Last full transfer " + full);
+        QVERIFY(!progress->text().contains("catch-up"));
+        QTRY_VERIFY(refresh->isEnabled());
+        puts("full-received");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("sample-last"));
+        QFile lastFile("last-frame");
+        QVERIFY(lastFile.open(QIODevice::ReadOnly));
+        const QString latest = lastFile.readAll();
+        QVERIFY(latest.toULongLong() > full.toULongLong());
+        QVERIFY(progress->text().contains("Received " + full + " ·"));
+        // A local sample is not a live subscription. Refresh the same dialog
+        // after the observer has received the subsequent damage.
+        QTRY_VERIFY_WITH_TIMEOUT(([&] {
+            if (refresh->isEnabled()) refresh->click();
+            return progress->text().contains("Received " + latest + " ·");
+        })(), 3000);
+        QVERIFY(progress->text().endsWith("Last full transfer " + full));
+        QVERIFY(progress->text().contains("Displayed " + initial + " ·"));
+        QVERIFY(!screen->toPlainText().contains("private-rebase"));
+        QTest::keyClick(review, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        screen->setFocus();
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_VERIFY(screen->toPlainText().contains("private-latest"));
+        QVERIFY(screen->toPlainText().contains("private-rebase\nprivate-damage"));
+        review = sample(desk.get());
+        QVERIFY(review);
+        progress = review->findChild<QLabel *>("controlFrames");
+        QTRY_VERIFY(review->findChild<QPushButton *>("refreshControls")->isEnabled());
+        QVERIFY(progress->text().contains("Displayed " + latest + " · Received " + latest + " · Last full transfer " + full));
+        QVERIFY(progress->text().contains("Last catch-up: " + initial + " → " + latest));
+        QVERIFY(!progress->text().contains("private-"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".frame-trail.png", "PNG"));
+        QTest::keyClick(review, Qt::Key_Escape);
+        auto fresh = makeDesk({pane}, true);
+        fresh->show();
+        QVERIFY(QTest::qWaitForWindowActive(fresh.get()));
+        QTRY_VERIFY(fresh->findChild<QPlainTextEdit *>()->toPlainText().contains("private-latest"));
+        auto *other = sample(fresh.get());
+        QVERIFY(other);
+        const auto joined = other->findChild<QLabel *>("controlFrames")->text();
+        QVERIFY(joined.endsWith("Last full transfer " + latest) && !joined.contains("catch-up"));
+    }
+
     void fullInput()
     {
         const auto mode = panes[1];
@@ -21445,6 +21519,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedLayout"});
     }
+    if (test.panes.size() == 3 && test.panes.first() == "--frame-trail")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "frameTrail"});
     if (test.panes.size() == 3 && test.panes.first() == "--full-input")
         return QTest::qExec(&test, QStringList{app.applicationName(), "fullInput"});
     if (test.panes.size() == 3 && test.panes.first() == "--ack-paste")

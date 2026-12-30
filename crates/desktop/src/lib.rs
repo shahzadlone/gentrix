@@ -369,7 +369,7 @@ pub unsafe extern "C" fn gx_take(view: *mut GxView, out: *mut GxFrame) -> bool {
     .unwrap_or(false)
 }
 
-/// Copy only the displayed target and local writer evidence on demand.
+/// Copy the last received cut's identity, frame progress and local writer evidence on demand.
 /// This cannot acquire a writer, resize, or enumerate unrelated terminals.
 ///
 /// # Safety
@@ -380,15 +380,17 @@ pub unsafe extern "C" fn gx_control_scope(view: *const GxView, out: *mut u8) -> 
     panic::catch_unwind(|| {
         // SAFETY: a synchronous borrow of the opaque view on its owner thread.
         let v = unsafe { view.as_ref() }?;
-        let target = v.screen.as_ref()?.target;
+        let screen = v.screen.as_ref()?;
         if out.is_null() {
             return None;
         }
         let (writer, idle) = v.mailbox.input_scope();
         // SAFETY: the caller provides a separate writable result buffer.
         let mut bytes = unsafe { slice::from_raw_parts_mut(out, 1024) };
-        let data =
-            serde_json::json!({"target":target,"writer":writer,"idle":idle && v.mode == GX_WRITER});
+        let data = serde_json::json!({
+            "target":screen.target, "writer":writer, "idle":idle && v.mode == GX_WRITER,
+            "frame":screen.frame, "fullFrame":screen.full_frame,
+        });
         serde_json::to_writer(&mut bytes, &data).ok()?;
         Some(1024 - bytes.len())
     })
