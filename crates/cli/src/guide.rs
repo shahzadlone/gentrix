@@ -15,6 +15,9 @@ enum Position {
     Search,
     Return,
     Shortcuts,
+    Harness,
+    Remote,
+    Bay,
     Done,
 }
 
@@ -61,6 +64,16 @@ pub(super) fn bootstrap() -> Value {
 }
 
 pub(super) fn run(args: &[String]) -> io::Result<()> {
-    println!("{}", update(args)?);
+    // Examples must not open even the guide record. A damaged profile or
+    // competing walkthrough cannot change what the sample demonstrates.
+    let result = match args {
+        [verb, name] if verb == "example" => match name.as_str() {
+            "remote" => config::routes::example()?,
+            "bay" => map::example()?,
+            _ => return Err(invalid()),
+        },
+        _ => update(args)?,
+    };
+    println!("{result}");
     Ok(())
 }

@@ -76,7 +76,7 @@ with open('delivered', 'wb', buffering=0) as record:
         tab = json.loads(self.cli('address', past))['tab']
         self.cli('park', tab, '1', 'unlimited')
         self.run_reader('end', source, tab, past)
-        self.assertEqual(json.loads(self.cli('guide'))['position'], 'source')
+        self.assertEqual(json.loads(self.cli('guide'))['position'], 'shortcuts')
         ended, = [t for t in json.loads(self.cli('tabs'))['layout']['tabs'] if t['id'] == tab]
         receipt = json.loads(self.cli('inspect', ended['end']))['changed']
         self.assertEqual(receipt['stops'], [dict(pane=past, state='exited')])
@@ -259,7 +259,8 @@ def review_journey(screen, desk, bus, events, source, tab, ended_pane=None):
         press('Guided setup')
         focus_window(screen, 'Guided setup')
         steps = ['Preview a split', 'Two panes, one tab', 'Review a working change',
-                 'Find the right question', 'Follow the linked task']
+                 'Find the right question', 'Follow the linked task', 'Find the original pane',
+                 'Back in Studio', 'Preview shortcut import']
         expect(steps[:1])
         for i in range(2, len(steps) + 1):
             press('Next')

@@ -1,4 +1,5 @@
 #include "profile.h"
+#include "guide.h"
 #include "fetch.h"
 
 #include <QApplication>
@@ -35,9 +36,9 @@ QPushButton *action(const QString &name, const QString &text)
     return button;
 }
 
-QTreeWidget *table(const QString &name, const QStringList &columns)
+QTreeWidget *table(const QString &name, const QStringList &columns, QWidget *parent = nullptr)
 {
-    auto *tree = new QTreeWidget;
+    auto *tree = new QTreeWidget(parent);
     tree->setObjectName(name);
     tree->setRootIsDecorated(false);
     tree->setHeaderLabels(columns);
@@ -45,6 +46,20 @@ QTreeWidget *table(const QString &name, const QStringList &columns)
     tree->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     tree->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     return tree;
+}
+
+QTreeWidget *routeTable(QWidget *parent = nullptr)
+{
+    return table("setupRoutes", {"Route", "Workspace match", "Place", "Slot", "Tool", "Saved project ID"}, parent);
+}
+
+void addRoutes(QTreeWidget *routes, const QJsonArray &entries)
+{
+    for (const auto &v : entries) {
+        const auto row = v.toObject(), r = row["route"].toObject();
+        new QTreeWidgetItem(routes, {r["id"].toString(), row["state"].toString(), r["place"].toString(),
+            r["workspace"].toString(), r["entry"].toString(), row["project"].toString()});
+    }
 }
 
 QString stamp(const QJsonObject &report)
@@ -187,11 +202,7 @@ private:
                 const auto p = v.toObject();
                 projects->addItem(p["root"].toString(), p["id"].toString());
             }
-            for (const auto &v : data["routes"].toArray()) {
-                const auto row = v.toObject(), r = row["route"].toObject();
-                new QTreeWidgetItem(routes, {r["id"].toString(), row["state"].toString(), r["place"].toString(),
-                    r["workspace"].toString(), r["entry"].toString(), row["project"].toString()});
-            }
+            addRoutes(routes, data["routes"].toArray());
             const auto removed = data["removed"].toObject();
             for (auto it = removed.begin(); it != removed.end(); ++it)
                 new QTreeWidgetItem(routes, {it.key(), "removed route", {}, {}, {}, it.value().toString()});
@@ -315,7 +326,7 @@ private:
     QString revision;
     bool busy = false, localA = true;
     QLabel *identity = note(), *summary = note(), *status = note();
-    QTreeWidget *routes = table("setupRoutes", {"Route", "Workspace match", "Place", "Slot", "Tool", "Saved project ID"});
+    QTreeWidget *routes = routeTable();
     QTreeWidget *diff = table("setupDiff", {"Reported capability or route", "A", "B"});
     QPlainTextEdit *preview = new QPlainTextEdit;
     QComboBox *projects = new QComboBox;
@@ -327,6 +338,22 @@ private:
     QPushButton *bind = action("setupBind", "Review match…");
     QPushButton *remove = action("setupRemove", "Forget match…");
 };
+}
+
+QWidget *practiceRoutes(QWidget *page, const QJsonArray &entries)
+{
+    auto *routes = routeTable(page);
+    routes->setAccessibleName("Example workspace matches, no connections");
+    routes->setFocusPolicy(Qt::NoFocus);
+    routes->setAttribute(Qt::WA_TransparentForMouseEvents);
+    routes->setMinimumHeight(105);
+    for (int column : {4, 5}) routes->setColumnHidden(column, true);
+    addRoutes(routes, entries);
+    for (int i = 0; i < routes->topLevelItemCount(); ++i) {
+        auto *row = routes->topLevelItem(i);
+        if (row->text(0) == "runner") routes->setCurrentItem(row);
+    }
+    return routes;
 }
 
 void compareSetups(QWidget *parent, const QJsonObject &instance)

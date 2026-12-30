@@ -90,6 +90,48 @@ fn scope(path: &Path, intent: &Value, route: &Value, project: &Project) -> io::R
     ))
 }
 
+fn unbound(route: &Value) -> &'static str {
+    if route["place"] == "local" {
+        "unbound"
+    } else {
+        "unsupported place"
+    }
+}
+
+// Two identical workspace labels do not make a remote slot local. Use the
+// portable schema and an empty binding set, never the device's route book.
+pub(crate) fn example() -> io::Result<Value> {
+    let profile = resolve(
+        r#"schema = 1
+[layout.checks]
+axis = "columns"
+weights = [50, 50]
+panes = ["terminal", "changes"]
+[[route]]
+id = "desk"
+label = "Checks"
+place = "local"
+workspace = "release"
+entry = "terminal"
+layout = "checks"
+[[route]]
+id = "runner"
+label = "Checks"
+place = "lab"
+workspace = "release"
+entry = "terminal"
+layout = "checks"
+"#,
+    )?;
+    let rows: Vec<_> = profile.intent["route"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|route| json!({"route":route,"state":unbound(route),"project":null}))
+        .collect();
+    Ok(json!({"routes": rows}))
+}
+
 pub(crate) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
     let instance = client.instance();
     let projects = projects::catalog(client)?;
@@ -105,8 +147,8 @@ pub(crate) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
             let id = route["id"].as_str().unwrap();
             let prior = book.v1.get(id);
             let state = match prior {
-                _ if route["place"] != "local" => "unsupported place",
-                None => "unbound",
+                None => unbound(route),
+                Some(_) if route["place"] != "local" => "unsupported place",
                 Some(binding) => match catalog.get(&binding.project) {
                     None => "missing project",
                     Some(p) if binding.scope != scope(&file.path, &intent, route, p)? => {

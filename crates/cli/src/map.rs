@@ -104,6 +104,17 @@ fn print(data: &impl Serialize) -> io::Result<()> {
     Ok(())
 }
 
+pub(super) fn example() -> io::Result<serde_json::Value> {
+    let tree: Tree = serde_json::from_str(
+        r#"{"version":1,"entries":[
+        {"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kind":"local","name":"Notes"},
+        {"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","kind":"bay","name":"Checks","bay_id":"review"}
+    ]}"#,
+    )?;
+    tree.validate()?;
+    Ok(serde_json::to_value(tree)?)
+}
+
 fn import(path: &str, proof: Option<&str>) -> io::Result<()> {
     let path = std::path::absolute(path)?;
     let source = OpenOptions::new()

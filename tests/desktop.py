@@ -299,6 +299,28 @@ class Desktop(runtime.LocalDesk):
         self.assertFalse((self.root / 'notes.md').exists())
         self.assertFalse((self.root / '.gents').exists())
 
+    def test_guide_optional_examples_are_skippable_and_never_apply_preferences_or_links(self):
+        path = self.guide_profile()
+        profile = path.read_bytes()
+        source = self.cli('open', '--', '/bin/sh', '-i')
+        self.cli('send', source, data=b'echo untouched-draft')
+        original = self.status(source)
+        before = self.cli('journal')
+        for position in ('shortcuts', 'harness', 'remote', 'bay'):
+            with self.subTest(position=position):
+                revision = json.loads(self.cli('guide'))['revision']
+                self.cli('guide', 'set', revision, position)
+                self.first_use('resume-example-' + position)
+                self.assertEqual(json.loads(self.cli('guide'))['position'], 'done')
+                self.assertEqual(path.read_bytes(), profile)
+                self.assertEqual(self.cli('journal'), before)
+                self.assertIn('echo untouched-draft', self.cli('capture', source))
+                only, = json.loads(self.cli('list'))
+                self.assertEqual((only['pid'], only['target']), (original['pid'], original['target']))
+        for name in ('route-bindings', 'session-map'):
+            self.assertFalse((self.root / 'state/gentrix-desktop' / name).exists())
+        self.assertFalse((self.root / '.gents').exists())
+
     def test_killed_guide_rebuilds_only_the_sample_from_search(self):
         path = self.guide_profile()
         self.first_use('crash')

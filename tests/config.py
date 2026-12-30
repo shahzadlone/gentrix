@@ -41,6 +41,24 @@ class Config(unittest.TestCase):
         review = self.config('plan', '-', data=data)
         return self.config('apply', '-', review['plan'], data=data)
 
+    def test_practice_routes_and_bays_do_not_open_a_profile_library_or_position(self):
+        state = self.home / '.local/state/gentrix-desktop'
+        state.mkdir(parents=True, exist_ok=True)
+        for name in ('guide', 'route-bindings', 'session-map'):
+            (state / name).write_bytes(b'damaged')
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text('schema=1\n[workspace]\nstartup="private tool"\n')
+        def example(name):
+            return json.loads(sp.check_output([BIN / 'gentrix', 'guide', 'example', name],
+                                              cwd=self.home, env=self.env, timeout=4))
+        desk, runner = example('remote')['routes']
+        self.assertEqual(desk['route']['workspace'], runner['route']['workspace'])
+        self.assertEqual((desk['state'], runner['state']), ('unbound', 'unsupported place'))
+        self.assertIsNone(runner['project'])
+        self.assertEqual([r['kind'] for r in example('bay')['entries']], ['local', 'bay'])
+        self.assertEqual({p.name: p.read_bytes() for p in state.iterdir()},
+                         {name: b'damaged' for name in ('guide', 'route-bindings', 'session-map')})
+
     def test_guide_is_offline_private_and_cannot_rewind_another_window(self):
         def run(*args):
             return sp.run([BIN / 'gentrix', 'guide', *args], cwd=self.home, env=self.env,
@@ -55,7 +73,7 @@ class Config(unittest.TestCase):
         first = json.loads(saved.stdout)
         self.assertEqual(json.loads(run().stdout), first)
         prior = first
-        for name in ('changes', 'question', 'source', 'search'):
+        for name in ('changes', 'question', 'source', 'search', 'harness', 'remote', 'bay'):
             saved = json.loads(run('set', prior['revision'], name).stdout)
             self.assertEqual(saved['position'], name)
             self.assertNotEqual(run('set', prior['revision'], 'done').returncode, 0)

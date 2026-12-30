@@ -60,7 +60,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix desk [--local-font|--workspace-ui] [--remember] [--cwd PATH]  (initialize a clean local desk or review existing work)\n\
   gentrix tabs --workspace-ui  (includes private font family and built-in recovery shortcuts)\n\
   gentrix tabs --local-font | config desktop --local-font  (includes private font family)\n\
-  gentrix guide [set none|REV quiet|split|pair|changes|question|source|search|return|shortcuts|done]  (device only)\n\
+  gentrix guide [set none|REV quiet|split|pair|changes|question|source|search|return|shortcuts|harness|remote|bay|done]  (device only)\n\
+  gentrix guide example remote|bay  (built-in sample only; no connections or saved matches)\n\
   gentrix recovery-focus [save none|REV task:ID --target JSON | forget REV]  (device only)\n\
   gentrix archive review|save task:ID --target JSON  (local encrypted screen and recent history)\n\
   gentrix archive list | archive read|discard-review|discard ID  (offline)\n\

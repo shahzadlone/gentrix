@@ -3,9 +3,12 @@
 #include "colors.h"
 #include "fetch.h"
 #include "keys.h"
+#include "map_entries.h"
 #include "project_diff.h"
 #include "search.h"
 
+#include <QComboBox>
+#include <QHeaderView>
 #include <QDialog>
 #include <QJsonArray>
 #include <QLabel>
@@ -64,10 +67,12 @@ public:
         box->addLayout(nav);
         deskStyle(this, "QPushButton { padding: 0 8px; } QLabel#guideTitle { font-size: 20px; font-weight: 600; }"
                         "QPushButton#guideNext { background: palette(highlight); color: palette(highlighted-text); }");
-        connect(back, &QPushButton::clicked, this, [this] { moveTo(index - 1); });
+        connect(back, &QPushButton::clicked, this, [this] { moveTo(qMin(index - 1, chooser)); });
         connect(pause, &QPushButton::clicked, this, &QDialog::reject);
         connect(replay, &QPushButton::clicked, this, [this] { moveTo(0); });
-        connect(next, &QPushButton::clicked, this, [this] { moveTo(index + 1); });
+        connect(next, &QPushButton::clicked, this, [this] {
+            moveTo(index < chooser ? index + 1 : index == chooser ? example : steps.size());
+        });
         loading(true);
         open();
         fetch(this, {"guide"}, [this](const QJsonObject &state) {
@@ -86,6 +91,7 @@ private:
     void loading(bool busy)
     {
         next->setEnabled(!busy);
+        body->setEnabled(!busy);
         back->setEnabled(!busy && index > 0);
         replay->setEnabled(!busy && index > 0);
     }
@@ -122,8 +128,10 @@ private:
         }
         index = step;
         const auto position = steps.at(step);
-        const bool last = step + 1 == steps.size();
-        progress->setText(QString("Practice  %1 / %2").arg(step + 1).arg(steps.size()));
+        const bool last = step > chooser;
+        if (last) example = step;
+        if (!step) example = chooser + 1;
+        progress->setText(QString("Practice  %1 / %2").arg(qMin(step, chooser + 1) + 1).arg(chooser + 2));
         next->setText(last ? "Finish" : "Next");
         auto *page = new QWidget;
         auto *box = new QVBoxLayout(page);
@@ -167,7 +175,7 @@ private:
             box->addWidget(label("Reading a question does not answer it. No agent is connected in practice."));
         } else if (position == "source") {
             heading->setText("Follow the linked task");
-            caption->setText("In this example you linked build-42 to task:ace041. Search by task address to find the original Logs pane in Studio, not the one in Archive.");
+            caption->setText("Find linked tasks → Preview in Search shows the address you linked to build-42. It finds the original Logs pane in Studio, not the one in Archive. Jump checks the location again.");
             const Ticket source{origin.space, origin.tab, "ace041", other, origin.revision};
             const QJsonArray matches{
                 QJsonObject{{"space", source.space}, {"tab", "Archive"}, {"task", "ace040"}, {"purpose", "Logs"},
@@ -187,7 +195,73 @@ private:
             box->addWidget(practiceSearch("Shell", matches, origin));
         } else if (position == "return") {
             heading->setText("Back in Studio");
-            caption->setText("Notes is selected again. Logs stays beside it. A jump finds the same task, not a new shell with the same name.");
+            caption->setText("Notes is selected again. Logs stays beside it. Next shows one optional example. Choose Skip to finish here.");
+            auto *choice = new QComboBox;
+            choice->setObjectName("guideExamples");
+            choice->setAccessibleName("Optional example");
+            choice->addItems({"Shortcut import", "Agent tools", "Remote machine", "Bay Draft", "Skip"});
+            choice->setCurrentIndex(example - chooser - 1);
+            connect(choice, &QComboBox::currentIndexChanged, this, [this](int row) {
+                example = chooser + 1 + row;
+                next->setText(example == steps.size() ? "Finish" : "Next");
+            });
+            box->addWidget(choice);
+        } else if (position == "harness") {
+            heading->setText("Check an agent tool");
+            caption->setText("Installing Gents or OMP is not permission to start it. This sample asks for Gents when a space opens. Automatic agent launch needs a supported adapter.");
+            auto *result = label("Checking the sample startup choice…");
+            result->setObjectName("guideStartup");
+            box->addWidget(result);
+            fetch(result, {"config", "workspace"}, [result](const QJsonObject &data) {
+                const auto workspace = data["workspace"].toObject();
+                result->setText(data["mode"] == "unavailable" ?
+                    "Settings → Workspace\n" + workspace["startup"].toString() + " · " + workspace["environment"].toString() +
+                    " · unavailable\nNew spaces stay empty. No other program starts instead." :
+                    "Startup preview unavailable. Nothing started.");
+            }, "schema=1\n[workspace]\nauto_start=true\nstartup='agent:Gents'\nenvironment='Host'\n");
+            box->addWidget(label("For existing conversations, Gents sessions needs a configured local runtime. Practice does not check your installation or contact an agent."));
+        } else if (position == "remote" || position == "bay") {
+            const bool remote = position == "remote";
+            heading->setText(remote ? "Check a remote destination" : "Check a Bay reference");
+            caption->setText(remote ? "Both routes name the release workspace. Only the local one can use a project on this device. A remote route needs a verified machine connection, unavailable here." :
+                "A Bay Draft needs an isolated copy and a review of what may leave it. Bay hosting is unavailable here. A Session Map reference never starts a Bay or substitutes Host.");
+            auto *result = label("Checking the built-in example…");
+            result->setObjectName("guideReference");
+            box->addWidget(result);
+            fetch(result, {"guide", "example", position}, [result, box, remote](const QJsonObject &data) {
+                if (data[remote ? "routes" : "entries"].toArray().isEmpty()) {
+                    result->setText("Example unavailable. No destination was opened.");
+                    return;
+                }
+                // Selecting a row can polish the view before layout insertion.
+                // Parent it to the actual desk first so its palette is applied.
+                auto *page = result->parentWidget();
+                QWidget *sample;
+                if (remote) {
+                    sample = practiceRoutes(page, data["routes"].toArray());
+                    result->setText("Compare setups · lab is unsupported. The local desk still needs its own match. No connection was attempted.");
+                } else {
+                    auto *tree = new QTreeView(page);
+                    auto *model = new MapEntries(tree);
+                    model->load(data, {});
+                    tree->setModel(model);
+                    tree->setObjectName("guideBay");
+                    tree->setAccessibleName("Sample Session Map · Bay reference only");
+                    tree->setFocusPolicy(Qt::NoFocus);
+                    tree->setAttribute(Qt::WA_TransparentForMouseEvents);
+                    tree->setRootIsDecorated(false);
+                    tree->setMinimumHeight(105);
+                    tree->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+                    for (int column : {3, 4, 5}) tree->setColumnHidden(column, true);
+                    for (const auto &value : data["entries"].toArray()) {
+                        const auto entry = value.toObject();
+                        if (entry["kind"] == "bay") tree->setCurrentIndex(model->find(entry["id"].toString()));
+                    }
+                    result->setText("Session Map · Checks refers to the review Bay. No file was copied, shared or changed.");
+                    sample = tree;
+                }
+                box->insertWidget(box->indexOf(result), sample);
+            });
         } else {
             heading->setText("Preview shortcut import");
             caption->setText("Settings → Shortcuts reads bindings before you decide what to keep. This tmux example only reads a sample line. Your bindings stay as they are.");
@@ -220,7 +294,10 @@ private:
         announce(heading, heading->text());
     }
 
-    const QStringList steps{"split", "pair", "changes", "question", "source", "search", "return", "shortcuts"};
+    // The final examples are siblings, not prerequisites for one another.
+    const QStringList steps{"split", "pair", "changes", "question", "source", "search", "return", "shortcuts", "harness", "remote", "bay"};
+    const int chooser = steps.indexOf("return");
+    int example = chooser + 1;
     KeyTable *keys;
     GuideMap map;
     QString revision;

@@ -7204,6 +7204,72 @@ private slots:
             QTRY_VERIFY(button->hasFocus() && button->isEnabled());
             QTest::keyClick(button, Qt::Key_Return);
         };
+        if (mode.startsWith("resume-example-")) {
+            const auto name = mode.sliced(QString("resume-example-").size());
+            tour->resize(336, 345);
+            QTRY_VERIFY(next->isEnabled() && progress->text().contains("Resumed") && next->text() == "Finish");
+            auto *back = tour->findChild<QPushButton *>("guideBack");
+            const auto check = [&] {
+                QTRY_VERIFY(next->isEnabled() && next->hasFocus() && next->text() == "Finish");
+                QVERIFY(tour->width() <= 340 && next->visibleRegion().contains(next->rect().center()));
+                if (name == "harness") {
+                    auto *status = tour->findChild<QLabel *>("guideStartup");
+                    QVERIFY(status);
+                    QTRY_VERIFY(status->text().contains("agent:Gents · Host · unavailable"));
+                } else if (name == "remote") {
+                    QTRY_VERIFY(tour->findChild<QTreeWidget *>("setupRoutes"));
+                    auto *rows = tour->findChild<QTreeWidget *>("setupRoutes");
+                    QCOMPARE(rows->palette().base(), desk->palette().base());
+                    QCOMPARE(rows->palette().highlight(), desk->palette().highlight());
+                    QVERIFY(rows->currentItem());
+                    QCOMPARE(rows->currentItem()->text(1), "unsupported place");
+                    QCOMPARE(rows->currentItem()->text(2), "lab");
+                    QCOMPARE(rows->topLevelItem(0)->text(1), "unbound");
+                    QVERIFY(!tour->findChild<QPushButton *>("setupBind"));
+                } else if (name == "bay") {
+                    QTRY_VERIFY(tour->findChild<QTreeView *>("guideBay"));
+                    auto *bay = tour->findChild<QTreeView *>("guideBay");
+                    QCOMPARE(bay->palette().base(), desk->palette().base());
+                    QCOMPARE(bay->palette().highlight(), desk->palette().highlight());
+                    auto current = bay->currentIndex();
+                    QCOMPARE(current.siblingAtColumn(1).data().toString(), "bay");
+                    QVERIFY(current.siblingAtColumn(2).data().toString().contains("reference only"));
+                } else {
+                    auto *result = tour->findChild<QLabel *>("guideImport");
+                    QVERIFY(result);
+                    QTRY_VERIFY(result->text().contains("split.right"));
+                }
+            };
+            check();
+            if (!capture.isEmpty()) QVERIFY(tour->grab().save(capture + ".guide-" + name + ".png", "PNG"));
+            const auto pick = [&] {
+                QTest::keyClick(back, Qt::Key_Space);
+                QTRY_VERIFY(next->isEnabled() && tour->findChild<QComboBox *>("guideExamples"));
+                QVERIFY(next->visibleRegion().contains(next->rect().center()));
+            };
+            pick();
+            auto *choice = tour->findChild<QComboBox *>("guideExamples");
+            const QStringList names{"shortcuts", "harness", "remote", "bay"};
+            QCOMPARE(choice->currentIndex(), names.indexOf(name));
+            choice->setFocus();
+            QTest::keyClick(choice, Qt::Key_Home);
+            for (int i = 0; i < names.indexOf(name); ++i) QTest::keyClick(choice, Qt::Key_Down);
+            if (!capture.isEmpty()) QVERIFY(tour->grab().save(capture + ".guide-choices.png", "PNG"));
+            QTest::keyClick(choice, Qt::Key_Return);
+            check();
+            pick();
+            choice = tour->findChild<QComboBox *>("guideExamples");
+            choice->setFocus();
+            QTest::keyClick(choice, Qt::Key_End);
+            QCOMPARE(choice->currentText(), "Skip");
+            QCOMPARE(next->text(), "Finish");
+            QTest::keyClick(next, Qt::Key_Space);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(screen->hasFocus());
+            return;
+        }
         if (!resume) {
             QTRY_VERIFY(next->isEnabled() && next->accessibleDescription().contains("Ctrl+G"));
             auto *accessible = QAccessible::queryAccessibleInterface(next);
