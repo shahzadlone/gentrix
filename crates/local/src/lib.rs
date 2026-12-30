@@ -885,11 +885,20 @@ impl Channel {
         {
             sample.managed = None;
         }
-        if !supports("run.oom") {
+        let kernel = supports("run.oom");
+        if !kernel || !supports("run.oomd") {
+            let filter = |fact: &mut Option<ScopeOom>| {
+                if let Some(scope) = fact {
+                    scope.oomd = None;
+                    if !kernel || scope.kills.is_none() {
+                        *fact = None;
+                    }
+                }
+            };
             let strip = |program: &mut Program| {
-                program.workload_oom = None;
+                filter(&mut program.workload_oom);
                 if let Some(loss) = &mut program.owner_loss {
-                    loss.owner_oom = None;
+                    filter(&mut loss.owner_oom);
                 }
             };
             match &mut outcome {
@@ -906,12 +915,12 @@ impl Channel {
                 }
                 Outcome::Saved(Some(saved)) => {
                     for observed in &mut saved.observed_exits {
-                        observed.workload_oom = None;
+                        filter(&mut observed.workload_oom);
                     }
                 }
                 Outcome::Interrupted(record) => {
                     if let Some(exit) = &mut record.observed_exit {
-                        exit.workload_oom = None;
+                        filter(&mut exit.workload_oom);
                     }
                 }
                 _ => (),
@@ -1104,6 +1113,7 @@ impl Peer {
                         | "run.managed"
                         | "run.interruptions"
                         | "run.oom"
+                        | "run.oomd"
                         | "operation.finish"
                         | "shell.directory"
                         | "shell.split_directory"

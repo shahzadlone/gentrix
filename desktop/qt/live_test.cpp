@@ -15214,18 +15214,20 @@ private slots:
         auto *rows = dialog->findChild<QTreeWidget *>("recoveryTree");
         auto *details = dialog->findChild<QPlainTextEdit *>("recoveryDetails");
         const auto text = details->toPlainText();
-        QVERIFY2(text.contains("Kernel OOM kills: ") && text.contains("Victim PID unverified") && text.contains(panes[1]), qPrintable(text));
-        QVERIFY(!text.contains("systemd-oomd"));
+        const bool oomd = panes.first() == "--oomd-report";
+        QVERIFY2(text.contains("Victim PID unverified") && text.contains(panes[1]), qPrintable(text));
+        QCOMPARE(text.contains("Kernel OOM kills: "), !oomd);
+        QCOMPARE(text.contains("Targeted by systemd-oomd (memory pressure)"), oomd);
         dialog->findChild<QPushButton *>("checkRecovery")->click();
         QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog);
         auto *card = QApplication::activeModalWidget();
         auto *facts = card->findChild<QPlainTextEdit *>("recoveryEvidence");
         QTRY_VERIFY2(facts->toPlainText().contains(panes[1]), qPrintable(facts->toPlainText()));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
-        if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".kernel-oom.png", "PNG"));
+        if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + (oomd ? ".oomd.png" : ".kernel-oom.png"), "PNG"));
         card->close();
         rows->setCurrentItem(rows->topLevelItem(0)->child(1)->child(0));
-        QVERIFY(details->toPlainText().contains("Signal source unknown") && !details->toPlainText().contains("OOM"));
+        QVERIFY(details->toPlainText().contains("Signal source unknown") && !details->toPlainText().contains("OOM") && !details->toPlainText().contains("oomd"));
     }
 
     void recordedExit()
@@ -15981,7 +15983,7 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "dataHealth"});
     }
-    if (test.panes.size() == 2 && test.panes.first() == "--managed-oom")
+    if (test.panes.size() == 2 && (test.panes.first() == "--managed-oom" || test.panes.first() == "--oomd-report"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "managedOom"});
     if (test.panes.size() == 3 && test.panes.first() == "--recorded-exit")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recordedExit"});

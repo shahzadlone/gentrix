@@ -296,9 +296,10 @@ impl Document {
     }
 
     fn sealed(&self, observed_exit: ObservedExit) -> io::Result<ExitReceipt> {
-        if observed_exit.workload_oom.is_some_and(|e| {
-            observed_exit.code != -libc::SIGKILL || e.since_ms > e.observed_ms || e.kills.0 == 0
-        }) {
+        if observed_exit
+            .workload_oom
+            .is_some_and(|e| observed_exit.code != -libc::SIGKILL || !e.valid())
+        {
             return Err(invalid_store());
         }
         let mut digest = Sha256::new();

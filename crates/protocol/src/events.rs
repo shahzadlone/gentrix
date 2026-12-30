@@ -9,14 +9,49 @@ record!(EventCursor {
 });
 // An observation about one cgroup lifetime, not proof of who killed a
 // particular PID. The containing target supplies the boot and run.
-record!(ScopeOom {
-    invocation: InvocationId,
-    device: Revision,
-    inode: Revision,
-    since_ms: Revision,
-    observed_ms: Revision,
-    kills: Revision,
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ScopeOom {
+    pub invocation: InvocationId,
+    pub device: Revision,
+    pub inode: Revision,
+    pub since_ms: Revision,
+    pub observed_ms: Revision,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kills: Option<Revision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oomd: Option<OomdReport>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum OomdReason {
+    MemoryPressure,
+    MemoryUsed,
+}
+record!(OomdReport {
+    received_ms: Revision,
+    reason: OomdReason
 });
+
+impl ScopeOom {
+    pub fn valid(&self) -> bool {
+        self.since_ms <= self.observed_ms
+            && (self.kills.is_some() || self.oomd.is_some())
+            && self.kills != Some(Revision(0))
+            && self
+                .oomd
+                .is_none_or(|r| r.recent(self.since_ms, self.observed_ms))
+    }
+}
+
+impl OomdReport {
+    // The broadcast has no timestamp of its own. Associate only a receipt
+    // in the pinned lifetime and immediately before the loss observation.
+    pub fn recent(self, start: Revision, end: Revision) -> bool {
+        (start..=end).contains(&self.received_ms) && end.0 - self.received_ms.0 <= 5000
+    }
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

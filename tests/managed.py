@@ -297,6 +297,127 @@ x = bytearray(40 * 1024 * 1024)
             sp.run([BIN / 'gentrix-qt-test', '--managed-oom', invocation], cwd=self.root, env=env, check=True, timeout=20)
             self.assertEqual(self.cli('list'), '[]')
 
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_PRIVATE_MOUNTS') == '1', 'requires private user/mount namespaces and dbus-python')
+    def test_oomd_report_requires_the_bus_owner_a_broadcast_and_the_exact_live_scope(self):
+        import ctypes
+        import dbus
+        import time
+        # Put all peers in the same user namespace: each verifies the
+        # other's executable through /proc. Never mount in the caller's.
+        namespaces = [os.readlink('/proc/self/ns/' + kind) for kind in ('mnt', 'user')]
+        if 'GENTRIX_TEST_PARENT_NS' not in os.environ:
+            sp.run(['unshare', '--map-current-user', '--mount', '--propagation', 'private', '--keep-caps',
+                    '/usr/bin/python3', '-B', __file__, 'Managed.' + self._testMethodName],
+                   env=dict(os.environ, GENTRIX_TEST_PARENT_NS=json.dumps(namespaces)), check=True, timeout=45)
+            return
+        for parent, child in zip(json.loads(os.environ['GENTRIX_TEST_PARENT_NS']), namespaces, strict=True):
+            self.assertNotEqual(parent, child)
+        self.assertNotEqual(os.getuid(), 0)
+        stop(self.node)
+        stop(self.keeper)
+        socket = self.root / 'private-bus'
+        bus = sp.Popen(['dbus-daemon', '--session', '--nofork', '--print-address=1',
+                        '--address=unix:path=' + str(socket)], env=self.env, cwd=self.root,
+                       stdin=sp.DEVNULL, stdout=sp.PIPE)
+        self.addCleanup(stop, bus)
+        address = bus.stdout.readline().decode().strip()
+        self.assertTrue(address.startswith('unix:path=' + str(socket)))
+        issuer, unrelated = (dbus.bus.BusConnection(address) for _ in range(2))
+        for peer in (issuer, unrelated):
+            self.addCleanup(peer.close)
+        name = 'org.freedesktop.oom1'
+        self.assertEqual(issuer.request_name(name), dbus.bus.REQUEST_NAME_REPLY_PRIMARY_OWNER)
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.mount(os.fsencode(socket), b'/run/dbus/system_bus_socket', None, 4096, None):
+            raise OSError(ctypes.get_errno(), 'private bus bind mount')
+        self.env['DBUS_SYSTEM_BUS_ADDRESS'] = 'unix:path=/nonexistent/ignored'
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        panes = [self.launch('--', '/bin/cat') for _ in range(3)]
+        jobs = [self.status(pane) for pane in panes]
+        owner = json.loads(self.cli('memory', panes[2]))['managed']['ownerPid']
+        groups = [leaf(job['pid']) for job in jobs[:2]] + [leaf(owner)]
+        paths = ['/' + str(unit.relative_to('/sys/fs/cgroup')) for unit in groups]
+        invocations = [sp.check_output(['systemctl', '--user', 'show', unit.name, '-p', 'InvocationID', '--value'], text=True, timeout=3).strip()
+                       for unit in groups]
+        daemon = dbus.Interface(issuer.get_object('org.freedesktop.DBus', '/org/freedesktop/DBus', introspect=False), 'org.freedesktop.DBus')
+        monitors = [client for client in daemon.ListNames() if client.startswith(':') and daemon.GetConnectionUnixProcessID(client) == self.keeper.pid]
+        self.assertEqual(len(monitors), 1)
+        monitor, = monitors
+        def emit(peer, path, reason='memory-pressure', directed=False):
+            signal = dbus.lowlevel.SignalMessage('/org/freedesktop/oom1', 'org.freedesktop.oom1.Manager', 'Killed')
+            if directed:
+                signal.set_destination(monitor)
+            signal.append(path, reason, signature='ss')
+            peer.send_message(signal)
+            peer.flush()
+        def barrier(peer):
+            peer.call_blocking(monitor, '/org/freedesktop/oom1', 'org.freedesktop.DBus.Peer', 'Ping', '', (), timeout=3)
+        prior = json.loads(self.cli('events'))['resume']
+        # The broker filters the wrong sender on broadcast. Unicasts bypass
+        # that rule. Even the genuine owner must broadcast with a known reason.
+        barrier(issuer)
+        emit(unrelated, paths[1])
+        emit(unrelated, paths[1], directed=True)
+        barrier(unrelated)
+        emit(issuer, paths[1], directed=True)
+        emit(issuer, paths[1], 'unknown')
+        emit(issuer, paths[1] + '/child')
+        emit(issuer, paths[1].rsplit('/', 1)[0])
+        emit(issuer, '/another/' + groups[1].name)
+        emit(issuer, paths[0], 'memory-used')
+        barrier(issuer)
+        # The broker binding, not the first issuer's unique name, governs
+        # subsequent receipts. Only the latest report for a survivor applies.
+        issuer.release_name(name)
+        self.assertEqual(unrelated.request_name(name), dbus.bus.REQUEST_NAME_REPLY_PRIMARY_OWNER)
+        issuer, unrelated = unrelated, issuer
+        emit(unrelated, paths[1])
+        barrier(unrelated)
+        before = time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1_000_000
+        emit(issuer, paths[0])
+        emit(issuer, paths[2], 'memory-used')
+        barrier(issuer)
+        self.assertTrue(all(p['exit'] is None and 'workloadOom' not in p for p in json.loads(self.cli('events'))['snapshot']['programs']))
+        for pane, job in zip(panes[:2], jobs):
+            self.kill_unit('work', job['target'], [job['pid']])
+            self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], -signal.SIGKILL)
+        # Once the workload is gone, no report may upgrade its unknown signal.
+        emit(issuer, paths[1])
+        barrier(issuer)
+        cut = json.loads(self.cli('events'))
+        self.kill_unit('owner', jobs[2]['target'], [owner])
+        self.cli('events', '--after', cut['resume'], '--wait', '3000')
+        now = {p['target']['pane']: p for p in json.loads(self.cli('events'))['snapshot']['programs']}
+        self.assertNotIn('workloadOom', now[panes[1]])
+        self.assertIsNone(now[panes[2]]['exit'])
+        self.assertNotIn('workloadOom', now[panes[2]])
+        workload = now[panes[0]]['workloadOom']
+        terminal = now[panes[2]]['ownerLoss']['ownerOom']
+        for fact, index, reason in [(workload, 0, 'memory-pressure'), (terminal, 2, 'memory-used')]:
+            self.assertEqual(fact['invocation'], invocations[index])
+            self.assertEqual(fact['oomd']['reason'], reason)
+            self.assertGreaterEqual(int(fact['oomd']['receivedMs']), before)
+            self.assertLessEqual(int(fact['oomd']['receivedMs']), int(fact['observedMs']))
+            self.assertNotIn('kills', fact)
+        explained = json.loads(self.cli('events', '--after', prior, '--explain'))['explanations']
+        for reason in ('memory pressure', 'memory and swap use'):
+            self.assertTrue(any('Targeted by systemd-oomd (' + reason + ')' in e['scope'] for e in explained))
+        legacy = events.Events.connect(self, ['events.subscribe', 'run.oom', 'run.managed', 'run.interruptions'])
+        self.assertNotIn('oomd', json.dumps(legacy(observe={'tab': None})['observation']['programs']))
+        self.cli('journal')
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        first, second = json.loads(self.cli('saved'))['checkpoint']['observedExits']
+        self.assertEqual(first['workloadOom'], workload)
+        self.assertNotIn('workloadOom', second)
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(capture).resolve()))
+            sp.run([BIN / 'gentrix-qt-test', '--oomd-report', invocations[0]], cwd=self.root, env=env, check=True, timeout=20)
+            self.assertEqual(self.cli('list'), '[]')
+
     def test_loss_after_exit_keeps_observed_result(self):
         pane = self.launch('--', '/bin/sh', '-c', 'exit 22')
         final = json.loads(self.cli('wait', pane, '3'))

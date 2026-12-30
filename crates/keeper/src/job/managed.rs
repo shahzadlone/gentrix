@@ -1,6 +1,7 @@
 //! A separate instance of this executable owns the PTY, parser and grants.
 //! Another, independently budgeted scope execs the requested program. No
 //! workload argv is sent to the unit manager and no socket is published.
+mod oomd;
 use super::*;
 use crate::events::Feed;
 use gentrix_local::{
@@ -191,6 +192,7 @@ pub(crate) fn start(
             ready.owner_invocation,
             at,
         )
+        .map(oomd::Scope::register)
     });
     let work_watch = ready_ms.and_then(|at| {
         OomWatch::pin(
@@ -200,6 +202,7 @@ pub(crate) fn start(
             ready.work_invocation,
             at,
         )
+        .map(oomd::Scope::register)
     });
     thread::Builder::new()
         .name("pty-supervisor".into())
@@ -252,37 +255,38 @@ pub(crate) fn start(
 // necessarily reaped or reported an exit. Only its wait can establish -9.
 fn next_notice(
     notices: &mut OwnerPipe,
-    work: &mut Option<OomWatch>,
+    work: Option<&oomd::Scope>,
     pidfd: &File,
-    observed: &mut Option<ScopeOom>,
+    sampled: &mut Option<Option<Revision>>,
 ) -> io::Result<Notice> {
     let fd = |fd| libc::pollfd {
         fd,
         events: libc::POLLIN,
         revents: 0,
     };
-    while work.is_some() {
-        let mut fds = [fd(notices.as_fd().as_raw_fd()), fd(pidfd.as_raw_fd())];
-        // SAFETY: the socket and leader pidfd stay borrowed throughout poll.
-        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, -1) } < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
+    if let Some(scope) = work
+        && sampled.is_none()
+    {
+        loop {
+            let mut fds = [fd(notices.as_fd().as_raw_fd()), fd(pidfd.as_raw_fd())];
+            // SAFETY: the socket and leader pidfd stay borrowed throughout poll.
+            if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, -1) } < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error);
             }
-            return Err(error);
-        }
-        if fds[1].revents != 0 {
-            *observed = work.take().and_then(finish);
-        }
-        if fds[0].revents != 0 {
-            return notices.receive();
+            if fds[1].revents != 0 {
+                *sampled = Some(scope.watch.kernel_delta());
+                break;
+            }
+            if fds[0].revents != 0 {
+                return notices.receive();
+            }
         }
     }
     notices.next_record()
-}
-
-fn finish(watch: OomWatch) -> Option<ScopeOom> {
-    watch.finish(|| crate::desk::clock().ok())
 }
 
 fn observe(
@@ -291,22 +295,24 @@ fn observe(
     feed: &Feed,
     done: &Watch,
     mut last_contact_ms: Option<Revision>,
-    owner: Option<OomWatch>,
-    (mut work, pidfd): (Option<OomWatch>, &File),
+    owner: Option<Arc<oomd::Scope>>,
+    (mut work, pidfd): (Option<Arc<oomd::Scope>>, &File),
 ) {
     let mut observed = None;
-    while let Ok(notice) = next_notice(&mut notices, &mut work, pidfd, &mut observed) {
+    let mut sampled = None;
+    while let Ok(notice) = next_notice(&mut notices, work.as_deref(), pidfd, &mut sampled) {
         last_contact_ms = crate::desk::clock().ok();
         if let Some(mut program) = notice.program {
             if program.target != target {
                 break;
             }
-            if program.exit == Some(-libc::SIGKILL) {
-                if let Some(watch) = work.take() {
-                    observed = finish(watch);
-                }
-                program.workload_oom = observed;
+            if let Some(code) = program.exit
+                && let Some(scope) = work.take()
+                && code == -libc::SIGKILL
+            {
+                observed = scope.finish(sampled.unwrap_or_else(|| scope.watch.kernel_delta()));
             }
+            program.workload_oom = observed;
             feed.program(program);
         }
         let mut progress = done.0.lock().unwrap();
@@ -319,7 +325,7 @@ fn observe(
         progress.eof = notice.eof;
         done.1.notify_all();
     }
-    let owner_oom = owner.and_then(finish);
+    let owner_oom = owner.and_then(|scope| scope.finish(scope.watch.kernel_delta()));
     let observed_ms = crate::desk::clock().ok();
     feed.owner_lost(
         target,

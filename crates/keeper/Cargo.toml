@@ -12,5 +12,6 @@ gentrix-local.workspace = true
 gentrix-terminal.workspace = true
 sha2.workspace = true
 libc.workspace = true
+libloading = "0.9"
 serde.workspace = true
 serde_json.workspace = true

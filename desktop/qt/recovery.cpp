@@ -33,7 +33,15 @@ QString scopeEvidence(const QJsonObject &record)
     QString text;
     auto append = [&text](const QString &label, const QJsonObject &event) {
         if (event.isEmpty()) return;
-        text += "\n" + label + " scope · Kernel OOM kills: " + event["kills"].toString() + " · Victim PID unverified" +
+        text += "\n" + label + " scope";
+        if (event["kills"].isString()) text += " · Kernel OOM kills: " + event["kills"].toString();
+        const auto report = event["oomd"].toObject();
+        if (!report.isEmpty()) {
+            const auto reason = report["reason"].toString();
+            const QString why = reason == "memory-pressure" ? "memory pressure" : reason == "memory-used" ? "memory and swap use" : "reason unknown";
+            text += " · Targeted by systemd-oomd (" + why + ")\nReport received " + report["receivedMs"].toString() + " ms since boot";
+        }
+        text += QString(" · Victim PID unverified") +
                 "\nInvocation: " + event["invocation"].toString() + " · Cgroup: " + event["device"].toString() + ":" + event["inode"].toString() +
                 "\nObserved between " + event["sinceMs"].toString() + " and " + event["observedMs"].toString() + " ms since boot";
     };

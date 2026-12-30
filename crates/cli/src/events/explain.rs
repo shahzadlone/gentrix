@@ -37,8 +37,28 @@ fn process(program: Program) -> String {
     ] {
         if let Some(fact) = fact {
             use std::fmt::Write;
-            write!(text, "\n{name} scope · Kernel OOM kills: {} · Invocation {} · {}–{} ms since boot · Victim PID unverified",
-                fact.kills.0, fact.invocation, fact.since_ms.0, fact.observed_ms.0).unwrap();
+            write!(text, "\n{name} scope").unwrap();
+            if let Some(kills) = fact.kills {
+                write!(text, " · Kernel OOM kills: {}", kills.0).unwrap();
+            }
+            if let Some(report) = fact.oomd {
+                let reason = match report.reason {
+                    OomdReason::MemoryPressure => "memory pressure",
+                    OomdReason::MemoryUsed => "memory and swap use",
+                };
+                write!(
+                    text,
+                    " · Targeted by systemd-oomd ({reason}) · Report received {} ms since boot",
+                    report.received_ms.0
+                )
+                .unwrap();
+            }
+            write!(
+                text,
+                " · Invocation {} · {}–{} ms since boot · Victim PID unverified",
+                fact.invocation, fact.since_ms.0, fact.observed_ms.0
+            )
+            .unwrap();
         }
     }
     text

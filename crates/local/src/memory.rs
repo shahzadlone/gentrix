@@ -173,6 +173,7 @@ fn pin_unit(path: &str, id: GroupId) -> Option<File> {
 /// counters only through the directory pinned before guest exec.
 pub struct OomWatch {
     events: File,
+    path: String,
     invocation: InvocationId,
     id: GroupId,
     since_ms: Revision,
@@ -209,6 +210,7 @@ impl OomWatch {
         let baseline = Self::kills(&events)?;
         Some(Self {
             events,
+            path: path.to_owned(),
             invocation,
             id,
             since_ms,
@@ -225,20 +227,35 @@ impl OomWatch {
         number(entry(std::str::from_utf8(&buf[..n]).ok()?, "oom_kill")?)
     }
 
-    pub fn finish(self, clock: impl FnOnce() -> Option<Revision>) -> Option<ScopeOom> {
+    pub fn named(&self, absolute: &str) -> bool {
+        absolute.strip_prefix('/') == Some(self.path.as_str())
+    }
+
+    pub fn still_pinned(&self) -> bool {
+        pin_unit(&self.path, self.id).is_some()
+    }
+
+    pub fn kernel_delta(&self) -> Option<Revision> {
         let kills = Self::kills(&self.events)?.checked_sub(self.baseline)?;
-        let observed_ms = clock()?;
-        if kills == 0 || observed_ms < self.since_ms {
-            return None;
-        }
-        Some(ScopeOom {
+        (kills != 0).then_some(Revision(kills))
+    }
+
+    pub fn finish(
+        &self,
+        observed_ms: Revision,
+        kills: Option<Revision>,
+        report: Option<OomdReport>,
+    ) -> Option<ScopeOom> {
+        let event = ScopeOom {
             invocation: self.invocation,
             device: self.id.0,
             inode: self.id.1,
             since_ms: self.since_ms,
             observed_ms,
-            kills: Revision(kills),
-        })
+            kills,
+            oomd: report.filter(|r| r.recent(self.since_ms, observed_ms)),
+        };
+        event.valid().then_some(event)
     }
 }
 

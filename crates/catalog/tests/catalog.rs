@@ -145,7 +145,8 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
         inode: Revision(42),
         since_ms: Revision(1),
         observed_ms: Revision(2),
-        kills: Revision(1),
+        kills: Some(Revision(1)),
+        oomd: None,
     };
     let scoped = |event| ObservedExit {
         workload_oom: Some(event),
@@ -153,7 +154,7 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
     };
     for invalid in [
         ScopeOom {
-            kills: Revision(0),
+            kills: Some(Revision(0)),
             ..scope
         },
         ScopeOom {
@@ -163,6 +164,36 @@ fn exit_and_drain_only_advance_the_matching_published_opening() {
     ] {
         assert!(db.observe_exit(op, scoped(invalid)).is_err());
     }
+    let report = OomdReport {
+        received_ms: Revision(2),
+        reason: OomdReason::MemoryPressure,
+    };
+    for (at, end) in [(0, 2), (3, 2), (2, 5003)] {
+        let stale = ScopeOom {
+            kills: None,
+            oomd: Some(OomdReport {
+                received_ms: Revision(at),
+                ..report
+            }),
+            observed_ms: Revision(end),
+            ..scope
+        };
+        assert!(db.observe_exit(op, scoped(stale)).is_err());
+    }
+    assert!(
+        db.observe_exit(
+            op,
+            scoped(ScopeOom {
+                kills: None,
+                ..scope
+            })
+        )
+        .is_err()
+    );
+    let scope = ScopeOom {
+        oomd: Some(report),
+        ..scope
+    };
     db.observe_exit(op, scoped(scope)).unwrap();
     assert!(
         db.observe_exit(

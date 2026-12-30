@@ -236,6 +236,7 @@ dependencies = [
  "gentrix-protocol",
  "gentrix-terminal",
  "libc",
+ "libloading",
  "serde",
  "serde_json",
  "sha2",
