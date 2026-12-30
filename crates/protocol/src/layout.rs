@@ -488,6 +488,12 @@ record!(LaterDecision {
     effect: LaterEffect,
 });
 
+record!(ObservedExit {
+    target: Target,
+    code: i32,
+    drained: bool,
+});
+
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct InterruptedEvidence {
@@ -499,6 +505,8 @@ pub struct InterruptedEvidence {
     pub launch_operation: Option<OperationId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub later: Option<LaterDecision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_exit: Option<ObservedExit>,
 }
 
 /// Read-only evidence. Stored layout never confers live execution authority.
@@ -511,4 +519,6 @@ pub struct SavedLayout {
     pub layout: Layout,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub later: Vec<LaterDecision>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub observed_exits: Vec<ObservedExit>,
 }

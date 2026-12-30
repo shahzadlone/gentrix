@@ -202,8 +202,23 @@ QString laterStatus(const QJsonObject &decision)
     return "Request unresolved";
 }
 
-QString laterFacts(const QJsonObject &decision)
+QString exitStatus(const QJsonObject &observation)
 {
+    const auto code = observation["code"].toInteger();
+    return code < 0 ? QString("Leader ended by signal %1").arg(-code) : QString("Leader exited (%1)").arg(code);
+}
+
+QString exitFacts(const QJsonObject &observation)
+{
+    if (observation.isEmpty()) return "Leader exit and final output: unknown.";
+    QString text = exitStatus(observation) + (observation["drained"].toBool() ? " · Output drained" : " · Final output unknown");
+    if (observation["code"].toInteger() < 0) text += "\nSignal source unknown.";
+    return text;
+}
+
+QString laterFacts(const QJsonObject &decision, const QJsonObject &observation)
+{
+    if (decision.isEmpty()) return exitFacts(observation);
     const auto effect = decision["effect"];
     const auto exit = effect.toObject()["removed"].toObject()["exit"];
     QString text = (effect == "unresolved" ? "At this revision: " : "After this snapshot: ")
@@ -213,9 +228,9 @@ QString laterFacts(const QJsonObject &decision)
                                        : "\nOutput drained before removal. Exit code not recorded.");
     if (effect == "unresolved")
         text += "\nNo receipt. Dispatch and delivery are unknown.";
-    if (effect.toObject()["signal"] == "exited")
+    if (observation.isEmpty() && effect.toObject()["signal"] == "exited")
         return text + "\nLeader already exited at review. Exit code and final output unknown.";
-    return text + "\nLeader exit and final output: unknown.";
+    return text + "\n" + exitFacts(observation);
 }
 
 // These rows have no live Page, terminal view, client or operation channel.
@@ -223,11 +238,11 @@ struct Evidence final : QTreeWidgetItem {
     using QTreeWidgetItem::QTreeWidgetItem;
     QJsonObject tab;
     QString pane, task, detail, boundary, project;
-    QJsonObject target, later;
+    QJsonObject target, later, observed;
 
     bool canReview() const
     {
-        return !task.isEmpty() && !tab.isEmpty() && !tab.contains("end") && later.isEmpty();
+        return !task.isEmpty() && !tab.isEmpty() && !tab.contains("end") && later.isEmpty() && observed.isEmpty();
     }
 
     void identify(const QJsonObject &target, const QJsonObject &binding)
@@ -357,7 +372,7 @@ public:
     RecoveryCard(QWidget *parent, const Evidence &item, const QJsonObject &checkpoint, const QJsonObject &owner)
         : QDialog(parent), instance(owner), project(item.project), serial(checkpoint["serial"].toString()),
           saved(checkpoint["savedUnixMs"].toString()), fallback(checkpoint["fallback"].toBool()),
-          key{{"task", item.task}, {"target", item.target}, {"serial", serial}}, later(item.later)
+          key{{"task", item.task}, {"target", item.target}, {"serial", serial}}, later(item.later), observed(item.observed)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -423,7 +438,8 @@ private:
             refresh->setEnabled(true);
             const auto record = data["evidence"].toObject();
             if (data["instance"] != instance || record["key"] != key || record["savedUnixMs"] != saved ||
-                record["fallback"] != fallback || record["project"].toString() != project || record["later"].toObject() != later) {
+                record["fallback"] != fallback || record["project"].toString() != project || record["later"].toObject() != later ||
+                record["observedExit"].toObject() != observed) {
                 details->setPlainText(data["refused"] == "stale" ?
                     "The keeper or checkpoint changed. Only the original snapshot is available here. No launch requested." :
                     "Unable to verify this snapshot. The host, storage or evidence service may be unavailable. No launch requested.");
@@ -433,7 +449,7 @@ private:
             const auto removal = placement["removed"].toObject();
             const auto op = record["launchOperation"].toString();
             const QString state = !later.isEmpty() ? laterStatus(later) : !removal.isEmpty() ? "Removed" :
-                                  placement.contains("ended") ? "End recorded" : "Interrupted";
+                                  placement.contains("ended") ? "End recorded" : observed.isEmpty() ? "Interrupted" : "Exit observed";
             QString text = "Process · " + state + " · Not attached\nOriginal keeper: " + key["target"].toObject()["instance"].toObject()["keeper"].toString();
             text += op.isEmpty() ? "\nLaunch receipt: unknown. No unique matching record." : "\nLaunch recorded · Operation " + op;
             if (!removal.isEmpty()) {
@@ -444,11 +460,11 @@ private:
                     text += "\nEnd recorded: " + placement["ended"].toString();
                 else if (placement.contains("parked"))
                     text += "\nParked at save time: " + placement["parked"].toString();
-                text += later.isEmpty() ? "\nLeader exit and final output: unknown." : "\n" + laterFacts(later);
+                text += "\n" + laterFacts(later, observed);
             }
             text += "\n\nWorkspace · Local check\n";
             if (project.isEmpty()) {
-                text += "No adopted project. Original working folder not recorded.";
+                text += "No adopted project. Inspect Recovery folder for a separately saved location.";
             } else {
                 text += "Project: " + project + "\nRecorded root: " + data["root"].toString("unavailable") + "\n";
                 const auto state = data["rootState"].toString();
@@ -470,7 +486,7 @@ private:
     const QJsonObject instance;
     const QString project, serial, saved;
     const bool fallback;
-    const QJsonObject key, later;
+    const QJsonObject key, later, observed;
     QJsonObject checked;
     QString root;
     QPushButton *file = new QPushButton("Check one file…");
@@ -590,7 +606,7 @@ public:
         time->setObjectName("recoveryTime");
         time->setWordWrap(true);
         box->addWidget(time);
-        auto *boundary = new QLabel("Different keeper · No jobs restarted. Only removed panes have recorded exit results. "
+        auto *boundary = new QLabel("Different keeper · No jobs restarted. A recorded leader exit does not prove what its children did. "
                                     "Check external actions with their issuer before repeating them.");
         boundary->setWordWrap(true);
         box->addWidget(boundary);
@@ -674,7 +690,7 @@ public:
             if (item && !item->task.isEmpty())
                 QApplication::clipboard()->setText("task:" + item->task);
         });
-        populate(layout, checkpoint["later"].toArray());
+        populate(layout, checkpoint["later"].toArray(), checkpoint["observedExits"].toArray());
         connect(rows, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *current) {
             const auto *item = static_cast<Evidence *>(current);
             if (!item)
@@ -726,9 +742,13 @@ public:
     }
 
 private:
-    void populate(const QJsonObject &layout, const QJsonArray &later)
+    void populate(const QJsonObject &layout, const QJsonArray &later, const QJsonArray &exits)
     {
-        QHash<QString, QJsonObject> decisions;
+        QHash<QString, QJsonObject> decisions, observations;
+        for (const auto &value : exits) {
+            const auto fact = value.toObject();
+            observations.insert(fact["target"].toObject()["pane"].toString(), fact);
+        }
         for (const auto &value : later) {
             const auto decision = value.toObject();
             decisions.insert(decision["target"].toObject()["pane"].toString(), decision);
@@ -771,13 +791,13 @@ private:
                 auto *item = new Evidence(group, {"Pane " + target["pane"].toString().left(8) + " · " + position});
                 item->tab = tab;
                 item->later = decisions.value(target["pane"].toString());
-                item->detail = group->detail;
-                if (item->later.isEmpty()) {
-                    item->detail += "\nLeader exit and final output: unknown.";
-                } else {
+                const auto observed = observations.value(target["pane"].toString());
+                if (observed["target"] == target) item->observed = observed;
+                item->detail = group->detail + "\n" + laterFacts(item->later, item->observed);
+                if (!item->later.isEmpty() || !item->observed.isEmpty()) {
                     group->setText(0, "Tab " + id.left(8) + " · " + state + " at save time");
-                    item->setText(0, laterStatus(item->later) + " · " + item->text(0));
-                    item->detail += "\n" + laterFacts(item->later);
+                    const auto label = !item->later.isEmpty() ? laterStatus(item->later) : exitStatus(item->observed);
+                    item->setText(0, label + " · " + item->text(0));
                 }
                 item->identify(target, bindings.value(target["run"].toString()));
                 return item;

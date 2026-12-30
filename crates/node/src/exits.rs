@@ -1,0 +1,147 @@
+//! Positive observations only. A disconnected subscription, missing PID or
+//! stop receipt is never an exit. A fresh cut recovers a compacted interval.
+use super::*;
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub(super) struct Ledger {
+    // A program can finish before its launch receipt reaches the writer.
+    // Only the exact published opening may make a buffered fact durable.
+    live: HashMap<RunId, Entry>,
+    prior: HashMap<RunId, ObservedExit>,
+}
+
+#[derive(Default)]
+struct Entry {
+    opening: Option<(Target, OperationId)>,
+    observed: Option<ObservedExit>,
+}
+
+impl Ledger {
+    pub fn restore(
+        &mut self,
+        target: Target,
+        operation: OperationId,
+        fact: Option<ObservedExit>,
+        current: Instance,
+    ) -> io::Result<()> {
+        if target.instance == current {
+            if self
+                .live
+                .insert(
+                    target.run,
+                    Entry {
+                        opening: Some((target, operation)),
+                        observed: fact,
+                    },
+                )
+                .is_some()
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        } else if let Some(fact) = fact {
+            self.prior.insert(target.run, fact);
+        }
+        Ok(())
+    }
+
+    pub fn opened(
+        &mut self,
+        db: &mut Catalog,
+        target: Target,
+        operation: OperationId,
+    ) -> io::Result<()> {
+        let entry = self.live.entry(target.run).or_default();
+        if entry.opening.is_some_and(|old| old != (target, operation)) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        if entry.opening.is_none() {
+            entry.opening = Some((target, operation));
+            if let Some(fact) = entry.observed {
+                db.observe_exit(operation, fact)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn record(&mut self, db: &mut Catalog, fact: ObservedExit) -> io::Result<()> {
+        let entry = self.live.entry(fact.target.run).or_default();
+        if let Some(old) = entry.observed {
+            if old.target != fact.target || old.code != fact.code {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            if old.drained || !fact.drained {
+                return Ok(());
+            }
+        }
+        if let Some((target, operation)) = entry.opening {
+            if target != fact.target {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            db.observe_exit(operation, fact)?;
+        }
+        entry.observed = Some(fact);
+        Ok(())
+    }
+
+    pub fn previous(&self, target: Target) -> Option<ObservedExit> {
+        self.prior
+            .get(&target.run)
+            .filter(|f| f.target == target)
+            .copied()
+    }
+}
+
+fn fact(program: Program) -> Option<ObservedExit> {
+    Some(ObservedExit {
+        target: program.target,
+        code: program.exit?,
+        drained: program.eof,
+    })
+}
+
+pub(super) fn follow(mut peer: Peer, queue: mpsc::SyncSender<Work>) -> io::Result<()> {
+    let mut cursor = None;
+    loop {
+        let action = match cursor {
+            None => Action::Observe { tab: None },
+            Some(after) => Action::FollowEvents { after },
+        };
+        let send = |program| -> io::Result<()> {
+            if let Some(exit) = fact(program) {
+                queue
+                    .send(Work::Exit(exit))
+                    .map_err(|_| io::ErrorKind::BrokenPipe)?;
+            }
+            Ok(())
+        };
+        match peer.call(action, &[])? {
+            Outcome::Observation(cut)
+                if cursor.is_none() && cut.layout.instance == peer.instance =>
+            {
+                for program in cut.programs {
+                    send(program)?;
+                }
+                cursor = Some(cut.cursor);
+            }
+            Outcome::Events {
+                cursor: next,
+                events,
+            } if cursor.is_some_and(|prior| {
+                next.keeper == prior.keeper && next.sequence > prior.sequence
+            }) =>
+            {
+                for event in events {
+                    if let Activity::Program(program) | Activity::Opened { program, .. } =
+                        event.activity
+                    {
+                        send(program)?;
+                    }
+                }
+                cursor = Some(next);
+            }
+            Outcome::Refused(Refusal::Gap) if cursor.is_some() => cursor = None,
+            _ => return Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+}

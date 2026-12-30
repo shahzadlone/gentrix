@@ -316,6 +316,11 @@ class Desktop(runtime.LocalDesk):
                 self.assertEqual([s['pane'] for s in receipt['changed']['stops']], [original, right])
                 checkpoint['later'] = sorted([dict(operation=operation, target=t, effect='ended')
                                               for t in [tab['root'], location['target']]], key=lambda d: d['target']['pane'])
+                checkpoint['observedExits'] = []
+                for pane in [original, right]:
+                    final = json.loads(self.cli('wait', pane, '3'))
+                    self.assertEqual((final['exit'], final['eof']), (-15, True))
+                    checkpoint['observedExits'].append(dict(target=final['target'], code=-15, drained=True))
             else:
                 self.cli('space-new', 'Torn')
             serial = json.loads(self.cli('saved'))['checkpoint']['serial']
@@ -379,6 +384,25 @@ class Desktop(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('list')), [])
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], json.loads(saved)['checkpoint'])
         self.assertIsNone(json.loads(self.cli('recovery-focus'))['focus'])
+
+    def test_cold_exit_signal_and_unobserved_neighbor_remain_distinct(self):
+        first = self.cli('open', '--', '/bin/sh', '-c', 'echo private-output; exit 0')
+        second = self.cli('split', first, 'right', '1', '--', '/bin/sh', '-c', 'kill -KILL $$')
+        self.cli('split', first, 'below', '2', '--', '/bin/cat')
+        for pane in (first, second):
+            self.cli('wait', pane, '3')
+        self.cli('journal')
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        before = self.cli('saved')
+        sp.run([self.bin / 'gentrix-qt-test', '--recorded-exit', first, second], cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(self.cli('saved'), before)
+        self.assertEqual(self.cli('list'), '[]')
 
     def test_review_leader_folder_and_recheck_missing_mount_without_launch(self):
         folder = self.root / 'earlier folder'

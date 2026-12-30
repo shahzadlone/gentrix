@@ -9,8 +9,9 @@ pub mod footprint;
 mod payload;
 
 use defra::{Node, Transaction};
-use gentrix_protocol::OperationId;
+use gentrix_protocol::{ObservedExit, OperationId, Outcome};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::ffi::{CStr, CString};
 use std::fs::File;
@@ -32,6 +33,7 @@ pub struct Record {
     pub operation: String,
     pub intent: String,
     pub receipt: Option<String>,
+    pub observed_exit: Option<ObservedExit>,
 }
 
 pub struct Catalog {
@@ -75,7 +77,7 @@ impl Catalog {
         }
         let (rows, keys) = scan(&mut node)?;
         for row in rows {
-            check(row.record())?;
+            check(row.record()?)?;
         }
         if directory.fresh {
             directory.seal()?;
@@ -92,7 +94,7 @@ impl Catalog {
         let tx = self.node.begin(true)?;
         let row = lookup(&tx, operation, self.keys.contains(&id))?;
         tx.rollback()?;
-        Ok(row.map(Document::record))
+        row.map(Document::record).transpose()
     }
 
     /// Returns true only to the first successful caller. False means inspect
@@ -170,8 +172,39 @@ impl Catalog {
         same(&row.intent, intent)?;
         if !row.receipt.is_empty() {
             tx.rollback()?;
-            return same(&row.receipt, receipt);
+            return same(row.record()?.receipt.as_deref().unwrap(), receipt);
         }
+        Self::commit_receipt(tx, row, receipt)
+    }
+
+    /// Append a fact to an exact published opening, not a second operation.
+    /// The launch receipt returned by inspect and replay stays immutable.
+    /// Only an independently observed EOF can advance an existing exit.
+    pub fn observe_exit(
+        &mut self,
+        operation: OperationId,
+        observed: ObservedExit,
+    ) -> io::Result<()> {
+        let tx = self.node.begin(false)?;
+        let row = lookup(&tx, &operation.to_string(), self.keys.contains(&operation))?
+            .ok_or_else(invalid_store)?;
+        let opening = serde_json::to_string(&Outcome::Opened(observed.target))?;
+        if let Some(old) = row.observation()? {
+            if old.target != observed.target || old.code != observed.code {
+                return Err(invalid_store());
+            }
+            if old.drained || !observed.drained {
+                return tx.rollback();
+            }
+        } else if row.receipt != opening {
+            return Err(invalid_store());
+        }
+        let body = serde_json::to_string(&row.sealed(observed)?)?;
+        payload::validate(&body)?;
+        Self::commit_receipt(tx, row, &body)
+    }
+
+    fn commit_receipt(tx: Transaction<'_>, row: Document, receipt: &str) -> io::Result<()> {
         #[derive(Serialize)]
         struct Publication<'a> {
             id: &'a str,
@@ -191,9 +224,9 @@ impl Catalog {
         )?;
         let saved = rows.one()?.ok_or_else(invalid_store)?;
         if saved.id != row.id
-            || saved.operation != operation
+            || saved.operation != row.operation
             || saved.ordinal != row.ordinal
-            || saved.intent != intent
+            || saved.intent != row.intent
             || saved.receipt != receipt
         {
             return Err(invalid_store());
@@ -207,7 +240,7 @@ impl Catalog {
         if keys != self.keys {
             return Err(invalid_store());
         }
-        Ok(rows.into_iter().map(Document::record).collect())
+        rows.into_iter().map(Document::record).collect()
     }
 }
 
@@ -242,6 +275,15 @@ struct Document {
     receipt: String,
 }
 
+// This envelope can only replace a canonical Opened(target). Older nodes
+// reject it instead of silently dropping evidence of an exited process.
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct ExitReceipt {
+    observed_exit: ObservedExit,
+    seal: [u8; 32],
+}
+
 impl Document {
     fn validate(&self) -> io::Result<OperationId> {
         if self.id.is_empty()
@@ -255,12 +297,40 @@ impl Document {
         key(&self.operation).map_err(|_| invalid_store())
     }
 
-    fn record(self) -> Record {
-        Record {
+    fn sealed(&self, observed_exit: ObservedExit) -> io::Result<ExitReceipt> {
+        let mut digest = Sha256::new();
+        digest.update(b"gentrix.catalog.opened.exit.v1\0");
+        serde_json::to_writer(&mut digest, &(&self.operation, &self.intent, observed_exit))?;
+        Ok(ExitReceipt {
+            observed_exit,
+            seal: digest.finalize().into(),
+        })
+    }
+
+    fn observation(&self) -> io::Result<Option<ObservedExit>> {
+        if !self.receipt.starts_with(r#"{"observed_exit":"#) {
+            return Ok(None);
+        }
+        let record: ExitReceipt =
+            gentrix_protocol::decode(self.receipt.as_bytes()).map_err(|_| invalid_store())?;
+        if self.sealed(record.observed_exit)? != record {
+            return Err(invalid_store());
+        }
+        Ok(Some(record.observed_exit))
+    }
+
+    fn record(self) -> io::Result<Record> {
+        let observed_exit = self.observation()?;
+        let receipt = match observed_exit {
+            Some(fact) => Some(serde_json::to_string(&Outcome::Opened(fact.target))?),
+            None => (!self.receipt.is_empty()).then_some(self.receipt),
+        };
+        Ok(Record {
             operation: self.operation,
             intent: self.intent,
-            receipt: (!self.receipt.is_empty()).then_some(self.receipt),
-        }
+            receipt,
+            observed_exit,
+        })
     }
 }
 

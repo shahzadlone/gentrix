@@ -80,6 +80,7 @@ pub(super) fn project(
     result: io::Result<Option<Mark>>,
     layout: &Layout,
     later: &[LaterDecision],
+    exits: &[ObservedExit],
 ) -> Option<serde_json::Value> {
     let mark = match result {
         Err(_) => return Some(serde_json::json!({"state":"unavailable"})),
@@ -107,6 +108,8 @@ pub(super) fn project(
     {
         if tab.end.is_some() {
             "ended"
+        } else if exits.iter().any(|f| f.target == mark.target) {
+            "exited"
         } else if tab.hold.is_some() {
             "parked"
         } else {

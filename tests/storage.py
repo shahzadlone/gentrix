@@ -552,7 +552,8 @@ class Storage(ReceiptDesk):
         self.assertEqual((cold['programs'], cold['live']['tabs']), (0, 0))
         self.assertEqual(cold['checkpoint'], 'interrupted')
         self.assertEqual(cold['saved'], desk)
-        self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], checkpoint)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], dict(checkpoint, observedExits=[
+            dict(target=tab['root'], code=37, drained=True)]))
         stop(self.node)
         self.cli('health', failure='cannot connect')
         self.cli('list', failure='cannot connect')
@@ -998,6 +999,62 @@ class Storage(ReceiptDesk):
         self.cli('inspect', OP, failure='Stale')
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_cold_exits_follow_moved_tasks_without_replay_or_inventing_output_drain(self):
+        from events import Events
+        space = self.cli('space-new', 'Destination')
+        args = ('open', '--operation', OP, '--', '/bin/sh', '-c', 'echo once >> launches; exit 0')
+        done = self.cli(*args)
+        self.cli('wait', done, '3')
+        loc = json.loads(self.cli('address', done))
+        review = json.loads(self.cli('move-review', loc['tab'], '1', space))
+        self.cli('move', loc['tab'], '1', loc['space'], space, review['layout'])
+        self.cli('recovery-focus', 'save', 'none', 'task:' + loc['task'], '--target', json.dumps(loc['target']))
+        os.mkfifo(self.root / 'release')
+        fd = os.open(self.root / 'release', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, fd)
+        held = self.cli('open', '--', '/usr/bin/python3', '-c', '''
+import os, select, signal
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+with open('release') as f:
+    if os.fork(): os._exit(21)
+    select.select([f], [], [], 30)
+''')
+        pending = json.loads(self.cli('wait', held, '3', '--exit'))
+        self.assertEqual((pending['exit'], pending['eof']), (21, False))
+        live = self.cli('open', '--', '/bin/cat')
+        tracked = [json.loads(self.cli('address', pane)) for pane in (done, held, live)]
+        original = json.loads(self.cli('saved'))['checkpoint']
+        self.assertNotIn('observedExits', original)
+        self.restart()
+        self.assertEqual(self.cli(*args), done)
+        self.assertEqual(json.loads(self.cli('inspect', OP)), {'opened': loc['target']})
+        before = self.cli('journal')
+        self.restart(cold=True)
+        os.write(fd, b'done')
+        desk = json.loads(self.cli('desk', '--remember'))
+        self.assertEqual(desk['recoveryFocus']['state'], 'exited')
+        self.assertEqual(desk['interrupted']['layout']['tabs'][0]['space'], space)
+        facts = [dict(target=loc['target'], code=0, drained=True), dict(target=pending['target'], code=21, drained=False)]
+        self.assertEqual(desk['interrupted'], dict(original, observedExits=facts))
+        owner = desk['layout']['instance']
+        previous = Events.connect(self, ['layout.saved', 'layout.interrupted', 'task.resolve'])
+        self.assertEqual(previous(saved={}), {'refused':'unsupported'})
+        for i, address in enumerate(tracked):
+            key = ('task:' + address['task'], original['serial'], '--target', json.dumps(address['target']),
+                   '--instance', owner['boot'], owner['keeper'])
+            data = json.loads(self.cli('recovery-evidence', *key))['evidence']
+            if i < 2:
+                self.assertEqual(data['observedExit'], facts[i])
+                self.assertEqual(previous(interrupted=data['key']), {'refused':'unsupported'})
+                self.cli('recovery-review', *key, failure='Stale')
+                self.cli('recovery-shell', *key[:2], '2'*32, '3'*64, *key[2:], failure='Stale')
+            else:
+                self.assertNotIn('observedExit', data)
+                self.assertIn('review', json.loads(self.cli('recovery-review', *key)))
+        self.assertEqual(self.cli('list'), '[]')
+        self.assertEqual((self.root / 'launches').read_text(), 'once\n')
+        self.assertEqual(self.cli('journal'), before)
+
     def stale_selection(self, location, checkpoint, effect, state):
         from events import Events
         target, task = location['target'], 'task:' + location['task']
@@ -1024,13 +1081,20 @@ class Storage(ReceiptDesk):
     def cold_decision(self, action, lose_receipt=False):
         from layout import Layout
         removing = action == 'close-pane'
-        pane = self.cli('open', '--', '/bin/sh', '-c', 'exit 19') if removing else self.cli('open', '--', '/bin/cat')
         if removing:
+            pane = self.cli('open', '--', '/bin/sh', '-c', 'exit 19')
             self.cli('wait', pane, '3')
             peer = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
         else:
-            peer = self.cli('open', '--', '/bin/true')
-            self.cli('wait', peer, '3')
+            # A signal receipt alone must not create exit evidence.
+            pane = self.cli('open', '--', '/usr/bin/python3', '-c', '''
+import signal
+signal.signal(signal.SIGTERM, lambda *_: print('handled', flush=True))
+print('ready', flush=True)
+while True: signal.pause()
+''')
+            self.cli('wait-output', pane, '3', '--screen', 'ready')
+            peer = self.cli('open', '--', '/bin/cat')
         location = json.loads(self.cli('address', pane))
         neighbor = json.loads(self.cli('address', peer))
         self.cli('recovery-focus', 'save', 'none', 'task:' + location['task'], '--target', json.dumps(location['target']))
@@ -1046,6 +1110,9 @@ class Storage(ReceiptDesk):
         confirm = 'end ' + tab['id'] if action == 'end' else ('close ' if removing else 'stop ') + pane
         os.write(fd, (confirm + '\n').encode())
         raw = request.communicate(timeout=5)[0]
+        if not removing:
+            self.cli('wait-output', pane, '3', '--screen', 'handled')
+            self.assertIsNone(self.status(pane)['exit'])
         if lose_receipt:
             self.assertNotEqual(request.returncode, 0)
             self.assertEqual(json.loads(self.cli('storage'))['storage']['fault'], 'full')
@@ -1061,6 +1128,8 @@ class Storage(ReceiptDesk):
             (self.layouts / ("v1-" + head['serial'] + ".seal")).write_bytes(b'torn')
         # A rejected seal rename also leaves a newer, incomplete generation.
         checkpoint['fallback'] = True
+        if removing:
+            checkpoint['observedExits'] = [dict(target=location['target'], code=19, drained=True)]
         self.restart(cold=True)
         owner = json.loads(self.cli('tabs'))['layout']['instance']
         guard = ('--target', json.dumps(neighbor['target']), '--instance', owner['boot'], owner['keeper'])

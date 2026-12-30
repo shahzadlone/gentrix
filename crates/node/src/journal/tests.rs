@@ -49,6 +49,7 @@ fn parked() -> (SavedLayout, Edit) {
             saved_unix_ms: Revision(12),
             fallback: false,
             later: Vec::new(),
+            observed_exits: Vec::new(),
             layout: Layout {
                 instance,
                 space: SpaceId::new(7).unwrap(),
@@ -509,6 +510,91 @@ fn interrupted_receipt_requires_a_unique_published_exact_opening() {
             Outcome::Refused(Refusal::Stale)
         );
     }
+}
+
+#[test]
+fn immediate_exit_waits_for_its_launch_and_survives_drain_and_replacement() {
+    let (mut saved, _) = parked();
+    let target = saved.layout.tabs[0].root;
+    let task = TaskId::new(19).unwrap();
+    saved.layout.tasks.push(Binding {
+        task,
+        run: target.run,
+        project: None,
+    });
+    let current = Instance {
+        keeper: KeeperId::new(10).unwrap(),
+        ..target.instance
+    };
+    let dir = Temp::new();
+    let mut store = dir.open(target.instance);
+    let intent = serde_json::to_string(&Intent::new(target.instance, [5; 32])).unwrap();
+    let op = op(9);
+    store.db.reserve(&op.to_string(), &intent).unwrap();
+    let fact = ObservedExit {
+        target,
+        code: 19,
+        drained: false,
+    };
+    store.exits.record(&mut store.db, fact).unwrap();
+    assert!(
+        store
+            .db
+            .inspect(&op.to_string())
+            .unwrap()
+            .unwrap()
+            .receipt
+            .is_none()
+    );
+    let tx = Transaction::Publish(
+        op,
+        intent,
+        Box::new(Outcome::Opened(target)),
+        Some(saved.layout),
+    );
+    assert_eq!(
+        known(&mut store, target.instance, tx),
+        Outcome::Opened(target)
+    );
+    let done = ObservedExit {
+        drained: true,
+        ..fact
+    };
+    store.exits.record(&mut store.db, done).unwrap();
+    assert!(
+        store
+            .exits
+            .record(&mut store.db, ObservedExit { code: 0, ..fact })
+            .is_err()
+    );
+    let serial = store.head.unwrap();
+    drop(store);
+    let mut store = dir.open(current);
+    let key = InterruptedKey {
+        task,
+        target,
+        serial,
+    };
+    let Outcome::Interrupted(evidence) = known(&mut store, current, Transaction::Interrupted(key))
+    else {
+        panic!()
+    };
+    assert_eq!(evidence.observed_exit, Some(done));
+    let switched = Target {
+        occupant: Revision(2),
+        ..target
+    };
+    assert_eq!(
+        known(
+            &mut store,
+            current,
+            Transaction::Interrupted(InterruptedKey {
+                target: switched,
+                ..key
+            })
+        ),
+        Outcome::Refused(Refusal::Stale)
+    );
 }
 
 #[test]

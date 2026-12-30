@@ -399,6 +399,7 @@ fn node_only(name: &str) -> bool {
         "operation.pending"
             | "layout.interrupted"
             | "layout.later"
+            | "layout.exits"
             | "layout.folder"
             | "storage.footprint"
             | "files.create"
@@ -904,8 +905,12 @@ impl Channel {
             Outcome::Saved(Some(saved)) => {
                 incompatible(&saved.layout)
                     || (!saved.later.is_empty() && !supports("layout.later"))
+                    || (!saved.observed_exits.is_empty() && !supports("layout.exits"))
             }
-            Outcome::Interrupted(record) => record.later.is_some() && !supports("layout.later"),
+            Outcome::Interrupted(record) => {
+                (record.later.is_some() && !supports("layout.later"))
+                    || (record.observed_exit.is_some() && !supports("layout.exits"))
+            }
             Outcome::Observation(s) => {
                 incompatible(&s.layout)
                     || (!interruptions && s.programs.iter().any(|p| p.owner_loss.is_some()))

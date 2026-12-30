@@ -74,15 +74,82 @@ fn publication_is_immutable_and_queries_use_exact_bytes() {
             Record {
                 operation: FIRST.into(),
                 intent: INTENT.into(),
-                receipt: Some(RECEIPT.into())
+                receipt: Some(RECEIPT.into()),
+                observed_exit: None,
             },
             Record {
                 operation: SECOND.into(),
                 intent: INTENT.into(),
-                receipt: None
+                receipt: None,
+                observed_exit: None,
             },
         ]
     );
+}
+
+#[test]
+fn exit_and_drain_only_advance_the_matching_published_opening() {
+    use gentrix_protocol::*;
+    let dir = Private::new();
+    let mut db = Catalog::open(&dir.0).unwrap();
+    let op = FIRST.parse().unwrap();
+    let target = Target {
+        instance: Instance {
+            boot: BootId::new(1).unwrap(),
+            keeper: KeeperId::new(2).unwrap(),
+        },
+        run: RunId::new(3).unwrap(),
+        attempt: AttemptId::new(4).unwrap(),
+        pane: PaneId::new(5).unwrap(),
+        occupant: Revision(1),
+    };
+    let opening = serde_json::to_string(&Outcome::Opened(target)).unwrap();
+    let fact = ObservedExit {
+        target,
+        code: 17,
+        drained: false,
+    };
+    let done = ObservedExit {
+        drained: true,
+        ..fact
+    };
+    db.reserve(FIRST, INTENT).unwrap();
+    assert!(db.observe_exit(op, fact).is_err());
+    assert!(db.inspect(FIRST).unwrap().unwrap().receipt.is_none());
+    db.publish(FIRST, INTENT, &opening).unwrap();
+    let left = db.remaining();
+    let changed = Target {
+        occupant: Revision(2),
+        ..target
+    };
+    assert!(
+        db.observe_exit(
+            op,
+            ObservedExit {
+                target: changed,
+                ..fact
+            }
+        )
+        .is_err()
+    );
+    db.observe_exit(op, fact).unwrap();
+    assert_eq!(
+        db.inspect(FIRST).unwrap().unwrap().observed_exit,
+        Some(fact)
+    );
+    db.observe_exit(op, done).unwrap();
+    db.observe_exit(op, fact).unwrap();
+    assert!(
+        db.observe_exit(op, ObservedExit { code: 0, ..done })
+            .is_err()
+    );
+    drop(db);
+    let mut db = Catalog::open(&dir.0).unwrap();
+    assert_eq!(db.remaining(), left);
+    db.publish(FIRST, INTENT, &opening).unwrap();
+    let restored = db.inspect(FIRST).unwrap().unwrap();
+    assert_eq!(restored.receipt, Some(opening));
+    assert_eq!(restored.observed_exit, Some(done));
 }
 
 #[test]

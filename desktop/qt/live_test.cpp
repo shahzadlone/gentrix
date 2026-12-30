@@ -15200,6 +15200,45 @@ private slots:
         QTRY_VERIFY(QFile::exists("proof"));
     }
 
+    void recordedExit()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *open = desk->findChild<QPushButton *>("interruptedLayout");
+        QTRY_VERIFY(open && open->isVisible());
+        open->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *rows = dialog->findChild<QTreeWidget *>("recoveryTree");
+        auto *fresh = dialog->findChild<QPushButton *>("reviewFreshShell");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("recoveryDetails");
+        auto *tab = rows->topLevelItem(0)->child(0);
+        QVERIFY(tab && tab->childCount() == 3);
+        const QStringList expected{"Leader exited (0) · Output drained", "Leader ended by signal 9 · Output drained"};
+        for (int i = 0; i < 2; ++i) {
+            rows->setCurrentItem(tab->child(i));
+            QVERIFY(preview->toPlainText().contains(expected[i]) && preview->toPlainText().contains(panes[i + 1]));
+            QVERIFY(!fresh->isEnabled());
+            dialog->findChild<QPushButton *>("checkRecovery")->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() != dialog);
+            auto *card = QApplication::activeModalWidget();
+            auto *details = card->findChild<QPlainTextEdit *>("recoveryEvidence");
+            QTRY_VERIFY2(details->toPlainText().contains(expected[i]), qPrintable(details->toPlainText()));
+            const auto text = details->toPlainText();
+            QVERIFY(text.contains("Process · Exit observed") && !text.contains("Process · Interrupted"));
+            QVERIFY(!text.contains("OOM") && !text.contains("private-output"));
+            if (i) QVERIFY(text.contains("Signal source unknown"));
+            card->close();
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        }
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".observed-exit.png", "PNG"));
+        rows->setCurrentItem(tab->child(2));
+        QVERIFY(fresh->isEnabled() && preview->toPlainText().contains("Leader exit and final output: unknown"));
+    }
+
     void recoveryFolder()
     {
         auto desk = makeDesk({}, false);
@@ -15719,7 +15758,8 @@ private slots:
                 QTRY_VERIFY2(again->isEnabled(), qPrintable(details->toPlainText()));
                 const auto receipt = details->toPlainText();
                 QVERIFY2(receipt.contains("Launch recorded · Operation " + QString(32, '1')), qPrintable(receipt));
-                QVERIFY(receipt.contains("Parked at save time") && receipt.contains("Leader exit and final output: unknown"));
+                QVERIFY(receipt.contains("Parked at save time"));
+                QVERIFY(receipt.contains(ended ? "Leader ended by signal 15 · Output drained" : "Leader exit and final output: unknown"));
                 if (ended) {
                     QVERIFY(receipt.contains("Process · End recorded") && receipt.contains(QString(32, '2')));
                     QVERIFY(!receipt.contains("Process · Interrupted"));
@@ -15913,6 +15953,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "dataHealth"});
     }
+    if (test.panes.size() == 3 && test.panes.first() == "--recorded-exit")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "recordedExit"});
     if (test.panes.size() == 3 && test.panes.first() == "--recovery-folder")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFolder"});
     if (test.panes.size() == 3 && test.panes.first() == "--independent")

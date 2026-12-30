@@ -278,6 +278,9 @@ fn report(
             interrupted
                 .as_ref()
                 .map_or(&[], |saved| saved.later.as_slice()),
+            interrupted
+                .as_ref()
+                .map_or(&[], |saved| saved.observed_exits.as_slice()),
         )
     {
         report["recoveryFocus"] = mark;

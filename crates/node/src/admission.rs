@@ -25,6 +25,7 @@ pub(super) struct Storage {
     pub head: Option<Revision>,
     pub projects: Vec<Project>,
     pub links: history_link::Index,
+    pub exits: exits::Ledger,
     pub rescues: journal::Rescues,
     pub pending: Vec<PendingOperation>,
     // The previous keeper cannot publish new receipts on this node. Never
@@ -131,6 +132,11 @@ impl Storage {
             project: binding.project,
             launch_operation,
             later: saved.later.iter().find(|d| d.target == key.target).copied(),
+            observed_exit: saved
+                .observed_exits
+                .iter()
+                .find(|f| f.target == key.target)
+                .copied(),
         })))
     }
 
@@ -146,6 +152,15 @@ impl Storage {
                 .is_some_and(|d| d.target.instance == saved.layout.instance)
         {
             saved.later.clone_from(&self.later);
+        }
+        if let Some(saved) = &mut current
+            && !self.openings.is_empty()
+        {
+            // Do not mutate a hot snapshot or attach facts to an unconfirmed
+            // or ambiguous opening. Removed panes already carry final status.
+            saved.observed_exits = saved.layout.tabs.iter().flat_map(Tab::targets)
+                .filter(|target| matches!(self.openings.get(&target.run), Some(Some((original, _))) if original == target))
+                .filter_map(|target| self.exits.previous(target)).collect();
         }
         Ok(current)
     }
@@ -213,6 +228,7 @@ pub(super) fn open_at(
         .map(|s| s.layout.instance)
         .filter(|i| *i != instance);
     let mut openings = HashMap::new();
+    let mut exits = exits::Ledger::default();
     let mut decisions = retirement::History::default();
     let mut links = history_link::Index::new();
     let db = Catalog::open_checked(&catalog, |record| {
@@ -287,12 +303,17 @@ pub(super) fn open_at(
                 Outcome::Refused(_) | Outcome::GentsReordered(_) | Outcome::FileCreated(_) => {
                     return Ok(());
                 }
-                Outcome::Opened(target) if Some(target.instance) == prior => {
+                Outcome::Opened(target) => {
                     needs_checkpoint = true;
-                    openings
-                        .entry(target.run)
-                        .and_modify(|entry| *entry = None)
-                        .or_insert(Some((target, operation)));
+                    if Some(target.instance) == prior || target.instance == instance {
+                        exits.restore(target, operation, record.observed_exit, instance)?;
+                    }
+                    if Some(target.instance) == prior {
+                        openings
+                            .entry(target.run)
+                            .and_modify(|entry| *entry = None)
+                            .or_insert(Some((target, operation)));
+                    }
                 }
                 _ => needs_checkpoint = true,
             }
@@ -352,5 +373,6 @@ pub(super) fn open_at(
         openings,
         later: decisions.finish(),
         links,
+        exits,
     })
 }

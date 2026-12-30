@@ -13,6 +13,7 @@ use std::{
 };
 mod admission;
 mod create_file;
+mod exits;
 mod gents;
 mod history_link;
 mod journal;
@@ -327,6 +328,7 @@ fn saved(store: &Store) -> io::Result<Option<Box<SavedLayout>>> {
                 fallback: g.fallback,
                 layout,
                 later: Vec::new(),
+                observed_exits: Vec::new(),
             }))
         })
         .transpose()
@@ -461,6 +463,9 @@ fn transact(
             storage
                 .db
                 .publish(&operation.to_string(), &intent, &receipt)?;
+            if let Outcome::Opened(target) = *outcome {
+                storage.exits.opened(&mut storage.db, target, operation)?;
+            }
             storage.pending.retain(|entry| entry.operation != operation);
             // A definitive refusal (e.g. an End preflight already held the
             // gate) leaves the hold intact. Never free an ambiguous attempt.
@@ -473,9 +478,12 @@ fn transact(
         }
     }
 }
-struct Work {
-    txn: Transaction,
-    reply: mpsc::Sender<io::Result<Decision>>,
+enum Work {
+    Request {
+        txn: Transaction,
+        reply: mpsc::Sender<io::Result<Decision>>,
+    },
+    Exit(ObservedExit),
 }
 struct Writer {
     queue: mpsc::SyncSender<Work>,
@@ -513,11 +521,25 @@ impl Writer {
                     if fault.get().is_some() {
                         break;
                     }
-                    let result = transact(&mut storage, instance, work.txn);
-                    if let Err(error) = &result {
-                        let _ = fault.set(admission::fault(error));
+                    match work {
+                        Work::Request { txn, reply } => {
+                            let result = transact(&mut storage, instance, txn);
+                            if let Err(error) = &result {
+                                let _ = fault.set(admission::fault(error));
+                            }
+                            let _ = reply.send(result);
+                        }
+                        Work::Exit(fact) => {
+                            if fact.target.instance != instance {
+                                let _ = fault.set(StorageFault::Damaged);
+                            } else if let Err(error) = storage
+                                .check()
+                                .and_then(|_| storage.exits.record(&mut storage.db, fact))
+                            {
+                                let _ = fault.set(admission::fault(&error));
+                            }
+                        }
                     }
-                    let _ = work.reply.send(result);
                 }
             })?;
         // A stalled volume must not indefinitely prevent a rescue attachment.
@@ -542,7 +564,7 @@ impl Writer {
         );
         let (reply, rx) = mpsc::channel();
         self.queue
-            .try_send(Work { txn, reply })
+            .try_send(Work::Request { txn, reply })
             .map_err(|e| match e {
                 mpsc::TrySendError::Full(_) => Refusal::Busy,
                 _ => {
@@ -780,6 +802,21 @@ impl Writer {
                 )
             }
             Action::Inspect { operation } => (*operation, Transaction::Inspect(*operation)),
+            Action::Wait { .. } | Action::WaitExit { .. } => {
+                let result = call(peer, action, bytes)?;
+                // Queue a witnessed wait before replying, even if the event
+                // consumer hasn't run yet. Never stall a wait on storage.
+                if let Outcome::Status(status) = &result
+                    && let Some(code) = status.exit
+                {
+                    let _ = self.queue.try_send(Work::Exit(ObservedExit {
+                        target: status.target,
+                        code,
+                        drained: status.eof,
+                    }));
+                }
+                return Ok(result);
+            }
             _ => return call(peer, action, bytes),
         };
         let (intent, outcome) = match self.apply(txn)? {
@@ -859,7 +896,18 @@ fn main() -> io::Result<()> {
         return Err(io::Error::other("keeper changed; reconnect refused"));
     }
     let writer = Writer::start(&mut keeper)?;
-    drop(keeper);
+    if writer.fault.get().is_none() && keeper.supports("events.follow") {
+        let queue = writer.queue.clone();
+        thread::Builder::new()
+            .name("exit-observer".into())
+            .spawn(move || {
+                if exits::follow(keeper, queue).is_err() {
+                    eprintln!("Keeper exit feed unavailable; unobserved exits remain unknown");
+                }
+            })?;
+    } else {
+        drop(keeper);
+    }
     println!("gentrix-node ready");
     listener.serve(move |mut client: Channel| {
         let mut peer = Peer::connect(Service::Keeper)?;
