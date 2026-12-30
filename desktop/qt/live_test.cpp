@@ -7642,6 +7642,51 @@ private slots:
         QVERIFY(joined.contains("Last full transfer " + latest + "\nFirst shown ") && !joined.contains("catch-up"));
     }
 
+    void inactiveInput()
+    {
+        auto desk = makeDesk({panes.last()}, false);
+        desk->resize(900, 480);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *screen = desk->findChild<QPlainTextEdit *>();
+        auto *hint = desk->findChild<QLabel *>("hint");
+        QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        screen->setFocus();
+        QTest::keyClicks(screen, "before");
+        QTRY_VERIFY(screen->toPlainText().contains("ready-before"));
+
+        QLineEdit other;
+        other.show();
+        QVERIFY(QTest::qWaitForWindowActive(&other));
+        other.setFocus();
+        QTRY_VERIFY(other.hasFocus());
+        QCOMPARE(desk->focusWidget(), screen);
+        QVERIFY(!screen->hasFocus());
+        QTest::keyClick(screen, Qt::Key_Shift);
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_B, {}, "b", true);
+        QApplication::sendEvent(screen, &repeat);
+        QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClick(screen, Qt::Key_B);
+        QVERIFY(hint->text().startsWith("Key not sent"));
+        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(other.hasFocus());
+        QTest::keyClicks(&other, "elsewhere");
+        QCOMPARE(other.text(), "elsewhere");
+
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(screen->hasFocus());
+        QTest::keyClicks(screen, "unsafe-tail");
+        QTest::keyClick(screen, Qt::Key_Return);
+        QVERIFY(screen->accessibleDescription().contains("Key not sent"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".inactive-input.png", "PNG"));
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(screen, "-after");
+        QTRY_VERIFY(screen->toPlainText().contains("ready-before-after"));
+    }
+
     void fullInput()
     {
         const auto mode = panes[1];
@@ -22213,6 +22258,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 3 && test.panes.first() == "--frame-trail")
         return QTest::qExec(&test, QStringList{app.applicationName(), "frameTrail"});
+    if (test.panes.size() == 2 && test.panes.first() == "--inactive-input")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "inactiveInput"});
     if (test.panes.size() == 3 && test.panes.first() == "--full-input")
         return QTest::qExec(&test, QStringList{app.applicationName(), "fullInput"});
     if (test.panes.size() == 3 && test.panes.first() == "--ack-paste")

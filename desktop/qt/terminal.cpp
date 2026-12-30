@@ -1709,8 +1709,17 @@ private:
     void keyPressEvent(QKeyEvent *event) override
     {
         const int key = event->key();
-        if (!hasFocus())
+        if (!hasFocus()) {
+            // A Wayland keyboard can reenter before Qt activates the window.
+            // The remembered recipient isn't authority to send this stroke.
+            // Don't let the rest of the line through after activation either.
+            // QWidget::isActiveWindow() can still be true with no focus window.
+            if (event->spontaneous() && !event->isAutoRepeat() && writable() && !resetting &&
+                !review->isChecked() && isVisible() && window()->focusWidget() == this &&
+                QGuiApplication::focusWindow() != window()->windowHandle() && (symbol(*event) || !event->text().isEmpty()))
+                rejectInput("Key not sent · Window was not active");
             return;
+        }
         pendingReturn.reset();
         clearTraces();
         // A repeat can continue its original gesture, never start a new one.

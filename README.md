@@ -349,7 +349,7 @@ After pressing **Start**, Escape prevents the view from opening. It **does not c
 
 Keep the keeper running. Preserve the state directory, fix the underlying storage problem, then restart **only `gentrix-node`**. The node checks the live keeper's operation IDs and intent fingerprints against the private catalog before admitting new work. Do not remove the catalog or restore one half by itself. A cold checkpoint is dated evidence, not proof that the newest generation survived or that any process is running.
 
-If the desktop cannot queue a key, composition, paste or program mouse gesture, it pauses input in **Review**. The warning stays visible as output arrives. Earlier input can still reach the program. Check the program before leaving Review; the rejected gesture is not retried. Start a fresh composition if the old one was cancelled. This is different from a lost delivery receipt, which keeps the view read-only.
+If the desktop cannot queue a key, composition, paste or program mouse gesture, it pauses input in **Review**. This also happens if a key reaches the terminal before its window is active again, for example while moving between displays. The rest of the line won’t be sent automatically. The warning stays visible as output arrives. Earlier input can still reach the program. Check the program before leaving Review; the rejected gesture is not retried. Start a fresh composition if the old one was cancelled. This is different from a lost delivery receipt, which keeps the view read-only.
 
 ### Paste without sending Return
 

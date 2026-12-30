@@ -94,13 +94,14 @@ output {LARGE} mode 1680x1125 pos 960 0 scale 1.25
     def keys(self, *args):
         sp.run(['wtype', *args], env=self.seat, cwd=self.root, check=True, timeout=3)
 
-    def frame(self, output, name, index=None):
+    def frame(self, output, name, *indices):
         from PIL import Image
         state = self.screens[output]
+        markers = [bytes(color(i)) * 30 for i in indices]
         def capture():
             raw = sp.check_output(['grim', '-t', 'ppm', '-s', str(state['scale']), '-o', output, '-'],
                                   env=self.seat, cwd=self.root, timeout=4)
-            if index is not None and raw.count(bytes(color(index)) * 30) < 5:
+            if markers and not any(raw.count(marker) >= 5 for marker in markers):
                 return None
             return Image.open(BytesIO(raw))
         with wait_for(capture, ('visible terminal echo', name)) as image:
@@ -108,14 +109,14 @@ output {LARGE} mode 1680x1125 pos 960 0 scale 1.25
             if path := os.environ.get('GENTRIX_QT_CAPTURE'):
                 image.save(path + '.wayland-' + name + '.png')
 
-    def test_fractional_scale_and_output_withdrawal_during_search(self):
+    def move_desk(self):
         pane = self.cli('open', '--grid', '240x40', '--', sys.executable, '-B', HERE, '--sink', 'quiet')
         self.cli('wait-output', pane, '5', '--screen', 'ready')
         self.compositor()
         self.desk = sp.Popen([self.bin / 'gentrix-qt'], env=dict(self.seat, QT_QPA_PLATFORM='wayland',
                              LIBGL_ALWAYS_SOFTWARE='1', GSETTINGS_BACKEND='memory'), cwd=self.root, stdin=sp.DEVNULL)
         self.addCleanup(stop, self.desk)
-        main, search = 'Gentrix · ', 'Search · Local'
+        main = 'Gentrix · '
         desk = self.visible(main, SMALL)
         wait_for(lambda: self.status(pane)['grants']['writer']['owner'], 'writer grant')
         before = self.status(pane)
@@ -125,8 +126,30 @@ output {LARGE} mode 1680x1125 pos 960 0 scale 1.25
         self.command(f'[con_id={desk}] move container to output {LARGE}')
         self.command(f'[con_id={desk}] focus')
         self.assertEqual(self.visible(main, LARGE), desk)
-        # Sway IPC can report focus before the keyboard has entered the
-        # surface. Require the quiet guest's existing frame on the new output.
+        return pane, before, desk
+
+    def test_input_at_reentry_never_delivers_a_truncated_line(self):
+        pane, before, _ = self.move_desk()
+        # No wait for a new frame: wl_keyboard.enter and the key can precede
+        # Qt window activation. If b is refused, even a later c must be held
+        # out of the raw guest until the user explicitly dismisses Review.
+        self.keys('b')
+        self.frame(LARGE, 'reentry', 1, 2)
+        self.keys('c')
+        self.frame(LARGE, 'tail', 1, 3)
+        # Use one keyboard and distinct physical codes for resume + typing.
+        self.keys('-k', 'Escape', 'd')
+        def received():
+            return bytes.fromhex(''.join(r.split()[1] for r in (self.root / 'delivery').read_text().splitlines()))
+        wait_for(lambda: received().endswith(b'd'), 'fresh key after Escape')
+        self.assertIn(received(), (b'ad', b'abc\x1bd'))
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+
+    def test_fractional_scale_and_output_withdrawal_during_search(self):
+        pane, before, desk = self.move_desk()
+        main, search = 'Gentrix · ', 'Search · Local'
+        # Sway IPC can report focus before Qt window activation. Require
+        # the quiet guest's existing frame on the new output.
         self.frame(LARGE, 'migrated', 1)
         self.keys('b')
         self.frame(LARGE, 'fractional', 2)

@@ -872,7 +872,7 @@ class Desktop(runtime.LocalDesk):
     def test_later_end_overrides_both_launch_choices_on_an_older_parked_snapshot(self):
         self.interrupted_layout(True, ended=True)
 
-    def test_voluntary_input_release_keeps_size_and_does_not_regrant_on_recovery(self):
+    def raw_echo(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty
 tty.setraw(0)
@@ -882,6 +882,11 @@ with open('received', 'wb', buffering=0) as log:
         log.write(data)
         os.write(1, data)
 ''')
+        self.cli('wait-output', pane, '3', '--screen', 'ready-')
+        return pane
+
+    def test_voluntary_input_release_keeps_size_and_does_not_regrant_on_recovery(self):
+        pane = self.raw_echo()
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
@@ -941,6 +946,16 @@ os.read(0, 1)
         self.assertEqual(ui.returncode, 0, output.decode())
         self.assertEqual(self.status(pane)['grants'], before['grants'])
         self.assertFalse(json.loads(self.cli('retention', pane))['historyGap'])
+
+    def test_key_before_window_activation_pauses_the_rest_of_the_line(self):
+        pane = self.raw_echo()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--inactive-input', pane],
+               cwd=self.root, env=env, check=True, timeout=20)
+        self.assertEqual((self.root / 'received').read_bytes(), b'before-after')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
     def test_full_writer_queue_pauses_key_paste_mouse_and_combined_ime_without_replaying(self):
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
