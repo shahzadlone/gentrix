@@ -3,6 +3,7 @@
 #include "scene.h"
 #include "lifecycle.h"
 #include "memory_strip.h"
+#include "pressure.h"
 #include "palette.h"
 #include "private_json.h"
 #include "recovery.h"
@@ -51,6 +52,7 @@
 #include <sys/inotify.h>
 #include <unistd.h>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <QtTest>
 
 static QTextCharFormat paintAt(QPlainTextEdit *view, int row, int offset)
@@ -10783,6 +10785,89 @@ private slots:
         QVERIFY(!details->isEnabled() && !summary->text().contains("Leader exited"));
     }
 
+    void pressureEpisodes()
+    {
+        const auto target = QJsonDocument::fromJson(panes[2].toUtf8()).object()["target"].toObject();
+        const auto owner = target["instance"].toObject();
+        const auto run = target["run"].toString();
+        QWidget window;
+        auto *box = new QVBoxLayout(&window);
+        auto *draft = new QLineEdit;
+        auto *notice = new PressureNotice;
+        box->addWidget(draft);
+        box->addWidget(notice);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        draft->setFocus();
+        QTest::keyClicks(draft, "unsubmitted text");
+        QJsonObject group{{"device", "8"}, {"inode", "104"}, {"keeper", true}, {"runs", QJsonArray{run}}};
+        QJsonObject reason{{"signal", "max"}, {"phase", "warning"}, {"sinceMs", "2000"}};
+        QJsonObject warning{{"openedMs", "8000"}, {"critical", false}};
+        auto update = [&](int revision, bool active = true) {
+            warning["group"] = group;
+            warning["reasons"] = QJsonArray{reason};
+            return notice->receive(owner, {{"instance", owner}, {"revision", QString::number(revision)},
+                {"sampledMs", QString::number(8000 + revision * 2000)}, {"alerts", active ? QJsonArray{warning} : QJsonArray{}}});
+        };
+        QVERIFY(update(1));
+        QVERIFY(notice->isVisible() && notice->text().contains("pressure"));
+        QVERIFY(notice->accessibleName().contains("Near memory cap"));
+        QVERIFY(!QApplication::activeModalWidget() && draft->hasFocus());
+        notice->inspect(&window);
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "pressureWarnings");
+        auto *dialog = modal();
+        auto *rows = dialog->findChild<QTreeWidget *>("pressureRows");
+        auto *inspect = dialog->findChild<QPushButton *>("pressureInspect");
+        auto *runs = dialog->findChild<QComboBox *>("pressureRuns");
+        QVERIFY(inspect && inspect->isEnabled() && runs->currentText() == run);
+        QCOMPARE(rows->currentItem()->text(4), "8 s");
+        const auto key = rows->currentItem()->data(0, Qt::UserRole);
+        reason["phase"] = "critical";
+        warning["critical"] = true;
+        const QString other(32, '9');
+        group["runs"] = QJsonArray{other, run};
+        QVERIFY(update(2));
+        QCOMPARE(modal(), dialog);
+        QCOMPARE(rows->topLevelItemCount(), 1);
+        QCOMPARE(rows->currentItem()->data(0, Qt::UserRole), key);
+        QCOMPARE(rows->currentItem()->text(3), "Critical");
+        QCOMPARE(runs->currentText(), run);
+        QVERIFY(notice->text().contains("critical"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".memory-warning.png", "PNG"));
+        inspect->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "resourceOverview");
+        auto *result = modal()->findChild<QTreeWidget *>("overviewRows");
+        QTRY_VERIFY(modal()->findChild<QPushButton *>("overviewRefresh")->isEnabled());
+        QVERIFY(result->currentItem());
+        QCOMPARE(result->currentItem()->data(0, Qt::UserRole + 1).toJsonObject(), target);
+        QCOMPARE(modal()->findChild<QLineEdit *>("overviewFilter")->text(), "run:" + run);
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        group["runs"] = QJsonArray{other};
+        reason["phase"] = "unknown";
+        QVERIFY(update(3));
+        QVERIFY(notice->text().contains("uncertain"));
+        QVERIFY(!inspect->isEnabled() && runs->currentIndex() < 0);
+        reason["phase"] = "recovering";
+        QVERIFY(update(4));
+        QVERIFY(notice->text().contains("easing"));
+        QVERIFY(update(5, false));
+        QVERIFY(!notice->isVisible() && rows->topLevelItemCount() == 0);
+        warning["openedMs"] = "18000";
+        reason["phase"] = "warning";
+        QVERIFY(update(6));
+        QVERIFY(!rows->currentItem() && !inspect->isEnabled());
+        QVERIFY(!notice->receive(owner, {{"instance", QJsonObject{}}, {"revision", "8"}}));
+        QVERIFY(!notice->current() && notice->text().contains("paused"));
+        QVERIFY(!inspect->isEnabled() && rows->topLevelItemCount() == 1);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        QCOMPARE(draft->text(), "unsubmitted text");
+    }
+
     void resourceComparison()
     {
         const auto modal = [] { return QApplication::activeModalWidget(); };
@@ -10799,6 +10884,9 @@ private slots:
         origin->setFocus();
         QTest::keyClicks(origin, "echo kept");
         QTRY_VERIFY(origin->toPlainText().contains("echo kept"));
+        auto *watch = desk->findChild<PressureNotice *>();
+        QTRY_VERIFY(watch && watch->current());
+        QCOMPARE(watch->report()["instance"], target["target"].toObject()["instance"]);
         auto open = [&] {
             // Parking the other task may still be reconciling in this window.
             auto *search = desk->findChild<QPushButton *>("searchTasks");
@@ -10820,6 +10908,13 @@ private slots:
         auto *refresh = dialog->findChild<QPushButton *>("overviewRefresh");
         auto *status = dialog->findChild<QLabel *>("overviewStatus");
         QVERIFY2(table && table->topLevelItemCount() == 4, qPrintable(status->text()));
+        auto *warnings = dialog->findChild<QPushButton *>("overviewWarnings");
+        QVERIFY(warnings && warnings->isEnabled());
+        warnings->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "pressureWarnings");
+        QCOMPARE(modal()->findChild<QTreeWidget *>("pressureRows")->topLevelItemCount(), watch->report()["alerts"].toArray().size());
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
         auto *host = dialog->findChild<QLabel *>("memorySummary");
         auto *memory = dialog->findChild<QPushButton *>("memoryDetails");
         QVERIFY2(host && host->text().contains("RAM available") && host->text().contains("Host stalls"), qPrintable(host->text()));
@@ -10930,6 +11025,7 @@ private slots:
         puts("resources-ready");
         fflush(stdout);
         QTRY_VERIFY(QFile::exists("replacement"));
+        QTRY_VERIFY(!watch->current() && watch->text().contains("paused"));
         refresh = dialog->findChild<QPushButton *>("overviewRefresh");
         refresh->click();
         QTRY_VERIFY(refresh->isEnabled());
@@ -15255,7 +15351,7 @@ int main(int argc, char **argv)
     if (test.panes.size() == 4 && test.panes.first() == "--observer")
         return QTest::qExec(&test, QStringList{app.applicationName(), "separateObserver"});
     if (test.panes.size() == 6 && test.panes.first() == "--resource-overview")
-        return QTest::qExec(&test, QStringList{app.applicationName(), "memoryEvidence", "resourceComparison"});
+        return QTest::qExec(&test, QStringList{app.applicationName(), "memoryEvidence", "pressureEpisodes", "resourceComparison"});
     if (test.panes.size() == 4 && test.panes.first() == "--output-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "outputSearch"});
     if (test.panes.size() == 6 && test.panes.first() == "--processes")

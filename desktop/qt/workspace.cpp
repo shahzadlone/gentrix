@@ -13,6 +13,7 @@
 #include "pane_tray.h"
 #include "lifecycle.h"
 #include "park.h"
+#include "pressure.h"
 #include "profile.h"
 #include "projects.h"
 #include "rail_width.h"
@@ -1621,6 +1622,11 @@ public:
         spaceStatus = new SpaceStatus;
         spaceStatus->hide();
         place->addWidget(spaceStatus, 1);
+        pressure = new PressureNotice;
+        place->addWidget(pressure);
+        connect(pressure, &QToolButton::clicked, this, [this] {
+            if (!this->fence.composing) pressure->inspect(this->pages->window());
+        });
         layout->insertLayout(3, place);
         connect(toggle, &QToolButton::clicked, this, [this] {
             if (this->fence.composing)
@@ -3041,6 +3047,8 @@ private:
                 active() && active()->id == receipt.tab())
                 cells = active()->silhouette();
             snapshot = data;
+            if (!ready || args[0] == "reconnect")
+                pressure->follow(layout["instance"].toObject());
             if (route) {
                 arrive(*route);
                 watch();
@@ -3374,6 +3382,7 @@ private:
     QToolButton *toggle;
     QLabel *compactPlace;
     SpaceStatus *spaceStatus;
+    PressureNotice *pressure;
     QToolButton *reviewReminders;
     WorkspaceActions *actions;
     ShelfMotion *motion;

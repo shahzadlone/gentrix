@@ -322,6 +322,10 @@ Use `task:ID` instead of a pane ID for subsequent CLI operations. The child rece
 
 `gentrix resources [--instance BOOT KEEPER]` reads the same report. A layout change during the scan invalidates it. Each task has its own observation interval. `cpuTicks` and `residentBytes` sum the observed non-zombie processes. An incomplete walk can miss work, including children still writing after their leader exits. Unknown counters are `null`, not zero. Terminal retention is sampled separately and may be unavailable. Cache bytes are memory, not disk usage.
 
+A **Memory pressure** indicator appears in the workspace without taking focus. Select it or **Memory warnings** in the workspace comparison to see affected groups, signals and time since onset at the last update. A critical reading updates the same warning. **Memory easing** means relief is being checked, not that the risk has passed. If the watch pauses, **Refresh** the workspace to check the original keeper.
+
+Choose an affected run and **Inspect run** to filter the comparison by its exact run ID. A missing run is not replaced by another group member. **Compare all tasks** is separate. A warning does not stop, restart or move a task.
+
 **Memory details** in the comparison shows the host and keeper. Open **Details** on a task first to inspect its leader instead. Select a parent row to see its remaining room and event counters. The breakdown uses the displayed snapshot, not a live feed. Close it and choose **Refresh** to sample again.
 
 `gentrix memory [--instance BOOT KEEPER]` reads local host memory and the keeper’s cgroup. `gentrix memory task:ID [--target JSON]` checks the original task leader instead. `resources` includes the keeper sample when `run.memory` is available. Each sample has its own boot-clock interval. Available RAM is not free RAM. Zero total swap means disabled, not depleted. PSI `some` and `full` measure time with some or all non-idle work stalled on memory. `avg10BasisPoints` is a ten-second average in hundredths of a percent; `totalUs` is cumulative.

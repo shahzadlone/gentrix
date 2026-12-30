@@ -1,6 +1,7 @@
 #include "resource_overview.h"
 #include "fetch.h"
 #include "memory_strip.h"
+#include "pressure.h"
 #include "search.h"
 
 #include <QDialog>
@@ -69,6 +70,7 @@ public:
 
     bool matches(const QString &query) const
     {
+        if (query.startsWith("run:")) return text(Run) == query.mid(4);
         return query.isEmpty() || ticket.task.contains(query, Qt::CaseInsensitive) || query == "task:" + ticket.task ||
                ticket.space.contains(query, Qt::CaseInsensitive) || ticket.tab.contains(query, Qt::CaseInsensitive) ||
                text(Pane).contains(query, Qt::CaseInsensitive) || text(Run).contains(query, Qt::CaseInsensitive) ||
@@ -106,7 +108,7 @@ private:
 
 class Overview final : public QDialog {
 public:
-    Overview(QWidget *parent, const QJsonObject &owner) : QDialog(parent), instance(owner)
+    Overview(QWidget *parent, const QJsonObject &owner, const QString &run) : QDialog(parent), instance(owner)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -118,6 +120,7 @@ public:
         filter->setAccessibleName("Filter resources by ID, state or observation");
         filter->setPlaceholderText("Filter by task, space, tab, pane, run or state");
         filter->setClearButtonEnabled(true);
+        if (!run.isEmpty()) filter->setText("run:" + run);
         box->addWidget(filter);
         status->setObjectName("overviewStatus");
         status->setAccessibleName("Resource sample status");
@@ -154,6 +157,21 @@ public:
         for (auto *button : {refresh, details, close}) {
             button->setAutoDefault(false);
             footer->addWidget(button);
+        }
+        if (auto *feed = parent->window()->findChild<PressureNotice *>()) {
+            auto *warnings = new QPushButton;
+            warnings->setObjectName("overviewWarnings");
+            warnings->setAutoDefault(false);
+            auto update = [this, feed, warnings] {
+                const bool known = feed->report()["instance"] == instance;
+                warnings->setEnabled(known);
+                warnings->setText(known ? feed->text() + "…" : QString("Warnings unavailable"));
+                warnings->setToolTip(feed->toolTip());
+            };
+            connect(feed, &PressureNotice::changed, this, update);
+            connect(warnings, &QPushButton::clicked, this, [this, feed] { feed->inspect(this); });
+            update();
+            footer->insertWidget(1, warnings);
         }
         footer->insertStretch(1);
         box->addLayout(footer);
@@ -314,7 +332,7 @@ private:
 };
 } // namespace
 
-void showResourceOverview(QWidget *parent, const QJsonObject &instance)
+void showResourceOverview(QWidget *parent, const QJsonObject &instance, const QString &run)
 {
-    new Overview(parent, instance);
+    new Overview(parent, instance, run);
 }
