@@ -3,6 +3,7 @@
 #include "visible_message.h"
 #include "private_watch.h"
 #include "shelf.h"
+#include "tree_place.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -386,6 +387,8 @@ public:
         };
         box->addWidget(find);
         rows->setObjectName("gentsRequestRows");
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setAccessibleName(queued ? "Pending user messages in native queue order" : "Physical requests for this exact session");
         rows->setRootIsDecorated(false);
         if (queued) {
@@ -639,14 +642,13 @@ private:
         // Never arm a move from a previous selection, even if the same
         // physical message survived a refresh.
         const auto *item = earlier ? nullptr : find->selected();
-        const auto original = item ? item->text(4) : QString();
-        const auto created = item ? item->text(0) : QString();
-        const auto document = queued && item ? item->text(3) : QString();
+        const auto original = item ? item->data(0, Qt::UserRole) : QVariant{};
+        const auto place = TreePlace::capture(rows);
         clearSnapshot();
         refresh->setEnabled(false);
         rows->setFocus();
         status->setText(queued ? "Checking the exact pending order…" : "Checking session identity and request metadata…");
-        fetch(this, args, [this, original, created, document](const QJsonObject &data) {
+        fetch(this, args, [this, original, place](const QJsonObject &data) {
             refresh->setEnabled(true);
             const auto records = data[queued ? "entries" : "requests"];
             if (data["scope"] != scope || !records.isArray() ||
@@ -672,8 +674,11 @@ private:
                           << request["requestId"].toString() << request["claimedAt"].toString("unknown") << request["retries"].toString("unknown");
                 }
                 auto *row = new QTreeWidgetItem(rows, cells);
-                if (row->text(4) == original && row->text(0) == created && (!queued || row->text(3) == document))
-                    match = row;
+                // This dialog is already bound to the exact session. Physical
+                // identity does not include the lifecycle or queue position.
+                const QStringList key{cells[4], cells[0], queued ? cells[3] : QString()};
+                row->setData(0, Qt::UserRole, key);
+                if (key == original) match = row;
             }
             if (earlier && compatible && data["canReorder"].toBool())
                 snapshot = data;
@@ -692,9 +697,10 @@ private:
                     summary += " Older requests omitted.";
                 summary += " Separate session count: " + data["sessionCount"].toString() + ". These observations are not a transcript or a delivery receipt.";
             }
-            if (!original.isEmpty() && !match)
+            if (original.isValid() && !match)
                 summary += " Selected request no longer visible in this window.";
             status->setText(summary);
+            place.restore(rows);
         });
     }
 
@@ -888,6 +894,8 @@ public:
             box->addWidget(find);
         }
         rows->setObjectName("gentsQuestionRows");
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setAccessibleName(inbox ? "Open local Gents questions, metadata only" : "Open agent questions for this session, metadata only");
         rows->setRootIsDecorated(false);
         if (inbox)
@@ -980,11 +988,12 @@ private:
     void load(bool opening)
     {
         const auto original = selected();
+        const auto place = TreePlace::capture(rows);
         clear();
         busy(true);
         status->setText(inbox ? "Checking open questions across local Gents sessions…" : "Checking the session and open question metadata…");
         const auto args = inbox ? QStringList{"gents", "inbox"} : QStringList{"gents", "questions", encoded(scope)};
-        fetch(this, args + guard, [this, original, opening](const QJsonObject &data) {
+        fetch(this, args + guard, [this, original, opening, place](const QJsonObject &data) {
             if ((!inbox && data["scope"] != scope) || !data["questions"].isArray())
                 return failed(data);
             if (inbox) {
@@ -1031,6 +1040,7 @@ private:
             if (!original.isEmpty() && !match)
                 summary += " The selected question changed or closed.";
             status->setText(summary);
+            place.restore(rows);
             if (opening && (!route || !route->hasFocus())) {
                 if (questions.isEmpty()) refresh->setFocus();
                 else rows->setFocus();
@@ -1249,6 +1259,8 @@ public:
         find->setEnabled(false);
         layout->addWidget(find);
         rows->setObjectName("gentsRows");
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setAccessibleName("Existing Gents sessions. Enter to inspect the exact session.");
         rows->setRootIsDecorated(false);
         rows->setHeaderLabels({"Native session", "Session state", "Agent", "Requests", "Created"});
@@ -1338,6 +1350,7 @@ private:
             args << "list";
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
         const auto wanted = scope;
+        const auto place = exact ? TreePlace{} : TreePlace::capture(rows);
         list->setEnabled(false);
         inbox->setEnabled(false);
         actionsFor(false);
@@ -1349,7 +1362,7 @@ private:
         }
         rows->setFocus();
         status->setText("Reading local Gents metadata…");
-        fetch(this, args, [this, exact, wanted, at = visit](const QJsonObject &data) {
+        fetch(this, args, [this, exact, wanted, place, at = visit](const QJsonObject &data) {
             list->setEnabled(true);
             inbox->setEnabled(true);
             actionsFor(false);
@@ -1359,6 +1372,7 @@ private:
                 return;
             }
             present(data, wanted, exact);
+            place.restore(rows);
         });
     }
 

@@ -1,13 +1,13 @@
 #pragma once
 
 #include "map_entries.h"
+#include "tree_place.h"
 
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QShortcut>
-#include <QScrollBar>
 #include <QTreeView>
 #include <QVBoxLayout>
 #include <functional>
@@ -84,21 +84,10 @@ public:
     {
         // The selection can be many pages from what is being read. Anchor
         // the top entry independently of the selected bookmark and its rank.
-        const auto top = rows->indexAt(QPoint(rows->viewport()->width() / 2, 0));
-        const auto anchor = model.key(top);
-        const int offset = top.isValid() ? -rows->visualRect(top).top() : 0;
-        const int horizontal = rows->horizontalScrollBar()->value();
+        const auto place = TreePlace::capture(rows);
         const auto held = entry();
         rebuild(&data, held["id"].toString(), &held);
-        const auto target = model.find(anchor);
-        if (!target.isValid()) return;
-        for (auto parent = target.parent(); parent.isValid(); parent = parent.parent())
-            if (!rows->isExpanded(parent)) return;
-        rows->scrollTo(target, QAbstractItemView::PositionAtTop);
-        auto *bar = rows->verticalScrollBar();
-        const auto rect = rows->visualRect(target);
-        bar->setValue(bar->value() + rect.top() + qBound(0, offset, qMax(0, rect.height() - 1)));
-        rows->horizontalScrollBar()->setValue(horizontal);
+        place.restore(rows, model.find(place.key.toJsonObject().value("id").toString()));
     }
 
 private:

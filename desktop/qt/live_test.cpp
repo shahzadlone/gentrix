@@ -4412,6 +4412,85 @@ private slots:
         work->close();
     }
 
+    void gentsReading()
+    {
+        const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        const auto verified = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto scope = verified["sessions"].toArray().first().toObject()["scope"].toObject();
+        QWidget parent;
+        parent.show();
+        showGents(&parent, owner, verified);
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsWork");
+        auto *work = modal();
+        for (bool pending : {false, true}) {
+            work->findChild<QPushButton *>(pending ? "gentsPending" : "gentsHistory")->click();
+            QTRY_VERIFY(modal() && modal() != work);
+            auto *dialog = modal();
+            auto *tree = dialog->findChild<QTreeWidget *>("gentsRequestRows");
+            auto *refresh = dialog->findChild<QPushButton *>("gentsRequestRefresh");
+            auto *find = dialog->findChild<QLineEdit *>("gentsRequestFind");
+            auto *read = dialog->findChild<QPushButton *>("gentsReadMessage");
+            dialog->resize(760, 340);
+            QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+            QCOMPARE(tree->topLevelItemCount(), pending ? 29 : 28);
+            if (!pending) find->setText("PENDING");
+            auto *bar = tree->verticalScrollBar();
+            const auto top = [tree] { return tree->itemAt(1, 0); };
+            tree->setCurrentItem(tree->topLevelItem(1));
+            const auto held = tree->currentItem()->text(4);
+            const auto displaced = tree->topLevelItem(0)->text(4);
+            tree->scrollToItem(tree->topLevelItem(12), QAbstractItemView::PositionAtTop);
+            bar->setValue(bar->value() + 5);
+            QCOMPARE(tree->visualItemRect(top()).top(), -5);
+            const auto reading = top()->text(4);
+            QVERIFY(read->isEnabled() && !tree->viewport()->rect().intersects(tree->visualItemRect(tree->currentItem())));
+            const auto issue = [&](QStringList args) {
+                QProcess writer;
+                writer.start(panes[3], QStringList{"utils", "debug", "request"} + args + QStringList{"--graphql", panes[4]});
+                QVERIFY(writer.waitForFinished(6000) && !writer.exitCode());
+            };
+            if (pending) {
+                issue({"interrupt", displaced, "--node-did", scope["nodeDid"].toString(), "--output", "json"});
+            } else {
+                // rc8 creation timestamps can tie at second precision. Cross
+                // that boundary so the new request must sort first.
+                const auto last = QDateTime::fromString(tree->topLevelItem(0)->text(0), Qt::ISODate);
+                QVERIFY(last.isValid());
+                QTRY_VERIFY(QDateTime::currentSecsSinceEpoch() > last.toSecsSinceEpoch());
+                issue({"submit", "--session-id", scope["sessionId"].toString(), "--no-wait", "--content", "new question"});
+            }
+            refresh->click();
+            QVERIFY(!read->isEnabled());
+            auto font = tree->font();
+            font.setPixelSize(19);
+            tree->setFont(font);
+            QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+            QCOMPARE(tree->topLevelItemCount(), pending ? 28 : 29);
+            QCOMPARE(find->text(), pending ? "" : "PENDING");
+            QVERIFY(tree->currentItem() && read->isEnabled());
+            QCOMPARE(tree->currentItem()->text(4), held);
+            QVERIFY(top());
+            QCOMPARE(top()->text(4), reading);
+            QCOMPARE(tree->indexOfTopLevelItem(top()), pending ? 11 : 13);
+            QCOMPARE(tree->visualItemRect(top()).top(), -5);
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + (pending ? ".pending-place.png" : ".history-place.png"), "PNG"));
+            if (pending) {
+                issue({"interrupt", held, "--node-did", scope["nodeDid"].toString(), "--output", "json"});
+                refresh->click();
+                QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+                QCOMPARE(tree->topLevelItemCount(), 27);
+                QVERIFY(tree->selectedItems().isEmpty() && !read->isEnabled());
+                QVERIFY(top() && top()->text(4) == reading);
+                QCOMPARE(tree->visualItemRect(top()).top(), -5);
+            }
+            dialog->close();
+            QTRY_COMPARE(modal(), work);
+        }
+        work->close();
+    }
+
     void gentsQueue()
     {
         const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
@@ -14683,6 +14762,8 @@ int main(int argc, char **argv)
     if ((test.panes.size() == 6 && test.panes.first() == "--gents-questions") ||
         (test.panes.size() == 4 && test.panes.first() == "--gents-answered"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
+    if (test.panes.size() == 5 && test.panes.first() == "--gents-reading")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "gentsReading"});
     if (test.panes.size() == 7 && test.panes.first() == "--gents-queue")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQueue"});
     if (test.panes.size() == 3 && test.panes.first() == "--gents-move")

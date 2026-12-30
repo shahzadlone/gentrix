@@ -157,6 +157,24 @@ class Gents(runtime.LocalDesk):
                          {'gents': {'space': space, 'scope': scopes['first']}})
         self.assertEqual(json.loads(self.cli('map', 'list')), library)
 
+    def test_history_and_pending_keep_a_distinct_visible_record_across_writers(self):
+        self.configure(CLI)
+        for _ in range(28):
+            self.query('utils', 'debug', 'request', 'submit', '--session-id', 'reading', '--no-wait',
+                       '--content', 'same content')
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        scope = json.dumps(session['scope'])
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--gents-reading', json.dumps(owner), self.cli('gents', 'show', scope),
+                CLI, ENDPOINT], cwd=self.root, env=env, timeout=30, check=True)
+        history = json.loads(self.cli('gents', 'requests', scope))['requests']
+        self.assertEqual(len(history), 29)
+        self.assertEqual(sum(row['lifecycle'] == 'interrupted' for row in history), 2)
+        self.assertEqual(len(json.loads(self.cli('gents', 'queue', scope))['entries']), 27)
+
     def test_physical_history_window_scope_interruption_and_empty_fork(self):
         self.configure(CLI)
         def submit(session):
