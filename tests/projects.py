@@ -473,6 +473,64 @@ class Projects(LocalDesk):
         self.assertEqual(read(snapshot()[odd])['content'], 'private raw\r\n\x1b[0m')
         self.assertEqual(secret.read_text(), 'outside')
 
+    def test_working_diff_uses_exact_index_raw_bytes_and_verified_absence(self):
+        root = self.root / 'diff'
+        root.mkdir()
+        self.git(root, 'init', '-q', '-b', 'new', '--object-format=sha256')
+        project = self.add(root)
+        pin = json.loads(self.cli('checkout', project))['pin']
+        name = ' -wild*\tname\n'
+        (root / name).write_bytes(b'index\ncontext\nold')
+        (root / 'remove').write_text('deleted')
+        (root / 'mode').write_text('no textual change')
+        (root / 'binary').write_bytes(b'index\0binary')
+        (root / 'huge').write_bytes(b'x' * 65537)
+        self.git(root, 'add', '--all')
+        (root / name).write_bytes(b'raw\r\ncontext\n@@ -not a header\x1b')
+        (root / 'remove').unlink()
+        (root / 'mode').chmod(0o755)
+        (root / 'binary').write_text('text')
+        (root / 'huge').write_text('short')
+        (root / 'new file').write_text('addition')
+        (root / 'empty').touch()
+        (root / 'lines').write_bytes(b'\n' * 8192)
+        (root / 'intent').write_text('pending')
+        self.git(root, 'add', '-N', 'intent')
+        self.conflict(root)
+        (root / 'conflict').write_text('unresolved')
+        def stored():
+            return {p.relative_to(root) for p in (root / '.git/objects').rglob('*')}, (root / '.git/index').read_bytes()
+        before = stored()
+        page = json.loads(self.cli('working', project, pin))
+        rows = {base64.b64decode(r['path']['bytes']).decode(): r for r in page['working']}
+        def compare(path, failure=None):
+            row = rows[path]
+            key = dict(path=row['path']['bytes'], version=row['version'] or row['deletion'])
+            data = json.loads(self.cli('working-diff', project, pin, data=json.dumps(key).encode(), failure=failure))
+            if not failure:
+                self.assertEqual(data['selection'], key)
+                self.assertEqual(data['before'], row['indexObject'])
+                self.assertEqual(data['after'], row['version'])
+            return data
+        result = compare(name)
+        self.assertEqual(result['before']['oid'], self.git(root, 'hash-object', '--stdin', data=b'index\ncontext\nold'))
+        self.assertEqual(result['patch'], '@@ -1,3 +1,3 @@\n-index\n+raw\r\n context\n-old\n\\ No newline at end of file\n+@@ -not a header\x1b\n\\ No newline at end of file\n')
+        self.assertEqual(compare('mode')['kind'], 'same_text')
+        self.assertEqual(compare('binary')['kind'], 'binary')
+        self.assertEqual(compare('huge')['kind'], 'too_large')
+        self.assertEqual(compare('empty')['kind'], 'empty_file')
+        self.assertEqual(compare('lines', 'Exhausted'), {'refused':'exhausted'})
+        self.assertEqual(compare('conflict', 'Unsupported'), {'refused':'unsupported'})
+        for path, line in [('new file', '+addition'), ('intent', '+pending'), ('remove', '-deleted')]:
+            self.assertIn('\n' + line + '\n', compare(path)['patch'])
+        self.assertEqual(stored(), before)
+        (root / 'remove').write_text('back again')
+        self.assertEqual(compare('remove', 'Stale'), {'refused': 'stale'})
+        (root / name).write_text('changed since listing')
+        self.assertEqual(compare(name, 'Stale'), {'refused': 'stale'})
+        self.git(root, 'add', 'new file')
+        self.assertEqual(compare('mode', 'Stale'), {'refused': 'stale'})
+
     def test_working_status_limits_never_imply_empty_or_partial_results(self):
         root = self.root / 'new'
         root.mkdir()
@@ -514,6 +572,9 @@ class Projects(LocalDesk):
         (link / 'untracked note').write_text('private untracked bytes')
         first = b'first\n' + b'stable\n' * 12 + b'last\n'
         second = b'changed\n' + b'stable\n' * 12 + b'@@ -not-a-hunk\x1b\n'
+        (link / 'working edits').write_bytes(first)
+        self.git(link, 'add', 'working edits')
+        (link / 'working edits').write_bytes(second)
         versions = [self.git(link, 'hash-object', '-w', '--stdin', data=data) for data in [first, second]]
         self.git(link, 'update-index', '--index-info', data=''.join(
             f'100644 {oid} {i}\tversions\n' for i, oid in enumerate(versions, 2)).encode())

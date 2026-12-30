@@ -122,22 +122,12 @@ pub(super) fn load(git: &Git<'_>, object: &Object) -> Result<Content, Refusal> {
         .line(&["cat-file", "-s", &object.oid])?
         .and_then(|s| s.parse().ok())
         .ok_or(Refusal::Invalid)?;
-    let (kind, content) = if size > MAX_TEXT as u64 {
-        ("too_large", None)
-    } else {
+    Content::read(size, || {
         let (code, bytes) = git.bytes(&["cat-file", "blob", &object.oid], MAX_TEXT)?;
-        if code != 0 || bytes.len() as u64 != size {
+        if code != 0 {
             return Err(Refusal::Invalid);
         }
-        match String::from_utf8(bytes) {
-            Ok(text) if !text.contains('\0') => ("text", Some(text)),
-            _ => ("binary", None),
-        }
-    };
-    Ok(Content {
-        size: Revision(size),
-        kind,
-        text: content,
+        Ok(bytes)
     })
 }
 

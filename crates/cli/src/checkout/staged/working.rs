@@ -2,6 +2,24 @@
 //! an atomic file snapshot nor permission to overwrite any of these paths.
 use super::*;
 use std::ffi::CString;
+mod compare;
+
+pub(super) enum Request {
+    List,
+    Text(Selection),
+    Diff(Selection),
+}
+
+#[derive(Serialize)]
+pub(super) struct Comparison<'a> {
+    project: ProjectId,
+    pin: &'a str,
+    selection: Selection,
+    before: Option<Object>,
+    after: Option<String>,
+    kind: &'static str,
+    patch: Option<String>,
+}
 
 #[derive(serde::Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -36,7 +54,9 @@ struct Entry {
     xy: String,
     submodule: bool,
     working_mode: Option<String>,
+    index_object: Option<Object>,
     version: Option<String>,
+    deletion: Option<String>,
 }
 
 fn scan(git: &Git<'_>) -> Result<Vec<u8>, Refusal> {
@@ -64,6 +84,10 @@ fn scan(git: &Git<'_>) -> Result<Vec<u8>, Refusal> {
         ])
         .stderr(Stdio::piped());
     guard::confine(&mut command, git.deadline)?;
+    collect(command, 0)
+}
+
+fn collect(mut command: Command, expected: i32) -> Result<Vec<u8>, Refusal> {
     let mut child = command.spawn().map_err(|_| Refusal::Unsupported)?;
     let mut output = Vec::new();
     let read = child
@@ -79,7 +103,7 @@ fn scan(git: &Git<'_>) -> Result<Vec<u8>, Refusal> {
     }
     // Git can succeed after failing an optional filter or skipping a directory.
     // Do not return its fallback answer, nor pass private diagnostics on.
-    if !status.success()
+    if status.code() != Some(expected)
         || child
             .stderr
             .take()
@@ -93,7 +117,7 @@ fn scan(git: &Git<'_>) -> Result<Vec<u8>, Refusal> {
     Ok(output)
 }
 
-fn parse(raw: &[u8]) -> Result<Vec<Entry>, Refusal> {
+fn parse(raw: &[u8], width: usize) -> Result<Vec<Entry>, Refusal> {
     let mut working = Vec::new();
     for (n, record) in fields(raw)?.enumerate() {
         if n == MAX_ROWS {
@@ -106,7 +130,9 @@ fn parse(raw: &[u8]) -> Result<Vec<Entry>, Refusal> {
                 xy: "??".into(),
                 submodule: false,
                 working_mode: None,
+                index_object: None,
                 version: None,
+                deletion: None,
             });
             continue;
         }
@@ -132,17 +158,29 @@ fn parse(raw: &[u8]) -> Result<Vec<Entry>, Refusal> {
         {
             return Err(Refusal::Invalid);
         }
-        let count = if unmerged { 3 } else { 2 };
-        for _ in 0..count {
+        // The last mode and hash before the path belong to stage zero only
+        // in ordinary records. Unmerged records have three separate stages.
+        next()?;
+        let index_mode = next()?;
+        if unmerged {
             next()?;
         }
         let mode = next()?;
         if mode.len() != 6 || !mode.iter().all(|b| matches!(b, b'0'..=b'7')) {
             return Err(Refusal::Invalid);
         }
-        for _ in 0..count {
+        next()?;
+        let index_oid = next()?;
+        let index_object = if unmerged {
             next()?;
-        }
+            None
+        } else {
+            object(
+                std::str::from_utf8(index_mode).map_err(|_| Refusal::Invalid)?,
+                std::str::from_utf8(index_oid).map_err(|_| Refusal::Invalid)?,
+                width,
+            )?
+        };
         let path = next()?;
         let status = if unmerged {
             "unmerged"
@@ -162,19 +200,16 @@ fn parse(raw: &[u8]) -> Result<Vec<Entry>, Refusal> {
             xy: std::str::from_utf8(xy).unwrap().into(),
             submodule: sub[0] == b'S',
             working_mode: Some(std::str::from_utf8(mode).unwrap().into()),
+            index_object,
             version: None,
+            deletion: None,
         });
     }
     Ok(working)
 }
 
 fn name(row: &Entry) -> Result<CString, Refusal> {
-    if row.submodule
-        || matches!(
-            row.working_mode.as_deref(),
-            Some("000000" | "120000" | "160000")
-        )
-    {
+    if row.submodule || matches!(row.working_mode.as_deref(), Some("120000" | "160000")) {
         return Err(Refusal::Unsupported);
     }
     CString::new(
@@ -189,7 +224,7 @@ fn stamp(
     pin: &str,
     index: &Option<String>,
     row: &Entry,
-    file: &Regular<'_>,
+    file: Option<&Regular<'_>>,
 ) -> Result<String, Refusal> {
     let key = (
         pin,
@@ -197,43 +232,97 @@ fn stamp(
         &row.path.bytes,
         &row.xy,
         &row.working_mode,
-        version(&file.before),
+        &row.index_object,
+        file.map(|f| version(&f.before)),
     );
     let mut hash = Sha256::new();
     serde_json::to_writer(&mut hash, &key).map_err(|_| Refusal::Invalid)?;
     Ok(format!("sha256:{:x}", hash.finalize()))
 }
 
+fn target<'a>(
+    git: &Git<'_>,
+    row: &Entry,
+    path: &'a CString,
+) -> Result<Option<Regular<'a>>, Refusal> {
+    match Regular::pin(&git.root, path) {
+        Ok(file) if row.working_mode.as_deref() != Some("000000") => Ok(Some(file)),
+        Err(Refusal::Missing) if row.status == "deleted" && row.index_object.is_some() => Ok(None),
+        _ => Err(Refusal::Stale),
+    }
+}
+
+fn content(file: &Regular<'_>) -> Result<blob::Content, Refusal> {
+    let size = file.before.len();
+    blob::Content::read(size, || {
+        let mut data = Vec::with_capacity(size as usize + 1);
+        file.open()?
+            .take(size + 1)
+            .read_to_end(&mut data)
+            .map_err(|_| Refusal::Offline)?;
+        Ok(data)
+    })
+}
+
 pub(super) fn read<'a>(
     git: &Git<'_>,
     project: ProjectId,
     pin: &'a str,
-    base: Option<String>,
+    checkout: &Checkout,
     index: Option<String>,
-    selection: Option<Selection>,
+    request: Request,
 ) -> Result<Report<'a>, Refusal> {
-    let mut working = parse(&scan(git)?)?;
-    if let Some(selection) = selection {
-        let mut matches = working.iter().filter(|r| r.path.bytes == selection.path);
-        let row = matches.next().ok_or(Refusal::Stale)?;
-        if matches.next().is_some() {
-            return Err(Refusal::Ambiguous);
+    let width = if checkout.object_format == "sha256" {
+        64
+    } else {
+        40
+    };
+    let mut working = parse(&scan(git)?, width)?;
+    let (selection, compare) = match request {
+        Request::Text(key) => (key, false),
+        Request::Diff(key) => (key, true),
+        Request::List => {
+            for row in &mut working {
+                // Listing opens no content. Keep unavailable paths visible but unselectable.
+                if let Ok(path) = name(row)
+                    && let Ok(file) = target(git, row, &path)
+                {
+                    let token = stamp(pin, &index, row, file.as_ref())?;
+                    if file.is_some() {
+                        row.version = Some(token);
+                    } else {
+                        row.deletion = Some(token);
+                    }
+                }
+            }
+            return Ok(Report::Working(Page {
+                project,
+                pin,
+                base: checkout.commit.clone(),
+                index,
+                working,
+            }));
         }
-        let path = name(row).map_err(|_| Refusal::Stale)?;
-        let file = Regular::pin(&git.root, &path).map_err(|_| Refusal::Stale)?;
-        if stamp(pin, &index, row, &file)? != selection.version {
-            return Err(Refusal::Stale);
-        }
-        let size = file.before.len();
-        let content = blob::Content::read(size, || {
-            let mut data = Vec::with_capacity(size as usize + 1);
-            file.open()?
-                .take(size + 1)
-                .read_to_end(&mut data)
-                .map_err(|_| Refusal::Offline)?;
-            Ok(data)
-        })?;
-        file.verify(&git.root)?;
+    };
+    let mut matches = working
+        .into_iter()
+        .filter(|r| r.path.bytes == selection.path);
+    let row = matches.next().ok_or(Refusal::Stale)?;
+    if matches.next().is_some() {
+        return Err(Refusal::Ambiguous);
+    }
+    let path = name(&row).map_err(|_| Refusal::Stale)?;
+    let file = target(git, &row, &path)?;
+    if stamp(pin, &index, &row, file.as_ref())? != selection.version {
+        return Err(Refusal::Stale);
+    }
+    if compare && row.status == "unmerged" {
+        return Err(Refusal::Unsupported);
+    }
+    let bytes = file.as_ref().map(content).transpose()?;
+    if !compare {
+        let content = bytes.ok_or(Refusal::Missing)?;
+        file.as_ref().ok_or(Refusal::Missing)?.verify(&git.root)?;
         return Ok(Report::WorkingRead(Preview {
             project,
             pin,
@@ -241,20 +330,21 @@ pub(super) fn read<'a>(
             content,
         }));
     }
-    for row in &mut working {
-        // Do not open content during listing. An unavailable file can still be
-        // a useful status row, but must not carry a selectable revision.
-        if let Ok(path) = name(row)
-            && let Ok(file) = Regular::pin(&git.root, &path)
-        {
-            row.version = Some(stamp(pin, &index, row, &file)?);
-        }
-    }
-    Ok(Report::Working(Page {
+    let (kind, patch) = compare::patch(git, row.index_object.as_ref(), bytes)?;
+    let after = if let Some(file) = file {
+        file.verify(&git.root)?;
+        Some(selection.version.clone())
+    } else {
+        target(git, &row, &path)?;
+        None
+    };
+    Ok(Report::WorkingDiff(Comparison {
         project,
         pin,
-        base,
-        index,
-        working,
+        after,
+        selection,
+        before: row.index_object,
+        kind,
+        patch,
     }))
 }

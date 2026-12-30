@@ -100,17 +100,31 @@ fn compare(
         if code != 0 {
             return Err(Refusal::Invalid);
         }
-        let mut patch = String::from_utf8(raw).map_err(|_| Refusal::Invalid)?;
-        let first = patch.find("\n@@ -").ok_or(Refusal::Invalid)?;
-        patch.drain(..=first);
-        patch
+        raw
     } else {
-        let text = single.ok_or(Refusal::Invalid)?;
-        if text.is_empty() {
-            return Ok(("empty_file", None));
-        }
-        one_side(&text, before.is_none())
+        return single_side(&single.ok_or(Refusal::Invalid)?, before.is_none());
     };
+    unified(patch)
+}
+
+pub(super) fn unified(raw: Vec<u8>) -> Result<(&'static str, Option<String>), Refusal> {
+    let mut patch = String::from_utf8(raw).map_err(|_| Refusal::Invalid)?;
+    let first = patch.find("\n@@ -").ok_or(Refusal::Invalid)?;
+    patch.drain(..=first);
+    bounded(patch)
+}
+
+pub(super) fn single_side(
+    text: &str,
+    addition: bool,
+) -> Result<(&'static str, Option<String>), Refusal> {
+    if text.is_empty() {
+        return Ok(("empty_file", None));
+    }
+    bounded(one_side(text, addition))
+}
+
+fn bounded(patch: String) -> Result<(&'static str, Option<String>), Refusal> {
     if patch.lines().take(8193).count() > 8192 {
         return Err(Refusal::Exhausted);
     }

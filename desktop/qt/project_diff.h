@@ -18,30 +18,34 @@ public:
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Projects · Private unified diff");
-        setObjectName("stagedDiff");
+        const bool working = selection.contains("version");
+        setObjectName(working ? "workingDiff" : "stagedDiff");
         resize(910, 620);
         auto *box = new QVBoxLayout(this);
         const auto describe = [](const QJsonValue &side) {
+            if (side.isString()) return side.toString();
             const auto obj = side.toObject();
             return obj.isEmpty() ? QString("Absent") : obj["mode"].toString() + " · " + obj["oid"].toString();
         };
         auto *origin = new QLabel(source + "\n− " + pair["left"].toString() + ": " + describe(pair["before"]) +
                                    "\n+ " + pair["right"].toString() + ": " + describe(pair["after"]));
-        state->setObjectName("stagedDiffState");
+        state->setObjectName(working ? "workingDiffState" : "stagedDiffState");
         for (auto *label : {origin, state}) {
             label->setTextFormat(Qt::PlainText);
             label->setWordWrap(true);
             label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
             box->addWidget(label);
         }
-        patch->setObjectName("stagedPatch");
+        patch->setObjectName(working ? "workingPatch" : "stagedPatch");
         patch->setAccessibleName("Unified diff, read only. Minus is the first version, plus the second.");
         patch->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         patch->setLineWrapMode(QPlainTextEdit::NoWrap);
         patch->setReadOnly(true);
         patch->setTabChangesFocus(true);
         box->addWidget(patch, 1);
-        auto *notice = new QLabel("Stored Git objects only. Control and direction marks are shown as code points. No working files or links opened.");
+        auto *notice = new QLabel(working
+            ? "Index to working bytes, without Git conversion filters. Control and direction marks are shown as code points."
+            : "Stored Git objects only. Control and direction marks are shown as code points. No working files or links opened.");
         notice->setWordWrap(true);
         box->addWidget(notice);
         auto *bar = new QHBoxLayout;
@@ -62,11 +66,13 @@ public:
         connect(next, &QPushButton::clicked, this, [this] { jump(current + 1); });
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         open();
-        fetch(this, QStringList{"staged-diff", id, pin} + guard, [this, id, pin, selection, pair](const QJsonObject &data) {
+        fetch(this, QStringList{working ? "working-diff" : "staged-diff", id, pin} + guard, [this, id, pin, selection, pair, working](const QJsonObject &data) {
             if (data["project"] != id || data["pin"] != pin || data["selection"] != selection ||
                 data["before"] != pair["before"] || data["after"] != pair["after"]) {
                 const auto why = data["refused"].toString();
-                state->setText(why == "stale" ? "The checkout or index changed. Reopen the comparison."
+                state->setText(why == "stale" && working ? "Working file, checkout or index changed. Reopen Working files."
+                    : why == "stale" ? "The checkout or index changed. Reopen the comparison."
+                    : why == "unsupported" && working ? "Working comparison unavailable. Check local GNU diff support."
                     : why == "exhausted" ? "Diff exceeds the read limit. No partial diff shown."
                     : "Could not verify these versions. Check the index and reopen the comparison.");
                 return;
@@ -74,6 +80,7 @@ public:
             const auto kind = data["kind"].toString();
             if (kind != "hunks" || !data["patch"].toString().startsWith("@@ -")) {
                 state->setText(kind == "same_object" ? "Same object. Check the paths and modes above for changes."
+                    : kind == "same_text" ? "Identical text. Check the file modes above for changes."
                     : kind == "empty_file" ? "Empty file. No text lines to compare."
                     : kind == "binary" ? "Binary or not UTF-8. No text diff."
                     : kind == "too_large" ? "A version exceeds 64 KiB. No partial diff shown."

@@ -10084,7 +10084,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!workingState->text().startsWith("Reading"), 7000);
         QVERIFY2(workingState->text().contains("Unmerged: 3 · Untracked: 1"), qPrintable(workingState->text()));
         auto *paths = modal()->findChild<QTreeWidget *>("workingRows");
-        QCOMPARE(paths->topLevelItemCount(), 4);
+        QCOMPARE(paths->topLevelItemCount(), 5);
         QTest::keyClick(paths, Qt::Key_End);
         auto *workingDetail = modal()->findChild<QPlainTextEdit *>("workingDetails");
         QVERIFY(workingDetail && workingDetail->isReadOnly());
@@ -10103,9 +10103,33 @@ private slots:
             QVERIFY(modal()->grab().save(capture + ".working-preview.png", "PNG"));
         QTest::keyClick(workingText, Qt::Key_Escape);
         QTRY_COMPARE(modal(), workingList);
+        auto *workingCompare = workingList->findChild<QPushButton *>("workingCompare");
+        QVERIFY(workingCompare && workingCompare->isEnabled());
         QTest::keyClick(paths, Qt::Key_Home);
-        QVERIFY(!workingRead->isEnabled());
+        while (paths->currentItem()->text(3) != "conflict" && paths->indexOfTopLevelItem(paths->currentItem()) < 4)
+            QTest::keyClick(paths, Qt::Key_Down);
+        QVERIFY(!workingRead->isEnabled() && !workingCompare->isEnabled());
         QVERIFY(workingDetail->toPlainText().contains("No preview"));
+        QTest::keyClick(paths, Qt::Key_Home);
+        while (paths->currentItem()->text(3) != "working edits" && paths->indexOfTopLevelItem(paths->currentItem()) < 4)
+            QTest::keyClick(paths, Qt::Key_Down);
+        QCOMPARE(paths->currentItem()->text(3), "working edits");
+        QVERIFY(workingCompare->isEnabled());
+        QTest::keyClick(workingCompare, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "workingDiff");
+        auto *rawPatch = modal()->findChild<QPlainTextEdit *>("workingPatch");
+        auto *rawStatus = modal()->findChild<QLabel *>("workingDiffState");
+        QVERIFY(rawPatch && rawPatch->isReadOnly());
+        QTRY_COMPARE_WITH_TIMEOUT(rawStatus->text(), QString("Hunk 1 of 2"), 7000);
+        QVERIFY(rawPatch->toPlainText().contains("-first\n+changed\n"));
+        QTest::keyClick(rawPatch, Qt::Key_F3);
+        QTRY_COMPARE(rawStatus->text(), QString("Hunk 2 of 2"));
+        if (!capture.isEmpty())
+            QVERIFY(modal()->grab().save(capture + ".working-diff.png", "PNG"));
+        QTest::keyClick(rawPatch, Qt::Key_F3, Qt::ShiftModifier);
+        QTRY_COMPARE(rawStatus->text(), QString("Hunk 1 of 2"));
+        QTest::keyClick(rawPatch, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), workingList);
         QTest::keyClick(modal(), Qt::Key_Escape);
         QTRY_COMPARE(modal(), checkout);
         QTest::keyClick(staged, Qt::Key_Space);
@@ -10116,7 +10140,7 @@ private slots:
         auto *changes = modal()->findChild<QTreeWidget *>("stagedRows");
         auto *objects = modal()->findChild<QPlainTextEdit *>("stagedDetails");
         QVERIFY(objects && objects->isReadOnly());
-        QCOMPARE(changes->topLevelItemCount(), 3);
+        QCOMPARE(changes->topLevelItemCount(), 4);
         QCOMPARE(changes->currentItem()->text(1), "conflict");
         QVERIFY(objects->toPlainText().contains("Stage 3 · theirs: File"));
         auto *comparison = modal();

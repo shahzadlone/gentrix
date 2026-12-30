@@ -4,6 +4,7 @@
 #include "projects.h"
 #include "project_originals.h"
 #include "project_preview.h"
+#include "project_diff.h"
 #include "project_staged.h"
 
 #include <QCoreApplication>
@@ -312,11 +313,14 @@ private:
         box->addWidget(detail, 1);
         auto *read = button("workingRead", "Read private text…");
         read->setEnabled(false);
-        connect(rows, &QTreeWidget::itemSelectionChanged, detail, [rows, detail, read] {
+        auto *compare = button("workingCompare", "Compare to index…");
+        compare->setEnabled(false);
+        connect(rows, &QTreeWidget::itemSelectionChanged, detail, [rows, detail, read, compare] {
             auto *row = rows->currentItem();
             const bool selected = row && row->isSelected();
             const bool available = selected && row->data(0, Qt::UserRole).toJsonObject()["version"].isString();
             read->setEnabled(available);
+            compare->setEnabled(selected && row->data(0, Qt::UserRole + 1).isValid());
             detail->setPlainText(selected ? "Path: " + row->text(3) + "\nWorking change: " + row->text(0) +
                 " · Git XY: " + row->text(1) + " · Working mode: " + row->text(2) +
                 (available ? "" : "\nNo preview: requires one regular file, without links or mount crossings.") : QString());
@@ -328,11 +332,21 @@ private:
             if (!key["version"].isString()) return;
             new ProjectPreview(dialog, guard, id, pin, visibleMessage(root) + "\nWorking file: " + item->text(3), key);
         });
+        connect(compare, &QPushButton::clicked, dialog, [this, dialog, rows, id, root, pin] {
+            const auto *item = rows->currentItem();
+            if (!item || !item->isSelected()) return;
+            const auto pair = item->data(0, Qt::UserRole + 1).toJsonObject();
+            if (pair.isEmpty()) return;
+            const auto key = item->data(0, Qt::UserRole).toJsonObject();
+            const QJsonObject choice{{"path", key["path"]}, {"version", pair["version"]}};
+            new ProjectDiff(dialog, guard, id, pin, visibleMessage(root) + "\nPath: " + item->text(3), choice, pair);
+        });
         box->addWidget(note("Git observation, not a clean-checkout guarantee. XY is index then working state, ?? is untracked. "
                             "Staged-only paths, ignored files and edits inside submodules are not listed. Close and reopen to refresh."));
         auto *close = button("workingClose", "Close");
         auto *bar = new QHBoxLayout;
         bar->addWidget(read);
+        bar->addWidget(compare);
         bar->addStretch();
         bar->addWidget(close);
         box->addLayout(bar);
@@ -362,6 +376,12 @@ private:
                 auto *item = new QTreeWidgetItem(rows, {change, row["xy"].toString(), mode == "000000" ? QString("Absent") : mode,
                                                         visibleMessage(path["display"].toString())});
                 item->setData(0, Qt::UserRole, QJsonObject{{"path", path["bytes"]}, {"version", row["version"]}});
+                const auto token = row["version"].isString() ? row["version"] : row["deletion"];
+                if (token.isString() && row["status"] != "unmerged") {
+                    const auto label = row["workingMode"].isString() && mode != "000000" ? "Working file · " + mode : QString("Working file");
+                    item->setData(0, Qt::UserRole + 1, QJsonObject{{"left", "Index"}, {"right", label}, {"version", token},
+                                  {"before", row["indexObject"]}, {"after", row["version"]}});
+                }
             }
             state->setText(entries.isEmpty() ? "No unstaged, unmerged or untracked paths reported."
                 : QString("Unstaged: %1 · Unmerged: %2 · Untracked: %3").arg(entries.size() - conflicts - untracked).arg(conflicts).arg(untracked));

@@ -20,12 +20,14 @@ enum Report<'a> {
     Diff(diff::Comparison<'a>),
     Working(working::Page<'a>),
     WorkingRead(working::Preview<'a>),
+    WorkingDiff(working::Comparison<'a>),
 }
 
 pub(crate) enum Query {
     Index,
     Working,
     WorkingRead,
+    WorkingDiff,
     Blob,
     Diff,
 }
@@ -268,13 +270,16 @@ fn digest(admin: &Path, before: &Metadata) -> Result<String, Refusal> {
 
 fn read<'a>(project: &Project, pin: &'a str, query: Query) -> Result<Report<'a>, Refusal> {
     let selection = match query {
-        Query::Index | Query::Working | Query::WorkingRead => None,
+        Query::Index | Query::Working | Query::WorkingRead | Query::WorkingDiff => None,
         Query::Blob => Some(Selection::Text(blob::request()?)),
         Query::Diff => Some(Selection::Pair(blob::request()?)),
     };
-    let working_selection = matches!(query, Query::WorkingRead)
-        .then(blob::request)
-        .transpose()?;
+    let working = match query {
+        Query::Working => Some(working::Request::List),
+        Query::WorkingRead => Some(working::Request::Text(blob::request()?)),
+        Query::WorkingDiff => Some(working::Request::Diff(blob::request()?)),
+        _ => None,
+    };
     let git = Git::open(
         &project.root,
         project.identity,
@@ -298,15 +303,8 @@ fn read<'a>(project: &Project, pin: &'a str, query: Query) -> Result<Report<'a>,
         }
         Ok(())
     };
-    if matches!(query, Query::Working | Query::WorkingRead) {
-        let report = working::read(
-            &git,
-            project.id,
-            pin,
-            checkout.commit.clone(),
-            fingerprint,
-            working_selection,
-        )?;
+    if let Some(request) = working {
+        let report = working::read(&git, project.id, pin, &checkout, fingerprint, request)?;
         verify()?;
         return Ok(report);
     }
