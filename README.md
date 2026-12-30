@@ -437,6 +437,8 @@ Rows are newest by creation time, with request ID breaking ties, **not** executi
 
 When refreshing a Gents list, the first visible record keeps its place if it still matches, even if new rows arrived above it or the selected record is offscreen. Reading position is separate from selection. A missing record never hands its actions to the next row.
 
+In Request history and Pending queue, **Selected request** identifies the target of the controls even when you scroll away. Use **Show selected** to return to its row without reading a message. The read-only field includes the request ID, creation time and, in the queue, document ID.
+
 **Pending queue** (`gentrix gents queue SCOPE_JSON [--instance BOOT KEEPER]`) shows pending user messages in the order Gents reports, not sorted by time. Contiguous group numbers are local to this snapshot and indicate compatibility, not permission to edit. The issuer’s pending command includes text; Gentrix discards it and returns only IDs, creation times and groups. More than 64 entries, an inconsistent order or an unverified owner returns no queue. Refresh preserves an exact physical selection, never its position.
 
 To inspect the stored input for **one** selected row, choose **Read private message**. The separate CLI command is `gentrix gents message SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]` using that row’s `requestId` and `createdAt`. When reading from the queue pass its `documentId` as `--document ID`. The JSON contains private text. The desktop displays it as plain text with control and direction marks made visible. Replies, attachments and tool records are not fetched by this action.

@@ -401,6 +401,24 @@ public:
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         box->addWidget(rows, 1);
+        auto *selection = new QHBoxLayout;
+        target->setObjectName("gentsRequestTarget");
+        target->setAccessibleName("Selected physical request for all actions");
+        target->setReadOnly(true);
+        target->setPlaceholderText("No request selected");
+        selection->addWidget(new QLabel("Selected request"));
+        selection->addWidget(target, 1);
+        reveal->setObjectName("gentsRevealRequest");
+        reveal->setAutoDefault(false);
+        reveal->setToolTip("Return to the selected request in this snapshot. No message text is read.");
+        selection->addWidget(reveal);
+        box->addLayout(selection);
+        connect(reveal, &QPushButton::clicked, this, [this] {
+            if (auto *row = find->selected()) {
+                rows->scrollTo(rows->indexFromItem(row, 4), QAbstractItemView::PositionAtCenter);
+                rows->setFocus();
+            }
+        });
         status->setObjectName("gentsRequestStatus");
         status->setTextFormat(Qt::PlainText);
         status->setWordWrap(true);
@@ -496,7 +514,18 @@ private:
     void controls()
     {
         find->setEnabled(rows->isEnabled() && refresh->isEnabled() && rows->topLevelItemCount());
-        message->setEnabled(rows->isEnabled() && find->selected());
+        const auto *row = find->selected();
+        message->setEnabled(rows->isEnabled() && row);
+        reveal->setEnabled(message->isEnabled());
+        const auto key = row ? row->data(0, Qt::UserRole) : QVariant{};
+        if (key != shown) {
+            shown = key;
+            if (!row) target->clear();
+            else {
+                target->setText(row->text(4) + " · " + row->text(0) + (queued ? " · Document: " + row->text(3) : QString()));
+                target->setCursorPosition(0);
+            }
+        }
         if (reply) reply->setEnabled(message->isEnabled());
         if (usage) usage->setEnabled(message->isEnabled());
         if (tools) tools->setEnabled(message->isEnabled());
@@ -713,6 +742,9 @@ private:
     QPushButton *earlier = nullptr, *later = nullptr;
     QLabel *outcome = nullptr;
     QPushButton *close = new QPushButton("Close");
+    QVariant shown;
+    QLineEdit *target = new QLineEdit;
+    QPushButton *reveal = new QPushButton("Show selected");
     QPushButton *message = new QPushButton("Read private message");
     QPushButton *reply = nullptr;
     QPushButton *usage = nullptr;

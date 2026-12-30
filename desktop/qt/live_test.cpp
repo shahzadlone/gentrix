@@ -4440,6 +4440,12 @@ private slots:
             tree->setCurrentItem(tree->topLevelItem(1));
             const auto held = tree->currentItem()->text(4);
             const auto displaced = tree->topLevelItem(0)->text(4);
+            auto *target = dialog->findChild<QLineEdit *>("gentsRequestTarget");
+            auto *reveal = dialog->findChild<QPushButton *>("gentsRevealRequest");
+            QVERIFY(target && target->isReadOnly() && reveal && reveal->isEnabled());
+            const auto evidence = target->text();
+            QVERIFY(evidence.startsWith(held) && evidence.contains(tree->currentItem()->text(0)));
+            if (pending) QVERIFY(evidence.contains(tree->currentItem()->text(3)));
             tree->scrollToItem(tree->topLevelItem(12), QAbstractItemView::PositionAtTop);
             bar->setValue(bar->value() + 5);
             QCOMPARE(tree->visualItemRect(top()).top(), -5);
@@ -4461,7 +4467,7 @@ private slots:
                 issue({"submit", "--session-id", scope["sessionId"].toString(), "--no-wait", "--content", "new question"});
             }
             refresh->click();
-            QVERIFY(!read->isEnabled());
+            QVERIFY(!read->isEnabled() && !reveal->isEnabled() && target->text().isEmpty());
             auto font = tree->font();
             font.setPixelSize(19);
             tree->setFont(font);
@@ -4475,13 +4481,24 @@ private slots:
             QCOMPARE(tree->indexOfTopLevelItem(top()), pending ? 11 : 13);
             QCOMPARE(tree->visualItemRect(top()).top(), -5);
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            QCOMPARE(target->text(), evidence);
+            QVERIFY(!tree->viewport()->rect().intersects(tree->visualItemRect(tree->currentItem())));
+            QVERIFY(reveal->isVisible() && reveal->isEnabled() && dialog->rect().contains(reveal->geometry()));
             if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + (pending ? ".pending-place.png" : ".history-place.png"), "PNG"));
+            const auto oldScroll = bar->value();
+            reveal->setFocus();
+            QTest::keyClick(reveal, Qt::Key_Space);
+            QTRY_VERIFY(tree->hasFocus() && tree->viewport()->rect().intersects(tree->visualRect(tree->indexFromItem(tree->currentItem(), 4))));
+            QVERIFY(modal() == dialog && read->isEnabled() && !dialog->findChild<QPlainTextEdit *>("gentsMessageBody"));
+            QCOMPARE(tree->currentItem()->text(4), held);
             if (pending) {
+                bar->setValue(oldScroll);
                 issue({"interrupt", held, "--node-did", scope["nodeDid"].toString(), "--output", "json"});
                 refresh->click();
                 QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
                 QCOMPARE(tree->topLevelItemCount(), 27);
                 QVERIFY(tree->selectedItems().isEmpty() && !read->isEnabled());
+                QVERIFY(target->text().isEmpty() && !reveal->isEnabled());
                 QVERIFY(top() && top()->text(4) == reading);
                 QCOMPARE(tree->visualItemRect(top()).top(), -5);
             }
@@ -4522,6 +4539,9 @@ private slots:
         QVERIFY(message->isEnabled());
         rows->clearSelection();
         QVERIFY(!message->isEnabled() && rows->currentItem());
+        auto *target = queue->findChild<QLineEdit *>("gentsRequestTarget");
+        auto *reveal = queue->findChild<QPushButton *>("gentsRevealRequest");
+        QVERIFY(target->text().isEmpty() && !reveal->isEnabled());
         refresh->click();
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
         QVERIFY(!message->isEnabled() && rows->selectedItems().isEmpty());
@@ -4575,6 +4595,7 @@ private slots:
         QCOMPARE(matches->text(), "Showing 0 of 2");
         QTest::keyClick(filter, Qt::Key_Escape);
         QVERIFY(filter->text().isEmpty() && rows->selectedItems().isEmpty() && !message->isEnabled());
+        QVERIFY(target->text().isEmpty() && !reveal->isEnabled());
         queue->close();
         work->close();
     }
@@ -4823,6 +4844,8 @@ private slots:
             auto *filter = requests->findChild<QLineEdit *>("gentsRequestFind");
             filter->setText("private-message-original");
             QVERIFY(!physical->currentItem() && !read->isEnabled());
+            QVERIFY(requests->findChild<QLineEdit *>("gentsRequestTarget")->text().isEmpty());
+            QVERIFY(!requests->findChild<QPushButton *>("gentsRevealRequest")->isEnabled());
             for (const auto *control : {"gentsReadReply", "gentsReadUsage", "gentsReadTools"})
                 QVERIFY(!requests->findChild<QPushButton *>(control)->isEnabled());
             filter->setText("PENDING");
