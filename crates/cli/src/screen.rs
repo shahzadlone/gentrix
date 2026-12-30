@@ -74,14 +74,19 @@ fn observe(
     }
 }
 pub fn attach(client: Client, target: Target, readonly: bool) -> io::Result<()> {
-    let reader = Client::text_view()?;
-    if reader.instance() != target.instance {
-        return Err(io::Error::other("original keeper changed"));
-    }
-    let mut view = client.attach(target)?;
-    if !readonly {
+    // A read-only rescue needs only its original resolving stream. Holding
+    // an unused control channel here can strand inspection on a busy desk.
+    let (reader, mut writer) = if readonly {
+        (client, None)
+    } else {
+        let reader = Client::text_view()?;
+        if reader.instance() != target.instance {
+            return Err(io::Error::other("original keeper changed"));
+        }
+        let mut view = client.attach(target)?;
         view.grant(Right::Write)?;
-    }
+        (reader, Some(view))
+    };
     let (mut wake, signal) = UnixStream::pair()?;
     let (tx, rx) = mpsc::sync_channel(1);
     let screen = Screen::enter()?;
@@ -142,7 +147,9 @@ pub fn attach(client: Client, target: Target, readonly: bool) -> io::Result<()> 
                 break;
             }
             let len = input[..n].iter().position(|&b| b == 0x1d).unwrap_or(n);
-            if !readonly && len != 0 {
+            if len != 0
+                && let Some(view) = &mut writer
+            {
                 let written = view.send(&input[..len])?;
                 if written != len {
                     return Err(io::Error::other(format!(
@@ -156,5 +163,8 @@ pub fn attach(client: Client, target: Target, readonly: bool) -> io::Result<()> 
         }
     }
     drop(screen);
-    view.detach()
+    if let Some(view) = writer {
+        view.detach()?;
+    }
+    Ok(())
 }

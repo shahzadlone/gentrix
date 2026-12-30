@@ -699,6 +699,28 @@ assert os.read(0,1) == b'z'
         self.cli('send', pane, data=b'still-alive')
         self.cli('wait-output', pane, '2', '--screen', 'still-alive')
 
+    def test_full_client_budget_includes_rescue_and_does_not_evict_the_node_feed(self):
+        pane = self.cli('open', '--', '/bin/sh', '-c', 'echo active; exec cat')
+        self.cli('wait-output', pane, '3', '--screen', 'active')
+        before = self.status(pane)
+        target = before['target']
+        # Hold 62 real public clients plus one grant-free rescue viewer.
+        # The final client can still inspect and then service the terminal.
+        peers = [self._connect(target, ['program.wait'])[0] for _ in range(62)]
+        fd, rescue = self.attach(pane, '--read-only')
+        until(fd, b'active')
+        last, _ = self._connect(target, ['program.wait'])
+        for call in [*peers, last]:
+            self.assertEqual(call(wait=dict(target=target, millis=0))['status']['grants'], before['grants'])
+        with self.assertRaises((ConnectionError, EOFError)):
+            self._connect(target, ['program.wait'])
+        os.write(fd, b'never-input\x1d')
+        self.assertEqual(rescue.wait(timeout=3), 0)
+        self.cli('send', pane, data=b'after-detach\n')
+        self.cli('wait-output', pane, '3', '--screen', 'after-detach')
+        self.assertNotIn('never-input', self.cli('capture', pane))
+        self.assertEqual(last(wait=dict(target=target, millis=0))['status']['pid'], before['pid'])
+
     def test_follow_burst_across_29_logs_does_not_block_foreground_editing(self):
         os.mkfifo(self.root / 'go')
         gate = os.open(self.root / 'go', os.O_RDWR | os.O_NONBLOCK)

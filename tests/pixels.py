@@ -10,7 +10,7 @@ import tty
 import unittest
 
 from package import IsolatedHome, offline
-from runtime import BIN, LocalDesk, stop
+from runtime import BIN, LocalDesk, stop, until
 
 HERE = Path(__file__).resolve()
 KEYS = 'asdfghjklqwertyuiopz'
@@ -93,8 +93,12 @@ def keyboard(conn, keys):
     return inject
 
 
+def inventory(binary):
+    return json.loads(sp.check_output([binary.with_name('gentrix'), 'list'], timeout=3))
+
+
 def snapshot(binary):
-    row, = json.loads(sp.check_output([binary.with_name('gentrix'), 'list'], timeout=3))
+    row, = inventory(binary)
     return row
 
 
@@ -111,8 +115,13 @@ def drive(binary, pane, load):
             window = focus_window(screen, 'Gentrix · ')
             x, y = wait_for(lambda: locate(screen), 'first visible guest marker')
             visible = NOW()
-            wait_for(lambda: snapshot(binary)['grants']['writer']['owner'], 'writer grant')
-            assert conn.get_input_focus().focus == window
+            def writers():
+                jobs = inventory(binary)
+                assert len(jobs) == (30 if load == 'siblings' else 1)
+                if all(job['grants']['writer']['owner'] for job in jobs):
+                    return {job['target']['pane']: job['grants'] for job in jobs}
+            initial = wait_for(writers, 'writer grants on the live desk')
+            assert pane in initial and conn.get_input_focus().focus == window
             palette = {bytes(reversed(color(i))): i for i in range(len(KEYS) + 1)}
 
             def read_pixel():
@@ -123,6 +132,10 @@ def drive(binary, pane, load):
             wait_for(lambda: log.stat().st_size, 'raw non-echoed challenge delivery')
             assert read_pixel() == 0
             assert sp.check_output([binary.with_name('gentrix'), 'capture', pane], timeout=3).strip() == b'ready'
+            if load == 'siblings':
+                with open('go', 'wb', buffering=0) as gate:
+                    gate.write(b's' * 29)
+                wait_for(lambda: all(Path(f'active-{i}').exists() for i in range(29)), '29 printing PTYs')
             # No waits for the child, RPC or a preceding color between injections.
             base = NOW() + 10 * NS
             planned = [base + i * PERIOD for i in range(len(KEYS))]
@@ -148,7 +161,7 @@ def drive(binary, pane, load):
                 time.sleep(.001)
             capture_desktop(screen, '.' + load + '.png')
             assert desk.poll() is None and conn.get_input_focus().focus == window
-            assert snapshot(binary)['target']['pane'] == pane
+            assert writers() == initial, 'lost or changed input/size owner'
             receipts = [line.split() for line in log.read_text().splitlines()]
             delivered = bytes.fromhex(''.join(row[1] for row in receipts))
             assert challenge <= int(receipts[0][0]) <= base
@@ -166,7 +179,16 @@ def drive(binary, pane, load):
                                   clientToSilentReceipt=int(receipts[0][0])-start, sampleGapMax=longest_gap,
                                   missed=len(sent)-len(seen), deadline=deadline-base, events=records)), flush=True)
             assert delivered == ('x' + KEYS).encode(), ('sink delivery', delivered, 'sent', len(sent))
-            assert (int(receipts[-1][2]) > 0) == (load != 'quiet')
+            assert (int(receipts[-1][2]) > 0) == (load in ('redraw', 'flood'))
+            if load == 'siblings':
+                # Every background writer must have progressed during this exact input interval.
+                Path('finish').touch()
+                for n in range(29):
+                    def finished():
+                        path = Path(f'complete-{n}')
+                        return path.read_text() if path.exists() else None
+                    stamps = list(map(int, wait_for(finished, f'log {n} completion').split()))
+                    assert any(sent[0] < t < sent[-1] for t in stamps), ('inactive log', n)
             assert len(KEYS) in seen, 'final echo not visible by the two-second deadline'
             assert len(seen) > 1, 'no intermediate echo sampled'
         finally:
@@ -208,6 +230,55 @@ class VisibleEcho(LocalDesk):
 
     def test_visible_echo_during_unpaced_output(self):
         self.exercise('flood')
+
+    def test_foreground_with_29_busy_tabs_and_a_stalled_rescue_reader(self):
+        pane = self.cli('open', '--grid', '120x40', '--', sys.executable, '-B', HERE, '--sink', 'quiet')
+        self.cli('wait-output', pane, '5', '--screen', 'ready')
+        os.mkfifo(self.root / 'go')
+        gate = os.open(self.root / 'go', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, gate)
+        log = r'''
+import os, select, sys, time, tty
+n = sys.argv[1]
+tty.setraw(0)
+os.write(1, b'waiting for output')
+os.read(os.open('go', os.O_RDONLY), 1)
+stamps = []
+end = time.monotonic() + 6
+while time.monotonic() < end and not os.path.exists('finish'):
+    if select.select([0], [], [], 0)[0]:
+        raise RuntimeError('input reached a hidden terminal')
+    os.write(1, (f'\r\nlog {n} burst {len(stamps)} ' + 'data ' * 10).encode() * 16)
+    stamps.append(time.monotonic_ns())
+    if len(stamps) == 1:
+        open('active-' + n, 'x').close()
+    time.sleep(.005)
+os.write(1, f'\r\ndone-{n}\r\n'.encode())
+with open('complete-' + n, 'x') as record:
+    print(*stamps, file=record)
+if os.read(0, 1):
+    raise RuntimeError('late input reached a hidden terminal')
+'''
+        logs = [self.cli('open', '--', sys.executable, '-S', '-c', log, str(i)) for i in range(29)]
+        before = {row['target']['pane']: row for row in json.loads(self.cli('list'))}
+        fd, observer = self.attach(logs[0], '--read-only')
+        until(fd, b'waiting for output')
+        # Leave the outer terminal unread for the entire scheduled run.
+        run_private(self.root, self.env, '--drive', self.bin / 'gentrix-qt', pane, 'siblings')
+        until(fd, b'done-0')
+        os.write(fd, b'\x1d')
+        self.assertEqual(observer.wait(timeout=4), 0)
+        after = {row['target']['pane']: row for row in json.loads(self.cli('list'))}
+        self.assertEqual(after.keys(), before.keys())
+        for key, prior in before.items():
+            for field in ('pid', 'target', 'size'):
+                self.assertEqual(after[key][field], prior[field])
+            self.assertIsNone(after[key]['exit'])
+            self.assertEqual(after[key]['grants']['size'], prior['grants']['size'])
+            self.assertEqual(after[key]['grants']['writer'], {'owner': None, 'generation': '1'})
+        for n, key in enumerate(logs):
+            self.assertIn(f'done-{n}', self.cli('capture', key))
+        self.assertEqual(self.cli('capture', pane).strip(), 'echo:' + KEYS)
 
 
 def mapped_window(screen, pid):

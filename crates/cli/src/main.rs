@@ -557,6 +557,8 @@ fn run() -> io::Result<()> {
         || desk.is_some();
     let mut client = if start && expected.is_none() {
         Client::start()
+    } else if command == "attach" && matches!(rest, [_, flag] if flag == "--read-only") {
+        Client::text_view()
     } else {
         Client::connect()
     }

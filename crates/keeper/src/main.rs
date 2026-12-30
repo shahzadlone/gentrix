@@ -19,7 +19,10 @@ use job::Job;
 use std::{
     collections::BTreeMap,
     fs, io,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 enum Approval {
@@ -248,12 +251,39 @@ impl Keeper {
         }
         Ok(job.clone())
     }
-    fn run(&self, mut channel: Channel) -> io::Result<()> {
+    fn run(&self, mut channel: Channel, clients: &AtomicUsize) -> io::Result<()> {
         channel.accept_node(self.instance)?;
+        // Only the node's lifecycle feed can stay outside the PTY command
+        // budget. Charge a channel on its first other request, before any
+        // effect, and keep the slot through ConnectionView's final detach.
+        struct Slot<'a>(&'a AtomicUsize);
+        impl Drop for Slot<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
+        let mut slot = None;
         let mut attached = ConnectionView(None);
         let mut review = None;
         loop {
             let (request, bytes) = channel.next_request()?;
+            if slot.is_none()
+                && !matches!(
+                    request.action,
+                    Action::KeeperWitness {} | Action::Observe { .. } | Action::FollowEvents { .. }
+                )
+            {
+                if clients
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                        (n < gentrix_local::CONNECTION_LIMIT).then_some(n + 1)
+                    })
+                    .is_err()
+                {
+                    channel.respond(request.call_id, Outcome::Refused(Refusal::Busy))?;
+                    continue;
+                }
+                slot = Some(Slot(clients));
+            }
             let response = self
                 .handle(
                     &channel,
@@ -600,5 +630,6 @@ fn main() -> io::Result<()> {
     });
     pressure::start(&keeper)?;
     println!("gentrix-keeper ready");
-    socket.serve(move |channel| keeper.run(channel))
+    let clients = AtomicUsize::new(0);
+    socket.serve(move |channel| keeper.run(channel, &clients))
 }

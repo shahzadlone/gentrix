@@ -302,7 +302,7 @@ fn verify(stream: &UnixStream, expected: Option<Service>) -> io::Result<()> {
     Ok(())
 }
 
-/// Each accepted channel submits at most one synchronous job command at a time.
+/// Maximum client channels. Each submits at most one synchronous job command at a time.
 pub const CONNECTION_LIMIT: usize = 64;
 
 pub struct Listener {
@@ -352,12 +352,13 @@ impl Listener {
     ) -> io::Result<()> {
         let handler = Arc::new(handler);
         let count = Arc::new(AtomicUsize::new(0));
+        // The node also keeps its own witness/event feed. The keeper limits
+        // channels that can post job work separately, including final detach.
+        let limit = CONNECTION_LIMIT + usize::from(matches!(self.service, Service::Keeper));
         for stream in self.socket.incoming() {
             let stream = stream?;
             let expected = matches!(self.service, Service::Keeper).then_some(Service::Node);
-            if count.load(Ordering::Relaxed) >= CONNECTION_LIMIT
-                || verify(&stream, expected).is_err()
-            {
+            if count.load(Ordering::Relaxed) >= limit || verify(&stream, expected).is_err() {
                 continue;
             }
             let handler = handler.clone();
@@ -1107,13 +1108,15 @@ impl Peer {
         Self::negotiate(service, METHODS)
     }
 
-    /// An outer terminal needs text and column boundaries, not guest titles,
-    /// raster bodies, mouse routing or authority to issue mutations.
+    /// Resolve an ordinary or temporary target and follow mapped text on one
+    /// stream. No view attachment, input, titles, raster bodies or mouse routing.
     pub fn text_view() -> io::Result<Self> {
         Self::negotiate(
             Service::Node,
             &[
                 "run.inspect",
+                "task.resolve",
+                "storage.temporary",
                 "viewport.v1",
                 "viewport.cells",
                 "viewport.follow",
