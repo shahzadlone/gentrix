@@ -2655,6 +2655,48 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(self.status(pane)['target'], before['target'])
         self.assertEqual(json.loads(self.cli('parked'))['needsReview'], [])
 
+    def search_hold(self, mode):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        space = self.cli('space-new', 'Work')
+        left = self.cli('open', '--space', space, '--purpose', 'Twin', '--', '/bin/cat')
+        pane = self.cli('split', left, 'right', '1', '--purpose', 'Twin', '--', '/bin/sh', '-i')
+        address = json.loads(self.cli('address', pane))
+        self.cli('send', pane, data=b'echo $$ re-')
+        self.cli('wait-output', pane, '3', '--screen', 'echo $$ re-')
+        self.cli('park', address['tab'], '2', 'unlimited')
+        held, = json.loads(self.cli('parked'))['layout']['tabs']
+        hold = held['hold']['operation']
+        # Both the space and the program look like another hold's address.
+        twin = self.cli('space-new', 'task:' + address['task'])
+        program = self.root / pane
+        program.write_bytes(Path('/bin/cat').read_bytes())
+        program.chmod(0o700)
+        decoy = self.cli('open', '--space', twin, '--purpose', 'Twin', '--', str(program))
+        self.cli('park', json.loads(self.cli('address', decoy))['tab'], '1', 'unlimited')
+        before = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--hold-route', mode, origin, pane, address['task'],
+                address['tab'], hold, decoy], cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual((self.root / 'proof').read_text(), 'before-after\n')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertEqual(self.status(decoy)['grants']['writer']['generation'], '0')
+        current = {t['id']: t for t in json.loads(self.cli('parked'))['layout']['tabs']}
+        if mode == 'recover':
+            self.assertNotIn(address['tab'], current)
+            self.assertEqual((self.root / 'recovered').read_text(), f"{before['pid']} re-continued\n")
+        else:
+            self.assertNotEqual(current[address['tab']]['hold']['operation'], hold)
+            self.assertEqual(self.status(pane)['grants'], before['grants'])
+            self.assertFalse((self.root / 'recovered').exists())
+
+    def test_search_hold_preserves_the_chosen_split_through_review_and_recovery(self):
+        self.search_hold('recover')
+
+    def test_search_hold_refuses_recovery_followed_by_a_new_hold_of_the_same_jobs(self):
+        self.search_hold('stale')
+
     def test_search_parked_across_spaces_and_recover_by_task(self):
         program = self.root / 'gx-shelf-unarmed'
         program.write_bytes(Path('/bin/cat').read_bytes())

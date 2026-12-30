@@ -743,6 +743,8 @@ The footer shows the confirmed operation ID. With **Expressive** motion the acti
 
 **Parked** shows this space’s holds. Choose **All parked** to search across local spaces. When a deadline passes the button shows the number due across all spaces. **Needs review** filters to those tabs. A deadline does not end work or change your selection. Read-only windows and desks with blocked storage can inspect the shelf without recovering or ending tabs.
 
+From **Search** or **All tabs**, select a parked result and choose **Review in Parked…**. This checks the original hold and shows only that whole tab. Cancel returns to the same search. **Recover** restores the whole tab and selects the pane you reviewed. If another window already recovered and parked it again, close Search and refresh the desk before reviewing the new hold. In Parked, use `name:` to search space and program names that look like IDs.
+
 Select a whole tab and release Enter in the search field or results to recover it in its original space. If a program match arrives after your search, use Down to select it. Changing the search, scope or selection cancels a held action. Enter on a button operates that button, not the search result.
 
 **Review End now** opens a separate, irreversible review. Cancel is focused. Check each pane and save your work before confirming. If the scope is uncertain or changes, recover and inspect it instead. The receipt distinguishes a signal request from an observed exit. If the result is unknown, use `gentrix inspect OPERATION` before taking another action.

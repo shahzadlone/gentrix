@@ -235,14 +235,13 @@ public:
         using MatchBy = Destination::MatchBy;
         auto by = MatchBy::Text;
         if (scope.kind != SearchFilter::Processes) {
-            static const QRegularExpression id("\\A[0-9a-fA-F]{32}\\z");
             if (scope.query.startsWith("task:", Qt::CaseInsensitive)) {
                 by = MatchBy::Task;
                 scope.query.remove(0, 5);
             } else if (scope.query.startsWith("name:", Qt::CaseInsensitive)) {
                 by = MatchBy::Names;
                 scope.query.remove(0, 5);
-            } else if (scope.query.size() == 32 && id.match(scope.query).hasMatch()) {
+            } else if (destinationId(scope.query)) {
                 by = MatchBy::Id;
             }
         }
@@ -497,7 +496,7 @@ class Search final : public QDialog {
 public:
     Search(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent, WindowNames names,
            const QJsonObject &keys, std::function<void(QDialog *)> commands, PreviewMap map, PreviewMap savedMap,
-           std::function<void(Ticket, SearchFilter)> jump, const QJsonObject &linked = {})
+           ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump, const QJsonObject &linked = {})
         : QDialog(parent), map(std::move(map)), savedMap(std::move(savedMap)), linked(linked)
     {
         setObjectName("taskSearch");
@@ -639,6 +638,17 @@ public:
         activation.bind(observer, [this] {
             const auto destination = current;
             if (acceptLayer(this)) openObserver(destination);
+        });
+        hold->setObjectName("searchParked");
+        hold->setAutoDefault(false);
+        hold->hide();
+        actions->addWidget(hold);
+        activation.bind(hold, [this, parked = std::move(parked)] {
+            if (!parked(this, current, tabs.value(current.tab))) {
+                query->setFocus();
+                hold->setEnabled(false);
+                preview->appendPlainText("The desk changed. Close Search and refresh before reviewing this hold.");
+            }
         });
         go->setObjectName("searchJump");
         go->setAutoDefault(false);
@@ -939,9 +949,10 @@ private:
         lookup = nullptr;
         saved = {};
         removed = {};
-        if (history->hasFocus() || go->hasFocus() || copy->hasFocus() || resources->hasFocus() || observer->hasFocus())
+        if (history->hasFocus() || hold->hasFocus() || go->hasFocus() || copy->hasFocus() || resources->hasFocus() || observer->hasFocus())
             query->setFocus();
         history->hide();
+        hold->hide();
         go->setEnabled(false);
         copy->setEnabled(false);
         resources->setEnabled(false);
@@ -999,8 +1010,15 @@ private:
             text += "\nProject: " + r["root"].toString("Root unavailable") + " · " + r["project"].toString();
         if (r["ended"].toBool())
             text += "\nThis tab ended. No job will be restarted.";
-        else if (r["parked"].toBool())
-            text += "\nRecover this tab from Parked in its space before jumping.";
+        else if (r["parked"].toBool()) {
+            text += "\nRecover this tab from Parked before jumping. Recovery applies to every pane.";
+            if (linked.isEmpty() && tab["hold"].isObject()) {
+                observer->hide();
+                hold->setEnabled(true);
+                hold->show();
+                guide->setText("Review the whole hold · No automatic recovery");
+            }
+        }
         else {
             go->setEnabled(!tab.isEmpty() && !current.task.isEmpty() && !current.pane().isEmpty());
             observer->setEnabled(go->isEnabled());
@@ -1035,12 +1053,19 @@ private:
     PreviewMap map, savedMap;
     const QJsonObject linked;
     QPushButton *history = new QPushButton;
+    QPushButton *hold = new QPushButton("Review in Parked…");
     QObject *lookup = nullptr;
     QJsonObject saved;
     Ticket removed;
     bool loaded = false;
 };
 } // namespace
+
+bool destinationId(const QString &query)
+{
+    static const QRegularExpression id("\\A[0-9a-fA-F]{32}\\z");
+    return query.size() == 32 && id.match(query).hasMatch();
+}
 
 void showTaskResources(QWidget *parent, const Ticket &ticket)
 {
@@ -1072,16 +1097,17 @@ QWidget *practiceSearch(const QString &query, const QJsonArray &records, const T
 
 void searchTasks(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
-                 PreviewMap map, PreviewMap savedMap, std::function<void(Ticket, SearchFilter)> jump)
+                 PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump)
 {
-    new Search(parent, keeper, filter, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap), std::move(jump));
+    new Search(parent, keeper, filter, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap),
+               std::move(parked), std::move(jump));
 }
 
 void searchLinkedTask(QDialog *parent, const QString &keeper, const QJsonObject &link, WindowNames names,
                       const QJsonObject &keys, PreviewMap map, PreviewMap savedMap, std::function<void(Ticket)> jump)
 {
     const SearchFilter filter{"task:" + link["task"].toString(), {}, {}, SearchFilter::Tasks};
-    new Search(parent, keeper, filter, {}, std::move(names), keys, {}, std::move(map), std::move(savedMap),
+    new Search(parent, keeper, filter, {}, std::move(names), keys, {}, std::move(map), std::move(savedMap), {},
                [jump = std::move(jump)](Ticket ticket, const SearchFilter &) { jump(std::move(ticket)); }, link);
 }
 

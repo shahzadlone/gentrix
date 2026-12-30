@@ -7,6 +7,7 @@
 #include <functional>
 
 class QWidget;
+struct Ticket;
 
 // One suspend-aware wakeup for the next review, independent of the renderer
 // and keeper connections. Missing time evidence never means zero due holds.
@@ -24,6 +25,6 @@ private:
 };
 
 enum class ShelfAccess { Observe, StorageBlocked, Edit };
-void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access,
+void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
                const std::function<QIcon(const QJsonObject &)> &map,
                std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end);

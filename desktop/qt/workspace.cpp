@@ -1758,7 +1758,13 @@ public:
             for (const auto &ticket : std::as_const(recent))
                 order.append(ticket.task);
             searchTasks(search->window(), keeper, scope, order, windowNames(true), this->fence.keys->listKeys("search"),
-                        [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedMap, [this](Ticket ticket, SearchFilter selection) {
+                        [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedMap,
+                        [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab) {
+                const auto layout = snapshot["layout"].toObject();
+                if (busy || locate(layout, target.pane()) != target || !layout["tabs"].toArray().contains(tab)) return false;
+                reviewHolds(dialog, target);
+                return true;
+            }, [this](Ticket ticket, SearchFilter selection) {
                 travel({std::move(ticket), std::move(selection)}, Direction::Jump);
             });
         };
@@ -1899,26 +1905,7 @@ public:
             if (!presenting)
                 motion->settle();
         });
-        connect(parked, &QPushButton::clicked, this, [this] {
-            const auto layout = snapshot["layout"].toObject();
-            const auto home = layout["space"].toString();
-            const auto access = this->readOnly ? ShelfAccess::Observe : storageBlocked ? ShelfAccess::StorageBlocked : ShelfAccess::Edit;
-            showShelf(parked->window(), layout, currentSpace, access, [this](const QJsonObject &tab) {
-                const auto *page = cached.value(tab["id"].toString());
-                return Page::diagram(this->pages->window()->palette(), tab, true, page, {}, {}, QSize(180, 104));
-            }, [this, home](const QJsonObject &tab) {
-                const auto id = tab["id"].toString();
-                const auto *prior = cached.value(id);
-                const auto pane = prior ? prior->current : paneId(tab["root"]);
-                const auto hold = tab["hold"].toObject()["operation"].toString();
-                run({"recover", id, tab["revision"].toString(), hold}, pane, visit, {}, false,
-                    tab["space"].toString(home));
-            }, [this, home](const QJsonObject &tab) {
-                const auto *row = rows.value(tab["space"].toString(home));
-                reviewEnd(parked->window(), tab, row->data(Qt::UserRole + 1).toString(),
-                          reviewMap(tab, cached.value(tab["id"].toString())));
-            });
-        });
+        connect(parked, &QPushButton::clicked, this, [this] { reviewHolds(parked->window(), {}); });
         reload = actions->add("Refresh");
         reload->setObjectName("refreshDesk");
         if (!readOnly) {
@@ -3199,6 +3186,28 @@ private:
         }
         remember();
         last->setEnabled(previousTask());
+    }
+
+    void reviewHolds(QWidget *parent, const Ticket &target)
+    {
+        const auto layout = snapshot["layout"].toObject();
+        const auto home = layout["space"].toString();
+        const auto access = readOnly ? ShelfAccess::Observe : storageBlocked ? ShelfAccess::StorageBlocked : ShelfAccess::Edit;
+        const auto selected = target.pane();
+        showShelf(parent, layout, currentSpace, access, target, [this, selected](const QJsonObject &tab) {
+            const auto *page = cached.value(tab["id"].toString());
+            return Page::diagram(pages->window()->palette(), tab, true, page, selected, {}, QSize(180, 104));
+        }, [this, home, selected](const QJsonObject &tab) {
+            const auto id = tab["id"].toString();
+            const auto *prior = cached.value(id);
+            const auto pane = !selected.isEmpty() ? selected : prior ? prior->current : paneId(tab["root"]);
+            const auto hold = tab["hold"].toObject()["operation"].toString();
+            run({"recover", id, tab["revision"].toString(), hold}, pane, visit, {}, false, tab["space"].toString(home));
+        }, [this, home](const QJsonObject &tab) {
+            const auto *row = rows.value(tab["space"].toString(home));
+            reviewEnd(parked->window(), tab, row->data(Qt::UserRole + 1).toString(),
+                      reviewMap(tab, cached.value(tab["id"].toString())));
+        });
     }
 
     void reviewTab(Page *page)

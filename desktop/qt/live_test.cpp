@@ -9706,6 +9706,27 @@ private slots:
             holds->setFocus();
             QTest::keyClick(holds, Qt::Key_T, Qt::AltModifier);
             QVERIFY(!QApplication::activeModalWidget() && holds->hasFocus());
+            QTest::keyClick(holds, Qt::Key_O, Qt::AltModifier);
+            auto *search = QApplication::activeModalWidget();
+            QVERIFY(search && search->objectName() == "taskSearch");
+            auto *status = search->findChild<QComboBox *>("searchState");
+            QTRY_VERIFY(status->isEnabled());
+            status->setCurrentText("Parked");
+            search->findChild<QLineEdit *>("searchQuery")->setText(panes[2]);
+            auto *inspect = search->findChild<QPushButton *>("searchParked");
+            QVERIFY(inspect->isVisible() && inspect->isEnabled());
+            inspect->click();
+            auto *review = QApplication::activeModalWidget();
+            QVERIFY(review && review->objectName() == "shelfDialog");
+            QTRY_VERIFY(review->findChild<QPlainTextEdit *>("shelfPreview")->toPlainText().contains(panes[2]));
+            QVERIFY(!review->findChild<QPushButton *>("shelfRecover")->isVisible());
+            QVERIFY(!review->findChild<QPushButton *>("shelfEnd")->isVisible());
+            QTest::keyClick(review, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), search);
+            QTest::keyClick(search, Qt::Key_Escape);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            holds->setFocus();
         }
         QTest::keyClick(holds, Qt::Key_Space);
         QTRY_VERIFY(QApplication::activeModalWidget());
@@ -9755,6 +9776,110 @@ private slots:
         QTest::keyClicks(terminal, "continued > recovered");
         QTest::keyClick(terminal, Qt::Key_Return);
         QTRY_VERIFY(terminal->toPlainText().count("gx-ready>") >= 2);
+    }
+
+    void searchHold()
+    {
+        const bool stale = panes[1] == "stale";
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+        QTRY_VERIFY(shelf->isVisible() && shelf->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "echo before");
+        QTRY_VERIFY(origin->toPlainText().contains("echo before"));
+        shelf->click();
+        auto *list = QApplication::activeModalWidget();
+        QVERIFY(list && list->objectName() == "shelfDialog");
+        auto *results = list->findChild<QTreeWidget *>("shelfResults");
+        auto *term = list->findChild<QLineEdit *>("shelfQuery");
+        QTRY_COMPARE(results->topLevelItem(1)->text(1), panes[3]);
+        for (const auto &id : {panes[3], "task:" + panes[4]}) {
+            term->setText(id.toUpper());
+            QVERIFY(results->topLevelItem(1)->isHidden() && !results->topLevelItem(0)->isHidden());
+            term->setText("name:" + id);
+            QVERIFY(!results->topLevelItem(1)->isHidden() && results->topLevelItem(0)->isHidden());
+        }
+        QTest::keyClick(term, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        for (int visit = 0; visit < 2; ++visit) {
+            QTest::keyClick(origin, Qt::Key_O, Qt::AltModifier);
+            auto *search = QApplication::activeModalWidget();
+            QVERIFY(search && search->objectName() == "taskSearch");
+            auto *state = search->findChild<QComboBox *>("searchState");
+            QTRY_VERIFY(state->isEnabled());
+            state->setCurrentText("Parked");
+            auto *query = search->findChild<QLineEdit *>("searchQuery");
+            query->setText(panes[3]);
+            auto *review = search->findChild<QPushButton *>("searchParked");
+            QVERIFY(review->isVisible() && review->isEnabled());
+            QTest::mousePress(review, Qt::LeftButton);
+            query->setText(panes[7]);
+            query->setText(panes[3]);
+            QTest::mouseRelease(review, Qt::LeftButton);
+            QCOMPARE(QApplication::activeModalWidget(), search);
+            if (stale && visit) {
+                QProcess cli;
+                const auto binary = QCoreApplication::applicationDirPath() + "/gentrix";
+                cli.start(binary, {"recover", panes[5], "3", panes[6]});
+                QVERIFY(cli.waitForFinished(3000));
+                QCOMPARE(cli.exitCode(), 0);
+                cli.start(binary, {"park", panes[5], "4", "unlimited"});
+                QVERIFY(cli.waitForFinished(3000));
+                QCOMPARE(cli.exitCode(), 0);
+            }
+            review->setFocus();
+            QTest::keyClick(review, Qt::Key_Space);
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "shelfDialog");
+            auto *preview = dialog->findChild<QPlainTextEdit *>("shelfPreview");
+            auto *recover = dialog->findChild<QPushButton *>("shelfRecover");
+            auto *cancel = dialog->findChild<QPushButton *>("shelfCancel");
+            QCOMPARE(dialog->findChild<QTreeWidget *>("shelfResults")->topLevelItemCount(), 1);
+            QVERIFY(!dialog->findChild<QLineEdit *>("shelfQuery")->isVisible());
+            QVERIFY(preview->toPlainText().contains(panes[6]) && !preview->toPlainText().contains(panes[7]));
+            QVERIFY(preview->toPlainText().contains("Selected pane: " + panes[3]));
+            QTRY_VERIFY(cancel->hasFocus());
+            if (stale && visit) {
+                QTRY_VERIFY(preview->toPlainText().contains("This hold changed"));
+                QVERIFY(!recover->isEnabled() && !dialog->findChild<QPushButton *>("shelfEnd")->isEnabled());
+                return;
+            }
+            QTRY_VERIFY2(recover->isEnabled(), qPrintable(preview->toPlainText()));
+            if (visit) {
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".search-hold.png", "PNG"));
+                recover->click();
+                break;
+            }
+            QTest::keyClick(cancel, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), search);
+            search->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(search));
+            QCOMPARE(query->text(), panes[3]);
+            QVERIFY(review->hasFocus() && !search->findChild<QPushButton *>("searchJump")->isEnabled());
+            QTest::keyClick(review, Qt::Key_Escape);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(origin->hasFocus());
+            QTest::keyClicks(origin, "-after > proof");
+            QTest::keyClick(origin, Qt::Key_Return);
+            QTRY_VERIFY(QFile::exists("proof"));
+        }
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[3]));
+        auto *right = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(right->hasFocus() && right->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(right, "continued > recovered");
+        QTest::keyClick(right, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("recovered"));
     }
 
     void shelfRecovery()
@@ -18414,6 +18539,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalFind"});
     if (test.panes.size() == 3 && test.panes.first() == "--due")
         return QTest::qExec(&test, QStringList{app.applicationName(), "reviewThreshold"});
+    if (test.panes.size() == 8 && test.panes.first() == "--hold-route")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "searchHold"});
     if (test.panes.size() == 4 && test.panes.first() == "--shelf") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "shelfRecovery"});

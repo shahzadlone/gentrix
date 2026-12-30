@@ -1,4 +1,6 @@
 #include "colors.h"
+#include "fetch.h"
+#include "search.h"
 #include "list_activation.h"
 #include "shelf.h"
 
@@ -42,7 +44,7 @@ struct Parked final : QTreeWidgetItem {
     using QTreeWidgetItem::QTreeWidgetItem;
     QJsonObject tab;
     QString path, terms;
-    QStringList panes, programs;
+    QStringList panes, programs, addresses;
     quint64 deadline = 0;
     bool here = false, verified = true, due = false;
     int pending = 0, exited = 0;
@@ -56,7 +58,7 @@ struct Lookup {
 
 class Shelf final : public QDialog {
 public:
-    Shelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access,
+    Shelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
           const std::function<QIcon(const QJsonObject &)> &map,
           std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end)
         : QDialog(parent), map(map), editable(access == ShelfAccess::Edit)
@@ -133,7 +135,14 @@ public:
         actions->addWidget(restore);
         box->addLayout(actions);
 
-        populate(layout, space);
+        populate(layout, space, target.tab);
+        if (!target.tab.isEmpty()) {
+            query->hide();
+            scope->hide();
+            rows->setAccessibleName("Whole parked tab selected in Search");
+            selectedPane = target.pane();
+            checkHold(layout["instance"].toObject());
+        }
         connect(scope, &QComboBox::currentIndexChanged, this, &Shelf::filter);
         connect(query, &QLineEdit::textChanged, this, &Shelf::filter);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Shelf::changed);
@@ -149,7 +158,8 @@ public:
             activation.bind(review, [this, end = std::move(end)] { choose(end); });
         }
         filter();
-        query->setFocus();
+        if (selectedPane.isEmpty()) query->setFocus();
+        else cancel->setFocus();
         open();
         // Limit concurrent process observations, even for a large split tree.
         next();
@@ -190,7 +200,27 @@ private:
         describe();
     }
 
-    void populate(const QJsonObject &layout, const QString &space)
+    // A search result is an older observation. Even a recover followed by
+    // a second park can leave the same programs in the same positions.
+    void checkHold(const QJsonObject &owner)
+    {
+        holdNotice = "Checking the original hold…";
+        fetch(this, {"tabs"}, [this, owner](const QJsonObject &data) {
+            const auto layout = data["layout"].toObject();
+            const auto *row = static_cast<Parked *>(rows->topLevelItem(0));
+            if (layout["instance"] != owner || !layout["tabs"].isArray())
+                holdNotice = "Could not verify this hold. Close Search and refresh the desk.";
+            else if (!layout["tabs"].toArray().contains(row->tab))
+                holdNotice = "This hold changed. Close Search and refresh the desk. No other hold was selected.";
+            else if (editable && !data["storageFault"].toString().isEmpty())
+                holdNotice = "Storage blocked. Inspect only.";
+            else
+                holdNotice.clear();
+            describe();
+        });
+    }
+
+    void populate(const QJsonObject &layout, const QString &space, const QString &only)
     {
         const auto home = layout["space"].toString();
         QHash<QString, QString> names{{home, "Home"}}, tasks;
@@ -206,7 +236,7 @@ private:
         bool hasLocal = false;
         for (const auto &value : layout["tabs"].toArray()) {
             const auto tab = value.toObject();
-            if (!tab["hold"].isObject() || tab.contains("end"))
+            if (!tab["hold"].isObject() || tab.contains("end") || (!only.isEmpty() && tab["id"] != only))
                 continue;
             const auto hold = tab["hold"].toObject();
             const auto id = tab["id"].toString();
@@ -218,7 +248,8 @@ private:
             row->here = owner == space;
             hasLocal |= row->here;
             row->path = local + " / " + name + " / " + id;
-            row->terms = row->path + "\nspace:" + owner + "\ntab:" + id;
+            row->terms = local + " / " + name;
+            row->addresses << "space:" + owner << "tab:" + id;
             row->setText(0, name + " / " + id.left(10));
             row->setData(0, Qt::AccessibleDescriptionRole, row->path + " · Hold " + hold["operation"].toString());
             row->setText(2, "Checking…");
@@ -235,7 +266,7 @@ private:
                 const auto run = target["run"].toString();
                 const auto task = tasks.value(run);
                 row->verified &= !task.isEmpty() && target["instance"] == layout["instance"];
-                row->terms += "\npane:" + pane + "\nrun:" + run + "\ntask:" + task;
+                row->addresses << "pane:" + pane << "run:" + run << "task:" + task;
                 pending.enqueue({row, row->pending++, target});
                 row->panes << "Pane: " + pane + " · " + (task.isEmpty() ? "Task unavailable" : "task:" + task);
             };
@@ -385,10 +416,24 @@ private:
     {
         const QSignalBlocker block(rows);
         const auto text = query->text().trimmed();
+        const bool exact = destinationId(text);
+        const bool names = text.startsWith("name:", Qt::CaseInsensitive);
+        const bool typed = text.startsWith("task:", Qt::CaseInsensitive) || text.startsWith("pane:", Qt::CaseInsensitive) ||
+                           text.startsWith("tab:", Qt::CaseInsensitive) || text.startsWith("space:", Qt::CaseInsensitive) ||
+                           text.startsWith("run:", Qt::CaseInsensitive);
+        const auto term = QStringView(text).sliced(names ? 5 : 0);
+        const auto matches = [&](const Parked *row) {
+            if (!typed && !exact && row->terms.contains(term, Qt::CaseInsensitive)) return true;
+            if (names) return false;
+            for (const auto &address : row->addresses) {
+                if (typed ? address.startsWith(term, Qt::CaseInsensitive) : exact ? address.endsWith(term, Qt::CaseInsensitive) :
+                    address.contains(term, Qt::CaseInsensitive)) return true;
+            }
+            return false;
+        };
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *row = static_cast<Parked *>(rows->topLevelItem(i));
-            row->setHidden((!scope->currentIndex() && !row->here) || (scope->currentIndex() == 2 && !row->due) ||
-                           !row->terms.contains(text, Qt::CaseInsensitive));
+            row->setHidden((!scope->currentIndex() && !row->here) || (scope->currentIndex() == 2 && !row->due) || !matches(row));
         }
         // Program observations and deadlines only admit new matches. Do not
         // arm a late row or disturb the reader's existing preview.
@@ -407,7 +452,7 @@ private:
     void describe()
     {
         auto *row = selected();
-        const bool ready = editable && row && !row->pending && row->verified;
+        const bool ready = editable && holdNotice.isEmpty() && row && !row->pending && row->verified;
         restore->setEnabled(ready);
         review->setEnabled(ready);
         if (!row) {
@@ -417,7 +462,13 @@ private:
             return;
         }
         diagram->setPixmap(map(row->tab).pixmap(144, 88));
-        auto text = row->path + "\n" + row->panes.join('\n');
+        auto text = row->path + '\n';
+        if (!selectedPane.isEmpty()) {
+            if (!holdNotice.isEmpty()) text += holdNotice + '\n';
+            text += "Whole tab · Hold " + row->tab["hold"].toObject()["operation"].toString() +
+                    "\nSelected pane: " + selectedPane + '\n';
+        }
+        text += row->panes.join('\n');
         if (row->pending)
             text += "\nChecking terminal identities…";
         else if (!row->verified)
@@ -428,13 +479,15 @@ private:
     void choose(const std::function<void(QJsonObject)> &action)
     {
         const auto *row = selected();
-        if (!editable || !row || row->pending || !row->verified)
+        if (!editable || !holdNotice.isEmpty() || !row || row->pending || !row->verified)
             return;
         const auto tab = row->tab;
-        if (acceptLayer(this)) action(tab);
+        auto *search = qobject_cast<QDialog *>(parentWidget());
+        if (acceptLayer(this, search) && (!search || acceptLayer(search))) action(tab);
     }
 
     std::function<QIcon(const QJsonObject &)> map;
+    QString selectedPane, holdNotice;
     QLineEdit *query = new QLineEdit;
     QComboBox *scope = new QComboBox;
     QTreeWidget *rows = new QTreeWidget;
@@ -506,9 +559,9 @@ void ShelfClock::update()
     report(int(next - deadlines.cbegin()));
 }
 
-void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access,
+void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
                const std::function<QIcon(const QJsonObject &)> &map,
                std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end)
 {
-    new Shelf(parent, layout, space, access, map, std::move(recover), std::move(end));
+    new Shelf(parent, layout, space, access, target, map, std::move(recover), std::move(end));
 }
