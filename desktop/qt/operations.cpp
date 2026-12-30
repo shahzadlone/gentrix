@@ -121,8 +121,8 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance, const QStr
 
 class Operations final : public QDialog {
 public:
-    Operations(QWidget *parent, QJsonObject instance, bool blocked, bool readOnly)
-        : QDialog(parent), instance(std::move(instance)), blocked(blocked), readOnly(readOnly)
+    Operations(QWidget *parent, QJsonObject instance, bool blocked, bool readOnly, const QList<HoldRequest> &holds)
+        : QDialog(parent), instance(std::move(instance)), blocked(blocked), readOnly(readOnly), holds(holds)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("operationsDialog");
@@ -145,7 +145,7 @@ public:
         title->addWidget(reload);
         box->addLayout(title);
         rows->setObjectName("pendingOperations");
-        rows->setAccessibleName("Private launch reminders and pending reservations");
+        rows->setAccessibleName("Private launch reminders, pending reservations and recent Park and Recover requests");
         box->addWidget(rows, 1);
         auto *note = new QLabel("Reminders track launches. Pending means a reservation had no published receipt. "
                                "Neither proves success or failure. Inspect checks an operation ID without retrying it.");
@@ -259,6 +259,13 @@ private:
             add(value.toObject(), true);
         for (const auto &value : reminders)
             add(value.toObject(), false);
+        for (const auto &[operation, recovering] : holds) {
+            if (owners.contains(operation)) continue;
+            const auto action = recovering ? "Recover" : "Park";
+            auto *row = new QListWidgetItem(operation + "   ·   " + action + " requested in this window", rows);
+            row->setData(Qt::UserRole, operation);
+            if (id->text() == operation) rows->setCurrentItem(row);
+        }
         const auto saved = known ? QString("Private reminders: %1").arg(reminders.size()) :
                                    QString("Private reminders unavailable");
         const auto catalog = blocked ? QString("Storage blocked · Local reminders only") :
@@ -266,7 +273,9 @@ private:
                              pending.isEmpty() ? QString("No pending reservations") :
                              QString("Pending at last refresh: %1 · Oldest first").arg(pending.size());
         summary->setText(saved + "   ·   " + catalog);
-        if (id->text().isEmpty() && rows->count())
+        // Local history alone isn't a pending request. Keep the lookup field
+        // empty and ready for a pasted operation from a different window.
+        if (id->text().isEmpty() && !owners.isEmpty())
             rows->setCurrentRow(0);
         busy(false);
         if (rows->currentItem())
@@ -436,6 +445,7 @@ private:
 
     const QJsonObject instance;
     const bool blocked, readOnly;
+    const QList<HoldRequest> holds;
     QJsonObject proposal;
     QPushButton *finish = new QPushButton("Finish request…");
     QJsonArray pending, reminders;
@@ -460,7 +470,7 @@ std::function<void()> watchReminders(QObject *owner, std::function<void(int, boo
     return [watch] { watch->request(); };
 }
 
-void inspectOperations(QWidget *parent, const QJsonObject &instance, bool blocked, bool readOnly)
+void inspectOperations(QWidget *parent, const QJsonObject &instance, bool blocked, bool readOnly, const QList<HoldRequest> &holds)
 {
-    new Operations(parent, instance, blocked, readOnly);
+    new Operations(parent, instance, blocked, readOnly, holds);
 }

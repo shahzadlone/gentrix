@@ -129,6 +129,13 @@ static void pickTool(const QString &term, const QString &name)
 
 // Two fresh, echoing /bin/cat PTYs on disposable private services. A newline
 // makes cat itself return the composed line, not just the line discipline.
+static QProcess *holdClient(QWidget *desk, const QString &command)
+{
+    for (auto *client : desk->findChildren<QProcess *>())
+        if (client->arguments().value(0) == command && client->state() != QProcess::NotRunning) return client;
+    return nullptr;
+}
+
 class LiveTest final : public QObject {
     Q_OBJECT
 public:
@@ -9802,6 +9809,76 @@ private slots:
         QTRY_VERIFY(terminal->toPlainText().count("gx-ready>") >= 2);
     }
 
+    void holdReceipt()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+        auto *park = desk->findChild<QPushButton *>("parkTab");
+        auto *receipt = desk->findChild<QLabel *>("shelfReceipt");
+        QTRY_VERIFY(park->isEnabled() && desk->findChild<QWidget *>(panes[1]));
+        park->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "parkDialog");
+        auto *approve = dialog->findChild<QPushButton *>("parkConfirm");
+        QTRY_VERIFY(approve->isEnabled());
+        approve->click();
+        auto *client = holdClient(desk.get(), "park");
+        QVERIFY(client);
+        const auto operation = client->arguments().at(4);
+        client->closeReadChannel(QProcess::StandardOutput);
+        QTRY_VERIFY(shelf->isVisible() && shelf->isEnabled());
+        QVERIFY(receipt->isVisible() && receipt->accessibleName().endsWith(operation));
+        shelf->click();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "shelfDialog");
+        auto *recover = dialog->findChild<QPushButton *>("shelfRecover");
+        QTRY_VERIFY(recover->isEnabled());
+        recover->click();
+        client = holdClient(desk.get(), "recover");
+        QVERIFY(client);
+        const auto second = client->arguments().at(4);
+        const auto guard = client->arguments().mid(6);
+        QVERIFY(second != operation && guard.size() == 3 && guard.first() == "--instance");
+        client->closeReadChannel(QProcess::StandardOutput);
+        // Lose the first receipt lookup too. A later layout broadcast must
+        // not substitute for that receipt or fabricate a successful action.
+        bool lost = false;
+        connect(client, &QProcess::finished, desk.get(), [&, second, guard] {
+            for (auto *lookup : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (lookup->arguments() != QStringList{"inspect", second} + guard) continue;
+                lookup->closeReadChannel(QProcess::StandardOutput);
+                lost = true;
+            }
+        });
+        auto *operations = desk->findChild<QPushButton *>("operations");
+        QTRY_VERIFY(lost && operations->isEnabled());
+        QVERIFY(!receipt->accessibleName().endsWith(second));
+        operations->click();
+        auto *history = QApplication::activeModalWidget();
+        QVERIFY(history && history->objectName() == "operationsDialog");
+        auto *rows = history->findChild<QListWidget *>("pendingOperations");
+        auto *inspect = history->findChild<QPushButton *>("inspectOperation");
+        auto *details = history->findChild<QPlainTextEdit *>("operationDetails");
+        QTRY_VERIFY(rows->count() == 2 && rows->isEnabled());
+        QVERIFY(!inspect->isEnabled() && history->findChild<QLineEdit *>("operationId")->text().isEmpty());
+        QCOMPARE(rows->item(0)->data(Qt::UserRole).toString(), second);
+        QCOMPARE(rows->item(1)->data(Qt::UserRole).toString(), operation);
+        QVERIFY(rows->item(0)->text().contains("Recover requested") && rows->item(1)->text().contains("Park requested"));
+        rows->setCurrentRow(0);
+        QVERIFY(inspect->isEnabled());
+        inspect->click();
+        QTRY_VERIFY(details->toPlainText().contains(panes[2]) && details->toPlainText().contains("Revision: 3"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(history->grab().save(capture + ".hold-receipts.png", "PNG"));
+        rows->setCurrentRow(1);
+        inspect->click();
+        QTRY_VERIFY(details->toPlainText().contains("Hold: " + operation));
+        QVERIFY(!receipt->accessibleName().endsWith(second));
+    }
+
     void searchHold()
     {
         const bool stale = panes[1] == "stale";
@@ -9884,6 +9961,11 @@ private slots:
                 if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".search-hold.png", "PNG"));
                 recover->click();
                 QVERIFY(!back->isEnabled() && !shelf->isEnabled());
+                if (newer || panes[1] == "lost") {
+                    auto *client = holdClient(desk.get(), "recover");
+                    QVERIFY(client);
+                    client->closeReadChannel(QProcess::StandardOutput);
+                }
                 if (newer) {
                     // Deliver window activation after the nested modal closes,
                     // but not the QProcess notifications for the recovery.
@@ -18643,6 +18725,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalFind"});
     if (test.panes.size() == 3 && test.panes.first() == "--due")
         return QTest::qExec(&test, QStringList{app.applicationName(), "reviewThreshold"});
+    if (test.panes.size() == 3 && test.panes.first() == "--hold-receipt")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "holdReceipt"});
     if (test.panes.size() == 8 && test.panes.first() == "--hold-route")
         return QTest::qExec(&test, QStringList{app.applicationName(), "searchHold"});
     if (test.panes.size() == 4 && test.panes.first() == "--shelf") {

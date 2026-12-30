@@ -4,7 +4,6 @@
 
 #include <QEvent>
 #include <QHash>
-#include <QJsonDocument>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
@@ -14,7 +13,7 @@
 #include <limits>
 #include <utility>
 
-QString HoldReceipt::address(QStringList &args)
+QString HoldReceipt::address(QStringList &args, const QJsonObject &owner)
 {
     const bool group = args.first() == "park-tabs";
     if (!group && args.first() != "park" && args.first() != "recover")
@@ -23,20 +22,24 @@ QString HoldReceipt::address(QStringList &args)
     const int at = group ? 6 : 3;
     args.insert(at, "--operation");
     args.insert(at + 1, operation);
+    if (!group) args << "--instance" << owner["boot"].toString() << owner["keeper"].toString();
     return operation;
 }
 
 HoldReceipt HoldReceipt::read(const QStringList &args, const QString &op,
-                              const QByteArray &output, const QJsonObject &before)
+                              const QJsonObject &result, const QJsonObject &before)
 {
     const bool group = args.first() == "park-tabs";
     const bool recovering = args.first() == "recover";
-    const auto result = QJsonDocument::fromJson(output).object();
     const auto change = result[group ? "parked_tabs" : "changed"].toObject();
     const auto held = change["hold"];
     if (result.size() != 1 || change["instance"] != before["instance"] || change.contains("stops") ||
-        change.contains("destination") || (recovering ? !held.isNull() : held.toObject()["operation"] != op))
+        change.contains("closed") || change.contains("destination") || (recovering ? !held.isNull() : held.toObject()["operation"] != op))
         return {};
+    if (!recovering) {
+        const auto seconds = held.toObject()["seconds"];
+        if (args[5] == "unlimited" ? !seconds.isNull() : seconds.toInt() != args[5].toInt()) return {};
+    }
     const auto versions = group ? change["tabs"].toArray() : QJsonArray{change};
     if (group && (versions.size() < 2 || args.size() != 8 + 2 * versions.size() || change["source"] != args[3] ||
                   change["layout"] != QString::number(args[4].toULongLong() + versions.size())))

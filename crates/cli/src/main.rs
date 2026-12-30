@@ -116,7 +116,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix search-output [--space ID] [--state open|parked|ended] [--recent 1..64] [--layout REV] [--instance BOOT KEEPER]\n\
       literal case-sensitive text on stdin, no newline; returns positions without text\n\
-  gentrix tabs | parked | saved | storage | journal\n\
+  gentrix tabs [--instance BOOT KEEPER] | parked [--instance BOOT KEEPER] | saved | storage | journal\n\
   gentrix describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix diagnostics review DIRECTORY | diagnostics save DIRECTORY REVIEW  (offline; reviewed redacted JSON on stdin)\n\
@@ -167,10 +167,10 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix move-tabs-review DEST TAB REV TAB REV ...\n\
   gentrix move-tabs BOOT KEEPER SOURCE DEST LAYOUT_REV [--operation ID] TAB REV TAB REV ...\n\
   gentrix park-review TAB REV [--instance BOOT KEEPER]   (read-only whole-tab preview)\n\
-  gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited]\n\
+  gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited] [--instance BOOT KEEPER]\n\
   gentrix park-tabs-review TAB REV TAB REV ...\n\
   gentrix park-tabs BOOT KEEPER SOURCE LAYOUT_REV DURATION [--operation ID] TAB REV TAB REV ...\n\
-  gentrix recover TAB REV [--operation ID] HOLD_OPERATION\n\
+  gentrix recover TAB REV [--operation ID] HOLD_OPERATION [--instance BOOT KEEPER]\n\
   gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\
   gentrix stop TAB REV PANE           (interactive SIGTERM review; leaves the pane open)\n\
   gentrix emergency-stop TAB REV PANE | emergency-stop temporary:PANE  (interactive; volatile only)\n\
@@ -473,7 +473,11 @@ fn run() -> io::Result<()> {
             | "route"
             | "describe"
             | "gents"
+            | "tabs"
+            | "parked"
             | "park-review"
+            | "park"
+            | "recover"
             | "move-pane-review"
             | "map"
             | "directory-review"

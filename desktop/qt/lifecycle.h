@@ -18,9 +18,9 @@ struct HoldReceipt {
     QJsonValue hold;
     bool recovering = false;
 
-    static QString address(QStringList &command);
+    static QString address(QStringList &command, const QJsonObject &owner);
     static HoldReceipt read(const QStringList &command, const QString &operation,
-                            const QByteArray &output, const QJsonObject &before);
+                            const QJsonObject &result, const QJsonObject &before);
     bool matches(const QJsonObject &before, const QJsonObject &live) const;
     QString tab() const { return versions.first().toObject()["tab"].toString(); }
 };

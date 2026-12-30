@@ -2655,6 +2655,28 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(self.status(pane)['target'], before['target'])
         self.assertEqual(json.loads(self.cli('parked'))['needsReview'], [])
 
+    def test_lost_park_and_recovery_replies_are_not_replayed(self):
+        # An already finished pane has no writer to release, so Park dispatches
+        # in the confirmation turn, before the viewer can consume its reply.
+        pane = self.cli('open', '--', '/bin/true')
+        self.cli('wait', pane, '3')
+        address = json.loads(self.cli('address', pane))
+        cursor = json.loads(self.cli('events'))['resume']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--hold-receipt', pane, address['tab']], cwd=self.root,
+               env=env, timeout=25, check=True)
+        events = json.loads(self.cli('events', '--after', cursor))['events']
+        changes = [e['activity']['changed'] for e in events if 'changed' in e['activity']]
+        self.assertEqual([c['hold'] is not None for c in changes], [True, False])
+        self.assertEqual([c['revision'] for c in changes], ['2', '3'])
+        for change in changes:
+            receipt = json.loads(self.cli('inspect', change['operation']))['changed']
+            self.assertEqual(receipt['revision'], change['revision'])
+        self.assertEqual(self.status(pane)['target'], address['target'])
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [])
+
     def search_hold(self, mode):
         origin = self.cli('open', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Work')
@@ -2683,7 +2705,7 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
         self.assertEqual(self.status(decoy)['grants']['writer']['generation'], '0')
         current = {t['id']: t for t in json.loads(self.cli('parked'))['layout']['tabs']}
-        if mode == 'recover':
+        if mode in ('recover', 'lost'):
             self.assertNotIn(address['tab'], current)
             self.assertEqual((self.root / 'ticket').read_text(), 'ticket-returned\n')
             # The command prefix was written through a separate CLI grant.
@@ -2702,6 +2724,9 @@ with open('typed', 'wb', buffering=0) as out:
 
     def test_search_hold_preserves_the_chosen_split_through_review_and_recovery(self):
         self.search_hold('recover')
+
+    def test_search_hold_lost_reply_follows_only_the_verified_receipt(self):
+        self.search_hold('lost')
 
     def test_search_hold_newer_input_wins_without_losing_the_real_recovery(self):
         self.search_hold('newer')

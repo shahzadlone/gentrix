@@ -205,7 +205,7 @@ private:
     void checkHold(const QJsonObject &owner)
     {
         holdNotice = "Checking the original hold…";
-        fetch(this, {"tabs"}, [this, owner](const QJsonObject &data) {
+        fetch(this, {"tabs", "--instance", owner["boot"].toString(), owner["keeper"].toString()}, [this, owner](const QJsonObject &data) {
             const auto layout = data["layout"].toObject();
             const auto *row = static_cast<Parked *>(rows->topLevelItem(0));
             if (layout["instance"] != owner || !layout["tabs"].isArray())

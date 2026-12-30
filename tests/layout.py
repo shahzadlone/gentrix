@@ -389,6 +389,32 @@ class Layout(LocalDesk):
         self.cli('desk')
         self.assertEqual(len(self.tabs()), 1)
 
+    def test_pinned_hold_commands_reject_another_keeper_before_reservation(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        owner = self.status(pane)['target']['instance']
+        pin = ('--instance', owner['boot'], owner['keeper'])
+        wrong = ('--instance', owner['boot'], 'a' * 32)
+        layout = json.loads(self.cli('tabs', *pin))['layout']
+        tab, = layout['tabs']
+        for command in ('tabs', 'parked'):
+            self.cli(command, *wrong, failure='Stale')
+            self.cli(command, '--instance', 'b' * 32, owner['keeper'], failure='Stale')
+        park = ('park', tab['id'], '1', '--operation', OP, 'unlimited')
+        self.cli(*park, *wrong, failure='Stale')
+        self.cli('inspect', OP, *pin, failure='Missing')
+        self.assertEqual(json.loads(self.cli('tabs', *pin))['layout'], layout)
+        held = json.loads(self.cli(*park, *pin))
+        self.assertEqual(held, json.loads(self.cli('inspect', OP, *pin)))
+        recover = ('recover', tab['id'], '2', '--operation', '4' * 32, OP)
+        self.cli(*recover, *wrong, failure='Stale')
+        self.cli('inspect', '4' * 32, *pin, failure='Missing')
+        only, = json.loads(self.cli('parked', *pin))['layout']['tabs']
+        self.assertEqual(only['hold'], held['changed']['hold'])
+        restored = json.loads(self.cli(*recover, *pin))
+        self.assertEqual(restored, json.loads(self.cli('inspect', '4' * 32, *pin)))
+        self.assertIsNone(restored['changed']['hold'])
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
+
     def test_split_park_restart_recover(self):
         left = self.cli('open', '--', '/bin/sh', '-i')
         args = ('split', left, 'right', '1', '--operation', OP, '--', '/bin/sh', '-c',

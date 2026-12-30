@@ -1986,7 +1986,7 @@ public:
         connect(operations, &QPushButton::clicked, this, [this] {
             if (!this->fence.composing)
                 inspectOperations(operations->window(), snapshot["layout"].toObject()["instance"].toObject(),
-                                  storageBlocked, this->readOnly);
+                                  storageBlocked, this->readOnly, recentHolds);
         });
         connect(create, &QPushButton::clicked, this, &Workspace::pickTool);
         reloadProfile = watchProfile(this, [this] {
@@ -3311,8 +3311,15 @@ private:
         const bool navigation = route && route->direction != Direction::Recover;
         browsingAllowed = automatic || navigation;
         controls();
-        const auto operation = HoldReceipt::address(args);
+        const auto owner = snapshot["layout"].toObject()["instance"].toObject();
+        const auto operation = HoldReceipt::address(args, owner);
+        if (!operation.isEmpty()) {
+            if (recentHolds.size() == 16) recentHolds.removeLast();
+            recentHolds.prepend({operation, args.first() == "recover"});
+        }
         auto *proc = new QProcess(this);
+        if (!operation.isEmpty() || !receipt.operation.isEmpty())
+            QTimer::singleShot(8000, proc, &QProcess::kill);
         proc->setWorkingDirectory(QDir::homePath());
         connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError e) {
             if (e == QProcess::FailedToStart) {
@@ -3340,19 +3347,39 @@ private:
                 run({"tabs"}, select, intent, {}, false, {}, {}, launch, transfer);
                 return;
             }
+            if (!operation.isEmpty()) {
+                const auto before = snapshot["layout"].toObject();
+                const auto instance = before["instance"].toObject();
+                const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
+                const auto reconcile = [this, guard, select, issued, destination, route](const HoldReceipt &accepted) {
+                    busy = false;
+                    run(QStringList{"tabs"} + guard, select, issued, accepted, false, destination, route);
+                };
+                if (!code && status == QProcess::NormalExit) {
+                    const auto accepted = HoldReceipt::read(args, operation, QJsonDocument::fromJson(out).object(), before);
+                    if (!accepted.operation.isEmpty()) return reconcile(accepted);
+                }
+                // A missing reply can follow a successful commit. Look up the
+                // original reservation once; never send a second layout edit.
+                busy = true;
+                notice->setText("Checking operation " + operation + " on the original keeper…");
+                notice->show();
+                fetch(this, QStringList{"inspect", operation} + guard, [this, operation, args, reconcile, diagnostic](const QJsonObject &data) {
+                    const auto accepted = HoldReceipt::read(args, operation, data, snapshot["layout"].toObject());
+                    if (!accepted.operation.isEmpty()) return reconcile(accepted);
+                    error("Result not confirmed. Check Operations for " + operation + ". No retry sent." +
+                          (diagnostic.isEmpty() ? QString() : "\n" + diagnostic));
+                });
+                return;
+            }
             if (code || status != QProcess::NormalExit) {
+                if (!receipt.operation.isEmpty())
+                    return error("Operation " + receipt.operation + " recorded. Current layout unavailable. Refresh to inspect it.");
                 error(diagnostic.isEmpty() ? "No confirmed result. Refresh before trying again." : diagnostic);
                 return;
             }
             if (args[0] == "arrange") {
                 run({"tabs"}, {}, 0, {}, true);
-                return;
-            }
-            if (!operation.isEmpty()) {
-                const auto accepted = HoldReceipt::read(args, operation, out, snapshot["layout"].toObject());
-                if (accepted.operation.isEmpty())
-                    return error("Result not confirmed. Inspect operation " + operation + " before trying again.");
-                run({"tabs"}, select, issued, accepted, false, destination, route);
                 return;
             }
             if (args[0] == "allocate" || args[0] == "recovery-shell") {
@@ -3821,6 +3848,7 @@ private:
     bool presenting = false;
     QJsonObject prior;
     QList<Visit> past, future;
+    QList<HoldRequest> recentHolds;
     QTimer swipeIdle;
     QPointer<QPushButton> armed;
     const QPointingDevice *swipeDevice = nullptr;
