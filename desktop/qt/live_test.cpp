@@ -10131,6 +10131,59 @@ private slots:
         query->clear();
     }
 
+    static void searchPreview(QPlainTextEdit *raw, QTextEdit *view, QComboBox *format)
+    {
+        auto *dialog = raw->window();
+        auto *query = dialog->findChild<QLineEdit *>("previewQuery");
+        auto *count = dialog->findChild<QLabel *>("previewMatches");
+        QVERIFY(query && !query->isVisible() && count);
+        QTest::keyClick(raw, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(query->hasFocus());
+        QTest::keyClicks(query, "PRIVATE-target");
+        QCOMPARE(count->text(), "1 / 1");
+        QCOMPARE(raw->textCursor().selectedText(), "private-target");
+        format->setCurrentIndex(1);
+        QTRY_VERIFY(view->hasFocus() && !query->isVisible());
+        QTest::keyClick(view, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(query->hasFocus() && query->text().isEmpty());
+        query->setText("private-target");
+        QCOMPARE(count->text(), "No matches");
+        query->setText("[image omitted]");
+        QCOMPARE(count->text(), "1 / 2");
+        QCOMPARE(view->textCursor().selectedText(), "[image omitted]");
+        const int first = view->textCursor().selectionStart();
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(count->text(), "2 / 2");
+        QVERIFY(view->textCursor().selectionStart() > first);
+        QTest::keyClick(query, Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(view->textCursor().selectionStart(), first);
+        query->setText("paragraph with");
+        QCOMPARE(count->text(), "1 / 55");
+        QInputMethodEvent partial("に", {});
+        QApplication::sendEvent(query, &partial);
+        QTest::keyClick(query, Qt::Key_F3);
+        QTest::keyClick(query, Qt::Key_Escape);
+        QVERIFY(query->hasFocus() && count->text() == "1 / 55");
+        QInputMethodEvent cancel;
+        QApplication::sendEvent(query, &cancel);
+        QTest::keyClick(query, Qt::Key_F3, Qt::ShiftModifier);
+        QCOMPARE(count->text(), "55 / 55 · Wrapped");
+        QTRY_VERIFY(view->verticalScrollBar()->value() > 0);
+        QTRY_VERIFY(count->width() >= count->sizeHint().width());
+        QVERIFY(view->viewport()->rect().intersects(view->cursorRect()));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".preview-find.png", "PNG"));
+        QTest::keyClick(query, Qt::Key_F3);
+        QCOMPARE(count->text(), "1 / 55 · Wrapped");
+        query->setText("U+202E");
+        QCOMPARE(view->textCursor().selectedText(), "U+202E");
+        QTest::keyClick(query, Qt::Key_Escape);
+        QTRY_VERIFY(!query->isVisible() && view->hasFocus() && QApplication::activeModalWidget() == dialog);
+        QCOMPARE(view->textCursor().selectedText(), "U+202E");
+        format->setCurrentIndex(0);
+        QCOMPARE(raw->textCursor().selectedText(), "private-target");
+    }
+
     static void previewMarkdown(QPlainTextEdit *raw, const QString &expected, bool rich = false)
     {
         auto *dialog = raw->window();
@@ -10192,9 +10245,20 @@ private slots:
             format->setCurrentIndex(1);
             QCOMPARE(view->verticalScrollBar()->value(), formattedOffset);
             format->setCurrentIndex(0);
+            searchPreview(raw, view, format);
             inotify_event event{};
             QCOMPARE(::read(watch.handle(), &event, sizeof(event)), -1);
             QCOMPARE(errno, EAGAIN);
+        } else {
+            auto *find = dialog->findChild<QPushButton *>("previewFind");
+            QVERIFY(find && find->isEnabled());
+            QTest::keyClick(find, Qt::Key_Space);
+            auto *query = dialog->findChild<QLineEdit *>("previewQuery");
+            QTRY_VERIFY(query->hasFocus());
+            query->setText(expected.toUpper());
+            QCOMPARE(raw->textCursor().selectedText(), expected);
+            QTest::keyClick(query, Qt::Key_Escape);
+            QTRY_VERIFY(raw->hasFocus() && !query->isVisible());
         }
     }
 
@@ -11238,6 +11302,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(result->text().contains("index changed"), 7000);
         QVERIFY(modal()->findChild<QPlainTextEdit *>("stagedText")->toPlainText().isEmpty());
         QVERIFY(!modal()->findChild<QComboBox *>("previewFormat")->isVisible() && !modal()->findChild<QTextEdit *>("privateMarkdown"));
+        QVERIFY(!modal()->findChild<QPushButton *>("previewFind")->isEnabled());
         QTest::keyClick(modal(), Qt::Key_Escape);
         QTRY_COMPARE(modal(), comparison);
         QTest::keyClick(modal(), Qt::Key_Escape);

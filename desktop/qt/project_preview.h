@@ -2,6 +2,7 @@
 
 #include "fetch.h"
 #include "private_markdown.h"
+#include "preview_find.h"
 #include "visible_message.h"
 
 #include <QComboBox>
@@ -43,6 +44,12 @@ public:
         body->setTabChangesFocus(true);
         auto *pages = new QStackedWidget;
         pages->addWidget(body);
+        auto *find = new QPushButton("Find…");
+        find->setObjectName("previewFind");
+        find->setToolTip("Find in displayed text · Ctrl+F");
+        find->setAutoDefault(false);
+        auto *search = new PreviewFind(pages, body, find);
+        box->addWidget(search);
         box->addWidget(pages, 1);
         auto *note = new QLabel(working
             ? "Read-only working file snapshot, not a stored Git version. Controls and direction marks are shown as code points. Links are not followed."
@@ -56,15 +63,18 @@ public:
         format->addItems({"Raw text", "Markdown"});
         format->hide();
         bar->addWidget(format);
+        bar->addWidget(find);
         bar->addStretch();
         auto *close = new QPushButton("Close");
+        for (QWidget *control : QList<QWidget *>{this, origin, state, format, find, close})
+            control->installEventFilter(search);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         bar->addWidget(close);
         box->addLayout(bar);
         open();
         const auto command = file ? QStringList{"files-read", id} : QStringList{working ? "working-read" : "staged-read", id, pin};
         fetch(this, command + guard,
-              [id, pin, selection, working, file, mode, state, body, pages, format, note](const QJsonObject &data) {
+              [id, pin, selection, working, file, mode, state, body, pages, format, note, find](const QJsonObject &data) {
             if (data["project"] != id || (!file && data["pin"] != pin) || data["selection"] != selection ||
                 (!working && data["mode"] != mode) || !data["size"].isString()) {
                 const bool stale = data["refused"] == "stale";
@@ -88,6 +98,7 @@ public:
                 state->setText(size + (working ? "Working file · UTF-8 text" : mode == "120000" ? "Symbolic link target text only" : "Stored UTF-8 text"));
                 const auto text = visibleMessage(data["content"].toString());
                 body->setPlainText(text);
+                find->setEnabled(!text.isEmpty());
                 if (mode != "120000" && !text.isEmpty()) {
                     format->show();
                     connect(format, &QComboBox::currentIndexChanged, pages, [pages, note, text, raw = note->text()](int page) {

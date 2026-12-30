@@ -463,6 +463,8 @@ If confirmation is lost, **do not repeat the move**. Use **Operations** or `gent
 
 Private previews in Files, Working and Staged open as **Raw text**. Choose **Markdown** to format the same verified snapshot without another read. Images are omitted, links are inactive, HTML is not rendered and copying from this view gives plain text. Switch back to inspect the source, including link destinations. The two views keep separate selections and scroll positions until you close the preview. Stored symbolic link targets are raw text only.
 
+Use **Find…** or **Ctrl+F** in a private preview to search just the displayed text, not the path or the other format. Matching is literal and ignores case. Enter or F3 moves forward; add Shift to move backward. Escape closes Find and keeps the match selected. Switching formats clears the query.
+
 **Find file…** (**/** or **Ctrl+F** in the tree) looks beyond expanded folders. Type part of a relative path, press Enter to search, then Enter on a result to reveal that exact version in the tree. Escape cancels without changing the tree. Search ignores case and uses the current **Hidden** setting. It reads names and metadata, not contents. To read text, press Enter again in Files.
 
 **Up** (**Alt+Up**) selects the parent. Choose any ancestor from the path dropdown, or **Project root** to clear the selection and return to the top. **Copy path** offers the local host path and the path relative to the saved project. These are plain text, not shell commands or mentions. Names with invalid UTF-8, control characters or formatting marks cannot be copied as paths. Copying does not open the file or check that it still exists.
