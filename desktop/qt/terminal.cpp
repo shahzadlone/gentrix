@@ -139,6 +139,66 @@ QByteArray terminalKey(const QKeyEvent &event)
     return keyRecord(code, event.isAutoRepeat() ? 2 : 1, modifiers(event), layout);
 }
 
+// Keep composition out of the accessible guest document. Shape once per
+// change; the input method and paint must use the same visual cursor edge.
+class Preedit {
+public:
+    bool isEmpty() const { return !layout; }
+    void clear() { layout.reset(); }
+
+    void set(const QInputMethodEvent &event, QWidget *surface)
+    {
+        if (event.preeditString().isEmpty()) return clear();
+        layout.emplace(event.preeditString(), surface->font(), surface);
+        cursor = int(event.preeditString().size());
+        visible = true;
+        for (const auto &attr : event.attributes()) {
+            if (attr.type == QInputMethodEvent::Cursor) {
+                cursor = qBound(0, attr.start, cursor);
+                visible = attr.length != 0;
+            }
+        }
+        QTextOption options;
+        options.setWrapMode(QTextOption::NoWrap);
+        options.setAlignment(Qt::AlignLeft | Qt::AlignAbsolute);
+        layout->setTextOption(options);
+        layout->setCacheEnabled(true);
+        layout->beginLayout();
+        layout->createLine();
+        layout->endLayout();
+    }
+
+    struct Position { QRect area, caret; };
+    Position place(QRect cell, QSize viewport) const
+    {
+        const auto line = layout->lineAt(0);
+        const int offset = qRound(line.cursorToX(cursor));
+        const int width = qMax(offset, qCeil(line.horizontalAdvance())) + 2;
+        const int height = qMax(cell.height(), qCeil(line.height()));
+        // Shift a short composition as one unit. For a line wider than the
+        // view, pan the overlay around its caret, never the shared grid.
+        const int room = viewport.width() - width;
+        const int x = room >= 0 ? qBound(0, cell.left(), room)
+                                : qBound(room, viewport.width() / 2 - offset, 0);
+        const int y = qBound(0, cell.top(), qMax(0, viewport.height() - height));
+        return {{x, y, width, height}, {x + offset, y, 2, height}};
+    }
+
+    void paint(QPainter &painter, Position pos, const QPalette &palette) const
+    {
+        painter.fillRect(pos.area, palette.base());
+        painter.setPen(palette.text().color());
+        layout->draw(&painter, pos.area.topLeft());
+        painter.drawLine(pos.area.bottomLeft(), pos.area.bottomRight());
+        if (visible) painter.fillRect(pos.caret, palette.link());
+    }
+
+private:
+    std::optional<QTextLayout> layout;
+    int cursor = 0;
+    bool visible = true;
+};
+
 class Terminal final : public Selection::PlainOutput {
 public:
     Terminal(QWidget *parent, const QString &id, Access access, InputFence &fence,
@@ -1505,6 +1565,19 @@ private:
         dialog->open();
     }
 
+    void updateComposition()
+    {
+        if (preedit.isEmpty()) return;
+        viewport()->update();
+        QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
+    }
+
+    void scrollContentsBy(int dx, int dy) override
+    {
+        QPlainTextEdit::scrollContentsBy(dx, dy);
+        updateComposition();
+    }
+
     void resizeEvent(QResizeEvent *event) override
     {
         // When a scrollbar appears Qt can temporarily collapse the other
@@ -1517,6 +1590,7 @@ private:
             if (follow || bar->value()) resizeAnchor = ResizeAnchor{bar->value(), follow};
         }
         QPlainTextEdit::resizeEvent(event);
+        updateComposition();
         if (!resizeAnchor) return;
         if (resizeAnchor->follow && !review->isChecked()) {
             if (!viewport()->rect().contains(programCell())) ensureCursorVisible();
@@ -1784,16 +1858,11 @@ private:
             event->accept();
             return;
         }
-        preedit = event->preeditString();
+        preedit.set(*event, viewport());
         fence.composing = !preedit.isEmpty();
         if (!preedit.isEmpty() && fence.cancelledPreedit) {
             fence.cancelledPreedit = false;
             updateMode();
-        }
-        preeditCursor = int(preedit.size());
-        for (const auto &attr : event->attributes()) {
-            if (attr.type == QInputMethodEvent::Cursor)
-                preeditCursor = qBound(0, attr.start, int(preedit.size()));
         }
         event->accept();
         viewport()->update();
@@ -1830,9 +1899,9 @@ private:
         switch (query) {
         case Qt::ImEnabled: return writable() && !review->isChecked();
         case Qt::ImCursorRectangle: {
-            auto rect = programCell().translated(viewport()->pos());
-            rect.translate(fontMetrics().horizontalAdvance(preedit, preeditCursor), 0);
-            return rect;
+            auto rect = programCell();
+            if (!preedit.isEmpty()) rect = preedit.place(rect, viewport()->size()).caret;
+            return rect.translated(viewport()->pos());
         }
         case Qt::ImSurroundingText: case Qt::ImCurrentSelection:
         case Qt::ImTextBeforeCursor: case Qt::ImTextAfterCursor: return QString();
@@ -1874,23 +1943,16 @@ private:
             QPainter(viewport()).fillRect(caret, palette().link());
             return;
         }
-        if (review->isChecked() || cachedScreen() || frame.cursor_y < 0 || !hasFocus())
+        if (review->isChecked() || cachedScreen() || !hasFocus() || (frame.cursor_y < 0 && preedit.isEmpty()))
             return;
         QPainter painter(viewport());
         paintedCell = programCell();
+        if (!preedit.isEmpty())
+            return preedit.paint(painter, preedit.place(paintedCell, viewport()->size()), palette());
         auto caret = paintedCell;
-        if (!preedit.isEmpty() || frame.cursor_shape == 1) caret.setWidth(2);
-        if (!preedit.isEmpty()) {
-            auto area = caret;
-            area.setWidth(fontMetrics().horizontalAdvance(preedit));
-            painter.fillRect(area, palette().base());
-            painter.setPen(palette().text().color());
-            painter.drawText(area, Qt::AlignLeft | Qt::AlignVCenter, preedit);
-            painter.drawLine(area.bottomLeft(), area.bottomRight());
-            caret.translate(fontMetrics().horizontalAdvance(preedit, preeditCursor), 0);
-        }
         auto color = writable() ? palette().link().color() : palette().text().color();
-        if (preedit.isEmpty() && frame.cursor_shape != 1) {
+        if (frame.cursor_shape == 1) caret.setWidth(2);
+        else {
             if (frame.cursor_shape == 2)
                 caret.setTop(caret.bottom() - 1);
             else
@@ -1950,11 +2012,11 @@ private:
     int shownRows = 0;
     QPoint shownCursor;
     QRect paintedCell;
-    QString explanation, preedit;
+    QString explanation;
+    Preedit preedit;
     std::function<void()> recovery;
     QString ownerMessage;
     QHash<quint64, quint16> down; // zero for local gestures with no guest release
-    int preeditCursor = 0;
     int zoomRemainder = 0;
     struct ResizeAnchor { int left; bool follow; };
     std::optional<ResizeAnchor> resizeAnchor;

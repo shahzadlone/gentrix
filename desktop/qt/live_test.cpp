@@ -4086,6 +4086,48 @@ private slots:
         QCOMPARE(cell().left(), tail.left() + screen->fontMetrics().horizontalAdvance('a'));
         QApplication::sendEvent(screen, &cancel);
         QCOMPARE(cell(), tail);
+        const auto compose = [screen](const QString &value, int cursor, bool visible = true) {
+            QInputMethodEvent event(value, {{QInputMethodEvent::Cursor, cursor, visible ? 1 : 0, {}}});
+            QApplication::sendEvent(screen, &event);
+        };
+        const auto caretPainted = [&] {
+            const auto pixel = screen->viewport()->grab().toImage();
+            return pixel.pixelColor(cell().center() * pixel.devicePixelRatio()) == screen->palette().link().color();
+        };
+        const QString rtl = QStringLiteral("שלום");
+        compose(rtl, 0);
+        const auto start = cell();
+        QVERIFY(start.left() > tail.left() && caretPainted());
+        compose(rtl, rtl.size());
+        QCOMPARE(cell().left(), tail.left());
+        QVERIFY(caretPainted());
+        compose(rtl, 0, false);
+        QCOMPARE(cell(), start);
+        QVERIFY(!caretPainted());
+        QApplication::sendEvent(screen, &cancel);
+        QTest::keyClicks(screen, "r");
+        QTRY_VERIFY(cell().left() > screen->viewport()->width() / 2);
+        const auto right = cell();
+        const QString phrase(24, 'W');
+        compose(phrase, phrase.size());
+        QVERIFY(screen->viewport()->rect().contains(cell()) && caretPainted());
+        const int last = cell().left();
+        compose(phrase, 0);
+        QVERIFY(cell().left() < right.left());
+        QCOMPARE(last - cell().left(), screen->fontMetrics().horizontalAdvance(phrase));
+        const QString overlong(150, 'x');
+        for (int pos : {0, 75, 150}) {
+            compose(overlong, pos);
+            QVERIFY(screen->viewport()->rect().contains(cell()) && caretPainted());
+        }
+        desk->resize(580, 330);
+        QTRY_VERIFY(screen->viewport()->width() < last);
+        QVERIFY(screen->viewport()->rect().contains(cell()) && caretPainted());
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".preedit.png", "PNG"));
+        QVERIFY(!screen->toPlainText().contains(phrase) && !screen->toPlainText().contains(overlong));
+        desk->resize(840, 330);
+        QApplication::sendEvent(screen, &cancel);
+        QTRY_COMPARE(cell(), right);
         QTest::keyClicks(screen, "h");
         check(3, 4, false);
         QTest::keyClicks(screen, "e");
@@ -22115,6 +22157,9 @@ int main(int argc, char **argv)
 {
     QCoreApplication::setAttribute(Qt::AA_UseStyleSheetPropagationInWidgetStyles);
     QApplication app(argc, argv);
+    if (qEnvironmentVariableIsSet("QT_SCALE_FACTOR") && app.platformName() == "offscreen" &&
+        !qFuzzyCompare(app.devicePixelRatio(), qEnvironmentVariable("QT_SCALE_FACTOR").toDouble()))
+        qFatal("Offscreen display did not use the requested scale");
     LiveTest test;
     test.panes = app.arguments().mid(1);
     if (test.panes.size() == 6 && test.panes.first() == "--reminder") {

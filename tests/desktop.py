@@ -401,6 +401,11 @@ while True: signal.pause()
 
 
 class Desktop(runtime.LocalDesk):
+    def setUp(self):
+        super().setUp()
+        if scale := os.environ.get('GENTRIX_TEST_QT_SCALE'):
+            self.env['QT_SCALE_FACTOR'] = scale
+
     def first_use(self, mode):
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
@@ -1226,7 +1231,7 @@ import os, tty
 tty.setraw(0)
 os.write(1, 'e\u0301=界\U0001f600Z\x1b[6 q\x1b[1;3H'.encode())
 with open('typed', 'wb') as log:
-    for key, position in [(b't', b'4'), (b'h', b'3'), (b'e', b'5'), (b't', b'6'), (b'!', b'7')]:
+    for key, position in [(b't', b'4'), (b'r', b'30'), (b'h', b'3'), (b'e', b'5'), (b't', b'6'), (b'!', b'7')]:
         data = os.read(0, 1)
         log.write(data)
         assert data == key
@@ -1237,7 +1242,7 @@ with open('typed', 'wb') as log:
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([self.bin / 'gentrix-qt-test', '--wide-caret', pane], cwd=self.root, env=env, timeout=20, check=True)
         self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
-        self.assertEqual((self.root / 'typed').read_bytes(), b'thet!')
+        self.assertEqual((self.root / 'typed').read_bytes(), b'trhet!')
 
     def test_capture_pins_grid_cursor_selection_and_history_across_screen_switch(self):
         pane = self.cli('open', '--grid', '10x5', '--', '/usr/bin/python3', '-c', r'''
