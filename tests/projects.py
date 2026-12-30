@@ -1769,6 +1769,7 @@ class Projects(LocalDesk):
         self.assertFalse(ordered(ref + '0'))
         self.assertIn(disguised, ordered('task:'))
         self.assertFalse(search('task:')['emptySpaces'])
+        self.assertEqual(ordered('name:' + ref), [disguised])
         self.assertEqual(search('build')['emptySpaces'], [
             dict(space=vacant, spaceName='Build'), dict(space=spare, spaceName='Build cache')])
         self.assertEqual(search(vacant)['emptySpaces'], [dict(space=vacant, spaceName='Build')])
@@ -1779,6 +1780,36 @@ class Projects(LocalDesk):
         self.assertFalse(held['emptySpaces'])
         self.assertTrue(held['results'][0]['parked'])
         self.assertFalse(search('absent')['emptySpaces'])
+
+    def test_complete_ids_never_select_purposes_paths_or_empty_space_names(self):
+        missing = 'abcdef01' * 4
+        root = self.root / ('work-' + missing)
+        root.mkdir()
+        project = self.add(root)
+        space = self.cli('space-new', 'Group')
+        left = self.cli('project-open', project, space)
+        right = self.cli('split', left, 'right', '1', '--purpose', missing, '--', '/bin/cat')
+        address = json.loads(self.cli('address', right))
+        fake = self.cli('open', '--purpose', right, '--', '/bin/cat')
+        empty = self.cli('space-new', missing.upper())
+        named = self.cli('space-new', right)
+        zero = self.cli('open', '--purpose', '0' * 32, '--', '/bin/cat')
+
+        def matches(text):
+            data = json.loads(self.cli('search', text))
+            return ([r['target']['pane'] for r in data['results']], [s['space'] for s in data['emptySpaces']])
+
+        for key in (missing, '0' * 32):
+            self.assertEqual(matches(key), ([], []))
+        for key in (right, address['task'], address['target']['run']):
+            self.assertEqual(matches(' ' + key.upper() + ' '), ([right], []))
+        for key in (project, address['tab'], space):
+            self.assertEqual(matches(key), ([left, right], []))
+        self.assertEqual(matches(empty), ([], [empty]))
+        self.assertEqual(matches('NAME:' + missing), ([right, left], [empty]))
+        self.assertEqual(matches('name:' + right), ([fake], [named]))
+        self.assertEqual(matches('name:' + '0' * 32), ([zero], []))
+        self.assertEqual(matches('abcdef01abcdef01abcdef01abcdef0'), ([right, left], [empty]))
 
     def test_output_scan_uses_layout_order_and_pins_space_state_and_occupants(self):
         group = self.cli('space-new', 'Group')

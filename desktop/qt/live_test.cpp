@@ -1683,7 +1683,22 @@ private slots:
         QTest::keyClick(dialog, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
-        rename(second, "", "Trail &X", false);
+        const auto absent = QString("abcdef01").repeated(4);
+        rename(second, "", absent, false);
+        dialog = search(desk.get(), " " + absent.toUpper() + " ");
+        QVERIFY(dialog);
+        auto *field = dialog->findChild<QLineEdit *>("searchQuery");
+        auto *jump = dialog->findChild<QPushButton *>("searchJump");
+        QTRY_VERIFY(dialog->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains("No matching"));
+        QVERIFY(!jump->isEnabled());
+        QTest::keyClick(field, Qt::Key_Return);
+        QVERIFY(dialog == QApplication::activeModalWidget() && first->isChecked());
+        field->setText("NAME:" + absent);
+        QVERIFY(jump->isEnabled() && dialog->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[2]));
+        QTest::keyClick(field, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        rename(second, absent, "Trail &X", false);
         QVERIFY(first->isChecked() && second->text().startsWith("Trail &&X"));
         QCOMPARE(first->accessibleName(), "Trail &X · " + id.left(6));
         QCOMPARE(second->accessibleName(), "Trail &X · " + tabId(second).left(6));
@@ -1762,7 +1777,12 @@ private slots:
         preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
         QTRY_VERIFY(preview->toPlainText().contains("Pane: " + panes[2]));
         results = dialog->findChild<QTreeWidget *>("searchResults");
-        results->setCurrentItem(results->topLevelItem(1));
+        QVERIFY(results->topLevelItem(1)->isHidden() && results->topLevelItem(2)->isHidden());
+        field = dialog->findChild<QLineEdit *>("searchQuery");
+        QTest::keyPress(field, Qt::Key_Return);
+        field->setText("name:" + panes[2]);
+        QTest::keyRelease(field, Qt::Key_Return);
+        QVERIFY(dialog == QApplication::activeModalWidget() && results->topLevelItem(1)->isHidden());
         QVERIFY(preview->toPlainText().contains("Pane: " + panes[0]) &&
                 preview->toPlainText().contains("opened: " + panes[2]));
         QTest::keyClick(dialog, Qt::Key_Escape);

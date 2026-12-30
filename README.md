@@ -417,7 +417,9 @@ Filter by type, space or tab state. **Processes** explicitly reads local executa
 
 Compare `scanned` with `eligible` before treating an empty result as a miss. At most 64 tasks are sampled, with no new task started after three seconds. Narrow the scope on `limited`; `unavailable` counts unverified history cuts. `historyGaps` counts terminals with discarded history when recent rows were requested. Alternate screens have no history. Rows outside the selected window are never searched.
 
-Exact IDs rank above matching labels, then exact places and reported titles, prefixes and substrings. Ties prefer recently visited tasks in this window. The map highlights the exact destination, not the last active split. Empty spaces appear separately. **Jump** rechecks the selection without starting a job or requesting a writer. If a space gained a tab during preview, search again.
+In Search and `gentrix search`, a full 32-digit hexadecimal ID matches only a task, pane, run, tab, space or project with that ID. To find text that looks like an address, use `name:` before it. This searches names, purposes and paths rather than IDs. Only the desktop includes this window’s tab names and reported titles.
+
+Ordinary text ranks exact labels first, then exact places and reported titles, prefixes and substrings. Ties prefer recently visited tasks in this window. The map highlights the exact destination, not the last active split. Empty spaces appear separately. **Jump** rechecks the selection without starting a job or requesting a writer. If a space gained a tab during preview, search again.
 
 In Search and `gentrix search`, `task:` narrows by task ID prefix only. A title, purpose or space named after a missing address is never a substitute. With space and state filters cleared, paste the full `task:ID`. For a removed pane, **Read retained output…** checks the original run. If the task is absent, choose **Find saved task**, then **Inspect saved layout…**. This selects the exact pane in a read-only tree without changing Back, saved focus or input control. An empty result covers only the available layouts, not all past work.
 

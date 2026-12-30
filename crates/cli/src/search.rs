@@ -22,8 +22,7 @@ struct Destination<'a> {
     ended: bool,
 }
 
-// Never rank a user-supplied title above the identity it resembles. Equal
-// scores retain layout order; the CLI has no window's private focus history.
+// Equal scores retain layout order; the CLI has no window's private focus history.
 fn rank(query: &str, ids: &[String], purpose: &str, space: &str, root: &str) -> Option<u8> {
     if query.is_empty() || ids.iter().any(|id| id == query) {
         return Some(0);
@@ -75,9 +74,13 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
         return Err(invalid());
     };
     let query = query.trim().to_lowercase();
-    // A copied task address never falls through to a label, even when the
-    // original task is gone. Short prefixes still narrow the task list.
+    // Copied addresses never fall through to names. Even the all-zero ID
+    // is a failed lookup, not a reason to select a similarly named task.
     let address = query.strip_prefix("task:");
+    let exact = (query.len() == 32 && query.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| u128::from_str_radix(&query, 16).unwrap());
+    let name = query.strip_prefix("name:");
+    let query = name.unwrap_or(&query);
     let purposes: HashMap<_, _> = purposes.into_iter().collect();
     let bindings: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b)).collect();
     // A catalog outage can hide root names, but not live task identities.
@@ -132,17 +135,33 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
                 }
                 continue;
             }
-            let ids = [
-                candidate.task.to_string(),
-                target.pane.to_string(),
-                target.run.to_string(),
-                tab.id.to_string(),
-                space.to_string(),
-                binding.project.map(|p| p.to_string()).unwrap_or_default(),
-            ];
+            if let Some(id) = exact {
+                if TaskId::new(id) == Some(binding.task)
+                    || PaneId::new(id) == Some(target.pane)
+                    || RunId::new(id) == Some(target.run)
+                    || TabId::new(id) == Some(tab.id)
+                    || SpaceId::new(id) == Some(space)
+                    || binding
+                        .project
+                        .is_some_and(|p| ProjectId::new(id) == Some(p))
+                {
+                    results.push(candidate);
+                }
+                continue;
+            }
+            let ids = name.is_none().then(|| {
+                [
+                    candidate.task.to_string(),
+                    target.pane.to_string(),
+                    target.run.to_string(),
+                    tab.id.to_string(),
+                    space.to_string(),
+                    binding.project.map(|p| p.to_string()).unwrap_or_default(),
+                ]
+            });
             if let Some(score) = rank(
-                &query,
-                &ids,
+                query,
+                ids.as_ref().map_or(&[], |ids| ids.as_slice()),
                 candidate.purpose.unwrap_or("Terminal"),
                 space_name,
                 candidate.root.unwrap_or_default(),
@@ -156,10 +175,15 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
         .chain(layout.spaces.iter().map(|s| (s.id, s.name.as_str())));
     let mut empty_spaces = Vec::new();
     for (space, space_name) in spaces {
-        if address.is_none()
-            && !occupied.contains(&space)
-            && let Some(score) = rank(&query, &[space.to_string()], "", space_name, "")
-        {
+        if address.is_some() || occupied.contains(&space) {
+            continue;
+        }
+        let score = match exact {
+            Some(id) => (SpaceId::new(id) == Some(space)).then_some(0),
+            None if name.is_some() || query.is_empty() => rank(query, &[], "", space_name, ""),
+            None => rank(query, &[space.to_string()], "", space_name, ""),
+        };
+        if let Some(score) = score {
             empty_spaces.push(EmptySpace {
                 score,
                 space,
@@ -167,7 +191,7 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
             });
         }
     }
-    if !query.is_empty() {
+    if !query.is_empty() && exact.is_none() && address.is_none() {
         results.sort_by_key(|r| r.score);
         empty_spaces.sort_by_key(|r| r.score);
     }

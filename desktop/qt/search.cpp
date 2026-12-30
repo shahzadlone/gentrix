@@ -99,7 +99,9 @@ public:
         }
     }
 
-    void filter(const SearchFilter &scope)
+    enum class MatchBy { Text, Names, Id, Task };
+
+    void filter(const SearchFilter &scope, MatchBy by)
     {
         score = 5;
         const auto task = record["task"].toString();
@@ -113,12 +115,11 @@ public:
         const auto &query = scope.query;
         if (scope.kind == SearchFilter::Processes) {
             matchProcesses(query);
-        } else if (query.startsWith("task:", Qt::CaseInsensitive)) {
-            // Never promote a title, purpose or empty space that resembles
-            // an absent address, including while the user types its prefix.
-            if (!task.isEmpty() && task.startsWith(QStringView(query).sliced(5), Qt::CaseInsensitive))
-                score = 0;
-        } else if (query.isEmpty() || ids.contains(query, Qt::CaseInsensitive))
+        } else if (by == MatchBy::Task) {
+            if (!task.isEmpty() && task.startsWith(query, Qt::CaseInsensitive)) score = 0;
+        } else if (by == MatchBy::Id) {
+            if (ids.contains(query, Qt::CaseInsensitive)) score = 0;
+        } else if (query.isEmpty())
             score = 0;
         else if (!fields[0].compare(query, Qt::CaseInsensitive) || !fixed.compare(query, Qt::CaseInsensitive))
             score = 1;
@@ -127,6 +128,7 @@ public:
             score = 2;
         else {
             for (const auto *list : {&fields, &ids}) {
+                if (list == &ids && by == MatchBy::Names) break;
                 for (const auto &field : *list) {
                     const auto at = field.indexOf(query, 0, Qt::CaseInsensitive);
                     if (at >= 0)
@@ -195,13 +197,27 @@ public:
         setColumnHidden(6, true);
     }
 
-    void apply(const SearchFilter &scope, const Ticket *origin = nullptr)
+    void apply(SearchFilter scope, const Ticket *origin = nullptr)
     {
+        using MatchBy = Destination::MatchBy;
+        auto by = MatchBy::Text;
+        if (scope.kind != SearchFilter::Processes) {
+            static const QRegularExpression id("\\A[0-9a-fA-F]{32}\\z");
+            if (scope.query.startsWith("task:", Qt::CaseInsensitive)) {
+                by = MatchBy::Task;
+                scope.query.remove(0, 5);
+            } else if (scope.query.startsWith("name:", Qt::CaseInsensitive)) {
+                by = MatchBy::Names;
+                scope.query.remove(0, 5);
+            } else if (scope.query.size() == 32 && id.match(scope.query).hasMatch()) {
+                by = MatchBy::Id;
+            }
+        }
         const QSignalBlocker blocker(this);
         Destination *match = nullptr;
         for (int i = 0; i < topLevelItemCount(); ++i) {
             auto *entry = static_cast<Destination *>(topLevelItem(i));
-            entry->filter(scope);
+            entry->filter(scope, by);
             const auto &r = entry->record;
             if (origin && !entry->isHidden() && r["space"] == origin->space && r["tab"].toString() == origin->tab &&
                 r["task"].toString() == origin->task && r["target"].toObject() == origin->target)
@@ -749,7 +765,7 @@ private:
         scan->setVisible(processes);
         coverage->setVisible(processes);
         const bool restore = returning && (!processes || (requested && scan->isEnabled()));
-        rows->apply(selection, restore ? &returning->selected : nullptr);
+        rows->apply(std::move(selection), restore ? &returning->selected : nullptr);
         describe();
         if (restore) {
             returning->top.restore(rows);
