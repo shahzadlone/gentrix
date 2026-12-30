@@ -217,6 +217,37 @@ time.sleep(15)
         after = self.status(other)
         self.assertEqual((after['target'], after['pid'], after['exit']), (neighbor['target'], neighbor['pid'], None))
 
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1' and (BIN / 'gentrix-qt-test').is_file(),
+                         'needs a live user systemd manager and Qt test executable')
+    def test_build_charge_tracks_the_exact_task_in_both_resource_views(self):
+        pane, before = self.managed_task()
+        other = self.cli('open', '--', '/bin/cat')
+        prior = self.status(other)
+        os.mkfifo(self.root / 'finish')
+        (self.root / 'payload.py').write_text('''
+import os, select
+fd = os.open('finish', os.O_RDWR)
+with open('/dev/tty', 'w') as tty:
+    print('sample-build', file=tty)
+assert select.select([fd], [], [], 25)[0]
+''')
+        self.cli('send', pane, data=b'[]\n')
+        self.cli('wait-output', pane, '4', '--screen', 'sample-build')
+        build, = json.loads(self.cli('memory', pane))['builds']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        try:
+            sp.run([BIN / 'gentrix-qt-test', '--build-resources', json.dumps(before['target']), build['origin']['build']],
+                   cwd=self.root, env=env, check=True, timeout=20)
+        finally:
+            with open(os.open(self.root / 'finish', os.O_WRONLY | os.O_NONBLOCK), 'wb') as out:
+                out.write(b'done')
+        self.cli('wait-output', pane, '4', '--screen', 'answered-0')
+        self.assertEqual(json.loads((self.root / 'result').read_text())[0], 0)
+        self.assertEqual(self.status(other), prior)
+        self.returned(pane, before)
+
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1', 'needs a live user systemd manager')
     def test_detached_descendant_keeps_the_charge_after_builder_exit(self):
         pane, before = self.managed_task()

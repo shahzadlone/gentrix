@@ -20,11 +20,11 @@
 #include <utility>
 
 namespace {
-enum Column { Task, State, Rss, Cpu, Processes, History, Cache, Observation, Leader, Output, Space, Tab, Pane, Run };
+enum Column { Task, State, Rss, Cpu, Processes, Builds, History, Cache, Observation, Leader, Output, Space, Tab, Pane, Run };
 
 class TaskRow final : public QTreeWidgetItem {
 public:
-    TaskRow(Ticket route, const QJsonObject &record, int hz) : ticket(std::move(route))
+    TaskRow(Ticket route, const QJsonObject &record, int hz, MemoryStrip::BuildCharge builds) : ticket(std::move(route))
     {
         setText(Task, ticket.task.left(10));
         setToolTip(Task, "task:" + ticket.task);
@@ -50,6 +50,10 @@ public:
         if (cpuOk)
             metric(Cpu, ticks, QString::number(double(ticks) / hz, 'f', 2) + " s");
         metric(Processes, record["processes"].toInteger());
+        if (builds.bytes)
+            metric(Builds, *builds.bytes, builds.scopes ? QString::number(double(*builds.bytes) / 1048576, 'f', 1) + " MiB" : QString("None"));
+        setToolTip(Builds, builds.scopes ? QString("%1 linked build scopes. See Memory details. Not additive with RSS.").arg(builds.scopes) :
+                   builds.bytes ? QString("No linked build scopes at this sample") : QString("Build accounting unavailable"));
         const auto retention = record["retention"].toObject();
         if (!retention.isEmpty()) {
             const auto count = retention["historyRows"].toInteger();
@@ -134,7 +138,7 @@ public:
         rows->setUniformRowHeights(true);
         rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-        rows->setHeaderLabels({"Task", "State", "RSS (est.)", "CPU time", "Processes", "History rows", "Cache bytes",
+        rows->setHeaderLabels({"Task", "State", "RSS (est.)", "CPU time", "Processes", "Build charge", "History rows", "Cache bytes",
                                "Observation", "Leader", "Output", "Space", "Tab", "Pane", "Run"});
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
@@ -263,6 +267,7 @@ private:
         incomplete = reply["incomplete"].toBool();
         end = 0;
         const auto tasks = reply["tasks"].toArray();
+        memory->display(reply["memory"].toObject());
         for (const auto &value : tasks) {
             const auto record = value.toObject(), sample = record["sample"].toObject();
             Ticket ticket{record["space"].toString(), record["tab"].toString(), record["task"].toString(),
@@ -279,7 +284,8 @@ private:
             if (!rows->topLevelItemCount() || first < start)
                 start = first;
             end = qMax(end, last);
-            rows->addTopLevelItem(new TaskRow(std::move(ticket), record, hz));
+            const auto charge = memory->buildCharge(ticket.target["run"].toString());
+            rows->addTopLevelItem(new TaskRow(std::move(ticket), record, hz, charge));
         }
         return true;
     }
@@ -304,10 +310,10 @@ private:
                 rows->clear();
             rows->setSortingEnabled(true);
             if (!loaded) {
+                memory->reset();
                 status->setText("No verified sample. The keeper changed, is offline or does not support resource reporting.");
                 return;
             }
-            memory->display(reply["memory"].toObject());
             applyFilter();
             rows->doItemsLayout();
             place.restore(rows);

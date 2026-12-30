@@ -1,15 +1,18 @@
 #include "memory_strip.h"
 
+#include <QComboBox>
 #include <QDialog>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
 #include <QPushButton>
 #include <QScreen>
+#include <QSet>
 #include <QSysInfo>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <ctime>
+#include <limits>
 #include <optional>
 
 namespace {
@@ -61,16 +64,9 @@ QString levelName(int i)
     return i ? QString("Parent %1").arg(i) : QString("Leaf");
 }
 
-QString scopeLine(const QJsonObject &data)
+QString usage(const QJsonArray &groups)
 {
-    const bool keeper = data["target"].isNull();
-    if (data["leaderExited"].toBool()) return "Leader exited · No current leader group";
-    const auto scope = data["scope"].toObject();
-    const auto groups = scope["groups"].toArray();
-    if (groups.isEmpty()) return keeper ? "Keeper group unavailable" : "Leader group unavailable · Isolation unverified";
-    const auto leaf = groups.first().toObject();
-    QString line = keeper ? "Keeper group" : scope["keeperInLeaf"].toBool() ? "Leader shares the keeper group" : "Leader group · Isolation unverified";
-    line += " · Used " + bytes(count(leaf["currentBytes"]));
+    QString line = "Used " + bytes(count(groups.first().toObject()["currentBytes"]));
     Counter lowest;
     int at = 0;
     for (int i = 0; i < groups.size(); ++i) {
@@ -82,6 +78,31 @@ QString scopeLine(const QJsonObject &data)
     }
     if (lowest) line += " · Lowest visible cap " + bytes(lowest) + " (" + levelName(at) + ")";
     else line += " · No finite cap observed";
+    return line;
+}
+
+QString scopeLine(const QJsonObject &data)
+{
+    const bool keeper = data["target"].isNull();
+    if (data["leaderExited"].toBool()) return "Leader exited · No current leader group";
+    const auto scope = data["scope"].toObject();
+    const auto groups = scope["groups"].toArray();
+    if (groups.isEmpty()) return keeper ? "Keeper group unavailable" : "Leader group unavailable · Isolation unverified";
+    const QString name = keeper ? "Keeper group" : scope["keeperInLeaf"].toBool() ? "Leader shares the keeper group" : "Leader group · Isolation unverified";
+    return name + " · " + usage(groups);
+}
+
+QString buildLine(const QJsonObject &build)
+{
+    const auto origin = build["origin"].toObject();
+    const auto requested = origin["requested"].toObject();
+    const auto groups = build["groups"].toArray();
+    const auto leaf = groups.at(0).toObject();
+    QString line = "Build " + origin["build"].toString() + " · Run " + origin["run"].toString() + "\n";
+    line += groups.isEmpty() ? QString("Group unavailable") : usage(groups);
+    line += "\nRequested / observed · High " + bytes(count(requested["high"])) + " / " + limit(leaf["high"]) +
+            " · Max " + bytes(count(requested["max"])) + " / " + limit(leaf["max"]) +
+            " · Swap max " + bytes(count(requested["swap"])) + " / " + limit(leaf["swapMax"]);
     return line;
 }
 
@@ -122,6 +143,7 @@ void MemoryStrip::reset()
     clock.stop();
     clock.disconnect(this);
     sample = {};
+    charges.clear();
     summary->setText("Memory sample unavailable");
     details->setEnabled(false);
 }
@@ -135,14 +157,48 @@ void MemoryStrip::display(const QJsonObject &data)
         if (!data["target"].isNull() || !data["leaderExited"].isNull()) return;
     } else if (data["target"] != target || !data["leaderExited"].isBool() ||
                (data["leaderExited"].toBool() && !data["scope"].isNull())) return;
+    const auto builds = data["builds"].toArray();
+    QSet<QString> seen, units;
+    for (const auto &value : builds) {
+        const auto build = value.toObject(), origin = build["origin"].toObject();
+        const auto run = origin["run"].toString(), id = origin["build"].toString();
+        const auto unit = origin["device"].toString() + ':' + origin["inode"].toString();
+        const auto leaf = build["groups"].toArray().at(0).toObject();
+        if (run.isEmpty() || id.isEmpty() || (!target.isEmpty() && target["run"] != run) ||
+            !count(origin["device"]) || !count(origin["inode"]) || seen.contains(id) || units.contains(unit) ||
+            (!build["groups"].isNull() && (leaf["device"] != origin["device"] || leaf["inode"] != origin["inode"]))) {
+            reset();
+            return;
+        }
+        seen.insert(id);
+        units.insert(unit);
+        auto &charge = charges[run];
+        ++charge.scopes;
+        const auto used = count(leaf["currentBytes"]);
+        if (!charge.bytes || !used || *used > std::numeric_limits<quint64>::max() - *charge.bytes)
+            charge.bytes.reset();
+        else
+            *charge.bytes += *used;
+    }
     sample = data;
     const auto host = data["host"].toObject();
-    const auto text = hostLine(host) + "\n" + (target.isEmpty() ? pressure(host) : scopeLine(data));
+    auto text = hostLine(host) + "\n" + (target.isEmpty() ? pressure(host) : scopeLine(data));
+    if (!builds.isEmpty()) {
+        text += QString("\nBuild scopes: %1").arg(builds.size());
+        if (!target.isEmpty()) text += " · Charged " + bytes(buildCharge(target["run"].toString()).bytes);
+        text += " · Not additive with RSS";
+    }
     const auto update = [this, text, end] { summary->setText(text + " · " + age(*end)); };
     update();
     connect(&clock, &QTimer::timeout, this, update);
     clock.start(1000);
     details->setEnabled(true);
+}
+
+MemoryStrip::BuildCharge MemoryStrip::buildCharge(const QString &run) const
+{
+    if (!sample["builds"].isArray()) return {0, std::nullopt};
+    return charges.value(run);
 }
 
 void MemoryStrip::inspect()
@@ -154,8 +210,20 @@ void MemoryStrip::inspect()
     dialog->resize(QSize(940, 490).boundedTo(screen()->availableGeometry().size()));
     auto *box = new QVBoxLayout(dialog);
     const auto host = sample["host"].toObject();
-    const auto groups = sample["scope"].toObject()["groups"].toArray();
-    auto *heading = label(hostLine(host) + "\n" + pressure(host) + "\n" + scopeLine(sample));
+    const auto builds = sample["builds"].toArray();
+    auto *subject = new QComboBox;
+    subject->setObjectName("memorySubject");
+    subject->setAccessibleName("Memory group");
+    subject->addItem(target.isEmpty() ? "Keeper group" : "Task leader group");
+    for (const auto &value : builds) {
+        const auto build = value.toObject(), origin = build["origin"].toObject();
+        const auto used = count(build["groups"].toArray().at(0).toObject()["currentBytes"]);
+        subject->addItem("Build " + origin["build"].toString().left(12) + " · Run " + origin["run"].toString().left(12) +
+                         " · Used " + bytes(used));
+    }
+    box->addWidget(subject);
+    subject->setVisible(!builds.isEmpty());
+    auto *heading = label({});
     heading->setObjectName("memoryHeading");
     heading->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
     box->addWidget(heading);
@@ -174,20 +242,13 @@ void MemoryStrip::inspect()
     facts->setObjectName("memoryFacts");
     facts->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
     box->addWidget(facts);
-    for (int i = 0; i < groups.size(); ++i) {
-        const auto group = groups[i].toObject();
-        auto *row = new QTreeWidgetItem(rows, {levelName(i), bytes(count(group["currentBytes"])), limit(group["high"]),
-            limit(group["max"]), bytes(count(group["swapCurrentBytes"])), limit(group["swapMax"]),
-            stall(group, "some"), stall(group, "full")});
-        for (int j = 1; j < rows->columnCount(); ++j) row->setTextAlignment(j, Qt::AlignRight | Qt::AlignVCenter);
-    }
-    connect(rows, &QTreeWidget::itemSelectionChanged, dialog, [rows, facts, groups] {
+    connect(rows, &QTreeWidget::itemSelectionChanged, dialog, [rows, facts] {
         auto *row = rows->currentItem();
         if (!row || !row->isSelected()) {
             facts->clear();
             return;
         }
-        const auto group = groups.at(rows->indexOfTopLevelItem(row)).toObject();
+        const auto group = row->data(0, Qt::UserRole).toJsonObject();
         const auto counter = [&](const char *key) { return group[key].toString("Unknown"); };
         const auto used = count(group["currentBytes"]), cap = count(group["max"].toObject()["bytes"]);
         const auto left = used && cap ? bytes(*cap > *used ? *cap - *used : 0) : QString("Unknown");
@@ -195,14 +256,30 @@ void MemoryStrip::inspect()
                        " · High events: " + counter("highEvents") + " · OOM events: " + counter("oomEvents") +
                        " · OOM kills: " + counter("oomKills"));
     });
-    if (groups.isEmpty()) {
-        rows->hide();
-        facts->hide();
-    } else {
-        rows->setCurrentItem(rows->topLevelItem(0));
-        box->addWidget(label("High starts reclaim. Each parent includes other work; compare usage and limits on the same row. "
-                             "Isolation is not verified. Group counters are cumulative, not an explanation for an exit."));
-    }
+    auto *note = label({});
+    box->addWidget(note);
+    auto show = [snapshot = sample, host, builds, heading, rows, facts, note](int index) {
+        const auto selected = index ? builds.at(index - 1).toObject() : snapshot["scope"].toObject();
+        const auto groups = selected["groups"].toArray();
+        heading->setText(index ? buildLine(selected) : hostLine(host) + "\n" + pressure(host) + "\n" + scopeLine(snapshot));
+        rows->clear();
+        facts->clear();
+        for (int i = 0; i < groups.size(); ++i) {
+            const auto group = groups[i].toObject();
+            auto *row = new QTreeWidgetItem(rows, {levelName(i), bytes(count(group["currentBytes"])), limit(group["high"]),
+                limit(group["max"]), bytes(count(group["swapCurrentBytes"])), limit(group["swapMax"]),
+                stall(group, "some"), stall(group, "full")});
+            row->setData(0, Qt::UserRole, group);
+            for (int j = 1; j < rows->columnCount(); ++j) row->setTextAlignment(j, Qt::AlignRight | Qt::AlignVCenter);
+        }
+        rows->setVisible(!groups.isEmpty());
+        facts->setVisible(!groups.isEmpty());
+        if (!groups.isEmpty()) rows->setCurrentItem(rows->topLevelItem(0));
+        note->setText(index ? "Build usage includes descendants still in this group. Do not add it to process RSS. Shared parent limits still apply."
+                            : "High starts reclaim. Each parent can include other work. Group counters are cumulative, not an explanation for an exit.");
+    };
+    connect(subject, &QComboBox::currentIndexChanged, dialog, show);
+    show(0);
     box->addWidget(label("Some: at least one task stalled on memory. Full: all non-idle tasks stalled. Unknown means not measured."));
     auto *footer = new QHBoxLayout;
     const auto who = target.isEmpty() ? QString("Keeper") : "Pane " + target["pane"].toString();

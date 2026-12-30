@@ -7,6 +7,7 @@
 #include "palette.h"
 #include "private_json.h"
 #include "recovery.h"
+#include "resource_overview.h"
 #include "search.h"
 #include "terminal.h"
 #include "temporary.h"
@@ -10937,9 +10938,100 @@ private slots:
         sample["scope"] = QJsonValue::Null;
         strip.display(sample);
         QVERIFY(summary->text().contains("Leader exited"));
+        auto bound = target;
+        bound["run"] = "caller";
+        MemoryStrip charged(owner, bound);
+        charged.show();
+        sample["target"] = bound;
+        const QJsonObject origin{{"device", "1"}, {"inode", "7"}, {"run", "caller"}, {"build", "one"}};
+        QJsonObject first{{"origin", origin}, {"groups", QJsonValue::Null}};
+        sample["builds"] = QJsonArray{first};
+        charged.display(sample);
+        QVERIFY(!charged.buildCharge("caller").bytes);
+        auto *open = charged.findChild<QPushButton *>("memoryDetails");
+        QVERIFY(open->isEnabled());
+        open->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *cost = QApplication::activeModalWidget();
+        cost->findChild<QComboBox *>("memorySubject")->setCurrentIndex(1);
+        QVERIFY(cost->findChild<QLabel *>("memoryHeading")->text().contains("Group unavailable"));
+        QVERIFY(!cost->findChild<QTreeWidget *>("memoryLevels")->isVisible());
+        cost->close();
+        auto second = origin;
+        second["inode"] = "8";
+        second["build"] = "two";
+        const auto measured = [parent](const QJsonObject &id) {
+            return QJsonObject{{"origin", id}, {"groups", QJsonArray{QJsonObject{
+                {"device", "1"}, {"inode", id["inode"]}, {"currentBytes", "13"}}, parent}}};
+        };
+        sample["builds"] = QJsonArray{measured(origin), measured(second)};
+        charged.display(sample);
+        QCOMPARE(charged.buildCharge("caller").bytes.value_or(0), 26u);
+        sample["builds"] = QJsonArray{measured(origin), first};
+        charged.display(sample);
+        QVERIFY(!open->isEnabled() && !charged.buildCharge("caller").bytes);
+        second["run"] = "wrong";
+        sample["builds"] = QJsonArray{measured(second)};
+        charged.display(sample);
+        QVERIFY(!open->isEnabled());
         sample["target"] = QJsonObject{{"pane", "other"}};
         strip.display(sample);
         QVERIFY(!details->isEnabled() && !summary->text().contains("Leader exited"));
+    }
+
+    void buildResources()
+    {
+        const auto target = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        const auto run = target["run"].toString();
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        QWidget window;
+        window.show();
+        showResourceOverview(&window, target["instance"].toObject());
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "resourceOverview");
+        auto *overview = modal();
+        QTRY_VERIFY(overview->findChild<QPushButton *>("overviewRefresh")->isEnabled());
+        auto *rows = overview->findChild<QTreeWidget *>("overviewRows");
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        rows->sortItems(5, Qt::DescendingOrder);
+        auto *worker = rows->topLevelItem(0);
+        QCOMPARE(worker->data(0, Qt::UserRole + 1).toJsonObject(), target);
+        QVERIFY(worker->text(5).endsWith(" MiB") && worker->text(5) != "0.0 MiB");
+        QCOMPARE(rows->topLevelItem(1)->text(5), "None");
+        rows->setCurrentItem(worker);
+        if (!capture.isEmpty()) QVERIFY(overview->grab().save(capture + ".build-charge.png", "PNG"));
+        auto inspect = [&](QWidget *parent, const QString &label) {
+            auto *details = parent->findChild<QPushButton *>("memoryDetails");
+            QTRY_VERIFY(details && details->isEnabled());
+            details->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "memoryBreakdown");
+            auto *selector = modal()->findChild<QComboBox *>("memorySubject");
+            QVERIFY(selector && selector->isVisible());
+            QCOMPARE(selector->count(), 2);
+            QCOMPARE(selector->currentText(), label);
+            QTest::keyClick(selector, Qt::Key_Down);
+            auto *heading = modal()->findChild<QLabel *>("memoryHeading");
+            QVERIFY(heading->text().contains(run) && heading->text().contains(panes[2]));
+            QVERIFY(heading->text().contains("Max 96.0 MiB / 96.0 MiB"));
+            auto *leaf = modal()->findChild<QTreeWidget *>("memoryLevels")->topLevelItem(0);
+            QCOMPARE(leaf->text(2), "64.0 MiB");
+            QCOMPARE(leaf->text(3), "96.0 MiB");
+            QCOMPARE(leaf->text(5), "0 B");
+            if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".build-levels.png", "PNG"));
+            QTest::keyClick(selector, Qt::Key_Up);
+            QVERIFY(!heading->text().contains(panes[2]));
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_COMPARE(modal(), parent);
+        };
+        inspect(overview, "Keeper group");
+        QCOMPARE(rows->currentItem(), worker);
+        overview->findChild<QPushButton *>("overviewDetails")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskResources");
+        inspect(modal(), "Task leader group");
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), overview);
+        QCOMPARE(rows->currentItem(), worker);
+        overview->close();
     }
 
     void pressureEpisodes()
@@ -15517,6 +15609,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "programActivity"});
     if (test.panes.size() == 4 && test.panes.first() == "--observer")
         return QTest::qExec(&test, QStringList{app.applicationName(), "separateObserver"});
+    if (test.panes.size() == 3 && test.panes.first() == "--build-resources")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "buildResources"});
     if (test.panes.size() == 6 && test.panes.first() == "--resource-overview")
         return QTest::qExec(&test, QStringList{app.applicationName(), "memoryEvidence", "pressureEpisodes", "resourceComparison"});
     if (test.panes.size() == 4 && test.panes.first() == "--output-search")
