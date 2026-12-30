@@ -1729,14 +1729,14 @@ public:
             }
             inspectRecovery(recovery->window(), prior, savedMap, std::move(launch));
         });
-        connect(search, &QPushButton::clicked, this, [this] {
+        connect(search, &QPushButton::clicked, this, [this, savedMap] {
             if (this->fence.composing)
                 return;
             QStringList order;
             for (const auto &ticket : std::as_const(recent))
                 order.append(ticket.task);
             searchTasks(search->window(), keeper, filter, order, windowNames(true), this->fence.keys->listKeys("search"),
-                        [this](QDialog *dialog) { commands(dialog); }, previewMap(), [this](Ticket ticket, SearchFilter selection) {
+                        [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedMap, [this](Ticket ticket, SearchFilter selection) {
                 travel({std::move(ticket), std::move(selection)}, Direction::Jump);
             });
         });

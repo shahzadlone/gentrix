@@ -5,6 +5,7 @@
 #include "fetch.h"
 #include "find.h"
 #include "output_search.h"
+#include "recovery.h"
 #include "saved_output.h"
 #include "keys.h"
 #include "list_activation.h"
@@ -23,6 +24,7 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QScrollBar>
@@ -58,7 +60,7 @@ public:
         setText(4, state);
         ids.append(record["space"].toString());
         if (!empty)
-            ids.append(QStringList{task, "task:" + task, tab, pane, target["run"].toString(), record["project"].toString()});
+            ids.append(QStringList{task, tab, pane, target["run"].toString(), record["project"].toString()});
         fields = {purpose, space, record["root"].toString(), "Local", QSysInfo::machineHostName()};
         fixed = names.tabs.value(tab);
         const auto report = names.panes.constFind(pane);
@@ -111,6 +113,11 @@ public:
         const auto &query = scope.query;
         if (scope.kind == SearchFilter::Processes) {
             matchProcesses(query);
+        } else if (query.startsWith("task:", Qt::CaseInsensitive)) {
+            // Never promote a title, purpose or empty space that resembles
+            // an absent address, including while the user types its prefix.
+            if (!task.isEmpty() && task.startsWith(QStringView(query).sliced(5), Qt::CaseInsensitive))
+                score = 0;
         } else if (query.isEmpty() || ids.contains(query, Qt::CaseInsensitive))
             score = 0;
         else if (!fields[0].compare(query, Qt::CaseInsensitive) || !fixed.compare(query, Qt::CaseInsensitive))
@@ -427,8 +434,8 @@ private:
 class Search final : public QDialog {
 public:
     Search(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent, WindowNames names,
-           const QJsonObject &keys, std::function<void(QDialog *)> commands, PreviewMap map,
-           std::function<void(Ticket, SearchFilter)> jump) : QDialog(parent), map(std::move(map))
+           const QJsonObject &keys, std::function<void(QDialog *)> commands, PreviewMap map, PreviewMap savedMap,
+           std::function<void(Ticket, SearchFilter)> jump) : QDialog(parent), map(std::move(map)), savedMap(std::move(savedMap))
     {
         setObjectName("taskSearch");
         setAttribute(Qt::WA_DeleteOnClose);
@@ -458,6 +465,7 @@ public:
         connect(output, &QPushButton::clicked, this, [this, keys, jump] {
             if (activation.composing())
                 return;
+            if (lookup) describe();
             const auto previous = returnPoint();
             searchOutput(this, snapshot, previous, keys, [this, previous, jump](Ticket ticket) {
                 accept();
@@ -469,8 +477,9 @@ public:
         top->addWidget(palette);
         box->addLayout(top);
         connect(palette, &QPushButton::clicked, this, [this, commands = std::move(commands)] {
-            if (!activation.composing())
-                commands(this);
+            if (activation.composing()) return;
+            if (lookup) describe();
+            commands(this);
         });
         auto *filters = new QHBoxLayout;
         kind->setObjectName("searchKind");
@@ -519,9 +528,12 @@ public:
         diagram->setObjectName("searchMap");
         panel->addWidget(diagram);
         panel->addWidget(preview, 1);
+        history->setObjectName("searchHistory");
+        history->setAutoDefault(false);
+        history->hide();
+        connect(history, &QPushButton::clicked, this, &Search::inspectHistory);
         box->addLayout(panel);
         auto *actions = new QHBoxLayout;
-        auto *guide = new QLabel("Down to browse · Release Enter to jump · No launch or input request");
         guide->setWordWrap(true);
         actions->addWidget(guide, 1);
         resources->setObjectName("searchResources");
@@ -568,6 +580,7 @@ public:
         go->setAutoDefault(false);
         go->setEnabled(false);
         actions->addWidget(go);
+        actions->addWidget(history);
         box->addLayout(actions);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         query->installEventFilter(this);
@@ -731,21 +744,118 @@ private:
         }
     }
 
+    // Historical results never enter the live list, the Enter gesture or
+    // Back/Forward. Only an explicit second action opens a returned cut.
+    void missingTask()
+    {
+        static const QRegularExpression address("^task:([0-9a-f]{32})$");
+        const auto match = address.match(query->text().trimmed().toLower());
+        if (!match.hasMatch() || kind->currentIndex() == SearchFilter::Processes) return;
+        const auto task = match.captured(1);
+        if (task == QString(32, '0')) {
+            preview->setPlainText("Invalid task address.");
+            return;
+        }
+        if (tasks.contains(task) || kind->currentIndex() == SearchFilter::Empty || space->currentIndex() || state->currentIndex()) {
+            preview->setPlainText("No result in this scope. Clear the filters to check the exact task address.");
+            return;
+        }
+        history->setEnabled(true);
+        history->show();
+        const auto layout = snapshot["layout"].toObject();
+        for (const auto &binding : layout["tasks"].toArray()) {
+            if (binding.toObject()["task"] != task) continue;
+            for (const auto &entry : layout["closed"].toArray()) {
+                const auto pane = entry.toObject();
+                const auto target = pane["target"].toObject();
+                if (target["run"] != binding.toObject()["run"]) continue;
+                removed = {pane["space"].toString(), pane["tab"].toString(), task, target, pane["revision"].toString()};
+                preview->setPlainText("Pane removed · " + removed.pane() + "\nOutput drained · No other pane selected.");
+                history->setText("Read retained output…");
+                return;
+            }
+        }
+        preview->setPlainText("Not in this layout. Check interrupted and earlier layouts for this task address. No output will be read.");
+        history->setText("Find saved task");
+    }
+
+    void inspectHistory()
+    {
+        if (activation.composing()) return;
+        query->setFocus();
+        if (!removed.task.isEmpty()) {
+            showEvidence(this, removed, "Pane removed · Original task only");
+            return;
+        }
+        if (!saved.isEmpty()) {
+            inspectRecovery(this, saved, savedMap, {owner, {}});
+            return;
+        }
+        const auto task = query->text().trimmed().mid(5).toLower();
+        history->setEnabled(false);
+        preview->setPlainText("Checking saved layouts for task:" + task + "…");
+        lookup = new QObject(this);
+        fetch(lookup, {"recovery-find", "task:" + task, "--instance", owner["boot"].toString(), owner["keeper"].toString()},
+              [this, task](const QJsonObject &data) {
+            lookup->deleteLater();
+            lookup = nullptr;
+            if (!isVisible()) return;
+            history->setEnabled(true);
+            auto cut = data["checkpoint"].toObject();
+            const auto match = data["match"].toObject();
+            const auto original = match["target"].toObject()["instance"].toObject();
+            if (data["instance"] != owner || !data["readOnly"].toBool() || !data["earlier"].isBool() ||
+                match["task"] != task || original.isEmpty() || original == owner || cut["layout"].toObject()["instance"] != original ||
+                !cut["serial"].isString() || match["serial"] != cut["serial"]) {
+                const auto reason = data["refused"].toString();
+                preview->setPlainText(reason == "missing" ? "No match in the available saved layouts. Older records may have expired." :
+                    reason == "ambiguous" ? "More than one saved layout matches this task. No layout selected." :
+                    reason == "stale" ? "The layout changed. Reopen Search to check again." :
+                    "Saved layouts could not be checked. The host or storage may be unavailable.");
+                return;
+            }
+            cut["earlier"] = data["earlier"];
+            cut["historyFallback"] = data["historyFallback"];
+            cut["searchMatch"] = match;
+            saved = cut;
+            history->setText("Inspect saved layout…");
+            preview->setPlainText(savedThrough(cut) + " · Read only\nOriginal keeper: " + original["keeper"].toString()
+                + "\nPane: " + match["target"].toObject()["pane"].toString());
+        });
+    }
+
     void describe()
     {
         activation.cancel();
+        delete lookup;
+        lookup = nullptr;
+        saved = {};
+        removed = {};
+        if (history->hasFocus() || go->hasFocus() || copy->hasFocus() || resources->hasFocus() || observer->hasFocus())
+            query->setFocus();
+        history->hide();
         go->setEnabled(false);
         copy->setEnabled(false);
         resources->setEnabled(false);
         observer->setEnabled(false);
         auto *item = rows->currentItem();
-        if (!item || item->isHidden() || !item->isSelected()) {
+        const bool selected = item && !item->isHidden() && item->isSelected();
+        if (!selected) {
             current = {};
             preview->setPlainText(item && !item->isHidden() ? "Select a destination to preview it."
                 : kind->currentIndex() == SearchFilter::Processes ? "No process selected." : "No matching local tasks or spaces.");
             diagram->clear();
-            return;
+            if (!item && loaded) missingTask();
         }
+        const bool historical = !history->isHidden();
+        if (historical && rows->hasFocus()) query->setFocus();
+        rows->setVisible(!historical);
+        for (auto *action : {resources, copy, observer, go})
+            action->setVisible(!historical);
+        guide->setText(historical ? "No live destination · Read only · Escape returns to the workspace" :
+                       "Down to browse · Release Enter to jump · No launch or input request");
+        preview->setMaximumHeight(historical ? QWIDGETSIZE_MAX : 160);
+        if (!selected) return;
         const auto *entry = static_cast<Destination *>(item);
         const auto &r = entry->record;
         current = {r["space"].toString(), r["tab"].toString(), r["task"].toString(), r["target"].toObject(), {}};
@@ -800,6 +910,7 @@ private:
     Destinations *rows = new Destinations;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *diagram = new QLabel;
+    QLabel *guide = new QLabel("Looking up local tasks…");
     QPushButton *palette = new QPushButton("> Actions and settings");
     QPushButton *observer = new QPushButton("View in new window");
     QPushButton *go = new QPushButton("Jump");
@@ -809,7 +920,11 @@ private:
     ListActivation activation{rows, go};
     QHash<QString, QJsonObject> tabs;
     Ticket current;
-    PreviewMap map;
+    PreviewMap map, savedMap;
+    QPushButton *history = new QPushButton;
+    QObject *lookup = nullptr;
+    QJsonObject saved;
+    Ticket removed;
     bool loaded = false;
 };
 } // namespace
@@ -844,9 +959,9 @@ QWidget *practiceSearch(const QString &query, const QJsonArray &records, const T
 
 void searchTasks(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
-                 PreviewMap map, std::function<void(Ticket, SearchFilter)> jump)
+                 PreviewMap map, PreviewMap savedMap, std::function<void(Ticket, SearchFilter)> jump)
 {
-    new Search(parent, keeper, filter, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(jump));
+    new Search(parent, keeper, filter, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap), std::move(jump));
 }
 
 QString restoreOutputAnchor(QPlainTextEdit *view, const OutputAnchor &anchor, int base)

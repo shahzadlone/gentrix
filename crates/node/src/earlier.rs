@@ -161,6 +161,51 @@ impl Earlier {
             .map(Box::new))
     }
 
+    // Read both sources under one catalog turn. A torn cutover can leave a
+    // second copy of the head in history; it is not another placement.
+    pub fn find(
+        &self,
+        current: Instance,
+        task: TaskId,
+        head: Option<&SavedLayout>,
+    ) -> io::Result<Outcome> {
+        let book = self.book()?;
+        let mut found = None;
+        for cut in head.into_iter().chain(
+            book.cuts
+                .iter()
+                .filter(|s| head.is_none_or(|h| s.serial != h.serial)),
+        ) {
+            let layout = &cut.layout;
+            let Some(binding) = layout.tasks.iter().find(|b| b.task == task) else {
+                continue;
+            };
+            if layout.instance == current {
+                return Ok(Outcome::Refused(Refusal::Stale));
+            }
+            if found.is_some() {
+                return Ok(Outcome::Refused(Refusal::Ambiguous));
+            }
+            let target = layout
+                .tabs
+                .iter()
+                .flat_map(Tab::targets)
+                .chain(layout.closed.iter().map(|p| p.target))
+                .find(|t| t.run == binding.run)
+                .ok_or_else(damaged)?;
+            found = Some(Outcome::RecoveryMatch {
+                key: InterruptedKey {
+                    task,
+                    target,
+                    serial: cut.serial,
+                },
+                earlier: head.is_none_or(|h| h.serial != cut.serial),
+                history_fallback: self.fallback,
+            });
+        }
+        Ok(found.unwrap_or(Outcome::Refused(Refusal::Missing)))
+    }
+
     pub fn retain(&mut self, cut: SavedLayout) -> io::Result<()> {
         let mut book = self.book()?;
         if let Some(first) = book.cuts.first_mut()

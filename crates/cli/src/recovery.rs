@@ -14,6 +14,61 @@ fn serial(value: &str) -> io::Result<Revision> {
     Ok(serial)
 }
 
+pub(super) fn find(client: &mut Client, address: &str) -> io::Result<()> {
+    let Selector::Task(task) = selector(address, false)? else {
+        return Err(invalid());
+    };
+    if !client.supports("layout.find_task") {
+        return print_outcome(Outcome::Refused(Refusal::Unsupported));
+    }
+    let (key, earlier, fallback) = match client.request(Action::FindRecovery(task))? {
+        Outcome::RecoveryMatch {
+            key,
+            earlier,
+            history_fallback,
+        } if key.task == task && key.target.instance != client.instance() => {
+            (key, earlier, history_fallback)
+        }
+        Outcome::Refused(reason) => return print_outcome(Outcome::Refused(reason)),
+        _ => return Err(invalid()),
+    };
+    // Selection does not authorize following the task to another cut.
+    let request = if earlier {
+        Action::EarlierLayout {
+            serial: key.serial,
+            instance: key.target.instance,
+        }
+    } else {
+        Action::Saved {}
+    };
+    match client.request(request)? {
+        Outcome::Saved(Some(cut))
+            if cut.serial == key.serial
+                && cut.layout.instance == key.target.instance
+                && cut
+                    .layout
+                    .tasks
+                    .iter()
+                    .any(|b| b.task == task && b.run == key.target.run)
+                && (cut
+                    .layout
+                    .tabs
+                    .iter()
+                    .flat_map(Tab::targets)
+                    .any(|t| t == key.target)
+                    || cut.layout.closed.iter().any(|p| p.target == key.target)) =>
+        {
+            print_private(
+                &json!({"instance":client.instance(), "checkpoint":cut, "match":key,
+                "earlier":earlier, "historyFallback":fallback, "readOnly":true}),
+            )
+        }
+        Outcome::Saved(_) => print_outcome(Outcome::Refused(Refusal::Stale)),
+        Outcome::Refused(reason) => print_outcome(Outcome::Refused(reason)),
+        _ => Err(invalid()),
+    }
+}
+
 pub(super) fn history(client: &mut Client, args: &[String]) -> io::Result<()> {
     let [generation, boot, keeper, options @ ..] = args else {
         return Err(invalid());

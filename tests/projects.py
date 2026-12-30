@@ -1758,7 +1758,17 @@ class Projects(LocalDesk):
         self.assertEqual(json.loads(self.cli('search', 'build', '--instance', owner['boot'], owner['keeper'])), search('build'))
         self.cli('search', '--instance', owner['boot'], 'f' * 32, failure='Stale')
         self.assertEqual(ordered(' build '), [exact, tied, prefix, member, inside])
-        self.assertEqual(ordered(ref), [exact, disguised])
+        self.assertEqual(ordered(' ' + ref.upper() + ' '), [exact])
+        self.assertEqual(ordered(ref[:10]), [r['target']['pane'] for r in search('')['results']
+                                            if r['task'].startswith(ref[5:10])])
+        absent = 'task:' + 'a' * 32
+        launch(absent)
+        self.cli('space-new', absent)
+        self.assertFalse(ordered(absent))
+        self.assertFalse(search(absent)['emptySpaces'])
+        self.assertFalse(ordered(ref + '0'))
+        self.assertIn(disguised, ordered('task:'))
+        self.assertFalse(search('task:')['emptySpaces'])
         self.assertEqual(search('build')['emptySpaces'], [
             dict(space=vacant, spaceName='Build'), dict(space=spare, spaceName='Build cache')])
         self.assertEqual(search(vacant)['emptySpaces'], [dict(space=vacant, spaceName='Build')])

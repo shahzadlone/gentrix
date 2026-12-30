@@ -459,6 +459,43 @@ fn terminal_evidence_is_bound_to_the_action_and_cannot_turn_partial_delivery_int
 }
 
 #[test]
+fn interrupted_lookup_refuses_a_task_reused_by_another_keeper() {
+    let (mut first, _) = parked();
+    let task = TaskId::new(19).unwrap();
+    first.layout.tasks.push(Binding {
+        task,
+        run: first.layout.tabs[0].root.run,
+        project: None,
+    });
+    let current = Instance {
+        keeper: KeeperId::new(10).unwrap(),
+        ..first.layout.instance
+    };
+    let dir = Temp::new();
+    let mut storage = dir.open(current);
+    storage.earlier.retain(first).unwrap();
+    let (mut next, _) = parked();
+    next.serial = Revision(3);
+    next.layout.instance.keeper = KeeperId::new(11).unwrap();
+    next.layout.tabs[0].root.instance = next.layout.instance;
+    next.layout.tabs[0].root.run = RunId::new(12).unwrap();
+    next.layout.tasks.push(Binding {
+        task,
+        run: next.layout.tabs[0].root.run,
+        project: None,
+    });
+    assert!(matches!(
+        storage.earlier.find(current, task, Some(&next)).unwrap(),
+        Outcome::Refused(Refusal::Ambiguous)
+    ));
+    storage.earlier.retain(next).unwrap();
+    assert!(matches!(
+        storage.earlier.find(current, task, None).unwrap(),
+        Outcome::Refused(Refusal::Ambiguous)
+    ));
+}
+
+#[test]
 fn interrupted_receipt_requires_a_unique_published_exact_opening() {
     let (mut saved, _) = parked();
     let target = saved.layout.tabs[0].root;

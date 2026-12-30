@@ -66,6 +66,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix archive list | archive read|discard-review|discard ID  (offline)\n\
       save and discard require the exact review on stdin\n\
   gentrix recovery-history SERIAL ORIGINAL_BOOT ORIGINAL_KEEPER [--remember] --instance BOOT KEEPER\n\
+  gentrix recovery-find task:ID --instance BOOT KEEPER\n\
   gentrix recovery-evidence task:ID SERIAL [--earlier] [--file PROJECT_ID] --target JSON --instance BOOT KEEPER\n\
       --file reads one relative path and optional expected sha256 as JSON on stdin\n\
   gentrix recovery-folder review|show|check task:ID --target JSON --instance BOOT KEEPER\n\
@@ -461,6 +462,7 @@ fn run() -> io::Result<()> {
             | "cache"
             | "events"
             | "recovery-history"
+            | "recovery-find"
             | "recovery-evidence"
             | "recovery-folder"
             | "recovery-review"
@@ -565,6 +567,7 @@ fn run() -> io::Result<()> {
         ("allocate", args) => reminders::allocate(&mut client, args)?,
         ("recovery-folder", args) if expected.is_some() => recovery_folder::run(&mut client, args)?,
         ("recovery-history", args) if expected.is_some() => recovery::history(&mut client, args)?,
+        ("recovery-find", [task]) if expected.is_some() => recovery::find(&mut client, task)?,
         ("recovery-evidence", args) => {
             if expected.is_none() {
                 return Err(invalid());

@@ -354,7 +354,7 @@ class Desktop(runtime.LocalDesk):
             self.cli('space-new', 'New live space')
         # Rotate both generations of the live checkpoint, then lose the
         # coordinator and every window that held a copy of the first tree.
-        current = self.cli('open', '--', '/bin/cat')
+        current = self.cli('open', '--purpose', 'task:' + location['task'], '--', '/bin/cat')
         self.cli('send', current, data=b'untouched-draft')
         self.cli('wait-output', current, '3', '--screen', 'untouched-draft')
         runtime.stop(self.node)
@@ -2581,7 +2581,8 @@ if sys.argv[1] == 'changed':
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         with self.review_install(True) as desktop:
-            sp.run([desktop, '--remove', first, job], cwd=self.root, env=env, timeout=30, check=True)
+            task = json.loads(self.cli('address', job))['task']
+            sp.run([desktop, '--remove', first, job, task], cwd=self.root, env=env, timeout=30, check=True)
             current, = json.loads(self.cli('tabs'))['layout']['tabs']
             self.assertEqual(current, dict(tab, splits=[], revision='3'))
             self.assertEqual(self.status(first)['grants']['writer']['generation'], '1')
@@ -2604,6 +2605,10 @@ if sys.argv[1] == 'changed':
         self.assertEqual(json.loads(self.cli('list')), [])
         self.assertEqual(json.loads(self.cli('saved')), dict(checkpoint=checkpoint, evidence='interrupted', readOnly=True))
         self.cli('address', 'task:' + location['task'], failure='Missing')
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        match = json.loads(self.cli('recovery-find', 'task:' + task, '--instance', owner['boot'], owner['keeper']))
+        self.assertEqual(match['match']['target'], location['target'])
+        self.assertEqual(match['checkpoint']['layout']['closed'][0]['operation'], closed['closed'])
 
     def review_stop(self, mode):
         first = self.cli('open', '--', '/bin/sh', '-i')

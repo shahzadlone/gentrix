@@ -48,6 +48,6 @@ QWidget *practiceSearch(const QString &query, const QJsonArray &records, const T
 using PreviewMap = std::function<QIcon(const QJsonObject &, const QString &)>;
 void searchTasks(QWidget *parent, const QString &keeper, const SearchFilter &filter, const QStringList &recent,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
-                 PreviewMap map, std::function<void(Ticket, SearchFilter)> jump);
+                 PreviewMap map, PreviewMap savedMap, std::function<void(Ticket, SearchFilter)> jump);
 void showTaskResources(QWidget *parent, const Ticket &ticket);
 void showEvidence(QWidget *parent, const Ticket &ticket, const QString &reason, const OutputAnchor &anchor = {});

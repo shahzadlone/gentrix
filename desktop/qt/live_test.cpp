@@ -8842,6 +8842,26 @@ private slots:
         QVERIFY(!shell->hasFocus());
         QCOMPARE(left, desk->findChild<QWidget *>(panes[0]));
         QVERIFY(shell->testAttribute(Qt::WA_InputMethodEnabled));
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        query = dialog->findChild<QLineEdit *>("searchQuery");
+        query->setText("task:" + panes[2]);
+        auto *retained = dialog->findChild<QPushButton *>("searchHistory");
+        QTRY_VERIFY(retained->isVisible());
+        QCOMPARE(retained->text(), "Read retained output…");
+        QVERIFY(!dialog->findChild<QPushButton *>("searchJump")->isEnabled());
+        QVERIFY(!dialog->findChild<QPlainTextEdit *>("retainedOutput"));
+        retained->click();
+        auto *evidence = QApplication::activeModalWidget();
+        QVERIFY(evidence && evidence->objectName() == "routeEvidence");
+        QTRY_COMPARE(evidence->findChild<QPlainTextEdit *>("retainedOutput")->toPlainText().trimmed(), "retained");
+        QTest::keyClick(evidence, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QVERIFY(back->isEnabled());
         explainUnavailableBack(desk.get(), panes[1], "Pane removed", "unchanged");
         back->click();
         QTRY_VERIFY(QApplication::activeModalWidget());
@@ -15785,6 +15805,86 @@ private slots:
         } else {
             QVERIFY(!desk->findChild<QPlainTextEdit *>());
         }
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        auto *search = QApplication::activeModalWidget();
+        QVERIFY(search && search->objectName() == "taskSearch");
+        auto *query = search->findChild<QLineEdit *>("searchQuery");
+        auto *history = search->findChild<QPushButton *>("searchHistory");
+        auto *preview = search->findChild<QPlainTextEdit *>("searchPreview");
+        auto *jump = search->findChild<QPushButton *>("searchJump");
+        auto *kind = search->findChild<QComboBox *>("searchKind");
+        const auto address = "task:" + panes[2];
+        query->setText(" " + address.toUpper() + " ");
+        QTRY_VERIFY(history->isVisible());
+        QVERIFY(!jump->isEnabled() && !search->findChild<QTreeWidget *>("searchResults")->currentItem());
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(history->text(), "Find saved task");
+        QVERIFY(!search->findChild<QTreeWidget *>("recoveryTree"));
+        // Editing back to the same query, changing scope, or opening Actions
+        // before delivery must each retire the outstanding search.
+        history->click();
+        QVERIFY(!history->isEnabled());
+        query->clear();
+        query->setText(address);
+        QVERIFY(history->isEnabled());
+        history->click();
+        kind->setCurrentText("Empty spaces");
+        QVERIFY(!history->isVisible() && !jump->isEnabled());
+        kind->setCurrentText("All destinations");
+        QVERIFY(history->isVisible() && history->isEnabled());
+        history->click();
+        search->findChild<QPushButton *>("searchActions")->click();
+        auto *actions = QApplication::activeModalWidget();
+        QVERIFY(actions && actions->objectName() == "commandPalette");
+        QTRY_VERIFY(actions->findChild<QLineEdit *>("paletteQuery")->hasFocus());
+        QTest::keyClick(actions, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), search);
+        search->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(search));
+        QCOMPARE(history->text(), "Find saved task");
+        history->setFocus();
+        query->setText("task:abc");
+        QVERIFY(!history->isVisible() && query->hasFocus());
+        QTest::keyClicks(QApplication::focusWidget(), "d");
+        QCOMPARE(query->text(), "task:abcd");
+        query->setText("task:" + QString(32, '0'));
+        QVERIFY(!history->isVisible() && preview->toPlainText().contains("Invalid task"));
+        query->setText("task:" + QString(32, 'a'));
+        history->click();
+        QTRY_VERIFY2(preview->toPlainText().contains("No match in the available"), qPrintable(preview->toPlainText()));
+        query->setText(address);
+        QTest::keyPress(query, Qt::Key_Return);
+        history->click();
+        QTRY_VERIFY2(history->isEnabled(), qPrintable(preview->toPlainText()));
+        QTest::keyRelease(query, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), search);
+        QVERIFY2(preview->toPlainText().contains(panes[3]) && preview->toPlainText().contains(panes[1]), qPrintable(preview->toPlainText()));
+        QVERIFY(query->hasFocus() && !jump->isEnabled() && !jump->isVisible());
+        QVERIFY(!search->findChild<QTreeWidget *>("searchResults")->isVisible());
+        const auto capturePath = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (earlier && ended && !capturePath.isEmpty()) QVERIFY(search->grab().save(capturePath + ".search-retained.png", "PNG"));
+        QTest::mouseClick(history, Qt::LeftButton);
+        auto *match = QApplication::activeModalWidget();
+        QVERIFY(match && match->objectName() == "recoveryDialog");
+        QVERIFY(match->findChild<QTreeWidget *>("recoveryTree")->currentItem()->text(0).contains("Search match"));
+        QVERIFY(match->findChild<QPlainTextEdit *>("recoveryDetails")->toPlainText().contains(address));
+        QVERIFY(!match->findChild<QPushButton *>("reviewFreshShell")->isVisible());
+        if (earlier && ended && !capturePath.isEmpty()) QVERIFY(match->grab().save(capturePath + ".search-match.png", "PNG"));
+        match->findChild<QPushButton *>("checkRecovery")->click();
+        auto *proof = QApplication::activeModalWidget();
+        QVERIFY(proof && proof->objectName() == "recoveryCard");
+        QTRY_VERIFY(proof->findChild<QPlainTextEdit *>("recoveryEvidence")->toPlainText().contains("Launch recorded · Operation " + QString(32, '1')));
+        QTest::keyClick(proof, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), match);
+        QTest::keyClick(match, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), search);
+        QCOMPARE(query->text(), address);
+        query->clear();
+        QVERIFY(!history->isVisible() && jump->isVisible() && search->findChild<QTreeWidget *>("searchResults")->isVisible());
+        QTest::keyClick(search, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         for (int pass = 0; pass < 2; ++pass) {
             QTest::mouseClick(recovery, Qt::LeftButton);
             QTRY_VERIFY(QApplication::activeModalWidget());
@@ -16275,7 +16375,7 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "emergencyStop"});
     }
-    if (test.panes.size() == 3 && test.panes.first() == "--remove") {
+    if (test.panes.size() == 4 && test.panes.first() == "--remove") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "removeSplit"});
     }

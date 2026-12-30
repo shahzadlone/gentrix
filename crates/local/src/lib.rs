@@ -399,6 +399,7 @@ fn node_only(name: &str) -> bool {
         "operation.pending"
             | "layout.interrupted"
             | "layout.earlier"
+            | "layout.find_task"
             | "layout.references"
             | "layout.later"
             | "layout.exits"
@@ -497,6 +498,7 @@ fn method(action: &Action) -> &'static str {
         }) => "pane.close",
         Action::Edit(_) => "tab.edit",
         Action::Saved {} => "layout.saved",
+        Action::FindRecovery(_) => "layout.find_task",
         Action::Interrupted(_) => "layout.interrupted",
         Action::EarlierLayouts {} | Action::EarlierLayout { .. } | Action::EarlierEvidence(_) => {
             "layout.earlier"

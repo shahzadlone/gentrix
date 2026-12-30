@@ -75,6 +75,9 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
         return Err(invalid());
     };
     let query = query.trim().to_lowercase();
+    // A copied task address never falls through to a label, even when the
+    // original task is gone. Short prefixes still narrow the task list.
+    let address = query.strip_prefix("task:");
     let purposes: HashMap<_, _> = purposes.into_iter().collect();
     let bindings: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b)).collect();
     // A catalog outage can hide root names, but not live task identities.
@@ -123,13 +126,14 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
                 parked: tab.hold.is_some(),
                 ended: tab.end.is_some(),
             };
-            if query.is_empty() {
-                results.push(candidate);
+            if query.is_empty() || address.is_some() {
+                if address.is_none_or(|id| candidate.task.to_string().starts_with(id)) {
+                    results.push(candidate);
+                }
                 continue;
             }
             let ids = [
                 candidate.task.to_string(),
-                format!("task:{}", candidate.task),
                 target.pane.to_string(),
                 target.run.to_string(),
                 tab.id.to_string(),
@@ -152,7 +156,8 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
         .chain(layout.spaces.iter().map(|s| (s.id, s.name.as_str())));
     let mut empty_spaces = Vec::new();
     for (space, space_name) in spaces {
-        if !occupied.contains(&space)
+        if address.is_none()
+            && !occupied.contains(&space)
             && let Some(score) = rank(&query, &[space.to_string()], "", space_name, "")
         {
             empty_spaces.push(EmptySpace {

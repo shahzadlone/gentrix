@@ -693,6 +693,7 @@ pub enum Action {
         instance: Instance,
     },
     EarlierEvidence(InterruptedKey),
+    FindRecovery(TaskId),
     ReviewArrangement {
         tab: TabId,
         expected: Revision,
@@ -881,6 +882,11 @@ pub enum Outcome {
     KeeperWitness(Vec<(OperationId, [u8; 32])>),
     Saved(Option<Box<SavedLayout>>),
     Interrupted(Box<InterruptedEvidence>),
+    RecoveryMatch {
+        key: InterruptedKey,
+        earlier: bool,
+        history_fallback: bool,
+    },
     EarlierLayouts {
         entries: Vec<EarlierLayout>,
         fallback: bool,

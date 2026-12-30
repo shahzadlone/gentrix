@@ -27,7 +27,8 @@ QString savedThrough(const QJsonObject &checkpoint)
     const auto ms = checkpoint["savedUnixMs"].toString().toLongLong(&ok);
     const auto date = QDateTime::fromMSecsSinceEpoch(ms).toUTC().toString(Qt::ISODateWithMs);
     return (ok && !date.isEmpty() ? "Saved through " + date : QString("Save time unavailable"))
-        + (checkpoint["fallback"].toBool() ? " · Fallback: newer generation incomplete" : "");
+        + (checkpoint["fallback"].toBool() ? " · Fallback: newer generation incomplete" : "")
+        + (checkpoint["historyFallback"].toBool() ? " · Earlier layouts incomplete" : "");
 }
 
 QString scopeEvidence(const QJsonObject &record)
@@ -774,7 +775,8 @@ public:
                 break;
             }
         }
-        const auto focus = checkpoint["recoveryFocus"].toObject();
+        const bool searched = checkpoint.contains("searchMatch");
+        const auto focus = checkpoint[searched ? "searchMatch" : "recoveryFocus"].toObject();
         if (!focus.isEmpty()) {
             Evidence *found = nullptr;
             for (QTreeWidgetItemIterator it(rows); *it; ++it) {
@@ -786,10 +788,12 @@ public:
             }
             if (found) {
                 initial = found;
-                found->setText(0, found->text(0) + " · Saved focus");
+                found->setText(0, searched ? "Search match · " + found->text(0) : found->text(0) + " · Saved focus");
             }
-            facts->setText(facts->text() + (found ? "\nSelected this device’s saved focus · Read only." :
-                "\nSaved focus unavailable in this snapshot · No substitute selected."));
+            const QString selection = searched ?
+                (found ? "Exact task address · Read only." : "Task unavailable in this snapshot · No substitute selected.") :
+                (found ? "Selected this device’s saved focus · Read only." : "Saved focus unavailable in this snapshot · No substitute selected.");
+            facts->setText(facts->text() + "\n" + selection);
             if (!found) {
                 initial = nullptr;
                 copy->setEnabled(false);
