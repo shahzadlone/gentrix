@@ -80,6 +80,8 @@ The first **daily-use Linux** claim requires stages 0–4 and their applicable r
 
 ## Interaction and integration details that must survive implementation
 
+**Interrupted-agent qualification · [S09c](decisions-sessions.md#s09c--memory-pressure-and-interrupted-agents), T16–T21.** L01 proves isolation of independent managed workloads and capped builds. L03 tests pressure warnings, loss of all keepers, durable layout identity, deliberate exit, late mounts and repeated recovery. N01 repeats with two real native conversations in one directory and an adapter with unsafe continuation defaults. Use recorded telemetry and fault injection in disposable scopes or a VM, never host-wide memory exhaustion. A preserved terminal image alone passes none of these checks.
+
 ### The desk is a view, not the session owner
 
 - Use [D01–14 and the interaction walkthroughs](decisions.md). First launch offers Quiet start or Guided setup **with a shell already available**. New space asks for name and machine only. In a new space show the in-space launcher unless `workspace.auto_start` is enabled. One startup tool and one environment setting, not a pair of competing auto-pane controls. The [example profile](../examples/gentrix.toml) is the naming reference. The [tour](../PLAN.md#guided-setup-after-the-first-working-slice) follows the working controls, never requires typing, highlights the exact search result and restores the original view on exit.

@@ -50,7 +50,7 @@ The master IDs are the scope of the product. Under them the [1,053 source decisi
 | C08 | 2 | Turn timeline | Work → Turn menu | Expand tool evidence, fork, edit or inspect checkpoint. Show file effects and conversation effects independently before rewind. | C04 | A05 W03 |
 | C09 | 2 | Single-use decisions | Inline request / Inbox | Show literal action, scope and issuer; allow once, deny or cancel. A stale second answer shows the winner instead of acting again. | C02 G01 | A03 A19 |
 | C10 | 2 | Helper tree | Work → Delegate | Preview adapter, brief, role, base, owner and tree limits. Open each managed child in a pane or tab, trace replies and failures to its parent, preview orphaned services before stopping. | C04 F02 | A06 A18 A19 |
-| C11 | 2 | Exact resume | Recovery → Conversation | Match native session ID and workspace, offer history or new attempt if unsupported. Never silently replay text. | G02 C04 | A08 T07 T11 |
+| C11 | 2 | Exact resume | Recovery → Conversation | Restore the exact native history paused. Verify account, workspace and effective approval policy. Never auto-continue or pick the latest session by directory. | G02 C04 | A08 T07 T11 T18 T19 T21 |
 | C12 | 2 | Usage and limits | Activity → Usage | Show observed usage and reset time by account. Pause on unknown cost or limits; confirm a change of payer. | C04 | A07 |
 | C13 | 6 | Voice | Composer → Microphone | Pick route, show recording, preview editable transcript and stop on loss of authority. Playback and recording are separate. | C06 | R06 |
 | C14 | 2 | One prompt, many harnesses | Parent prompt → child tabs | Enter one request, including model and effort per reviewer. Launch eligible independent assignments automatically. Keep the parent, show actual routes, receipts and missing assignments. Retry individually. | C10 C12 C09 | A10 A11 A18 A22 W13 |
@@ -110,13 +110,13 @@ The master IDs are the scope of the product. Under them the [1,053 source decisi
 
 | ID | Stage | Feature | Surface | Interaction → result / recovery | Requires | Scenarios |
 |---|---|---|---|---|---|---|
-| G01 | 1 | Independent keeper | Machines → Runtime | Inspect keeper and node separately. Replace a client or node and prove continuity; interrupted jobs cannot be labeled live. | — | T01 T07 |
-| G02 | 1 | Cold recovery | Inspector → Recovery | After reboot restore checkpointed views and focus. Inspect saved-through time and gaps. Offer verified native resume or reviewed new run separately; invalid policy prevents execution. | G01 | T07 T08 T11 |
+| G01 | 1 | Independent keeper | Machines → Runtime | Inspect keeper and node separately. Prove unrelated agents and their input survive a scoped loss. Explain shared failure boundaries. | — | T01 T07 T16 T18 |
+| G02 | 1 | Cold recovery | Inspector → Recovery | Restore exact per-machine placement and paused history after OOM, crash or reboot. Show gaps, intentional ends and missing volumes. Reconcile before a reviewed new attempt. | G01 | T07 T08 T11 T18 T19 T20 T21 |
 | G03 | 1 | Retention and privacy | Settings → Storage / Privacy | Preview retained data, export redacted diagnostics, restore or purge explicitly. No plaintext fallback when storage fails. Review diagnostic evidence separately from an outgoing issue. | G01 | T08 P06 P07 |
 | G04 | 1 | Portable configuration | Settings → Profile | Show resolved keys, revision diff and unresolved local targets. Activate atomically or retain last good profile. Coordinate fleet upgrades with per-host progress. | G01 | R08 R09 P07 P10 |
-| G05 | 1 | Resource pressure | Machines → Resources | Attribute memory, disk and process costs. Evict caches before stopping work and maintain emergency stop. | B10 G03 | T04 T08 |
+| G05 | 1 | Resource pressure | Machines → Resources | Attribute memory, disk and process costs. Show enforced agent and build limits. Warn on sustained RAM, swap or stall pressure. Evict caches first and maintain emergency stop. | B10 G03 | T04 T08 T16 T17 |
 | K01 | 1 | Return ticket | Back / Forward | Restore private viewport, draft and filter across jumps; a missing origin opens retained history. | A06 | A09 |
-| K02 | 1 | Recovery card | Inspector → Recovery | Read separate process, file, provider and backup evidence. A successful commit never proves backup freshness. | G02 | T07 W06 |
+| K02 | 1 | Recovery card | Inspector → Recovery | Show the interruption reason and recoverable state in the original pane. Separate process, file, provider and backup evidence. A successful commit never proves backup freshness. | G02 | T07 T18 T19 T20 T21 W06 |
 | K03 | 1 | Explain an action | Context menu → Explain | Inspect effective target, event, limits and operation without exposing a grant; show the applicable undo boundary. | F01 | P01 R01 |
 | K04 | 1 | Setup fingerprint | Settings → Compare setups | Compare portable intent independently of local readiness. Bind a missing slot without changing the shared layout. | G04 | R08 R09 |
 | K05 | 2 | Exact bookmarks | Search → Import map | Preview stable route IDs; focus existing without starting. If the pinned target is missing, request a local rebind. | A02 C11 | A08 R08 |

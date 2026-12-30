@@ -272,6 +272,28 @@ Restore only confirmed control. Old-generation input is invalid after takeover. 
 
 **Checkpoint proposal.** On layout change and bounded dirty-output intervals, stage a versioned local manifest with place/boot identity, layout IDs, bindings, focus, verified directory references, epochs, optional screen and byte cursors, session links and receipt watermarks. Flush referenced records before atomic publication with checksum and saved-through time. Keep the prior valid generation; newer changes remain dirty. Do not overwrite good evidence with a torn or unreadable generation. Bound retention by data class, exclude secrets and test backup restoration independently. [Cold checkpoint contract](architecture.md#cold-checkpoint-contract) · [T3 T175](../research/t3.md) · [Orca O35, O37, O105](../research/orca.md).
 
+### S09c · Memory pressure and interrupted agents
+
+**Required · G01, G02, G05, K02, C11 · T16–T21.** In the reported Herdr incident, `systemd-oomd` killed a shared holder group under heavy RAM and swap use. `holder_lost` described the lost handle, not the fate of the conversation. The space vanished, the recent directory was wrong and OMP still had the history. Getting back required the exact session UUID, working directory and original placement. **A lost process must not erase the route back to the work.** The usage at that incident is not a portable threshold.
+
+**Before a kill · Machines → Resources.** Show host headroom, per-run usage including children, separate build cost, effective limits and whether isolation is enforced, partial or unavailable. Aggregate a shared process once, not per tab, viewer or delegate. Show which machine supplied the sample and when. If attribution is incomplete, say so. Keep the current editor focused.
+
+- Notify on sustained low available RAM, sustained swap depletion, or sustained memory stalls, not just a percentage of allocated RAM. A job near its own cap may be at risk on a healthy host. Show the signal, duration, affected workload and reversible actions: **Inspect**, **Defer new builds**, **Review stop**. Escalate an existing warning in place, clear only after sustained relief and rearm for a later episode. Honor quiet and privacy preferences; one incident, not one alert per pane.
+- Shed disposable caches and defer optional fan-out before compromising PTY drain, stop, recovery or the current draft. Do not kill unrelated work, disable OS safeguards or wait for the user to acknowledge an imminent kill. A sudden kill can arrive without any warning. [Host policy and evidence](runtime-v1.md#pressure-and-failure-domains).
+
+**After interruption · the original pane is the recovery card.** Preserve the space in the machine tree, the tab and split position even if *every* holder died. A missing live inventory entry is never a layout deletion. Show one grouped incident with links to affected panes in Inspector → Recovery; do not create a second workspace or one popup per agent.
+
+> **Interrupted · memory pressure** — Process ended. Conversation available through 21:51. Directory volume unavailable. Nothing restarted.
+>
+> **Inspect history** · **Locate volume** · **Details**
+
+The example assumes confirmed cause and readable history. Distinguish verified OOM, unexpected exit, keeper lost with unknown process state, boot change, connection loss and confirmed intentional end. State process, history, files, pending effects and last verified time separately. Show missing history or a locked account honestly. A cleanly ended session stays ended, not a crash prompt. Preserve the caller’s current work on another tab or device.
+
+1. **Inspect history** restores only authorized content, paused at the saved conversation and branch. No runnable shell prompt, automatic continuation, tool invocation, queued submission, reconnect hook that starts work or reissued approval. Show unfinished tasks as historical context. Never infer completion or invite a blind retry of an uncertain external effect.
+2. **Check location** against the execution machine, volume and checkout, not just the path. If the mount is late, keep the exact target pending. A directory under the empty mount point, another volume at the same path or a stale recent folder is not a match. Do not create it. Retry verification on mount or explicit request; success enables review, never execution. Rebinding elsewhere is a separate reviewed action.
+3. **Resume conversation** only after exact identity and live-owner reconciliation. Reveal a verified survivor instead of restarting it. Otherwise require explicit review of the new attempt. Do not inherit `--auto-approve`, equivalent flags, environment, project defaults or saved grants. Confirm the effective adapter policy will ask again and stay idle until fresh input. If the adapter cannot guarantee that, keep history read-only and explain why. Never silently open the latest session in the folder.
+4. **Dismiss** acknowledges the notice, not deletion or permission to restart. Recovery from crash is not Park, so no new parking countdown starts. An existing hold follows its own verified deadline and safety rules. A confirmed intentional end, expiry or removal cannot be reversed by a stale backup or a second client.
+
 ## S10 · Regression cases and choices still open
 
 These are **checks to run**, not results. Use the [plan](../PLAN.md#acceptance-matrix) for the full fault matrix.
