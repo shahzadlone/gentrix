@@ -1,6 +1,9 @@
 #pragma once
 
 #include "keys.h"
+#include "lifecycle.h"
+#include "scene.h"
+#include <QPainter>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QListWidget>
@@ -10,8 +13,13 @@
 // candidate, including while a passive membership refresh is in flight.
 class SpaceList final : public QListWidget {
 public:
-    SpaceList()
+    explicit SpaceList(DeskScene *scene) : scene(scene)
     {
+        entry.setObjectName("spaceEntry");
+        connect(scene, &DeskScene::motionChanged, this, &SpaceList::settle);
+        connect(&entry, &QVariantAnimation::valueChanged, this, [this] {
+            if (active) viewport()->update(visualItemRect(active));
+        });
         setAccessibleDescription("Arrows explore spaces. Enter opens one. Escape returns to the active space.");
         connect(this, &QListWidget::currentItemChanged, this, [this] { pending = QPersistentModelIndex(); });
     }
@@ -19,11 +27,31 @@ public:
     void reflect(QListWidgetItem *item)
     {
         if (active == item && hasFocus()) return;
+        const bool entering = active && active != item;
+        if (entering) settle();
         active = item;
         restore();
+        if (entering && isVisible() && !window()->isMinimized() && scene->effectiveMotion() != "Still")
+            playSpaceEntry(entry, scene->effectiveMotion() == "Subtle");
+    }
+
+    void settle()
+    {
+        if (entry.state() != QAbstractAnimation::Stopped) {
+            entry.stop();
+            viewport()->update(visualItemRect(active));
+        }
     }
 
 private:
+    void paintEvent(QPaintEvent *event) override
+    {
+        QListWidget::paintEvent(event);
+        if (entry.state() == QAbstractAnimation::Stopped) return;
+        QPainter p(viewport());
+        paintSpaceEntry(p, visualItemRect(active), palette().link().color(), entry.currentValue().toDouble(),
+                        scene->effectiveMotion() == "Subtle", isRightToLeft());
+    }
     void restore()
     {
         if (active && (currentItem() != active || !active->isSelected()))
@@ -37,6 +65,11 @@ private:
 
     bool event(QEvent *event) override
     {
+        // Opening the launcher can resize the list during the very same
+        // switch. Paint against the row's current rect, not a captured one.
+        if (event->type() == QEvent::Hide || event->type() == QEvent::WindowDeactivate ||
+            event->type() == QEvent::ScreenChangeInternal)
+            settle();
         if (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide || event->type() == QEvent::WindowDeactivate) {
             pending = QPersistentModelIndex();
             composing = false;
@@ -99,6 +132,8 @@ private:
         if (target == currentIndex()) emit itemActivated(currentItem());
     }
 
+    DeskScene *scene;
+    QVariantAnimation entry{this};
     QListWidgetItem *active = nullptr;
     QPersistentModelIndex pending;
     quint64 stroke = 0;

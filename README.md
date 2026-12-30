@@ -131,7 +131,9 @@ Under `[appearance]`, set `theme` to one of the [34 palettes](design/palettes.js
 
 `background` is independent: `"Matrix"` (default), `"Aurora"`, `"Constellation"`, `"Ripples"`, `"Contours"` or `"Off"`. Set `intensity` and `speed` separately from 10 to 200 percent. `motion = "Subtle"` slows the scene, `"Still"` freezes it, and `"Expressive"` uses the selected speed. Set `GENTRIX_REDUCE_MOTION=1` to keep scenes still without editing the profile.
 
-In **Expressive**, toggle **Pointer shadow** and **Caret echo** independently (`pointer_shadow` and `caret_echo`, both on by default). Use the sample arrows, **Replay** or **Still** without sending input or changing the live workspace. Subtle, Still and reduced motion suppress both effects without erasing your choices.
+In **Expressive**, toggle **Pointer shadow** and **Caret echo** independently (`pointer_shadow` and `caret_echo`, both on by default). Subtle, Still and reduced motion suppress both effects without erasing your choices.
+
+In the appearance sample, choose **Cursor**, **Enter space**, **Park tab** or **Recover tab**. Use the arrows to move the cursor or compare before and after. **Replay** uses the selected motion preference. **Still** freezes only the example. These are sample shapes, not live tabs: no input is sent and no work is parked or recovered.
 
 Traces use geometry only, in a focused terminal with input control. They require a live report of canonical PTY echo (`viewport.echo`). They stay off in raw or no-echo modes, including many interactive editors and shells, and with older hosts. Selection, composition, program mouse tracking and focus loss clear them. The PTY report is a snapshot, not a way to identify passwords.
 
@@ -685,6 +687,8 @@ gentrix allocate BOOT KEEPER SPACE LAYOUT_REV PANE right TAB_REV --cwd PATH --re
 In **Spaces**, arrows, Home, End and Page Up/Down move the focus outline without switching spaces. The selected row stays on the active space. Release Enter to open the focused space, or Escape to return to the active one. Background updates keep the outline on the same space.
 
 Opening another space from the rail adds a **Back** point for the current pane or empty launcher. Browsing, reselecting the active space and background updates leave **Forward** intact. If a launcher now contains a new task, returning stops with a notice instead of selecting that task.
+
+The selected row briefly underlines when you enter a different space. **Subtle** fades the line in place. **Still** and reduced motion skip it. You can type immediately.
 
 New spaces start empty by default. Inside the space, open a plain shell at Home, review a folder or choose a project. **Search** finds existing work; **Parked** appears when there are held tabs. The launcher is not a tab. Returning to an empty space or parking its last tab never starts a program.
 

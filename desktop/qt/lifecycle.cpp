@@ -122,7 +122,7 @@ void ShelfMotion::reflect(const HoldReceipt &receipt, const QRect &priorAnchor, 
 {
     const bool recover = receipt.recovering;
     const bool reverse = recover && !returning && isVisible() && tab == receipt.tab() && hold == receipt.holdId;
-    const double start = reverse ? folded : recover ? 1. : 0.;
+    const double start = reverse ? shape.folded : recover ? 1. : 0.;
     settle();
     if (!window()->isVisible() || window()->isMinimized())
         return;
@@ -137,26 +137,22 @@ void ShelfMotion::reflect(const HoldReceipt &receipt, const QRect &priorAnchor, 
     QAccessible::updateAccessibility(&alert);
 
     const auto motion = scene->effectiveMotion();
-    target = recover ? priorAnchor : anchor();
-    if (motion == "Still" || target.isEmpty())
+    shape.target = recover ? priorAnchor : anchor();
+    if (motion == "Still" || shape.target.isEmpty())
         return;
     returning = recover;
-    subtle = motion == "Subtle";
+    const bool subtle = motion == "Subtle";
     tab = receipt.tab();
     hold = receipt.holdId;
     // Never portray a background tab or a batch as the current terminal.
     // Those changes light the real shelf count without travelling.
     if (!subtle && count == 1)
-        regions = cells;
-    full = QRectF(pages->mapTo(window(), QPoint()), pages->size());
+        shape.regions = cells;
+    shape.full = QRectF(pages->mapTo(window(), QPoint()), pages->size());
     setGeometry(window()->rect());
     raise();
-    animation.setEasingCurve(QEasingCurve::InOutCubic);
-    animation.setDuration(subtle ? 95 : regions.isEmpty() ? 210 : qMax(95, qRound(380 * (recover ? start : 1.))));
-    animation.setStartValue(start);
-    animation.setEndValue(recover ? 0. : 1.);
     show();
-    animation.start();
+    shape.play(animation, subtle, recover, start);
     advance();
 }
 
@@ -164,7 +160,7 @@ void ShelfMotion::settle()
 {
     animation.stop();
     hide();
-    regions.clear();
+    shape = {};
     tab.clear();
     hold.clear();
     damage = {};
@@ -203,7 +199,38 @@ bool ShelfMotion::eventFilter(QObject *object, QEvent *event)
     return false;
 }
 
-QRectF ShelfMotion::bounds() const
+void playSpaceEntry(QVariantAnimation &clock, bool subtle)
+{
+    clock.setDuration(subtle ? 95 : 230);
+    clock.setStartValue(0.);
+    clock.setEndValue(1.);
+    clock.setEasingCurve(QEasingCurve::Linear);
+    clock.start();
+}
+
+void paintSpaceEntry(QPainter &p, const QRect &row, const QColor &ink, double phase, bool subtle, bool rtl)
+{
+    // Stay in the row padding. The real focus outline and label never move.
+    auto line = QRectF(row).adjusted(7, row.height() - 5, -7, -3);
+    if (line.isEmpty()) return;
+    if (!subtle) {
+        const auto tail = line.width() * (1. - phase) * (1. - phase);
+        line.adjust(rtl ? tail : 0., 0., rtl ? 0. : -tail, 0.);
+    }
+    p.setOpacity(1. - phase * phase);
+    p.fillRect(line, ink);
+}
+
+void ShelfShape::play(QVariantAnimation &clock, bool subtle, bool returning, double start) const
+{
+    clock.setEasingCurve(QEasingCurve::InOutCubic);
+    clock.setDuration(subtle ? 95 : regions.isEmpty() ? 210 : qMax(95, qRound(380 * (returning ? start : 1.))));
+    clock.setStartValue(start);
+    clock.setEndValue(returning ? 0. : 1.);
+    clock.start();
+}
+
+QRectF ShelfShape::bounds() const
 {
     if (regions.isEmpty())
         return target;
@@ -216,35 +243,35 @@ void ShelfMotion::advance()
 {
     if (!isVisible())
         return;
-    if ((!returning && target != anchor()) ||
-        (!regions.isEmpty() && full != QRectF(pages->mapTo(window(), QPoint()), pages->size()))) {
+    if ((!returning && shape.target != anchor()) ||
+        (!shape.regions.isEmpty() && shape.full != QRectF(pages->mapTo(window(), QPoint()), pages->size()))) {
         settle();
         return;
     }
-    folded = animation.currentValue().toDouble();
-    const auto next = bounds().toAlignedRect().adjusted(-4, -4, 4, 4);
-    update(QRegion(damage) | next | target.toAlignedRect().adjusted(-4, -4, 4, 4));
+    shape.folded = animation.currentValue().toDouble();
+    const auto next = shape.bounds().toAlignedRect().adjusted(-4, -4, 4, 4);
+    update(QRegion(damage) | next | shape.target.toAlignedRect().adjusted(-4, -4, 4, 4));
     damage = next;
-}
-
-// The edge facing the shelf contracts first. Every split uses the same
-// continuous transform, so shared edges never separate during the fold.
-QPointF ShelfMotion::point(double x, double y) const
-{
-    const auto area = bounds();
-    const double bend = folded * (1. - folded) * 2.8;
-    const double facing = target.center().x() > full.center().x() ? 1. : 0.;
-    const double u = x + (facing - x) * bend * (1. - y) * (1. - y);
-    return {area.left() + u * area.width(), area.top() + y * area.height()};
 }
 
 void ShelfMotion::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
+    shape.paint(p, palette().link().color(), double(animation.currentTime()) / animation.duration());
+}
+
+void ShelfShape::paint(QPainter &p, const QColor &ink, double t) const
+{
     p.setRenderHint(QPainter::Antialiasing);
-    const double t = double(animation.currentTime()) / animation.duration();
-    const auto ink = palette().link().color();
     if (!regions.isEmpty()) {
+        // All splits share one transform so their edges stay together.
+        const auto area = bounds();
+        const double bend = folded * (1. - folded) * 2.8;
+        const double facing = target.center().x() > full.center().x() ? 1. : 0.;
+        const auto point = [&](double x, double y) {
+            const double u = x + (facing - x) * bend * (1. - y) * (1. - y);
+            return QPointF(area.left() + u * area.width(), area.top() + y * area.height());
+        };
         auto wash = ink;
         wash.setAlpha(24);
         p.setBrush(wash);

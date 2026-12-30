@@ -7657,6 +7657,46 @@ private slots:
         auto *glow = example->findChild<QAbstractAnimation *>("pointerShadow");
         auto *trace = example->findChild<QAbstractAnimation *>("caretEcho");
         QVERIFY(shadow && echo && glow && trace && shadow->isChecked() && echo->isChecked());
+        auto *kind = dialog->findChild<QComboBox *>("motionExample");
+        auto *transition = example->findChild<QVariantAnimation *>("sampleTransition");
+        auto *replay = dialog->findChild<QPushButton *>("sampleReplay");
+        auto *still = dialog->findChild<QPushButton *>("sampleStill");
+        QVERIFY(kind && transition && replay && still);
+        connect(transition, &QAbstractAnimation::stateChanged, transition, [transition](auto state) {
+            if (state == QAbstractAnimation::Running) transition->pause();
+        });
+        for (const auto &name : {"Enter space", "Park tab", "Recover tab"}) {
+            kind->setCurrentText(name);
+            QCOMPARE(transition->state(), QAbstractAnimation::Paused);
+            QCOMPARE(transition->startValue().toDouble(), name == QString("Recover tab") ? 1. : 0.);
+            transition->setCurrentTime(transition->duration() / 2);
+            const auto halfway = example->grab().toImage();
+            if (!capture.isEmpty() && name == QString("Park tab"))
+                QVERIFY(dialog->grab().save(capture + ".park-preview.png", "PNG"));
+            still->click();
+            QCOMPARE(transition->state(), QAbstractAnimation::Stopped);
+            QVERIFY(!stage->isEnabled() && !scene->running());
+            example->setFocus();
+            QTest::keyClick(example, Qt::Key_Left);
+            const auto before = example->grab().toImage();
+            QTest::keyClick(example, Qt::Key_Right);
+            const auto after = example->grab().toImage();
+            QVERIFY(before != after && halfway != after && halfway != before);
+            QCOMPARE(transition->state(), QAbstractAnimation::Stopped);
+            replay->click();
+            QCOMPARE(transition->state(), QAbstractAnimation::Paused);
+            QVERIFY(!stage->isEnabled());
+        }
+        motion->setCurrentText("Subtle");
+        QCOMPARE(transition->state(), QAbstractAnimation::Stopped);
+        replay->click();
+        QCOMPARE(transition->duration(), 95);
+        motion->setCurrentText("Still");
+        replay->click();
+        QCOMPARE(transition->state(), QAbstractAnimation::Stopped);
+        motion->setCurrentText("Expressive");
+        kind->setCurrentText("Cursor");
+        QVERIFY(!stage->isEnabled());
         example->setFocus();
         QTest::keyClick(example, Qt::Key_Right);
         QCOMPARE(glow->state(), QAbstractAnimation::Running);
@@ -8574,10 +8614,40 @@ private slots:
         auto *accessible = QAccessible::queryAccessibleInterface(effect);
         QVERIFY(accessible && accessible->state().invisible && accessible->rect().isEmpty());
         QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *entry = rail->findChild<QVariantAnimation *>("spaceEntry");
+        QVERIFY(entry && rail->count() == 2 && rail->isVisible());
+        connect(entry, &QAbstractAnimation::stateChanged, entry, [entry](auto state) {
+            if (state == QAbstractAnimation::Running) entry->pause();
+        });
+        rail->setFocus();
+        QTest::keyClick(rail, Qt::Key_Down);
+        QCOMPARE(entry->state(), QAbstractAnimation::Stopped);
+        QTest::keyClick(rail, Qt::Key_Return);
+        QVERIFY(rail->item(1)->isSelected() && desk->findChild<QWidget *>("spaceLauncher")->isVisible());
+        const auto expected = mode == "Still" ? QAbstractAnimation::Stopped : QAbstractAnimation::Paused;
+        QCOMPARE(entry->state(), expected);
+        if (expected == QAbstractAnimation::Paused) {
+            entry->setCurrentTime(entry->duration() / 2);
+            desk->resize(1370, 675);
+            QCOMPARE(entry->state(), QAbstractAnimation::Paused);
+            const auto area = rail->visualItemRect(rail->item(1));
+            const auto active = rail->viewport()->grab(area).toImage();
+            if (mode == "Subtle") QCOMPARE(entry->duration(), 95);
+            if (!capture.isEmpty() && !narrow)
+                QVERIFY(desk->grab().save(capture + ".entry-" + mode + ".png", "PNG"));
+            entry->setCurrentTime(entry->duration());
+            QVERIFY(rail->viewport()->grab(area).toImage() != active);
+        }
+        QTest::keyClick(rail, Qt::Key_Home);
+        QTest::keyClick(rail, Qt::Key_Return);
+        QCOMPARE(entry->state(), expected);
+        QVERIFY(screen->isVisible() && !effect->isVisible() && !receipt->isVisible());
         split->setSizes({640, 360});
         const auto sizes = split->sizes();
         screen->setFocus();
         QTest::keyClicks(screen, "private-draft");
+        QCOMPARE(entry->state(), QAbstractAnimation::Stopped);
         QTRY_VERIFY(screen->toPlainText().contains("private-draft"));
         // Drive the actual Qt clock to exact samples, not a wall-clock race.
         connect(animation, &QVariantAnimation::stateChanged, animation, [animation](QAbstractAnimation::State state) {

@@ -2863,6 +2863,7 @@ with open('typed', 'wb', buffering=0) as out:
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
         profile.write_text(f'schema=1\n[appearance]\nbackground="Off"\nmotion="{motion}"\n')
+        self.cli('space-new', 'Studio')
         left = self.cli('open', '--', '/bin/cat')
         right = self.cli('split', left, 'right', '1', '--', '/bin/cat')
         before = self.status(right)

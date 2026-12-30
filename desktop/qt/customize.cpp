@@ -2,6 +2,7 @@
 #include "cursor_trace.h"
 #include "colors.h"
 #include "draft_request.h"
+#include "lifecycle.h"
 #include "profile.h"
 #include "scene.h"
 #include "theme_gallery.h"
@@ -32,13 +33,18 @@ using Staged = std::function<void(const QByteArray &)>;
 constexpr const char *channels[] = {"base", "panel", "accent", "secondary"};
 constexpr const char *backgrounds[] = {"Matrix", "Aurora", "Constellation", "Ripples", "Contours", "Off"};
 
-class CursorSample final : public QWidget {
+class MotionSample final : public QWidget {
 public:
-    CursorSample(QWidget *parent, DeskScene *scene) : QWidget(parent), scene(scene)
+    enum Kind { Cursor, Space, Park, Recover };
+
+    MotionSample(QWidget *parent, DeskScene *scene) : QWidget(parent), scene(scene)
     {
         DeskScene::decorate(this);
         setFixedSize(266, 82);
-        connect(scene, &DeskScene::tracePolicyChanged, this, &CursorSample::settle);
+        clock.setObjectName("sampleTransition");
+        connect(scene, &DeskScene::tracePolicyChanged, this, &MotionSample::settle);
+        connect(&clock, &QVariantAnimation::valueChanged, this, [this] { update(); });
+        connect(&clock, &QVariantAnimation::finished, this, [this] { update(); });
     }
 
     void showExample(const QPixmap &example, const QPalette &colors, int first)
@@ -46,12 +52,43 @@ public:
         settle();
         image = example;
         ink = colors.link().color();
+        setPalette(colors);
         start = first;
         update();
     }
 
+    void choose(Kind next)
+    {
+        settle();
+        kind = next;
+        replay();
+    }
+
+    void replay()
+    {
+        if (kind == Cursor) return advance(3);
+        settle();
+        after = true;
+        update();
+        const auto &motion = scene->effectiveMotion();
+        if (motion == "Still" || !isVisible()) return;
+        const bool subtle = motion == "Subtle";
+        if (kind == Space) {
+            playSpaceEntry(clock, subtle);
+        } else {
+            shape.regions = subtle ? QList<QRectF>{} : panes;
+            shape.play(clock, subtle, kind == Recover, kind == Recover ? 1. : 0.);
+        }
+    }
+
     void advance(int delta)
     {
+        if (kind != Cursor) {
+            settle();
+            after = delta > 0;
+            update();
+            return;
+        }
         const auto old = position();
         step = (step + delta + 6) % 6;
         update();
@@ -65,20 +102,72 @@ public:
     {
         shadow.stop();
         echo.stop();
+        if (clock.state() != QAbstractAnimation::Stopped) {
+            clock.stop();
+            update();
+        }
     }
 
 private:
     QPoint position() const { return {start + step * 18, 63}; }
     static QPoint pointer(QPoint point) { return point + QPoint(8, -27); }
     void hideEvent(QHideEvent *) override { settle(); }
+    void drawDesk(QPainter &p)
+    {
+        const auto colors = palette();
+        const bool playing = clock.state() != QAbstractAnimation::Stopped;
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(colors.mid().color());
+        p.setBrush(colors.window());
+        p.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 8, 8);
+        const auto label = [&](const QRect &area, const QString &text, bool active) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(active ? colors.alternateBase() : colors.base());
+            p.drawRoundedRect(area, 5, 5);
+            p.setPen(active ? ink : colors.text().color());
+            p.drawText(area, Qt::AlignCenter, text);
+        };
+        if (kind == Space) {
+            const QRect row(10, 43, 98, 30);
+            label({10, 9, 98, 30}, "Home", !after);
+            label(row, "Studio", after);
+            label({116, 9, 140, 64}, after ? "Choose a tool" : "Terminal", false);
+            if (playing)
+                paintSpaceEntry(p, row, ink, clock.currentValue().toDouble(), scene->effectiveMotion() == "Subtle", isRightToLeft());
+            return;
+        }
+        const bool held = (kind == Park) == after;
+        label(shape.target.toRect(), held ? "Parked · 1" : "Parked · 0", held);
+        label({170, 9, 86, 30}, held ? "Held" : "2 panes", !held);
+        if (held) {
+            label(shape.full.toRect(), "Empty space", false);
+        } else {
+            for (const auto &r : panes) {
+                const auto area = QRectF(shape.full.x() + shape.full.width() * r.x(), shape.full.y(),
+                                         r.width() * shape.full.width(), shape.full.height());
+                label(area.toRect().adjusted(1, 0, -1, 0), r.x() ? "B" : "A", false);
+            }
+        }
+        if (playing) {
+            shape.folded = clock.currentValue().toDouble();
+            shape.paint(p, ink, double(clock.currentTime()) / clock.duration());
+        }
+    }
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
-        p.drawPixmap(0, 0, image);
+        if (kind != Cursor) {
+            p.save();
+            drawDesk(p);
+            p.restore();
+        } else {
+            p.drawPixmap(0, 0, image);
+        }
         if (parentWidget()->hasFocus()) {
             p.setPen(ink);
             p.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 8, 8);
         }
+        if (kind != Cursor) return;
         shadow.paint(p, ink);
         echo.paint(p, ink);
         const auto tip = pointer(position());
@@ -92,6 +181,11 @@ private:
     QColor ink;
     int start = 0, step = 0;
     CursorTrace shadow{this, CursorTrace::Pointer}, echo{this, CursorTrace::Caret};
+    Kind kind = Cursor;
+    bool after = true;
+    QVariantAnimation clock{this};
+    const QList<QRectF> panes{{0, 0, .56, 1}, {.56, 0, .44, 1}};
+    ShelfShape shape{{10, 9, 152, 64}, {170, 43, 86, 30}, {}};
 };
 
 // Draw an isolated example, never a view of a user's shell. The scene and
@@ -102,12 +196,29 @@ public:
     {
         setObjectName("appearanceSample");
         setMinimumHeight(108);
-        setAccessibleName("Example terminal · No input or commands");
+        setAccessibleName("Motion example · No input or commands");
         scene = new DeskScene(this);
         scene->setObjectName("sampleScene");
-        panel = new CursorSample(this, scene);
+        panel = new MotionSample(this, scene);
         setFocusPolicy(Qt::StrongFocus);
-        setAccessibleDescription("Use Left and Right to move the sample caret and pointer. No commands run.");
+        describe(MotionSample::Cursor);
+    }
+
+    void describe(MotionSample::Kind kind)
+    {
+        switch (kind) {
+        case MotionSample::Cursor: setAccessibleDescription("Left and Right move the sample caret and pointer."); break;
+        case MotionSample::Space: setAccessibleDescription("Left: Home. Right: Studio opens its launcher."); break;
+        case MotionSample::Park: setAccessibleDescription("Left: one split tab. Right: both panes parked together."); break;
+        case MotionSample::Recover: setAccessibleDescription("Left: a parked tab. Right: both panes restored together."); break;
+        }
+    }
+
+    void choose(int index)
+    {
+        const auto kind = static_cast<MotionSample::Kind>(index);
+        describe(kind);
+        panel->choose(kind);
     }
 
     void display(const QJsonObject &look, const QPalette &colors)
@@ -141,6 +252,7 @@ public:
         panel->showExample(example, colors, first);
     }
     void advance(int delta) { panel->advance(delta); }
+    void replay() { panel->replay(); }
     DeskScene *scene;
 private:
     void focusInEvent(QFocusEvent *) override { panel->update(); }
@@ -159,7 +271,7 @@ private:
         panel->move(rect().center() - panel->rect().center());
     }
     QPalette last;
-    CursorSample *panel;
+    MotionSample *panel;
 };
 
 class Customize final : public QDialog {
@@ -250,9 +362,14 @@ public:
             connect(button, &QPushButton::clicked, this, run);
             actions->addWidget(button);
         };
-        actions->addWidget(new QLabel("Move sample"));
-        action("sampleLeft", "←", "Move sample left", [this] { sample->advance(-1); });
-        action("sampleRight", "→", "Move sample right", [this] { sample->advance(1); });
+        auto *example = new QComboBox;
+        example->setObjectName("motionExample");
+        example->setAccessibleName("Motion example");
+        example->addItems({"Cursor", "Enter space", "Park tab", "Recover tab"});
+        connect(example, &QComboBox::currentIndexChanged, sample, &Sample::choose);
+        actions->addWidget(example);
+        action("sampleLeft", "←", "Move left or show before", [this] { sample->advance(-1); });
+        action("sampleRight", "→", "Move right or show after", [this] { sample->advance(1); });
         actions->addStretch();
         action("previewType", "Type…", "Preview terminal font, cell metrics and input methods", [this] {
             previewType(this, look, palette, [this](const QString &family, int size) {
@@ -261,10 +378,10 @@ public:
                 display();
             });
         });
-        action("sampleReplay", "Replay", "Replay cursor sample", [this] {
+        action("sampleReplay", "Replay", "Replay motion example", [this] {
             frozen = false;
             display();
-            sample->advance(3);
+            sample->replay();
         });
         action("sampleStill", "Still", "Freeze sample only", [this] {
             frozen = true;

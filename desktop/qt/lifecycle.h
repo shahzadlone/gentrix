@@ -25,6 +25,21 @@ struct HoldReceipt {
     QString tab() const { return versions.first().toObject()["tab"].toString(); }
 };
 
+// Drawing shared with the isolated Appearance examples. Geometry only:
+// neither a receipt, a live widget nor a terminal frame is needed to draw it.
+struct ShelfShape {
+    QRectF full, target;
+    QList<QRectF> regions;
+    double folded = 0.;
+
+    void play(QVariantAnimation &clock, bool subtle, bool returning, double start) const;
+    QRectF bounds() const;
+    void paint(QPainter &p, const QColor &ink, double phase) const;
+};
+
+void playSpaceEntry(QVariantAnimation &clock, bool subtle);
+void paintSpaceEntry(QPainter &p, const QRect &row, const QColor &ink, double phase, bool subtle, bool rtl);
+
 // A single short-lived decoration per desk. Accepts only geometry, never a
 // window capture, terminal frame, input handle or completion callback.
 class ShelfMotion final : public QWidget {
@@ -42,8 +57,6 @@ protected:
 
 private:
     void advance();
-    QRectF bounds() const;
-    QPointF point(double x, double y) const;
     void positionLabel();
 
     QWidget *pages;
@@ -53,9 +66,7 @@ private:
     QTimer clear;
     QVariantAnimation animation;
     QString tab, hold;
-    QList<QRectF> regions;
-    QRectF full, target;
+    ShelfShape shape;
     QRect damage;
-    double folded = 0;
-    bool returning = false, subtle = false;
+    bool returning = false;
 };

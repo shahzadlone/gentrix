@@ -1760,7 +1760,7 @@ public:
         connect(back, &QPushButton::clicked, this, [this] { travel(past.last(), Direction::Back); });
         connect(forward, &QPushButton::clicked, this, [this] { travel(future.last(), Direction::Forward); });
         column->addWidget(new QLabel("Spaces"));
-        list = new SpaceList;
+        list = new SpaceList(pages->window()->findChild<DeskScene *>("deskScene"));
         list->setObjectName("spaceList");
         list->setAccessibleName("Spaces");
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -2660,6 +2660,7 @@ private:
             if (widget && widget->window() == pages->window()) {
                 if (busy)
                     ++visit;
+                list->settle();
                 if (widget != parked)
                     motion->dismiss();
             }
@@ -3190,8 +3191,10 @@ private:
                 refresh.start(100);
                 return;
             }
-            if (next != revision && receipt.operation.isEmpty())
-                motion->settle();
+            if (next != revision) {
+                list->settle();
+                if (receipt.operation.isEmpty()) motion->settle();
+            }
             layoutOffline = false;
             keeper = peer;
             revision = next;
