@@ -6,6 +6,7 @@
 #include "saved_output.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QDateTime>
 #include <QDialog>
@@ -143,7 +144,7 @@ public:
                                  "Interrupted layout. Nothing is restarted, unparked or typed.");
         scope->setWordWrap(true);
         box->addWidget(scope);
-        auto *privateData = new QLabel("Stores identifiers only in private desktop state. No text, commands, grants or paths. "
+        auto *privateData = new QLabel("Stores identifiers and optionally a byte count on this device. No terminal text, commands, grants or paths. "
                                        "Forgetting this choice does not remove the pane or change the checkpoint.");
         privateData->setWordWrap(true);
         box->addWidget(privateData);
@@ -158,6 +159,10 @@ public:
         status->setObjectName("focusStatus");
         proposed->setVisible(!candidate.task.isEmpty());
         proposed->setText("Proposed: task:" + candidate.task + "\nPane: " + candidate.pane());
+        track->setObjectName("focusTrackOutput");
+        track->setVisible(!candidate.task.isEmpty());
+        track->setToolTip("Count PTY output, including control sequences. This does not measure unread messages or work completed.");
+        box->addWidget(track);
         auto *actions = new QHBoxLayout;
         forget->setObjectName("forgetFocus");
         save->setObjectName("saveFocus");
@@ -174,8 +179,10 @@ public:
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(save, &QPushButton::clicked, this, [this] {
-            submit({"save", revision, "task:" + this->candidate.task, "--target",
-                    QString::fromUtf8(QJsonDocument(this->candidate.target).toJson(QJsonDocument::Compact))});
+            QStringList args{"save", revision, "task:" + this->candidate.task, "--target",
+                             QString::fromUtf8(QJsonDocument(this->candidate.target).toJson(QJsonDocument::Compact))};
+            if (track->isChecked()) args << "--track-output";
+            submit(std::move(args));
         });
         connect(forget, &QPushButton::clicked, this, [this] { submit({"forget", revision}); });
         open();
@@ -188,37 +195,49 @@ private:
         const auto action = args.value(0);
         forget->setEnabled(false);
         save->setEnabled(false);
+        track->setEnabled(false);
         status->setText(action.isEmpty() ? "Reading private focus…" : "Updating private focus…");
         args.prepend("recovery-focus");
         fetch(this, args, [this, action](const QJsonObject &data) {
             const auto value = data["focus"];
             const auto mark = value.toObject(), target = mark["target"].toObject();
             const auto task = mark["task"].toString();
+            const bool tracked = mark["parsed"].isString();
             revision = mark["revision"].toString("none");
             if ((!value.isNull() && (revision == "none" || task.isEmpty() || !target["pane"].isString())) ||
-                (action == "save" && (task != candidate.task || target != candidate.target)) ||
+                (action == "save" && (task != candidate.task || target != candidate.target || tracked != track->isChecked())) ||
                 (action == "forget" && !value.isNull())) {
                 saved->clear();
                 status->setText(action.isEmpty() ? "Private focus unavailable. No changes made." :
                                 "Change not confirmed. The task, choice or storage may have changed. Reopen to inspect before retrying.");
                 return;
             }
-            saved->setText(value.isNull() ? "No pane remembered" : "Remembered: task:" + task + "\nPane: " + target["pane"].toString());
+            saved->setText(value.isNull() ? "No pane remembered" : "Remembered: task:" + task + "\nPane: " + target["pane"].toString() +
+                           (tracked ? "\nOutput counter saved: " + mark["parsed"].toString() + " bytes" : QString()));
             if (!action.isEmpty()) {
                 status->setText(value.isNull() ? "Recovery focus forgotten." : "Recovery focus saved.");
                 return;
             }
             status->clear();
             forget->setEnabled(!value.isNull());
-            save->setEnabled(!candidate.task.isEmpty() && target != candidate.target);
-            if (!value.isNull())
-                save->setText("Replace saved focus");
+            if (candidate.task.isEmpty()) return;
+            const bool same = task == candidate.task && target == candidate.target;
+            track->setChecked(same && tracked);
+            track->setEnabled(true);
+            const auto offer = [this, same, tracked, existing = !value.isNull()] {
+                save->setEnabled(!same || tracked || track->isChecked());
+                save->setText(!same ? (existing ? "Replace saved focus" : "Save focus") :
+                              !tracked ? "Save counter" : track->isChecked() ? "Update counter" : "Remove counter");
+            };
+            connect(track, &QCheckBox::toggled, this, offer);
+            offer();
         });
     }
 
     const Ticket candidate;
     QString revision;
     QLabel *saved = new QLabel, *proposed = new QLabel, *status = new QLabel;
+    QCheckBox *track = new QCheckBox("Show output bytes since this save on the next warm return");
     QPushButton *forget = new QPushButton("Forget focus"), *save = new QPushButton("Save focus");
 };
 

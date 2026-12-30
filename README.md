@@ -825,7 +825,9 @@ To exercise the protected path, set `GENTRIX_TEST_KEYRING` to an absolute `gnome
 
 **Recovery focus** is optional and local to this device. Focus a pane, right-click its tab and choose **Recovery focus…**. Review the task and pane before saving. A normal desktop restart selects that exact occupant, even after a move, and opens the workspace without requesting input. Use **Request input** when ready. A parked tab stays parked. On a cold return, open **Interrupted layout** to inspect the matching saved row. A folder-specific start or read-only window ignores the choice. Review or forget it in **Settings → Data health**.
 
-`gentrix recovery-focus` shows the local choice or `null`. Use `gentrix recovery-focus save none task:ID --target JSON` with the exact target from `address`. To replace an existing choice, use its `revision` instead of `none`. `gentrix recovery-focus forget REV` clears only that revision, even offline. No titles, output, paths, typed text or grants are stored.
+Choose **Show output bytes since this save** to include a private counter. On a warm return, check the number of PTY bytes received since you saved focus. This includes control sequences, not resizes. It isn't an unread-message count. **Output closed** means no more PTY output, not proof of a successful exit. Opening the desk doesn't reset the count. Reopen **Recovery focus** to update or remove it.
+
+`gentrix recovery-focus` shows the local choice or `null`. Use `gentrix recovery-focus save none task:ID --target JSON` with the exact target from `address`. Append `--track-output` to include the current `parsed` byte count. `gentrix desk --remember` reports `recoveryFocus.outputSinceSave` for a matching open pane: `newBytes` and `eof`, or `null` if the change couldn't be verified. To replace an existing choice, use its `revision` instead of `none`. `gentrix recovery-focus forget REV` clears only that revision, even offline. No titles, terminal text, paths, typed text or grants are stored.
 
 ### Native Linux client
 

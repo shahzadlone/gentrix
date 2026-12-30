@@ -3,7 +3,7 @@
 use super::*;
 use gentrix_client::Grid;
 
-fn progress(
+pub(super) fn progress(
     client: &mut Client,
     target: Target,
     after: Option<OutputMark>,

@@ -17805,6 +17805,7 @@ private slots:
         auto *notice = desk->findChild<QLabel *>("workspaceNotice");
         if (mode == "parked") {
             QTRY_VERIFY(notice->isVisible() && notice->text().contains("Saved focus is parked"));
+            QVERIFY(!notice->text().contains("output since save"));
             QVERIFY(!desk->findChild<QWidget *>(pane));
             auto *other = desk->findChild<QPlainTextEdit *>();
             QVERIFY(other && !other->testAttribute(Qt::WA_InputMethodEnabled));
@@ -17844,8 +17845,9 @@ private slots:
         auto *leaf = desk->findChild<QWidget *>(pane);
         auto *terminal = leaf->findChild<QPlainTextEdit *>();
         if (mode == "warm") {
-            QTRY_VERIFY(terminal->hasFocus() && terminal->toPlainText().contains("same-draft"));
+            QTRY_VERIFY(terminal->hasFocus() && terminal->toPlainText().contains("same-draft-later"));
             QVERIFY(notice->text().contains("Viewing only"));
+            QVERIFY2(notice->text().contains("PTY output since save: 6 bytes"), qPrintable(notice->text()));
             QVERIFY(!terminal->testAttribute(Qt::WA_InputMethodEnabled));
             QVERIFY(leaf->findChild<QPushButton *>("resumeInput")->isVisible());
             QTest::keyClicks(terminal, "ignored");
@@ -17865,12 +17867,30 @@ private slots:
         auto *save = dialog->findChild<QPushButton *>("saveFocus");
         QTRY_VERIFY(save->isEnabled());
         QVERIFY(!dialog->findChild<QPushButton *>("forgetFocus")->isEnabled());
+        auto *track = dialog->findChild<QCheckBox *>("focusTrackOutput");
+        QVERIFY(track && track->isVisible() && !track->isChecked());
+        track->setFocus();
+        QTest::keyClick(track, Qt::Key_Space);
+        QVERIFY(track->isChecked());
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".focus-review.png", "PNG"));
         save->click();
         QTRY_VERIFY(dialog->findChild<QLabel *>("focusStatus")->text().contains("saved"));
         QVERIFY(dialog->findChild<QLabel *>("savedFocus")->text().contains(task));
-        QVERIFY(!save->isEnabled());
+        QVERIFY(dialog->findChild<QLabel *>("savedFocus")->text().contains("Output counter saved"));
+        QVERIFY(!save->isEnabled() && !track->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        action->trigger();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "focusReview");
+        track = dialog->findChild<QCheckBox *>("focusTrackOutput");
+        save = dialog->findChild<QPushButton *>("saveFocus");
+        QTRY_VERIFY(track->isEnabled() && track->isChecked());
+        QCOMPARE(save->text(), "Update counter");
+        track->click();
+        QCOMPARE(save->text(), "Remove counter");
+        QTest::keyClick(dialog, Qt::Key_Escape);
     }
 
     void savedOutput()

@@ -3805,10 +3805,19 @@ private:
             notice->setText("First shell skipped · Nothing started. Review Settings → Workspace.");
         } else if (!focus.isEmpty()) {
             const auto state = focus["state"].toString();
-            notice->setText(!restored.task.isEmpty() ? "Saved focus · Viewing only. Request input to type." :
+            const auto progress = focus["outputSinceSave"];
+            const auto observation = progress.toObject();
+            QString message = !restored.task.isEmpty() ? "Saved focus · Viewing only." :
                 state == "parked" ? "Saved focus is parked. Use Parked to review it. No input requested." :
                 state == "removed" || state == "ended" ? "Saved focus was removed or ended. Check Activity for retained output." :
-                "Saved focus unavailable. No input requested. Review it in Settings → Data health.");
+                "Saved focus unavailable. No input requested. Review it in Settings → Data health.";
+            if (!restored.task.isEmpty()) {
+                if (progress.isNull()) message += " Output since save unknown.";
+                if (observation["newBytes"].isString())
+                    message += " PTY output since save: " + observation["newBytes"].toString() + " bytes.";
+                message += observation["eof"].toBool() ? " Output closed." : " Request input to type.";
+            }
+            notice->setText(message);
             notice->show();
         } else if (!byId.isEmpty() && interrupted && select.isEmpty() && !entering) {
             notice->setText("The focused pane left this tab. Input paused here. Select a pane or press F6 to choose a tab.");

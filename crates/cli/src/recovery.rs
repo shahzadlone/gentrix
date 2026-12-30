@@ -99,6 +99,7 @@ pub(super) fn history(client: &mut Client, args: &[String]) -> io::Result<()> {
                     &cut.later,
                     &cut.observed_exits,
                     &cut.observed_losses,
+                    None,
                 )
             } else {
                 None

@@ -420,7 +420,10 @@ class Desktop(runtime.LocalDesk):
             sp.run([self.bin / 'gentrix-qt-test', '--recovery-focus', mode, right, location['task']],
                    cwd=self.root, env=env, timeout=25, check=True)
         run('save')
-        self.assertEqual(json.loads(self.cli('recovery-focus'))['focus']['target'], location['target'])
+        mark = json.loads(self.cli('recovery-focus'))['focus']
+        self.assertEqual(mark['target'], location['target'])
+        self.cli('send', right, data=b'-later')
+        self.cli('wait-output', right, '3', '--screen', 'same-draft-later')
         space = self.cli('space-new', 'Other')
         review = json.loads(self.cli('move-review', location['tab'], '2', space))
         self.cli('move', location['tab'], '2', location['space'], space, review['layout'])
@@ -428,7 +431,8 @@ class Desktop(runtime.LocalDesk):
         before = self.cli('list')
         run('warm')
         self.assertEqual(self.cli('list'), before)
-        self.assertEqual(self.cli('capture', right), 'same-draft')
+        self.assertEqual(self.cli('capture', right), 'same-draft-later')
+        self.assertEqual(json.loads(self.cli('recovery-focus'))['focus'], mark)
         self.cli('park', location['tab'], '3', 'unlimited')
         saved = self.cli('saved')
         run('parked')

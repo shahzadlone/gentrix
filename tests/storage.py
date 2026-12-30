@@ -404,6 +404,67 @@ class Storage(ReceiptDesk):
         self.assertNotIn(two['task'].encode(), path.read_bytes())
         self.cli('list', failure='cannot connect')
 
+    def test_recovery_output_counter_is_private_exact_and_never_treated_as_a_grant(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'ready')
+assert os.read(0, 1) == b'a'
+os.write(1, b'\x1b[31mprivate-output')
+assert os.read(0, 1) == b'b'
+os.write(1, b'finished')
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'ready')
+        address = json.loads(self.cli('address', pane))
+        task = 'task:' + address['task']
+        pin = ['--target', json.dumps(address['target'])]
+        def save(revision, *flags):
+            return json.loads(self.cli('recovery-focus', 'save', revision, task, *pin, *flags))['focus']
+        def warm():
+            report = json.loads(self.cli('desk', '--remember'))['recoveryFocus']
+            self.assertEqual(report['target'], address['target'])
+            return report
+        initial = save('none')
+        self.assertNotIn('parsed', initial)
+        self.assertNotIn('outputSinceSave', warm())
+        tracked = save(initial['revision'], '--track-output')
+        self.assertEqual(tracked['parsed'], '5')
+        path = self.root / 'state/gentrix-desktop/recovery-focus'
+        original = path.read_bytes()
+        self.assertNotIn(b'ready', original)
+        self.cli('resize', pane, '90', '29')
+        self.assertEqual(warm()['outputSinceSave'], dict(newBytes='0', eof=False))
+        self.cli('send', pane, data=b'a')
+        self.cli('wait-output', pane, '3', '--screen', 'private-output')
+        self.restart()
+        before = self.status(pane)
+        self.assertEqual(warm()['outputSinceSave'], dict(newBytes='19', eof=False))
+        self.assertEqual(self.status(pane), before)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertNotIn('recoveryFocus', json.loads(self.cli('tabs')))
+        self.assertNotIn('recoveryFocus', json.loads(self.cli('desk', '--remember', '--cwd', self.root)))
+        # A counter beyond the current cut must not wrap or report quiet.
+        ahead = json.loads(original[32:])
+        ahead['v1']['parsed'] = '18446744073709551615'
+        body = json.dumps(ahead).encode()
+        path.write_bytes(hashlib.sha256(body).digest() + body)
+        self.assertIsNone(warm()['outputSinceSave'])
+        path.write_bytes(original)
+        plain = save(tracked['revision'])
+        self.assertNotIn('outputSinceSave', warm())
+        self.assertNotIn(b'parsed', path.read_bytes())
+        updated = save(plain['revision'], '--track-output')
+        self.assertEqual(updated['parsed'], '24')
+        self.assertNotIn(b'private-output', path.read_bytes())
+        self.cli('send', pane, data=b'b')
+        self.cli('wait', pane, '3')
+        self.assertEqual(warm()['outputSinceSave'], dict(newBytes='8', eof=True))
+        self.restart(cold=True)
+        self.assertNotIn('outputSinceSave', warm())
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.cli('recovery-focus', 'forget', updated['revision'])
+        self.assertNotIn(b'parsed', path.read_bytes())
+
     def test_footprint_counts_allocations_not_file_lengths_and_never_reports_partial_totals(self):
         pane = self.cli('open', '--', '/bin/cat')
         before = self.status(pane)

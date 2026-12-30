@@ -8,6 +8,8 @@ pub(super) struct Mark {
     revision: OperationId,
     task: TaskId,
     target: Target,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parsed: Option<Revision>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -33,7 +35,14 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
             return Ok(());
         }
         [action, expected] if action == "forget" && expected != "none" => (expected, None),
-        [action, expected, task, flag, exact] if action == "save" && flag == "--target" => {
+        [action, expected, task, flag, exact, options @ ..]
+            if action == "save" && flag == "--target" =>
+        {
+            let track = match options {
+                [] => false,
+                [option] if option == "--track-output" => true,
+                _ => return Err(invalid()),
+            };
             let Selector::Task(task) = selector(task, false)? else {
                 return Err(invalid());
             };
@@ -48,12 +57,21 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
             {
                 return Err(io::Error::other("Stale or inactive focus target"));
             }
+            let parsed = if track {
+                if !client.supports("output.wait") {
+                    return Err(io::Error::other("Output counter unavailable"));
+                }
+                Some(output::progress(&mut client, target, None, 0)?.parsed)
+            } else {
+                None
+            };
             (
                 expected,
                 Some(Mark {
                     revision: Client::operation_id()?,
                     task,
                     target,
+                    parsed,
                 }),
             )
         }
@@ -82,6 +100,7 @@ pub(super) fn project(
     later: &[LaterDecision],
     exits: &[ObservedExit],
     losses: &[ObservedLoss],
+    live: Option<&mut Client>,
 ) -> Option<serde_json::Value> {
     let mark = match result {
         Err(_) => return Some(serde_json::json!({"state":"unavailable"})),
@@ -123,5 +142,21 @@ pub(super) fn project(
     } else {
         return Some(missing());
     };
-    Some(serde_json::json!({"state":state, "task":mark.task, "target":mark.target}))
+    let mut report = serde_json::json!({"state":state, "task":mark.task, "target":mark.target});
+    if state == "open"
+        && let (Some(client), Some(saved)) = (live, mark.parsed)
+        && client.instance() == mark.target.instance
+    {
+        // Missing progress is not an idle terminal. Never read the viewport
+        // or use a frame delta: resize alone can publish a new frame.
+        report["outputSinceSave"] = serde_json::Value::Null;
+        if client.supports("output.wait")
+            && let Ok(now) = output::progress(client, mark.target, None, 0)
+            && let Some(bytes) = now.parsed.0.checked_sub(saved.0)
+        {
+            report["outputSinceSave"] =
+                serde_json::json!({"newBytes":Revision(bytes),"eof":now.eof});
+        }
+    }
+    Some(report)
 }
