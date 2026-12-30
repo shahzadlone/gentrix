@@ -87,13 +87,13 @@ public:
             side->setEnabled(false);
             read->setEnabled(false);
             auto *item = rows->currentItem();
-            if (item && !item->isSelected()) item = nullptr;
+            if (item && (!item->isSelected() || item->type() == QTreeWidgetItem::UserType)) item = nullptr;
             if (!item) {
                 details->clear();
                 return;
             }
             const auto row = item->data(0, Qt::UserRole).toJsonObject();
-            QString text = "Path: " + item->text(1);
+            QString text = "Path: " + ChangeTree::label(item, 1);
             const auto add = [side](const QString &label, const QString &which, const QJsonValue &value) {
                 const auto object = value.toObject();
                 if (!object.isEmpty() && object["mode"] != "160000")
@@ -168,7 +168,8 @@ public:
             const auto versions = pair->currentData().toJsonObject();
             const QJsonObject selection{{"index", index}, {"path", row["path"].toObject()["bytes"]},
                                         {"comparison", versions["comparison"]}};
-            const auto names = item->text(2).isEmpty() ? item->text(1) : item->text(2) + " → " + item->text(1);
+            const auto path = ChangeTree::label(item, 1);
+            const auto names = item->text(2).isEmpty() ? path : item->text(2) + " → " + path;
             new ProjectDiff(this, guard, id, pin, visibleMessage(root) + "\nPath: " + names, selection, versions, search->folds());
         });
         connect(read, &QPushButton::clicked, this, [this, rows, side, id, pin, guard, root] {
@@ -177,7 +178,7 @@ public:
                 return;
             const auto row = item->data(0, Qt::UserRole).toJsonObject();
             const auto choice = side->currentData().toJsonObject();
-            const auto path = choice["side"] == "base" && !item->text(2).isEmpty() ? item->text(2) : item->text(1);
+            const auto path = choice["side"] == "base" && !item->text(2).isEmpty() ? item->text(2) : ChangeTree::label(item, 1);
             const QJsonObject selection{{"index", index}, {"path", row["path"].toObject()["bytes"]},
                                         {"side", choice["side"]}, {"oid", choice["oid"]}};
             new ProjectPreview(this, guard, id, pin, visibleMessage(root) + "\n" + side->currentText() + ": " + path,

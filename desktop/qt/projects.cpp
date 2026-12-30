@@ -354,11 +354,11 @@ public:
         }
         connect(rows, &QTreeWidget::itemSelectionChanged, detail, [rows, detail, read, compare, embedded] {
             auto *row = rows->currentItem();
-            const bool selected = row && row->isSelected();
+            const bool selected = row && row->isSelected() && row->type() != QTreeWidgetItem::UserType;
             const bool available = selected && row->data(0, Qt::UserRole).toJsonObject()["version"].isString();
             read->setEnabled(available);
             compare->setEnabled(selected && row->data(0, Qt::UserRole + 1).isValid());
-            detail->setPlainText(selected ? "Path: " + row->text(3) + "\nWorking change: " + row->text(0) +
+            detail->setPlainText(selected ? "Path: " + ChangeTree::label(row, 3) + "\nWorking change: " + row->text(0) +
                 " · Git XY: " + row->text(1) + " · Working mode: " + row->text(2) +
                 (available ? "" : "\nNo preview: requires one regular file, without links or mount crossings.") +
                 (embedded ? "\n\n" + rows->accessibleDescription() : QString()) : QString());
@@ -368,7 +368,7 @@ public:
             if (!item || !item->isSelected()) return;
             const auto key = item->data(0, Qt::UserRole).toJsonObject();
             if (!key["version"].isString()) return;
-            new ProjectPreview(dialog, guard, id, pin, visibleMessage(root) + "\nWorking file: " + item->text(3), key, ProjectPreview::Working);
+            new ProjectPreview(dialog, guard, id, pin, visibleMessage(root) + "\nWorking file: " + ChangeTree::label(item, 3), key, ProjectPreview::Working);
         });
         connect(compare, &QPushButton::clicked, dialog, [guard, dialog, rows, id, root, pin, search] {
             const auto *item = rows->currentItem();
@@ -377,7 +377,7 @@ public:
             if (pair.isEmpty()) return;
             const auto key = item->data(0, Qt::UserRole).toJsonObject();
             const QJsonObject choice{{"path", key["path"]}, {"version", pair["version"]}};
-            new ProjectDiff(dialog, guard, id, pin, visibleMessage(root) + "\nPath: " + item->text(3), choice, pair, search->folds());
+            new ProjectDiff(dialog, guard, id, pin, visibleMessage(root) + "\nPath: " + ChangeTree::label(item, 3), choice, pair, search->folds());
         });
         box->addWidget(note(embedded ? "Working files only · No ignored files or edits inside submodules."
             : "Git observation, not a clean-checkout guarantee. XY is index then working state, ?? is untracked. "

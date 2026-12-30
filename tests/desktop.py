@@ -2031,9 +2031,16 @@ if sys.argv[1] == 'changed':
                 sp.run(['/usr/bin/git', '-c', 'user.name=Test', '-c', 'user.email=desk@example.invalid', *args],
                        cwd=folder, env=env, timeout=5, check=True)
             (folder / 'zz-cross').write_text('crossing categories')
-            git('add', '--', old.name, 'zz-cross')
+            (folder / 'replaced').write_text('file before folder')
+            git('add', '--', old.name, 'zz-cross', 'replaced')
             git('commit', '-qm', 'baseline')
             git('mv', '--', old.name, 'zz-current-' + label)
+            if label == 'A':
+                (folder / 'replaced').unlink()
+                for part in ['one/deep', 'two']:
+                    inside = folder / 'replaced' / part
+                    inside.mkdir(parents=True)
+                    (inside / 'child.py').write_text(part)
             (folder / 'tests').mkdir()
             git('mv', '--', 'zz-cross', 'tests/kept.py')
             (folder / 'tests/staged.ts').write_text('ordinary test')

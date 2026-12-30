@@ -34,7 +34,8 @@ struct ChangePosition {
     QString filter, pin, index, top;
     QJsonObject selection, side, comparison;
     int horizontal = 0;
-    bool hideTests = false, hideGenerated = false;
+    bool hideTests = false, hideGenerated = false, tree = false;
+    QSet<QByteArray> collapsed;
     ReviewFolds folds{16};
 };
 

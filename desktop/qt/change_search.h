@@ -1,5 +1,6 @@
 #pragma once
 
+#include "change_tree.h"
 #include "keys.h"
 #include "projects.h"
 
@@ -17,6 +18,7 @@
 #include <QLineEdit>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <utility>
 
 // Only completed Git listings can be filtered. Selection stays on real
 // items, so reading or comparing never resolves a path from the search text.
@@ -33,6 +35,12 @@ public:
         box->setSpacing(3);
         auto *bar = new QHBoxLayout;
         box->addLayout(bar);
+        bar->setSpacing(3);
+        grouped->setObjectName("changeTree");
+        grouped->setToolTip("Group paths by folder · counts show matching and total files");
+        grouped->setAccessibleName("Group changes by folder");
+        bar->addWidget(grouped);
+        query->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         query->setObjectName("changeFilter");
         query->setPlaceholderText("Filter paths or status");
         query->setAccessibleName("Filter changes by path, previous name or status");
@@ -98,13 +106,20 @@ public:
         pair = comparePair;
         pin = checkout;
         index = revision;
+        tree.begin(side ? 1 : 3);
         if (saved) {
+            grouped->setChecked(saved->tree);
+            if (saved->pin == pin) tree.collapsed = saved->collapsed;
             query->setText(saved->filter);
             tests->setChecked(saved->hideTests);
             generated->setChecked(saved->hideGenerated);
         }
         const bool restoring = saved && !saved->selection.isEmpty();
-        if (rows->topLevelItemCount()) {
+        if (tree.total()) {
+            if (grouped->isChecked()) tree.arrange(true);
+            connect(rows, &QTreeWidget::itemCollapsed, this, [this](auto *item) { tree.disclosure(item, false); });
+            connect(rows, &QTreeWidget::itemExpanded, this, [this](auto *item) { tree.disclosure(item, true); });
+            connect(grouped, &QCheckBox::toggled, this, &ChangeSearch::regroup);
             show();
             connect(query, &QLineEdit::textChanged, this, [this] { filter(true); });
             for (auto *option : {tests, generated})
@@ -113,9 +128,8 @@ public:
         }
         if (!restoring) return;
         QTreeWidgetItem *match = nullptr, *top = nullptr;
-        if (saved->pin == pin && saved->index == index && (side || saved->selection.value("version").isString())) {
-            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
-                auto *item = rows->topLevelItem(i);
+        if (saved->pin == pin && saved->index == index && (side || saved->selection.contains("folder") || saved->selection.value("version").isString())) {
+            for (auto *item : std::as_const(tree.order)) {
                 if (item->isHidden()) continue;
                 if (path(item) == saved->top) top = item;
                 if (identity(item) == saved->selection) match = item;
@@ -131,11 +145,10 @@ public:
             });
             return;
         }
-        rows->setCurrentItem(match);
+        tree.select(match);
         if (side && !saved->side.isEmpty()) side->setCurrentIndex(side->findData(saved->side));
         if (pair && !saved->comparison.isEmpty()) pair->setCurrentIndex(pair->findData(saved->comparison));
-        if (top) rows->scrollToItem(top, QAbstractItemView::PositionAtTop);
-        else rows->scrollToItem(match);
+        if (top && ChangeTree::visibleAncestor(top) == top) rows->scrollToItem(top, QAbstractItemView::PositionAtTop);
         rows->horizontalScrollBar()->setValue(saved->horizontal);
     }
 
@@ -150,6 +163,8 @@ public:
         saved->filter = query->text();
         saved->hideTests = tests->isChecked();
         saved->hideGenerated = generated->isChecked();
+        saved->tree = grouped->isChecked();
+        saved->collapsed = tree.collapsed;
         auto *item = rows->currentItem();
         if (!item || !item->isSelected() || item->isHidden()) return;
         saved->selection = identity(item);
@@ -174,12 +189,14 @@ private:
     QString path(const QTreeWidgetItem *item) const
     {
         if (!item) return {};
+        if (const auto key = ChangeTree::key(item); !key.isEmpty()) return "folder:" + QString::fromLatin1(key.toBase64());
         const auto name = item->data(0, Qt::UserRole).toJsonObject().value("path");
         return side ? name.toObject().value("bytes").toString() : name.toString();
     }
 
     QJsonObject identity(const QTreeWidgetItem *item) const
     {
+        if (item->type() == QTreeWidgetItem::UserType) return {{"folder", path(item)}};
         auto key = item->data(0, Qt::UserRole).toJsonObject();
         if (!side && !key.value("version").isString())
             key["version"] = item->data(0, Qt::UserRole + 1).toJsonObject().value("version");
@@ -215,29 +232,49 @@ private:
         return true;
     }
 
+    void regroup(bool enabled)
+    {
+        auto *selected = rows->currentItem();
+        if (selected && (!selected->isSelected() || selected->type() == QTreeWidgetItem::UserType)) selected = nullptr;
+        const auto oldSide = side ? side->currentData() : QVariant{};
+        const auto oldPair = pair ? pair->currentData() : QVariant{};
+        tree.arrange(enabled);
+        filter(false);
+        if (!selected) return;
+        tree.select(selected);
+        if (oldSide.isValid()) side->setCurrentIndex(side->findData(oldSide));
+        if (oldPair.isValid()) pair->setCurrentIndex(pair->findData(oldPair));
+    }
+
     void step(bool forward)
     {
         if (!first) return;
-        auto *item = rows->currentItem();
-        auto *target = !item ? nullptr : forward ? rows->itemBelow(item) : rows->itemAbove(item);
-        rows->setCurrentItem(target ? target : forward ? first : last);
-        rows->scrollToItem(rows->currentItem());
+        const int count = tree.order.size();
+        int i = tree.order.indexOf(rows->currentItem());
+        if (i < 0 && !forward) i = 0;
+        for (int n = 0; n < count; ++n) {
+            i = (i + (forward ? 1 : count - 1)) % count;
+            auto *item = tree.order.at(i);
+            if (item->type() == QTreeWidgetItem::UserType || item->isHidden()) continue;
+            tree.select(item);
+            return;
+        }
     }
 
     void filter(bool choose)
     {
         const auto words = query->text().simplified().split(' ', Qt::SkipEmptyParts);
-        const int total = rows->topLevelItemCount();
+        const int total = tree.total();
         const int excluded = (tests->isChecked() ? Test : 0) | (generated->isChecked() ? Generated : 0);
         int visible = 0, hidden = 0;
-        first = last = nullptr;
-        for (int i = 0; i < total; ++i) {
-            auto *item = rows->topLevelItem(i);
+        first = nullptr;
+        for (auto *item : std::as_const(tree.order)) {
+            if (item->type() == QTreeWidgetItem::UserType) continue;
             bool match = true;
             for (const auto &word : words) {
                 bool found = false;
                 for (int c = 0; c < rows->columnCount(); ++c) {
-                    if (!rows->isColumnHidden(c) && item->text(c).contains(word, Qt::CaseInsensitive)) {
+                    if (!rows->isColumnHidden(c) && ChangeTree::label(item, c).contains(word, Qt::CaseInsensitive)) {
                         found = true;
                         break;
                     }
@@ -251,17 +288,18 @@ private:
             item->setHidden(!match);
             if (!match) continue;
             if (!first) first = item;
-            last = item;
             ++visible;
         }
+        tree.updateFolders(!words.isEmpty());
         auto *current = rows->currentItem();
         if (!first) {
             rows->clearSelection();
             rows->setCurrentItem(nullptr);
-        } else if (choose && (!current || current->isHidden() || !current->isSelected())) {
-            rows->setCurrentItem(first);
+        } else if (choose) {
+            if (!current || current->isHidden() || !current->isSelected() ||
+                (!words.isEmpty() && current->type() == QTreeWidgetItem::UserType)) current = first;
+            tree.select(ChangeTree::visibleAncestor(current));
         }
-        if (rows->currentItem()) rows->scrollToItem(rows->currentItem());
         count->setText(visible ? QString("%1/%2").arg(visible).arg(total) : hidden ? "All hidden" : "No matches");
         reset->setEnabled(excluded != 0);
         reset->setText(hidden ? QString("Show %1").arg(hidden) : QString("Reset"));
@@ -280,6 +318,8 @@ private:
     QToolButton *previous = new QToolButton, *next = new QToolButton;
     QCheckBox *tests = new QCheckBox("Tests"), *generated = new QCheckBox("Generated");
     QToolButton *reset = new QToolButton;
-    QTreeWidgetItem *first = nullptr, *last = nullptr;
+    ChangeTree tree{rows};
+    QCheckBox *grouped = new QCheckBox("Tree");
+    QTreeWidgetItem *first = nullptr;
     bool composing = false;
 };

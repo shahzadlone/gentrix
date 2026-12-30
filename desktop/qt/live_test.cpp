@@ -10069,6 +10069,65 @@ private slots:
         width->setValue(preferred);
     }
 
+    static void checkChangeTree(QWidget *panel)
+    {
+        auto *rows = panel->findChild<QTreeWidget *>("workingRows");
+        auto *grouped = panel->findChild<QCheckBox *>("changeTree");
+        auto *query = panel->findChild<QLineEdit *>("changeFilter");
+        auto *reveal = panel->findChild<QPushButton *>("revealFile");
+        auto *chosen = rows->findItems("replaced/one/deep/child.py", Qt::MatchExactly, 3).value(0);
+        QVERIFY(grouped && !grouped->isChecked() && chosen);
+        rows->setCurrentItem(chosen);
+        const auto revision = reveal->property("selection").toJsonObject();
+        QVERIFY(revision["version"].isString());
+        QTest::keyClick(grouped, Qt::Key_Space);
+        QVERIFY(rows->currentItem() == chosen && chosen->parent() && chosen->parent()->parent());
+        QCOMPARE(chosen->text(3), "child.py");
+        QCOMPARE(chosen->parent()->text(3), "one/deep/ · 1/1");
+        auto *folder = chosen->parent()->parent();
+        QCOMPARE(folder->text(3), "replaced/ · 2/2");
+        auto *deleted = rows->findItems("replaced", Qt::MatchExactly, 3).value(0);
+        QVERIFY(deleted && deleted != folder && deleted->text(0) == "deleted" && deleted->childCount() == 0);
+        QCOMPARE(reveal->property("selection").toJsonObject(), revision);
+        auto *detail = panel->findChild<QPlainTextEdit *>("workingDetails");
+        QVERIFY(detail->toPlainText().contains("Path: replaced/one/deep/child.py"));
+        auto *count = panel->findChild<QLabel *>("changeMatches");
+        QTRY_VERIFY(count->width() >= count->sizeHint().width());
+        QTRY_COMPARE(rows->horizontalScrollBar()->value(), 0);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(panel->window()->grab().save(capture + ".change-tree.png", "PNG"));
+        folder->setExpanded(false);
+        QCOMPARE(rows->currentItem(), folder);
+        QVERIFY(!reveal->isEnabled() && !panel->findChild<QPushButton *>("workingRead")->isEnabled());
+        QVERIFY(!panel->findChild<QPushButton *>("workingCompare")->isEnabled() && detail->toPlainText().isEmpty());
+        panel->findChild<QPushButton *>("changesRefresh")->click();
+        QTRY_VERIFY(panel->findChild<QTreeWidget *>("workingRows") && panel->findChild<QTreeWidget *>("workingRows")->currentItem());
+        rows = panel->findChild<QTreeWidget *>("workingRows");
+        grouped = panel->findChild<QCheckBox *>("changeTree");
+        query = panel->findChild<QLineEdit *>("changeFilter");
+        folder = rows->currentItem();
+        QVERIFY(grouped->isChecked() && !folder->isExpanded());
+        QCOMPARE(folder->text(3), "replaced/ · 2/2");
+        query->setText("replaced/one child.py");
+        QVERIFY(folder->isExpanded() && rows->currentItem()->parent()->parent() == folder);
+        QCOMPARE(folder->text(3), "replaced/ · 1/2");
+        QCOMPARE(reveal->property("selection").toJsonObject(), revision);
+        query->setText("child.py");
+        QTest::keyClick(query, Qt::Key_F3);
+        QCOMPARE(rows->currentItem()->parent()->text(3), "two/ · 1/1");
+        QVERIFY(reveal->isEnabled() && reveal->property("selection").toJsonObject() != revision);
+        QTest::keyClick(query, Qt::Key_Escape);
+        QVERIFY(!folder->isExpanded() && rows->currentItem() == folder);
+        QVERIFY(!reveal->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Right);
+        QTRY_VERIFY(folder->isExpanded());
+        query->setText("replaced/one");
+        QTest::keyClick(grouped, Qt::Key_Space);
+        QCOMPARE(rows->currentItem()->text(3), "replaced/one/deep/child.py");
+        QCOMPARE(reveal->property("selection").toJsonObject(), revision);
+        query->clear();
+    }
+
     void projectOriginals()
     {
         const bool move = panes[5] == "move";
@@ -10221,6 +10280,8 @@ private slots:
             return rows && rows->currentItem() ? rows->currentItem()->text(column) : QString();
         };
         QTRY_VERIFY(!selected("workingRows", 3).isEmpty());
+        checkChangeTree(panel);
+        if (QTest::currentTestFailed()) return;
         auto *workingRows = panel->findChild<QTreeWidget *>("workingRows");
         workingRows->setCurrentItem(workingRows->findItems("selected-A", Qt::MatchExactly, 3).value(0));
         QCOMPARE(selected("workingRows", 3), "selected-A");
@@ -10339,9 +10400,20 @@ private slots:
         QCOMPARE(panel->findChild<QToolButton *>("resetChangeKinds")->text(), "Show 1");
         QCOMPARE(selected("stagedRows", 1), "tests/kept.py");
         QCOMPARE(filteredStage->currentItem()->text(2), "zz-cross");
+        auto *asTree = panel->findChild<QCheckBox *>("changeTree");
+        QTest::keyClick(asTree, Qt::Key_Space);
+        QCOMPARE(selected("stagedRows", 1), "kept.py");
+        QCOMPARE(filteredStage->currentItem()->parent()->text(1), "tests/ · 2/3");
+        QVERIFY(panel->findChild<QPlainTextEdit *>("stagedDetails")->toPlainText().contains("Path: tests/kept.py"));
         QTest::keyClick(filter(), Qt::Key_F3);
+        QCOMPARE(selected("stagedRows", 1), "review-conflict.ts");
+        auto *conflictSide = panel->findChild<QComboBox *>("stagedSide");
+        QCOMPARE(conflictSide->count(), 3);
+        conflictSide->setCurrentIndex(2);
+        const auto originalSide = conflictSide->currentData();
+        QTest::keyClick(asTree, Qt::Key_Space);
         QCOMPARE(selected("stagedRows", 1), "tests/review-conflict.ts");
-        QCOMPARE(panel->findChild<QComboBox *>("stagedSide")->count(), 3);
+        QCOMPARE(conflictSide->currentData(), originalSide);
         filter()->setText("previous-A RENAMED");
         QCOMPARE(selected("stagedRows", 1), "zz-current-A");
         QVERIFY(panel->findChild<QPlainTextEdit *>("stagedDetails")->toPlainText().contains("Previous path: previous-A"));
@@ -10895,6 +10967,7 @@ private slots:
         auto *paths = modal()->findChild<QTreeWidget *>("workingRows");
         QTest::keyClick(modal()->findChild<QCheckBox *>("hideTests"), Qt::Key_Space);
         QCOMPARE(modal()->findChild<QLabel *>("changeMatches")->text(), "6/7");
+        QTest::keyClick(modal()->findChild<QCheckBox *>("changeTree"), Qt::Key_Space);
         QTest::keyClick(paths, Qt::Key_End);
         auto *workingDetail = modal()->findChild<QPlainTextEdit *>("workingDetails");
         QVERIFY(workingDetail && workingDetail->isReadOnly());
