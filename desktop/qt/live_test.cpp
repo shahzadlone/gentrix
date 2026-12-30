@@ -13752,6 +13752,8 @@ private slots:
         auto *lookup = watch->findChild<QPushButton *>("watchLookup");
         QVERIFY(events && detail && pause && reset && status && copy && lookup);
         QTRY_COMPARE(events->topLevelItemCount(), 1);
+        watch->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(watch));
         events->setCurrentItem(events->topLevelItem(0));
         QCOMPARE(events->currentItem()->text(1), "Program opened");
         QVERIFY(lookup->isEnabled() && detail->isReadOnly() && detail->toPlainText().contains("Undo:"));
@@ -13773,8 +13775,57 @@ private slots:
         QVERIFY(origin->hasFocus());
         QCOMPARE(events->currentItem(), events->topLevelItem(0));
         events->setCurrentItem(events->topLevelItem(1));
-        events->findChild<QAction *>("explainEvent")->trigger();
-        QVERIFY(detail->toPlainText().contains("Event record") && detail->toPlainText().contains("Recover this exact tab"));
+        QTest::keyClick(events, Qt::Key_F1);
+        QVERIFY(!detail->toPlainText().contains("Event record") && origin->hasFocus());
+        watch->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(watch));
+        auto *parked = events->topLevelItem(1);
+        auto *recovered = events->topLevelItem(2);
+        QApplication::clipboard()->setText("not an inspect command");
+        QVERIFY(lookup->isEnabled());
+        QTest::mousePress(lookup, Qt::LeftButton);
+        events->setCurrentItem(recovered);
+        QVERIFY(lookup->isEnabled());
+        QTest::mouseRelease(lookup, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "not an inspect command");
+        QTest::keyPress(lookup, Qt::Key_Space);
+        events->setCurrentItem(parked);
+        events->setCurrentItem(recovered);
+        QTest::keyRelease(lookup, Qt::Key_Space);
+        QCOMPARE(QApplication::clipboard()->text(), "not an inspect command");
+        events->clearSelection();
+        QVERIFY(!lookup->isEnabled() && detail->toPlainText().isEmpty());
+        events->setCurrentItem(parked);
+        events->setFocus();
+        const auto context = [&] {
+            const auto point = events->visualItemRect(parked).center();
+            QContextMenuEvent event(QContextMenuEvent::Mouse, point, events->viewport()->mapToGlobal(point));
+            QApplication::sendEvent(events->viewport(), &event);
+        };
+        context();
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu && !menu->actions().isEmpty());
+        auto *old = menu->actions().first();
+        events->setCurrentItem(recovered);
+        events->setCurrentItem(parked);
+        QVERIFY(!menu->isVisible());
+        old->trigger();
+        QVERIFY(!detail->toPlainText().contains("Event record"));
+        QTRY_VERIFY_WITH_TIMEOUT(!QApplication::activePopupWidget(), 1000);
+        watch->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(watch, 1000));
+        events->setFocus();
+        QTRY_VERIFY_WITH_TIMEOUT(events->hasFocus(), 1000);
+        QTest::keyClick(events, Qt::Key_F1);
+        QVERIFY(detail->toPlainText().contains("Event record"));
+        QTRY_VERIFY_WITH_TIMEOUT(detail->hasFocus(), 1000);
+        events->setCurrentItem(recovered);
+        context();
+        menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu && events->currentItem() == parked);
+        menu->setActiveAction(menu->actions().first());
+        QTest::keyClick(menu, Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(detail->toPlainText().contains("Event record") && detail->toPlainText().contains("Recover this exact tab"), 1000);
         QVERIFY(!detail->toPlainText().contains("private-name"));
         if (!capture.isEmpty())
             QVERIFY(watch->grab().save(capture + ".watch.png", "PNG"));
@@ -13782,8 +13833,15 @@ private slots:
         stage("watch-burst");
         QTRY_VERIFY(QFile::exists("catch-up"));
         const auto previous = events->topLevelItem(2)->text(0).toULongLong();
+        const auto originalSequence = parked->text(0);
+        context();
+        QPointer<QMenu> evicted = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(evicted && evicted->isVisible());
         pause->click();
         QTRY_COMPARE(events->topLevelItemCount(), 256);
+        QTRY_VERIFY(!evicted);
+        QVERIFY(detail->placeholderText().contains("Event " + originalSequence + " left"));
+        QCOMPARE(QApplication::clipboard()->text(), "not an inspect command");
         for (int i = 0; i < 256; ++i)
             QCOMPARE(events->topLevelItem(i)->text(0).toULongLong(), previous + i + 1);
         QVERIFY(!events->currentItem() && !lookup->isEnabled() && detail->toPlainText().isEmpty());
@@ -13797,10 +13855,33 @@ private slots:
         QCOMPARE(events->topLevelItemCount(), 256);
         if (!capture.isEmpty())
             QVERIFY(watch->grab().save(capture + ".watch-gap.png", "PNG"));
+        copy->click();
+        const auto gapCursor = QApplication::clipboard()->text();
+        events->setCurrentItem(events->topLevelItem(41));
+        const auto evidence = detail->toPlainText();
+        QVERIFY(!evidence.isEmpty());
+        reset->click();
+        int snapshots = 0;
+        for (auto *client : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (client->arguments().mid(0, 2) != QStringList{"events", "--instance"} ||
+                client->state() == QProcess::NotRunning) continue;
+            ++snapshots;
+            client->closeReadChannel(QProcess::StandardOutput);
+        }
+        QCOMPARE(snapshots, 1);
+        QTRY_VERIFY(reset->isEnabled() && status->text().contains("snapshot unavailable"));
+        QVERIFY(reset->isVisible() && !pause->isEnabled() && status->text().startsWith("Gap after"));
+        QCOMPARE(events->topLevelItemCount(), 256);
+        QCOMPARE(detail->toPlainText(), evidence);
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), gapCursor);
+        if (!capture.isEmpty()) QVERIFY(watch->grab().save(capture + ".watch-retry.png", "PNG"));
         reset->click();
         QTRY_VERIFY(pause->isEnabled() && status->text().startsWith("New snapshot"));
         QCOMPARE(events->topLevelItemCount(), 0);
         pause->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         origin->setFocus();
         QTest::keyClicks(origin, "-draft > watch-proof");
         QTest::keyClick(origin, Qt::Key_Return);

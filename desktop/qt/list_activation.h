@@ -83,7 +83,9 @@ public:
 private:
     bool available(QPushButton *button) const
     {
-        return !preedit && button->isEnabled() && button->isVisible() && button->window() == QApplication::activeModalWidget();
+        auto *modal = QApplication::activeModalWidget();
+        return !preedit && button->isEnabled() && button->isVisible() &&
+               button->window() == (modal ? modal : QApplication::activeWindow());
     }
 
     bool eventFilter(QObject *, QEvent *event) override

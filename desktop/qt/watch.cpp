@@ -1,13 +1,17 @@
 #include "watch.h"
+#include "announce.h"
 #include "fetch.h"
+#include "list_activation.h"
 
-#include <QAction>
+#include <QKeyEvent>
 #include <QApplication>
 #include <QClipboard>
 #include <QDialog>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
+#include <QMenu>
+#include <QPointer>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTreeWidget>
@@ -42,27 +46,39 @@ public:
         box->addWidget(rows, 3);
         details->setObjectName("watchDetails");
         details->setAccessibleName("Event explanation");
-        details->setPlaceholderText("Select an event. Right-click → Explain also shows its exact record.");
+        details->setPlaceholderText(hint);
         details->setReadOnly(true);
         details->setTabChangesFocus(true);
         box->addWidget(details, 2);
-        auto *explain = new QAction("Explain", rows);
-        explain->setObjectName("explainEvent");
-        explain->setEnabled(false);
-        rows->addAction(explain);
-        rows->setContextMenuPolicy(Qt::ActionsContextMenu);
-        connect(rows, &QTreeWidget::currentItemChanged, this, [this, explain](QTreeWidgetItem *item) {
-            explain->setEnabled(item);
+        rows->installEventFilter(this);
+        auto describe = [this] {
+            activation.cancel();
+            if (offer) {
+                offer->close();
+                offer = nullptr;
+            }
+            const auto *item = selected();
             lookup->setEnabled(item && !item->data(0, Lookup).toString().isEmpty());
             details->setPlainText(item ? item->data(0, Description).toString() : QString());
-        });
-        connect(explain, &QAction::triggered, this, [this] {
-            if (const auto *item = rows->currentItem()) {
-                const auto event = item->data(0, Record).toJsonObject();
-                details->setPlainText(item->data(0, Description).toString() + "\n\nEvent record\n" +
-                                      QString::fromUtf8(QJsonDocument(event).toJson(QJsonDocument::Indented)));
-                details->setFocus();
-            }
+        };
+        connect(rows, &QTreeWidget::currentItemChanged, this, describe);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, describe);
+        rows->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(rows, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint &point) {
+            auto *item = rows->itemAt(point);
+            if (!item) return;
+            rows->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            auto *menu = new QMenu(rows);
+            connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+            offer = menu;
+            // The original item can be evicted while the popup is open.
+            // Selection changes revoke the offer even on an A → B → A visit.
+            menu->addAction("Explain", this, [this, menu] {
+                if (offer != menu) return;
+                offer = nullptr;
+                showRecord();
+            });
+            menu->popup(rows->viewport()->mapToGlobal(point));
         });
         auto *buttons = new QHBoxLayout;
         auto *close = new QPushButton("Close");
@@ -80,8 +96,8 @@ public:
         box->addLayout(buttons);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(copy, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(this->cursor); });
-        connect(lookup, &QPushButton::clicked, this, [this] {
-            if (const auto *item = rows->currentItem())
+        activation.bind(lookup, [this] {
+            if (const auto *item = selected())
                 QApplication::clipboard()->setText(item->data(0, Lookup).toString());
         });
         connect(pause, &QPushButton::clicked, this, [this] {
@@ -104,8 +120,36 @@ public:
 
 private:
     enum { Description = Qt::UserRole, Record, Lookup };
+    static constexpr auto hint = "Select an event. Press F1 or right-click → Explain for the exact record.";
     QString sequence() const { return cursor.section(':', 1, 1); }
     QStringList pin() const { return {"--instance", instance["boot"].toString(), instance["keeper"].toString()}; }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object != rows || (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride))
+            return false;
+        const auto &key = *static_cast<QKeyEvent *>(event);
+        if (key.key() != Qt::Key_F1 || key.modifiers() || layoutCommit(key)) return false;
+        event->accept();
+        if (event->type() == QEvent::KeyPress && !key.isAutoRepeat()) showRecord();
+        return true;
+    }
+
+    const QTreeWidgetItem *selected() const
+    {
+        const auto *item = rows->currentItem();
+        return item && item->isSelected() ? item : nullptr;
+    }
+
+    void showRecord()
+    {
+        const auto *item = selected();
+        if (!item || QApplication::activeModalWidget() || !isActiveWindow()) return;
+        const auto event = item->data(0, Record).toJsonObject();
+        details->setPlainText(item->data(0, Description).toString() + "\n\nEvent record\n" +
+                              QString::fromUtf8(QJsonDocument(event).toJson(QJsonDocument::Indented)));
+        details->setFocus();
+    }
 
     void restart()
     {
@@ -114,15 +158,20 @@ private:
         fetch(this, QStringList{"events"} + pin(), [this](const QJsonObject &data) {
             const auto snapshot = data["snapshot"].toObject();
             const auto layout = snapshot["layout"].toObject();
-            if (layout["instance"] != instance || !data["resume"].isString()) {
+            if (layout["instance"] != instance || data["resume"].toString().isEmpty() ||
+                !layout["tabs"].isArray() || !snapshot["programs"].isArray()) {
                 reset->setEnabled(true);
-                return stop(data["refused"].toString());
+                if (data["refused"] == "stale") return stop("stale");
+                // An interrupted reset is not a resumable subscription.
+                status->setText("Gap after " + sequence() + ". New snapshot unavailable. Previous events kept. Try New snapshot again.");
+                return;
             }
             cursor = data["resume"].toString();
             baseline = QString("New snapshot at %1 · %2 tabs · %3 programs · Prior interval unavailable. ")
                 .arg(sequence()).arg(layout["tabs"].toArray().size()).arg(snapshot["programs"].toArray().size());
             rows->clear();
             details->clear();
+            details->setPlaceholderText(hint);
             trimmed = false;
             reset->hide();
             reset->setEnabled(true);
@@ -183,8 +232,13 @@ private:
     {
         if (rows->topLevelItemCount() == 256) {
             trimmed = true;
-            if (rows->currentItem() == rows->topLevelItem(0))
+            if (rows->currentItem() == rows->topLevelItem(0)) {
+                const auto sequence = rows->currentItem()->text(0);
                 rows->setCurrentItem(nullptr);
+                const auto message = "Event " + sequence + " left the latest 256. Select another event.";
+                details->setPlaceholderText(message);
+                announce(status, message);
+            }
             delete rows->takeTopLevelItem(0);
         }
         const auto activity = event["activity"].toObject();
@@ -217,12 +271,16 @@ private:
     QPlainTextEdit *details = new QPlainTextEdit;
     QPushButton *pause = new QPushButton("Pause"), *reset = new QPushButton("New snapshot"),
                 *lookup = new QPushButton("Copy inspect command");
+    ListActivation activation{this, rows, lookup};
+    QPointer<QMenu> offer;
 };
 } // namespace
 
 void watchActivity(QWidget *desk, const QJsonObject &instance, const QString &cursor)
 {
-    if (auto *window = desk->findChild<QDialog *>("activityWatch")) {
+    for (auto *window : desk->findChildren<QDialog *>("activityWatch")) {
+        // A closed WA_DeleteOnClose peer may still be awaiting deferred deletion.
+        if (window->isHidden()) continue;
         window->showNormal();
         window->raise();
         window->activateWindow();
