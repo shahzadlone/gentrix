@@ -461,6 +461,10 @@ If confirmation is lost, **do not repeat the move**. Use **Operations** or `gent
 
 Use `gentrix project-review PATH`, then `gentrix project-add PATH REVIEW` with the exact `review` value. `gentrix projects` lists saved IDs, full paths and availability. **Open shell** or `gentrix project-open PROJECT SPACE` is a separate launch. It checks the saved directory identity and opens the shell there, not at a replacement directory or at home. A missing root stays listed. Directory adoption requires a filesystem that reports creation time.
 
+Select an available root and choose **Inspect checkout…** (`gentrix checkout PROJECT_ID [--instance BOOT KEEPER]`) to read the branch or detached HEAD, base commit and Git directories. A new branch with no commit is marked unborn. Linked worktrees have separate metadata but share a repository. This reads only the selected root, never a parent checkout. It does not check for edits, run setup, fetch missing objects or create a worktree. Listing and saving projects do not run Git.
+
+Inspection uses `/usr/bin/git` (2.46 or newer) and `/usr/bin/timeout`. Use a main checkout or a registered linked worktree with owner-controlled Git directories. A symlinked `.git`, unsupported separate Git directory, missing object or inconsistent registration cannot be used as a verified base.
+
 Moving a project tab keeps its binding. New splits in that tab start at the verified project root, not the shell’s current subdirectory. A different `--cwd` is refused. Ordinary tabs remain independent of the project list.
 
 **Projects** also shows original panes across local spaces. It opens on the current project or **No project**, not on a matching folder name. Use **All projects** to compare groups. Filter by folder, host, space, purpose, fixed tab name, layout state or ID. Counts reflect matching original tabs and panes, not agents or pending requests. This is a snapshot; use **Refresh** for a fresh one.

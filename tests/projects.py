@@ -34,6 +34,87 @@ class Projects(LocalDesk):
             self.keeper = self.service('gentrix-keeper')
         self.node = self.service('gentrix-node')
 
+    def git(self, root, *args, data=b''):
+        return sp.check_output(['/usr/bin/git', *args], cwd=root, input=data, timeout=5,
+                               env=dict(self.env, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null')).decode().strip()
+
+    def test_checkout_shares_only_common_identity_and_does_not_touch_local_changes(self):
+        main = self.root / 'one/work'
+        link = self.root / 'two/work'
+        main.mkdir(parents=True)
+        link.parent.mkdir()
+        self.git(main, 'init', '-q', '-b', 'topic/slash')
+        project = self.add(main)
+        owner = self.layout()['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        read = lambda pid: json.loads(self.cli('checkout', pid, *guard))
+        empty = read(project)
+        self.assertEqual(empty['project']['id'], project)
+        self.assertEqual(empty['checkout']['branch'], 'refs/heads/topic/slash')
+        self.assertIsNone(empty['checkout']['commit'])
+        self.git(main, 'fast-import', '--quiet', data=b'commit refs/heads/topic/slash\n'
+                 b'committer Test <test@example.invalid> 1000000000 +0000\ndata 4\nbase\n\ndone\n')
+        commit = self.git(main, 'rev-parse', 'HEAD')
+        self.git(main, 'pack-refs', '--all')
+        self.git(main, 'worktree', 'add', '--quiet', '--detach', link)
+        second = self.add(link)
+        local = main / 'notes'
+        local.write_text('staged')
+        self.git(main, 'add', 'notes')
+        local.write_text('different unstaged bytes')
+        (main / '.gitattributes').write_text('notes filter=trip\n')
+        marker = self.root / 'ran-program'
+        for setting in ('core.fsmonitor', 'filter.trip.clean', 'core.pager'):
+            self.git(main, 'config', setting, f'touch {marker}')
+        hook = main / '.git/hooks/post-checkout'
+        hook.write_text(f'#!/bin/sh\ntouch {marker}\n')
+        hook.chmod(0o700)
+        index = main / '.git/index'
+        before = index.read_bytes(), index.stat().st_mtime_ns
+        self.env.update(GIT_DIR=str(link / '.git'), GIT_WORK_TREE=str(link), GIT_TRACE=str(marker))
+        primary = read(project)['checkout']
+        other = read(second)['checkout']
+        self.assertEqual(primary['branch'], 'refs/heads/topic/slash')
+        self.assertEqual(primary['objectFormat'], 'sha1')
+        self.assertIsNone(other['branch'])
+        self.assertEqual((primary['commit'], other['commit']), (commit, commit))
+        self.assertEqual(primary['worktree'], primary['common'])
+        self.assertEqual(primary['common'], other['common'])
+        self.assertNotEqual(primary['worktree']['identity'], other['worktree']['identity'])
+        self.assertEqual(primary['common']['path'], str(main / '.git'))
+        self.assertEqual((index.read_bytes(), index.stat().st_mtime_ns), before)
+        self.assertEqual(local.read_text(), 'different unstaged bytes')
+        self.assertFalse(marker.exists())
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.cli('checkout', project, '--instance', owner['boot'], 'f' * 32, failure='Stale')
+        self.cli('checkout', 'f' * 32, failure='Missing')
+        # The same gitfile copied to a different folder must not claim its base.
+        copy = self.root / 'third'
+        copy.mkdir()
+        (copy / '.git').write_bytes((link / '.git').read_bytes())
+        self.cli('checkout', self.add(copy), failure='Stale')
+        link.rename(self.root / 'moved')
+        link.mkdir()
+        self.cli('checkout', second, failure='Stale')
+
+    def test_checkout_never_follows_parent_metadata_links_or_broken_base(self):
+        repo = self.root / 'parent'
+        child = repo / 'child'
+        child.mkdir(parents=True)
+        self.git(repo, 'init', '-q', '-b', 'main', '--object-format=sha256')
+        root_id, child_id = self.add(repo), self.add(child)
+        self.assertIsNone(json.loads(self.cli('checkout', child_id))['checkout'])
+        self.assertEqual(json.loads(self.cli('checkout', root_id))['checkout']['objectFormat'], 'sha256')
+        (child / '.git').symlink_to(repo / '.git')
+        self.cli('checkout', child_id, failure='Denied')
+        (child / '.git').unlink()
+        os.mkfifo(child / '.git')
+        self.cli('checkout', child_id, failure='Denied')
+        (repo / '.git/refs/heads/main').write_text('a' * 64 + '\n')
+        self.cli('checkout', root_id, failure='Invalid')
+        (repo / '.git').chmod(0o777)
+        self.cli('checkout', root_id, failure='Denied')
+
     def test_review_adopt_alias_duplicate_names_and_durable_catalog(self):
         initial = self.layout()
         first = self.root / 'one/work'

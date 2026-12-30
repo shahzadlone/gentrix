@@ -1,4 +1,6 @@
 #include "colors.h"
+#include "fetch.h"
+#include "visible_message.h"
 #include "projects.h"
 #include "project_originals.h"
 
@@ -140,6 +142,7 @@ public:
         auto *row = new QHBoxLayout;
         row->addWidget(add);
         row->addWidget(refresh);
+        row->addWidget(checkout);
         row->addStretch();
         cancel->setAutoDefault(false);
         row->addWidget(cancel);
@@ -149,6 +152,7 @@ public:
 
         connect(cancel, &QPushButton::clicked, this, &ProjectsDialog::reject);
         connect(refresh, &QPushButton::clicked, this, [this] { load(selectedId()); });
+        connect(checkout, &QPushButton::clicked, this, &ProjectsDialog::inspectCheckout);
         connect(list, &QTreeWidget::itemSelectionChanged, this, &ProjectsDialog::selectionChanged);
         connect(add, &QPushButton::clicked, this, [this] {
             setAdding(true);
@@ -192,6 +196,68 @@ private:
         QDialog::keyPressEvent(event);
     }
 
+    void inspectCheckout()
+    {
+        const auto id = selectedId();
+        if (!validId(id))
+            return;
+        const auto root = list->currentItem()->text(1);
+        auto *dialog = new QDialog(this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle("Projects · Checkout");
+        dialog->setObjectName("projectCheckoutDialog");
+        dialog->resize(740, 420);
+        auto *box = new QVBoxLayout(dialog);
+        auto *state = note("Checking the selected project root and Git metadata…");
+        state->setObjectName("checkoutState");
+        box->addWidget(state);
+        auto *body = new QPlainTextEdit;
+        body->setReadOnly(true);
+        body->setTabChangesFocus(true);
+        body->setObjectName("checkoutEvidence");
+        body->setAccessibleName("Local project, Git base and worktree directories");
+        const auto origin = "Project: " + id + "\nRoot: " + visibleMessage(root);
+        body->setPlainText(origin);
+        box->addWidget(body, 1);
+        box->addWidget(note("Read-only snapshot. No file changes or index contents checked. Close and reopen to refresh."));
+        auto *close = button("checkoutClose", "Close");
+        box->addWidget(close, 0, Qt::AlignRight);
+        connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+        dialog->open();
+        fetch(dialog, QStringList{"checkout", id} + guard, [id, root, origin, state, body](const QJsonObject &data) {
+            const auto project = data["project"].toObject();
+            if (project["id"] != id || project["root"] != root) {
+                const auto why = data["refused"].toString();
+                if (why == "stale" || why == "missing")
+                    state->setText("The project, worktree registration or local desk changed. Refresh Projects and check the original root.");
+                else if (why == "denied")
+                    state->setText("Cannot inspect this Git directory. Check its ownership, permissions and links.");
+                else
+                    state->setText("Checkout unavailable. Check the Git installation and metadata at this exact root. No other directory was used.");
+                return;
+            }
+            if (data["checkout"].isNull()) {
+                state->setText("Folder only · No .git at this root. Parent directories were not searched.");
+                return;
+            }
+            const auto snapshot = data["checkout"].toObject();
+            const auto admin = snapshot["worktree"].toObject()["path"].toString();
+            const auto common = snapshot["common"].toObject()["path"].toString();
+            const auto branch = snapshot["branch"].toString(), commit = snapshot["commit"].toString();
+            if (admin.isEmpty() || common.isEmpty() || (branch.isEmpty() && commit.isEmpty())) {
+                state->setText("Checkout unavailable. Git identity or base could not be verified.");
+                return;
+            }
+            const bool linked = admin != common;
+            state->setText(linked ? "Linked worktree · Shares repository data and most refs with other checkouts."
+                                  : "Main worktree · Other worktrees may share this repository.");
+            body->setPlainText(origin + "\n\n" + (branch.isEmpty() ? QString("Detached HEAD") : "Branch: " + visibleMessage(branch)) +
+                "\nBase: " + (commit.isEmpty() ? QString("Unborn branch · no commit yet") : commit) +
+                "\nObject format: " + snapshot["objectFormat"].toString() +
+                "\n\nWorktree metadata: " + visibleMessage(admin) + (linked ? "\nCommon repository: " + visibleMessage(common) : QString()));
+        });
+    }
+
     void setAdding(bool adding)
     {
         setWindowTitle(adding ? "Add project" : "Projects");
@@ -201,6 +267,7 @@ private:
         add->setVisible(!adding);
         refresh->setVisible(!adding);
         launch->setVisible(!adding);
+        checkout->setVisible(!adding);
         save->setVisible(adding);
         cancel->setText(adding ? "Cancel" : "Close");
     }
@@ -230,6 +297,7 @@ private:
         const bool selected = !selectedId().isEmpty();
         const bool available = selected && list->currentItem()->text(2) == "available";
         launch->setEnabled(writable && validId(space) && available);
+        checkout->setEnabled(available);
         if (!writable)
             status->setText("Read-only · Adding projects and opening shells are disabled.");
         else if (!selected)
@@ -271,6 +339,7 @@ private:
         originals->reset();
         list->clear();
         launch->setEnabled(false);
+        checkout->setEnabled(false);
         add->setEnabled(writable);
         refresh->setEnabled(false);
         status->setText(receipt + "Checking local project roots…");
@@ -438,6 +507,7 @@ private:
     QPushButton *add = button("projectAdd", "Add project");
     QPushButton *review = button("projectReview", "Review");
     QPushButton *save = button("projectSave", "Save project");
+    QPushButton *checkout = button("projectCheckout", "Inspect checkout…");
     QPushButton *launch = button("projectOpen", "Open shell");
     QPushButton *cancel = button("projectsClose", "Close");
     QString reviewedPath, digest;

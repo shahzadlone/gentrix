@@ -1,6 +1,7 @@
 mod archive;
 mod arrange;
 mod attention;
+mod checkout;
 mod config;
 mod describe;
 mod events;
@@ -63,6 +64,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (apply new-space preferences)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
+  gentrix checkout PROJECT_ID [--instance BOOT KEEPER]  (read Git identity and base only)\n\
   gentrix route [report | details | review ID PROJECT | bind ID PROJECT REVIEW] [--instance BOOT KEEPER]\n\
   gentrix route saved | route forget ID REV  (private workspace matches, no launch)\n\
   gentrix map list | map preview FILE | map import FILE REVIEW | map inspect ENTRY REV | map forget ENTRY REV\n\
@@ -397,11 +399,12 @@ fn run() -> io::Result<()> {
             }),
         ),
         (
-            "pending" | "inspect" | "projects" | "project-review" | "project-add" | "processes"
-            | "resources" | "temporary" | "finish-review" | "finish" | "health" | "footprint"
-            | "cache" | "events" | "recovery-evidence" | "recovery-review" | "recovery-shell"
-            | "route" | "describe" | "gents" | "park-review" | "move-pane-review" | "map"
-            | "directory-review" | "search" | "search-output" | "arrange-review" | "arrange",
+            "pending" | "inspect" | "projects" | "checkout" | "project-review" | "project-add"
+            | "processes" | "resources" | "temporary" | "finish-review" | "finish" | "health"
+            | "footprint" | "cache" | "events" | "recovery-evidence" | "recovery-review"
+            | "recovery-shell" | "route" | "describe" | "gents" | "park-review"
+            | "move-pane-review" | "map" | "directory-review" | "search" | "search-output"
+            | "arrange-review" | "arrange",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -679,6 +682,7 @@ fn run() -> io::Result<()> {
         }
         ("space-new", args) => spaces::create(&mut client, args)?,
         ("projects", []) => projects::list(&mut client)?,
+        ("checkout", [id]) => checkout::show(&mut client, id)?,
         ("route", args) => config::routes::run(&mut client, args)?,
         ("project-review", [path]) => projects::review(&mut client, path)?,
         ("project-add", [path, review, options @ ..]) => {

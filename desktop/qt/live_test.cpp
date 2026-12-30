@@ -10035,8 +10035,10 @@ private slots:
         auto *save = dialog->findChild<QPushButton *>("projectSave");
         auto *list = dialog->findChild<QTreeWidget *>("projectList");
         auto *launch = dialog->findChild<QPushButton *>("projectOpen");
-        QVERIFY(add && path && review && preview && save && list && launch);
+        auto *inspect = dialog->findChild<QPushButton *>("projectCheckout");
+        QVERIFY(add && path && review && preview && save && list && launch && inspect);
         QTRY_VERIFY(add->isEnabled());
+        QVERIFY(!inspect->isEnabled());
         QTest::mouseClick(add, Qt::LeftButton);
         path->setText("alias");
         QTest::mouseClick(review, Qt::LeftButton);
@@ -10052,6 +10054,13 @@ private slots:
         QTRY_COMPARE(list->topLevelItemCount(), 1);
         QTRY_VERIFY(launch->isEnabled());
         QCOMPARE(list->currentItem()->text(2), "available");
+        QVERIFY(inspect->isEnabled());
+        QTest::keyClick(inspect, Qt::Key_Space);
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "projectCheckoutDialog");
+        auto *folder = QApplication::activeModalWidget();
+        QTRY_VERIFY(folder->findChild<QLabel *>("checkoutState")->text().contains("Folder only"));
+        QTest::keyClick(folder, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
         QTest::mouseClick(add, Qt::LeftButton);
         path->setText("alias");
         QTest::mouseClick(review, Qt::LeftButton);
@@ -10070,6 +10079,26 @@ private slots:
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".projects.png", "PNG"));
+        const auto selected = list->currentItem()->text(3);
+        QTest::keyClick(inspect, Qt::Key_Space);
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "projectCheckoutDialog");
+        auto *checkout = QApplication::activeModalWidget();
+        auto *state = checkout->findChild<QLabel *>("checkoutState");
+        QTRY_VERIFY_WITH_TIMEOUT(!state->text().startsWith("Checking"), 7000);
+        QVERIFY2(state->text().contains("Main worktree"), qPrintable(state->text()));
+        auto *evidence = checkout->findChild<QPlainTextEdit *>("checkoutEvidence");
+        QVERIFY(evidence && evidence->isReadOnly());
+        auto *accessible = QAccessible::queryAccessibleInterface(evidence);
+        QVERIFY(accessible && accessible->textInterface());
+        const auto contents = accessible->textInterface()->text(0, evidence->toPlainText().size());
+        QVERIFY(contents.contains(selected) && contents.contains("Tree A/work/.git"));
+        QVERIFY(contents.contains("refs/heads/review/local") && contents.contains("Unborn branch"));
+        if (!capture.isEmpty())
+            QVERIFY(checkout->grab().save(capture + ".checkout.png", "PNG"));
+        QTest::keyClick(checkout, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        QCOMPARE(list->currentItem()->text(3), selected);
+        QVERIFY(origin->toPlainText().contains("private draft"));
         QTest::mouseClick(launch, Qt::LeftButton);
         QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();

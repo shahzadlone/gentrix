@@ -2062,6 +2062,8 @@ if sys.argv[1] == 'changed':
             setup.write_text('#!/bin/sh\ntouch setup-ran\n')
             setup.chmod(0o700)
         (self.root / 'alias').symlink_to(first)
+        sp.run(['/usr/bin/git', 'init', '-q', '-b', 'review/local'], cwd=first,
+               env=dict(self.env, GIT_CONFIG_NOSYSTEM='1'), timeout=5, check=True)
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
