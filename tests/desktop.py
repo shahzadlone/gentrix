@@ -2739,6 +2739,29 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual([e['tab'] for e in moved], [last['id'], first['id']])
         self.assertEqual(moved[0]['activity']['moved']['operation'], moved[1]['activity']['moved']['operation'])
 
+    def test_move_confirmation_does_not_follow_a_replacement_keeper(self):
+        self.cli('space-new', 'Studio')
+        pane = self.cli('open', '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--move-replaced', pane], env=env, cwd=self.root, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'move-reviewed')
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        self.cli('space-new', 'Studio')
+        self.cli('open', '--', '/bin/cat')
+        def placement():
+            return json.loads(self.cli('tabs'))['layout'], self.cli('journal'), self.cli('list')
+        before = placement()
+        (self.root / 'replacement').touch()
+        output, _ = ui.communicate(timeout=12)
+        self.assertEqual(ui.returncode, 0, output.decode())
+        self.assertEqual(placement(), before)
+
     def test_move_preserves_widget_and_input_generation(self):
         left = self.cli('open', '--', '/bin/sh', '-i')
         right = self.cli('split', left, 'right', '1', '--', '/bin/sh', '-i')

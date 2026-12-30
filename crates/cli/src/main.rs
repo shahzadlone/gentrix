@@ -74,8 +74,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix recovery-folder save REVIEW --instance BOOT KEEPER  (reviewed request on stdin)\n\
   gentrix recovery-review task:ID SERIAL --target JSON --instance BOOT KEEPER\n\
   gentrix recovery-shell task:ID SERIAL OPERATION REVIEW --target JSON --instance BOOT KEEPER\n\
-  gentrix spaces | space-new [--operation ID] NAME\n\
-  gentrix space-plan | space-new --review TOKEN [--remember] NAME  (apply new-space preferences)\n\
+  gentrix spaces | space-new [--operation ID] NAME  (both accept --instance BOOT KEEPER)\n\
+  gentrix space-plan | space-new --review TOKEN [--remember] NAME  (both accept --instance BOOT KEEPER)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
   gentrix files PROJECT_ID [--instance BOOT KEEPER]  (directory request on stdin; {} for root)\n\
   gentrix files-find PROJECT_ID [--instance BOOT KEEPER]  (query and hidden on stdin; file names only)\n\
@@ -162,13 +162,13 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix move-pane BOOT KEEPER LAYOUT_REV SOURCE_TAB SOURCE_REV PANE keep|retire new NEW_TAB --operation ID\n\
   gentrix move-pane BOOT KEEPER LAYOUT_REV SOURCE_TAB SOURCE_REV PANE keep|retire beside DEST_TAB DEST_REV ANCHOR SIDE --operation ID\n\
       move-pane requires the reviewed pane IDs; SIDE: left|right|above|below\n\
-  gentrix move-review TAB REV DEST\n\
-  gentrix move TAB REV SOURCE DEST LAYOUT_REV [--operation ID]\n\
-  gentrix move-tabs-review DEST TAB REV TAB REV ...\n\
+  gentrix move-review TAB REV DEST [--instance BOOT KEEPER]\n\
+  gentrix move TAB REV SOURCE DEST LAYOUT_REV [--operation ID] [--instance BOOT KEEPER]\n\
+  gentrix move-tabs-review DEST TAB REV TAB REV ... [--instance BOOT KEEPER]\n\
   gentrix move-tabs BOOT KEEPER SOURCE DEST LAYOUT_REV [--operation ID] TAB REV TAB REV ...\n\
   gentrix park-review TAB REV [--instance BOOT KEEPER]   (read-only whole-tab preview)\n\
   gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited] [--instance BOOT KEEPER]\n\
-  gentrix park-tabs-review TAB REV TAB REV ...\n\
+  gentrix park-tabs-review TAB REV TAB REV ... [--instance BOOT KEEPER]\n\
   gentrix park-tabs BOOT KEEPER SOURCE LAYOUT_REV DURATION [--operation ID] TAB REV TAB REV ...\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION [--instance BOOT KEEPER]\n\
   gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\
@@ -475,8 +475,15 @@ fn run() -> io::Result<()> {
             | "describe"
             | "gents"
             | "tabs"
+            | "spaces"
+            | "space-plan"
+            | "space-new"
+            | "move-review"
+            | "move-tabs-review"
+            | "move"
             | "parked"
             | "park-review"
+            | "park-tabs-review"
             | "park"
             | "recover"
             | "move-pane-review"

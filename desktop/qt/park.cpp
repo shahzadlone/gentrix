@@ -165,7 +165,9 @@ private:
         });
         QTimer::singleShot(10000, proc, &QProcess::kill);
         const auto command = scope.tabs.size() == 1 ? "park-review" : "park-tabs-review";
-        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", QStringList{command} + scope.pairs());
+        auto args = QStringList{command} + scope.pairs();
+        args << "--instance" << scope.instance["boot"].toString() << scope.instance["keeper"].toString();
+        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
     }
 
     bool present(const QJsonObject &data)

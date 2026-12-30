@@ -156,6 +156,46 @@ class Spaces(LocalDesk):
         self.assertEqual(json.loads(self.cli('wait', left, '3'))['exit'], 17)
         self.assertEqual((session / 'receipt').read_text(), f"{before[0]['pid']} private-draft-continued\n")
 
+    def test_instance_pins_cover_creation_and_every_move_and_park_review(self):
+        owner = self.layout()['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        plan = json.loads(self.cli('space-plan', *guard))
+        dest = json.loads(self.cli('space-new', '--review', plan['review'], 'Target', *guard))['space']
+        panes = [self.cli('open', '--', '/bin/cat') for _ in range(2)]
+        layout = self.layout()
+        first, second = layout['tabs']
+        pairs = (first['id'], '1', second['id'], '1')
+        checks = [('spaces',), ('space-plan',), ('move-review', first['id'], '1', dest),
+                  ('move-tabs-review', dest, *pairs), ('park-review', first['id'], '1'), ('park-tabs-review', *pairs)]
+        for command in checks:
+            self.assertEqual(json.loads(self.cli(*command, *guard)), json.loads(self.cli(*command)))
+        move = ('move', first['id'], '1', layout['space'], dest, layout['revision'], '--operation', OP)
+        commands = [*checks, move, ('space-new', 'Other'), ('space-new', '--review', plan['review'], 'Other')]
+        original = self.cli('journal')
+        for column in (1, 2):
+            mismatch = list(guard)
+            mismatch[column] = 'a' * 32
+            for command in commands:
+                refusal = self.cli(*command, *mismatch, failure='Stale: local keeper changed')
+                self.assertEqual(json.loads(refusal), {'refused': 'stale'})
+        self.assertEqual(self.cli('journal'), original)
+        self.assertEqual(self.layout(), layout)
+        self.assertEqual([self.status(p)['grants']['writer']['generation'] for p in panes], ['0', '0'])
+        accepted = json.loads(self.cli(*move, *guard))
+        self.assertEqual(accepted['changed']['destination'], dest)
+        self.assertEqual(json.loads(self.cli('inspect', OP, *guard)), accepted)
+        stop(self.node)
+        self.cli('space-new', 'Never start', *guard, failure='cannot connect')
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        replacement = self.layout()
+        self.assertNotEqual(owner, replacement['instance'])
+        for command in commands:
+            self.cli(*command, *guard, failure='Stale: local keeper changed')
+        self.assertEqual(self.layout(), replacement)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_invalid_and_stale_membership_never_redirects(self):
         dest = self.cli('space-new', 'Work')
         other = self.cli('space-new', 'Other')

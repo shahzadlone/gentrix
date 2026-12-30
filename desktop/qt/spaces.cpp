@@ -42,8 +42,8 @@ struct Reply {
 class SpaceDialog : public QDialog {
 public:
     SpaceDialog(QWidget *parent, const QString &prefix, const QString &title,
-                std::function<void(QString)> callback)
-        : QDialog(parent), callback(std::move(callback))
+                const QJsonObject &instance, std::function<void(QString)> callback)
+        : QDialog(parent), instance(instance), callback(std::move(callback))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle(title);
@@ -78,8 +78,12 @@ public:
     }
 
 protected:
-    void run(const QStringList &args, std::function<void(Reply)> receive)
+    void run(QStringList args, std::function<void(Reply)> receive)
     {
+        // Group moves already take a positional boot and keeper. Every other
+        // invocation must connect to the desk that supplied the review.
+        if (args.first() != "move-tabs")
+            args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
         // Superseded reviews cannot enable a move, even after selecting the same space again.
         if (active)
             active->kill();
@@ -148,7 +152,9 @@ protected:
                 return;
             }
             const auto reason = reply.error.section('\n', -1);
-            if (!reply.success && reply.output.isEmpty() &&
+            if (!reply.success && QJsonDocument::fromJson(reply.output).object()["refused"] == "stale") {
+                status->setText("The local keeper changed. Nothing submitted. Open a new window to review this desk.");
+            } else if (!reply.success && reply.output.isEmpty() &&
                 (reason == "gentrix: Conflict" || reason == "gentrix: Invalid" || reason == "gentrix: Stale"
                  || reason == "gentrix: Exited" || reason == "gentrix: Exhausted" || reason == "gentrix: StorageBlocked")) {
                 if (auto *name = qobject_cast<QLineEdit *>(input)) {
@@ -181,6 +187,7 @@ protected:
             QDialog::reject();
     }
 
+    const QJsonObject instance;
     QVBoxLayout *fields = new QVBoxLayout;
     QLabel *status = note({});
     QPushButton *cancel = new QPushButton("Cancel");
@@ -197,7 +204,7 @@ private:
 class NewSpaceDialog final : public SpaceDialog {
 public:
     NewSpaceDialog(QWidget *parent, const QJsonObject &instance, SpaceCreated submit)
-        : SpaceDialog(parent, "newSpace", "Create space",
+        : SpaceDialog(parent, "newSpace", "Create space", instance,
                       [this, submit = std::move(submit)](const QString &id) { submit(id, allocation); })
     {
         auto *name = new QLineEdit;
@@ -213,6 +220,7 @@ public:
             const auto text = name->text();
             const bool valid = !text.isEmpty() && text == text.trimmed() && text.toUtf8().size() <= 96
                 && !text.contains(controls);
+            confirm->setDown(false);
             confirm->setEnabled(valid && !review.isEmpty());
             status->setText(valid || text.isEmpty() ? QString()
                 : "Enter a name of up to 96 UTF-8 bytes without controls or surrounding spaces.");
@@ -273,8 +281,8 @@ public:
     MoveDialog(QWidget *parent, const QJsonObject &layout, const QStringList &tabs,
                const QString &initial, std::function<void(QString)> moved)
         : SpaceDialog(parent, "move", tabs.size() == 1 ? QString("Move tab") :
-                      QString("Move %1 tabs").arg(tabs.size()), std::move(moved)),
-          instance(layout["instance"].toObject()), layoutRevision(layout["revision"].toString())
+                      QString("Move %1 tabs").arg(tabs.size()), layout["instance"].toObject(), std::move(moved)),
+          layoutRevision(layout["revision"].toString())
     {
         resize(640, tabs.size() == 1 ? 470 : 590);
         const auto home = layout["space"].toString();
@@ -367,6 +375,7 @@ public:
 private:
     void review()
     {
+        confirm->setDown(false);
         confirm->setEnabled(false);
         preview->clear();
         const auto target = destination->currentData().toString();
@@ -380,6 +389,7 @@ private:
         const auto args = group ? QStringList{"move-tabs-review", target} + pairs :
                                   QStringList{"move-review", pairs[0], pairs[1], target};
         run(args, [this, target, name, group](const Reply &reply) {
+            if (destination->currentData().toString() != target) return;
             const auto data = QJsonDocument::fromJson(reply.output).object();
             const auto reviewed = group ? data["tabs"].toArray() : QJsonArray{data};
             status->setText(group && reply.error.contains("Unsupported")
@@ -419,7 +429,6 @@ private:
     };
     QList<Member> members;
     QStringList pairs;
-    QJsonObject instance;
     QString layoutRevision, source, sourceName;
     bool empties = false;
     QComboBox *destination = new QComboBox;

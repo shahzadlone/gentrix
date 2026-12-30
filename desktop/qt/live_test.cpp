@@ -16876,6 +16876,34 @@ private slots:
         QTest::keyClick(dialog, Qt::Key_Escape);
     }
 
+    void moveAcrossReplacement()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1260, 710);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *move = desk->findChild<QPushButton *>("moveTab");
+        QTRY_VERIFY(move->isEnabled());
+        move->click();
+        QPointer<QWidget> dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        auto *apply = dialog->findChild<QPushButton *>("moveConfirm");
+        auto *status = dialog->findChild<QLabel *>("moveStatus");
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(dialog->findChild<QPlainTextEdit *>("moveReview")->toPlainText().contains(panes.last()));
+        QFile notify;
+        QVERIFY(notify.open(stdout, QIODevice::WriteOnly));
+        notify.write("move-reviewed\n");
+        notify.flush();
+        QTRY_VERIFY(QFile::exists("replacement"));
+        QVERIFY(dialog && QApplication::activeModalWidget() == dialog);
+        apply->click();
+        QTRY_VERIFY(dialog && status->text().contains("keeper changed"));
+        QVERIFY(!apply->isEnabled() && !dialog->findChild<QComboBox *>("moveDestination")->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".move-replaced.png", "PNG"));
+    }
+
     void spaceNavigation()
     {
         auto desk = makeDesk({}, false);
@@ -16912,7 +16940,10 @@ private slots:
         QTRY_VERIFY(name->isEnabled());
         QCOMPARE(name->text(), "Home");
         name->selectAll();
+        QTest::mousePress(save, Qt::LeftButton);
         QTest::keyClicks(name, "Studio");
+        QTest::mouseRelease(save, Qt::LeftButton);
+        QVERIFY(save->isEnabled() && name->isEnabled());
         QTest::mouseClick(save, Qt::LeftButton);
         QTRY_COMPARE(rail->count(), 2);
         QTRY_COMPARE(rail->currentRow(), 1);
@@ -16960,8 +16991,19 @@ private slots:
         QVERIFY(pane->isVisible());
         QTest::mouseClick(move, Qt::LeftButton);
         QTRY_VERIFY(QApplication::activeModalWidget());
-        approve = QApplication::activeModalWidget()->findChild<QPushButton *>("moveConfirm");
+        dialog = QApplication::activeModalWidget();
+        approve = dialog->findChild<QPushButton *>("moveConfirm");
+        auto *destination = dialog->findChild<QComboBox *>("moveDestination");
         QTRY_VERIFY(approve->isEnabled());
+        QTest::mousePress(approve, Qt::LeftButton);
+        destination->setCurrentIndex(1);
+        QTRY_VERIFY(approve->isEnabled());
+        QVERIFY(dialog->findChild<QPlainTextEdit *>("moveReview")->toPlainText().contains("To: Other"));
+        destination->setCurrentIndex(0);
+        QTRY_VERIFY(approve->isEnabled());
+        QTest::mouseRelease(approve, Qt::LeftButton);
+        QVERIFY(approve->isEnabled() && destination->isEnabled());
+        QVERIFY(dialog->findChild<QPlainTextEdit *>("moveReview")->toPlainText().contains("To: Studio"));
         QTest::mouseClick(approve, Qt::LeftButton);
         QTRY_COMPARE(rail->currentRow(), 1);
         desk->activateWindow();
@@ -19222,6 +19264,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "moveSelectedTabs"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--move-replaced")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "moveAcrossReplacement"});
     if (test.panes.size() == 3 && test.panes.first() == "--spaces") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceNavigation"});
