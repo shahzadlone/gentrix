@@ -1,8 +1,13 @@
 #pragma once
 
 #include "fetch.h"
+#include "patch_hunks.h"
 #include "visible_message.h"
 
+#include <QComboBox>
+#include <QGridLayout>
+#include <QScrollBar>
+#include <QStackedWidget>
 #include <QDialog>
 #include <QFontDatabase>
 #include <QLabel>
@@ -10,6 +15,7 @@
 #include <QPushButton>
 #include <QTextBlock>
 #include <QVBoxLayout>
+#include <utility>
 
 class ProjectDiff final : public QDialog {
 public:
@@ -17,7 +23,7 @@ public:
                 const QString &source, const QJsonObject &selection, const QJsonObject &pair) : QDialog(parent)
     {
         setAttribute(Qt::WA_DeleteOnClose);
-        setWindowTitle("Projects · Private unified diff");
+        setWindowTitle("Projects · Private diff");
         const bool working = selection.contains("version");
         setObjectName(working ? "workingDiff" : "stagedDiff");
         resize(910, 620);
@@ -36,13 +42,34 @@ public:
             label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
             box->addWidget(label);
         }
-        patch->setObjectName(working ? "workingPatch" : "stagedPatch");
-        patch->setAccessibleName("Unified diff, read only. Minus is the first version, plus the second.");
-        patch->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-        patch->setLineWrapMode(QPlainTextEdit::NoWrap);
-        patch->setReadOnly(true);
-        patch->setTabChangesFocus(true);
-        box->addWidget(patch, 1);
+        auto *tools = new QWidget;
+        auto *line = new QHBoxLayout(tools);
+        line->setContentsMargins(0, 0, 0, 0);
+        ranges->setObjectName("diffRange");
+        ranges->setAccessibleName("Jump to hunk by old and new line ranges");
+        ranges->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        ranges->setMinimumContentsLength(14);
+        line->addWidget(ranges);
+        auto *totals = new QLabel;
+        totals->setObjectName("diffTotals");
+        line->addWidget(totals);
+        line->addStretch();
+        auto *mode = new QComboBox;
+        mode->setObjectName("diffLayout");
+        mode->setAccessibleName("Private comparison layout");
+        mode->addItems({"Unified", "Side by side"});
+        line->addWidget(mode);
+        tools->hide();
+        box->addWidget(tools);
+        connect(ranges, &QComboBox::activated, this, &ProjectDiff::jump);
+        connect(mode, &QComboBox::currentIndexChanged, this, [this, pair](int which) {
+            if (which && !left) split(pair["left"].toString(), pair["right"].toString());
+            pages->setCurrentIndex(which);
+            jump(current);
+        });
+        patch = editor(working ? "workingPatch" : "stagedPatch", "Unified diff, read only. Minus is the first version, plus the second.");
+        pages->addWidget(patch);
+        box->addWidget(pages, 1);
         auto *notice = new QLabel(working
             ? "Index to working bytes, without Git conversion filters. Control and direction marks are shown as code points."
             : "Stored Git objects only. Control and direction marks are shown as code points. No working files or links opened.");
@@ -66,7 +93,7 @@ public:
         connect(next, &QPushButton::clicked, this, [this] { jump(current + 1); });
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         open();
-        fetch(this, QStringList{working ? "working-diff" : "staged-diff", id, pin} + guard, [this, id, pin, selection, pair, working](const QJsonObject &data) {
+        fetch(this, QStringList{working ? "working-diff" : "staged-diff", id, pin} + guard, [this, id, pin, selection, pair, working, tools, totals](const QJsonObject &data) {
             if (data["project"] != id || data["pin"] != pin || data["selection"] != selection ||
                 data["before"] != pair["before"] || data["after"] != pair["after"]) {
                 const auto why = data["refused"].toString();
@@ -87,39 +114,99 @@ public:
                     : "No verified diff available.");
                 return;
             }
-            patch->setPlainText(visibleMessage(data["patch"].toString()));
-            for (auto block = patch->document()->begin(); block.isValid(); block = block.next()) {
-                if (patch->document()->characterAt(block.position()) == '@' && block.text().startsWith("@@ -"))
-                    hunks.append(block.position());
+            auto text = visibleMessage(data["patch"].toString());
+            // QTextDocument reserves these noncharacters as frame boundaries.
+            text.replace(QChar(0xfdd0), "⟨U+FDD0⟩").replace(QChar(0xfdd1), "⟨U+FDD1⟩");
+            patch->setPlainText(text);
+            if (!model.index(patch->document())) {
+                patch->clear();
+                state->setText("Could not verify the diff line ranges. No partial comparison shown.");
+                return;
             }
+            for (const auto &hunk : std::as_const(model.hunks)) ranges->addItem(hunk.range);
+            totals->setText(QString("+%1 added · −%2 removed").arg(model.additions).arg(model.deletions));
+            tools->show();
             jump(0);
         }, QJsonDocument(selection).toJson(QJsonDocument::Compact));
     }
 
 private:
-    void jump(int destination)
+    static QPlainTextEdit *editor(const QString &name, const QString &description)
     {
-        if (destination < 0 || destination >= hunks.size()) return;
-        current = destination;
-        auto cursor = patch->textCursor();
-        cursor.setPosition(hunks[current]);
-        patch->setTextCursor(cursor);
-        patch->centerCursor();
-        QTextCharFormat format;
-        format.setBackground(patch->palette().highlight());
-        format.setForeground(patch->palette().highlightedText());
-        cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
-        patch->setExtraSelections({{cursor, format}});
-        previous->setEnabled(current > 0);
-        next->setEnabled(current + 1 < hunks.size());
-        state->setText(QString("Hunk %1 of %2").arg(current + 1).arg(hunks.size()));
-        patch->setFocus();
+        auto *view = new QPlainTextEdit;
+        view->setObjectName(name);
+        view->setAccessibleName(description);
+        view->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        view->setLineWrapMode(QPlainTextEdit::NoWrap);
+        view->setReadOnly(true);
+        view->setTabChangesFocus(true);
+        return view;
     }
 
-    QPlainTextEdit *patch = new QPlainTextEdit;
+    void split(const QString &oldName, const QString &newName)
+    {
+        QString before, after;
+        model.align(patch->document(), before, after);
+        auto *page = new QWidget;
+        auto *grid = new QGridLayout(page);
+        grid->setContentsMargins(0, 0, 0, 0);
+        const auto column = [grid](int index, const QString &name, const QString &label, const QString &text) {
+            grid->setColumnStretch(index, 1);
+            grid->addWidget(new QLabel(label), 0, index);
+            auto *view = editor(name, label + " · aligned diff lines, blank rows are padding");
+            view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+            view->setPlainText(text);
+            grid->addWidget(view, 1, index);
+            return view;
+        };
+        left = column(0, "diffBefore", "− " + oldName, before);
+        right = column(1, "diffAfter", "+ " + newName, after);
+        for (auto *from : {left, right}) {
+            auto *to = from == left ? right : left;
+            connect(from->verticalScrollBar(), &QScrollBar::valueChanged, to->verticalScrollBar(), &QScrollBar::setValue);
+        }
+        pages->addWidget(page);
+    }
+
+    static void highlight(QPlainTextEdit *view, int block)
+    {
+        const int horizontal = view->horizontalScrollBar()->value();
+        QTextCursor cursor(view->document()->findBlockByNumber(block));
+        view->setTextCursor(cursor);
+        view->centerCursor();
+        view->horizontalScrollBar()->setValue(horizontal);
+        QTextCharFormat format;
+        format.setBackground(view->palette().highlight());
+        format.setForeground(view->palette().highlightedText());
+        cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+        view->setExtraSelections({{cursor, format}});
+    }
+
+    void jump(int destination)
+    {
+        if (destination < 0 || destination >= model.hunks.size()) return;
+        current = destination;
+        ranges->setCurrentIndex(current);
+        const auto &hunk = model.hunks.at(current);
+        if (pages->currentWidget() == patch) {
+            patch->setFocus();
+            highlight(patch, hunk.unified);
+        } else {
+            if (!right->hasFocus()) left->setFocus();
+            highlight(left, hunk.split);
+            highlight(right, hunk.split);
+        }
+        previous->setEnabled(current > 0);
+        next->setEnabled(current + 1 < model.hunks.size());
+        state->setText(QString("Hunk %1 of %2").arg(current + 1).arg(model.hunks.size()));
+    }
+
+    QStackedWidget *pages = new QStackedWidget;
+    QComboBox *ranges = new QComboBox;
+    QPlainTextEdit *patch, *left = nullptr, *right = nullptr;
     QLabel *state = new QLabel("Checking both versions and the index…");
     QPushButton *previous = new QPushButton("Previous hunk · Shift+F3");
     QPushButton *next = new QPushButton("Next hunk · F3");
-    QList<int> hunks;
+    PatchHunks model;
     int current = 0;
 };

@@ -10712,6 +10712,63 @@ private slots:
         QTRY_VERIFY(origin->hasFocus());
     }
 
+    static void compareLayouts(QWidget *dialog, QPlainTextEdit *unified, const QString &capture)
+    {
+        auto *mode = dialog->findChild<QComboBox *>("diffLayout");
+        auto *ranges = dialog->findChild<QComboBox *>("diffRange");
+        auto *totals = dialog->findChild<QLabel *>("diffTotals");
+        QVERIFY(mode && ranges && totals && totals->isVisible());
+        QCOMPARE(totals->text(), "+37 added · −2 removed");
+        QCOMPARE(ranges->count(), 2);
+        QCOMPARE(ranges->itemText(0), "-1,4 +1,39");
+        QVERIFY(!dialog->findChild<QPlainTextEdit *>("diffBefore"));
+        QTRY_VERIFY(unified->horizontalScrollBar()->maximum() >= 40);
+        unified->horizontalScrollBar()->setValue(40);
+        ranges->setFocus();
+        QTest::keyClick(ranges, Qt::Key_End);
+        QTRY_VERIFY(unified->hasFocus() && unified->textCursor().block().text().startsWith("@@ -11,4 +46,4 @@"));
+        QCOMPARE(unified->horizontalScrollBar()->value(), 40);
+        mode->setFocus();
+        QTest::keyClick(mode, Qt::Key_End);
+        auto *left = dialog->findChild<QPlainTextEdit *>("diffBefore");
+        auto *right = dialog->findChild<QPlainTextEdit *>("diffAfter");
+        QVERIFY(left && right && left->isReadOnly() && right->isReadOnly());
+        QTRY_VERIFY(left->isVisible() && right->isVisible() && !unified->isVisible());
+        QCOMPARE(left->blockCount(), right->blockCount());
+        QCOMPARE(left->textCursor().blockNumber(), right->textCursor().blockNumber());
+        QVERIFY(left->textCursor().block().text().startsWith("@@ -11,4 +46,4 @@"));
+        QVERIFY(left->toPlainText().contains("\n-first\n\n") && !left->toPlainText().contains("extra"));
+        QVERIFY(right->toPlainText().contains("\n+changed\n+wide "));
+        QCOMPARE(left->document()->findBlockByNumber(37).text(), " stable");
+        QCOMPARE(right->document()->findBlockByNumber(37).text(), " stable");
+        QVERIFY(!left->toPlainText().contains("No newline"));
+        QVERIFY(right->toPlainText().endsWith("+@@ -not-a-hunk⟨U+001B⟩\n\\ No newline at end of file\n"));
+        QTRY_VERIFY(left->verticalScrollBar()->maximum() > 4 && right->horizontalScrollBar()->maximum() > 60);
+        left->verticalScrollBar()->setValue(2);
+        QCOMPARE(right->verticalScrollBar()->value(), 2);
+        right->verticalScrollBar()->setValue(4);
+        QCOMPARE(left->verticalScrollBar()->value(), 4);
+        right->horizontalScrollBar()->setValue(60);
+        right->setFocus();
+        QTest::keyClick(right, Qt::Key_F3, Qt::ShiftModifier);
+        QTRY_COMPARE(ranges->currentIndex(), 0);
+        QVERIFY(right->hasFocus() && left->textCursor().blockNumber() == 0 && right->textCursor().blockNumber() == 0);
+        QCOMPARE(right->horizontalScrollBar()->value(), 60);
+        right->horizontalScrollBar()->setValue(0);
+        QTest::keyClick(right, Qt::Key_F3);
+        QTRY_COMPARE(ranges->currentIndex(), 1);
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + "." + dialog->objectName() + "-split.png", "PNG"));
+        mode->setCurrentIndex(0);
+        QTRY_VERIFY(unified->hasFocus() && unified->textCursor().block().text().startsWith("@@ -11,4 +46,4 @@"));
+        QCOMPARE(unified->horizontalScrollBar()->value(), 40);
+        mode->setCurrentIndex(1);
+        QCOMPARE(dialog->findChild<QPlainTextEdit *>("diffAfter"), right);
+        mode->setCurrentIndex(0);
+        unified->horizontalScrollBar()->setValue(0);
+        QTest::keyClick(unified, Qt::Key_F3, Qt::ShiftModifier);
+        QTRY_COMPARE(ranges->currentIndex(), 0);
+    }
+
     void registeredWorktrees()
     {
         auto desk = makeDesk({}, false);
@@ -10816,6 +10873,16 @@ private slots:
         QTRY_COMPARE(modal(), workingList);
         auto *workingCompare = workingList->findChild<QPushButton *>("workingCompare");
         QVERIFY(workingCompare && workingCompare->isEnabled());
+        QTest::keyClick(workingCompare, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "workingDiff");
+        QTRY_COMPARE(modal()->findChild<QLabel *>("diffTotals")->text(), "+1 added · −0 removed");
+        modal()->findChild<QComboBox *>("diffLayout")->setCurrentIndex(1);
+        auto *missingSide = modal()->findChild<QPlainTextEdit *>("diffBefore");
+        auto *newSide = modal()->findChild<QPlainTextEdit *>("diffAfter");
+        QCOMPARE(missingSide->toPlainText(), "@@ -0,0 +1 @@\n\n\n");
+        QCOMPARE(newSide->toPlainText(), "@@ -0,0 +1 @@\n+private untracked bytes\n\\ No newline at end of file\n");
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), workingList);
         QTest::keyClick(paths, Qt::Key_Home);
         while (paths->currentItem()->text(3) != "conflict" && paths->indexOfTopLevelItem(paths->currentItem()) < 4)
             QTest::keyClick(paths, Qt::Key_Down);
@@ -10833,6 +10900,8 @@ private slots:
         QVERIFY(rawPatch && rawPatch->isReadOnly());
         QTRY_COMPARE_WITH_TIMEOUT(rawStatus->text(), QString("Hunk 1 of 2"), 7000);
         QVERIFY(rawPatch->toPlainText().contains("-first\n+changed\n"));
+        compareLayouts(modal(), rawPatch, capture);
+        if (QTest::currentTestFailed()) return;
         QTest::keyClick(rawPatch, Qt::Key_F3);
         QTRY_COMPARE(rawStatus->text(), QString("Hunk 2 of 2"));
         if (!capture.isEmpty())
@@ -10906,6 +10975,8 @@ private slots:
         QVERIFY(patch->isReadOnly() && next->isEnabled() && !previous->isEnabled());
         QVERIFY(patch->toPlainText().contains("-first\n+changed"));
         QVERIFY(patch->toPlainText().contains("+@@ -not-a-hunk⟨U+001B⟩"));
+        compareLayouts(diff, patch, capture);
+        if (QTest::currentTestFailed()) return;
         const auto start = patch->textCursor().position();
         QTest::keyClick(patch, Qt::Key_F3);
         QTRY_COMPARE(position->text(), "Hunk 2 of 2");

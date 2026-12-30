@@ -760,7 +760,8 @@ class Projects(LocalDesk):
         (link / 'zzz.generated.js').write_text('generated output')
         self.git(link, 'add', '--', 'zzz.generated.js')
         first = b'first\n' + b'stable\n' * 12 + b'last\n'
-        second = b'changed\n' + b'stable\n' * 12 + b'@@ -not-a-hunk\x1b\n'
+        additions = b'wide ' + b'x' * 260 + b'\n' + b'extra\n' * 34
+        second = b'changed\n' + additions + b'stable\n' * 12 + b'@@ -not-a-hunk\x1b'
         (link / 'working edits').write_bytes(first)
         self.git(link, 'add', 'working edits')
         (link / 'working edits').write_bytes(second)
