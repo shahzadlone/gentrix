@@ -15,13 +15,43 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <optional>
 
 class ProjectPreview final : public QDialog {
 public:
     enum Source { Stored, Working, File };
+    struct Snapshot {
+        QString status;
+        std::optional<QString> text;
+    };
+
+    static Snapshot decode(const QJsonObject &data, const QString &id, const QString &pin,
+                           const QJsonObject &selection, Source type, const QString &mode = {})
+    {
+        const bool working = type != Stored;
+        if (data["project"] != id || (type != File && data["pin"] != pin) || data["selection"] != selection ||
+            (!working && data["mode"] != mode) || !data["size"].isString()) {
+            const bool stale = data["refused"] == "stale";
+            if (type == File)
+                return {stale ? "File or root changed. Refresh Files and select the intended version."
+                              : "Cannot read this file. Check permissions and refresh Files.", {}};
+            if (working)
+                return {stale ? "The working file, checkout or index changed. Reopen Working files and select the intended version."
+                              : "Cannot verify this working file. Check file permissions and reopen Working files.", {}};
+            return {stale ? "The checkout or index changed. Reopen the comparison and select the intended version."
+                          : "Cannot verify the selected object. Check the index and reopen the comparison.", {}};
+        }
+        const auto size = data["size"].toString() + " bytes · ";
+        if (data["kind"] == "binary") return {size + "Binary or not UTF-8. No preview.", {}};
+        if (data["kind"] == "too_large") return {size + "Over the 64 KiB limit. No partial preview.", {}};
+        if (data["kind"] != "text" || !data["content"].isString()) return {"Could not verify the selected text.", {}};
+        return {size + (working ? "Working file · UTF-8 text" : mode == "120000" ? "Symbolic link target text only" : "Stored UTF-8 text"),
+                visibleMessage(data["content"].toString())};
+    }
+
     ProjectPreview(QWidget *parent, const QStringList &guard, const QString &id, const QString &pin,
                    const QString &source, const QJsonObject &selection, Source type, const QString &mode = {},
-                   KeptFiles *kept = nullptr) : QDialog(parent)
+                   KeptFiles *kept = nullptr, const Snapshot *verified = nullptr) : QDialog(parent)
     {
         const bool working = type != Stored;
         const bool file = type == File;
@@ -82,48 +112,34 @@ public:
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         bar->addWidget(close);
         box->addLayout(bar);
+        const auto present = [=, this](const Snapshot &snapshot) {
+            state->setText(snapshot.status);
+            if (!snapshot.text) return;
+            const auto &text = *snapshot.text;
+            body->setPlainText(text);
+            if (kept) kept->offer(this, keep, state, guard, id, selection, source);
+            find->setEnabled(!text.isEmpty());
+            if (mode != "120000" && !text.isEmpty()) {
+                format->show();
+                connect(format, &QComboBox::currentIndexChanged, pages, [pages, note, text, raw = note->text()](int page) {
+                    if (page && pages->count() == 1) pages->addWidget(new PrivateMarkdown(text));
+                    pages->setCurrentIndex(page);
+                    note->setText(page ? "Read-only Markdown · images omitted, links inactive, HTML not rendered. Use Raw text to inspect the source." : raw);
+                    pages->currentWidget()->setFocus();
+                });
+            }
+            body->setFocus();
+        };
+        if (verified) {
+            present(*verified);
+            if (keep && keep->isEnabled() && !keep->isHidden()) keep->click();
+            else open();
+            return;
+        }
         open();
         const auto command = file ? QStringList{"files-read", id} : QStringList{working ? "working-read" : "staged-read", id, pin};
-        fetch(this, command + guard,
-              [=, this](const QJsonObject &data) {
-            if (data["project"] != id || (!file && data["pin"] != pin) || data["selection"] != selection ||
-                (!working && data["mode"] != mode) || !data["size"].isString()) {
-                const bool stale = data["refused"] == "stale";
-                if (file)
-                    state->setText(stale ? "File or root changed. Refresh Files and select the intended version."
-                        : "Cannot read this file. Check permissions and refresh Files.");
-                else if (working)
-                    state->setText(stale ? "The working file, checkout or index changed. Reopen Working files and select the intended version."
-                        : "Cannot verify this working file. Check file permissions and reopen Working files.");
-                else
-                    state->setText(stale ? "The checkout or index changed. Reopen the comparison and select the intended version."
-                        : "Cannot verify the selected object. Check the index and reopen the comparison.");
-                return;
-            }
-            const auto size = data["size"].toString() + " bytes · ";
-            if (data["kind"] == "binary")
-                state->setText(size + "Binary or not UTF-8. No preview.");
-            else if (data["kind"] == "too_large")
-                state->setText(size + "Over the 64 KiB limit. No partial preview.");
-            else if (data["kind"] == "text" && data["content"].isString()) {
-                state->setText(size + (working ? "Working file · UTF-8 text" : mode == "120000" ? "Symbolic link target text only" : "Stored UTF-8 text"));
-                const auto text = visibleMessage(data["content"].toString());
-                body->setPlainText(text);
-                if (kept) kept->offer(this, keep, state, guard, id, selection, source);
-                find->setEnabled(!text.isEmpty());
-                if (mode != "120000" && !text.isEmpty()) {
-                    format->show();
-                    connect(format, &QComboBox::currentIndexChanged, pages, [pages, note, text, raw = note->text()](int page) {
-                        if (page && pages->count() == 1) pages->addWidget(new PrivateMarkdown(text));
-                        pages->setCurrentIndex(page);
-                        note->setText(page ? "Read-only Markdown · images omitted, links inactive, HTML not rendered. Use Raw text to inspect the source." : raw);
-                        pages->currentWidget()->setFocus();
-                    });
-                }
-                body->setFocus();
-            } else {
-                state->setText("Could not verify the selected text.");
-            }
+        fetch(this, command + guard, [=](const QJsonObject &data) {
+            present(decode(data, id, pin, selection, type, mode));
         }, QJsonDocument(selection).toJson(QJsonDocument::Compact));
     }
 };

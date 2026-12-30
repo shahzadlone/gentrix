@@ -10369,6 +10369,109 @@ private slots:
         tree->setCurrentItem(firstItem());
     }
 
+    static void selectionPreview(QWidget *desk, QTreeWidget *&tree)
+    {
+        auto *toggle = desk->findChild<QCheckBox *>("previewSelection");
+        auto *excerpt = desk->findChild<QPlainTextEdit *>("selectionText");
+        auto *retain = desk->findChild<QPushButton *>("keepSelection");
+        auto *first = tree->currentItem();
+        auto *selected = tree->findItems("selected-A", Qt::MatchExactly).value(0);
+        auto *binary = tree->findItems("contest.ts", Qt::MatchExactly).value(0);
+        QVERIFY(first && selected && binary && !toggle->isChecked() && !excerpt->isVisible());
+        QFile watch;
+        const int fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+        QVERIFY(fd >= 0 && watch.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle));
+        QVERIFY(inotify_add_watch(fd, "Tree A/work/notes/first.txt", IN_OPEN) >= 0);
+        tree->setCurrentItem(first->parent());
+        QTest::keyClick(toggle, Qt::Key_Space);
+        QTRY_VERIFY(excerpt->isVisible() && excerpt->isReadOnly() && !retain->isEnabled());
+        tree->setFocus();
+        auto *port = tree->viewport();
+        const auto point = [tree](QTreeWidgetItem *row) {
+            tree->scrollToItem(row, QAbstractItemView::PositionAtCenter);
+            const auto cell = tree->visualRect(tree->indexFromItem(row));
+            return cell.intersected(tree->viewport()->rect()).center();
+        };
+        const auto send = [port](QEvent::Type type, QPoint at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, at, port->mapToGlobal(at), button, buttons, Qt::NoModifier);
+            QApplication::sendEvent(port, &event);
+        };
+        const auto start = point(first);
+        send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, start + QPoint(QApplication::startDragDistance() + 4, 0), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, start, Qt::LeftButton, Qt::NoButton);
+        QVERIFY(!excerpt->placeholderText().contains("Checking") && !retain->isEnabled());
+        const auto click = point(selected);
+        QCOMPARE(tree->itemAt(click), selected);
+        QTest::mouseClick(port, Qt::LeftButton, {}, click);
+        QCOMPARE(tree->currentItem(), selected);
+        QVERIFY2(excerpt->placeholderText().contains("Checking") || retain->isEnabled(), qPrintable(excerpt->placeholderText()));
+        QTRY_COMPARE(excerpt->toPlainText(), "working bytes A\n");
+        QVERIFY(tree->hasFocus() && retain->isEnabled() && !QApplication::activeModalWidget());
+        inotify_event event{};
+        QCOMPARE(::read(fd, &event, sizeof(event)), -1);
+        QCOMPARE(errno, EAGAIN);
+        QTest::mouseClick(port, Qt::LeftButton, {}, point(first));
+        QVERIFY(excerpt->toPlainText().isEmpty() && !retain->isEnabled());
+        QTest::mouseClick(port, Qt::LeftButton, {}, point(binary));
+        QTRY_VERIFY(excerpt->placeholderText().contains("Binary"));
+        QVERIFY(!retain->isEnabled() && excerpt->toPlainText().isEmpty());
+        QCOMPARE(::read(fd, &event, sizeof(event)), -1);
+        QCOMPARE(errno, EAGAIN);
+        tree->setCurrentItem(first->parent());
+        QTest::keyClick(tree, Qt::Key_Down);
+        QTRY_VERIFY(excerpt->toPlainText().contains("read on request A"));
+        QVERIFY(tree->hasFocus() && tree->currentItem() == first);
+        QCOMPARE(::read(fd, &event, sizeof(event)), qint64(sizeof(event)));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".selection-preview.png", "PNG"));
+        QTest::keyClick(retain, Qt::Key_Space);
+        QTRY_VERIFY(desk->findChild<QDialog *>("keptFilePreview"));
+        QPointer<QDialog> kept = desk->findChild<QDialog *>("keptFilePreview");
+        QCOMPARE(kept->findChild<QPlainTextEdit *>("fileText")->toPlainText(), excerpt->toPlainText());
+        QCOMPARE(::read(fd, &event, sizeof(event)), -1);
+        QCOMPARE(errno, EAGAIN);
+        kept->close();
+        QTRY_VERIFY(!kept);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        QTest::keyClick(toggle, Qt::Key_Space);
+        QVERIFY(!toggle->isChecked() && !excerpt->isVisible());
+        tree->setFocus();
+        const auto firstPress = point(first);
+        send(QEvent::MouseButtonPress, firstPress, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, firstPress, Qt::LeftButton, Qt::NoButton);
+        const auto at = point(selected);
+        send(QEvent::MouseButtonDblClick, at, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+        QVERIFY(!excerpt->isVisible() && tree->currentItem() == first);
+        send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+        send(QEvent::MouseButtonDblClick, at, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+        QTRY_VERIFY(desk->findChild<QDialog *>("keptFilePreview"));
+        kept = desk->findChild<QDialog *>("keptFilePreview");
+        QCOMPARE(kept->findChild<QPlainTextEdit *>("fileText")->toPlainText(), "working bytes A\n");
+        QVERIFY(!QApplication::activeModalWidget() && !excerpt->isVisible());
+        kept->close();
+        QTRY_VERIFY(!kept);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        tree->setCurrentItem(first->parent());
+        QTest::keyClick(toggle, Qt::Key_Space);
+        tree->setFocus();
+        QTest::mouseClick(port, Qt::LeftButton, {}, point(first));
+        QVERIFY(excerpt->placeholderText().contains("Checking"));
+        desk->findChild<QPushButton *>("changesRefresh")->click();
+        tree = desk->findChild<QTreeWidget *>("filesTree");
+        QTRY_VERIFY(tree->currentItem() && tree->currentItem()->text(0) == "first.txt");
+        QVERIFY(!desk->findChild<QCheckBox *>("previewSelection")->isChecked());
+        QVERIFY(!desk->findChild<QPlainTextEdit *>("selectionText")->isVisible());
+        QCOMPARE(::read(fd, &event, sizeof(event)), -1);
+        QCOMPARE(errno, EAGAIN);
+        tree->setFocus();
+    }
+
     void projectOriginals()
     {
         const bool move = panes[5] == "move";
@@ -10438,6 +10541,8 @@ private slots:
         const auto filesCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!filesCapture.isEmpty())
             QVERIFY(desk->grab().save(filesCapture + ".files.png", "PNG"));
+        selectionPreview(desk.get(), tree);
+        if (QTest::currentTestFailed()) return;
         QTest::keyClick(tree, Qt::Key_Return);
         QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "filePreview");
         auto *fileText = QApplication::activeModalWidget()->findChild<QPlainTextEdit *>("fileText");

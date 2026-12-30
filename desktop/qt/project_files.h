@@ -3,15 +3,18 @@
 #include "fetch.h"
 #include "file_lookup.h"
 #include "file_trail.h"
+#include "file_tree.h"
 #include "project_preview.h"
 #include "projects.h"
 #include "visible_message.h"
 
+#include <QCheckBox>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QKeyEvent>
 #include <QScrollBar>
 #include <QTreeWidget>
+#include <utility>
 
 class ProjectFiles final : public QWidget {
 public:
@@ -45,6 +48,31 @@ public:
         detail->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
         detail->setMinimumHeight(4 * tree->fontMetrics().lineSpacing() + 12);
         box->addWidget(detail, 1);
+        auto *previewBar = new QHBoxLayout;
+        previewBar->setSpacing(3);
+        peek->setObjectName("previewSelection");
+        peek->setToolTip("Read the file you select by click or keyboard in this tree · off after refresh");
+        previewBar->addWidget(peek);
+        previewBar->addStretch();
+        retain->setObjectName("keepSelection");
+        retain->setAutoDefault(false);
+        retain->setEnabled(false);
+        retain->hide();
+        previewBar->addWidget(retain);
+        box->addLayout(previewBar);
+        excerpt->setObjectName("selectionText");
+        excerpt->setAccessibleName("Private file preview, read only");
+        excerpt->setReadOnly(true);
+        excerpt->setTabChangesFocus(true);
+        excerpt->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
+        excerpt->setMinimumHeight(5 * tree->fontMetrics().lineSpacing() + 12);
+        excerpt->hide();
+        box->addWidget(excerpt, 2);
+        connect(peek, &QCheckBox::toggled, this, [this](bool enabled) {
+            clearPreview();
+            if (enabled) preview(false);
+        });
+        connect(retain, &QPushButton::clicked, this, &ProjectFiles::keepPreview);
         open->setObjectName("filesOpen");
         open->setAutoDefault(false);
         open->setEnabled(false);
@@ -62,8 +90,19 @@ public:
             if (!item->childCount()) load(item);
             selection();
         });
-        connect(tree, &QTreeWidget::itemCollapsed, this, [this] { selection(); });
-        connect(tree, &QTreeWidget::itemSelectionChanged, this, [this] { selection(); });
+        connect(tree, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem *folder) {
+            for (auto *item = tree->currentItem(); item; item = item->parent()) {
+                if (item->parent() == folder) {
+                    tree->setCurrentItem(folder);
+                    break;
+                }
+            }
+            selection();
+        });
+        connect(tree, &QTreeWidget::itemSelectionChanged, this, [this] {
+            clearPreview();
+            selection();
+        });
         connect(tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *current) {
             if (invalid || !tree->isEnabled()) return;
             if (!current) saved.selected.clear();
@@ -72,9 +111,10 @@ public:
                 describeRoot();
             }
         });
-        connect(tree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *row) {
-            if (row == tree->currentItem()) activate();
-        });
+        tree->request = [this](FileTree::Gesture gesture) {
+            if (gesture == FileTree::Open) activate();
+            else if (gesture == FileTree::Keep || peek->isChecked()) preview(gesture == FileTree::Keep);
+        };
         connect(open, &QPushButton::clicked, this, &ProjectFiles::activate);
         if (!destination.isEmpty()) {
             remaining = QByteArray::fromBase64(destination["path"].toString().toLatin1()).split('/');
@@ -237,6 +277,59 @@ private:
         detail->setPlainText(text);
     }
 
+    void clearPreview()
+    {
+        delete std::exchange(reader, nullptr);
+        previewKey = {};
+        snapshot = {};
+        retain->setEnabled(false);
+        retain->setVisible(peek->isChecked());
+        excerpt->clear();
+        excerpt->setPlaceholderText("Select a file for a private preview");
+        excerpt->setVisible(peek->isChecked());
+    }
+
+    void keepPreview()
+    {
+        auto *item = tree->currentItem();
+        if (!item || !item->isSelected() || !snapshot.text || !open->isEnabled() ||
+            item->data(0, Qt::UserRole).toJsonObject()["key"].toObject() != previewKey) return;
+        new ProjectPreview(this, guard, id, {}, root + "\nFile: " + path(item), previewKey, ProjectPreview::File, {}, kept, &snapshot);
+        if (!peek->isChecked()) clearPreview();
+    }
+
+    void preview(bool keep)
+    {
+        auto *item = tree->currentItem();
+        if (!item || !item->isSelected() || !open->isEnabled()) return;
+        const auto row = item->data(0, Qt::UserRole).toJsonObject();
+        if (row["kind"] != "file" || !row["key"].isObject()) {
+            if (keep) activate();
+            return;
+        }
+        const auto key = row["key"].toObject();
+        if (keep && key == previewKey && snapshot.text) return keepPreview();
+        clearPreview();
+        previewKey = key;
+        excerpt->show();
+        excerpt->setPlaceholderText("Checking the selected file version…");
+        // Both the debounce and the reply belong to this selection alone.
+        // Replacing it disconnects the callback and cancels any private read.
+        reader = new QObject(this);
+        QTimer::singleShot(keep ? 0 : 120, reader, [this, key, keep] {
+            if (!isVisible() || !tree->isEnabled()) return;
+            fetch(reader, QStringList{"files-read", id} + guard, [this, key, keep](const QJsonObject &data) {
+                snapshot = ProjectPreview::decode(data, id, {}, key, ProjectPreview::File);
+                excerpt->setPlaceholderText(snapshot.text ? "Empty file" : snapshot.status);
+                if (!snapshot.text) return;
+                excerpt->setPlainText(*snapshot.text);
+                retain->show();
+                retain->setEnabled(true);
+                if (keep && tree->hasFocus() && isVisible()) keepPreview();
+            }, QJsonDocument(key).toJson(QJsonDocument::Compact));
+        });
+    }
+
     void activate()
     {
         auto *item = tree->currentItem();
@@ -247,6 +340,7 @@ private:
         } else if (row["kind"] == "folder") {
             item->setExpanded(!item->isExpanded());
         } else if (row["kind"] == "file" && row["key"].isObject()) {
+            clearPreview();
             new ProjectPreview(this, guard, id, {}, root + "\nFile: " + path(item), row["key"].toObject(), ProjectPreview::File, {}, kept);
         }
     }
@@ -410,7 +504,13 @@ private:
     int count = 0, inFlight = 0;
     QString rawRoot, root;
     QLabel *state = new QLabel("Reading saved root…");
-    QTreeWidget *tree = new QTreeWidget;
+    FileTree *tree = new FileTree;
+    QCheckBox *peek = new QCheckBox("Preview selection");
+    QPushButton *retain = new QPushButton("Keep");
+    QPlainTextEdit *excerpt = new QPlainTextEdit;
+    QObject *reader = nullptr;
+    QJsonObject previewKey;
+    ProjectPreview::Snapshot snapshot;
     FileTrail *trail = new FileTrail(tree);
     QPlainTextEdit *detail = new QPlainTextEdit;
     QPushButton *find = new QPushButton("Find file…");

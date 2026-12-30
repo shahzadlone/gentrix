@@ -2053,8 +2053,9 @@ if sys.argv[1] == 'changed':
             git('mv', '--', 'zz-cross', 'tests/kept.py')
             (folder / 'tests/staged.ts').write_text('ordinary test')
             git('add', '--', 'tests/staged.ts')
-            for name in ['tests/measure.generated.ts', 'measure_test.go', 'measure.min.js', 'contest.ts']:
+            for name in ['tests/measure.generated.ts', 'measure_test.go', 'measure.min.js']:
                 (folder / name).touch()
+            (folder / 'contest.ts').write_bytes(b'binary\0content')
             file = folder / ('selected-' + label)
             file.write_text('index ' + label + '\n')
             git('add', '--', file.name)

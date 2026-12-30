@@ -465,6 +465,8 @@ Private previews in Files, Working and Staged open as **Raw text**. Choose **Mar
 
 Use **Find…** or **Ctrl+F** in a private preview to search just the displayed text, not the path or the other format. Matching is literal and ignores case. Enter or F3 moves forward; add Shift to move backward. Escape closes Find and keeps the match selected. Switching formats clears the query.
 
+**Preview selection** in Files opts into an inline private read of the selected file, then follows deliberate clicks and keyboard moves. It resets when the tree is rebuilt. A drag, a restored selection and a search result do not request a preview. **Keep** or double-click keeps a snapshot in its own window. Enter opens the full private reader instead.
+
 In **Files**, **Keep snapshot** leaves a verified file open in its own read-only window while you work. It is not a live editor. A later version opens separately, even at the same path. **Kept** in the inspector raises an existing snapshot without rereading it. Up to four snapshots can stay open per desk window across project and space changes. Close a snapshot or its owning window to release it; it is not saved for restart.
 
 **Check version** checks the original desk, saved root, path and file metadata without reading the file contents. The dated result does not refresh or replace the snapshot. For the same check, pass the file’s `key` on stdin to `gentrix files-check PROJECT_ID [--instance BOOT KEEPER]`. A successful result includes `matched: true` and the exact selection. This tests metadata, not a content hash or a guarantee against later changes.
