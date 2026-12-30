@@ -20552,6 +20552,98 @@ private slots:
         }
     }
 
+    void temporaryHandoff()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1220, 650);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *open = desk->findChild<QPushButton *>("temporaryShells");
+        QTRY_VERIFY(open && open->isVisible() && open->isEnabled());
+        open->click();
+        auto *review = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        QVERIFY(review && review->objectName() == "temporaryReview");
+        auto *rows = review->findChild<QTreeWidget *>("temporaryRows");
+        auto *name = review->findChild<QLineEdit *>("temporaryName");
+        auto *start = review->findChild<QPushButton *>("temporaryStart");
+        auto *join = review->findChild<QPushButton *>("temporaryJoin");
+        auto *stop = review->findChild<QPushButton *>("emergencyStop");
+        auto *refresh = review->findChild<QPushButton *>("temporaryRefresh");
+        auto *status = review->findChild<QLabel *>("temporaryStatus");
+        QTRY_VERIFY(name->isEnabled() && rows->topLevelItemCount() == 1);
+        name->setText("Local repair 2");
+        QTest::mousePress(start, Qt::LeftButton);
+        name->setText("Local repair 3");
+        name->setText("Local repair 2");
+        QTest::mouseRelease(start, Qt::LeftButton);
+        QVERIFY(start->isEnabled() && !holdClient(qApp, "temporary-open"));
+        const auto mode = panes[1];
+        QDialog peer(desk.get());
+        QLineEdit field(&peer);
+        if (mode == "replaced") connect(review, &QDialog::finished, &peer, &QDialog::open);
+        start->click();
+        auto *client = holdClient(qApp, "temporary-open");
+        QVERIFY(client && !start->isEnabled());
+        const auto args = client->arguments();
+        const auto operation = args[4];
+        QVERIFY(status->text().contains(operation) && args[5] == "Local repair 2");
+        if (mode == "lost" || mode == "unknown") client->closeReadChannel(QProcess::StandardOutput);
+        if (mode == "escape") {
+            QTest::keyClick(review, Qt::Key_Escape);
+            QVERIFY(review->isVisible() && status->text().contains("No view will open"));
+        }
+        if (mode == "covered") peer.open();
+        bool completed = false;
+        connect(client, &QProcess::finished, desk.get(), [&] {
+            auto *inventory = holdClient(qApp, "temporary");
+            QCOMPARE(bool(inventory), mode != "replaced");
+            if (inventory) {
+                QCOMPARE(inventory->arguments(), QStringList({"temporary", "--instance", args[1], args[2]}));
+                if (mode == "unknown") inventory->closeReadChannel(QProcess::StandardOutput);
+            }
+            completed = true;
+        });
+        QTRY_VERIFY(completed);
+        if (mode == "covered" || mode == "replaced") {
+            QCOMPARE(QApplication::activeModalWidget(), &peer);
+            QTRY_VERIFY(field.hasFocus());
+            QTest::keyClicks(QApplication::focusWidget(), "keep here");
+            QCOMPARE(field.text(), "keep here");
+            peer.reject();
+        }
+        if (mode != "replaced") {
+            QTRY_VERIFY(refresh->isEnabled());
+            QVERIFY(!holdClient(qApp, "temporary") && !holdClient(qApp, "temporary-open"));
+            QVERIFY(!name->isEnabled() && !start->isEnabled() && !join->isEnabled());
+            if (mode == "unknown") {
+                QVERIFY(status->text().contains(operation) && status->text().contains("Launch unconfirmed") &&
+                        status->text().contains("Inventory not verified"));
+                QCOMPARE(rows->topLevelItemCount(), 0);
+                refresh->click();
+                QTRY_VERIFY(refresh->isEnabled());
+            }
+            QCOMPARE(rows->topLevelItemCount(), 2);
+            QVERIFY(status->text().contains(operation) && status->text().contains("No input requested"));
+            QVERIFY(rows->selectedItems().isEmpty() && !join->isEnabled() && !start->isEnabled());
+            const int target = rows->topLevelItem(0)->text(1) == operation ? 0 : 1;
+            QCOMPARE(rows->topLevelItem(target)->text(1), operation);
+            QCOMPARE(rows->topLevelItem(target)->text(0), "Local repair 2");
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty() && mode == "lost") QVERIFY(review->grab().save(capture + ".temporary-found.png", "PNG"));
+            rows->setCurrentItem(rows->topLevelItem(target));
+            for (auto *action : {stop, join}) {
+                QVERIFY(action->isEnabled());
+                QTest::keyPress(action, Qt::Key_Space);
+                rows->setCurrentItem(rows->topLevelItem(1 - target));
+                rows->setCurrentItem(rows->topLevelItem(target));
+                QTest::keyRelease(action, Qt::Key_Space);
+                QCOMPARE(QApplication::activeModalWidget(), review);
+            }
+            replaceReview(desk.get(), join, review, "attach");
+        }
+        for (auto *view : QApplication::topLevelWidgets()) QVERIFY(view->objectName() != "temporaryDesk");
+    }
+
     void temporaryShell()
     {
         const bool observer = panes.size() == 2;
@@ -20844,6 +20936,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "windowProjection"});
     if (test.panes.size() == 2 && test.panes.first() == "--reload")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReload"});
+    if (test.panes.size() == 2 && test.panes.first() == "--temporary-handoff")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "temporaryHandoff"});
     if ((test.panes.size() == 1 || test.panes.size() == 2) && test.panes.first() == "--temporary")
         return QTest::qExec(&test, QStringList{app.applicationName(), "temporaryShell"});
     if (test.panes.size() == 6 && test.panes.first() == "--split-existing") {

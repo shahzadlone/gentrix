@@ -3738,6 +3738,45 @@ with open('typed', 'wb', buffering=0) as out:
             self.assertEqual(current['pid'], before[pane]['pid'])
             self.assertEqual((self.root / side).read_text(), f"{current['pid']} {side}\n")
 
+    def test_lost_temporary_launch_finds_only_its_original_operation_without_input(self):
+        self.temporary_handoff('lost')
+
+    def test_lost_temporary_launch_and_inventory_keep_manual_refresh_available(self):
+        self.temporary_handoff('unknown')
+
+    def test_escape_during_temporary_launch_cancels_only_the_writer_handoff(self):
+        self.temporary_handoff('escape')
+
+    def test_temporary_launch_never_overrides_a_newer_field(self):
+        self.temporary_handoff('covered')
+
+    def test_temporary_launch_never_opens_under_a_replacement_dialog(self):
+        self.temporary_handoff('replaced')
+
+    def temporary_handoff(self, mode):
+        (self.root / 'state/gentrix/layouts').chmod(0o750)
+        self.cli('saved', failure='StorageBlocked')
+        owner = json.loads(self.cli('temporary'))['instance']
+        first = json.loads(self.cli('temporary-open', owner['boot'], owner['keeper'], 'access', runtime.OP, 'Local repair 1'))
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--temporary-handoff', mode], cwd=self.root, env=env, timeout=25, check=True)
+        sessions = json.loads(self.cli('temporary'))['sessions']
+        self.assertIn(first, sessions)
+        sessions.remove(first)
+        new, = sessions
+        self.assertEqual(new['name'], 'Local repair 2')
+        for session in [first, new]:
+            address = 'temporary:' + session['target']['pane']
+            self.cli('send', address, data=b'exit 24\n')
+            final = json.loads(self.cli('wait', address, '3'))
+            self.assertEqual(final['exit'], 24)
+            self.assertEqual(final['grants']['writer']['generation'], '1')  # Only the explicit send above.
+            self.assertEqual(final['grants']['size']['generation'], '0')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+
     def test_temporary_shell_requires_review_and_keeps_its_grants_separate(self):
         binary = self.bin / 'gentrix-qt-test'
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')

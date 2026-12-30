@@ -2,6 +2,7 @@
 #include "temporary.h"
 #include "park.h"
 #include "fetch.h"
+#include "list_activation.h"
 
 #include <QDialog>
 #include <QHeaderView>
@@ -121,26 +122,26 @@ public:
         connect(refresh, &QPushButton::clicked, this, &TemporaryReview::load);
         connect(closeButton, &QPushButton::clicked, this, &TemporaryReview::reject);
         connect(name, &QLineEdit::textChanged, this, [this] {
+            activation.cancel();
             start->setEnabled(name->isEnabled() && validName(name->text()));
         });
-        connect(start, &QPushButton::clicked, this, &TemporaryReview::submit);
+        activation.bind(start, [this] { submit(); });
         connect(rows, &QTreeWidget::itemSelectionChanged, this, [this] {
+            activation.cancel();
             join->setEnabled(rows->isEnabled() && !selected().isEmpty());
             emergency->setEnabled(!this->readOnly && join->isEnabled());
         });
-        connect(emergency, &QPushButton::clicked, this, [this] {
+        activation.bind(emergency, [this] {
             const auto session = selected();
             if (this->readOnly || session.isEmpty() || !rows->isEnabled())
                 return;
             const QJsonObject scope{{"target", session["target"]}, {"tab", QJsonValue::Null}, {"hold", QJsonValue::Null}};
             reviewEmergency(this, scope, session["name"].toString());
         });
-        connect(join, &QPushButton::clicked, this, [this] {
+        activation.bind(join, [this] {
             const auto session = selected();
-            if (session.isEmpty() || !rows->isEnabled())
-                return;
-            accept();
-            showTemporary(session, this->readOnly);
+            if (!session.isEmpty() && rows->isEnabled() && acceptLayer(this))
+                showTemporary(session, this->readOnly);
         });
         closeButton->setFocus();
         open();
@@ -158,10 +159,20 @@ private:
         return QDialog::eventFilter(watched, event);
     }
 
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::WindowBlocked || event->type() == QEvent::WindowDeactivate)
+            deliver = false;
+        return QDialog::event(event);
+    }
+
     void reject() override
     {
-        if (!sending)
-            QDialog::reject();
+        if (!sending) return QDialog::reject();
+        // The request is already on its way. Keep its ID visible, not a
+        // promise that Escape cancelled the shell or a future input grant.
+        deliver = false;
+        status->setText("Request sent. No view will open. Checking the result…\nOperation: " + operation);
     }
 
     QJsonObject selected() const
@@ -225,6 +236,7 @@ private:
 
     void load()
     {
+        activation.cancel();
         rows->clear();
         busy(true);
         if (instance.size() != 2 || !validId(instance["boot"].toString()) || !validId(instance["keeper"].toString())) {
@@ -243,6 +255,16 @@ private:
             }
             const auto current = data["fault"].toString();
             const int count = rows->topLevelItemCount();
+            if (!submitted.isEmpty()) {
+                for (int i = 0; i < count; ++i) {
+                    const auto session = rows->topLevelItem(i)->data(0, Qt::UserRole).toJsonObject();
+                    if (session["operation"] == operation && session["name"] == submitted) {
+                        result = "Temporary shell found on this keeper. No input requested. Select its row to open it.\nOperation: " + operation + "\n";
+                        submitted.clear();
+                        break;
+                    }
+                }
+            }
             QString summary = QString("%1 of %2 temporary shells · ").arg(count).arg(limit)
                 + (current.isEmpty() ? QString("No storage fault") : "Storage fault: " + current);
             // Refresh can inspect after a stale review or an uncertain request,
@@ -271,22 +293,28 @@ private:
         if (!eligible || !start->isEnabled() || !validName(label))
             return;
         eligible = false;
-        sending = true;
+        sending = deliver = true;
         busy(true);
-        status->setText("Starting temporary /bin/sh once…\nOperation: " + operation);
+        status->setText("Starting temporary /bin/sh once… Esc keeps the view closed, not the shell.\nOperation: " + operation);
         fetch(this, {"temporary-open", instance["boot"].toString(), instance["keeper"].toString(), fault, operation, label},
               [this, label](const QJsonObject &session) {
             sending = false;
-            if (session["operation"] == operation && session["name"] == label && validSession(session)) {
-                accept();
-                showTemporary(session, false);
+            const bool launched = session["operation"] == operation && session["name"] == label && validSession(session);
+            if (launched && deliver && QApplication::activeModalWidget() == this) {
+                if (acceptLayer(this)) showTemporary(session, false);
                 return;
             }
             const auto refusal = session["refused"].toString();
             static const QRegularExpression known("\\A(invalid|unsupported|denied|missing|ambiguous|stale|busy|conflict|gap|offline|storage_blocked|exhausted|cancelled|launch_failed|exited)\\z");
-            if (session.size() != 1 || !known.match(refusal).hasMatch())
-                result = "Launch unconfirmed. It may have started. Do not repeat it.";
-            else if (refusal == "denied")
+            if (session.size() != 1 || !known.match(refusal).hasMatch()) {
+                // Inventory is keeper-local evidence, not a launch reply.
+                // Even an exact hit leaves selection and grants untouched.
+                submitted = label;
+                result = launched ? "Temporary shell started. No view opened." : "Launch unconfirmed. It may have started. Do not repeat it.";
+                result += "\nOperation: " + operation + "\n";
+                return load();
+            }
+            if (refusal == "denied")
                 result = "Launch denied. Temporary shells require the Host · Plain shell profile.";
             else
                 result = "Launch refused: " + refusal + ". No retry sent.";
@@ -299,8 +327,9 @@ private:
     const QJsonObject instance;
     const QString fault;
     const bool readOnly;
-    bool eligible, sending = false;
-    QString operation, result;
+    ButtonActivation activation{this};
+    bool eligible, sending = false, deliver = false;
+    QString operation, result, submitted;
     QTreeWidget *rows = new QTreeWidget;
     QLabel *status = note({});
     QLineEdit *name = new QLineEdit;
