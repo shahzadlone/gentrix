@@ -6069,6 +6069,7 @@ private slots:
     void splitShares()
     {
         auto desk = makeDesk({}, false);
+        desk->setLayoutDirection(Qt::RightToLeft);
         desk->resize(1840, 620);
         desk->show();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -6129,6 +6130,13 @@ private slots:
             QVERIFY(pair && pair->widget(first ? 1 : 0) == source);
             QCOMPARE(pair->orientation(), horizontal ? Qt::Horizontal : Qt::Vertical);
             QTRY_COMPARE(share(pair, first ? 0 : 1), requested);
+            auto *incoming = pair->widget(first ? 0 : 1);
+            QCOMPARE(incoming->layoutDirection(), Qt::RightToLeft);
+            QCOMPARE(source->layoutDirection(), Qt::RightToLeft);
+            if (horizontal)
+                QCOMPARE(incoming->x() < source->x(), first);
+            else
+                QCOMPARE(incoming->y() < source->y(), first);
             auto *added = pair->widget(first ? 0 : 1)->findChild<QPlainTextEdit *>();
             QTRY_VERIFY(added->hasFocus() && added->testAttribute(Qt::WA_InputMethodEnabled));
             QCOMPARE(terminal->document()->firstBlock().text(), "original");
@@ -6143,8 +6151,18 @@ private slots:
         observer->resize(2040, 1200);
         observer->show();
         QTRY_COMPARE(observer->findChildren<QSplitter *>().size(), 4);
-        for (auto *pair : observer->findChildren<QSplitter *>())
-            QCOMPARE(share(pair, 0), 50);
+        for (const auto direction : {Qt::LeftToRight, Qt::RightToLeft}) {
+            observer->setLayoutDirection(direction);
+            auto *leaf = observer->findChild<QWidget *>(panes.last());
+            QCOMPARE(leaf->layoutDirection(), direction);
+            for (auto *pair : observer->findChildren<QSplitter *>()) {
+                QCOMPARE(share(pair, 0), 50);
+                if (pair->orientation() == Qt::Horizontal)
+                    QVERIFY(pair->widget(0)->x() < pair->widget(1)->x());
+                else
+                    QVERIFY(pair->widget(0)->y() < pair->widget(1)->y());
+            }
+        }
     }
 
     void workspacePath()
@@ -6182,13 +6200,23 @@ private slots:
         QVERIFY(value && value->minimumStepSize().toInt() == 1);
         for (const auto direction : {Qt::RightToLeft, Qt::LeftToRight}) {
             desk->setLayoutDirection(direction);
-            QTRY_COMPARE(split->isRightToLeft(), direction == Qt::RightToLeft);
+            QTRY_COMPARE(split->widget(1)->layoutDirection(), direction);
+            QCOMPARE(split->widget(0)->layoutDirection(), direction);
+            QVERIFY(split->widget(0)->x() < seam->x() && split->widget(1)->x() > seam->x());
             QTest::keyClick(seam, Qt::Key_Return);
+            const auto drawn = current->icon().pixmap(36, 24).toImage();
+            QCOMPARE(drawn.pixelColor(30, 10), desk->palette().link().color());
+            QCOMPARE(drawn.pixelColor(5, 10), desk->palette().shadow().color());
+            QCOMPARE(rail->currentItem()->icon().pixmap(36, 24).toImage(), drawn);
+            if (direction == Qt::RightToLeft && !capture.isEmpty())
+                QVERIFY(desk->grab().save(capture + ".split-rtl.png", "PNG"));
             const auto x = seam->x();
             QCOMPARE(value->currentValue().toInt(), x);
             QVERIFY(value->minimumValue().toInt() < x && value->maximumValue().toInt() > x);
             value->setCurrentValue(x + 1);
             QCOMPARE(seam->x(), x + 1);
+            QCOMPARE(split->widget(0)->width(), x + 1);
+            QCOMPARE(split->widget(1)->x(), x + 1 + seam->width());
             QTest::keyClick(seam, Qt::Key_Left);
             QVERIFY(seam->x() < x);
             QTest::keyClick(seam, Qt::Key_End);

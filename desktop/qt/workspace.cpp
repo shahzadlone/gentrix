@@ -1018,6 +1018,14 @@ protected:
             fit();
     }
 
+    void changeEvent(QEvent *event) override
+    {
+        QWidget::changeEvent(event);
+        if (event->type() == QEvent::LayoutDirectionChange)
+            for (auto *leaf : std::as_const(leaves))
+                leaf->setLayoutDirection(layoutDirection());
+    }
+
 private:
     PaneTray *ensureTray()
     {
@@ -1284,6 +1292,8 @@ private:
             });
         }
         link->page = this;
+        // Controls follow the desk, not the physical split coordinate system.
+        link->leaf->setLayoutDirection(layoutDirection());
         if (link->grip)
             placeGrip(link->grip, &gripHost);
         links.insert(pane, link);

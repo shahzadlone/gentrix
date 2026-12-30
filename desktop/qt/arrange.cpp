@@ -19,7 +19,6 @@
 #include <QSysInfo>
 #include <QToolButton>
 #include <QVBoxLayout>
-#include <tuple>
 #include <utility>
 
 namespace {
@@ -76,14 +75,12 @@ private:
 
     bool horizontal() const { return orientation() == Qt::Horizontal; }
     int coordinate(QPoint p) const { return horizontal() ? p.x() : p.y(); }
-    bool mirrored() const { return horizontal() && splitter()->isRightToLeft(); }
     int position() const { return coordinate(pos()); }
     int extent() const
     {
         return horizontal() ? splitter()->width() - width() : splitter()->height() - height();
     }
-    // All callers use physical pixels from the left/top. Qt reports the
-    // range in logical first-child pixels, including subtree minimums.
+    // Splitter order and handle positions are physical, including in RTL.
     std::pair<int, int> range() const
     {
         const int span = extent();
@@ -91,7 +88,6 @@ private:
         int first, last;
         splitter()->getRange(1, &first, &last);
         if (last < first) return {position(), position()};
-        if (mirrored()) std::tie(first, last) = std::pair{span - last, span - first};
         const int margin = (span + 9) / 10;
         return {qBound(first, margin, last), qBound(first, span - margin, last)};
     }
@@ -118,8 +114,7 @@ private:
         const int next = qBound(low, value, high);
         if (next == before) return;
         if (dragging && original.isEmpty()) original = splitter()->saveState();
-        // Qt mirrors the handle's right edge; pos() is always its left.
-        moveSplitter(next + (mirrored() ? width() : 0));
+        moveSplitter(next);
         if (!dragging && position() != before) committed(splitter());
     }
     void center() { place(extent() / 2); }
@@ -131,12 +126,13 @@ private:
         if (!dragging)
             return;
         dragging = false;
+        page->removeEventFilter(this);
         // A constrained pair's visible sizes are not its preferred weights.
         // Restoring only the old pixel boundary would silently commit them.
         if (!original.isEmpty()) {
             splitter()->restoreState(std::exchange(original, QByteArray()));
             // restoreState doesn't notify the tab and space maps.
-            emit splitter()->splitterMoved(mirrored() ? extent() - position() : position(), 1);
+            emit splitter()->splitterMoved(position(), 1);
         }
     }
     bool eventFilter(QObject *, QEvent *event) override
@@ -175,6 +171,7 @@ private:
         start = position();
         origin = coordinate(event->globalPosition().toPoint());
         dragging = true;
+        page->installEventFilter(this);
     }
     void mouseMoveEvent(QMouseEvent *event) override
     {
@@ -190,6 +187,7 @@ private:
             return;
         }
         dragging = false;
+        page->removeEventFilter(this);
         original.clear();
         committed(splitter());
     }
@@ -242,6 +240,9 @@ public:
     Divider(Qt::Orientation axis, QWidget *page, std::function<void(QSplitter *)> committed)
         : QSplitter(axis), page(page), committed(std::move(committed))
     {
+        // Left and right in the shared tree, maps and placement reviews
+        // name physical sides, not the reading order of this window.
+        setLayoutDirection(Qt::LeftToRight);
         setAccessibleName(axis == Qt::Horizontal ? "Horizontal split" : "Vertical split");
         setChildrenCollapsible(false);
         setHandleWidth(8);
