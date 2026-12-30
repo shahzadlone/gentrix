@@ -2035,6 +2035,7 @@ private:
         if (table.isEmpty()) return;
         safeKeys = enabled;
         fence.keys->install(table);
+        launcherKeys();
         historyHelp();
         if (guide) guide->shortcutsChanged();
         restoreKeys->setVisible(enabled);
@@ -2366,6 +2367,7 @@ private:
         profileKeys = keyboard;
         restoreKeys->setEnabled(!profileKeys.isEmpty());
         if (!safeKeys) fence.keys->install(profileKeys);
+        launcherKeys();
         historyHelp();
         if (guide) guide->shortcutsChanged();
         profileWarning->hide();
@@ -2539,6 +2541,11 @@ private:
             } else return false;
             return true;
         }
+        if (command == "tab.picker") {
+            if (!create->isEnabled()) return false;
+            create->click();
+            return true;
+        }
         if (!fromTerminal) return false;
         if (command == "attention.next") {
             const auto layout = snapshot["layout"].toObject();
@@ -2574,11 +2581,9 @@ private:
             allocate({});
             return true;
         }
-        if (command == "tab.picker" || command == "tab.close") {
-            auto *action = command == "tab.picker" ? create : park;
-            if (!action->isEnabled())
-                return false;
-            action->click();
+        if (command == "tab.close") {
+            if (!park->isEnabled()) return false;
+            park->click();
             return true;
         }
         if (command.startsWith("tab."))
@@ -2776,15 +2781,19 @@ private:
                 fence.keys->cancel();
             }
         }
-        if (panel && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress ||
-                      event->type() == QEvent::KeyRelease || event->type() == QEvent::FocusOut ||
-                      event->type() == QEvent::Hide || event->type() == QEvent::InputMethod)) {
+        if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress ||
+            event->type() == QEvent::KeyRelease || event->type() == QEvent::FocusOut ||
+            event->type() == QEvent::Hide || event->type() == QEvent::InputMethod) {
             auto *widget = qobject_cast<QWidget *>(object);
-            if (widget && widget->window() == pages->window() && panel->isAncestorOf(widget)) {
-                if (event->type() != QEvent::KeyRelease && event->type() != QEvent::ShortcutOverride)
+            // A live page owns all its input, including literal mode and
+            // output review. The empty launcher is not a terminal page.
+            if (widget && widget->window() == pages->window() && (byId.isEmpty() || !pages->isAncestorOf(widget))) {
+                const bool inspector = panel && panel->isAncestorOf(widget);
+                if (inspector && event->type() != QEvent::KeyRelease && event->type() != QEvent::ShortcutOverride)
                     ++inspectorIntent;
+                const auto scope = inspector ? KeyTable::Scope::Inspector : KeyTable::Scope::Desk;
                 if ((event->type() == QEvent::FocusOut || event->type() == QEvent::Hide || !interacting()) &&
-                    fence.keys->inspectorEvent(widget, event)) return true;
+                    fence.keys->chromeEvent(widget, event, scope)) return true;
             }
         }
         // Menu dismissal and reparenting the anchor both emit focus changes.
@@ -2828,8 +2837,14 @@ private:
         last->setEnabled(!busy && previousTask());
     }
 
+    void launcherKeys()
+    {
+        fence.keys->setLauncher(ready && byId.isEmpty(), !readOnly && !storageBlocked, hostAllowed);
+    }
+
     void updateLauncher()
     {
+        launcherKeys();
         if (!ready || !byId.isEmpty()) {
             if (launcher)
                 launcher->hide();
@@ -3705,7 +3720,6 @@ private:
         const auto fault = data["storageFault"].toString();
         storageBlocked = !fault.isEmpty();
         spaceStatus->setCounts(byId.size(), localPanes, localHolds);
-        fence.keys->setLauncher(byId.isEmpty(), !readOnly && !storageBlocked);
         const auto count = data["temporaryCount"];
         temporary->setVisible(count.toInt() > 0 || (storageBlocked && !readOnly && count.isDouble()));
         updateLauncher();

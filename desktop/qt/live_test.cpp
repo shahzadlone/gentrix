@@ -8986,6 +8986,9 @@ private slots:
         QCOMPARE(item->text(0), QString("ctrl+b → z"));
         QCOMPARE(item->text(2), QString("Check"));
         QVERIFY(info->text().contains("Overrides pane.zoom") && info->text().contains("Files/Changes"));
+        filter->setText("tab.picker");
+        QCOMPARE(shortcuts->currentItem()->text(2), QString("Terminal + desk"));
+        QVERIFY(info->text().contains("empty spaces") && info->text().contains("text fields"));
         filter->setText("primary+k");
         QCOMPARE(shortcuts->currentItem()->text(0), QString("ctrl+shift+k"));
         filter->setText("reserve");
@@ -9677,6 +9680,13 @@ private slots:
             QCOMPARE(launcher->findChild<QPushButton *>(name)->isVisible(), panes[1] == "Recover");
         auto *holds = launcher->findChild<QPushButton *>("launcherParked");
         QVERIFY(holds && holds->isVisible() && holds->isEnabled());
+        if (panes[1] != "Recover") {
+            auto *keys = desk->findChild<QLabel *>("keyboardHelp");
+            QVERIFY(!keys->text().contains("New tab"));
+            holds->setFocus();
+            QTest::keyClick(holds, Qt::Key_T, Qt::AltModifier);
+            QVERIFY(!QApplication::activeModalWidget() && holds->hasFocus());
+        }
         QTest::keyClick(holds, Qt::Key_Space);
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();
@@ -14704,8 +14714,11 @@ private slots:
         QTRY_VERIFY(compareStaged->visibleRegion().boundingRect().contains(compareStaged->rect()));
         QTRY_VERIFY(!panel->findChild<QScrollArea *>("changesScroll")->horizontalScrollBar()->isVisible());
         QVERIFY(hideTests->visibleRegion().boundingRect().contains(hideTests->rect()));
-        filter()->setText("selected-A");
         filter()->setFocus();
+        QTest::keyClick(filter(), Qt::Key_T, Qt::AltModifier);
+        QVERIFY(filter()->hasFocus() && !QApplication::activeModalWidget());
+        QCOMPARE(filter()->text(), "t");
+        filter()->setText("selected-A");
         QTRY_COMPARE(selected("stagedRows", 1), "selected-A");
         for (int width : {1280, 640, 1280, 650, 1280}) {
             desk->resize(width, 770);
@@ -15677,6 +15690,24 @@ private slots:
         QVERIFY(!shell->hasFocus() && !launcher->findChild<QPushButton *>("launcherParked")->isVisible());
         auto *title = launcher->findChild<QLabel *>("launcherTitle");
         QVERIFY(title && title->text().contains(cold ? "Home" : "Fresh"));
+        auto *hint = desk->findChild<QLabel *>("keyboardHelp");
+        auto cancelPicker = [&](QWidget *owner, Qt::Key key, Qt::KeyboardModifiers modifiers) {
+            QTest::keyClick(owner, key, modifiers);
+            auto *picker = QApplication::activeModalWidget();
+            QVERIFY(picker && picker->objectName() == "toolPicker");
+            auto *query = picker->findChild<QLineEdit *>("toolQuery");
+            QTRY_VERIFY(query->hasFocus());
+            QTest::keyClick(query, Qt::Key_T, Qt::AltModifier);
+            QCOMPARE(query->text(), "t");
+            QTest::keyClick(query, Qt::Key_Escape);
+            QVERIFY(picker == QApplication::activeModalWidget() && query->text().isEmpty());
+            QTest::keyClick(query, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(owner->hasFocus());
+            QCOMPARE(pages->count(), 0);
+        };
         if (cold) {
             auto *notice = desk->findChild<QLabel *>("workspaceNotice");
             QVERIFY(notice->isVisible() && notice->text().contains("Nothing started"));
@@ -15684,6 +15715,10 @@ private slots:
             auto *header = desk->findChild<QPushButton *>("newTab");
             auto *repair = launcher->findChild<QPushButton *>("launcherSettings");
             QVERIFY(!header->isEnabled() && repair->isVisible());
+            QVERIFY(!hint->text().contains("New tab"));
+            repair->setFocus();
+            QTest::keyClick(repair, Qt::Key_T, Qt::AltModifier);
+            QVERIFY(!QApplication::activeModalWidget() && repair->hasFocus());
             if (!capture.isEmpty())
                 QVERIFY(desk->grab().save(capture + ".launcher-blocked.png", "PNG"));
             QTest::keyClick(repair, Qt::Key_Space);
@@ -15698,17 +15733,58 @@ private slots:
                 QCOMPARE(profile.write(text), text.size());
                 QVERIFY(profile.commit());
             };
-            publish("schema=1\n[workspace]\nauto_start=true\n");
+            publish("schema=1\n[workspace]\nauto_start=true\n[bindings]\n'alt+t'='tab.list'\n'alt+n'='tab.picker'\n");
             QTRY_VERIFY(shell->isVisible() && shell->isEnabled() && header->isEnabled() && !repair->isVisible());
+            QTRY_VERIFY(hint->text().contains("Alt+N  New tab") && !hint->text().contains("Alt+T"));
+            QVERIFY(!hint->text().contains("New space"));
+            look->setFocus();
+            QTest::keyClick(look, Qt::Key_T, Qt::AltModifier);
+            QVERIFY(!QApplication::activeModalWidget());
+            cancelPicker(look, Qt::Key_N, Qt::AltModifier);
+            if (QTest::currentTestFailed()) return;
+            publish("schema=1\n[bindings]\n'alt+t'='tab.list'\n'ctrl+b'='leader'\n'leader c'='tab.picker'\n'leader n'='tab.new'\n");
+            QTRY_VERIFY(hint->text().contains("Ctrl+B → C  New tab"));
+            QVERIFY(hint->text().contains("Alt+N  New space"));
+            auto *guide = desk->findChild<QLabel *>("leaderGuide");
+            QTest::keyClick(look, Qt::Key_B, Qt::ControlModifier);
+            QVERIFY(guide->isVisible() && guide->text().contains("tab.picker") && !guide->text().contains("tab.new"));
+            QTest::keyClick(look, Qt::Key_N);
+            QVERIFY(!guide->isVisible() && !QApplication::activeModalWidget() && hint->text().contains("Nothing sent"));
+            QTest::keyClick(look, Qt::Key_B, Qt::ControlModifier);
+            folder->setFocus();
+            QVERIFY(!guide->isVisible());
+            QTest::keyClick(folder, Qt::Key_C);
+            QVERIFY(!QApplication::activeModalWidget());
+            QTest::keyClick(folder, Qt::Key_B, Qt::ControlModifier);
+            cancelPicker(folder, Qt::Key_C, Qt::NoModifier);
+            if (QTest::currentTestFailed()) return;
             publish("schema=2\n");
             QTRY_VERIFY(!shell->isVisible() && !folder->isVisible() && !projects->isVisible());
             publish("schema=1\n[workspace]\nstartup='Browser'\n");
             QTRY_VERIFY(shell->isVisible() && shell->isEnabled());
+            QTRY_VERIFY(hint->text().contains("Alt+T  New tab"));
             QCOMPARE(pages->count(), 0);
             shell->setFocus();
             QTest::keyClick(shell, Qt::Key_Space);
         } else {
             QVERIFY(shell->isVisible() && folder->isVisible() && projects->isVisible());
+            QVERIFY(hint->text().contains("Alt+T  New tab"));
+            QVERIFY(desk->focusWidget());
+            cancelPicker(desk->focusWidget(), Qt::Key_T, Qt::AltModifier);
+            if (QTest::currentTestFailed()) return;
+            look->setFocus();
+            QInputMethodEvent ime("に", {}), finish;
+            QApplication::sendEvent(look, &ime);
+            QTest::keyClick(look, Qt::Key_T, Qt::AltModifier);
+            QVERIFY(!QApplication::activeModalWidget());
+            QApplication::sendEvent(look, &finish);
+            QKeyEvent repeat(QEvent::KeyPress, Qt::Key_T, Qt::AltModifier, {}, true);
+            QApplication::sendEvent(look, &repeat);
+            QKeyEvent composed(QEvent::KeyPress, Qt::Key_T, Qt::AltModifier, "に");
+            QApplication::sendEvent(look, &composed);
+            QVERIFY(!QApplication::activeModalWidget());
+            cancelPicker(look, Qt::Key_T, Qt::AltModifier);
+            if (QTest::currentTestFailed()) return;
             if (!capture.isEmpty())
                 QVERIFY(desk->grab().save(capture + ".launcher.png", "PNG"));
             for (auto *action : {look, projects, folder}) {

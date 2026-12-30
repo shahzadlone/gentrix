@@ -161,7 +161,7 @@ The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pan
 
 `tab.list` opens the current space’s tab list even when every tab fits. Escape returns to the originating pane if it is still visible.
 
-**New tab** or **Alt+T** (`tab.picker`) opens a chooser. **Terminal** offers a plain shell at Home, a reviewed folder or a project. **Task views** opens Files, Changes, Activity or Gents sessions without creating a tab. **`tab.new` starts a terminal immediately at Home**. Both launch shortcuts are unavailable in read-only windows.
+**New tab** or **Alt+T** (`tab.picker`) opens a chooser. Its shortcut also works on workspace controls outside text fields, even in an empty space. The empty-space footer shows your current binding. **Terminal** offers a plain shell at Home, a reviewed folder or a project. **Task views** opens Files, Changes, Activity or Gents sessions without creating a tab. **`tab.new` starts a terminal immediately at Home** and its shortcut works only in a focused terminal. Both launch shortcuts are unavailable in read-only windows.
 
 Search by name or description across all tools or inside one group. Down moves from search into the results; Up from the first choice returns to search. Release Enter to choose. Escape clears the search, then leaves the group, then closes the chooser. **All tools** goes straight back to the groups. In a narrow window the choices get focus first.
 

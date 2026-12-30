@@ -104,9 +104,10 @@ bool protectedInput(const QKeyEvent &event)
         || (mods == Qt::MetaModifier && (k == Qt::Key_C || k == Qt::Key_V));
 }
 
-bool projectToggle(const QString &command)
+bool chromeCommand(KeyTable::Scope scope, const QString &command)
 {
-    return command == "files.open" || command == "review.open";
+    return command == "tab.picker" ||
+           (scope == KeyTable::Scope::Inspector && (command == "files.open" || command == "review.open"));
 }
 
 QString legend(int key)
@@ -216,6 +217,7 @@ void KeyTable::install(const QJsonObject &keyboard)
     unavailable.clear();
     entries.clear();
     inspectorEntries.clear();
+    deskEntries.clear();
     timeout = keyboard["timeoutMs"].toInt();
     const auto prefix = legend(physical(keyboard["leader"].toString()));
     // Profile rules precede unclaimed defaults. Prefer a direct custom
@@ -249,7 +251,8 @@ void KeyTable::install(const QJsonObject &keyboard)
         }
         if (leaf) {
             entries.append(legend(key) + '\t' + command + (enabled ? "" : " (unavailable)"));
-            if (enabled && projectToggle(command)) inspectorEntries.append(entries.last());
+            if (enabled && chromeCommand(Scope::Inspector, command)) inspectorEntries.append(entries.last());
+            if (enabled && chromeCommand(Scope::Desk, command)) deskEntries.append(entries.last());
         }
     }
     guide = "Leader " + prefix + "   ·   Release, then choose within "
@@ -300,11 +303,20 @@ void KeyTable::message(const QString &text)
     timer.start(timeout);
 }
 
-void KeyTable::setLauncher(bool empty, bool canCreate)
+void KeyTable::setLauncher(bool empty, bool canCreate, bool hostAllowed)
 {
-    const QString next = !empty ? QString() : canCreate ?
-        "Ctrl+Shift+P  Search    ·    Alt+N  New space    ·    Tab  Explore actions    ·    Ctrl+Shift+W  Close window" :
-        "Ctrl+Shift+P  Search    ·    Tab  Explore actions    ·    Ctrl+Shift+W  Close window";
+    QString next;
+    if (empty) {
+        const auto picker = shortcut("tab.picker");
+        if (canCreate && hostAllowed && !picker.isEmpty()) next = picker + "  New tab    ·    ";
+        const auto windowKey = [this](QKeyCombination key) {
+            return !chromeBinding(key.toCombined(), Scope::Desk);
+        };
+        if (windowKey(Qt::CTRL | Qt::SHIFT | Qt::Key_P)) next += "Ctrl+Shift+P  Search    ·    ";
+        if (canCreate && windowKey(Qt::ALT | Qt::Key_N)) next += "Alt+N  New space    ·    ";
+        next += "Tab  Explore actions";
+        if (windowKey(Qt::CTRL | Qt::SHIFT | Qt::Key_W)) next += "    ·    Ctrl+Shift+W  Close window";
+    }
     if (launcher == next)
         return;
     launcher = next;
@@ -418,19 +430,26 @@ void KeyTable::repeatPress(QWidget *widget, const QKeyEvent &event)
         invoke(repeat);
 }
 
-bool KeyTable::inspectorEvent(QWidget *widget, QEvent *event)
+bool KeyTable::chromeBinding(int code, Scope scope) const
+{
+    const auto command = direct.value(code);
+    const auto &guide = scope == Scope::Inspector ? inspectorEntries : deskEntries;
+    return chromeCommand(scope, command) || (command == "leader" && !guide.isEmpty());
+}
+
+bool KeyTable::chromeEvent(QWidget *widget, QEvent *event, Scope scope)
 {
     if (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide) {
-        if (composingInspector == widget) composingInspector.clear();
+        if (composingChrome == widget) composingChrome.clear();
         cancel(widget);
         return false;
     }
     if (event->type() == QEvent::InputMethod) {
         cancel(widget);
-        composingInspector = static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty() ? nullptr : widget;
+        composingChrome = static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty() ? nullptr : widget;
         return false;
     }
-    if (composingInspector == widget || !widget->hasFocus() || widget->inherits("QLineEdit") ||
+    if (composingChrome == widget || !widget->hasFocus() || widget->inherits("QLineEdit") ||
         widget->inherits("QPlainTextEdit") || widget->inherits("QTextEdit")) return false;
     if (event->type() == QEvent::KeyRelease) {
         release(widget, *static_cast<QKeyEvent *>(event));
@@ -443,16 +462,13 @@ bool KeyTable::inspectorEvent(QWidget *widget, QEvent *event)
         cancel(widget);
         return false;
     }
-    if (!pending()) {
-        const auto command = direct.value(physical(key));
-        if (!projectToggle(command) && !(command == "leader" && !inspectorEntries.isEmpty())) return false;
-    }
+    if (!pending() && !chromeBinding(physical(key), scope)) return false;
     event->accept();
-    if (event->type() == QEvent::KeyPress && !key.isAutoRepeat()) press(widget, key, true);
+    if (event->type() == QEvent::KeyPress && !key.isAutoRepeat()) press(widget, key, scope);
     return true;
 }
 
-KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, bool inspector)
+KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope scope)
 {
     const auto key = event.key();
     if (const int mod = modifier(key)) {
@@ -476,9 +492,9 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, bool i
     if (second && !released)
         return Handled;
     const auto command = (second ? leaves : direct).value(code);
-    if (inspector && second && !projectToggle(command)) {
+    if (scope != Scope::Terminal && second && !chromeCommand(scope, command)) {
         reset();
-        message("Not an inspector shortcut · Nothing sent");
+        message(scope == Scope::Inspector ? "Not an inspector shortcut · Nothing sent" : "Not a desk shortcut · Nothing sent");
         return Handled;
     }
     if (!second && command.isEmpty())
@@ -491,7 +507,7 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, bool i
         released = false;
         heldKey = strokeId(event);
         deadline = QDeadlineTimer(timeout, Qt::PreciseTimer);
-        showGuide(inspector ? inspectorEntries : entries);
+        showGuide(scope == Scope::Terminal ? entries : scope == Scope::Inspector ? inspectorEntries : deskEntries);
         return Leader;
     }
     if (command == "leader.send")

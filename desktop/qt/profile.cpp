@@ -38,6 +38,7 @@
 #include <QTextDocument>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <utility>
 
 ProfileDraft::ProfileDraft()
@@ -518,7 +519,12 @@ private:
         const auto leader = keyboard["leader"].toString();
         const auto timeout = QString::number(keyboard["timeoutMs"].toInt() / 1000.0);
         int issues = 0;
-        for (const auto &value : keyboard["rules"].toArray()) {
+        const auto rules = keyboard["rules"].toArray();
+        const bool deskLeader = std::any_of(rules.begin(), rules.end(), [](const QJsonValue &value) {
+            const auto rule = value.toObject();
+            return rule["afterLeader"].toBool() && rule["action"] == "tab.picker" && rule["available"].toBool();
+        });
+        for (const auto &value : rules) {
             const auto rule = value.toObject();
             const auto action = rule["action"].toString();
             const auto origin = rule["origin"].toString();
@@ -533,10 +539,11 @@ private:
             for (const auto &warning : rule["warnings"].toArray())
                 notes << warning.toString();
             if (!shadow.isEmpty())
-                notes << "Overrides " + shadow + " in the focused terminal.";
+                notes << "Overrides " + shadow + " where this shortcut applies.";
+            const bool desk = action == "tab.picker" || (action == "leader" && deskLeader);
             const bool inspector = action == "files.open" || action == "review.open" || action == "leader";
             const auto state = !rule["available"].toBool() ? "Unavailable" : !notes.isEmpty() ? "Check" :
-                               origin == "window" ? "Window" : inspector ? "Terminal + panel" : "Terminal";
+                               origin == "window" ? "Window" : desk ? "Terminal + desk" : inspector ? "Terminal + panel" : "Terminal";
             issues += !notes.isEmpty();
             const QStringList columns{sequence, action, state, origin};
             auto *row = new QTreeWidgetItem(shortcuts, columns);
@@ -547,6 +554,7 @@ private:
             if (action == "leader.send")
                 notes << "Sends the original leader once to the same writer only.";
             const auto detail = source + "  ·  " + (origin == "window" ? "Window shortcut" :
+                desk ? "Terminal and workspace controls, including empty spaces, outside text fields, dialogs, Review and composition" :
                 inspector ? "Terminal and Files/Changes controls, outside text fields, Review and composition" :
                 "Focused terminal only, outside Review and composition") + "\n" + notes.join(' ');
             row->setData(0, Qt::UserRole, detail.trimmed());

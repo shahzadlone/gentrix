@@ -30,17 +30,18 @@ QString recordChord(const QKeyEvent &event, bool afterLeader, QString &reason);
 using TabBindings = QHash<int, QStringList>;
 using TabLegends = std::function<void(const TabBindings &all, const TabBindings &held)>;
 
-// Only the project toggles also work in the inspector. Literal bytes stay in the focused terminal;
-// a table change, new owner, IME or pointer gesture cancels the pending chord.
+// The desk can open the chooser; inspector controls can also switch panels.
+// Only the focused terminal owns literal bytes and program commands.
 class KeyTable final : public QObject {
 public:
     enum Result { Pass, Handled, Leader, Literal, Find };
+    enum class Scope { Terminal, Inspector, Desk };
     KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke, TabLegends legends);
     void install(const QJsonObject &keyboard);
-    void setLauncher(bool empty, bool canCreate);
+    void setLauncher(bool empty, bool canCreate, bool hostAllowed);
     bool claims(const QKeyEvent &event) const;
-    Result press(QWidget *widget, const QKeyEvent &event, bool inspector = false);
-    bool inspectorEvent(QWidget *widget, QEvent *event);
+    Result press(QWidget *widget, const QKeyEvent &event, Scope scope = Scope::Terminal);
+    bool chromeEvent(QWidget *widget, QEvent *event, Scope scope);
     void repeatPress(QWidget *widget, const QKeyEvent &event);
     void release(QWidget *widget, const QKeyEvent &event);
     void cancel(QWidget *widget = nullptr);
@@ -51,6 +52,7 @@ public:
 private:
     void message(const QString &text);
     void showGuide(const QStringList &entries);
+    bool chromeBinding(int code, Scope scope) const;
     void reset();
     void showModifiers(QWidget *widget, int modifiers);
     TabLegends legends;
@@ -68,8 +70,8 @@ private:
     QLabel *hint, *panel;
     const QString normal;
     QString launcher, guide, repeat;
-    QStringList entries, inspectorEntries;
-    QPointer<QWidget> composingInspector;
+    QStringList entries, inspectorEntries, deskEntries;
+    QPointer<QWidget> composingChrome;
     quint64 heldKey = 0;
     int timeout = 0, repeatCode = 0;
     bool released = false;
