@@ -3382,6 +3382,139 @@ private slots:
         QVERIFY(!apply->isVisible());
     }
 
+    void viewTextSize()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1080, 640);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *pane = desk->findChild<QWidget *>(panes.last());
+        auto *term = pane->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(term->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(term->document()->firstBlock().text().endsWith("tail"));
+        QCOMPARE(term->document()->firstBlock().text().size(), 240);
+        auto reader = makeDesk({panes.last()}, true);
+        reader->resize(660, 400);
+        reader->show();
+        QVERIFY(QTest::qWaitForWindowActive(reader.get()));
+        auto *other = reader->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(other->document()->firstBlock().text().endsWith("tail"));
+        other->setFocus();
+        auto *inspect = reader->findChild<QToolButton *>("sizeControl");
+        QTest::keyClick(inspect, Qt::Key_Space);
+        auto *size = QApplication::activeModalWidget();
+        QVERIFY(size && !size->findChild<QPushButton *>("sizeRequest")->isEnabled());
+        auto *text = size->findChild<QSpinBox *>("viewTextSize");
+        text->setFocus();
+        QTest::keyClick(text, Qt::Key_Up);
+        QCOMPARE(other->font().pixelSize(), 15);
+        QCOMPARE(term->font().pixelSize(), 14);
+        QTest::keyClick(size, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        term->setFocus();
+        const auto visible = [term] {
+            const auto rect = term->cursorRect();
+            const auto *bar = term->horizontalScrollBar();
+            QVERIFY2(term->viewport()->rect().contains(rect.center()),
+                     qPrintable(QString("At %1 px: caret %2,%3 in %4×%5, horizontal %6 of %7")
+                         .arg(term->font().pixelSize()).arg(rect.x()).arg(rect.y()).arg(term->viewport()->width())
+                         .arg(term->viewport()->height()).arg(bar->value()).arg(bar->maximum())));
+        };
+        visible();
+        const auto wheel = [term, &visible](int delta, Qt::ScrollPhase phase = Qt::NoScrollPhase) {
+            auto *view = term->viewport();
+            const auto at = view->rect().center();
+            QWheelEvent event(at, view->mapToGlobal(at), {}, QPoint(0, delta), Qt::NoButton,
+                              Qt::ControlModifier, phase, false);
+            QApplication::sendEvent(view, &event);
+            visible();
+        };
+        QInputMethodEvent composition("a", {}), cancel;
+        QApplication::sendEvent(term, &composition);
+        wheel(120);
+        QCOMPARE(term->font().pixelSize(), 14);
+        QApplication::sendEvent(term, &cancel);
+        wheel(60, Qt::ScrollBegin);
+        wheel(0, Qt::ScrollEnd);
+        wheel(60);
+        QCOMPARE(term->font().pixelSize(), 14);
+        wheel(-60);
+        wheel(-60);
+        QCOMPARE(term->font().pixelSize(), 13);
+        wheel(-1440);
+        QCOMPARE(term->font().pixelSize(), 8);
+        for (int i = 0; i < 5; ++i) wheel(1440);
+        QCOMPARE(term->font().pixelSize(), 64);
+        wheel(-1440);
+        wheel(-1440);
+        wheel(-1440);
+        QCOMPARE(term->font().pixelSize(), 28);
+        QCOMPARE(other->font().pixelSize(), 15);
+        visible();
+        QTest::keyClick(term, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(term, Qt::Key_End);
+        for (int i = 0; i < 4; ++i) QTest::keyClick(term, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(term->textCursor().selectedText(), "tail");
+        wheel(240);
+        QCOMPARE(term->font().pixelSize(), 30);
+        QCOMPARE(term->textCursor().selectedText(), "tail");
+        visible();
+        // The selection is not a command to jump back to the caret when
+        // this reader has deliberately panned to a different column.
+        auto *pan = term->horizontalScrollBar();
+        pan->setValue(900);
+        const auto leftColumn = [&] { return term->cursorForPosition(QPoint(1, 6)).positionInBlock(); };
+        const int original = leftColumn();
+        QVERIFY(original > 40 && original < 60);
+        desk->resize(960, 530);
+        QTRY_VERIFY(term->viewport()->width() < 790);
+        QTRY_COMPARE(leftColumn(), original);
+        inspect = pane->findChild<QToolButton *>("sizeControl");
+        QTest::keyClick(inspect, Qt::Key_Space);
+        auto *privateSize = QApplication::activeModalWidget()->findChild<QSpinBox *>("viewTextSize");
+        privateSize->setValue(40);
+        QTRY_VERIFY(qAbs(leftColumn() - original) <= 1);
+        privateSize->setValue(30);
+        QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Escape);
+        QTRY_VERIFY(qAbs(leftColumn() - original) <= 1);
+        QCOMPARE(term->textCursor().selectedText(), "tail");
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto dir = qEnvironmentVariable("XDG_CONFIG_HOME") + "/gentrix";
+        QVERIFY(QDir().mkpath(dir));
+        QSaveFile profile(dir + "/gentrix.toml");
+        QVERIFY(profile.open(QIODevice::WriteOnly));
+        const QByteArray changed = "schema=1\n[appearance]\nsize=18\n[navigation]\ntabs='detailed_maps'\n";
+        QCOMPARE(profile.write(changed), changed.size());
+        QVERIFY(profile.commit());
+        auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        QTRY_COMPARE(tab->iconSize(), QSize(64, 36));
+        QCOMPARE(term->font().pixelSize(), 30);
+        QTest::keyClick(pane->findChild<QToolButton *>("sizeControl"), Qt::Key_Space);
+        size = QApplication::activeModalWidget();
+        QVERIFY(size && !size->findChild<QPushButton *>("sizeApply")->isEnabled());
+        auto *reset = size->findChild<QPushButton *>("resetViewText");
+        QVERIFY(reset->isEnabled() && reset->text().contains("18 px"));
+        QCOMPARE(size->findChild<QSpinBox *>("viewTextSize")->value(), 30);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(size->grab().save(capture + ".view-zoom.png", "PNG"));
+        reset->setFocus();
+        QTest::keyClick(reset, Qt::Key_Space);
+        QCOMPARE(term->font().pixelSize(), 18);
+        QVERIFY(!reset->isEnabled());
+        QCOMPARE(term->textCursor().selectedText(), "tail");
+        QTest::keyClick(size, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        term->setFocus();
+        QTest::keyClick(term, Qt::Key_Escape);
+        QTRY_VERIFY(term->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(term, "!");
+        QTRY_VERIFY(term->toPlainText().contains("confirmed"));
+    }
+
     void independentSizing()
     {
         auto editor = makeDesk({panes.first()}, false);
@@ -3496,6 +3629,16 @@ private slots:
         follow->setFocus();
         QTest::keyClick(follow, Qt::Key_Space);
         QVERIFY(follow->isChecked());
+        auto *local = dialog->findChild<QSpinBox *>("viewTextSize");
+        local->setValue(28);
+        QCOMPARE(screen->font().pixelSize(), 28);
+        QCOMPARE(writer->font().pixelSize(), 14);
+        QCOMPARE(QSize(columns->value(), rows->value()), fitted);
+        QVERIFY(!apply->isEnabled());
+        fit->click();
+        QVERIFY(columns->value() < fitted.width() && rows->value() < fitted.height());
+        dialog->findChild<QPushButton *>("resetViewText")->click();
+        QCOMPARE(screen->font().pixelSize(), 14);
         close();
         activate(desk.get());
         const auto sizes = branch->sizes();
@@ -7505,6 +7648,9 @@ private slots:
         wheel(view, start, 60);
         wheel(view, start, 60);
         wheel(view, end, -120);
+        const auto originalSize = screen->font().pixelSize();
+        wheel(view, start, 120, Qt::ControlModifier);
+        QCOMPARE(screen->font().pixelSize(), originalSize);
         auto *bar = screen->verticalScrollBar();
         QVERIFY(bar->maximum() > 0);
         wheel(bar, bar->rect().center(), -120);
@@ -7553,6 +7699,8 @@ private slots:
         screen->setFocus();
         QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, start);
         wheel(view, start, -120);
+        wheel(view, start, 120, Qt::ControlModifier);
+        QCOMPARE(screen->font().pixelSize(), originalSize + 1);
         bar->setValue(0);
         {
             auto other = makeDesk({panes.last()}, true);
@@ -22113,6 +22261,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "negotiatedKeys"});
     if (test.panes.size() == 2 && test.panes.first() == "--rectangle")
         return QTest::qExec(&test, QStringList{app.applicationName(), "cellRectangles"});
+    if (test.panes.size() == 2 && test.panes.first() == "--view-zoom")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "viewTextSize"});
     if (test.panes.size() == 2 && test.panes.first() == "--wide-caret")
         return QTest::qExec(&test, QStringList{app.applicationName(), "wideCaret"});
     if (test.panes.size() == 2 && test.panes.first() == "--capture")

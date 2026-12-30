@@ -36,6 +36,7 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollBar>
 #include <QHash>
 #include <QtEndian>
@@ -155,12 +156,15 @@ public:
         setAcceptDrops(false);
         setLineWrapMode(NoWrap);
         setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-        setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        sizing->setType(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         setCursorWidth(0);
         connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &Terminal::clearTraces);
         connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, &Terminal::clearTraces);
         for (auto *bar : {horizontalScrollBar(), verticalScrollBar()})
-            connect(bar, &QScrollBar::actionTriggered, this, [this] { pendingReturn.reset(); });
+            connect(bar, &QScrollBar::actionTriggered, this, [this] {
+                pendingReturn.reset();
+                resizeAnchor.reset();
+            });
         connect(resume, &QPushButton::clicked, this, [this] {
             if (recovery) return recovery();
             if (frame.state == GX_ERROR)
@@ -1078,11 +1082,7 @@ private:
 
     void applyType()
     {
-        // Reflow this view in place, including held output. A font change is
-        // never a divider commit or a request to resize the shared terminal.
-        const auto &next = scene->type().font;
-        if (next != font())
-            setFont(next);
+        sizing->setType(scene->type().font);
     }
 
     bool traceAllowed() const
@@ -1323,16 +1323,39 @@ private:
     void wheelEvent(QWheelEvent *event) override
     {
         pendingReturn.reset();
-        if (pointer.wheel(event, livePointer())) {
+        const bool live = livePointer();
+        if (pointer.wheel(event, live)) {
+            zoomRemainder = 0;
             event->accept();
             return;
         }
-        QPlainTextEdit::wheelEvent(event);
+        if (event->modifiers() == Qt::ControlModifier) {
+            // Don't let Qt's read-only document zoom bypass our view size,
+            // or turn an unmappable program wheel into a local gesture.
+            event->accept();
+            if ((pointer.active() && live) || event->buttons() || selecting || !preedit.isEmpty() || fence.composing) {
+                zoomRemainder = 0;
+                return;
+            }
+            const int delta = qBound(-1440, event->angleDelta().y(), 1440);
+            if (event->phase() == Qt::ScrollBegin || (delta && (delta < 0) != (zoomRemainder < 0)))
+                zoomRemainder = 0;
+            zoomRemainder += delta;
+            if (const int steps = zoomRemainder / 120) sizing->stepText(steps);
+            zoomRemainder = event->phase() == Qt::ScrollEnd ? 0 : zoomRemainder % 120;
+            return;
+        }
+        zoomRemainder = 0;
+        if (event->modifiers() & Qt::ControlModifier)
+            QAbstractScrollArea::wheelEvent(event);
+        else
+            QPlainTextEdit::wheelEvent(event);
     }
 
     void resetInput()
     {
         pointer.cancel();
+        zoomRemainder = 0;
         clearTraces();
         ++epoch;
         down.clear();
@@ -1469,6 +1492,29 @@ private:
         dialog->open();
     }
 
+    void resizeEvent(QResizeEvent *event) override
+    {
+        // When a scrollbar appears Qt can temporarily collapse the other
+        // range to zero. Preserve a deliberate pan, or keep a visible live
+        // caret on screen as the viewport narrows.
+        auto *bar = horizontalScrollBar();
+        if (!resizeAnchor && shown) {
+            const bool follow = !review->isChecked() && frame.cursor_y >= 0 &&
+                                QRect(QPoint(), event->oldSize()).contains(cursorRect().center());
+            if (follow || bar->value()) resizeAnchor = ResizeAnchor{bar->value(), follow};
+        }
+        QPlainTextEdit::resizeEvent(event);
+        if (!resizeAnchor) return;
+        if (resizeAnchor->follow && !review->isChecked()) {
+            if (!viewport()->rect().contains(programCell())) ensureCursorVisible();
+        } else {
+            bar->setValue(resizeAnchor->left);
+        }
+        // A still visible bar with a zero range is about to hide. That
+        // changes the viewport again, sometimes after an intervening paint.
+        if (bar->maximum() || !bar->isVisible()) resizeAnchor.reset();
+    }
+
     bool viewportEvent(QEvent *event) override
     {
         if (event->type() == QEvent::Resize || event->type() == QEvent::GrabMouse ||
@@ -1482,8 +1528,10 @@ private:
 
     bool event(QEvent *event) override
     {
-        if (event->type() == QEvent::Hide)
+        if (event->type() == QEvent::Hide) {
+            resizeAnchor.reset();
             hideReader();
+        }
         if (event->type() == QEvent::ScreenChangeInternal || event->type() == QEvent::FontChange ||
             event->type() == QEvent::GrabMouse || event->type() == QEvent::WindowDeactivate ||
             event->type() == QEvent::Hide
@@ -1894,6 +1942,9 @@ private:
     QString ownerMessage;
     QHash<quint64, quint16> down; // zero for local gestures with no guest release
     int preeditCursor = 0;
+    int zoomRemainder = 0;
+    struct ResizeAnchor { int left; bool follow; };
+    std::optional<ResizeAnchor> resizeAnchor;
     uint64_t epoch = 0;
     bool resetting = false;
     bool selecting = false;

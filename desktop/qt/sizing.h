@@ -18,6 +18,8 @@ public:
     ~SizeControl() override;
     void project(GxView *view, const GxFrame &frame, bool held);
     void commitDivider();
+    void setType(const QFont &type);
+    void stepText(int steps);
     bool controlling() const { return fd >= 0; }
     bool owns(const QString &sample) const { return controlling() && !generation.isEmpty() && generation == sample; }
 
@@ -26,6 +28,7 @@ private:
     bool available() const;
     void openDialog();
     void createDialog();
+    void applyText(int pixels);
     void refresh();
     void updateChoice();
     void choose(QSize size);
@@ -52,6 +55,10 @@ private:
     QSize confirmed, requested, queued;
     bool warning = false;
 
+    QFont profileType;
+    int localPixels = 0; // Zero follows the profile, including subsequent changes.
+    QSpinBox *textSize = nullptr;
+    QPushButton *resetText = nullptr;
     QDialog *dialog = nullptr;
     QLabel *actual, *hint, *status;
     QSpinBox *columns, *rows;

@@ -3,12 +3,15 @@
 
 #include <QCheckBox>
 #include <QDialog>
+#include <QFontInfo>
 #include <QFontMetricsF>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollBar>
+#include <QSignalBlocker>
 #include <QSocketNotifier>
 #include <QSpinBox>
 #include <QTextDocument>
@@ -92,6 +95,56 @@ void SizeControl::project(GxView *source, const GxFrame &frame, bool review)
     refresh();
 }
 
+void SizeControl::setType(const QFont &type)
+{
+    profileType = type;
+    applyText(localPixels);
+}
+
+void SizeControl::stepText(int steps)
+{
+    const int current = QFontInfo(screen->font()).pixelSize();
+    const int next = qBound(8, current + steps, 64);
+    if (next != current) applyText(next);
+}
+
+void SizeControl::applyText(int pixels)
+{
+    localPixels = pixels;
+    auto next = profileType;
+    if (pixels) next.setPixelSize(pixels);
+    if (next != screen->font()) {
+        // No wrap: the vertical scroll value is a row, not a pixel count.
+        // Keep the left edge of the text in view unless following the caret.
+        auto *horizontal = screen->horizontalScrollBar();
+        const auto left = horizontal->value(), top = screen->verticalScrollBar()->value();
+        const bool following = (!held || screen->textCursor().hasSelection()) &&
+                               screen->viewport()->rect().contains(screen->cursorRect().center());
+        const auto advance = [this] { return QFontMetricsF(screen->font(), screen->viewport()).horizontalAdvance('M'); };
+        const auto unit = left && !following ? advance() : 0;
+        screen->setFont(next);
+        // QPlainTextEdit lays out long blocks lazily. Measure the new caret
+        // before clamping a scroll offset against the new horizontal range.
+        const auto cursor = screen->cursorRect();
+        if (following) {
+            if (!screen->viewport()->rect().contains(cursor.center()))
+                screen->ensureCursorVisible();
+            const int overflow = screen->cursorRect().left() + screen->fontMetrics().horizontalAdvance('M') -
+                                 screen->viewport()->width();
+            if (overflow > 0) horizontal->setValue(horizontal->value() + overflow);
+        } else {
+            screen->verticalScrollBar()->setValue(top);
+            horizontal->setValue(unit > 0 ? qRound(left * advance() / unit) : left);
+        }
+    }
+    if (textSize) {
+        const QSignalBlocker guard(textSize);
+        textSize->setValue(QFontInfo(next).pixelSize());
+        resetText->setText(QString("Use profile (%1 px)").arg(QFontInfo(profileType).pixelSize()));
+        resetText->setEnabled(localPixels != 0);
+    }
+}
+
 void SizeControl::openDialog()
 {
     if (!dialog)
@@ -136,6 +189,23 @@ void SizeControl::createDialog()
         return widget;
     };
     label("Pane " + pane);
+    auto *local = new QHBoxLayout;
+    auto *caption = new QLabel("Text in this &view");
+    textSize = new QSpinBox;
+    textSize->setObjectName("viewTextSize");
+    textSize->setRange(8, 64);
+    textSize->setSuffix(" px");
+    textSize->setKeyboardTracking(false);
+    caption->setBuddy(textSize);
+    resetText = button("resetViewText", {});
+    local->addWidget(caption);
+    local->addWidget(textSize, 1);
+    local->addWidget(resetText);
+    box->addLayout(local);
+    label("Text size changes only this view. It does not resize the shared grid below.");
+    applyText(localPixels);
+    connect(textSize, &QSpinBox::valueChanged, this, &SizeControl::applyText);
+    connect(resetText, &QPushButton::clicked, this, [this] { applyText(0); });
     actual = label({});
     actual->setObjectName("sizeActual");
     label("One view can control the terminal size for everyone. Taking control does not resize the terminal "
@@ -181,7 +251,7 @@ void SizeControl::createDialog()
     buttons->addWidget(apply);
     buttons->addWidget(closeButton);
     box->addLayout(buttons);
-    dialog->resize(520, 410);
+    dialog->resize(520, 490);
 
     connect(request, &QPushButton::clicked, this, &SizeControl::requestControl);
     connect(release, &QPushButton::clicked, this, [this] { submit({0, 0}); });

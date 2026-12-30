@@ -1046,6 +1046,29 @@ assert os.read(0, 64) == b'fresh'
     def test_stale_paste_review_cannot_acknowledge_the_next_interruption(self):
         self.interrupted_paste('race')
 
+    def test_text_zoom_is_private_while_reviewing_a_240_column_terminal(self):
+        pane = self.cli('open', '--grid', '240x32', '--', '/usr/bin/python3', '-c', r'''
+import os, signal, tty
+tty.setraw(0)
+signal.signal(signal.SIGWINCH, lambda *_: os._exit(33))
+os.write(1, b'x' * 236 + b'tail')
+assert os.read(0, 64) == b'!'
+assert os.get_terminal_size(0) == (240, 32)
+os.write(1, b'\r\nconfirmed')
+''')
+        initial = self.status(pane)
+        config = self.root / 'zoom config'
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', XDG_CONFIG_HOME=str(config))
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--view-zoom', pane], cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        final = self.status(pane)
+        self.assertEqual(final['grants']['size'], initial['grants']['size'])
+        self.assertEqual(final['grants']['writer']['generation'], '1')
+        self.assertEqual((config / 'gentrix/gentrix.toml').read_text(),
+                         "schema=1\n[appearance]\nsize=18\n[navigation]\ntabs='detailed_maps'\n")
+
     def test_independent_size_control_and_committed_divider(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, signal, tty
@@ -1358,7 +1381,7 @@ os.write(1, b'\x1b[?1002l\r\ndone')
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual((self.root / 'typed').read_bytes(),
                          b'\x1b[<16;1;1M\x1b[<36;6;2M\x1b[<0;6;2m'
-                         b'\x1b[<64;1;1M\x1b[<65;6;2M'
+                         b'\x1b[<64;1;1M\x1b[<65;6;2M\x1b[<80;1;1M'
                          b'\x1b[<1;1;1M\x1b[<1;1;1m\x1b[<2;1;1M\x1b[<2;1;1m!')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
