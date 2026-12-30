@@ -184,8 +184,13 @@ public:
                     });
                 };
             }
-            controls = new TerminalControls(this, view, sizing,
-                access == Access::TemporaryObserve || access == Access::TemporaryWrite, std::move(release));
+            const bool temporary = access == Access::TemporaryObserve || access == Access::TemporaryWrite;
+            controls = new TerminalControls(this, view, sizing, temporary, std::move(release), [this] {
+                // Delivery uncertainty fences this connection permanently. Checking an
+                // interruption in a live desk must not relax that input fence.
+                return isVisible() && !observer && !recovery && !requesting && !this->review->isChecked() &&
+                       (canRequest() || frame.state == GX_VIEW || frame.state == GX_FINISHED);
+            });
         });
         connect(copyButton, &QPushButton::clicked, this, &Terminal::previewCopy);
         selectionScroll.setInterval(45);
@@ -730,7 +735,7 @@ private:
         if (!traceAllowed())
             clearTraces();
         const bool held = review->isChecked();
-        if (controls && !writable()) controls->lostWriter();
+        if (controls) controls->modeChanged(writable());
         sizing->project(view, frame, held || bool(draining) || requesting || bool(recovery));
         setAttribute(Qt::WA_InputMethodEnabled, writable() && !held);
         if (hasFocus())

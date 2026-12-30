@@ -323,7 +323,9 @@ Keep the keeper running. Preserve the state directory, fix the underlying storag
 
 For scripts, `gentrix paste PANE` requires plain mode. `gentrix paste PANE --bracketed` requires bracketed mode. Supply UTF-8 on stdin. A mode mismatch refuses the paste. A stalled or interrupted write can leave a prefix in the application: inspect before typing again. No payload is automatically resent.
 
-An interrupted paste blocks new writers and parking. Inspect the application read-only and use `gentrix paste-status PANE` to see the confirmed byte count and writer generation. Once framing has drained and the previous writer is gone, `gentrix ack-paste PANE WRITER_GENERATION` acknowledges that interruption. It neither undoes text nor inserts the missing suffix.
+An interrupted paste blocks new writers and parking. **Do not paste again.** Inspect the program read-only. Open the terminal’s **Read-only** button to see the reported byte count and writer generation. Wait for the program to drain framing and for the previous writer to disconnect, then **Refresh**. In an editable desk outside Review, confirm your inspection and choose **Acknowledge interruption**. This clears that interruption only: it does not undo text, insert the missing suffix or request input. A view with uncertain delivery stays read-only. If the reply is lost, refresh to inspect the result rather than repeating the action.
+
+From the CLI, use `gentrix paste-status PANE [--target JSON]` and `gentrix ack-paste PANE WRITER_GENERATION [--target JSON]`. Supply the exact `target` object from `gentrix controls PANE` to reject a different job even if it has the same writer generation.
 
 ### Identify the right job
 

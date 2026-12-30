@@ -21,8 +21,10 @@ QString grantLine(const QString &name, const QJsonObject &grant, bool here)
 }
 }
 
-TerminalControls::TerminalControls(QWidget *parent, GxView *view, SizeControl *sizing, bool temporary, Release release)
-    : QDialog(parent), view(view), sizing(sizing), temporary(temporary), release(std::move(release))
+TerminalControls::TerminalControls(QWidget *parent, GxView *view, SizeControl *sizing, bool temporary, Release release,
+                                   std::function<bool()> canAcknowledge)
+    : QDialog(parent), view(view), sizing(sizing), temporary(temporary), release(std::move(release)),
+      canAcknowledge(std::move(canAcknowledge))
 {
     setAttribute(Qt::WA_WindowPropagation);
     setAttribute(Qt::WA_DeleteOnClose);
@@ -44,7 +46,7 @@ TerminalControls::TerminalControls(QWidget *parent, GxView *view, SizeControl *s
     evidence = label("controlEvidence");
     box->addStretch();
     notice = label("controlNotice");
-    clean = new QCheckBox("I finished or cleared any draft in the program");
+    clean = new QCheckBox;
     clean->setObjectName("controlClean");
     box->addWidget(clean);
     auto *buttons = new QHBoxLayout;
@@ -52,7 +54,9 @@ TerminalControls::TerminalControls(QWidget *parent, GxView *view, SizeControl *s
     refresh->setObjectName("refreshControls");
     apply = new QPushButton("Release input");
     apply->setObjectName("releaseInput");
-    for (auto *button : {refresh, apply}) {
+    ack = new QPushButton("Acknowledge interruption");
+    ack->setObjectName("ackPaste");
+    for (auto *button : {refresh, apply, ack}) {
         button->setAutoDefault(false);
         buttons->addWidget(button);
     }
@@ -63,7 +67,11 @@ TerminalControls::TerminalControls(QWidget *parent, GxView *view, SizeControl *s
     box->addLayout(buttons);
     connect(close, &QPushButton::clicked, this, &QDialog::reject);
     connect(refresh, &QPushButton::clicked, this, &TerminalControls::sample);
-    connect(clean, &QCheckBox::toggled, apply, &QPushButton::setEnabled);
+    connect(clean, &QCheckBox::toggled, this, [this](bool checked) {
+        apply->setEnabled(checked && !owner.isEmpty());
+        ack->setEnabled(checked && !interruption.isEmpty());
+    });
+    connect(ack, &QPushButton::clicked, this, &TerminalControls::acknowledge);
     connect(apply, &QPushButton::clicked, this, &TerminalControls::yieldInput);
     sample();
     open();
@@ -77,15 +85,31 @@ QJsonObject TerminalControls::scope() const
     return QJsonDocument::fromJson(QByteArray::fromRawData(reinterpret_cast<const char *>(buffer), n)).object();
 }
 
-void TerminalControls::sample()
+void TerminalControls::resetChoice()
 {
     owner.clear();
+    interruption.clear();
     clean->setChecked(false);
     clean->hide();
-    apply->hide();
-    apply->setEnabled(false);
+    for (auto *button : {apply, ack}) {
+        button->setEnabled(false);
+        button->hide();
+    }
+}
+
+QStringList TerminalControls::pinned(QStringList command) const
+{
+    const QString pane = target["pane"].toString();
+    command.insert(1, temporary ? "temporary:" + pane : pane);
+    command << "--target" << QString::fromUtf8(QJsonDocument(target).toJson(QJsonDocument::Compact));
+    return command;
+}
+
+void TerminalControls::sample()
+{
+    resetChoice();
     evidence->clear();
-    const auto target = scope()["target"].toObject();
+    target = scope()["target"].toObject();
     if (target.isEmpty()) {
         notice->setText("Waiting for the first verified screen. Refresh to check again.");
         return;
@@ -94,9 +118,7 @@ void TerminalControls::sample()
     identity->setText("Pane " + pane + " · Occupant " + target["occupant"].toString() + "\nRun " + target["run"].toString());
     refresh->setEnabled(false);
     notice->setText("Checking the original terminal…");
-    fetch(this, {"controls", temporary ? "temporary:" + pane : pane, "--target",
-                 QString::fromUtf8(QJsonDocument(target).toJson(QJsonDocument::Compact))},
-          [this](const QJsonObject &data) { offer(data); });
+    fetch(this, pinned({"controls"}), [this](const QJsonObject &data) { offer(data); });
 }
 
 void TerminalControls::offer(const QJsonObject &data)
@@ -109,7 +131,7 @@ void TerminalControls::offer(const QJsonObject &data)
     const auto valid = [](const QJsonObject &grant) {
         return (grant["owner"].isNull() || grant["owner"].isString()) && grant["generation"].isString();
     };
-    if (local.isEmpty() || data["target"] != local["target"] || !valid(input) || !valid(size) ||
+    if (data["target"] != target || local["target"] != target || !valid(input) || !valid(size) ||
         grid["cols"].toInt() <= 0 || grid["rows"].toInt() <= 0 || !data["eof"].isBool()) {
         notice->setText("No verified sample. The original terminal may have changed or disconnected. No controls changed.");
         return;
@@ -130,53 +152,86 @@ void TerminalControls::offer(const QJsonObject &data)
         text += clear ? "\n\nPaste · No interruption reported" : paste["pending"].toBool() ? "\n\nPaste pending" : "\n\nPaste state unknown";
     }
     evidence->setText(text);
-    if (data["eof"].toBool()) {
-        notice->setText("Output closed. This review does not restart the program.");
+    if (!stopped.isEmpty() && paste["pending"] == false && input["owner"].isNull() &&
+        stopped["generation"] == input["generation"] && canAcknowledge()) {
+        interruption = stopped["generation"].toString();
+        notice->setText("The program may have received part of the paste. Acknowledging removes this block on new writers and parking. It does not undo, resend or request input.");
+        clean->setText("I inspected the program after this interruption");
+        clean->show();
+        ack->show();
+    } else if (paste["pending"].toBool()) {
+        notice->setText("Paste delivery or framing is pending. Do not resend. Refresh after the program drains input.");
     } else if (!clear) {
-        notice->setText("Do not resend a paste. Inspect the program and check gentrix paste-status before changing writers.");
+        notice->setText("Do not resend. Inspect the program. Once the writer is gone, check again in a connected, editable desk outside Review.");
+    } else if (data["eof"].toBool()) {
+        notice->setText("Output closed. This review does not restart the program.");
     } else if (!writer) {
         notice->setText("Input and size are independent. A request cannot take control from another view. This check changes neither.");
     } else if (!local["idle"].toBool() || !release) {
         notice->setText("Finish pending input and leave Review before releasing. Reopen to check again.");
     } else {
         owner = input["owner"].toString();
+        clean->setText("I finished or cleared any draft in the program");
         notice->setText("Release lets another view request input. It does not erase typed text, stop the job or release size control. Gentrix cannot verify a draft inside the program.");
         clean->show();
         apply->show();
     }
 }
 
-void TerminalControls::lostWriter()
+void TerminalControls::modeChanged(bool writable)
 {
-    if (owner.isEmpty() || releasing) return;
-    owner.clear();
-    clean->setChecked(false);
-    clean->hide();
-    apply->hide();
+    if (sending || ((owner.isEmpty() || writable) && (interruption.isEmpty() || canAcknowledge()))) return;
+    resetChoice();
     notice->setText("Input control changed. Refresh to inspect the current owner.");
+}
+
+void TerminalControls::acknowledge()
+{
+    if (sending || interruption.isEmpty() || !clean->isChecked()) return;
+    if (QApplication::activeModalWidget() != this || !canAcknowledge() || scope()["target"] != target) {
+        resetChoice();
+        notice->setText("Terminal changed. Nothing submitted. Refresh to check again.");
+        return;
+    }
+    // Never use a newly sampled generation as authority for this gesture.
+    const auto args = pinned({"ack-paste", interruption});
+    sending = true;
+    resetChoice();
+    refresh->setEnabled(false);
+    notice->setText("Waiting for acknowledgment… If you close now, check the result before acting again.");
+    fetch(this, args, [this](const QJsonObject &result) {
+        sending = false;
+        refresh->setEnabled(true);
+        evidence->clear();
+        const auto refused = result["refused"].toString();
+        if (result.size() == 1 && result["accepted"].isObject() && result["accepted"].toObject().isEmpty())
+            notice->setText("Interruption acknowledged. No input requested or resent. Refresh to check the current writer.");
+        else if (refused == "busy" || refused == "stale")
+            notice->setText("Acknowledgment refused. The interruption or owner changed. Refresh and inspect again.");
+        else
+            notice->setText("Acknowledgment unconfirmed. Nothing retried. Refresh to check paste state before acting again.");
+    });
 }
 
 void TerminalControls::yieldInput()
 {
     const auto local = scope();
-    if (QApplication::activeModalWidget() != this || releasing || owner.isEmpty() || !clean->isChecked() ||
+    if (QApplication::activeModalWidget() != this || sending || owner.isEmpty() || !clean->isChecked() ||
         local["writer"] != owner || !local["idle"].toBool()) {
-        lostWriter();
+        modeChanged(false);
         return;
     }
-    releasing = true;
+    sending = true;
     refresh->setEnabled(false);
     clean->setEnabled(false);
     apply->setEnabled(false);
     notice->setText("Waiting for confirmation of input release…");
     release([dialog = QPointer<TerminalControls>(this)](bool ok) {
         if (!dialog) return;
-        dialog->owner.clear();
-        dialog->releasing = false;
+        dialog->sending = false;
         dialog->refresh->setEnabled(true);
-        dialog->clean->hide();
+        dialog->resetChoice();
         dialog->clean->setEnabled(true);
-        dialog->apply->hide();
         dialog->evidence->clear();
         dialog->notice->setText(ok ? "Input released. Other views must request their own grant. Refresh to check ownership."
                                   : "Release not confirmed. Check ownership and delivery before continuing. Nothing retried.");

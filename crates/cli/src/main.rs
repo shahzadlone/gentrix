@@ -187,7 +187,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix controls PANE [--target JSON]  (read-only input, size and paste observations)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
-  gentrix paste-status PANE | ack-paste PANE WRITER_GENERATION\n\
+  gentrix paste-status PANE [--target JSON] | ack-paste PANE WRITER_GENERATION [--target JSON]\n\
   gentrix reports PANE [--target JSON]  (private OSC 7501 claims, not verified requests)\n\
   gentrix history PANE [FRAME START COUNT] [--target JSON]\n\
   gentrix link PANE FRAME ROW COLUMN [--target JSON]  (inspect only; row -1 is the latest history row)\n\
@@ -1092,16 +1092,16 @@ fn run() -> io::Result<()> {
                     }
                     println!("{data}");
                 }
-                ("paste-status", []) | ("ack-paste", [_]) => {
-                    let action = match options {
-                        [value] => Action::AcknowledgePaste {
+                (name @ ("paste-status" | "ack-paste"), args) => {
+                    let action = match (name, pinned(target, args)?) {
+                        ("paste-status", []) => Action::PasteStatus { target },
+                        ("ack-paste", [value]) => Action::AcknowledgePaste {
                             target,
                             generation: Revision(value.parse().map_err(|_| invalid())?),
                         },
-                        _ => Action::PasteStatus { target },
+                        _ => return Err(invalid()),
                     };
-                    let outcome = tabs::checked(&mut client, action)?;
-                    println!("{}", serde_json::to_string(&outcome)?);
+                    print_outcome(client.request(action)?)?;
                 }
                 ("pressure", args) if pinned(target, args)?.is_empty() => {
                     resources::pressure(&mut client, Some(target))?;

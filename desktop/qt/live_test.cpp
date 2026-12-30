@@ -2844,6 +2844,105 @@ private slots:
         QTRY_VERIFY(terminal->toPlainText().contains("ab"));
     }
 
+    void acknowledgePaste()
+    {
+        const auto mode = panes[1];
+        const QString capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *leaf = desk->findChild<QWidget *>(panes.last());
+        auto *screen = leaf->findChild<QPlainTextEdit *>();
+        auto *request = leaf->findChild<QPushButton *>("resumeInput");
+        auto *status = leaf->findChild<QToolButton *>("status");
+        QTRY_VERIFY(screen->toPlainText().contains("ready"));
+        if (mode == "native") {
+            QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+            screen->setFocus();
+            QApplication::clipboard()->setText(QString(65536, 'x'));
+            QTest::keyClick(screen, Qt::Key_Insert, Qt::ShiftModifier);
+            QTRY_VERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+            QVERIFY(!request->isVisible());
+        } else {
+            QTRY_VERIFY(request->isVisible());
+        }
+        status->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "terminalControls");
+        auto *ack = dialog->findChild<QPushButton *>("ackPaste");
+        auto *confirm = dialog->findChild<QCheckBox *>("controlClean");
+        auto *notice = dialog->findChild<QLabel *>("controlNotice");
+        auto *evidence = dialog->findChild<QLabel *>("controlEvidence");
+        auto *refresh = dialog->findChild<QPushButton *>("refreshControls");
+        QTRY_VERIFY(evidence->text().contains("Paste interrupted"));
+        if (mode == "native") {
+            QVERIFY(!ack->isVisible() && !confirm->isVisible());
+            QVERIFY(notice->text().contains("framing is pending"));
+            QFile drain("drain");
+            QVERIFY(drain.open(QFile::WriteOnly));
+            drain.close();
+            QTRY_VERIFY(screen->toPlainText().contains("drained-1"));
+            refresh->click();
+        }
+        QTRY_VERIFY2(ack->isVisible(), qPrintable(notice->text()));
+        QVERIFY(!ack->isEnabled() && !ack->isDefault() && !confirm->isChecked());
+        QVERIFY(!dialog->findChild<QPushButton *>("releaseInput")->isVisible());
+        confirm->click();
+        QVERIFY(ack->isEnabled());
+        refresh->click();
+        QVERIFY(!confirm->isChecked() && !ack->isEnabled());
+        QTRY_VERIFY(ack->isVisible());
+        confirm->setFocus();
+        QTest::keyClick(confirm, Qt::Key_Space);
+        QVERIFY(ack->isEnabled());
+        ack->setFocus();
+        if (!capture.isEmpty() && mode == "native") QVERIFY(dialog->grab().save(capture + ".paste-ack.png", "PNG"));
+        if (mode == "race") {
+            QFile notify;
+            QVERIFY(notify.open(stdout, QIODevice::WriteOnly));
+            notify.write("paste-reviewed\n");
+            notify.flush();
+            QTRY_VERIFY_WITH_TIMEOUT(screen->toPlainText().contains("drained-2"), 8000);
+            QVERIFY(evidence->text().contains("Generation 1") && !evidence->text().contains("Generation 2"));
+        }
+        QTest::keyPress(ack, Qt::Key_Space);
+        QTest::keyRelease(ack, Qt::Key_Space);
+        QVERIFY(!ack->isVisible() && !refresh->isEnabled());
+        if (mode == "lost") {
+            bool dropped = false;
+            for (auto *client : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (client->arguments().value(0) != "ack-paste") continue;
+                client->closeReadChannel(QProcess::StandardOutput);
+                dropped = true;
+            }
+            QVERIFY(dropped);
+        }
+        QTRY_VERIFY(refresh->isEnabled());
+        const auto expected = mode == "lost" ? "Acknowledgment unconfirmed" :
+                              mode == "race" ? "Acknowledgment refused" : "Interruption acknowledged";
+        QVERIFY2(notice->text().startsWith(expected), qPrintable(notice->text()));
+        QVERIFY(!ack->isVisible() && evidence->text().isEmpty());
+        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        if (mode == "race") {
+            QVERIFY(evidence->text().contains("Paste interrupted") && evidence->text().contains("Generation 2"));
+            QVERIFY(ack->isVisible() && !ack->isEnabled() && !confirm->isChecked());
+        } else {
+            QVERIFY(evidence->text().contains("No interruption reported"));
+            QVERIFY(evidence->text().contains("Input · No owner · Generation 1"));
+            QVERIFY(!ack->isVisible());
+        }
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        if (mode == "native") {
+            QVERIFY(!request->isVisible());
+            QTest::keyClicks(screen, "must-not-send");
+        }
+    }
+
     void terminalOwnership()
     {
         const QString capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -2893,6 +2992,7 @@ private slots:
             if (QTest::currentTestFailed()) return;
             QVERIFY(evidence->text().contains("Paste interrupted") && evidence->text().contains("of 65536 bytes"));
             QVERIFY(!apply->isVisible() && !clean->isVisible());
+            QVERIFY(!dialog->findChild<QPushButton *>("ackPaste")->isVisible());
             if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".controls-paste.png", "PNG"));
             return;
         }
@@ -18862,6 +18962,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedLayout"});
     }
+    if (test.panes.size() == 3 && test.panes.first() == "--ack-paste")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "acknowledgePaste"});
     if (test.panes.size() == 3 && test.panes.first() == "--controls")
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalOwnership"});
     if (test.panes.size() == 3 && test.panes.first() == "--sizing") {

@@ -84,7 +84,15 @@ assert os.read(0, 32) == b'fresh'
             print('read', file=f)
         until(watcher, b'drained')
         self.cli('send', pane, data=b'wrong', failure='Busy')
-        self.cli('ack-paste', pane, receipt['generation'])
+        target = controls['target']
+        address = 'task:' + json.loads(self.cli('address', pane))['task']
+        stale = json.dumps(dict(target, run='4' * 32))
+        self.cli('paste-status', address, '--target', stale, failure='Stale')
+        self.cli('ack-paste', address, receipt['generation'], '--target', stale, failure='Stale')
+        pinned = ('--target', json.dumps(target))
+        self.assertEqual(json.loads(self.cli('paste-status', address, *pinned))['paste_state'],
+                         dict(pending=False, interrupted=receipt))
+        self.assertEqual(json.loads(self.cli('ack-paste', address, receipt['generation'], *pinned)), {'accepted': {}})
         self.assertEqual(json.loads(self.cli('controls', pane))['paste'], dict(pending=False, interrupted=None))
         self.cli('ack-paste', pane, receipt['generation'], failure='Stale')
         self.cli('send', pane, data=b'fresh')

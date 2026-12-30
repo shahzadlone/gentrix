@@ -640,23 +640,72 @@ with open('received', 'wb', buffering=0) as log:
         self.assertEqual(ui.returncode, 0, output.decode())
         self.assertEqual(json.loads(self.cli('list')), [])
 
-    def test_observer_controls_explain_an_interrupted_paste_without_acknowledging_it(self):
+    def interrupted_paste(self, mode):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
-import os, signal, tty
+import os, sys, time, tty
 tty.setraw(0)
 os.write(1, b'\x1b[?2004hready')
-signal.pause()
-''')
+for i in range(1, int(sys.argv[1]) + 1):
+    gate = 'drain' if i == 1 else 'again'
+    while not os.path.exists(gate): time.sleep(.01)
+    received = bytearray()
+    while not received.endswith(b'\x1b[201~'):
+        received.extend(os.read(0, 4096))
+    with open(f'received-{i}', 'wb') as log: log.write(received)
+    os.write(1, f'drained-{i}'.encode())
+assert os.read(0, 64) == b'fresh'
+''', '2' if mode == 'race' else '1')
         self.cli('wait-output', pane, '3', '--screen', 'ready')
-        self.cli('paste', pane, '--bracketed', data=b'x' * 65536, failure='paste stopped after')
-        before = self.cli('controls', pane)
+
+        def interrupt(i):
+            self.cli('paste', pane, '--bracketed', data=b'x' * 65536, failure='paste stopped after')
+            (self.root / ('drain' if i == 1 else 'again')).touch()
+            self.cli('wait-output', pane, '3', '--screen', f'drained-{i}')
+            sample = json.loads(self.cli('controls', pane))
+            self.assertFalse(sample['paste']['pending'])
+            self.assertEqual(sample['paste']['interrupted']['generation'], str(i))
+            return sample
+
+        if mode != 'native':
+            before = interrupt(1)
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([self.bin / 'gentrix-qt-test', '--controls', 'paste', pane],
-               cwd=self.root, env=env, check=True, timeout=15)
-        self.assertEqual(self.cli('controls', pane), before)
-        self.cli('send', pane, data=b'wrong', failure='Busy')
+        args = [self.bin / 'gentrix-qt-test', '--controls' if mode == 'paste' else '--ack-paste', mode, pane]
+        ui = sp.Popen(args, cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        if mode == 'race':
+            runtime.until(ui.stdout.fileno(), b'paste-reviewed')
+            self.cli('ack-paste', pane, '1', '--target', json.dumps(before['target']))
+            before = interrupt(2)
+        output, _ = ui.communicate(timeout=15)
+        self.assertEqual(ui.returncode, 0, output.decode())
+        sample = json.loads(self.cli('controls', pane))
+        if mode in ('paste', 'race'):
+            self.assertEqual(sample, before)
+            self.cli('send', pane, data=b'wrong', failure='Busy')
+            self.cli('ack-paste', pane, sample['paste']['interrupted']['generation'])
+        else:
+            self.assertEqual(sample['paste'], dict(pending=False, interrupted=None))
+            self.assertEqual(sample['grants']['writer'], dict(generation='1', owner=None))
+        for i in range(1, 3 if mode == 'race' else 2):
+            received = (self.root / f'received-{i}').read_bytes()
+            self.assertTrue(0 < len(received) - 12 < 65536)
+            self.assertEqual(received, b'\x1b[200~' + b'x' * (len(received) - 12) + b'\x1b[201~')
+        self.cli('send', pane, data=b'fresh')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+
+    def test_observer_controls_explain_an_interrupted_paste_without_acknowledging_it(self):
+        self.interrupted_paste('paste')
+
+    def test_native_paste_acknowledgment_waits_for_framing_and_never_restores_the_uncertain_writer(self):
+        self.interrupted_paste('native')
+
+    def test_lost_paste_acknowledgment_requires_inspection_without_replaying(self):
+        self.interrupted_paste('lost')
+
+    def test_stale_paste_review_cannot_acknowledge_the_next_interruption(self):
+        self.interrupted_paste('race')
 
     def test_independent_size_control_and_committed_divider(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
