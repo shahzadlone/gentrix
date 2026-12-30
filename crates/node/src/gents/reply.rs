@@ -109,23 +109,7 @@ fn project(key: GentsMessageKey, doc: &str, envelope: Envelope) -> Result<GentsR
     {
         return Err(IdentityChanged);
     }
-    let terminal = match request.lifecycle_state.as_str() {
-        "completed" | "interrupted" | "superseded" | "dead" | "failed" => true,
-        "workspaceBindingPending"
-        | "pending"
-        | "claimed"
-        | "processing"
-        | "waitingForBackend"
-        | "resumingBackend" => false,
-        _ => return Err(InvalidResponse),
-    };
-    if request
-        .terminalized_at
-        .as_deref()
-        .is_some_and(|s| !terminal || !identifier(s))
-    {
-        return Err(InvalidResponse);
-    }
+    let terminal = history::terminal(&request.lifecycle_state, request.terminalized_at.as_deref())?;
     let selection = output.kind;
     let message = match selection {
         Selection::TerminalNoMessage | Selection::TerminalMessage if !terminal => {

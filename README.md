@@ -435,6 +435,8 @@ After **Inspect exact session**, choose **Request history** or use `gentrix gent
 
 Rows are newest by creation time, with request ID breaking ties, **not** execution or queue order. The default window holds 64 matches. `limited: true` means more records were observed. The session’s own request count is read separately and can differ. Pending is not a request for human approval. An unavailable reader never counts as an empty history.
 
+`gentrix gents updates SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]` adds `update.documentId` and `update.terminalizedAt` to each request in that window. The timestamp is absent (`null`) when not recorded. A finish can mean interruption or failure, not just success. This requires the separate `gents.updates` capability; it neither reads a reply nor marks anything read.
+
 **Ctrl+F** in Gents sessions, Request history or Pending queue searches the current metadata snapshot, not message text or omitted history. Down or Enter selects a visible match; Escape clears the filter first. Hiding a selected row drops its actions. Refresh keeps the filter. Queue positions always refer to the full order; clear the filter and select a message again before reviewing a move.
 
 When refreshing a Gents list, the first visible record keeps its place if it still matches, even if new rows arrived above it or the selected record is offscreen. Reading position is separate from selection. A missing record never hands its actions to the next row.

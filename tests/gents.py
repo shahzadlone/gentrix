@@ -206,6 +206,14 @@ class Gents(runtime.LocalDesk):
         window = json.loads(self.cli(*read, '--limit', '2'))
         self.assertEqual(window['requests'], page['requests'][:2])
         self.assertTrue(window['limited'])
+        updates = json.loads(self.cli('gents', 'updates', json.dumps(a), '--limit', '2'))
+        docs = [row.pop('update') for row in updates['requests']]
+        self.assertEqual(updates, window)
+        self.assertEqual(len({doc['documentId'] for doc in docs}), 2)
+        self.assertTrue(all(doc['terminalizedAt'] is None for doc in docs))
+        before, = json.loads(self.cli('gents', 'updates', json.dumps(b)))['requests']
+        self.assertEqual(before['requestId'], other)
+        self.assertIsNone(before['update']['terminalizedAt'])
         # Change lifecycle through the issuer, not through the read-only view.
         self.query('utils', 'debug', 'request', 'interrupt', other, '--node-did', b['nodeDid'], '--output', 'json')
         end = time.monotonic() + 5
@@ -215,12 +223,18 @@ class Gents(runtime.LocalDesk):
             if row['lifecycle'] == 'interrupted':
                 break
             self.assertLess(time.monotonic(), end, row)
+        after, = json.loads(self.cli('gents', 'updates', json.dumps(b)))['requests']
+        stamp = after.pop('update')
+        self.assertEqual(after, row)
+        self.assertEqual(stamp['documentId'], before['update']['documentId'])
+        self.assertTrue(stamp['terminalizedAt'])
         sp.run([CLI, 'sessions', 'fork', '--from', 'b', '--at-user-turn', '0', '--requester-did', b['requesterDid'],
                 '--node-did', b['nodeDid'], '--home', self.runtime, '--graphql', ENDPOINT], env=self.env, cwd=self.root,
                stdin=sp.DEVNULL, stdout=sp.DEVNULL, check=True, timeout=8)
         child, = [s['scope'] for s in json.loads(self.cli('gents', 'list'))['sessions'] if s['scope']['sessionId'] not in scopes]
         empty = json.loads(self.cli('gents', 'requests', json.dumps(child)))
         self.assertEqual(empty, dict(scope=child, sessionCount='0', limited=False, requests=[]))
+        self.assertEqual(json.loads(self.cli('gents', 'updates', json.dumps(child))), empty)
         runtime.stop(self.server)
         self.assertEqual(json.loads(self.cli(*read, failure='RuntimeUnavailable')), {'refused': 'runtime_unavailable'})
 
@@ -412,6 +426,9 @@ class Gents(runtime.LocalDesk):
         rows = json.loads(self.cli('gents', 'requests', pin))['requests']
         row, = [r for r in rows if r['requestId'] == ident]
         self.assertNotIn('content', row)
+        evidence, = json.loads(self.cli('gents', 'updates', pin))['requests']
+        self.assertEqual(evidence.pop('update'), dict(documentId=doc, terminalizedAt=meta['terminalized_at']))
+        self.assertEqual(evidence, row)
         command = ['gents', 'reply', pin, ident, row['createdAt']]
         owner = json.loads(self.cli('tabs'))['layout']['instance']
         guard = ['--instance', owner['boot'], owner['keeper']]

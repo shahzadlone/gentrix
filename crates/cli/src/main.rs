@@ -108,6 +108,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix diagnostics review DIRECTORY | diagnostics save DIRECTORY REVIEW  (offline; reviewed redacted JSON on stdin)\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
+  gentrix gents updates SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (include document and completion evidence)\n\
   gentrix gents inbox [--instance BOOT KEEPER]  (all local open agent questions, no text)\n\
   gentrix gents attention [--instance BOOT KEEPER]  (inbox questions array on stdin; local snoozes only)\n\
   gentrix gents snooze SECONDS REV --instance BOOT KEEPER | gents restore-question REV --instance BOOT KEEPER\n\
@@ -606,7 +607,7 @@ fn run() -> io::Result<()> {
                         _ => Action::GentsUsage(key),
                     }
                 }
-                [verb, value, rest @ ..] if verb == "requests" => {
+                [verb, value, rest @ ..] if verb == "requests" || verb == "updates" => {
                     let limit = match rest {
                         [] => GENTS_REQUEST_LIMIT,
                         [flag, n] if flag == "--limit" => n
@@ -621,6 +622,7 @@ fn run() -> io::Result<()> {
                     Action::GentsRequests {
                         scope: serde_json::from_str(value)?,
                         limit,
+                        updates: verb == "updates",
                     }
                 }
                 _ => return Err(invalid()),
@@ -707,8 +709,16 @@ fn run() -> io::Result<()> {
                     }
                     print_private(&body)?;
                 }
-                Outcome::GentsHistory(page) if verb == "requests" => {
-                    println!("{}", serde_json::to_string(&page)?)
+                Outcome::GentsHistory(page) if matches!(verb, "requests" | "updates") => {
+                    if page.scope != serde_json::from_str::<GentsScope>(&args[1])?
+                        || page
+                            .requests
+                            .iter()
+                            .any(|r| r.update.is_some() != (verb == "updates"))
+                    {
+                        return Err(invalid());
+                    }
+                    print_private(&page)?;
                 }
                 Outcome::Gents(view)
                     if (verb == "list" && !view.exact)

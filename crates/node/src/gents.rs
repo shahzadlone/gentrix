@@ -98,6 +98,7 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
             Action::GentsRequests {
                 scope,
                 limit: 1..=GENTS_REQUEST_LIMIT,
+                ..
             } => Some(scope.as_ref()),
             Action::GentsMessage(key)
             | Action::GentsReply(key)
@@ -136,9 +137,9 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
                 let page = queue::read(&reader, session)?;
                 Ok(Outcome::GentsQueue(Box::new(page)))
             }
-            Action::GentsRequests { limit, .. } => {
+            Action::GentsRequests { limit, updates, .. } => {
                 let session = view.sessions.pop().ok_or(SessionUnavailable)?;
-                let page = history::requests(&reader, session, limit)?;
+                let page = history::requests(&reader, session, limit, updates)?;
                 Ok(Outcome::GentsHistory(Box::new(page)))
             }
             Action::GentsTools(key) => {

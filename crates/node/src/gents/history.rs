@@ -23,12 +23,33 @@ struct Physical {
     execution_origin: Option<String>,
     claimed_at: Option<String>,
     retry_count: Option<u64>,
+    #[serde(rename = "_docID")]
+    document_id: Option<String>,
+    terminalized_at: Option<String>,
+}
+
+pub(super) fn terminal(lifecycle: &str, stamp: Option<&str>) -> Result<bool, GentsIssue> {
+    let terminal = match lifecycle {
+        "completed" | "interrupted" | "superseded" | "dead" | "failed" => true,
+        "workspaceBindingPending"
+        | "pending"
+        | "claimed"
+        | "processing"
+        | "waitingForBackend"
+        | "resumingBackend" => false,
+        _ => return Err(InvalidResponse),
+    };
+    if stamp.is_some_and(|s| !terminal || !identifier(s)) {
+        return Err(InvalidResponse);
+    }
+    Ok(terminal)
 }
 
 pub(super) fn requests(
     reader: &Reader,
     session: GentsSession,
     limit: u8,
+    updates: bool,
 ) -> Result<GentsHistory, GentsIssue> {
     let scope = session.scope;
     let filter = serde_json::json!({
@@ -37,47 +58,55 @@ pub(super) fn requests(
     })
     .to_string();
     // One extra row distinguishes a filled window from confirmed omission.
-    let page: Page = reader.query(
-        &[
-            "utils",
-            "data",
-            "query",
-            "find",
-            "--collection",
-            "AgentRequest",
-            "--allow-collection",
-            "AgentRequest",
-            "--filter",
-            &filter,
-            "--limit",
-            &(limit + 1).to_string(),
-            "--order",
-            r#"[{"created_at":"DESC"},{"request_id":"ASC"}]"#,
-            "--field",
-            "node_did",
-            "--field",
-            "agent_did",
-            "--field",
-            "requester_did",
-            "--field",
-            "session_id",
-            "--field",
-            "request_id",
-            "--field",
-            "created_at",
-            "--field",
-            "lifecycle_state",
-            "--field",
-            "admission_kind",
-            "--field",
-            "execution_origin",
-            "--field",
-            "claimed_at",
-            "--field",
-            "retry_count",
-        ],
-        RuntimeUnavailable,
-    )?;
+    let count = (limit + 1).to_string();
+    let args = [
+        "utils",
+        "data",
+        "query",
+        "find",
+        "--collection",
+        "AgentRequest",
+        "--allow-collection",
+        "AgentRequest",
+        "--filter",
+        &filter,
+        "--limit",
+        &count,
+        "--order",
+        r#"[{"created_at":"DESC"},{"request_id":"ASC"}]"#,
+        "--field",
+        "node_did",
+        "--field",
+        "agent_did",
+        "--field",
+        "requester_did",
+        "--field",
+        "session_id",
+        "--field",
+        "request_id",
+        "--field",
+        "created_at",
+        "--field",
+        "lifecycle_state",
+        "--field",
+        "admission_kind",
+        "--field",
+        "execution_origin",
+        "--field",
+        "claimed_at",
+        "--field",
+        "retry_count",
+        "--field",
+        "_docID",
+        "--field",
+        "terminalized_at",
+    ];
+    let fields = if updates {
+        &args[..]
+    } else {
+        &args[..args.len() - 4]
+    };
+    let page: Page = reader.query(fields, RuntimeUnavailable)?;
     let limit = usize::from(limit);
     if page.truncated {
         return Err(Limit);
@@ -89,7 +118,15 @@ pub(super) fn requests(
         return Err(InvalidResponse);
     }
     let mut seen = HashSet::with_capacity(page.results.len());
+    let mut documents = HashSet::new();
     for row in &page.results {
+        if updates {
+            let id = row.document_id.as_deref().ok_or(InvalidResponse)?;
+            if !identifier(id) || !documents.insert(id) {
+                return Err(InvalidResponse);
+            }
+            terminal(&row.lifecycle_state, row.terminalized_at.as_deref())?;
+        }
         if row.node_did != scope.node_did
             || row.agent_did != scope.agent_did
             || row.requester_did != scope.requester_did
@@ -127,6 +164,13 @@ pub(super) fn requests(
             lifecycle: r.lifecycle_state,
             claimed_at: r.claimed_at,
             retries: r.retry_count.map(Revision),
+            update: r
+                .document_id
+                .filter(|_| updates)
+                .map(|document_id| GentsUpdate {
+                    document_id,
+                    terminalized_at: r.terminalized_at,
+                }),
         })
         .collect();
     Ok(GentsHistory {

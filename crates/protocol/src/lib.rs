@@ -552,6 +552,8 @@ pub enum Action {
     GentsRequests {
         scope: Box<GentsScope>,
         limit: u8,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        updates: bool,
     },
     Observe {
         tab: Option<TabId>,

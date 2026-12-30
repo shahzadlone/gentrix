@@ -53,6 +53,16 @@ pub struct GentsRequest {
     pub lifecycle: String,
     pub claimed_at: Option<String>,
     pub retries: Option<Revision>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update: Option<GentsUpdate>,
+}
+
+/// Only negotiated update reads expose a native document and its finish stamp.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsUpdate {
+    pub document_id: String,
+    pub terminalized_at: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
