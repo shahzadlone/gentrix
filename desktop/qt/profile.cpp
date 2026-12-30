@@ -28,6 +28,8 @@
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStringDecoder>
@@ -291,8 +293,11 @@ public:
         safe->setEnabled(bool(overrideKeys.change));
         if (overrideKeys.change)
             connect(safe, &QCheckBox::toggled, this, std::move(overrideKeys.change));
-        keyBox->addWidget(safe);
-        auto *keyScope = new QLabel("Takes effect immediately. The table and edits below still refer to the profile.");
+        auto *recovery = new QHBoxLayout;
+        recovery->addWidget(safe, 1);
+        recovery->addWidget(resetKey);
+        keyBox->addLayout(recovery);
+        auto *keyScope = new QLabel("Built-in mode is immediate. Reset edits the draft only. The table shows the profile.");
         keyScope->setWordWrap(true);
         keyBox->addWidget(keyScope);
         shortcutSearch->setObjectName("shortcutSearch");
@@ -325,12 +330,34 @@ public:
         connect(editTimers, &QPushButton::clicked, this, [edit] { edit(editRecovery); });
         connect(customize, &QPushButton::clicked, this, [edit] { edit(editAppearance); });
         keyBox->addWidget(shortcuts, 1);
-        keyBox->addWidget(shortcutInfo);
+        auto *details = new QScrollArea;
+        details->setFrameShape(QFrame::NoFrame);
+        details->setWidgetResizable(true);
+        details->setFixedHeight(3 * shortcutInfo->fontMetrics().lineSpacing() + 4);
+        details->setAccessibleName("Shortcut scope and warnings");
+        shortcutInfo->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        details->setWidget(shortcutInfo);
+        keyBox->addWidget(details);
+        resetKey->setToolTip("Remove just the selected profile chord from the draft and review the resulting shortcuts.");
+        connect(resetKey, &QPushButton::pressed, this, [this] { pressedChord = selectedChord(); });
+        connect(resetKey, &QPushButton::clicked, this, [this] {
+            const auto chord = std::exchange(pressedChord, QString());
+            if (chord.isEmpty() || chord != selectedChord()) return;
+            const auto bytes = draftBytes();
+            if (!bytes) return;
+            const QJsonArray rows{QJsonObject{{"chord", chord}, {"action", "remove"}}};
+            run({"shortcuts", "stage", "merge", "-"}, QJsonDocument(QJsonObject{
+                {"source", QString::fromUtf8(*bytes)}, {"rows", rows}
+            }).toJson(QJsonDocument::Compact));
+        });
         tabs->addTab(keyboard, "Shortcuts");
         connect(shortcutSearch, &QLineEdit::textChanged, this, &Profile::filterShortcuts);
-        connect(shortcuts, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *row) {
+        connect(shortcuts, &QTreeWidget::currentItemChanged, this, [this, details](QTreeWidgetItem *row) {
             shortcutInfo->setText(row ? row->data(0, Qt::UserRole).toString() : "No matching shortcuts");
+            details->verticalScrollBar()->setValue(0);
         });
+        connect(shortcuts, &QTreeWidget::currentItemChanged, this, &Profile::updateResetKey);
+        connect(shortcuts, &QTreeWidget::itemSelectionChanged, this, &Profile::updateResetKey);
         right->addWidget(tabs, 3);
         right->addWidget(new QLabel("Local readiness"));
         readiness->setReadOnly(true);
@@ -347,6 +374,7 @@ public:
         connect(search, &QLineEdit::textChanged, this, &Profile::filterKeys);
         connect(source, &QPlainTextEdit::textChanged, this, [this] {
             discardPlan();
+            updateResetKey();
             status->setText("Draft changed · Review again before applying.");
         });
         connect(source, &ProfileDraft::failed, this, [this](const QString &message) {
@@ -390,9 +418,26 @@ private:
             QDialog::reject();
     }
 
+    QString selectedChord() const
+    {
+        const auto *row = shortcuts->currentItem();
+        if (busy || isRollback() || shortcutRevision != source->revision() || !row || !row->isSelected() || row->isHidden())
+            return {};
+        // Use the portable source, never its Linux expansion or the label
+        // of the command it displaced. List keys have their own editor.
+        return row->data(0, Qt::UserRole + 2).toString();
+    }
+
+    void updateResetKey()
+    {
+        pressedChord.clear();
+        resetKey->setEnabled(!selectedChord().isEmpty());
+    }
+
     void controls()
     {
         const bool ready = !busy && !current.isEmpty();
+        updateResetKey();
         source->setReadOnly(!ready || isRollback());
         importGroups->setEnabled(ready && !isRollback());
         importFile->setEnabled(ready && !isRollback());
@@ -440,6 +485,7 @@ private:
                 first = row;
         }
         shortcuts->setCurrentItem(first);
+        updateResetKey();
         if (!first)
             shortcutInfo->setText("No matching shortcuts");
     }
@@ -505,6 +551,7 @@ private:
                 "Focused terminal only, outside Review and composition") + "\n" + notes.join(' ');
             row->setData(0, Qt::UserRole, detail.trimmed());
             row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
+            if (origin == "profile") row->setData(0, Qt::UserRole + 2, source);
         }
         const auto lists = keyboard["lists"].toObject();
         for (auto scope = lists.begin(); scope != lists.end(); ++scope) {
@@ -565,6 +612,7 @@ private:
     {
         if (token.isEmpty())
             return;
+        if (!isRollback()) shortcutRevision.reset();
         token.clear();
         reviewed.clear();
         editors->setCurrentWidget(source);
@@ -642,12 +690,13 @@ private:
     void run(QStringList args, const QByteArray &input = {}, std::optional<Resolution> resolution = {})
     {
         const bool comparing = args.first() == "compare";
+        const bool resetting = args.first() == "shortcuts";
         const bool planning = args.first() == "plan";
         const bool restore = planning && args.last() == "--previous";
         saving = args.first() == "apply" || args.first() == "rollback";
         busy = true;
         controls();
-        status->setText(comparing ? "Comparing draft with disk…" : planning ? "Preparing review…" :
+        status->setText(resetting ? "Checking the selected shortcut…" : comparing ? "Comparing draft with disk…" : planning ? "Preparing review…" :
                         saving ? "Applying reviewed profile…" : "Reading profile…");
         // Escape can close the dialog during a read. A child QProcess
         // destructor can emit finished after the editor has been deleted.
@@ -669,7 +718,7 @@ private:
             if (error == QProcess::FailedToStart)
                 fail("Could not start the adjacent gentrix client: " + proc->errorString());
         });
-        connect(proc, &QProcess::finished, this, [this, proc, comparing, planning, restore, input,
+        connect(proc, &QProcess::finished, this, [this, proc, comparing, planning, restore, resetting, input,
                                                    resolution, revision = source->revision()]
                 (int code, QProcess::ExitStatus result) {
             if (code || result != QProcess::NormalExit) {
@@ -685,6 +734,15 @@ private:
                 return resolveConflict(data, revision);
             const auto text = data["source"].toString();
             const auto bytes = text.toUtf8();
+            if (resetting) {
+                if (!isVisible()) return;
+                if (source->revision() != revision) return fail("Draft changed · Review again before resetting a key.");
+                if (bytes.isEmpty() || bytes.size() > maxBytes || !data["keyboard"].toObject()["rules"].isArray())
+                    return fail("Incomplete shortcut proposal. Draft unchanged.");
+                discardPlan();
+                setDraft(text, bytes);
+                return review();
+            }
             if (!data["source"].isString() || bytes.size() > maxBytes || !data["intent"].isObject() ||
                 !data["origins"].isObject() || !data["readiness"].isArray() || data["path"].toString().isEmpty() ||
                 !data["keyboard"].toObject()["rules"].isArray() ||
@@ -732,6 +790,7 @@ private:
                 previous->clear();
                 setDraft(text, bytes);
             }
+            if (!restore) shortcutRevision = source->revision();
             present(data);
             if (!target.isEmpty())
                 focusTarget();
@@ -757,6 +816,9 @@ private:
     QTreeWidget *keys = table("profileKeys", "Effective settings", {"Key", "Value", "Origin"});
     QLineEdit *shortcutSearch = new QLineEdit;
     QPushButton *editKeys = button("profileEditKeys", "Edit or import…");
+    QPushButton *resetKey = button("profileResetKey", "Reset selected key…");
+    std::optional<quint64> shortcutRevision;
+    QString pressedChord;
     QPushButton *editLists = button("editListKeys", "List navigation…");
     QPushButton *workspace = button("editWorkspace", "Workspace…");
     QPushButton *editTabs = button("editTabDisplay", "Tabs…");

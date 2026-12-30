@@ -951,6 +951,33 @@ with open('typed', 'wb', buffering=0) as log:
         for key in (pane, other, second):
             self.assertEqual(self.status(key)['grants']['writer']['generation'], '1')
 
+    def test_reset_one_chord_preserves_custom_rebindings_and_close_reviews(self):
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        old = (b'schema=1\r\n[list_keys]\r\nsearch_next="ctrl+j"\r\n[bindings]\r\n'
+               b'"leader b"="navigation.forward" # displaced\r\n"alt+left"="navigation.back"\r\n'
+               b'"primary+k"="palette" # portable\r\n"leader w"="tab.close"\r\n"leader x"="pane.close"\r\n')
+        path.write_bytes(old)
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        other = self.cli('open', '--space', self.cli('space-new', 'Other'), '--', '/bin/cat')
+        before = self.status(other)['grants']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--reset-key', origin, other],
+               cwd=self.root, env=env, timeout=30, check=True)
+        saved = path.read_bytes()
+        for note in (b'# displaced', b'# portable', b'# private draft', b'search_next="ctrl+j"'):
+            self.assertIn(note, saved)
+        self.assertNotIn(b'\n', saved.replace(b'\r\n', b''))
+        self.assertEqual(json.loads(self.cli('config', 'plan', '--previous'))['source'].encode(), old)
+        self.assertEqual(json.loads(self.cli('config', 'show'))['intent']['bindings'],
+                         {'ctrl+space':'leader', 'leader leader':'leader.send', 'leader w':'tab.close',
+                          'leader x':'pane.close', 'alt+m':'navigation.back'})
+        self.assertEqual((self.root / 'proof').read_text(), 'kept-draft\n')
+        self.assertEqual(before, self.status(other)['grants'])
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
     def test_shortcut_import_reviews_only_selected_keys_and_keeps_pty(self):
         path = self.root / '.config/gentrix/gentrix.toml'
         path.parent.mkdir(parents=True)

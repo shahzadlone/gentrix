@@ -6453,6 +6453,142 @@ private slots:
         QVERIFY(!desk->isVisible());
     }
 
+    void resetShortcut()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *settings = desk->findChild<QPushButton *>("profileSettings");
+        QTRY_VERIFY(settings->isEnabled() && desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo kept");
+        QTRY_VERIFY(origin->toPlainText().contains("echo kept"));
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QVERIFY(back->accessibleDescription().contains("Alt+Left"));
+        settings->click();
+        auto *profile = QApplication::activeModalWidget();
+        QVERIFY(profile);
+        auto *source = profile->findChild<QPlainTextEdit *>("profileSource");
+        auto *tabs = profile->findChild<QTabWidget *>();
+        auto *rows = profile->findChild<QTreeWidget *>("profileShortcuts");
+        auto *filter = profile->findChild<QLineEdit *>("shortcutSearch");
+        auto *reset = profile->findChild<QPushButton *>("profileResetKey");
+        auto *plan = profile->findChild<QPushButton *>("profilePlan");
+        auto *apply = profile->findChild<QPushButton *>("profileApply");
+        auto *rollback = profile->findChild<QPushButton *>("profileRollback");
+        auto *edit = profile->findChild<QPushButton *>("profileEditKeys");
+        QTRY_VERIFY(edit->isEnabled());
+        tabs->setCurrentIndex(2);
+        filter->setText("leader b");
+        QVERIFY(reset->isEnabled());
+        QCOMPARE(rows->currentItem()->text(1), "navigation.forward");
+        auto *info = profile->findChild<QLabel *>("shortcutInfo");
+        QVERIFY(info->text().contains("Overrides navigation.back"));
+        QTRY_VERIFY(info->height() >= info->heightForWidth(info->width()));
+        const auto original = source->toPlainText();
+        QTest::mousePress(reset, Qt::LeftButton);
+        filter->setText("primary+k");
+        filter->setText("leader b");
+        QTest::mouseRelease(reset, Qt::LeftButton);
+        QVERIFY(!source->isReadOnly() && !apply->isEnabled());
+        QCOMPARE(source->toPlainText(), original);
+        rows->clearSelection();
+        QVERIFY(!reset->isEnabled());
+        filter->setText("list_keys.search_next");
+        QVERIFY(rows->currentItem() && !reset->isEnabled());
+        filter->setText("leader shift+b");
+        QVERIFY(rows->currentItem() && !reset->isEnabled());
+        filter->setText("primary+k");
+        QCOMPARE(rows->currentItem()->text(0), "ctrl+shift+k");
+        QVERIFY(reset->isEnabled());
+        reset->click();
+        source->appendPlainText("# private draft");
+        QTRY_VERIFY(!source->isReadOnly());
+        QVERIFY(!reset->isEnabled() && !apply->isEnabled());
+        QVERIFY(source->toPlainText().contains("primary+k") && source->toPlainText().endsWith("# private draft"));
+        plan->click();
+        QTRY_VERIFY(apply->isEnabled());
+        tabs->setCurrentIndex(2);
+        QVERIFY(reset->isEnabled());
+        reset->click();
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(!source->toPlainText().contains("primary+k") && source->toPlainText().contains("# portable"));
+        tabs->setCurrentIndex(2);
+        edit->click();
+        auto *editor = QApplication::activeModalWidget();
+        QVERIFY(editor && editor->objectName() == "shortcutDialog");
+        auto *rules = editor->findChild<QTreeWidget *>("shortcutRows");
+        auto *format = editor->findChild<QComboBox *>("shortcutFormat");
+        QTRY_VERIFY(format->isEnabled() && rules->topLevelItemCount() == 4);
+        format->setCurrentText("Gentrix");
+        editor->findChild<QPlainTextEdit *>("shortcutSource")->setPlainText(original);
+        editor->findChild<QPushButton *>("shortcutRead")->click();
+        QTRY_VERIFY(format->isEnabled() && rules->topLevelItemCount() == 5);
+        for (auto name : {"tab.close", "pane.close"})
+            QCOMPARE(rules->findItems(name, Qt::MatchExactly, 2).first()->checkState(0), Qt::Unchecked);
+        format->setCurrentIndex(0);
+        QTRY_VERIFY(format->isEnabled() && rules->topLevelItemCount() == 4);
+        for (auto name : {"tab.close", "pane.close"})
+            QCOMPARE(rules->findItems(name, Qt::MatchExactly, 2).first()->checkState(0), Qt::Checked);
+        rules->setCurrentItem(rules->findItems("navigation.back", Qt::MatchExactly, 2).first());
+        auto *key = editor->findChild<QLineEdit *>("shortcutChord");
+        key->selectAll();
+        QTest::keyClicks(key, "alt+m");
+        editor->findChild<QPushButton *>("shortcutStage")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() == profile && apply->isEnabled());
+        tabs->setCurrentIndex(2);
+        filter->setText("leader b");
+        QVERIFY(reset->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(profile->grab().save(capture + ".reset-key.png", "PNG"));
+        QTest::mouseClick(reset, Qt::LeftButton);
+        QTRY_VERIFY(apply->isEnabled());
+        tabs->setCurrentIndex(2);
+        QCOMPARE(rows->currentItem()->text(1), "navigation.back");
+        QVERIFY(!reset->isEnabled());
+        filter->setText("alt+m");
+        QCOMPARE(rows->currentItem()->text(1), "navigation.back");
+        QVERIFY(reset->isEnabled());
+        QVERIFY(back->accessibleDescription().contains("Alt+Left"));
+        apply->click();
+        QTRY_VERIFY(rollback->isEnabled() && back->accessibleDescription().contains("Alt+M"));
+        rollback->click();
+        QTRY_VERIFY(apply->isEnabled());
+        tabs->setCurrentIndex(2);
+        filter->setText("primary+k");
+        QVERIFY(rows->currentItem() && !reset->isEnabled());
+        rollback->click();
+        QVERIFY(!apply->isEnabled());
+        QTest::keyClick(profile, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        for (bool manual : {false, true}) {
+            desk->findChild<QPushButton *>("searchTasks")->click();
+            auto *search = QApplication::activeModalWidget();
+            QVERIFY(search);
+            search->findChild<QLineEdit *>("searchQuery")->setText(panes[2]);
+            auto *jump = search->findChild<QPushButton *>("searchJump");
+            QTRY_VERIFY(jump->isEnabled());
+            jump->click();
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(back->isEnabled());
+            auto *other = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(other->hasFocus());
+            if (manual) QTest::keyClick(other, Qt::Key_M, Qt::AltModifier);
+            else {
+                QTest::keyClick(other, Qt::Key_Space, Qt::ControlModifier);
+                QTest::keyClick(other, Qt::Key_B);
+            }
+            QTRY_VERIFY(origin->hasFocus());
+        }
+        QTest::keyClicks(origin, "-draft > proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+    }
+
     void shortcutImport()
     {
         auto desk = makeDesk({}, false);
@@ -16421,6 +16557,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "firstUse"});
     if (test.panes.size() == 2 && test.panes.first() == "--safe-keys")
         return QTest::qExec(&test, QStringList{app.applicationName(), "safeKeys"});
+    if (test.panes.size() == 3 && test.panes.first() == "--reset-key")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "resetShortcut"});
     if (test.panes.size() == 2 && test.panes.first() == "--shortcuts")
         return QTest::qExec(&test, QStringList{app.applicationName(), "shortcutImport"});
     if (test.panes.size() == 2 && test.panes.first() == "--import-settings")

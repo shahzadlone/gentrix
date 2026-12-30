@@ -379,8 +379,12 @@ private:
             for (const auto &v : data["actions"].toArray()) action->addItem(v.toString(), v.toString());
             for (const auto &v : mappings) {
                 const auto row = v.toObject();
+                // The current draft opens in Replace. Its existing review
+                // shortcuts are not imports: dropping them here would unbind
+                // unrelated keys. External excerpts still require opt-in.
+                const bool current = format->currentIndex() == 0;
                 append(row["location"].toString(), row["chord"].toString(), row["action"].toString(),
-                       row["note"].toString(), row["held"].toBool(), row["selected"].toBool());
+                       row["note"].toString(), !current && row["held"].toBool(), current || row["selected"].toBool());
             }
             rows->setCurrentItem(rows->topLevelItem(0));
         }
