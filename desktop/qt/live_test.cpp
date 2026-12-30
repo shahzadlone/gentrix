@@ -10071,6 +10071,33 @@ private slots:
         QTest::keyClick(save, Qt::Key_Space);
         QTRY_COMPARE(projects->topLevelItemCount(), 2);
         QTRY_VERIFY(projects->currentItem() && projects->currentItem()->text(1) == panes[3]);
+        QTest::keyClick(dialog->findChild<QPushButton *>("projectCheckout"), Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "projectCheckoutDialog");
+        auto *checkout = modal();
+        auto *staged = checkout->findChild<QPushButton *>("checkoutStaged");
+        QTRY_VERIFY(staged->isEnabled());
+        QTest::keyClick(staged, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "projectStaged");
+        auto *summary = modal()->findChild<QLabel *>("stagedStatus");
+        QTRY_VERIFY_WITH_TIMEOUT(!summary->text().startsWith("Checking"), 7000);
+        QVERIFY2(summary->text().contains("Unmerged paths: 2"), qPrintable(summary->text()));
+        auto *changes = modal()->findChild<QTreeWidget *>("stagedRows");
+        auto *objects = modal()->findChild<QPlainTextEdit *>("stagedDetails");
+        QVERIFY(objects && objects->isReadOnly());
+        QCOMPARE(changes->topLevelItemCount(), 2);
+        QCOMPARE(changes->currentItem()->text(1), "conflict");
+        QVERIFY(objects->toPlainText().contains("Stage 3 · theirs: File"));
+        QTest::keyClick(changes, Qt::Key_Down);
+        auto *view = QAccessible::queryAccessibleInterface(objects);
+        QVERIFY(view && view->textInterface());
+        const auto text = view->textInterface()->text(0, objects->toPlainText().size());
+        QVERIFY(text.contains("Stage 1 · base: Absent") && text.contains("Stage 2 · ours: File") && text.contains("Stage 3 · theirs: Absent"));
+        if (!capture.isEmpty())
+            QVERIFY(modal()->grab().save(capture + ".staged.png", "PNG"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), checkout);
+        QTest::keyClick(checkout, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
         QTest::keyClick(dialog, Qt::Key_Escape);
         QTRY_VERIFY(!modal());
         QVERIFY(origin->isVisible() && origin->toPlainText().contains("private draft"));
@@ -10124,6 +10151,7 @@ private slots:
         QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "projectCheckoutDialog");
         auto *folder = QApplication::activeModalWidget();
         QTRY_VERIFY(folder->findChild<QLabel *>("checkoutState")->text().contains("Folder only"));
+        QVERIFY(!folder->findChild<QPushButton *>("checkoutStaged")->isEnabled());
         QTest::keyClick(folder, Qt::Key_Escape);
         QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
         QTest::mouseClick(add, Qt::LeftButton);
@@ -10160,6 +10188,15 @@ private slots:
         QVERIFY(contents.contains("refs/heads/review/local") && contents.contains("Unborn branch"));
         if (!capture.isEmpty())
             QVERIFY(checkout->grab().save(capture + ".checkout.png", "PNG"));
+        auto *staged = checkout->findChild<QPushButton *>("checkoutStaged");
+        QVERIFY(staged->isEnabled());
+        QTest::keyClick(staged, Qt::Key_Space);
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "projectStaged");
+        auto *index = QApplication::activeModalWidget();
+        QTRY_VERIFY(index->findChild<QLabel *>("stagedStatus")->text().contains("No staged changes or conflicts observed"));
+        QCOMPARE(index->findChild<QTreeWidget *>("stagedRows")->topLevelItemCount(), 0);
+        QTest::keyClick(index, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), checkout);
         QTest::keyClick(checkout, Qt::Key_Escape);
         QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
         QCOMPARE(list->currentItem()->text(3), selected);

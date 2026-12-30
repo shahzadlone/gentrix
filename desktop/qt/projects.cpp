@@ -3,6 +3,7 @@
 #include "visible_message.h"
 #include "projects.h"
 #include "project_originals.h"
+#include "project_staged.h"
 
 #include <QCoreApplication>
 #include <QDialog>
@@ -222,11 +223,17 @@ private:
         body->setPlainText(origin);
         box->addWidget(body, 1);
         box->addWidget(note("Read-only snapshot. No file changes or index contents checked. Close and reopen to refresh."));
+        auto *bar = new QHBoxLayout;
+        auto *staged = button("checkoutStaged", "Staged changes…");
+        staged->setEnabled(false);
+        bar->addWidget(staged);
+        bar->addStretch();
         auto *close = button("checkoutClose", "Close");
-        box->addWidget(close, 0, Qt::AlignRight);
+        bar->addWidget(close);
+        box->addLayout(bar);
         connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
         dialog->open();
-        fetch(dialog, QStringList{"checkout", id} + guard, [id, root, origin, state, body](const QJsonObject &data) {
+        fetch(dialog, QStringList{"checkout", id} + guard, [this, dialog, staged, id, root, origin, state, body](const QJsonObject &data) {
             const auto project = data["project"].toObject();
             if (project["id"] != id || project["root"] != root) {
                 const auto why = data["refused"].toString();
@@ -249,6 +256,13 @@ private:
             if (admin.isEmpty() || common.isEmpty() || (branch.isEmpty() && commit.isEmpty())) {
                 state->setText("Checkout unavailable. Git identity or base could not be verified.");
                 return;
+            }
+            const auto pin = data["pin"].toString();
+            if (!pin.isEmpty()) {
+                staged->setEnabled(true);
+                connect(staged, &QPushButton::clicked, dialog, [this, dialog, id, root, pin, base = snapshot["commit"]] {
+                    new ProjectStaged(dialog, guard, id, root, pin, base);
+                });
             }
             const bool linked = admin != common;
             state->setText(linked ? "Linked worktree · Shares repository data and most refs with other checkouts."

@@ -465,6 +465,10 @@ Select an available root and choose **Inspect checkout…** (`gentrix checkout P
 
 Inspection uses `/usr/bin/git` (2.46 or newer) and `/usr/bin/timeout`. Use a main checkout or a registered linked worktree with owner-controlled Git directories. A symlinked `.git`, unsupported separate Git directory, missing object or inconsistent registration cannot be used as a verified base.
 
+Choose **Staged changes…** inside **Inspect checkout…** to compare the index against that base. Select a path for object IDs and modes, or the three numbered stages of a conflict. Missing stages are marked absent. Only identical-content renames are paired. Submodule entries show commit pointers, not changes inside the submodule. **An empty list does not mean a clean worktree.** Unstaged, untracked and intent-to-add files are outside this comparison.
+
+Use `gentrix staged PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]` with `pin` from `gentrix checkout`. Each path has an escaped `display` and Base64 `bytes`. No patch or file contents are returned. A locked, changed or unavailable index, more than 256 changes, an index over 64 MiB or a Git response over 256 KiB yields no partial result. Reinspect the checkout if its base changed.
+
 **Projects → Worktrees…** lists up to 64 existing Git registrations, including missing directories. Git’s **Locked** protects registration, not file contents. **Prunable** is a report, not an action. Select an available unsaved worktree and choose **Review as project…**. Review rechecks the directory, registration, branch and base. **Save project** records only the reviewed directory. It never pins a commit, launches a shell or changes Git. Open the saved project separately to work there.
 
 For the same review, use `gentrix worktrees PROJECT_ID`, then `gentrix worktree-review PROJECT_ID PIN` with that row’s `pin`. Both accept `--instance BOOT KEEPER`. Use the returned `source` and `review` with `project-add`. On a stale review, list again and choose the intended registration. Unsupported path bytes are escaped and cannot be adopted from this list. Git output over 256 KiB or more than 64 registrations returns no partial list.

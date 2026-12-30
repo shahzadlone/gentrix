@@ -1,5 +1,6 @@
 """Machine-local directory adoption and explicit shell launch through real services."""
 from concurrent.futures import ThreadPoolExecutor
+import base64
 import hashlib
 import json
 import os
@@ -72,8 +73,15 @@ class Projects(LocalDesk):
         index = main / '.git/index'
         before = index.read_bytes(), index.stat().st_mtime_ns
         self.env.update(GIT_DIR=str(link / '.git'), GIT_WORK_TREE=str(link), GIT_TRACE=str(marker))
-        primary = read(project)['checkout']
-        other = read(second)['checkout']
+        source, target = read(project), read(second)
+        primary, other = source['checkout'], target['checkout']
+        staged = json.loads(self.cli('staged', project, source['pin'], *guard))
+        self.assertEqual(staged['index'], 'sha256:' + hashlib.sha256(before[0]).hexdigest())
+        self.assertEqual(staged['base'], commit)
+        change, = staged['changes']
+        self.assertEqual((change['path']['display'], change['status']), ('notes', 'added'))
+        self.assertEqual(json.loads(self.cli('staged', second, target['pin']))['changes'], [])
+        self.cli('staged', second, source['pin'], failure='Stale')
         self.assertEqual(primary['branch'], 'refs/heads/topic/slash')
         self.assertEqual(primary['objectFormat'], 'sha1')
         self.assertIsNone(other['branch'])
@@ -164,8 +172,88 @@ class Projects(LocalDesk):
         self.assertTrue(reverse[str(link)]['current'])
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def conflict(self, root):
+        hashes = [self.git(root, 'hash-object', '-w', '--stdin', data=b) for b in (b'base secret', b'our secret', b'their secret')]
+        entries = ''.join(f'100644 {oid} {stage}\tconflict\n' for stage, oid in enumerate(hashes, 1))
+        entries += f'100644 {hashes[1]} 2\tpartial\n'
+        self.git(root, 'update-index', '--index-info', data=entries.encode())
+        return hashes
+
+    def test_staged_raw_paths_conflicts_renames_index_locks_and_missing_base(self):
+        root = self.root / 'repo'
+        root.mkdir()
+        self.git(root, 'init', '-q', '-b', 'base')
+        self.git(root, 'fast-import', '--quiet', data=b'commit refs/heads/base\n'
+                 b'committer Test <test@example.invalid> 1000000000 +0000\ndata 4\nbase\n'
+                 b'M 100644 inline original\ndata 6\nsecret\n\ndone\n')
+        self.git(root, 'reset', '-q', '--hard', 'HEAD')
+        project = self.add(root)
+        pin = json.loads(self.cli('checkout', project))['pin']
+        read = ('staged', project, pin)
+        self.git(root, 'mv', 'original', 'renamed\tpath')
+        (root / 'later').write_text('do not read yet')
+        self.git(root, 'add', '-N', 'later')
+        (root / 'untracked').write_text('private')
+        special = b'line\n\xff\\name'
+        with open(os.fsencode(root) + b'/' + special, 'wb') as file:
+            file.write(b'no preview')
+        self.git(root, 'add', '--', special)
+        commit = self.git(root, 'rev-parse', 'HEAD')
+        self.git(root, 'update-index', '--add', '--cacheinfo', f'160000,{commit},module')
+        hashes = self.conflict(root)
+        idx = root / '.git/index'
+        before = idx.read_bytes(), idx.stat().st_mtime_ns
+        raw = self.cli(*read)
+        self.assertNotIn('secret', raw)
+        self.assertNotIn('no preview', raw)
+        self.assertEqual((idx.read_bytes(), idx.stat().st_mtime_ns), before)
+        rows = {base64.b64decode(row['path']['bytes']): row for row in json.loads(raw)['changes']}
+        self.assertEqual(set(rows), {b'renamed\tpath', b'conflict', b'partial', special, b'module'})
+        self.assertEqual(rows[special]['path']['display'], r'line\n\xff\\name')
+        renamed = rows[b'renamed\tpath']
+        self.assertEqual((renamed['status'], renamed['from']['display']), ('renamed', 'original'))
+        self.assertEqual(renamed['base'], renamed['staged'])
+        self.assertEqual(rows[b'module']['staged'], dict(mode='160000', oid=commit))
+        self.assertEqual([stage['oid'] for stage in rows[b'conflict']['stages']], hashes)
+        self.assertEqual(rows[b'partial']['stages'], [None, dict(mode='100644', oid=hashes[1]), None])
+        lock = root / '.git/index.lock'
+        lock.touch()
+        self.cli(*read, failure='Busy')
+        lock.unlink()
+        idx.rename(root / 'not-an-index')
+        self.cli(*read, failure='Missing')
+        idx.symlink_to(root / 'not-an-index')
+        self.cli(*read, failure='Denied')
+        idx.unlink()
+        (root / 'not-an-index').rename(idx)
+        self.git(root, 'symbolic-ref', 'HEAD', 'refs/heads/different')
+        self.cli(*read, failure='Stale')
+
+    def test_staged_unborn_sha256_limits_and_no_partial_index(self):
+        root = self.root / 'new'
+        root.mkdir()
+        self.git(root, 'init', '-q', '-b', 'new', '--object-format=sha256')
+        project = self.add(root)
+        read = ('staged', project, json.loads(self.cli('checkout', project))['pin'])
+        empty = json.loads(self.cli(*read))
+        self.assertIsNone(empty['base'])
+        self.assertIsNone(empty['index'])
+        self.assertEqual(empty['changes'], [])
+        oid = self.git(root, 'hash-object', '-w', '--stdin', data=b'staged file')
+        entries = ''.join(f'100644 {oid}\tpath-{n}\n' for n in range(256))
+        self.git(root, 'update-index', '--index-info', data=entries.encode())
+        changes = json.loads(self.cli(*read))['changes']
+        self.assertEqual(len(changes), 256)
+        self.assertTrue(all(r['staged']['oid'] == oid and r['base'] is None for r in changes))
+        self.git(root, 'update-index', '--index-info', data=f'100644 {oid}\toverflow\n'.encode())
+        self.assertEqual(json.loads(self.cli(*read, failure='Exhausted')), {'refused': 'exhausted'})
+        with (root / '.git/index').open('wb') as file:
+            file.truncate((64 << 20) + 1)
+        self.cli(*read, failure='Exhausted')
+
     def test_worktree_keyboard_review_and_save_do_not_start_a_shell(self):
         project, main, link = self.registrations()
+        self.conflict(link)
         pane = self.cli('open', '--', '/bin/cat')
         before = self.layout()
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')

@@ -1,6 +1,7 @@
 //! Explicit, read-only Git evidence. Never discover a parent repository, run
 //! status/filters, contact a remote or treat this snapshot as a write grant.
 use super::*;
+pub(super) mod staged;
 pub(super) mod worktrees;
 use gentrix_local::project;
 use serde::Serialize;
@@ -26,6 +27,16 @@ struct Checkout {
     object_format: String,
     branch: Option<String>,
     commit: Option<String>,
+}
+
+impl Checkout {
+    fn pin(&self, project: &Project) -> String {
+        use sha2::{Digest, Sha256};
+        let mut sha = Sha256::new();
+        sha.update(b"gentrix.checkout.v1\0");
+        sha.update(serde_json::to_vec(&(project, self)).unwrap());
+        format!("{:x}", sha.finalize())
+    }
 }
 
 fn directory(path: &Path) -> Result<Directory, Refusal> {
@@ -285,6 +296,12 @@ pub(super) fn show(client: &mut Client, id: &str) -> io::Result<()> {
     struct Report {
         project: Project,
         checkout: Option<Checkout>,
+        pin: Option<String>,
     }
-    print_private(&Report { project, checkout })
+    let pin = checkout.as_ref().map(|c| c.pin(&project));
+    print_private(&Report {
+        project,
+        checkout,
+        pin,
+    })
 }
