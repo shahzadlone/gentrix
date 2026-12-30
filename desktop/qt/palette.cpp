@@ -1,11 +1,11 @@
 #include "palette.h"
 #include "fetch.h"
 #include "keys.h"
+#include "list_activation.h"
 
 #include <QAction>
 #include <QDialog>
 #include <QHeaderView>
-#include <QInputMethodEvent>
 #include <QJsonArray>
 #include <QKeyEvent>
 #include <QLabel>
@@ -128,6 +128,7 @@ public:
         connect(back, &QPushButton::clicked, this, &QDialog::reject);
         connect(query, &QLineEdit::textChanged, this, [this] { filter(nullptr); });
         connect(rows, &QTreeWidget::currentItemChanged, this, &Palette::describe);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Palette::describe);
         connect(inspect, &QPushButton::clicked, this, [this] {
             if (const auto *row = current())
                 this->explain(this, row->command, row->setting);
@@ -188,43 +189,37 @@ public:
                 return;
             }
             auto *selected = current();
+            const bool cleared = rows->currentItem() && !selected;
             for (const auto &value : data["keys"].toArray()) {
                 const auto key = value.toString();
                 new Choice(rows, {key, key, "Inspect this setting and its origin. Nothing is applied.", {}, true, false, {}}, true, this->recent);
             }
             // A late catalog lookup must not redirect an existing choice.
-            filter(selected);
-            note->setText(data["warning"].toBool() ? "Last approved profile · Check Settings" : "Enter opens · Esc returns to Search");
+            filter(selected, cleared);
+            note->setText(data["warning"].toBool() ? "Last approved profile · Check Settings" : "Release Enter to open · Esc returns to Search");
         });
     }
 
 private:
-    bool eventFilter(QObject *, QEvent *event) override
+    bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (event->type() == QEvent::InputMethod)
-            preedit = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
-        if (event->type() == QEvent::FocusOut)
-            preedit = false;
-        if (preedit || (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride))
+        if (activation.filter(object, event)) return true;
+        if (activation.composing() || (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride))
             return false;
         const auto &key = *static_cast<QKeyEvent *>(event);
-        const bool help = key.key() == Qt::Key_F1 && key.modifiers() == Qt::NoModifier;
-        const bool enter = (key.key() == Qt::Key_Return || key.key() == Qt::Key_Enter) && !(key.modifiers() & ~Qt::KeypadModifier);
-        if (!help && !enter)
-            return false;
+        if (key.key() != Qt::Key_F1 || key.modifiers() != Qt::NoModifier || layoutCommit(key)) return false;
         event->accept();
-        if (event->type() == QEvent::KeyPress && !key.isAutoRepeat())
-            (help ? inspect : go)->click();
+        if (event->type() == QEvent::KeyPress && !key.isAutoRepeat()) inspect->click();
         return true;
     }
 
     Choice *current() const
     {
         auto *item = rows->currentItem();
-        return item && !item->isHidden() ? static_cast<Choice *>(item) : nullptr;
+        return item && item->isSelected() && !item->isHidden() ? static_cast<Choice *>(item) : nullptr;
     }
 
-    void filter(Choice *keep)
+    void filter(Choice *keep, bool cleared = false)
     {
         const auto text = words(query->text());
         const auto terms = text.split(' ', Qt::SkipEmptyParts);
@@ -233,7 +228,8 @@ private:
             static_cast<Choice *>(rows->topLevelItem(i))->match(text, terms);
         rows->sortItems(0, Qt::AscendingOrder);
         auto *first = rows->topLevelItem(0);
-        rows->setCurrentItem(keep ? keep : first && !first->isHidden() ? first : nullptr);
+        auto *next = keep ? keep : !cleared && first && !first->isHidden() ? first : nullptr;
+        rows->setCurrentItem(next, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         if (current())
             rows->scrollToItem(current());
         describe();
@@ -241,6 +237,7 @@ private:
 
     void describe()
     {
+        activation.cancel();
         const auto *row = current();
         inspect->setEnabled(row != nullptr);
         go->setEnabled(row && row->command.available);
@@ -257,7 +254,7 @@ private:
     QLabel *detail = new QLabel;
     QPushButton *inspect = new QPushButton("Explain…");
     QPushButton *edit = new QPushButton("Edit shortcut…"), *go = new QPushButton("Open");
-    bool preedit = false;
+    ListActivation activation{rows, go};
 };
 } // namespace
 

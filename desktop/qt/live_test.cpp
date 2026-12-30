@@ -9984,6 +9984,16 @@ private slots:
         QVERIFY(palette && palette->objectName() == "commandPalette");
         auto *field = palette->findChild<QLineEdit *>("paletteQuery");
         auto *rows = palette->findChild<QTreeWidget *>("paletteRows");
+        auto *openAction = palette->findChild<QPushButton *>("paletteOpen");
+        // No event loop has run since opening. A setting which arrives
+        // under held Enter must not be opened by that release.
+        field->setText("nav park sec");
+        QVERIFY(!rows->currentItem() && !openAction->isEnabled());
+        QTest::keyPress(field, Qt::Key_Return);
+        QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == "navigation.park_seconds");
+        QTest::keyRelease(field, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), palette);
+        field->clear();
         QTRY_VERIFY(field->hasFocus() && rows->currentItem());
         auto *initial = rows->currentItem();
         QTest::keyClick(field, Qt::Key_Down, Qt::AltModifier);
@@ -9999,8 +10009,12 @@ private slots:
         QTest::keyClick(field, Qt::Key_Return);
         QCOMPARE(QApplication::activeModalWidget(), palette);
         field->setText("nav park sec");
-        // Actions are immediately searchable; the settings catalog arrives separately.
         QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == "navigation.park_seconds");
+        QTest::keyPress(field, Qt::Key_Return);
+        field->setText("split ri");
+        field->setText("nav park sec");
+        QTest::keyRelease(field, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), palette);
         QTest::keyClick(field, Qt::Key_Return);
         profile = QApplication::activeModalWidget();
         QVERIFY(profile && profile->objectName() == "profileDialog");
@@ -10024,6 +10038,19 @@ private slots:
         palette->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(palette));
         field->setFocus();
+        QTest::keyPress(field, Qt::Key_Return);
+        rows->clearSelection();
+        QVERIFY(!openAction->isEnabled() && !palette->findChild<QPushButton *>("paletteExplain")->isEnabled());
+        QVERIFY(!palette->findChild<QPushButton *>("paletteEdit")->isEnabled());
+        rows->setCurrentItem(right, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        QTest::keyRelease(field, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), palette);
+        QTest::keyPress(field, Qt::Key_Return);
+        QInputMethodEvent ime("に", {}), commit;
+        QApplication::sendEvent(field, &ime);
+        QApplication::sendEvent(field, &commit);
+        QTest::keyRelease(field, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), palette);
         if (!capture.isEmpty())
             QVERIFY(palette->grab().save(capture + ".palette.png", "PNG"));
         QTest::keyClick(field, Qt::Key_Return);

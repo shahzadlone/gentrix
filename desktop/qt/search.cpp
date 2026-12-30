@@ -7,6 +7,7 @@
 #include "output_search.h"
 #include "saved_output.h"
 #include "keys.h"
+#include "list_activation.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
@@ -442,7 +443,7 @@ public:
         output->setToolTip("Choose which local terminal screens to read. The search above never reads terminal text.");
         top->addWidget(output);
         connect(output, &QPushButton::clicked, this, [this, keys, jump] {
-            if (composing)
+            if (activation.composing())
                 return;
             const auto previous = scope();
             searchOutput(this, snapshot, previous, keys, [this, previous, jump](Ticket ticket) {
@@ -455,7 +456,7 @@ public:
         top->addWidget(palette);
         box->addLayout(top);
         connect(palette, &QPushButton::clicked, this, [this, commands = std::move(commands)] {
-            if (!composing)
+            if (!activation.composing())
                 commands(this);
         });
         auto *filters = new QHBoxLayout;
@@ -612,28 +613,10 @@ public:
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (object == query && event->type() == QEvent::InputMethod) {
-            enterOwner = nullptr;
-            composing = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
-        }
-        if (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide) {
-            enterOwner = nullptr;
-            if (object == query) composing = false;
-        }
-        if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease)
-            return false;
+        if (activation.filter(object, event)) return true;
+        if (activation.composing() || event->type() != QEvent::KeyPress) return false;
         const auto *key = static_cast<QKeyEvent *>(event);
-        const bool enter = key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter;
-        if (event->type() == QEvent::KeyRelease) {
-            if (!enter || key->isAutoRepeat()) return false;
-            const bool commit = enterOwner == object && strokeId(*key) == enterStroke &&
-                !(key->modifiers() & ~Qt::KeypadModifier) && !composing && go->isEnabled() &&
-                rows->currentItem() && rows->currentItem()->isSelected() && !rows->currentItem()->isHidden();
-            enterOwner = nullptr;
-            if (commit) go->click();
-            return commit;
-        }
-        if (composing || layoutCommit(*key)) return false;
+        if (layoutCommit(*key)) return false;
         if (object == query && key->text() == ">" && !(key->modifiers() & ~Qt::ShiftModifier)
             && (query->text().isEmpty() || query->selectedText() == query->text())
             && kind->currentIndex() == SearchFilter::All) {
@@ -644,15 +627,6 @@ private:
         if (object == rows && key->matches(QKeySequence::Copy)) {
             if (!key->isAutoRepeat() && copy->isEnabled() && taskAddress->isEnabled())
                 taskAddress->trigger();
-            return true;
-        }
-        if (key->modifiers() & ~Qt::KeypadModifier)
-            return false;
-        if (enter) {
-            if (!key->isAutoRepeat()) {
-                enterOwner = go->isEnabled() ? object : nullptr;
-                enterStroke = strokeId(*key);
-            }
             return true;
         }
         return false;
@@ -714,9 +688,7 @@ private:
 
     void describe()
     {
-        // Every projection or selection transition ends the previous visit,
-        // even if it lands back on the same task before Enter is released.
-        enterOwner = nullptr;
+        activation.cancel();
         go->setEnabled(false);
         copy->setEnabled(false);
         resources->setEnabled(false);
@@ -788,9 +760,7 @@ private:
     QPushButton *copy = new QPushButton("Copy address");
     QPushButton *resources = new QPushButton("Resources");
     QAction *taskAddress, *paneId, *exactTarget, *tabId;
-    bool composing = false;
-    QObject *enterOwner = nullptr;
-    quint64 enterStroke = 0;
+    ListActivation activation{rows, go};
     QHash<QString, QJsonObject> tabs;
     Ticket current;
     PreviewMap map;
