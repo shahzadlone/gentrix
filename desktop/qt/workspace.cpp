@@ -2899,6 +2899,10 @@ private:
             return;
         const auto id = item->data(Qt::UserRole).toString();
         if (id != currentSpace) {
+            // The rail commits synchronously, even while a previous history
+            // lookup is in flight. Its reply cannot consume this new branch.
+            ++visit;
+            recordDeparture(here(), Direction::Jump);
             currentSpace = id;
             present(snapshot, {}, {}, true);
         } else if (active()) {
@@ -2906,7 +2910,7 @@ private:
         }
     }
 
-    void travel(const Visit &dest, Direction direction)
+    Visit here() const
     {
         Visit origin;
         origin.filter = filter;
@@ -2917,9 +2921,24 @@ private:
         } else {
             origin.ticket.space = currentSpace;
         }
+        return origin;
+    }
+
+    void recordDeparture(Visit origin, Direction direction)
+    {
+        if (direction == Direction::Jump || direction == Direction::Recent)
+            future.clear();
+        auto &stack = direction == Direction::Back ? future : past;
+        if (stack.size() == 64)
+            stack.removeFirst();
+        stack.append(std::move(origin));
+    }
+
+    void travel(const Visit &dest, Direction direction)
+    {
         // Review and history are never writer requests. Obtain a fresh cut
         // before either selecting the pane or consuming a history entry.
-        run({"tabs"}, {}, visit, {}, false, {}, Travel{std::move(origin), dest, direction});
+        run({"tabs"}, {}, visit, {}, false, {}, Travel{here(), dest, direction});
     }
 
     void arrive(const Travel &route)
@@ -2984,14 +3003,8 @@ private:
             }
             return;
         }
-        if (route.direction == Direction::Jump || route.direction == Direction::Recent)
-            future.clear();
-        if (found != route.from.ticket) {
-            auto &stack = route.direction == Direction::Back ? future : past;
-            if (stack.size() == 64)
-                stack.removeFirst();
-            stack.append(route.from);
-        }
+        if (found != route.from.ticket)
+            recordDeparture(route.from, route.direction);
         filter = route.to.filter;
         currentSpace = found.space;
         if (!found.tab.isEmpty())

@@ -1231,6 +1231,72 @@ private slots:
         desk->resize(before);
     }
 
+    void spaceVisits()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1260, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QTRY_VERIFY(rail->count() == 3 && rail->isEnabled());
+        auto *left = desk->findChild<QWidget *>(panes[1]);
+        auto *right = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(left->isVisible() && right->testAttribute(Qt::WA_InputMethodEnabled));
+        right->setFocus();
+        QTest::keyClicks(right, "echo $$ rail-");
+        QTRY_VERIFY(right->toPlainText().contains("rail-"));
+        QTest::keyClick(right, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(right, Qt::Key_Z);
+        QVERIFY(!left->isVisible() && right->hasFocus());
+        QTest::keyClick(right, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(right, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(right->textCursor().selectedText(), "-");
+        const auto click = [rail](int i) {
+            QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(i)).center());
+        };
+        rail->setFocus();
+        QTest::keyClick(rail, Qt::Key_Down);
+        QVERIFY(!back->isEnabled() && !forward->isEnabled());
+        QTest::keyClick(rail, Qt::Key_Return);
+        auto *launcher = desk->findChild<QWidget *>("spaceLauncher");
+        QVERIFY(launcher && launcher->isVisible() && back->isEnabled() && !forward->isEnabled());
+        click(1);
+        back->click();
+        QTRY_VERIFY(right->hasFocus() && forward->isEnabled());
+        QVERIFY(!left->isVisible() && !back->isEnabled());
+        QCOMPARE(right->textCursor().selectedText(), "-");
+        click(0);
+        QVERIFY(forward->isEnabled() && !back->isEnabled());
+        forward->click();
+        QTRY_VERIFY(launcher->isVisible() && rail->item(1)->isSelected() && back->isEnabled());
+        click(2);
+        QVERIFY(rail->item(2)->isSelected() && !forward->isEnabled());
+        back->click();
+        QTRY_VERIFY(rail->item(1)->isSelected() && forward->isEnabled());
+        click(0);
+        QVERIFY(right->hasFocus() && !forward->isEnabled());
+        // The origin was the launcher, not whatever process appears next.
+        QProcess client;
+        client.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                     {"open", "--space", rail->item(1)->data(Qt::UserRole).toString(), "--", "/bin/cat"});
+        QVERIFY(client.waitForFinished(3000) && !client.exitCode());
+        QTRY_VERIFY(!rail->item(1)->text().contains("Empty") && back->isEnabled());
+        QVERIFY(!forward->isEnabled());
+        back->click();
+        QTRY_VERIFY(notice->isVisible() && notice->text().contains("no longer empty"));
+        QVERIFY(rail->item(0)->isSelected() && right->hasFocus() && !left->isVisible());
+        QCOMPARE(right->textCursor().selectedText(), "-");
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".rail-return.png", "PNG"));
+        QTest::keyClick(right, Qt::Key_Escape);
+        QTest::keyClicks(right, "return > proof");
+        QTest::keyClick(right, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+    }
+
     void privateRail()
     {
         auto desk = makeDesk({}, false);
@@ -16789,6 +16855,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "stackedPanes"});
     }
+    if (test.panes.size() == 3 && test.panes.first() == "--space-visits")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "spaceVisits"});
     if (test.panes.size() == 2 && test.panes.first() == "--rail")
         return QTest::qExec(&test, QStringList{app.applicationName(), "privateRail"});
     if (test.panes.size() == 4 && test.panes.first() == "--titles") {
