@@ -1,6 +1,7 @@
 mod archive;
 mod arrange;
 mod attention;
+mod build;
 mod checkout;
 mod config;
 mod create_file;
@@ -51,6 +52,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config workspace [new_spaces=launcher|shell] [environment=Host]\n\
       list-keys, appearance, tab-display, recovery and workspace read a profile draft on stdin without saving it\n\
   gentrix start                    (start or verify local services)\n\
+  gentrix build HIGH_MIB MAX_MIB SWAP_MIB -- /absolute/program [ARGS...]  (inside a live task; requires a verified user scope)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
   gentrix desk [--local-font|--workspace-ui] [--remember] [--cwd PATH]  (initialize a clean local desk or review existing work)\n\
   gentrix tabs --workspace-ui  (includes private font family and built-in recovery shortcuts)\n\
@@ -361,6 +363,9 @@ fn run() -> io::Result<()> {
     if matches!(command.as_str(), "--help" | "help" | "-h") {
         println!("{USAGE}");
         return Ok(());
+    }
+    if command == "build" {
+        return build::run(rest);
     }
     if command == "config" {
         return config::run(rest);

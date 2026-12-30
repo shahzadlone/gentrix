@@ -142,7 +142,10 @@ fn retention(client: &mut Client, target: Target) -> io::Result<Option<Retained>
     }))
 }
 
-fn read_memory(client: &mut Client, target: Option<Target>) -> io::Result<Box<MemorySample>> {
+pub(super) fn read_memory(
+    client: &mut Client,
+    target: Option<Target>,
+) -> io::Result<Box<MemorySample>> {
     let Outcome::Memory(sample) = tabs::checked(client, Action::Memory { target })? else {
         return Err(invalid());
     };

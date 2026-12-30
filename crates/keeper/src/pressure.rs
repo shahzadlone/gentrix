@@ -4,13 +4,9 @@ mod detector;
 #[cfg(test)]
 mod tests;
 
-use crate::{
-    Keeper,
-    desk::clock,
-    job::Job,
-    memory::{GroupId, Levels, Scan},
-};
+use crate::{Keeper, desk::clock, job::Job};
 use detector::{Detector, MAX_GAP_MS};
+use gentrix_local::memory::{GroupId, Levels, MAX_GROUPS, Scan};
 use gentrix_protocol::*;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -252,7 +248,7 @@ impl Sampler {
             if groups.contains_key(id) {
                 return true;
             }
-            if missing < crate::memory::MAX_GROUPS
+            if missing < MAX_GROUPS
                 && uncertain.contains(id)
                 && let Some(zone) = detector.missing(now)
             {
