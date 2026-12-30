@@ -575,6 +575,7 @@ pub enum Action {
         instance: Instance,
         change: Option<BuildChange>,
     },
+    AdmitBuild(BuildAdmission),
     WaitExit {
         target: Target,
         millis: u32,
@@ -891,6 +892,9 @@ pub enum Outcome {
     BuildGate {
         instance: Instance,
         gate: BuildGate,
+    },
+    BuildAdmitted {
+        build: OperationId,
     },
     Reports(Box<ProgramReports>),
     Viewport(Box<Viewport>),

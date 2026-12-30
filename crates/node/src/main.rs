@@ -852,6 +852,7 @@ fn main() -> io::Result<()> {
             if matches!(
                 request.action,
                 Action::ReviewEnd { .. }
+                    | Action::AdmitBuild(_)
                     | Action::BuildGate {
                         change: Some(_),
                         ..
@@ -871,6 +872,9 @@ fn main() -> io::Result<()> {
                 continue;
             }
             let outcome = match request.action {
+                Action::AdmitBuild(request) if request.pid != client.peer_pid()? => {
+                    Outcome::Refused(Refusal::Denied)
+                }
                 Action::CreateFile { request, review } => {
                     create_file::run(&writer, instance, request, review)
                         .unwrap_or_else(Outcome::Refused)

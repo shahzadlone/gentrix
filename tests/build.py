@@ -138,7 +138,8 @@ sys.exit(23)
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1', 'needs a live user systemd manager')
     def test_loss_of_whole_build_scope_keeps_caller_and_neighbor_interactive(self):
         pane, before = self.managed_task()
-        other = self.cli('open', '--', '/usr/bin/python3', '-c',
+        space = self.cli('space-new', 'Neighbor')
+        other = self.cli('open', '--space', space, '--', '/usr/bin/python3', '-c',
                          'print("neighbor-ready", flush=True); print(input()[::-1], flush=True); input()')
         self.cli('wait-output', other, '3', '--screen', 'neighbor-ready')
         neighbor = self.status(other)
@@ -171,6 +172,31 @@ time.sleep(15)
         for pid in (before['pid'], neighbor['pid'], self.keeper.pid, self.node.pid, os.getpid()):
             self.assertNotEqual(scope, group(pid))
         leaf = Path('/sys/fs/cgroup' + scope)
+        from events import Events
+        legacy = Events.connect(self, ['run.memory'])
+        self.assertNotIn('builds', legacy(memory={'target': before['target']})['memory'])
+        raw = self.cli('memory', pane)
+        for private in (scope, 'payload.py', '$HOME', str(self.root), 'gentrix.slice'):
+            self.assertNotIn(private, raw)
+        build, = json.loads(raw)['builds']
+        stat = leaf.stat()
+        origin = dict(build=leaf.stem.split('-')[-1], run=before['target']['run'],
+                      device=str(stat.st_dev), inode=str(stat.st_ino),
+                      requested=dict(high=str(64 << 20), max=str(96 << 20), swap='0'))
+        self.assertEqual(build['origin'], origin)
+        level = build['groups'][0]
+        self.assertEqual(level['inode'], origin['inode'])
+        self.assertGreater(int(level['currentBytes']), 0)
+        self.assertEqual(level['max'], {'bytes': origin['requested']['max']})
+        self.assertEqual(level['swapMax'], {'bytes': '0'})
+        self.assertEqual(json.loads(self.cli('memory', other))['builds'], [])
+        peer = Events.connect(self, ['build.track'])
+        self.assertEqual(peer(admit_build=dict(pid=builder, target=before['target'], origin=origin, expected='0')),
+                         {'refused': 'denied'})
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        again, = json.loads(self.cli('resources'))['memory']['builds']
+        self.assertEqual(again['origin'], origin)
         self.assertEqual((leaf / 'memory.max').read_text().strip(), str(96 << 20))
         self.assertEqual((leaf / 'cgroup.stat').read_text().splitlines()[0], 'nr_descendants 0')
         self.assertEqual(set(map(int, (leaf / 'cgroup.procs').read_text().split())), {builder, child})
@@ -184,11 +210,43 @@ time.sleep(15)
         code, _, report = json.loads((self.root / 'result').read_text())
         self.assertEqual(code, -signal.SIGKILL)
         self.assertNotIn('oom', report.lower())
+        self.assertEqual(json.loads(self.cli('memory'))['builds'], [])
         self.returned(pane, before)
         self.cli('send', other, data=b'neighbor survived\n')
         self.cli('wait-output', other, '3', '--screen', 'devivrus robhgien')
         after = self.status(other)
         self.assertEqual((after['target'], after['pid'], after['exit']), (neighbor['target'], neighbor['pid'], None))
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1', 'needs a live user systemd manager')
+    def test_detached_descendant_keeps_the_charge_after_builder_exit(self):
+        pane, before = self.managed_task()
+        os.mkfifo(self.root / 'finish')
+        (self.root / 'payload.py').write_text('''
+import os, select
+from pathlib import Path
+if os.fork():
+    os._exit(18)
+fd = os.open('finish', os.O_RDWR)
+Path('child').write_text(str(os.getpid()))
+for stdio in (0, 1, 2):
+    os.close(stdio)
+select.select([fd], [], [], 12)
+os._exit(0)
+''')
+        rc, _, report = self.submit(pane, [])
+        self.assertEqual(rc, 18, report)
+        pid = int((self.root / 'child').read_text())
+        fd = os.pidfd_open(pid)
+        self.addCleanup(os.close, fd)
+        self.assertNotIn(pid, [p['pid'] for p in json.loads(self.cli('jobs', pane))['processes']])
+        alive, = json.loads(self.cli('memory', pane))['builds']
+        self.assertEqual(alive['origin']['run'], before['target']['run'])
+        self.assertGreater(int(alive['groups'][0]['currentBytes']), 0)
+        self.returned(pane, before)
+        with open(os.open(self.root / 'finish', os.O_WRONLY | os.O_NONBLOCK), 'wb') as out:
+            out.write(b'done')
+        self.assertEqual(select.select([fd], [], [], 3)[0], [fd])
+        self.assertEqual(json.loads(self.cli('memory', pane))['builds'], [])
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1', 'needs a live user systemd manager')
     def test_failed_capped_build_and_descendant_leave_origin_interactive(self):
@@ -217,6 +275,7 @@ time.sleep(15)
             self.assertFalse(child.startswith(other + '/'))
         self.assertEqual(limits, [str(64 << 20), str(96 << 20), '0', '1'])
         self.assertEqual(args, ['$HOME *', '', 'space and 雪'])
+        self.assertEqual(json.loads(self.cli('memory', pane))['builds'], [])
         self.returned(pane, before)
 
 

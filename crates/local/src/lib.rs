@@ -423,6 +423,7 @@ fn method(action: &Action) -> &'static str {
         Action::FollowEvents { .. } => "events.follow",
         Action::FollowPressure { .. } => "pressure.follow",
         Action::BuildGate { .. } => "build.gate",
+        Action::AdmitBuild(_) => "build.track",
         Action::WaitExit { .. } => "program.exit",
         Action::WaitOutput { .. } => "output.wait",
         Action::Open(_) => "run.open",
@@ -611,6 +612,14 @@ pub struct Channel {
     methods: Vec<String>,
 }
 impl Channel {
+    pub fn peer_pid(&self) -> io::Result<u32> {
+        let pid = credentials(&self.stream)?.pid;
+        if pid <= 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(pid as u32)
+    }
+
     /// Only installed interactive clients implement the end-review ceremony.
     /// This prevents accidental control from other wire clients, not attacks
     /// by programs with unrestricted access to the same user's account.
@@ -782,6 +791,11 @@ impl Channel {
         Ok((req, bytes))
     }
     pub fn respond(&mut self, call_id: Revision, mut outcome: Outcome) -> io::Result<()> {
+        if let Outcome::Memory(sample) = &mut outcome
+            && !self.methods.iter().any(|m| m == "build.track")
+        {
+            sample.builds = None;
+        }
         if let Outcome::PressureAlerts(report) = &mut outcome
             && !self.methods.iter().any(|m| m == "build.gate")
         {
@@ -1011,6 +1025,7 @@ impl Peer {
                         | "run.pressure"
                         | "pressure.follow"
                         | "build.gate"
+                        | "build.track"
                         | "pane.retention"
                         | "viewport.release"
                         | "viewport.cache"

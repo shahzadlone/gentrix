@@ -284,6 +284,7 @@ impl Keeper {
             }
             Action::Observe { tab } => return self.observe(tab),
             Action::Events { after, millis } => return self.events(after, millis),
+            Action::AdmitBuild(request) => return self.admit_build(request),
             Action::BuildGate { instance, change } => {
                 if instance != self.instance {
                     return Err(Refusal::Stale);
@@ -451,7 +452,7 @@ impl Keeper {
             }
             Action::Memory { target } => {
                 let job = target.map(|t| self.job(t)).transpose()?;
-                return memory::observe(self.instance, job.as_deref())
+                return memory::observe(self, job.as_deref())
                     .map(Box::new)
                     .map(Outcome::Memory);
             }

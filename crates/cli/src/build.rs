@@ -179,13 +179,18 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
             "Build refused: keeper cannot verify memory groups",
         ));
     }
+    if !client.supports("build.track") || !client.supports("build.gate") {
+        return Err(io::Error::other(
+            "Build refused: keeper cannot track build admission",
+        ));
+    }
     let target = origin(&mut client, task)?;
     let (build, prior) = match placed {
         Some((run, build, prior)) if run == target.run => (build, prior),
         Some(_) => return Err(io::Error::other("Build refused: initiating run changed")),
         None => (Client::operation_id()?, admission(&mut client)?),
     };
-    let unit = format!("gentrix-build-{}-{build}.scope", target.run);
+    let unit = gentrix_local::memory::build_unit(target.run, build);
     if placed.is_none() {
         let verifier = env::current_exe()?;
         let err = Command::new("/usr/bin/systemd-run")
@@ -230,15 +235,36 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
     if origin(&mut client, task)? != target {
         return Err(io::Error::other("Build refused: original task changed"));
     }
-    // The final admission read orders this launch against a concurrent
-    // change. A defer/allow cycle during placement is not a fresh request.
-    if admission(&mut client)? != prior {
-        return Err(io::Error::other(
-            "Build admission changed during placement. Nothing queued.",
-        ));
+    // Final admission and registration are one decision. A defer/allow
+    // cycle during placement must not release this old request.
+    let (device, inode) = levels[0];
+    let request = BuildAdmission {
+        target,
+        pid: std::process::id(),
+        expected: prior,
+        origin: BuildOrigin {
+            run: target.run,
+            build,
+            device,
+            inode,
+            requested: BuildBudget {
+                high: Revision(budget.high),
+                max: Revision(budget.max),
+                swap: Revision(budget.swap),
+            },
+        },
+    };
+    match client.request(Action::AdmitBuild(request))? {
+        Outcome::BuildAdmitted { build: actual } if actual == build => (),
+        Outcome::Refused(reason) => {
+            return Err(io::Error::other(format!(
+                "Build admission refused: {reason:?}. Nothing queued."
+            )));
+        }
+        _ => return Err(invalid()),
     }
     drop(client);
-    let (Revision(device), Revision(inode)) = levels[0];
+    let (Revision(device), Revision(inode)) = (device, inode);
     eprintln!(
         "Gentrix build {build} · run {} · group {device}:{inode} · verified high/max/swap {high}/{max}/{swap} MiB · shared ancestors still apply",
         target.run

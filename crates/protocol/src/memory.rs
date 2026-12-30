@@ -47,6 +47,34 @@ pub struct MemoryScope {
     pub groups: Vec<MemoryGroup>,
 }
 
+record!(BuildBudget {
+    high: Revision,
+    max: Revision,
+    swap: Revision,
+});
+record!(BuildOrigin {
+    run: RunId,
+    build: OperationId,
+    device: Revision,
+    inode: Revision,
+    requested: BuildBudget,
+});
+record!(BuildAdmission {
+    target: Target,
+    pid: u32,
+    expected: Revision,
+    origin: BuildOrigin,
+});
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct BuildMemory {
+    pub origin: BuildOrigin,
+    // Registered scope, not the caller's process tree. Its descendants
+    // can keep charging the group after the original command has exited.
+    pub groups: Option<Vec<MemoryGroup>>,
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct MemorySample {
@@ -57,6 +85,8 @@ pub struct MemorySample {
     pub end_ms: Revision,
     pub host: HostMemory,
     pub scope: Option<MemoryScope>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builds: Option<Vec<BuildMemory>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]

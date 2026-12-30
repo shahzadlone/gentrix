@@ -1,5 +1,6 @@
 //! One sampler per keeper. Read-side clients only project an immutable cut;
 //! neither a busy viewer nor an absent desktop drives the sampling clock.
+mod builds;
 mod detector;
 #[cfg(test)]
 mod tests;
@@ -28,6 +29,7 @@ struct Published {
     revision: Revision,
     changed: crate::edge::Edge,
     builds: BuildGate,
+    active: BTreeMap<OperationId, Arc<builds::Tracked>>,
 }
 
 struct Cut {
@@ -317,6 +319,7 @@ impl Sampler {
             }
         }
         let end_ms = clock()?;
+        keeper.pressure.retire_empty();
         let groups = self.classify(end_ms.0, scan.groups, owner.as_ref(), &leaders, &unplaced);
         Ok(Cut {
             start_ms,

@@ -136,8 +136,88 @@ struct Leaf {
     levels: Levels,
 }
 
+pub fn build_unit(run: RunId, build: OperationId) -> String {
+    format!("gentrix-build-{run}-{build}.scope")
+}
+
+// Never follow a unit name onto a new invocation. Keep one directory
+// descriptor per admitted build, not one per member or hierarchy level.
+pub struct BuildGroup {
+    dir: File,
+    path: String,
+    id: GroupId,
+}
+
+impl BuildGroup {
+    pub fn pin(pid: u32, origin: BuildOrigin) -> Option<Self> {
+        let proc = File::open(format!("/proc/{pid}")).ok()?;
+        let mut record = String::new();
+        let path = placement(read(&proc, c"cgroup", &mut record, 8192)?)?;
+        if path.rsplit('/').next()? != build_unit(origin.run, origin.build) {
+            return None;
+        }
+        let root = File::open("/sys/fs/cgroup").ok()?;
+        let dir = open_at(
+            &root,
+            &CString::new(path).ok()?,
+            libc::O_PATH | libc::O_DIRECTORY,
+            0,
+        )
+        .ok()?;
+        let meta = dir.metadata().ok()?;
+        let id = (Revision(meta.dev()), Revision(meta.ino()));
+        if id != (origin.device, origin.inode) {
+            return None;
+        }
+        let mut buf = String::new();
+        let actual = group(&dir, &mut buf, id);
+        let requested = origin.requested;
+        let bytes = |v| Some(MemoryLimit::Bytes(v));
+        if actual.high != bytes(requested.high)
+            || actual.max != bytes(requested.max)
+            || actual.swap_max != bytes(requested.swap)
+            || requested.high.0 == 0
+            || requested.high >= requested.max
+            || read(&dir, c"cgroup.procs", &mut buf, 64)?
+                .trim()
+                .parse::<u32>()
+                .ok()?
+                != pid
+            || placement(read(&proc, c"cgroup", &mut buf, 8192)?)? != path
+        {
+            return None;
+        }
+        Some(Self {
+            dir,
+            path: path.into(),
+            id,
+        })
+    }
+
+    // cgroup.events covers the entire subtree, even if the verifier's
+    // direct successor has exited or descendants have been reparented.
+    pub fn populated(&self, buf: &mut String) -> Option<bool> {
+        // kernfs directories can still report links after removal. A
+        // deleted directory descriptor cannot name a later invocation.
+        let Some(events) = read(&self.dir, c"cgroup.events", buf, 4096) else {
+            let path =
+                std::fs::read_link(format!("/proc/self/fd/{}", self.dir.as_raw_fd())).ok()?;
+            return path
+                .as_os_str()
+                .as_encoded_bytes()
+                .ends_with(b" (deleted)")
+                .then_some(false);
+        };
+        match entry(events, "populated")? {
+            "1" => Some(true),
+            "0" => Some(false),
+            _ => None,
+        }
+    }
+}
+
 // A sampling pass reads each hierarchy level and member list once, even
-// when every job shares a scope. No directory string survives the pass.
+// when every job shares a scope. No paths or unrelated PIDs on the wire.
 #[derive(Default)]
 pub struct Scan {
     pub groups: BTreeMap<GroupId, MemoryGroup>,
@@ -206,6 +286,16 @@ impl Scan {
             return None;
         }
         Some(data)
+    }
+
+    pub fn build_levels(&mut self, unit: &BuildGroup) -> Option<Levels> {
+        let path = &unit.path;
+        let levels = if let Some(data) = self.paths.get(path) {
+            data.levels.clone()
+        } else {
+            leaf(path, &mut self.buf, &mut self.groups)?.levels
+        };
+        (levels.first()? == &unit.id && unit.populated(&mut self.buf)?).then_some(levels)
     }
 
     pub fn levels(&mut self, pid: u32) -> Option<Levels> {
