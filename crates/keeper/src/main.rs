@@ -280,6 +280,7 @@ impl Keeper {
             | Action::GentsShow(_)
             | Action::GentsLink { .. }
             | Action::GentsLinked { .. }
+            | Action::GentsLinkCheck { .. }
             | Action::SaveFolder { .. }
             | Action::SavedFolder { .. }
             | Action::GentsRequests { .. }

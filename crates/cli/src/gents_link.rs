@@ -25,18 +25,36 @@ fn refusal(result: Outcome) -> io::Result<()> {
 }
 
 pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
-    if !client.supports("gents.link") {
+    let method = if args.first().is_some_and(|verb| verb == "link-check") {
+        "gents.link_check"
+    } else {
+        "gents.link"
+    };
+    if !client.supports(method) {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));
     }
     let instance = client.instance();
     let (request, token) = match args {
         [verb, task, flag, exact]
-            if flag == "--target" && matches!(verb.as_str(), "link-review" | "linked") =>
+            if flag == "--target"
+                && matches!(verb.as_str(), "link-review" | "linked" | "link-check") =>
         {
             let Selector::Task(task) = selector(task, false)? else {
                 return Err(invalid());
             };
             let target: Target = serde_json::from_str(exact)?;
+            if verb == "link-check" {
+                return match client.request(Action::GentsLinkCheck { task, target })? {
+                    Outcome::GentsProgress { link, status }
+                        if link.task == task
+                            && link.target == target
+                            && gents_terminal(&status.lifecycle) == Some(status.terminal) =>
+                    {
+                        print_private(&json!({"link":link,"status":status}))
+                    }
+                    result => refusal(result),
+                };
+            }
             if verb == "linked" {
                 return match client.request(Action::GentsLinked { task, target })? {
                     Outcome::GentsLinked(record)

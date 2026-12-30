@@ -1696,6 +1696,8 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
     auto *status = new QLabel("Checking this task’s saved reference. No Gents connection requested…");
     status->setWordWrap(true);
     status->setObjectName("gentsLinkedStatus");
+    status->setTextFormat(Qt::PlainText);
+    status->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
     box->addWidget(status);
     auto *details = new QPlainTextEdit;
     details->setReadOnly(true);
@@ -1704,15 +1706,17 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
     details->setAccessibleName("Recorded history reference");
     details->setPlainText("task:" + task);
     box->addWidget(details, 1);
-    auto *note = new QLabel("Reading contacts Gents only for this request. No session is resumed, no approval is inherited and "
-                            "nothing is submitted. Task completion and external effects must be checked separately.");
+    auto *note = new QLabel("Check request reads status only. Nothing is resumed, approved or submitted. "
+                            "Verify task completion and external effects separately.");
     note->setWordWrap(true);
     box->addWidget(note);
     auto *bar = new QHBoxLayout;
+    auto *check = new QPushButton("Check request");
+    check->setObjectName("gentsCheckRequest");
     auto *message = new QPushButton("Read private message"), *reply = new QPushButton("Read private reply");
     message->setObjectName("gentsReadMessage");
     reply->setObjectName("gentsReadReply");
-    for (auto *button : {message, reply}) {
+    for (auto *button : {check, message, reply}) {
         button->setAutoDefault(false);
         button->setEnabled(false);
         bar->addWidget(button);
@@ -1727,7 +1731,7 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
     close->setFocus();
     const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
     fetch(dialog, linkCommand("linked", task, target) + guard,
-          [dialog, guard, status, details, message, reply, task, target](const QJsonObject &link) {
+          [dialog, guard, status, details, check, message, reply, task, target](const QJsonObject &link) {
         const auto entry = link["entry"].toObject();
         if (link["task"] != task || link["target"] != target || entry["scope"].toObject().isEmpty() ||
             entry["documentId"].toString().isEmpty() || entry["requestId"].toString().isEmpty() || entry["createdAt"].toString().isEmpty()) {
@@ -1737,6 +1741,26 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
         }
         status->setText("Saved reference · Read only. Native availability has not been checked.");
         details->setPlainText(linkDetails(link));
+        check->setEnabled(true);
+        QObject::connect(check, &QPushButton::clicked, dialog, [dialog, guard, status, check, message, reply, link, task, target] {
+            for (auto *button : {check, message, reply}) button->setEnabled(false);
+            status->setText("Checking the saved request with Gents…");
+            fetch(dialog, linkCommand("link-check", task, target) + guard, [status, check, message, reply, link](const QJsonObject &data) {
+                for (auto *button : {check, message, reply}) button->setEnabled(true);
+                const auto sample = data["status"].toObject();
+                bool valid = false;
+                const auto observed = sample["observedUnixMs"].toString().toLongLong(&valid);
+                if (data["link"] != link || !valid || sample["lifecycle"].toString().isEmpty() || !sample["terminal"].isBool()) {
+                    status->setText("Request status unknown. " + repair(data["refused"].toString()));
+                    return;
+                }
+                const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);
+                const auto finish = sample["terminal"].toBool()
+                    ? "Ended · " + sample["terminalizedAt"].toString("Time not recorded")
+                    : QString("Not finished at last check. Do not resubmit based on a lost terminal.");
+                status->setText("Request: " + sample["lifecycle"].toString() + " · Observed: " + when + "\n" + finish);
+            });
+        });
         for (auto *button : {message, reply}) {
             button->setEnabled(true);
             QObject::connect(button, &QPushButton::clicked, dialog, [dialog, guard, entry, input = button == message] {

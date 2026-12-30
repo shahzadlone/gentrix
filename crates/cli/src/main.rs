@@ -121,6 +121,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents link-review task:ID --target JSON --instance BOOT KEEPER  (exact Gents request key on stdin)\n\
   gentrix gents link REVIEW --instance BOOT KEEPER  (reviewed request on stdin; no launch or delivery)\n\
   gentrix gents linked task:ID --target JSON --instance BOOT KEEPER  (saved reference only)\n\
+  gentrix gents link-check task:ID --target JSON --instance BOOT KEEPER  (ask Gents for that request’s status only)\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
   gentrix gents updates SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (include document and completion evidence)\n\
   gentrix gents read-state [--instance BOOT KEEPER]  (updates snapshot on stdin; local read marks only)\n\
@@ -577,7 +578,10 @@ fn run() -> io::Result<()> {
         ("describe", args) => describe::run(&mut client, args)?,
         ("map", args) => map::run(&mut client, args)?,
         ("gents", args @ [verb, ..])
-            if matches!(verb.as_str(), "link-review" | "link" | "linked") && expected.is_some() =>
+            if matches!(
+                verb.as_str(),
+                "link-review" | "link" | "linked" | "link-check"
+            ) && expected.is_some() =>
         {
             gents_link::run(&mut client, args)?;
         }

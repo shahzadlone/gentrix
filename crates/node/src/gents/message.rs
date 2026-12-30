@@ -25,6 +25,7 @@ pub(super) struct Record {
     pub request_id: String,
     pub created_at: String,
     pub lifecycle_state: String,
+    pub terminalized_at: Option<String>,
 }
 
 pub(super) fn records(
@@ -68,6 +69,8 @@ pub(super) fn records(
             "created_at",
             "--field",
             "lifecycle_state",
+            "--field",
+            "terminalized_at",
         ],
         RuntimeUnavailable,
     )?;

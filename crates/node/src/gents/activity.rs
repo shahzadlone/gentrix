@@ -30,6 +30,16 @@ pub(super) enum Source {
     Tools,
 }
 
+pub(super) fn observed_now() -> Result<Revision, GentsIssue> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| RuntimeUnavailable)?
+        .as_millis()
+        .try_into()
+        .map(Revision)
+        .map_err(|_| RuntimeUnavailable)
+}
+
 pub(super) fn observe<T: DeserializeOwned>(
     reader: &Reader,
     key: &GentsMessageKey,
@@ -77,12 +87,7 @@ pub(super) fn observe<T: DeserializeOwned>(
         args.extend(["--field", field]);
     }
     let page = reader.query(&args, RuntimeUnavailable)?;
-    let observed = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| RuntimeUnavailable)?
-        .as_millis()
-        .try_into()
-        .map_err(|_| RuntimeUnavailable)?;
+    let observed = observed_now()?;
     let after = message::resolve(reader, key)?;
     if after.doc != before.doc {
         return Err(IdentityChanged);
@@ -92,5 +97,5 @@ pub(super) fn observe<T: DeserializeOwned>(
     }
     exact(reader, &key.scope)?;
     reader.recheck()?;
-    Ok((page, after, Revision(observed)))
+    Ok((page, after, observed))
 }

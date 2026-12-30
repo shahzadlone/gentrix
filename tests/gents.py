@@ -129,11 +129,26 @@ class Gents(runtime.LocalDesk):
         self.node = self.service('gentrix-node')
         before = [self.cli(c) for c in ('saved', 'pending', 'journal')]
         def cold(mode):
-            sp.run([self.bin / 'gentrix-qt-test', '--linked-recovery', mode, location['task'], reference['entry']['requestId']],
+            sp.run([self.bin / 'gentrix-qt-test', '--linked-recovery', mode, location['task'], reference['entry']['requestId'],
+                    CLI, ENDPOINT, pin['nodeDid']],
                    cwd=self.root, env=env, timeout=20, check=True)
             self.assertEqual(json.loads(self.cli('list')), [])
             self.assertEqual([self.cli(c) for c in ('saved', 'pending', 'journal')], before)
         cold('online')
+        current = json.loads(self.cli('tabs'))['layout']['instance']
+        check = ['gents', 'link-check', 'task:' + location['task'], '--target', json.dumps(location['target']),
+                 '--instance', current['boot'], current['keeper']]
+        result = json.loads(self.cli(*check))
+        self.assertEqual(result['link'], reference)
+        latest, saved = json.loads(self.cli('gents', 'updates', json.dumps(pin)))['requests']
+        self.assertEqual(latest['lifecycle'], 'pending')
+        self.assertEqual(saved['update']['documentId'], reference['entry']['documentId'])
+        self.assertEqual(result['status']['lifecycle'], 'interrupted')
+        self.assertTrue(result['status']['terminal'])
+        self.assertEqual(result['status']['terminalizedAt'], saved['update']['terminalizedAt'])
+        self.assertGreater(int(result['status']['observedUnixMs']), 0)
+        self.assertNotIn('private-message', str(result))
+        self.assertNotIn(latest['requestId'], str(result))
         self.assertEqual(self.query('sessions', 'show', 'original')['request_count'], 2)
         self.assertEqual(self.query('sessions', 'show', 'newer')['request_count'], 1)
         runtime.stop(self.server)
@@ -146,6 +161,7 @@ class Gents(runtime.LocalDesk):
         self.assertFalse(self.runtime.exists())
         self.runtime.mkdir(mode=0o700)
         self.cli(*show, failure='IdentityChanged')
+        self.assertEqual(json.loads(self.cli(*check, failure='IdentityChanged')), {'refused':'identity_changed'})
         self.assertEqual(list(self.runtime.iterdir()), [])
         self.assertEqual(json.loads(self.cli('list')), [])
 
@@ -221,6 +237,21 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(linked(b), second['request'])
         linked(dict(a, target=b['target']), 'Stale')
         linked(unlinked, 'Missing')
+        def check(location, failure=None):
+            body = self.cli('gents', 'link-check', *address(location), *guard, failure=failure)
+            if not failure:
+                return json.loads(body)
+        check(dict(a, target=b['target']), 'Stale')
+        check(unlinked, 'Missing')
+        for location, expected in [(a, plan['request']), (b, second['request'])]:
+            result = check(location)
+            self.assertEqual(result['link'], expected)
+            self.assertFalse(result['status']['terminal'])
+            self.assertEqual(result['status']['lifecycle'], 'pending')
+        query = dict(gents_link_check=dict(task=a['task'], target=a['target']))
+        with self.assertRaises(EOFError):
+            Events.connect(self, ['gents.link', 'gents.updates'])(**query)
+        self.assertEqual(Events.connect(self, ['gents.link_check'])(**query), {'refused':'denied'})
         self.assertNotIn(names[0], self.cli('saved'))
         self.assertNotIn(names[1], self.cli('tabs'))
         self.assertEqual([self.query('sessions', 'show', n)['request_count'] for n in names], [2, 1])
@@ -248,6 +279,8 @@ class Gents(runtime.LocalDesk):
                 self.assertNotIn(private, str(facts))
             self.assertNotIn('references', raw(interrupted=facts['key'])['interrupted'])
         self.assertEqual(json.loads(self.cli('recovery-folder', 'check', *address(a), *guard))['state'], 'missing')
+        check(unlinked, 'Missing')
+        check(a, 'RuntimeUnavailable')
         for location, expected in [(a, plan['request']), (b, second['request'])]:
             self.assertEqual(linked(location), expected)
             tab = next(t for t in checkpoint['layout']['tabs'] if t['id'] == location['tab'])
@@ -534,6 +567,13 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli(*message, other['documentId'], failure='IdentityChanged')),
                          {'refused': 'identity_changed'})
         self.assertEqual(json.loads(self.cli(*message, row['documentId']))['content'], 'private-dupe')
+        pane = self.cli('open', '--', '/bin/cat')
+        location = json.loads(self.cli('address', pane))
+        owner = location['target']['instance']
+        args = ['task:' + location['task'], '--target', json.dumps(location['target']), '--instance', owner['boot'], owner['keeper']]
+        key = dict(scope=a, requestId=first, createdAt=row['createdAt'], documentId=row['documentId'])
+        plan = json.loads(self.cli('gents', 'link-review', *args, data=json.dumps(key).encode()))
+        self.cli('gents', 'link', plan['review'], *args[-3:], data=json.dumps(plan['request']).encode())
         ids = {send('queue') for _ in range(63)} | {first}
         page = observe(a)
         self.assertNotIn('private-dupe', str(page))
@@ -544,6 +584,13 @@ class Gents(runtime.LocalDesk):
         self.assertEqual({e['group'] for e in page['entries']}, {1})
         send('queue')
         self.assertEqual(observe(a, failure='Limit'), {'refused': 'limit'})
+        recent = json.loads(self.cli('gents', 'updates', json.dumps(a), '--limit', '64'))
+        self.assertTrue(recent['limited'])
+        self.assertNotIn(first, [r['requestId'] for r in recent['requests']])
+        older = json.loads(self.cli('gents', 'link-check', *args))
+        self.assertEqual(older['link']['entry'], key)
+        self.assertEqual(older['status']['lifecycle'], 'pending')
+        self.assertNotIn('private-dupe', str(older))
 
     def running_agent(self):
         # The published issuer applies signed queue edits through an active

@@ -555,6 +555,10 @@ pub enum Action {
         task: TaskId,
         target: Target,
     },
+    GentsLinkCheck {
+        task: TaskId,
+        target: Target,
+    },
     GentsInbox {},
     GentsQuestions(Box<GentsScope>),
     GentsQuestion(Box<GentsQuestionKey>),
@@ -814,6 +818,10 @@ pub enum Outcome {
     Gents(Box<GentsView>),
     GentsHistory(Box<GentsHistory>),
     GentsLinked(Box<GentsLink>),
+    GentsProgress {
+        link: Box<GentsLink>,
+        status: Box<GentsProgress>,
+    },
     SavedFolder(Box<FolderLink>),
     GentsInbox(Box<GentsInbox>),
     GentsQuestions(Box<GentsQuestions>),

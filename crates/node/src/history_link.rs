@@ -211,6 +211,30 @@ pub(super) fn save(
     Ok(Decision::Known(outcome))
 }
 
+// Finish the bounded catalog read before contacting the issuer. The stored
+// link is immutable; never accept a second request key from the caller.
+pub(super) fn check_gents(
+    client: &Channel,
+    writer: &Writer,
+    task: TaskId,
+    target: Target,
+) -> Result<Outcome, Refusal> {
+    let Decision::Known(result) = writer.apply(Transaction::Linked(task, target, Kind::Gents))?
+    else {
+        unreachable!()
+    };
+    let Outcome::GentsLinked(link) = result else {
+        return Ok(result);
+    };
+    Ok(match gents::verify_entry(client, &link.entry) {
+        Ok(status) => Outcome::GentsProgress {
+            link,
+            status: Box::new(status),
+        },
+        Err(issue) => Outcome::GentsUnavailable(issue),
+    })
+}
+
 pub(super) fn run(
     client: &Channel,
     writer: &Writer,

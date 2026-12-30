@@ -100,16 +100,24 @@ pub(super) fn valid_entry(key: &GentsMessageKey) -> bool {
 pub(super) fn verify_entry(
     client: &gentrix_local::Channel,
     key: &GentsMessageKey,
-) -> Result<(), GentsIssue> {
+) -> Result<GentsProgress, GentsIssue> {
     if !valid_entry(key) {
         return Err(IdentityChanged);
     }
     let mut cache = READER.try_lock().map_err(|_| Busy)?;
     let reader = Reader::open(client, &mut cache)?;
     read(&reader, Some(&key.scope))?;
-    message::resolve(&reader, key)?;
+    let record = message::resolve(&reader, key)?;
+    let observed_unix_ms = activity::observed_now()?;
+    let terminal = history::terminal(&record.lifecycle_state, record.terminalized_at.as_deref())?;
     exact(&reader, &key.scope)?;
-    reader.recheck()
+    reader.recheck()?;
+    Ok(GentsProgress {
+        observed_unix_ms,
+        lifecycle: record.lifecycle_state,
+        terminal,
+        terminalized_at: record.terminalized_at,
+    })
 }
 
 pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcome {

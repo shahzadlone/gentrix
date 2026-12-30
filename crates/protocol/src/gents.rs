@@ -320,6 +320,16 @@ impl GentsReordered {
 /// A user-selected history reference, not proof that the process created a session.
 pub type GentsLink = TaskLink<GentsMessageKey>;
 
+/// Sample of one recorded physical request, not session or task completion.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsProgress {
+    pub observed_unix_ms: Revision,
+    pub lifecycle: String,
+    pub terminal: bool,
+    pub terminalized_at: Option<String>,
+}
+
 /// Reading content requires a separate capability and an exact physical request.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

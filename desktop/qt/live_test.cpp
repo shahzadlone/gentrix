@@ -5203,6 +5203,8 @@ private slots:
         QTRY_VERIFY(modal() && modal()->objectName() == "gentsLinked");
         auto *dialog = modal();
         auto *details = dialog->findChild<QPlainTextEdit *>("gentsLinkedDetails");
+        auto *check = dialog->findChild<QPushButton *>("gentsCheckRequest");
+        auto *progress = dialog->findChild<QLabel *>("gentsLinkedStatus");
         auto *input = dialog->findChild<QPushButton *>("gentsReadMessage");
         auto *reply = dialog->findChild<QPushButton *>("gentsReadReply");
         QTRY_VERIFY(input->isEnabled() && reply->isEnabled());
@@ -5212,6 +5214,19 @@ private slots:
         QVERIFY(!text.contains("private-message") && !text.contains("newer"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty() && online) QVERIFY(dialog->grab().save(capture + ".linked-history.png", "PNG"));
+        QVERIFY(check && check->isEnabled() && progress->text().contains("not been checked"));
+        QTest::keyClick(check, Qt::Key_Space);
+        QVERIFY(!check->isEnabled() && !input->isEnabled() && !reply->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
+        QVERIFY(input->isEnabled() && reply->isEnabled());
+        QVERIFY(!dialog->findChild<QPlainTextEdit *>("gentsMessageBody"));
+        QCOMPARE(details->toPlainText(), text);
+        if (online) {
+            QVERIFY2(progress->text().contains("Request: pending · Observed:") && progress->text().contains("Not finished"), qPrintable(progress->text()));
+        } else {
+            QVERIFY2(progress->text().contains("status unknown") && progress->text().contains("unavailable"), qPrintable(progress->text()));
+        }
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + (online ? ".linked-pending.png" : ".linked-unavailable.png"), "PNG"));
         input->click();
         QTRY_VERIFY(modal() && modal()->objectName() == "gentsMessage");
         auto *message = modal();
@@ -5228,6 +5243,19 @@ private slots:
         }
         message->close();
         QTRY_COMPARE(modal(), dialog);
+        if (online) {
+            // The issuer changes only the original request, leaving the newer one pending.
+            QProcess issuer;
+            issuer.start(panes[4], {"utils", "debug", "request", "interrupt", panes[3], "--node-did", panes[6],
+                                    "--output", "json", "--graphql", panes[5]});
+            QVERIFY(issuer.waitForFinished(5000) && issuer.exitCode() == 0);
+            QVERIFY(progress->text().contains("pending"));
+            check->click();
+            QVERIFY(!progress->text().contains("pending"));
+            QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
+            QVERIFY2(progress->text().contains("Request: interrupted") && progress->text().contains("Ended"), qPrintable(progress->text()));
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".linked-interrupted.png", "PNG"));
+        }
         QCOMPARE(details->toPlainText(), text);
         dialog->close();
         QTRY_COMPARE(modal(), card);
@@ -11257,6 +11285,7 @@ private slots:
         card->findChild<QPushButton *>("linkedHistory")->click();
         QTRY_VERIFY(modal() && modal()->objectName() == "gentsLinked");
         QTRY_VERIFY(modal()->findChild<QLabel *>("gentsLinkedStatus")->text().contains("No saved history link"));
+        QVERIFY(!modal()->findChild<QPushButton *>("gentsCheckRequest")->isEnabled());
         QVERIFY(!modal()->findChild<QPushButton *>("gentsReadMessage")->isEnabled());
         modal()->close();
         QTRY_COMPARE(modal(), card);
@@ -16165,7 +16194,7 @@ int main(int argc, char **argv)
     if ((test.panes.size() == 6 && test.panes.first() == "--gents-questions") ||
         (test.panes.size() == 4 && test.panes.first() == "--gents-answered"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
-    if (test.panes.size() == 4 && test.panes.first() == "--linked-recovery")
+    if (test.panes.size() == 7 && test.panes.first() == "--linked-recovery")
         return QTest::qExec(&test, QStringList{app.applicationName(), "linkedRecovery"});
     if (test.panes.size() == 5 && test.panes.first() == "--gents-updates")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsUpdates"});

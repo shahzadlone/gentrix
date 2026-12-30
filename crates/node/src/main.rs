@@ -966,6 +966,7 @@ fn main() -> io::Result<()> {
                     | Action::AdmitBuild(_)
                     | Action::GentsLink { .. }
                     | Action::GentsLinked { .. }
+                    | Action::GentsLinkCheck { .. }
                     | Action::SaveFolder { .. }
                     | Action::SavedFolder { .. }
                     | Action::BuildGate {
@@ -992,6 +993,10 @@ fn main() -> io::Result<()> {
                 }
                 Action::CreateFile { request, review } => {
                     create_file::run(&writer, instance, request, review)
+                        .unwrap_or_else(Outcome::Refused)
+                }
+                Action::GentsLinkCheck { task, target } => {
+                    history_link::check_gents(&client, &writer, task, target)
                         .unwrap_or_else(Outcome::Refused)
                 }
                 Action::GentsLink { request, check } => history_link::run(

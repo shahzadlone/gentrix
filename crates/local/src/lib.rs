@@ -407,6 +407,7 @@ fn node_only(name: &str) -> bool {
             | "files.create"
             | "gents.read"
             | "gents.link"
+            | "gents.link_check"
             | "gents.requests"
             | "gents.updates"
             | "gents.inbox"
@@ -427,6 +428,7 @@ fn method(action: &Action) -> &'static str {
         Action::Describe {} => "describe",
         Action::GentsList {} | Action::GentsShow(_) => "gents.read",
         Action::GentsLink { .. } | Action::GentsLinked { .. } => "gents.link",
+        Action::GentsLinkCheck { .. } => "gents.link_check",
         Action::GentsRequests { updates: true, .. } => "gents.updates",
         Action::GentsRequests { .. } => "gents.requests",
         Action::GentsInbox {} => "gents.inbox",
