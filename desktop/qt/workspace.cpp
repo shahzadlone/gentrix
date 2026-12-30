@@ -1765,7 +1765,8 @@ public:
             button->setCheckable(true);
             connect(button, &QPushButton::clicked, this, [this, body, button](bool open) {
                 if (!panel) {
-                    panel = new ProjectInspector([this] { (files->isChecked() ? files : changes)->click(); });
+                    panel = new ProjectInspector([this] { (files->isChecked() ? files : changes)->click(); },
+                                                 [this] { files->click(); });
                     body->addWidget(panel);
                 }
                 if (open) {

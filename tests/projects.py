@@ -91,6 +91,8 @@ class Projects(LocalDesk):
         self.assertEqual(set(children), {b'normal', odd})
         self.assertEqual(children[odd]['name']['display'], r'\xfe\tfile\n')
         self.assertEqual(read(children[odd]['key'])['content'], 'raw bytes\r\n\x1b')
+        self.assertEqual(entries(invoke(dict(folder=key, around=children[odd]['name']['bytes'])))[odd], children[odd])
+        self.assertEqual(invoke(dict(around=base64.b64encode(b'.secret').decode()), 'Missing'), {'refused':'missing'})
         for path in [b'/tmp', b'../secret', b'nested/.git/config', b'nested//normal', b'nested/./normal', b'a\0b']:
             altered = dict(key, path=base64.b64encode(path).decode())
             self.assertEqual(read(altered, 'Invalid'), {'refused':'invalid'})
@@ -122,6 +124,13 @@ class Projects(LocalDesk):
         first = page()
         self.assertEqual(first['total'], 131)
         cursor = dict(offset=128, revision=first['revision'])
+        encoded = lambda raw: base64.b64encode(raw).decode()
+        self.assertEqual(page(around=encoded(b'file-129'))['offset'], 128)
+        self.assertEqual(page(around=encoded(b'z-folder'))['offset'], 0)
+        self.assertEqual(page('Missing', around=encoded(b'not-here')), {'refused':'missing'})
+        page('Invalid', around=encoded(b'file-129'), **cursor)
+        for name in [b'.git', b'..', b'folder/file', b'bad\0name']:
+            page('Invalid', around=encoded(name))
         second = page(**cursor)
         names = [r['name']['display'] for p in (first, second) for r in p['entries']]
         self.assertEqual(names, ['z-folder'] + [f'file-{n:03}' for n in range(130)])
@@ -610,6 +619,10 @@ class Projects(LocalDesk):
             return data
         result = compare(name)
         self.assertEqual(result['before']['oid'], self.git(root, 'hash-object', '--stdin', data=b'index\ncontext\nold'))
+        file_rows = json.loads(self.cli('files', project, data=b'{}'))['entries']
+        selected = next(row for row in file_rows if row['name']['bytes'] == rows[name]['path']['bytes'])
+        self.assertEqual(selected['key']['version'], rows[name]['fileVersion'])
+        self.assertIsNone(rows['remove']['fileVersion'])
         self.assertEqual(result['patch'], '@@ -1,3 +1,3 @@\n-index\n+raw\r\n context\n-old\n\\ No newline at end of file\n+@@ -not a header\x1b\n\\ No newline at end of file\n')
         self.assertEqual(compare('mode')['kind'], 'same_text')
         self.assertEqual(compare('binary')['kind'], 'binary')

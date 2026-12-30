@@ -2031,6 +2031,13 @@ if sys.argv[1] == 'changed':
             sub = folder / 'notes'
             sub.mkdir()
             (sub / 'first.txt').write_text('read on request ' + label)
+            nested = sub / '.more'
+            nested.mkdir()
+            for n in range(129):
+                (nested / f'entry-{n:03}').touch()
+            (nested / 'target.txt').write_text('chosen hidden version')
+            (folder / '.git/info').mkdir(exist_ok=True)
+            (folder / '.git/info/exclude').write_text('notes/.more/entry-*\n')
             (folder / '.hidden').touch()
             (folder / 'link').symlink_to(sub)
             return self.cli('project-add', folder, json.loads(self.cli('project-review', folder))['review'])

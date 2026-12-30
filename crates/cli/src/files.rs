@@ -32,6 +32,7 @@ struct Query {
     #[serde(default)]
     offset: usize,
     revision: Option<String>,
+    around: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -82,6 +83,14 @@ fn hash(value: impl Serialize) -> Result<String, Refusal> {
     Ok(format!("sha256:{:x}", hash.finalize()))
 }
 
+pub(super) fn file_version(
+    project: ProjectId,
+    path: &str,
+    meta: &Metadata,
+) -> Result<String, Refusal> {
+    hash(("file", project, path, version(meta)))
+}
+
 fn stamp(project: &Project, path: &str, meta: &Metadata) -> Result<String, Refusal> {
     if meta.is_dir() {
         // A directory survives ordinary edits. Its identity is distinct from
@@ -93,7 +102,7 @@ fn stamp(project: &Project, path: &str, meta: &Metadata) -> Result<String, Refus
             .ok_or(Refusal::Unsupported)?;
         hash(("folder", project.id, path, meta.dev(), meta.ino(), created))
     } else {
-        hash(("file", project.id, path, version(meta)))
+        file_version(project.id, path, meta)
     }
 }
 
@@ -164,9 +173,24 @@ fn inspect(project: &Project) -> Result<Page<'_>, Refusal> {
     let Query {
         folder,
         hidden,
-        offset,
+        mut offset,
         revision,
+        around,
     } = request()?;
+    let wanted = if let Some(name) = around {
+        let raw = STANDARD.decode(name).map_err(|_| Refusal::Invalid)?;
+        if offset != 0
+            || revision.is_some()
+            || matches!(raw.as_slice(), b"" | b"." | b".." | b".git")
+            || raw.contains(&b'/')
+            || raw.contains(&0)
+        {
+            return Err(Refusal::Invalid);
+        }
+        Some(raw)
+    } else {
+        None
+    };
     if !offset.is_multiple_of(PAGE) || offset >= MAX_ENTRIES || (offset != 0 && revision.is_none())
     {
         return Err(Refusal::Invalid);
@@ -215,6 +239,13 @@ fn inspect(project: &Project) -> Result<Page<'_>, Refusal> {
         return Err(Refusal::Stale);
     }
     names.sort_unstable();
+    if let Some(name) = wanted {
+        let position = names
+            .iter()
+            .position(|(_, item, _)| item.as_bytes() == name)
+            .ok_or(Refusal::Missing)?;
+        offset = position / PAGE * PAGE;
+    }
     let prefix = path
         .as_ref()
         .map(|p| [p.as_bytes(), b"/"].concat())

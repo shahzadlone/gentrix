@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <functional>
 
+class QPushButton;
 class QCheckBox;
 class QLabel;
 class QSlider;
@@ -14,7 +15,7 @@ class QScrollArea;
 
 class ProjectInspector final : public QWidget {
 public:
-    explicit ProjectInspector(std::function<void()> close);
+    ProjectInspector(std::function<void()> close, std::function<void()> showFiles);
     QSize sizeHint() const override { return {maximumWidth(), QWidget::sizeHint().height()}; }
     QSize minimumSizeHint() const override { return {1, QWidget::minimumSizeHint().height()}; }
     void follow(const QJsonObject &instance, const QString &project, const QString &space, bool browse);
@@ -32,6 +33,8 @@ private:
     bool verified(const QString &root);
     QJsonObject owner;
     QString id, verifiedRoot, pinnedRoot;
+    QPushButton *reveal;
+    QJsonObject destination;
     QCheckBox *pinRoot;
     QLabel *context;
     bool files = false;

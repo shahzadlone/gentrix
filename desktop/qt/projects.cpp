@@ -415,6 +415,8 @@ public:
                 auto *item = new QTreeWidgetItem(rows, {change, row["xy"].toString(), mode == "000000" ? QString("Absent") : mode,
                                                         visibleMessage(path["display"].toString())});
                 item->setData(0, Qt::UserRole, QJsonObject{{"path", path["bytes"]}, {"version", row["version"]}});
+                if (embedded && row["fileVersion"].isString())
+                    item->setData(0, Qt::UserRole + 2, QJsonObject{{"path", path["bytes"]}, {"version", row["fileVersion"]}});
                 const auto token = row["version"].isString() ? row["version"] : row["deletion"];
                 if (token.isString() && row["status"] != "unmerged") {
                     const auto label = row["workingMode"].isString() && mode != "000000" ? "Working file · " + mode : QString("Working file");
@@ -818,7 +820,7 @@ private:
 
 } // namespace
 
-ProjectInspector::ProjectInspector(std::function<void()> close)
+ProjectInspector::ProjectInspector(std::function<void()> close, std::function<void()> showFiles)
 {
     setObjectName("changesPanel");
     setAccessibleName("Files and changes for the active pane’s saved project");
@@ -874,6 +876,16 @@ ProjectInspector::ProjectInspector(std::function<void()> close)
     scroll->setObjectName("changesScroll");
     scroll->setFrameShape(QFrame::NoFrame);
     column->addWidget(scroll, 1);
+    reveal = button("revealFile", "Reveal in Files");
+    reveal->hide();
+    column->addWidget(reveal);
+    connect(reveal, &QPushButton::clicked, this, [this, showFiles = std::move(showFiles)] {
+        const auto key = reveal->property("selection").toJsonObject();
+        if (key.isEmpty() || files) return;
+        destination = key;
+        showFiles();
+        destination = {};
+    });
     setFocusProxy(section);
     auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this, dismiss, &QPushButton::click);
     escape->setContext(Qt::WidgetWithChildrenShortcut);
@@ -941,6 +953,7 @@ void ProjectInspector::bind(bool browse)
         setFocusProxy(files ? static_cast<QWidget *>(hiddenNames) : section);
     }
     if (owner != instance || id != project) {
+        destination = {};
         const QSignalBlocker block(hiddenNames);
         hiddenNames->setChecked(false);
     }
@@ -951,11 +964,17 @@ void ProjectInspector::bind(bool browse)
 
 void ProjectInspector::refresh()
 {
+    reveal->hide();
+    reveal->setProperty("selection", QVariant());
     verifiedRoot.clear();
     describe();
     const QStringList guard{"--instance", owner["boot"].toString(), owner["keeper"].toString()};
     if (files && !id.isEmpty() && !owner.isEmpty()) {
-        scroll->setWidget(new ProjectFiles(id, guard, hiddenNames->isChecked(), [this](const QString &root) { return verified(root); }));
+        if (destination.value("hidden").toBool()) {
+            const QSignalBlocker block(hiddenNames);
+            hiddenNames->setChecked(true);
+        }
+        scroll->setWidget(new ProjectFiles(id, guard, hiddenNames->isChecked(), [this](const QString &root) { return verified(root); }, destination));
         return;
     }
     // Each request belongs to one replaceable view. Changing project, desk
@@ -1004,6 +1023,20 @@ void ProjectInspector::refresh()
             view->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
         }
         box->addWidget(listing, 1);
+        auto *tree = listing->findChild<QTreeWidget *>();
+        connect(tree, &QTreeWidget::itemSelectionChanged, listing, [this, tree] {
+            const auto *item = tree->currentItem();
+            auto key = item && item->isSelected() ? item->data(0, Qt::UserRole + 2).toJsonObject() : QJsonObject{};
+            const auto path = QByteArray::fromBase64(key.value("path").toString().toLatin1());
+            const bool hidden = path.startsWith('.') || path.contains("/.");
+            if (hidden) key.insert("hidden", true);
+            reveal->setProperty("selection", key);
+            reveal->setText(hidden ? "Show hidden and reveal in Files" : "Reveal in Files");
+            reveal->setToolTip(key.contains("version") ? "Locate this exact file revision without reading its text."
+                : "Find the current path. Its contents may differ from the staged version.");
+            reveal->setEnabled(!key.isEmpty());
+            reveal->show();
+        });
     });
 }
 

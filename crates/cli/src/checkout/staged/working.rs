@@ -57,6 +57,7 @@ struct Entry {
     index_object: Option<Object>,
     version: Option<String>,
     deletion: Option<String>,
+    file_version: Option<String>,
 }
 
 fn scan(git: &Git<'_>) -> Result<Vec<u8>, Refusal> {
@@ -133,6 +134,7 @@ fn parse(raw: &[u8], width: usize) -> Result<Vec<Entry>, Refusal> {
                 index_object: None,
                 version: None,
                 deletion: None,
+                file_version: None,
             });
             continue;
         }
@@ -203,6 +205,7 @@ fn parse(raw: &[u8], width: usize) -> Result<Vec<Entry>, Refusal> {
             index_object,
             version: None,
             deletion: None,
+            file_version: None,
         });
     }
     Ok(working)
@@ -276,7 +279,12 @@ pub(super) fn read<'a>(
                     && let Ok(file) = target(git, row, &path)
                 {
                     let token = stamp(pin, &index, row, file.as_ref())?;
-                    if file.is_some() {
+                    if let Some(file) = file {
+                        row.file_version = Some(crate::files::file_version(
+                            project,
+                            &row.path.bytes,
+                            &file.before,
+                        )?);
                         row.version = Some(token);
                     } else {
                         row.deletion = Some(token);

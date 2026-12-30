@@ -195,6 +195,8 @@ public:
                 const auto action = row["status"].toString().replace('_', ' ');
                 auto *item = new QTreeWidgetItem(rows, {action, path(row["path"]), path(row["from"])});
                 item->setData(0, Qt::UserRole, row);
+                if (embedded && (row["staged"].isObject() || row["stages"].isArray()))
+                    item->setData(0, Qt::UserRole + 2, QJsonObject{{"path", row["path"].toObject()["bytes"]}});
                 if (row["stages"].isArray())
                     ++conflicts;
             }
