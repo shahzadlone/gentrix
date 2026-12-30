@@ -346,7 +346,7 @@ private:
                 snapshot = ProjectPreview::decode(data, id, {}, key, ProjectPreview::File);
                 excerpt->setPlaceholderText(snapshot.text ? "Empty file" : snapshot.status);
                 if (!snapshot.text) return;
-                excerpt->setPlainText(*snapshot.text);
+                excerpt->setPlainText(visibleMessage(*snapshot.text));
                 retain->show();
                 retain->setEnabled(true);
                 if (keep && tree->hasFocus() && isVisible()) keepPreview();

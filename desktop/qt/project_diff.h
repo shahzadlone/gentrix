@@ -18,18 +18,21 @@
 #include <QPushButton>
 #include <QTextBlock>
 #include <QVBoxLayout>
+#include <optional>
 #include <utility>
 
 class ProjectDiff final : public QDialog {
 public:
     ProjectDiff(QWidget *parent, const QStringList &guard, const QString &id, const QString &pin,
-                const QString &source, const QJsonObject &selection, const QJsonObject &pair, ReviewFolds &memory)
+                const QString &source, const QJsonObject &selection, const QJsonObject &pair, ReviewFolds &memory,
+                const std::optional<QString> &kept = {})
         : QDialog(parent), memory(memory)
     {
         setAttribute(Qt::WA_DeleteOnClose);
-        setWindowTitle("Projects · Private diff");
+        const bool file = kept.has_value();
+        setWindowTitle(file ? "Files · Kept snapshot and disk" : "Projects · Private diff");
         const bool working = selection.contains("version");
-        setObjectName(working ? "workingDiff" : "stagedDiff");
+        setObjectName(file ? "fileDiff" : working ? "workingDiff" : "stagedDiff");
         resize(910, 620);
         auto *box = new QVBoxLayout(this);
         const auto describe = [](const QJsonValue &side) {
@@ -39,7 +42,7 @@ public:
         };
         auto *origin = new QLabel(source + "\n− " + pair["left"].toString() + ": " + describe(pair["before"]) +
                                    "\n+ " + pair["right"].toString() + ": " + describe(pair["after"]));
-        state->setObjectName(working ? "workingDiffState" : "stagedDiffState");
+        state->setObjectName(file ? "fileDiffState" : working ? "workingDiffState" : "stagedDiffState");
         for (auto *label : {origin, state}) {
             label->setTextFormat(Qt::PlainText);
             label->setWordWrap(true);
@@ -78,10 +81,10 @@ public:
             jump(current);
         };
         connect(mode, &QComboBox::currentIndexChanged, this, layout);
-        patch = editor(working ? "workingPatch" : "stagedPatch", "Unified diff, read only. Minus is the first version, plus the second.");
+        patch = editor(file ? "filePatch" : working ? "workingPatch" : "stagedPatch", "Unified diff, read only. Minus is the first version, plus the second.");
         pages->addWidget(patch);
         box->addWidget(pages, 1);
-        auto *notice = new QLabel(working
+        auto *notice = new QLabel(file ? "Kept bytes compared with the reviewed disk version. Control and direction marks are shown as code points." : working
             ? "Index to working bytes, without Git conversion filters. Control and direction marks are shown as code points."
             : "Stored Git objects only. Control and direction marks are shown as code points. No working files or links opened.");
         notice->setWordWrap(true);
@@ -125,13 +128,15 @@ public:
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         const auto render = [=, this](const QJsonObject &data) {
             if (data["spacing"] != (spacing->isChecked() ? "ignore_changes" : "exact") ||
-                data["project"] != id || data["pin"] != pin || data["selection"] != selection ||
+                data["project"] != id || (!file && data["pin"] != pin) || data["selection"] != selection ||
                 data["before"] != pair["before"] || data["after"] != pair["after"]) {
                 const auto why = data["refused"].toString();
-                state->setText(why == "stale" && working ? "Working file, checkout or index changed. Reopen Working files."
+                state->setText(file && (why == "stale" || why == "missing") ? "File or root changed. Review the current path again from the kept snapshot."
+                    : why == "stale" && working ? "Working file, checkout or index changed. Reopen Working files."
                     : why == "stale" ? "The checkout or index changed. Reopen the comparison."
-                    : why == "unsupported" && working ? "Working comparison unavailable. Check local GNU diff support."
+                    : why == "unsupported" && (working || file) ? "Comparison unavailable. Check local GNU diff support."
                     : why == "exhausted" ? "Diff exceeds the read limit. No partial diff shown."
+                    : file ? "Cannot verify both versions. Check permissions and review the current path again."
                     : "Could not verify these versions. Check the index and reopen the comparison.");
                 return;
             }
@@ -147,6 +152,7 @@ public:
             }
             if (kind != "hunks" || !data["patch"].toString().startsWith("@@ -")) {
                 state->setText(kind == "same_object" ? "Same object. Check the paths and modes above for changes."
+                    : kind == "same_text" && file ? "Identical text. File identity and metadata can still differ."
                     : kind == "same_text" ? "Identical text. Check the file modes above for changes."
                     : kind == "empty_file" ? "Empty file. No text lines to compare."
                     : kind == "binary" ? "Binary or not UTF-8. No text diff."
@@ -179,6 +185,8 @@ public:
             tools->show();
             layout(mode->currentIndex());
         };
+        const auto input = (file ? QJsonDocument(QJsonObject{{"selection", selection}, {"content", *kept}})
+                                 : QJsonDocument(selection)).toJson(QJsonDocument::Compact);
         const auto request = [=, this](bool ignore) {
             // Changing the rule requests both full versions again. No old
             // patch, hunk position or total belongs to the new observation.
@@ -199,10 +207,10 @@ public:
             }
             model = {};
             current = 0;
-            state->setText("Checking both versions and the index…");
-            QStringList command{working ? "working-diff" : "staged-diff", id, pin};
+            state->setText(file ? "Checking the kept snapshot and reviewed disk version…" : "Checking both versions and the index…");
+            QStringList command = file ? QStringList{"files-diff", id} : QStringList{working ? "working-diff" : "staged-diff", id, pin};
             if (ignore) command.append("--ignore-space-change");
-            fetch(this, command + guard, render, QJsonDocument(selection).toJson(QJsonDocument::Compact));
+            fetch(this, command + guard, render, input);
         };
         connect(spacing, &QCheckBox::toggled, this, request);
         open();

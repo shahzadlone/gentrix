@@ -23,8 +23,8 @@ fn memory(text: &str) -> Result<File, Refusal> {
     Ok(file)
 }
 
-fn unified(
-    git: &Git<'_>,
+pub(crate) fn unified(
+    deadline: Instant,
     before: &str,
     after: &str,
     spacing: Spacing,
@@ -45,8 +45,8 @@ fn unified(
         .args([
             "--text",
             "--unified=3",
-            "--label=index",
-            "--label=working",
+            "--label=before",
+            "--label=after",
             "--",
             "-",
             &format!("/proc/self/fd/{fd}"),
@@ -54,7 +54,7 @@ fn unified(
         .stdin(memory(before)?)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    guard::confine(&mut command, git.deadline)?;
+    guard::confine(&mut command, deadline)?;
     // SAFETY: after close_range(CLOEXEC) permit exactly the additional
     // anonymous file in the child. The parent holds it throughout collect.
     unsafe {
@@ -66,7 +66,7 @@ fn unified(
         });
     }
     // GNU diff exits 1 for differences, 2 for errors.
-    diff::unified(collect(command)?, spacing)
+    diff::unified(working::collect(command)?, spacing)
 }
 
 pub(super) fn patch(
@@ -82,7 +82,7 @@ pub(super) fn patch(
         }
     }
     match (left.and_then(|x| x.text), after.and_then(|x| x.text)) {
-        (Some(a), Some(b)) => unified(git, &a, &b, spacing),
+        (Some(a), Some(b)) => unified(git.deadline, &a, &b, spacing),
         (None, Some(b)) => diff::single_side(&b, true),
         (Some(a), None) => diff::single_side(&a, false),
         (None, None) => Err(Refusal::Missing),

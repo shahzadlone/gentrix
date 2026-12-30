@@ -3,7 +3,6 @@
 use super::*;
 use gentrix_local::project::files::{file_version, version};
 use std::ffi::CString;
-mod compare;
 
 pub(super) enum Request {
     List,
@@ -93,7 +92,7 @@ fn scan(git: &Git<'_>) -> Result<Vec<u8>, Refusal> {
     }
 }
 
-fn collect(mut command: Command) -> Result<(i32, Vec<u8>), Refusal> {
+pub(super) fn collect(mut command: Command) -> Result<(i32, Vec<u8>), Refusal> {
     let mut child = command.spawn().map_err(|_| Refusal::Unsupported)?;
     let mut output = Vec::new();
     let read = child

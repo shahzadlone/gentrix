@@ -10262,6 +10262,57 @@ private slots:
         }
     }
 
+    static void compareKept(QWidget *kept)
+    {
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *compare = kept->findChild<QPushButton *>("compareKept");
+        QVERIFY(compare && compare->isVisible() && compare->isEnabled());
+        auto *body = kept->findChild<QPlainTextEdit *>("fileText");
+        const auto raw = body->toPlainText(), selection = body->textCursor().selectedText();
+        QFile watch;
+        const int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        QVERIFY(fd >= 0 && watch.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle));
+        QVERIFY(inotify_add_watch(fd, "Tree A/work/notes/first.txt", IN_OPEN | IN_ACCESS) >= 0);
+        for (bool replace : {true, false}) {
+            compare->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "fileComparison");
+            auto *read = modal()->findChild<QPushButton *>("readForComparison");
+            auto *status = modal()->findChild<QLabel *>("comparisonStatus");
+            QTRY_VERIFY(read->isEnabled());
+            QVERIFY(status->text().contains("a different file"));
+            inotify_event event;
+            QCOMPARE(::read(fd, &event, sizeof(event)), -1);
+            QCOMPARE(errno, EAGAIN);
+            if (replace) {
+                QSaveFile drift("Tree A/work/notes/first.txt");
+                QVERIFY(drift.open(QIODevice::WriteOnly) && drift.write("new snapshot") > 0 && drift.commit());
+            }
+            read->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "fileDiff");
+            auto *patch = modal()->findChild<QPlainTextEdit *>("filePatch");
+            if (replace) {
+                QTRY_VERIFY(modal()->findChild<QLabel *>("fileDiffState")->text().contains("changed"));
+                QVERIFY(patch->toPlainText().isEmpty());
+                QVERIFY(inotify_add_watch(fd, "Tree A/work/notes/first.txt", IN_OPEN | IN_ACCESS) >= 0);
+                // The old inode's watch has been removed (IN_IGNORED).
+                while (::read(fd, &event, sizeof(event)) > 0) QVERIFY(!(event.mask & (IN_OPEN | IN_ACCESS)));
+            } else {
+                QTRY_VERIFY(patch->toPlainText().contains("+new snapshot"));
+                QVERIFY(patch->toPlainText().contains("-# Review notes") && patch->toPlainText().contains("⟨U+202E⟩"));
+                QVERIFY(::read(fd, &event, sizeof(event)) > 0 && (event.mask & IN_OPEN));
+                modal()->findChild<QComboBox *>("diffLayout")->setCurrentIndex(1);
+                QVERIFY(modal()->findChild<QPlainTextEdit *>("diffBefore")->toPlainText().contains("read on request A"));
+                QVERIFY(modal()->findChild<QPlainTextEdit *>("diffAfter")->toPlainText().contains("new snapshot"));
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".kept-diff.png", "PNG"));
+            }
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+            QCOMPARE(body->toPlainText(), raw);
+            QCOMPARE(body->textCursor().selectedText(), selection);
+        }
+    }
+
     static void keepSnapshots(QWidget *desk, QPlainTextEdit *origin, QTreeWidget *&tree, QPlainTextEdit *body)
     {
         QPointer<QWidget> first = body->window();
@@ -10318,6 +10369,11 @@ private slots:
         QVERIFY(tree->hasFocus() && observed->text().contains("Not live"));
         QCOMPARE(body->toPlainText(), raw);
         QCOMPARE(body->textCursor().selectedText(), selection);
+        compareKept(first);
+        if (QTest::currentTestFailed()) return;
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        tree->setFocus();
         QTest::keyClick(tree, Qt::Key_Return);
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *refused = QApplication::activeModalWidget();

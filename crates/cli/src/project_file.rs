@@ -58,18 +58,25 @@ impl Name {
 }
 
 pub(crate) fn request<T: serde::de::DeserializeOwned>() -> Result<T, Refusal> {
+    bounded_request(8192)
+}
+
+// A 64 KiB text can occupy six times its byte count after JSON escaping.
+// Leave room for version evidence and two full base64 paths as well.
+pub(crate) fn text_request<T: serde::de::DeserializeOwned>() -> Result<T, Refusal> {
+    bounded_request(416 << 10)
+}
+
+fn bounded_request<T: serde::de::DeserializeOwned>(limit: usize) -> Result<T, Refusal> {
     let mut input = Vec::new();
     io::stdin()
-        .take(8193)
+        .take(limit as u64 + 1)
         .read_to_end(&mut input)
         .map_err(|_| Refusal::Invalid)?;
-    if input.len() > 8192 {
+    if input.len() > limit {
         return Err(Refusal::Exhausted);
     }
-    if input.trim_ascii_start().first() != Some(&b'{') {
-        return Err(Refusal::Invalid);
-    }
-    serde_json::from_slice(&input).map_err(|_| Refusal::Invalid)
+    gentrix_protocol::decode(&input)
 }
 
 #[derive(Serialize)]

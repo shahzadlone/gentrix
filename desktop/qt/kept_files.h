@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fetch.h"
+#include "file_comparison.h"
 
 #include <QDateTime>
 #include <QJsonArray>
@@ -21,6 +22,7 @@ class KeptFiles final : public QToolButton {
         QAction *action;
     };
     QList<Entry> entries;
+    ReviewFolds folds{16};
     int serial = 0;
 
     QDialog *existing(const QJsonObject &key) const
@@ -54,8 +56,9 @@ public:
         refresh();
     }
 
-    void offer(QDialog *preview, QPushButton *keep, QLabel *state, const QStringList &guard, const QString &id,
-               const QJsonObject &selection, const QString &source)
+    void offer(QDialog *preview, QPushButton *keep, QPushButton *compare, QLabel *state, const QStringList &guard,
+               const QString &id, const QJsonObject &selection, const QString &source,
+               const QString &content, const QString &identity, const QString &digest)
     {
         const QJsonObject key{{"instance", QJsonArray::fromStringList(guard)}, {"project", id}, {"selection", selection}};
         const bool duplicate = existing(key);
@@ -83,6 +86,13 @@ public:
             preview->setWindowTitle("Files · Kept snapshot " + number);
             const auto labelState = "Kept " + number + " · " + state->text() + " · Not live. ";
             state->setText(labelState + "The file may have changed.");
+            compare->show();
+            compare->setEnabled(!identity.isEmpty() && !digest.isEmpty());
+            compare->setToolTip(compare->isEnabled() ? "Check the current path before reading the reviewed disk version"
+                                                      : "File identity was unavailable when this snapshot was read");
+            connect(compare, &QPushButton::clicked, preview, [=, this] {
+                new FileComparison(preview, guard, id, selection, source, content, identity, digest, folds);
+            });
             keep->setObjectName("checkFileVersion");
             keep->setText("Check version");
             keep->setToolTip("Check the original project, path and file metadata without reading the contents");

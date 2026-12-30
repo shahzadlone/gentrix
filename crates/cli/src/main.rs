@@ -70,6 +70,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix files PROJECT_ID [--instance BOOT KEEPER]  (directory request on stdin; {} for root)\n\
   gentrix files-find PROJECT_ID [--instance BOOT KEEPER]  (query and hidden on stdin; file names only)\n\
   gentrix files-check PROJECT_ID [--instance BOOT KEEPER]  (path and version on stdin; metadata only)\n\
+  gentrix files-current PROJECT_ID [--instance BOOT KEEPER]  (metadata at a kept path; no content)\n\
+  gentrix files-diff PROJECT_ID [--ignore-space-change] [--instance BOOT KEEPER]  (kept text and reviewed disk selection on stdin)\n\
   gentrix files-create-review PROJECT_ID --instance BOOT KEEPER  (folder, name and text on stdin)\n\
   gentrix files-create PROJECT_ID OPERATION REVIEW --instance BOOT KEEPER  (same draft on stdin)\n\
   gentrix files-create-inspect PROJECT_ID OPERATION REVIEW --instance BOOT KEEPER  (verify receipt against draft on stdin; never create)\n\
@@ -458,6 +460,8 @@ fn run() -> io::Result<()> {
             | "files-read"
             | "files-find"
             | "files-check"
+            | "files-current"
+            | "files-diff"
             | "files-create-review"
             | "files-create-inspect"
             | "files-create",
@@ -741,6 +745,10 @@ fn run() -> io::Result<()> {
         ("files", [id]) => files::list(&mut client, id)?,
         ("files-find", [id]) => files::search(&mut client, id)?,
         ("files-check", [id]) => files::check(&mut client, id)?,
+        ("files-current", [id]) => files::snapshot::current(&mut client, id)?,
+        ("files-diff", [id, options @ ..]) => {
+            files::snapshot::compare(&mut client, id, checkout::staged::Spacing::parse(options)?)?
+        }
         ("files-create-review", [id]) if expected.is_some() => {
             create_file::run(&mut client, id, create_file::Mode::Review)?
         }
@@ -756,11 +764,7 @@ fn run() -> io::Result<()> {
         ("checkout", [id]) => checkout::show(&mut client, id)?,
         (command @ ("working-diff" | "staged-diff"), [id, pin, options @ ..]) => {
             use checkout::staged::{Query, Spacing};
-            let spacing = match options {
-                [] => Spacing::Exact,
-                [flag] if flag == "--ignore-space-change" => Spacing::IgnoreChanges,
-                _ => return Err(invalid()),
-            };
+            let spacing = Spacing::parse(options)?;
             let query = if command == "working-diff" {
                 Query::WorkingDiff(spacing)
             } else {

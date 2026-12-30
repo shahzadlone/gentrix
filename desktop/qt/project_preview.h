@@ -23,6 +23,7 @@ public:
     struct Snapshot {
         QString status;
         std::optional<QString> text;
+        QString identity, digest;
     };
 
     static Snapshot decode(const QJsonObject &data, const QString &id, const QString &pin,
@@ -46,7 +47,7 @@ public:
         if (data["kind"] == "too_large") return {size + "Over the 64 KiB limit. No partial preview.", {}};
         if (data["kind"] != "text" || !data["content"].isString()) return {"Could not verify the selected text.", {}};
         return {size + (working ? "Working file · UTF-8 text" : mode == "120000" ? "Symbolic link target text only" : "Stored UTF-8 text"),
-                visibleMessage(data["content"].toString())};
+                data["content"].toString(), data["identity"].toString(), data["digest"].toString()};
     }
 
     ProjectPreview(QWidget *parent, const QStringList &guard, const QString &id, const QString &pin,
@@ -96,8 +97,15 @@ public:
         format->hide();
         bar->addWidget(format);
         bar->addWidget(find);
+        QPushButton *compare = nullptr;
         QPushButton *keep = nullptr;
         if (kept) {
+            compare = new QPushButton("Compare with disk…");
+            compare->setAutoDefault(false);
+            compare->setObjectName("compareKept");
+            compare->hide();
+            compare->installEventFilter(search);
+            bar->addWidget(compare);
             keep = new QPushButton;
             keep->setAutoDefault(false);
             keep->setObjectName("keepFile");
@@ -115,9 +123,10 @@ public:
         const auto present = [=, this](const Snapshot &snapshot) {
             state->setText(snapshot.status);
             if (!snapshot.text) return;
-            const auto &text = *snapshot.text;
+            const auto text = visibleMessage(*snapshot.text);
             body->setPlainText(text);
-            if (kept) kept->offer(this, keep, state, guard, id, selection, source);
+            if (kept) kept->offer(this, keep, compare, state, guard, id, selection, source,
+                                  *snapshot.text, snapshot.identity, snapshot.digest);
             find->setEnabled(!text.isEmpty());
             if (mode != "120000" && !text.isEmpty()) {
                 format->show();

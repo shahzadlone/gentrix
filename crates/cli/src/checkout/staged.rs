@@ -1,5 +1,6 @@
 //! Bind each comparison to the selected checkout and observed on-disk index.
 mod blob;
+pub(crate) mod compare;
 mod diff;
 mod working;
 use super::*;
@@ -29,6 +30,16 @@ enum Report<'a> {
 pub(crate) enum Spacing {
     Exact,
     IgnoreChanges,
+}
+
+impl Spacing {
+    pub(crate) fn parse(args: &[String]) -> io::Result<Self> {
+        match args {
+            [] => Ok(Self::Exact),
+            [flag] if flag == "--ignore-space-change" => Ok(Self::IgnoreChanges),
+            _ => Err(invalid()),
+        }
+    }
 }
 
 pub(crate) enum Query {

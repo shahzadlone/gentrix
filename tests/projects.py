@@ -293,6 +293,98 @@ class Projects(LocalDesk):
         self.assertEqual(invoke({}, 'Stale'), {'refused':'stale'})
         self.assertEqual(read(rows[b'full']['key'], 'Stale'), {'refused':'stale'})
 
+    def test_snapshot_comparison_distinguishes_same_file_and_replacement_without_opening_either_implicitly(self):
+        root = self.root / 'not git'
+        root.mkdir()
+        project = self.add(root)
+        source = root / 'kept'
+        source.write_bytes(b'private\x1b\r\nleft side\nlast')
+        owner = self.layout()['instance']
+        def query(command, data, *args, failure=None):
+            return json.loads(self.cli(command, project, *args, '--instance', owner['boot'], owner['keeper'],
+                                       data=json.dumps(data).encode(), failure=failure))
+        key = query('files', {})['entries'][0]['key']
+        prior = query('files-read', key)
+        def review():
+            observed = query('files-current', key)
+            self.assertEqual(observed['selection'], key)
+            self.assertNotIn('private', json.dumps(observed))
+            return dict(kept=key, original=prior['identity'], digest=prior['digest'],
+                        current=observed['current'], identity=observed['identity'])
+        def diff(pair, *flags, failure=None, text=prior['content']):
+            return query('files-diff', dict(selection=pair, content=text), *flags, failure=failure)
+        base = review()
+        self.assertEqual(base['current'], key)
+        self.assertEqual(diff(base)['kind'], 'same_text')
+        source.write_bytes(b'private\x1b\r\nleft   side\nlast')
+        changed = review()
+        self.assertEqual(changed['identity'], prior['identity'])
+        self.assertNotEqual(changed['current'], key)
+        self.assertEqual(diff(changed, '--ignore-space-change')['kind'], 'same_ignoring_spacing')
+        self.assertIn('+left   side\n', diff(changed)['patch'])
+        other = self.root / 'other'
+        other.write_bytes(b'new file\n')
+        other.replace(source)
+        libc = ctypes.CDLL(None)
+        watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+        self.assertGreaterEqual(watch, 0)
+        self.addCleanup(os.close, watch)
+        self.assertGreaterEqual(libc.inotify_add_watch(watch, os.fsencode(source), 0x21), 0)
+        replacement = review()
+        self.assertNotEqual(replacement['identity'], prior['identity'])
+        diff(changed, failure='Stale')
+        diff(replacement, failure='Stale', text='rendered or altered')
+        diff(dict(replacement, identity=changed['identity']), failure='Stale')
+        diff(dict(replacement, kept=dict(key, path='b3RoZXI=')), failure='Invalid')
+        with self.assertRaises(BlockingIOError):
+            os.read(watch, 4096)
+        actual = diff(replacement)
+        self.assertTrue(os.read(watch, 4096))
+        self.assertEqual(actual['selection'], replacement)
+        self.assertEqual((actual['before'], actual['after']), (key['version'], replacement['current']['version']))
+        self.assertIn('-private\x1b\r\n', actual['patch'])
+        self.assertIn('+new file\n', actual['patch'])
+        self.assertIn('No newline at end of file', actual['patch'])
+        source.unlink()
+        query('files-current', key, failure='Missing')
+        diff(replacement, failure='Stale')
+        source.symlink_to(self.root / 'absent')
+        query('files-current', key, failure='Denied')
+        diff(replacement, failure='Stale')
+        source.unlink()
+        source.write_text('private')
+        os.link(source, self.root / 'alias')
+        query('files-current', key, failure='Denied')
+
+    def test_snapshot_comparison_respects_text_and_hunk_limits_without_partial_output(self):
+        root = self.root / 'limits'
+        root.mkdir()
+        project = self.add(root)
+        source = root / 'kept'
+        source.write_bytes(b'\x01' * 65536)
+        def query(command, data, failure=None):
+            return json.loads(self.cli(command, project, data=json.dumps(data).encode(), failure=failure))
+        key = query('files', {})['entries'][0]['key']
+        prior = query('files-read', key)
+        def pair():
+            observed = query('files-current', key)
+            return dict(selection=dict(kept=key, original=prior['identity'], digest=prior['digest'],
+                                       current=observed['current'], identity=observed['identity']), content=prior['content'])
+        self.assertEqual(query('files-diff', pair())['kind'], 'same_text')
+        query('files-diff', dict(pair(), content='x' * 65537), 'Exhausted')
+        for data, reason in [(b'\0', 'binary'), (b'\xff', 'binary'), (b'xx' * 32769, 'too_large')]:
+            source.write_bytes(data)
+            result = query('files-diff', pair())
+            self.assertEqual((result['kind'], result['patch']), (reason, None))
+        source.write_bytes(b'a\n' * 8193)
+        self.assertEqual(query('files-diff', pair(), 'Exhausted'), {'refused':'exhausted'})
+        saved = pair()
+        root.rename(self.root / 'moved')
+        root.mkdir()
+        source.write_text('new project')
+        query('files-current', key, 'Stale')
+        query('files-diff', saved, 'Stale')
+
     def test_files_check_pins_original_metadata_without_opening_contents(self):
         root = self.root / 'metadata'
         root.mkdir()

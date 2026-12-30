@@ -48,19 +48,10 @@ pub(super) fn run(client: &mut Client, id: &str, mode: Mode<'_>) -> io::Result<(
         Mode::Review => (Client::operation_id()?, None),
         _ => return print_outcome(Outcome::Refused(Refusal::Invalid)),
     };
-    // Leave room for JSON escapes (including six bytes per control) and
-    // the full directory key, but never let excess input reach the service.
-    const LIMIT: u64 = 416 << 10;
-    let mut input = Vec::new();
-    io::stdin().take(LIMIT + 1).read_to_end(&mut input)?;
-    if input.len() as u64 > LIMIT {
-        return print_outcome(Outcome::Refused(Refusal::Exhausted));
-    }
-    let draft = match decode::<FileDraft>(&input) {
+    let draft = match project_file::text_request::<FileDraft>() {
         Ok(draft) => draft,
         Err(reason) => return print_outcome(Outcome::Refused(reason)),
     };
-    drop(input);
     let mut relative = Vec::new();
     if let Some(folder) = &draft.folder {
         if folder.path.len() > 5464 || STANDARD.decode_vec(&folder.path, &mut relative).is_err() {

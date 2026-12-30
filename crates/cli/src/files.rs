@@ -1,6 +1,7 @@
 //! Local file metadata and explicit private reads. Never interpret path bytes
 //! as a pathspec, a URL, a shell command or a path outside the saved root.
 mod find;
+pub(super) mod snapshot;
 use super::*;
 use crate::project_file::{Name, Regular, request};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -242,7 +243,7 @@ fn inspect(project: &Project) -> Result<Page<'_>, Refusal> {
 
 fn observe<T: Serialize>(
     project: &Project,
-    inspect: impl FnOnce(&Regular<'_>) -> Result<T, Refusal>,
+    inspect: impl FnOnce(&Regular<'_>, &Key) -> Result<T, Refusal>,
 ) -> Result<Observation<T>, Refusal> {
     let selection: Key = request()?;
     let path = decode(&selection)?;
@@ -251,7 +252,7 @@ fn observe<T: Serialize>(
     if stamp(project, &selection.path, &file.before)? != selection.version {
         return Err(Refusal::Stale);
     }
-    let evidence = inspect(&file)?;
+    let evidence = inspect(&file, &selection)?;
     file.verify(&project::pin(project).map_err(|_| Refusal::Stale)?)?;
     Ok(Observation {
         project: project.id,
@@ -287,12 +288,16 @@ pub(super) fn search(client: &mut Client, id: &str) -> io::Result<()> {
 
 pub(super) fn preview(client: &mut Client, id: &str) -> io::Result<()> {
     let project = projects::resolve(client, id.parse().map_err(io::Error::other)?)?;
-    publish(client, &project, observe(&project, |file| file.content()))
+    publish(
+        client,
+        &project,
+        observe(&project, |file, key| snapshot::read(&project, file, key)),
+    )
 }
 
 pub(super) fn check(client: &mut Client, id: &str) -> io::Result<()> {
     let project = projects::resolve(client, id.parse().map_err(io::Error::other)?)?;
     // Both observations use O_PATH. Never reopen the held descriptor for data.
-    let result = observe(&project, |_| Ok(serde_json::json!({"matched": true})));
+    let result = observe(&project, |_, _| Ok(serde_json::json!({"matched": true})));
     publish(client, &project, result)
 }
