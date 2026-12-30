@@ -4626,7 +4626,14 @@ private slots:
         auto *map = modal();
         if (panes.first() == "--map-size") return largeMap(map, panes[2].toInt());
         if (!native) {
-            map->findChild<QLineEdit *>("mapPath")->setText(panes[3]);
+            auto *path = map->findChild<QLineEdit *>("mapPath");
+            path->setText(panes[3]);
+            auto *preview = map->findChild<QPushButton *>("mapPreview");
+            QTest::mousePress(preview, Qt::LeftButton);
+            path->setText(panes[3] + ".other");
+            path->setText(panes[3]);
+            QTest::mouseRelease(preview, Qt::LeftButton);
+            QVERIFY(preview->isEnabled() && !holdClient(qApp, "map"));
             for (bool apply : {false, true}) {
                 press("mapPreview");
                 QTRY_VERIFY(modal() && modal()->objectName() == "mapReview");
@@ -4641,7 +4648,20 @@ private slots:
                 QVERIFY(modal()->findChild<QPlainTextEdit *>("mapProof")->toPlainText().contains("all additions"));
                 QCOMPARE(model->rowCount(model->index(0, 0)), 2);
                 QTest::keyClick(query, Qt::Key_Escape);
-                QVERIFY(modal()->findChild<QPushButton *>("mapImport")->isEnabled());
+                auto *approve = modal()->findChild<QPushButton *>("mapImport");
+                QVERIFY(approve->isEnabled());
+                auto *candidate = modal();
+                QTest::keyPress(approve, Qt::Key_Space);
+                tree->setCurrentIndex(model->index(1, 0));
+                tree->setCurrentIndex(model->index(0, 0));
+                QTest::keyRelease(approve, Qt::Key_Space);
+                QCOMPARE(modal(), candidate);
+                QTest::mousePress(approve, Qt::LeftButton);
+                query->setText("notes");
+                query->clear();
+                QTest::mouseRelease(approve, Qt::LeftButton);
+                QCOMPARE(modal(), candidate);
+                QVERIFY(!holdClient(qApp, "map"));
                 press(apply ? "mapImport" : "mapCancel");
                 QTRY_VERIFY(modal() == map);
                 if (!apply)
@@ -4651,6 +4671,35 @@ private slots:
         select();
         if (native)
             map->findChild<QPlainTextEdit *>("mapScope")->setPlainText(panes[2]);
+        auto *review = map->findChild<QPushButton *>(native ? "mapGents" : "mapTerminal");
+        auto *status = map->findChild<QLabel *>("mapStatus");
+        auto *tree = map->findChild<QTreeView *>("mapTree");
+        const auto change = [&] {
+            const auto held = tree->currentIndex();
+            tree->setCurrentIndex(tree->model()->index(0, 0, held.parent()));
+            tree->setCurrentIndex(held);
+            if (native) map->findChild<QPlainTextEdit *>("mapScope")->setPlainText(panes[2]);
+        };
+        QTest::keyPress(review, Qt::Key_Space);
+        change();
+        QTest::keyRelease(review, Qt::Key_Space);
+        QVERIFY(review->isEnabled() && !holdClient(qApp, "map"));
+        review->click();
+        QVERIFY(holdClient(qApp, "map"));
+        {
+            QDialog peer(map);
+            peer.open();
+            peer.reject();
+        }
+        QTRY_VERIFY(review->isEnabled());
+        QCOMPARE(modal(), map);
+        QVERIFY(status->text().contains("interrupted"));
+        review->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "mapReview");
+        replaceReview(desk.get(), modal()->findChild<QPushButton *>("mapConfirm"), modal(), "map");
+        QCOMPARE(modal(), map);
+        QVERIFY(status->text().contains("No changes made") && !holdClient(qApp, "map"));
+        QVERIFY(!map->findChild<QPushButton *>("mapForget")->isEnabled());
         press(native ? "mapGents" : "mapTerminal");
         QTRY_VERIFY(modal() && modal()->objectName() == "mapReview");
         const auto text = modal()->findChild<QPlainTextEdit *>("mapProof")->toPlainText();
@@ -4659,6 +4708,31 @@ private slots:
         QTRY_VERIFY(modal() == map && map->findChild<QPushButton *>("mapForget")->isEnabled());
         if (!capture.isEmpty())
             QVERIFY(map->grab().save(capture + (native ? ".map-gents.png" : ".map.png"), "PNG"));
+        auto *forget = map->findChild<QPushButton *>("mapForget");
+        QTest::mousePress(forget, Qt::LeftButton);
+        change();
+        QTRY_VERIFY(forget->isEnabled());
+        QTest::mouseRelease(forget, Qt::LeftButton);
+        QCOMPARE(modal(), map);
+        forget->click();
+        QVERIFY(modal() && modal()->objectName() == "mapReview");
+        replaceReview(desk.get(), modal()->findChild<QPushButton *>("mapConfirm"), modal(), "map");
+        QVERIFY(!holdClient(qApp, "map") && forget->isEnabled());
+        {
+            auto *action = map->findChild<QPushButton *>(native ? "mapInspect" : "mapFocus");
+            action->click();
+            QVERIFY(holdClient(qApp, "map"));
+            QDialog peer(map);
+            QLineEdit field(&peer);
+            peer.open();
+            QTRY_VERIFY(action->isEnabled());
+            QCOMPARE(modal(), &peer);
+            QTRY_VERIFY(field.hasFocus());
+            QTest::keyClicks(QApplication::focusWidget(), "elsewhere");
+            QCOMPARE(field.text(), "elsewhere");
+            QVERIFY(status->text().contains("interrupted"));
+            peer.reject();
+        }
         if (native) {
             press("mapInspect");
             QTRY_VERIFY(modal() && modal()->objectName() == "gentsWork");
@@ -4681,6 +4755,24 @@ private slots:
         right->setFocus();
         QTest::keyClicks(right, "echo separate");
         QTRY_VERIFY(right->toPlainText().contains("echo separate"));
+        open(right);
+        select();
+        {
+            auto *outgoing = qobject_cast<QDialog *>(modal());
+            QDialog peer(desk.get());
+            QLineEdit field(&peer);
+            connect(outgoing, &QDialog::finished, &peer, &QDialog::open);
+            press("mapFocus");
+            QTRY_COMPARE(modal(), &peer);
+            QTRY_VERIFY(field.hasFocus());
+            QTest::keyClicks(QApplication::focusWidget(), "not a jump");
+            QCOMPARE(field.text(), "not a jump");
+            QVERIFY(!desk->findChild<QPushButton *>("navigateBack")->isEnabled());
+            peer.reject();
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_COMPARE(QApplication::focusWidget(), right);
+        }
         open(right);
         select();
         press("mapFocus");

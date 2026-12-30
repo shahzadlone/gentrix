@@ -2,6 +2,7 @@
 #include "announce.h"
 #include "colors.h"
 #include "fetch.h"
+#include "list_activation.h"
 #include "map_browser.h"
 #include "palette.h"
 
@@ -159,15 +160,15 @@ public:
         rows->selected = [this](bool reloaded) { select(reloaded); };
         inspectDelay.setSingleShot(true);
         connect(&inspectDelay, &QTimer::timeout, this, &SessionMap::readBookmark);
-        connect(preview, &QPushButton::clicked, this, &SessionMap::previewFile);
-        connect(terminal, &QPushButton::clicked, this, [this] { review(false); });
-        connect(gents, &QPushButton::clicked, this, [this] { review(true); });
-        connect(forget, &QPushButton::clicked, this, [this] {
+        activation.bind(preview, [this] { previewFile(); });
+        activation.bind(terminal, [this] { review(false); });
+        activation.bind(gents, [this] { review(true); });
+        activation.bind(forget, [this] {
             confirm("Forget bookmark", "Remove only this device’s bookmark. The map entry, pane and session stay intact.",
                     routeText(entry) + "\n\nForget this destination\n" + destinationText(binding), {"map", "forget", id(), revision});
         });
-        connect(focus, &QPushButton::clicked, this, &SessionMap::resolve);
-        connect(inspect, &QPushButton::clicked, this, &SessionMap::resolve);
+        activation.bind(focus, [this] { resolve(); });
+        activation.bind(inspect, [this] { resolve(); });
         open();
         load();
     }
@@ -181,8 +182,17 @@ private:
             QDialog::reject();
     }
 
+    bool event(QEvent *event) override
+    {
+        // A peer can open and close before the checked destination arrives.
+        // A completed write still needs its receipt; a visit can be cancelled.
+        if (event->type() == QEvent::WindowBlocked && busy && !writing) ++generation;
+        return QDialog::event(event);
+    }
+
     void changed()
     {
+        activation.cancel();
         ++generation;
         controls();
     }
@@ -219,6 +229,7 @@ private:
 
     void request(const QStringList &args, const QString &message, std::function<void(const QJsonObject &)> done)
     {
+        activation.cancel();
         busy = true;
         controls();
         status->setText(message);
@@ -230,8 +241,8 @@ private:
             refreshing = false;
             writing = false;
             controls();
-            if (targeted && before != generation)
-                status->setText("Selection changed. Review the intended target again.");
+            if (targeted && (before != generation || QApplication::activeModalWidget() != this))
+                status->setText("Review interrupted. Check the selected entry and try again.");
             else
                 done(data);
         });
@@ -265,7 +276,7 @@ private:
                 status->setText(receipt + (rows->empty() ? "No entries yet. Choose a file to preview."
                     : "Bookmarks are not checked for availability until you ask."));
             }
-            if (preserve) return;
+            if (preserve || QApplication::activeModalWidget() != this) return;
             if (!rows->empty())
                 rows->setFocus();
             else
@@ -275,6 +286,7 @@ private:
 
     void select(bool reloaded)
     {
+        activation.cancel();
         const auto next = rows->entry();
         if (!reloaded && next == entry) return;
         ++visit;
@@ -355,8 +367,13 @@ private:
     void confirm(const QString &title, const QString &summary, const QString &text, const QStringList &command,
                  const QJsonObject &candidate = {})
     {
+        class Review final : public QDialog {
+        public:
+            using QDialog::QDialog;
+            ButtonActivation approval{this};
+        };
         const bool importing = !candidate.isEmpty();
-        auto *dialog = new QDialog(this);
+        auto *dialog = new Review(this);
         dialog->setObjectName("mapReview");
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->setWindowTitle(importing ? "Review Session Map import" : title);
@@ -377,7 +394,8 @@ private:
         auto *approve = button(importing ? "mapImport" : "mapConfirm", title);
         const auto added = candidate["added"].toArray();
         if (candidateRows) {
-            candidateRows->selected = [candidateRows, proof, text, approve, any = !added.isEmpty()](bool) {
+            candidateRows->selected = [dialog, candidateRows, proof, text, approve, any = !added.isEmpty()](bool) {
+                dialog->approval.cancel();
                 const auto entry = candidateRows->entry();
                 const bool filtered = candidateRows->filtered();
                 const auto warning = filtered ? QString("Clear the filter to import. Import applies to all additions.\n") : QString();
@@ -391,12 +409,9 @@ private:
         bar->addWidget(approve);
         box->addLayout(bar);
         connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
-        connect(approve, &QPushButton::clicked, dialog, &QDialog::accept);
-        connect(dialog, &QDialog::finished, this, [this, before = generation, command, importing, added](int result) {
-            if (result != QDialog::Accepted || before != generation) {
-                status->setText("Review closed. No changes made.");
-                return;
-            }
+        connect(dialog, &QDialog::finished, this, [this] { status->setText("Review closed. No changes made."); });
+        dialog->approval.bind(approve, [this, dialog, before = generation, command, importing, added] {
+            if (!acceptLayer(dialog, this) || before != generation) return;
             writing = true;
             request(command, "Saving on this device…", [this, importing, added](const QJsonObject &data) {
                 if (data["revision"].toString().size() != 32 || (importing && data["added"] != added)) {
@@ -420,7 +435,8 @@ private:
             if (binding.contains("gents")) {
                 const auto result = data["gents"].toObject();
                 const auto sessions = result["sessions"].toArray();
-                if (sessions.size() == 1 && sessions.first().toObject()["scope"] == binding["gents"].toObject()["scope"]) {
+                if (result["exact"].toBool() && sessions.size() == 1 &&
+                    sessions.first().toObject()["scope"] == binding["gents"].toObject()["scope"]) {
                     status->setText("Exact Gents session verified. No conversation started.");
                     return showGents(this, instance, result, writable, nullptr, linked);
                 }
@@ -430,9 +446,9 @@ private:
                               location["target"].toObject(), location["tabRevision"].toString()};
                 if (!ticket.tab.isEmpty() && !ticket.revision.isEmpty() && !ticket.pane().isEmpty() &&
                     pane["task"] == ticket.task && pane["space"] == ticket.space && pane["target"] == ticket.target) {
-                    auto visit = std::move(jump);
-                    accept();
-                    return visit(std::move(ticket));
+                    const auto checked = generation;
+                    if (acceptLayer(this) && checked == generation) jump(std::move(ticket));
+                    return;
                 }
             }
             failed(data, "Unresolved. Bookmark kept. Check the original pane or Gents runtime, refresh, or review a replacement.");
@@ -448,6 +464,7 @@ private:
     QString revision;
     QJsonObject bindings, entry, binding;
     QTimer inspectDelay;
+    ButtonActivation activation{this};
     quint64 generation = 0, visit = 0;
     bool busy = false, writing = false, refreshing = false;
     QLineEdit *path = new QLineEdit;
