@@ -164,8 +164,9 @@ def capture_desktop(screen, suffix):
     if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
         from PIL import Image
         from Xlib import X
-        pixels = screen.root.get_image(0, 0, 1440, 900, X.ZPixmap, 0xffffffff)
-        Image.frombytes('RGB', (1440, 900), pixels.data, 'raw', 'BGRX').save(capture + suffix)
+        area = screen.root.get_geometry()
+        pixels = screen.root.get_image(0, 0, area.width, area.height, X.ZPixmap, 0xffffffff)
+        Image.frombytes('RGB', (area.width, area.height), pixels.data, 'raw', 'BGRX').save(capture + suffix)
 
 
 def map_journey(screen, desk, bus, events, source):

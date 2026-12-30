@@ -22,6 +22,8 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QRegion>
+#include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QShortcut>
@@ -31,6 +33,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QWheelEvent>
+#include <limits>
 #include <utility>
 
 namespace {
@@ -895,11 +898,73 @@ private:
     bool dragging = false;
 };
 
+// Use the available rectangles, not the bounding box of a virtual desktop:
+// different display scales can leave unreachable gaps between them.
+void fitDisplay(QWidget *window)
+{
+    if (!window->isVisible() || window->isMinimized() || window->isMaximized() || window->isFullScreen()) return;
+    const auto *screen = window->screen();
+    if (!screen) return;
+    if (QGuiApplication::platformName().startsWith("wayland")) {
+        // The compositor owns global placement, including monitor removal.
+        const auto size = screen->availableGeometry().size();
+        if (!size.isEmpty()) window->resize(window->size().boundedTo(size));
+        return;
+    }
+    const auto frame = window->frameGeometry();
+    const auto center = frame.center();
+    QRegion visible;
+    QRect nearest;
+    auto best = std::numeric_limits<qint64>::max();
+    for (const auto *display : screen->virtualSiblings()) {
+        const auto area = display->availableGeometry();
+        if (area.isEmpty()) continue;
+        visible += area;
+        const qint64 dx = center.x() - qBound(area.left(), center.x(), area.right());
+        const qint64 dy = center.y() - qBound(area.top(), center.y(), area.bottom());
+        const auto distance = dx * dx + dy * dy;
+        if (distance < best) {
+            best = distance;
+            nearest = area;
+        }
+    }
+    if (nearest.isEmpty() || (QRegion(frame) - visible).isEmpty()) return;
+    const auto decorations = frame.size() - window->size();
+    const auto size = window->size().boundedTo(nearest.size() - decorations).expandedTo(window->minimumSize());
+    const auto outer = size + decorations;
+    const auto x = qBound(nearest.left(), frame.left(), qMax(nearest.left(), nearest.right() + 1 - outer.width()));
+    const auto y = qBound(nearest.top(), frame.top(), qMax(nearest.top(), nearest.bottom() + 1 - outer.height()));
+    window->resize(size);
+    window->move(x, y);
+}
+
 class Desk final : public QWidget {
 public:
     Desk()
     {
         qApp->installEventFilter(this);
+        // A single topology change can first report a removed screen, then
+        // new scale and work areas. Let Qt migrate the native windows first.
+        reflow.setSingleShot(true);
+        connect(&reflow, &QTimer::timeout, this, [this] {
+            fitDisplay(this);
+            for (auto *window : QApplication::topLevelWidgets()) {
+                if (window->windowType() != Qt::Dialog && window->windowType() != Qt::Tool) continue;
+                for (auto *parent = window->parentWidget(); parent; parent = parent->parentWidget()) {
+                    if (parent != this) continue;
+                    fitDisplay(window);
+                    break;
+                }
+            }
+        });
+        const auto changed = [this] { reflow.start(0); };
+        const auto watch = [this, changed](QScreen *screen) {
+            connect(screen, &QScreen::geometryChanged, this, changed);
+            connect(screen, &QScreen::availableGeometryChanged, this, changed);
+        };
+        for (auto *screen : QGuiApplication::screens()) watch(screen);
+        connect(qApp, &QGuiApplication::screenAdded, this, watch);
+        connect(qApp, &QGuiApplication::screenRemoved, this, changed);
         contrast->setObjectName("appearanceWarning");
         contrast->setTextFormat(Qt::PlainText);
         contrast->setWordWrap(true);
@@ -961,6 +1026,7 @@ private:
         return false;
     }
 
+    QTimer reflow;
     QString theme;
     QJsonObject custom;
 };
@@ -1072,6 +1138,8 @@ void showDesk(std::unique_ptr<QWidget> desk)
     // Each top-level owns its own lifetime, including the first window.
     // Closing one drops its streams even if another keeps the app alive.
     desk->setAttribute(Qt::WA_DeleteOnClose);
+    if (const auto *screen = desk->screen(); screen && !screen->availableGeometry().isEmpty())
+        desk->resize(desk->size().boundedTo(screen->availableGeometry().size()));
     desk.release()->show();
 }
 

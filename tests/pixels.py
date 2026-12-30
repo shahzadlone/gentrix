@@ -81,13 +81,15 @@ def locate(screen, index=0):
 def keyboard(conn, keys):
     from Xlib import X, XK
     from Xlib.ext import xtest
-    codes = {key: conn.keysym_to_keycode(XK.string_to_keysym(key)) for key in keys}
-    assert all(codes.values())
+    codes = {key: [conn.keysym_to_keycode(XK.string_to_keysym(part)) for part in key.split('+')] for key in keys}
+    assert all(all(chord) for chord in codes.values())
 
     def inject(key):
         actual = NOW()
-        xtest.fake_input(conn, X.KeyPress, codes[key])
-        xtest.fake_input(conn, X.KeyRelease, codes[key])
+        for code in codes[key]:
+            xtest.fake_input(conn, X.KeyPress, code)
+        for code in reversed(codes[key]):
+            xtest.fake_input(conn, X.KeyRelease, code)
         conn.flush()
         return actual
     return inject
@@ -195,6 +197,84 @@ def drive(binary, pane, load):
             stop(desk)
 
 
+def change_display(binary):
+    from accessibility import capture_desktop, focus_window, private_screen, wait_for
+    from Xlib import X, error
+    from Xlib.ext import randr
+
+    with private_screen() as screen:
+        root, conn = screen.root, screen.conn
+        resources = root.xrandr_get_screen_resources()
+        output, = resources.outputs
+        crtc = conn.xrandr_get_output_info(output, resources.config_timestamp).crtc
+        original = conn.xrandr_get_crtc_info(crtc, resources.config_timestamp).mode
+        width, height = 960, 600
+        mode = next((m.id for m in resources.modes if (m.width, m.height) == (width, height)), None)
+        if not mode:
+            name = 'gentrix-small'
+            timing = dict(id=0, width=width, height=height, dot_clock=45250000, h_sync_start=1000,
+                          h_sync_end=1096, h_total=1232, h_skew=0, v_sync_start=603, v_sync_end=609,
+                          v_total=624, name_length=len(name), flags=0)
+            mode = root.xrandr_create_mode(timing, name).mode
+            conn.xrandr_add_output_mode(output, mode)
+
+        def switch(target):
+            timestamp = root.xrandr_get_screen_resources().config_timestamp
+            result = conn.xrandr_set_crtc_config(crtc, timestamp, 0, 0, target, randr.Rotate_0, [output])
+            assert result.status == randr.SetConfigSuccess, result
+
+        def fits(window):
+            box = window.get_geometry()
+            return 0 <= box.x <= width - box.width and 0 <= box.y <= height - box.height
+
+        search = 'Control_L+Shift_L+p'
+        inject = keyboard(conn, ['a', 'b', 'k', search, 'Escape'])
+        desk = sp.Popen([binary], stdin=sp.DEVNULL, stdout=sp.DEVNULL)
+        try:
+            window = focus_window(screen, 'Gentrix · ')
+            wait_for(lambda: snapshot(binary)['grants']['writer']['owner'], 'writer grant')
+            initial = snapshot(binary)
+            window.configure(x=405, y=212)
+            conn.sync()
+            inject('a')
+            wait_for(lambda: Path('delivery').stat().st_size, 'initial guest byte')
+            inject(search)
+            dialog = focus_window(screen, 'Search · Local')
+            dialog.configure(x=545, y=320)
+            conn.sync()
+            inject('k')
+            assert not fits(window) and not fits(dialog)
+            switch(mode)
+            root.xrandr_set_screen_size(width, height, 254, 159)
+            conn.sync()
+            assert (root.get_geometry().width, root.get_geometry().height) == (width, height)
+            wait_for(lambda: fits(window) and fits(dialog), 'desk and Search reachable on the smaller display')
+            assert conn.get_input_focus().focus == dialog
+            capture_desktop(screen, '.smaller-display.png')
+            inject('Escape')
+            def closed():
+                try:
+                    return dialog.get_attributes().map_state != X.IsViewable
+                except error.BadWindow:
+                    return True
+            wait_for(closed, 'close original Search')
+            focus_window(screen, 'Gentrix · ')
+            prior = window.get_geometry()
+            root.xrandr_set_screen_size(1440, 900, 381, 238)
+            switch(original)
+            conn.sync()
+            inject('b')
+            wait_for(lambda: len(Path('delivery').read_text().splitlines()) == 2, 'second guest byte')
+            final = window.get_geometry()
+            assert (prior.x, prior.y, prior.width, prior.height) == (final.x, final.y, final.width, final.height)
+            assert conn.get_input_focus().focus == window
+            after = snapshot(binary)
+            for field in ('pid', 'target', 'size', 'grants'):
+                assert after[field] == initial[field], field
+        finally:
+            stop(desk)
+
+
 def run_private(home, env, *args):
     env = dict(env, QT_QPA_PLATFORM='xcb', LIBGL_ALWAYS_SOFTWARE='1', GSETTINGS_BACKEND='memory',
                TMPDIR=str(home), PATH=os.environ['PATH'], PYTHONPATH=os.environ.get('PYTHONPATH', ''))
@@ -221,6 +301,13 @@ class VisibleEcho(LocalDesk):
         self.assertEqual(self.cli('capture', pane).splitlines()[0].strip(), 'echo:' + KEYS)
         received = (self.root / 'delivery').read_text().splitlines()
         self.assertEqual([int(row.split()[1], 16) for row in received], list(('x' + KEYS).encode()))
+
+    def test_display_shrinks_while_search_has_focus_then_expands_without_resizing_guest(self):
+        pane = self.cli('open', '--grid', '240x40', '--', sys.executable, '-B', HERE, '--sink', 'quiet')
+        self.cli('wait-output', pane, '5', '--screen', 'ready')
+        run_private(self.root, self.env, '--display', self.bin / 'gentrix-qt')
+        self.assertEqual(self.cli('capture', pane).strip(), 'echo:ab')
+        self.assertEqual([row.split()[1] for row in (self.root / 'delivery').read_text().splitlines()], ['61', '62'])
 
     def test_silent_challenge_and_visible_echo(self):
         self.exercise('quiet')
@@ -390,6 +477,8 @@ class Startup(IsolatedHome):
 if __name__ == '__main__':
     if sys.argv[1:2] == ['--startup']:
         startup(Path(sys.argv[2]))
+    elif sys.argv[1:2] == ['--display']:
+        change_display(Path(sys.argv[2]))
     elif sys.argv[1:2] == ['--sink']:
         sink(sys.argv[2])
     elif sys.argv[1:2] == ['--drive']:
