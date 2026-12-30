@@ -511,6 +511,38 @@ class Projects(LocalDesk):
         self.assertTrue(held['results'][0]['parked'])
         self.assertFalse(search('absent')['emptySpaces'])
 
+    def test_output_scan_uses_layout_order_and_pins_space_state_and_occupants(self):
+        group = self.cli('space-new', 'Group')
+        def launch(*args):
+            pane = self.cli('open', *args, '--', '/bin/sh', '-c', 'echo blue-skies; exec cat')
+            self.cli('wait-output', pane, '3', '--screen', 'blue-skies')
+            return pane
+        home, held, open_ = launch(), launch('--space', group), launch('--space', group)
+        def scan(*args):
+            return json.loads(self.cli('search-output', *args, data=b'blue-skies'))
+        self.cli('park', json.loads(self.cli('address', held))['tab'], '1', 'unlimited')
+        before = [self.status(p)['grants'] for p in (home, held, open_)]
+        layout = self.layout()
+        instance = layout['instance']
+        pin = ('--layout', layout['revision'], '--instance', instance['boot'], instance['keeper'])
+        all_ = scan(*pin)
+        self.assertEqual(all_['instance'], instance)
+        self.assertEqual(all_['revision'], layout['revision'])
+        self.assertEqual([r['target']['pane'] for r in all_['results']], [home, held, open_])
+        self.assertFalse(all_['limited'])
+        self.assertEqual(all_['unavailable'], 0)
+        for state, expected in [('parked', held), ('open', open_)]:
+            scoped = scan('--state', state, '--space', group, *pin)
+            self.assertEqual((scoped['scanned'], scoped['eligible']), (1, 1))
+            hit, = scoped['results']
+            self.assertEqual((hit['target'], hit['state']), (self.status(expected)['target'], state))
+        self.assertEqual(scan('--space', layout['space'], '--state', 'parked')['eligible'], 0)
+        self.assertEqual(before, [self.status(p)['grants'] for p in (home, held, open_)])
+        self.assertEqual(self.layout(), layout)
+        self.cli('space-new', 'Later')
+        self.cli('search-output', *pin, data=b'blue-skies', failure='Stale')
+        self.cli('search-output', '--instance', instance['boot'], 'f' * 32, data=b'blue-skies', failure='Stale')
+
     def test_search_is_passive_and_evidence_is_bound_to_the_original_task(self):
         root = self.root / 'Project folder'
         root.mkdir()

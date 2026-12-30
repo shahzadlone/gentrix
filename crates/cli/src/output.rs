@@ -110,11 +110,11 @@ impl Pattern<'_> {
 
 // The history API numbers rows from the oldest. Pin the count and every
 // subsequent page to this viewport, even across the history/screen seam.
-fn recent(
+pub(super) fn recent(
     client: &mut Client,
     grid: &Grid,
     count: u32,
-) -> io::Result<(Vec<HistoryRow>, Option<bool>)> {
+) -> Result<(Vec<HistoryRow>, Option<bool>), Refusal> {
     if count == 0 || grid.modes.alternate {
         return Ok((Vec::new(), None));
     }
@@ -123,24 +123,25 @@ fn recent(
     let mut history = Vec::new();
     loop {
         let limit = if meta.is_none() { 1 } else { count as u16 };
-        let Outcome::History {
-            frame,
-            retained,
-            gap,
-            start: offset,
-            rows,
-        } = tabs::checked(
-            client,
-            Action::History {
+        let (frame, retained, gap, offset, rows) = match client
+            .request(Action::History {
                 target: grid.target,
                 frame: Some(grid.frame),
                 start,
                 count: limit,
                 styled: false,
-            },
-        )?
-        else {
-            return Err(invalid());
+            })
+            .map_err(|_| Refusal::Offline)?
+        {
+            Outcome::History {
+                frame,
+                retained,
+                gap,
+                start,
+                rows,
+            } => (frame, retained, gap, start, rows),
+            Outcome::Refused(reason) => return Err(reason),
+            _ => return Err(Refusal::Invalid),
         };
         if frame != grid.frame
             || offset != start
@@ -150,7 +151,7 @@ fn recent(
             || (rows.is_empty() && start != retained)
             || *meta.get_or_insert((retained, gap)) != (retained, gap)
         {
-            return Err(io::Error::other("Gap"));
+            return Err(Refusal::Gap);
         }
         if start == 0 && retained > count {
             start = retained - count;
@@ -209,7 +210,8 @@ pub fn wait(client: &mut Client, target: Target, seconds: &str, args: &[String])
     let mut grid = client.viewport(target, None)?.ok_or_else(invalid)?;
     let mut existing = true;
     loop {
-        let (history, gap) = recent(client, &grid, count)?;
+        let (history, gap) = recent(client, &grid, count)
+            .map_err(|reason| io::Error::other(format!("{reason:?}")))?;
         let mut rows = history
             .iter()
             .map(|r| (&r.text, r.wrapped))

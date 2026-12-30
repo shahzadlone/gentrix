@@ -77,6 +77,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix retention PANE [--actions] [--target JSON] | cache [--instance BOOT KEEPER]\n\
   gentrix release-cache PANE CACHED_FRAME EVICTIONS --target JSON  (encoded viewport only)\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
+  gentrix search-output [--space ID] [--state open|parked|ended] [--recent 1..64] [--layout REV] [--instance BOOT KEEPER]\n\
+      literal case-sensitive text on stdin, no newline; returns positions without text\n\
   gentrix tabs | parked | saved | storage | journal\n\
   gentrix describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
@@ -392,7 +394,7 @@ fn run() -> io::Result<()> {
             | "resources" | "temporary" | "finish-review" | "finish" | "health" | "footprint"
             | "cache" | "events" | "recovery-evidence" | "recovery-review" | "recovery-shell"
             | "route" | "describe" | "gents" | "park-review" | "move-pane-review" | "map"
-            | "directory-review" | "search" | "arrange-review" | "arrange",
+            | "directory-review" | "search" | "search-output" | "arrange-review" | "arrange",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -768,6 +770,7 @@ fn run() -> io::Result<()> {
             };
             print_outcome(client.request(action)?)?;
         }
+        ("search-output", args) => search::scan(&mut client, args)?,
         ("search", []) => search::list(&mut client, "")?,
         ("search", [query]) => search::list(&mut client, query)?,
         ("resources", []) => resources::run(&mut client)?,

@@ -260,6 +260,58 @@ os.write(1, b'closed')
         self.cli('wait-output', pane, '5', '--screen', 'absent', failure='end of output')
         self.assertTrue(json.loads(self.cli('wait-output', pane, '0', '--screen', 'closed'))['existing'])
 
+    def test_output_search_limits_disclosure_and_binds_physical_offsets(self):
+        group = self.cli('space-new', 'Group')
+        pane = self.cli('open', '--space', group, '--grid', '12x3', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, 'old\r\n0123456789ABcd 癒 𝄞needle\r\nhard\r\nbreak'.encode())
+assert os.read(0, 1) == b'g'
+os.write(1, b'\x1b[?1049h\x1b[Halt-only')
+os.read(0, 1)
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'break')
+        def scan(text, *args):
+            raw = self.cli('search-output', *args, data=text.encode())
+            self.assertNotIn('needle', raw)
+            self.assertNotIn('break', raw)
+            return json.loads(raw)
+        recent = ('--recent', '64')
+        before = self.status(pane)
+        self.assertFalse(scan('ABcd')['results'])
+        self.assertFalse(scan('hardbreak', *recent)['results'])
+        self.assertFalse(scan('Needle', *recent)['results'])
+        result = scan('ABcd', *recent)
+        hit, = result['results']
+        self.assertEqual(hit['target'], before['target'])
+        self.assertEqual(hit['frame'], before['frame'])
+        self.assertEqual(hit['end'], {'row': hit['start']['row'] + 1, 'column': 2})
+        self.assertEqual(hit['start']['column'], 10)
+        self.assertLess(hit['start']['row'], 0)
+        across = scan('𝄞needle', *recent)['results'][0]
+        self.assertEqual(across['start']['column'], 5)
+        self.assertEqual(scan('needle', *recent)['results'][0]['start']['column'], 7)
+        self.assertEqual(scan('AB', *recent)['results'][0]['end']['column'], 12)
+        self.assertEqual(scan('cd ', *recent)['results'][0]['start']['column'], 0)
+        self.assertFalse(scan('cd  ', *recent)['results'])
+        self.assertFalse(scan('old', '--recent', '1')['results'])
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+        self.cli('send', pane, data=b'g')
+        self.cli('wait-output', pane, '3', '--screen', 'alt-only')
+        self.assertFalse(scan('old', *recent)['results'])
+        alt = scan('alt-only', *recent)
+        self.assertEqual(alt['alternateScreens'], 1)
+        self.assertEqual(alt['results'][0]['historyRows'], 0)
+        self.assertIsNone(alt['results'][0]['historyGap'])
+        for data in (b'', b'line\n', b'\0', b'x' * 4097):
+            self.cli('search-output', data=data, failure='1..4096')
+        self.cli('search-output', data=b'\xff', failure='UTF-8')
+        for n in ('0', '65'):
+            self.cli('search-output', '--recent', n, data=b'x', failure='1..64')
+        self.cli('search-output', '--space', 'f' * 32, data=b'x', failure='Missing')
+        self.cli('search-output', '--state', 'emptied', data=b'x', failure='Gentrix')
+        self.cli('search-output', '--space', group, '--space', group, data=b'x', failure='Gentrix')
+
     def test_output_scope_wraps_recent_rows_and_alternate_screen(self):
         pane = self.cli('open', '--grid', '12x3', '--', '/usr/bin/python3', '-c', r'''
 import os, tty

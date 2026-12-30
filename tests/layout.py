@@ -1668,6 +1668,11 @@ while True: signal.pause()
         closed, _ = watcher.communicate(timeout=5)
         self.assertEqual(watcher.returncode, 0)
         self.assertEqual(json.loads(closed), dict(tab=tab['id'], end=self.tabs()[0]['end']))
+        scan = json.loads(self.cli('search-output', '--state', 'ended', data=b'final'))
+        self.assertEqual(scan['scanned'], 2)
+        ended, = scan['results']
+        self.assertEqual((ended['tab'], ended['state'], ended['target']['pane']), (tab['id'], 'ended', right))
+        self.assertEqual(json.loads(self.cli('search-output', '--state', 'open', data=b'final'))['eligible'], 0)
         self.assertEqual(self.cli('wait-close', tab['id'], '0'), closed.decode().strip())
         for pane in (left, right):
             self.assertEqual(json.loads(self.cli('wait-close', '--pane', pane, '0')),

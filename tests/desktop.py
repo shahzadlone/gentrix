@@ -1919,6 +1919,25 @@ input()
         self.assertEqual(ui.returncode, 0, tail)
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_output_search_reads_only_on_request_and_drops_the_private_query(self):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        group = self.cli('space-new', 'Group')
+        def terminal(label):
+            pane = self.cli('open', '--grid', '12x3', '--space', group, '--purpose', label,
+                            '--', '/bin/sh', '-c', 'printf "0123456789ABcd-quiet\\nhard\\nbreak"; exec cat')
+            self.cli('wait-output', pane, '3', '--screen', 'break')
+            return pane
+        parked, target = terminal('Old build'), terminal('Active build')
+        self.cli('park', json.loads(self.cli('address', parked))['tab'], '1', 'unlimited')
+        before = self.status(parked)['grants'], self.status(target)['grants']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--output-search', origin, target, parked],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(before, (self.status(parked)['grants'], self.status(target)['grants']))
+        self.assertEqual((self.root / 'output-proof').read_text(), 'kept-draft\n')
+
     def test_process_filters_do_not_use_titles_or_take_input(self):
         origin = self.cli('open', '--purpose', 'cat', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Group')

@@ -396,6 +396,11 @@ os.write(1, b' reflowed')
         self.assertTrue(scope['historyGap'])
         self.assertEqual(scope['historyRows'], 64)
         self.cli('wait-output', pane, '0', '--recent', '64', '17913', '--line', failure='timed out')
+        scan = json.loads(self.cli('search-output', '--recent', '64', data=b'17914'))
+        self.assertEqual(scan['historyGaps'], 1)
+        self.assertTrue(scan['results'][0]['historyGap'])
+        self.assertEqual(scan['results'][0]['start'], {'row': -64, 'column': 0})
+        self.assertFalse(json.loads(self.cli('search-output', '--recent', '64', data=b'17913'))['results'])
         first = int(page['rows'][0]['text'])
         frame = page['frame']
         task = 'task:' + json.loads(self.cli('address', pane))['task']

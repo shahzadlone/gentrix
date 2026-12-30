@@ -4,6 +4,7 @@
 #include "desk.h"
 #include "fetch.h"
 #include "find.h"
+#include "output_search.h"
 #include "saved_output.h"
 #include "keys.h"
 #include <QApplication>
@@ -433,6 +434,21 @@ public:
         query->selectAll();
         auto *top = new QHBoxLayout;
         top->addWidget(query, 1);
+        auto *output = new QPushButton("Find in output…");
+        output->setObjectName("searchOutput");
+        output->setAutoDefault(false);
+        output->setEnabled(false);
+        output->setToolTip("Choose which local terminal screens to read. The search above never reads terminal text.");
+        top->addWidget(output);
+        connect(output, &QPushButton::clicked, this, [this, keys, jump] {
+            if (composing)
+                return;
+            const auto previous = scope();
+            searchOutput(this, snapshot, previous, keys, [this, previous, jump](Ticket ticket) {
+                accept();
+                jump(ticket, previous);
+            });
+        });
         palette->setObjectName("searchActions");
         palette->setAutoDefault(false);
         top->addWidget(palette);
@@ -552,7 +568,7 @@ public:
         });
         query->setFocus();
         open();
-        fetch(this, {"search"}, [this, keeper, filter, recent, names = std::move(names)](const QJsonObject &data) {
+        fetch(this, {"search"}, [this, output, keeper, filter, recent, names = std::move(names)](const QJsonObject &data) {
             const auto layout = data["layout"].toObject();
             if (layout["instance"].toObject()["keeper"].toString() != keeper || !data["results"].isArray()) {
                 preview->setPlainText("Local desk unavailable or replaced. No task was opened.");
@@ -579,6 +595,13 @@ public:
             }
             for (const auto &v : data["emptySpaces"].toArray())
                 new Destination(rows, v.toObject(), recent, names);
+            snapshot = data;
+            auto allowOutput = [this, output] {
+                output->setEnabled(kind->currentIndex() != SearchFilter::Empty && state->currentData() != "Empty");
+            };
+            connect(kind, &QComboBox::currentIndexChanged, this, allowOutput);
+            connect(state, &QComboBox::currentIndexChanged, this, allowOutput);
+            allowOutput();
             loaded = true;
             filterRows();
         });
@@ -733,6 +756,7 @@ private:
     QJsonObject owner;
     QString revision;
     QHash<QString, Destination *> tasks;
+    QJsonObject snapshot;
     QLineEdit *query = new QLineEdit;
     Destinations *rows = new Destinations;
     QPlainTextEdit *preview = new QPlainTextEdit;

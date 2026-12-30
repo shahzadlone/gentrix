@@ -9446,6 +9446,124 @@ private slots:
         QTest::keyClick(dialog, Qt::Key_Escape);
     }
 
+    void outputSearch()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(search->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo kept");
+        QTRY_VERIFY(origin->toPlainText().contains("echo kept"));
+        search->click();
+        auto *parent = modal();
+        auto *open = parent->findChild<QPushButton *>("searchOutput");
+        QTRY_VERIFY(open->isEnabled());
+        auto *place = parent->findChild<QComboBox *>("searchSpace");
+        place->setCurrentText("Group");
+        parent->findChild<QLineEdit *>("searchQuery")->setText("build");
+        parent->findChild<QComboBox *>("searchState")->setCurrentText("Parked");
+        QTest::keyClick(open, Qt::Key_Space);
+        auto *dialog = modal();
+        QVERIFY(dialog && dialog->objectName() == "outputSearch");
+        auto *query = dialog->findChild<QLineEdit *>("outputQuery");
+        auto *rows = dialog->findChild<QTreeWidget *>("outputMatches");
+        auto *scan = dialog->findChild<QPushButton *>("outputScan");
+        auto *read = dialog->findChild<QPushButton *>("outputRead");
+        auto *jump = dialog->findChild<QPushButton *>("outputJump");
+        auto *status = dialog->findChild<QLabel *>("outputCoverage");
+        auto *details = dialog->findChild<QLabel *>("outputMatchDetails");
+        auto *state = dialog->findChild<QComboBox *>("outputState");
+        auto *history = dialog->findChild<QCheckBox *>("outputRecent");
+        QCOMPARE(state->currentText(), "Parked");
+        QCOMPARE(dialog->findChild<QComboBox *>("outputSpace")->currentText(), "Group");
+        QVERIFY(query->text().isEmpty() && !scan->isEnabled() && !history->isChecked());
+        QTest::keyClicks(query, "ABcd-quiet");
+        QVERIFY(scan->isEnabled() && !read->isEnabled() && status->text().contains("Choose Scan"));
+        QTest::keyClick(query, Qt::Key_Return);
+        QTRY_VERIFY(status->text().contains("0 matched · 1 of 1 scanned"));
+        history->click();
+        scan->click();
+        QVERIFY(!scan->isEnabled());
+        state->setCurrentText("Open");
+        QTRY_VERIFY(scan->isEnabled());
+        QVERIFY(!rows->currentItem() && !read->isEnabled() && !jump->isEnabled());
+        state->setCurrentText("Parked");
+        scan->click();
+        QTRY_VERIFY(read->isEnabled());
+        QVERIFY(!jump->isEnabled() && details->text().contains(panes[3]));
+        QCOMPARE(rows->currentItem()->text(0), "Old build");
+        QCOMPARE(rows->currentItem()->text(3), "History -1");
+        QVERIFY(!details->text().contains("quiet"));
+        read->click();
+        auto *evidence = modal();
+        auto *text = evidence->findChild<QPlainTextEdit *>("retainedOutput");
+        QVERIFY(text && text->isReadOnly());
+        QTRY_COMPARE(text->textCursor().selectedText(), QString("AB\u2029cd-quiet"));
+        QTest::keyClick(evidence, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        state->setCurrentIndex(0);
+        scan->click();
+        QTRY_COMPARE(rows->topLevelItemCount(), 2);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".output-search.png", "PNG"));
+        QTest::keyClick(query, Qt::Key_Down);
+        QTest::keyClick(rows, Qt::Key_Down);
+        QVERIFY(jump->isEnabled() && details->text().contains(panes[2]));
+        QTest::keyClicks(query, "z");
+        QVERIFY(!jump->isEnabled() && !read->isEnabled() && !rows->currentItem());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), parent);
+        QCOMPARE(parent->findChild<QLineEdit *>("searchQuery")->text(), "build");
+        QTest::keyClick(parent, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-draft > output-proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("output-proof"));
+        QTRY_VERIFY(search->isEnabled());
+        search->click();
+        parent = modal();
+        open = parent->findChild<QPushButton *>("searchOutput");
+        QTRY_VERIFY(open->isEnabled());
+        parent->findChild<QLineEdit *>("searchQuery")->setText("Active build");
+        open->click();
+        dialog = modal();
+        query = dialog->findChild<QLineEdit *>("outputQuery");
+        QVERIFY(query->text().isEmpty());
+        query->setText("cd-quiet");
+        dialog->findChild<QComboBox *>("outputState")->setCurrentText("Open");
+        dialog->findChild<QPushButton *>("outputScan")->click();
+        jump = dialog->findChild<QPushButton *>("outputJump");
+        QTRY_VERIFY(jump->isEnabled());
+        jump->click();
+        QTRY_VERIFY(!modal() && desk->findChild<QWidget *>(panes[2]));
+        QTRY_VERIFY(search->isEnabled());
+        search->click();
+        parent = modal();
+        QCOMPARE(parent->findChild<QLineEdit *>("searchQuery")->text(), "Active build");
+        open = parent->findChild<QPushButton *>("searchOutput");
+        QTRY_VERIFY(open->isEnabled());
+        open->click();
+        dialog = modal();
+        QProcess cli;
+        cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"space-new", "Later"});
+        QVERIFY(cli.waitForFinished(3000) && cli.exitCode() == 0);
+        dialog->findChild<QLineEdit *>("outputQuery")->setText("cd-quiet");
+        dialog->findChild<QPushButton *>("outputScan")->click();
+        QTRY_VERIFY(dialog->findChild<QLabel *>("outputCoverage")->text().contains("Layout changed"));
+        QVERIFY(!dialog->findChild<QPushButton *>("outputRead")->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTest::keyClick(parent, Qt::Key_Escape);
+    }
+
     void processSearch()
     {
         auto desk = makeDesk({}, false);
@@ -11725,6 +11843,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "separateObserver"});
     if (test.panes.size() == 6 && test.panes.first() == "--resource-overview")
         return QTest::qExec(&test, QStringList{app.applicationName(), "resourceComparison"});
+    if (test.panes.size() == 4 && test.panes.first() == "--output-search")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "outputSearch"});
     if (test.panes.size() == 6 && test.panes.first() == "--processes")
         return QTest::qExec(&test, QStringList{app.applicationName(), "processSearch"});
     if (test.panes.size() == 2 && test.panes.first() == "--plain-history")
