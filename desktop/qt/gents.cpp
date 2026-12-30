@@ -523,7 +523,7 @@ public:
             link->setEnabled(false);
             link->setToolTip("Review a private reference from task:" + origin.task + " to this request. No message sent.");
             selection->addWidget(link);
-            connect(link, &QPushButton::clicked, this, [this, origin] {
+            activation.bind(link, [this, origin] {
                 if (const auto *row = find->selected()) {
                     const QJsonObject entry{{"scope", this->scope}, {"requestId", row->text(4)}, {"createdAt", row->text(0)},
                                             {"documentId", row->text(RequestMarks::Document)}};
@@ -532,7 +532,7 @@ public:
             });
         }
         box->addLayout(selection);
-        connect(reveal, &QPushButton::clicked, this, [this] {
+        activation.bind(reveal, [this] {
             if (auto *row = find->selected()) {
                 rows->scrollTo(rows->indexFromItem(row, 4), QAbstractItemView::PositionAtCenter);
                 rows->setFocus();
@@ -570,8 +570,8 @@ public:
                 button->hide();
                 bar->addWidget(button);
             }
-            connect(earlier, &QPushButton::clicked, this, [this] { review(-1); });
-            connect(later, &QPushButton::clicked, this, [this] { review(1); });
+            activation.bind(earlier, [this] { review(-1); });
+            activation.bind(later, [this] { review(1); });
         }
         bar->addStretch();
         refresh->setObjectName("gentsRequestRefresh");
@@ -584,7 +584,7 @@ public:
                 button->setAutoDefault(false);
                 button->setEnabled(false);
                 bar->addWidget(button);
-                connect(button, &QPushButton::clicked, this, [this, kind] {
+                activation.bind(button, [this, kind] {
                     if (const auto *row = find->selected())
                         showActivity(this, this->scope, guard, row->text(4), row->text(0), row->text(RequestMarks::Document), kind);
                 });
@@ -597,7 +597,7 @@ public:
             reply->setAutoDefault(false);
             reply->setEnabled(false);
             bar->addWidget(reply);
-            connect(reply, &QPushButton::clicked, this, [this] { showText(RequestText::Reply); });
+            activation.bind(reply, [this] { showText(RequestText::Reply); });
         }
         for (auto *b : {message, refresh, close}) {
             b->setAutoDefault(false);
@@ -608,7 +608,7 @@ public:
         connect(refresh, &QPushButton::clicked, this, &Requests::load);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Requests::controls);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Requests::controls);
-        connect(message, &QPushButton::clicked, this, [this] { showText(RequestText::Input); });
+        activation.bind(message, [this] { showText(RequestText::Input); });
         open();
         load();
     }
@@ -642,6 +642,7 @@ private:
 
     void controls()
     {
+        activation.cancel();
         find->setEnabled(rows->isEnabled() && refresh->isEnabled() && rows->topLevelItemCount());
         const auto *row = find->selected();
         message->setEnabled(rows->isEnabled() && row);
@@ -898,6 +899,7 @@ private:
     QPushButton *usage = nullptr;
     QPushButton *tools = nullptr;
     QTreeWidget *rows = new QTreeWidget;
+    ListActivation activation{this, rows, message};
     QPushButton *refresh = new QPushButton("Refresh");
     QLabel *status = new QLabel;
 };
@@ -920,7 +922,7 @@ public:
         oldest->setAutoDefault(false);
         oldest->setToolTip("Select the oldest active question among visible matches. No question text is read.");
         bar->addWidget(oldest);
-        connect(oldest, &QPushButton::clicked, this, [this] {
+        activation.bind(oldest, [this] {
             if (auto *row = firstActive()) {
                 this->rows->setCurrentItem(row);
                 this->rows->scrollToItem(row);
@@ -934,13 +936,15 @@ public:
             button->setToolTip("This device only. No answer, dismissal or change to the question deadline.");
             bar->addWidget(button);
         }
-        connect(snooze, &QPushButton::clicked, this, [this] { change(true); });
-        connect(restore, &QPushButton::clicked, this, [this] { change(false); });
+        activation.bind(snooze, [this] { change(true); });
+        activation.bind(restore, [this] { change(false); });
         select({});
     }
 
     void select(const QJsonObject &entry)
     {
+        // This projection can change at expiry without changing the row.
+        activation.cancel();
         selected = entry;
         oldest->setEnabled(firstActive() != nullptr);
         const auto doc = entry["item"].toObject().value("documentId").toString();
@@ -1062,6 +1066,7 @@ private:
     QLabel *summary = new QLabel;
     QPushButton *oldest = new QPushButton("Oldest active");
     QPushButton *snooze = new QPushButton("Snooze 10 min"), *restore = new QPushButton("Restore now");
+    ListActivation activation{rows->window(), rows, oldest};
 };
 
 void questionColumns(QTreeWidget *rows, bool inbox)
@@ -1637,6 +1642,8 @@ public:
         status->setTextFormat(Qt::PlainText);
         layout->addWidget(status);
         find = new GentsFind(rows, "gentsSession", "Find session, node, agent, requester or state");
+        find->changed = [this] { activation.cancel(); };
+        rows->installEventFilter(this);
         find->setEnabled(false);
         layout->addWidget(find);
         rows->setObjectName("gentsRows");
@@ -1689,17 +1696,19 @@ public:
         layout->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(list, &QPushButton::clicked, this, [this] { read(false); });
-        connect(inspect, &QPushButton::clicked, this, [this] { read(true); });
-        connect(history, &QPushButton::clicked, this, [this, writable, origin] {
+        activation.bind(inspect, [this] { read(true); });
+        activation.bind(history, [this, writable, origin] {
             new Requests(this, instance, scope, encoded(), Requests::History, writable, origin);
         });
-        connect(queue, &QPushButton::clicked, this, [this, writable] { new Requests(this, instance, scope, encoded(), Requests::Queue, writable); });
-        connect(questions, &QPushButton::clicked, this, [this, preview] { new Questions(this, instance, scope, preview); });
+        activation.bind(queue, [this, writable] { new Requests(this, instance, scope, encoded(), Requests::Queue, writable); });
+        activation.bind(questions, [this, preview] { new Questions(this, instance, scope, preview); });
         connect(inbox, &QPushButton::clicked, this, [this, preview] { showGentsInbox(this, instance, preview); });
-        connect(rows, &QTreeWidget::itemActivated, inspect, &QPushButton::click);
+        connect(rows, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *row) {
+            if (row == find->selected()) inspect->click();
+        });
         connect(rows, &QTreeWidget::currentItemChanged, this, &Work::select);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Work::select);
-        connect(copy, &QPushButton::clicked, this, [this] {
+        activation.bind(copy, [this] {
             QApplication::clipboard()->setText(encoded());
             status->setText("Private session identifiers copied. No command or access grant.");
         });
@@ -1713,10 +1722,16 @@ public:
     }
 
 private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        return activation.filter(object, event) || QDialog::eventFilter(object, event);
+    }
+
     QString encoded() const { return QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact)); }
 
     void actionsFor(bool verified)
     {
+        activation.cancel();
         inspect->setEnabled(list->isEnabled() && !scope.isEmpty());
         for (auto *button : {copy, history, queue, questions}) button->setEnabled(verified);
     }
@@ -1833,6 +1848,7 @@ private:
     QPushButton *queue = new QPushButton("Pending queue…");
     QPushButton *questions = new QPushButton("Open questions…");
     QPushButton *copy = new QPushButton("Copy scope JSON");
+    ListActivation activation{this, rows, inspect};
 };
 } // namespace
 

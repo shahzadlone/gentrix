@@ -1,5 +1,6 @@
 #pragma once
 
+#include "list_activation.h"
 #include "private_watch.h"
 
 #include <QHBoxLayout>
@@ -33,15 +34,15 @@ public:
         next->setToolTip("Select the next unread request among visible matches. Wrap at the end. No message is opened.");
         read->setToolTip("Mark only this update on this device. A later finish will be unread. No question is answered.");
         unread->setToolTip("Remove this local read mark. No message or question changes in Gents.");
-        connect(next, &QPushButton::clicked, this, [this] {
+        activation.bind(next, [this] {
             if (auto *row = nextUnread()) {
                 this->rows->setCurrentItem(row, State, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
                 this->rows->scrollTo(this->rows->indexFromItem(row, State));
                 this->rows->setFocus();
             }
         });
-        connect(read, &QPushButton::clicked, this, [this] { change(true); });
-        connect(unread, &QPushButton::clicked, this, [this] { change(false); });
+        activation.bind(read, [this] { change(true); });
+        activation.bind(unread, [this] { change(false); });
         clear();
     }
 
@@ -72,6 +73,9 @@ public:
 
     void select()
     {
+        // A local mark update can change Next unread even without a new
+        // provider snapshot. Invalidate only gestures on the marks bar.
+        activation.cancel();
         const auto *row = selected();
         const auto mark = row ? marks.value(row->text(Document)).toObject() : QJsonObject{};
         const bool enabled = blocked.isEmpty() && !mark.isEmpty();
@@ -156,4 +160,5 @@ private:
     QPushButton *next = new QPushButton("Next unread");
     QPushButton *read = new QPushButton("Mark read");
     QPushButton *unread = new QPushButton("Mark unread");
+    ListActivation activation{rows->window(), rows, next};
 };

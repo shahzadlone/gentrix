@@ -4364,6 +4364,18 @@ private slots:
         auto *filter = dialog->findChild<QLineEdit *>("gentsInboxFind");
         auto *matches = dialog->findChild<QLabel *>("gentsInboxMatches");
         QVERIFY(oldest && oldest->isEnabled() && filter && matches);
+        QTest::mousePress(snooze, Qt::LeftButton);
+        QTest::keyClick(rows, Qt::Key_Home);
+        QVERIFY(snooze->isEnabled());
+        QTest::mouseRelease(snooze, Qt::LeftButton);
+        QVERIFY(refresh->isEnabled() && snooze->isEnabled() && !restore->isEnabled());
+        QTest::keyClick(rows, Qt::Key_End);
+        QCOMPARE(route->toPlainText(), address);
+        QTest::keyPress(oldest, Qt::Key_Space);
+        filter->setText(panes[5]);
+        filter->clear();
+        QTest::keyRelease(oldest, Qt::Key_Space);
+        QCOMPARE(route->toPlainText(), address);
         // One failed private read must not suppress its sibling. A failed
         // inventory check cannot report either absence as a resolution.
         const auto home = qEnvironmentVariable("GENTRIX_GENTS_HOME");
@@ -4804,6 +4816,17 @@ private slots:
         const auto other = rows->topLevelItem(1)->text(4);
         QVERIFY(!doc.isEmpty() && target->text().contains(doc));
         QVERIFY(mark->isEnabled() && !undo->isEnabled() && !history->findChild<QPlainTextEdit *>("gentsMessageBody"));
+        for (auto *button : {mark, input, history->findChild<QPushButton *>("gentsReadReply"),
+                             history->findChild<QPushButton *>("gentsReadUsage"), history->findChild<QPushButton *>("gentsReadTools")}) {
+            QVERIFY(button && button->isEnabled());
+            QTest::mousePress(button, Qt::LeftButton);
+            rows->setCurrentItem(rows->topLevelItem(1));
+            QVERIFY(button->isEnabled());
+            QTest::mouseRelease(button, Qt::LeftButton);
+            QVERIFY(modal() == history && refresh->isEnabled() && mark->isEnabled());
+            QCOMPARE(rows->currentItem()->text(4), other);
+            rows->setCurrentItem(rows->topLevelItem(0));
+        }
         QTest::keyClick(next, Qt::Key_Space);
         QCOMPARE(rows->currentItem()->text(4), other);
         QTest::keyClick(next, Qt::Key_Space);
@@ -4869,12 +4892,15 @@ private slots:
         QVERIFY(client.waitForFinished(3000) && !client.exitCode());
         const auto current = QJsonDocument::fromJson(client.readAllStandardOutput()).object()["marks"].toObject()[doc].toObject();
         QVERIFY(current["read"].toBool());
+        QTest::keyPress(mark, Qt::Key_Space);
         client.setArguments(QStringList{"gents", "mark-unread", current["revision"].toString()} + guard);
         client.start();
         client.write(QJsonDocument(QJsonObject{{"scope", scope}, {"request", first}}).toJson());
         client.closeWriteChannel();
         QVERIFY(client.waitForFinished(9000) && !client.exitCode());
         QTRY_VERIFY(summary->text().contains("2 unread of 2"));
+        QTest::keyRelease(mark, Qt::Key_Space);
+        QVERIFY(refresh->isEnabled() && mark->isEnabled() && !undo->isEnabled());
         QCOMPARE(target->selectedText(), address);
         QCOMPARE(field->text(), other);
         QCOMPARE(rows->currentItem()->text(4), other);
@@ -5032,6 +5058,11 @@ private slots:
         }
         rows->setCurrentItem(rows->topLevelItem(1));
         QVERIFY(message->isEnabled());
+        QTest::mousePress(message, Qt::LeftButton);
+        rows->setCurrentItem(rows->topLevelItem(0));
+        rows->setCurrentItem(rows->topLevelItem(1));
+        QTest::mouseRelease(message, Qt::LeftButton);
+        QVERIFY(QApplication::activeModalWidget() == queue && message->isEnabled());
         rows->clearSelection();
         QVERIFY(!message->isEnabled() && rows->currentItem());
         auto *target = queue->findChild<QLineEdit *>("gentsRequestTarget");
@@ -5124,6 +5155,11 @@ private slots:
         auto *filter = queue->findChild<QLineEdit *>("gentsRequestFind");
         rows->setCurrentItem(rows->topLevelItem(1));
         QVERIFY(earlier->isEnabled());
+        QTest::mousePress(earlier, Qt::LeftButton);
+        rows->setCurrentItem(rows->topLevelItem(0));
+        rows->setCurrentItem(rows->topLevelItem(1));
+        QTest::mouseRelease(earlier, Qt::LeftButton);
+        QVERIFY(refresh->isEnabled() && earlier->isEnabled());
         filter->setText(documents[1]);
         QVERIFY(!earlier->isEnabled() && !later->isEnabled() && !message->isEnabled());
         QTest::keyClick(filter, Qt::Key_Return);
@@ -5268,6 +5304,17 @@ private slots:
             QVERIFY(newer && newer != original);
             rows->setCurrentItem(original);
             QVERIFY(!copy->isEnabled() && !questions->isEnabled());
+            QTest::keyPress(rows, Qt::Key_Return);
+            QVERIFY(list->isEnabled());
+            rows->setCurrentItem(newer);
+            rows->setCurrentItem(original);
+            QTest::keyRelease(rows, Qt::Key_Return);
+            QVERIFY(list->isEnabled() && inspect->isEnabled() && !copy->isEnabled());
+            QTest::mousePress(inspect, Qt::LeftButton);
+            rows->setCurrentItem(newer);
+            QTest::mouseRelease(inspect, Qt::LeftButton);
+            QVERIFY(list->isEnabled() && inspect->isEnabled() && !copy->isEnabled());
+            rows->setCurrentItem(original);
             QTest::keyClick(rows, Qt::Key_Return);
             QVERIFY(!list->isEnabled() && !inspect->isEnabled() && rows->topLevelItemCount() == 2);
             rows->setCurrentItem(newer);
@@ -5291,6 +5338,15 @@ private slots:
             auto *found = work->findChild<QLabel *>("gentsSessionMatches");
             QTest::keyClick(details, Qt::Key_F, Qt::ControlModifier);
             QTRY_VERIFY(search->hasFocus());
+            QApplication::clipboard()->setText("private clipboard");
+            for (auto *button : {copy, history, pending, questions}) {
+                QTest::keyPress(button, Qt::Key_Space);
+                search->setText(scope["requesterDid"].toString());
+                search->clear();
+                QTest::keyRelease(button, Qt::Key_Space);
+                QVERIFY(button->isEnabled() && QApplication::activeModalWidget() == work);
+                QCOMPARE(QApplication::clipboard()->text(), "private clipboard");
+            }
             search->setText(scope["requesterDid"].toString());
             QVERIFY(!original->isHidden() && copy->isEnabled());
             search->setText("private-message-original");
@@ -5361,6 +5417,11 @@ private slots:
                 QVERIFY(requests->grab().save(requestCapture + ".requests.png", "PNG"));
             auto *link = requests->findChild<QPushButton *>("gentsLink");
             QVERIFY(link && link->isEnabled());
+            QTest::mousePress(link, Qt::LeftButton);
+            filter->clear();
+            filter->setText(request);
+            QTest::mouseRelease(link, Qt::LeftButton);
+            QVERIFY(link->isEnabled() && QApplication::activeModalWidget() == requests);
             for (int pass = 0; pass < 2; ++pass) {
                 link->click();
                 auto *review = QApplication::activeModalWidget();
