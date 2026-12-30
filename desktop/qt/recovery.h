@@ -13,9 +13,8 @@ struct RecoveryLaunch {
 };
 void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map, RecoveryLaunch launch);
 void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const QJsonObject &index, PreviewMap map, bool remember);
-struct HoldRequest {
-    QString operation;
-    bool recovering;
+struct LayoutRequest {
+    QString operation, action;
 };
-void inspectOperations(QWidget *parent, const QJsonObject &instance, bool blocked, bool readOnly, const QList<HoldRequest> &holds = {});
+void inspectOperations(QWidget *parent, const QJsonObject &instance, bool blocked, bool readOnly, const QList<LayoutRequest> &recent = {});
 std::function<void()> watchReminders(QObject *owner, std::function<void(int, bool)> report);

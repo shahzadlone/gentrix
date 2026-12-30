@@ -2713,6 +2713,12 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertCountEqual(after, [untouched, dict(original, space=destination, revision='2')])
 
     def test_move_selected_tabs_preserves_active_split_grant_and_order(self):
+        self.move_selected_tabs()
+
+    def test_lost_group_move_receipt_checks_the_ordered_set_once(self):
+        self.move_selected_tabs('lost')
+
+    def move_selected_tabs(self, *mode):
         dest = self.cli('space-new', 'Studio')
         left = self.cli('open', '--purpose', 'Server', '--', '/bin/sh', '-i')
         right = self.cli('split', left, 'right', '1', '--', '/bin/sh', '-i')
@@ -2725,7 +2731,7 @@ with open('typed', 'wb', buffering=0) as out:
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([runtime.BIN / 'gentrix-qt-test', '--move-selected', left, right, pinned, cursor],
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--move-selected', left, right, pinned, cursor, *mode],
                cwd=self.root, env=env, timeout=30, check=True)
         self.assertEqual((self.root / 'receipt').read_text(), f"{before['pid']} move-preserved\n")
         current = self.status(right)
@@ -2738,6 +2744,35 @@ with open('typed', 'wb', buffering=0) as out:
         moved = [e for e in events if 'moved' in e['activity']]
         self.assertEqual([e['tab'] for e in moved], [last['id'], first['id']])
         self.assertEqual(moved[0]['activity']['moved']['operation'], moved[1]['activity']['moved']['operation'])
+
+    def lost_move(self, mode):
+        dest = self.cli('space-new', 'Studio')
+        pane = self.cli('open', '--', '/bin/cat')
+        original = self.status(pane)
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        cursor = json.loads(self.cli('events'))['resume']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--lost-move', mode, pane], env=env, cwd=self.root, check=True, timeout=20)
+        events = json.loads(self.cli('events', '--after', cursor))['events']
+        event, = [e for e in events if 'moved' in e['activity']]
+        self.assertEqual(event['tab'], tab['id'])
+        current, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(current['space'], dest)
+        self.assertEqual(current['revision'], '3' if mode == 'changed' else '2')
+        self.assertEqual(current['root'], original['target'])
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(self.cli('capture', pane), 'draft-after' if mode == 'lost' else 'draft')
+
+    def test_move_reply_lost_checks_the_operation_and_keeps_the_same_writer(self):
+        self.lost_move('lost')
+
+    def test_move_and_lookup_replies_lost_allow_only_later_inspection(self):
+        self.lost_move('unknown')
+
+    def test_move_receipt_does_not_follow_a_tab_after_a_later_split(self):
+        self.lost_move('changed')
 
     def test_move_confirmation_does_not_follow_a_replacement_keeper(self):
         self.cli('space-new', 'Studio')

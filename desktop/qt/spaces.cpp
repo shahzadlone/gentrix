@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "spaces.h"
 
+#include <QApplication>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
@@ -19,6 +20,7 @@
 #include <QRegularExpression>
 #include <QSysInfo>
 #include <QTimer>
+#include <QUuid>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <utility>
@@ -134,23 +136,29 @@ protected:
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
     }
 
-    void mutate(const QStringList &args, QWidget *input, std::function<QString(const QByteArray &)> receipt)
+    void complete(const QString &id)
+    {
+        // Closing a pending lookup is not permission for a late receipt
+        // to navigate over a newer dialog.
+        if (!isVisible() || QApplication::activeModalWidget() != this) return;
+        auto done = std::move(callback);
+        accept();
+        if (!QApplication::activeModalWidget()) done(id);
+    }
+
+    void mutate(const QStringList &args, QWidget *input, std::function<QString(const QByteArray &)> receipt,
+                const QString &operation = {})
     {
         input->setEnabled(false);
         confirm->setEnabled(false);
         cancel->setEnabled(false);
         pending = true;
         status->setText("Waiting for the local keeper…");
-        run(args, [this, input, receipt = std::move(receipt)](const Reply &reply) {
+        run(args, [this, input, receipt = std::move(receipt), operation](const Reply &reply) {
             pending = false;
             cancel->setEnabled(true);
             const auto id = reply.success ? receipt(reply.output) : QString();
-            if (!id.isEmpty()) {
-                auto done = std::move(callback);
-                accept();
-                done(id);
-                return;
-            }
+            if (!id.isEmpty()) return complete(id);
             const auto reason = reply.error.section('\n', -1);
             if (!reply.success && QJsonDocument::fromJson(reply.output).object()["refused"] == "stale") {
                 status->setText("The local keeper changed. Nothing submitted. Open a new window to review this desk.");
@@ -166,6 +174,18 @@ protected:
                     return;
                 }
                 status->setText("Move refused. Refresh the layout and review again.\n" + reason);
+            } else if (!operation.isEmpty()) {
+                // An empty reply may be a committed move. Reuse the exact same
+                // validator on one read of its reservation, never another edit.
+                status->setText("Checking move operation " + operation + "…");
+                cancel->setText("Close");
+                run({"inspect", operation}, [this, receipt, operation](const Reply &lookup) {
+                    const auto recorded = lookup.success ? receipt(lookup.output) : QString();
+                    if (!recorded.isEmpty()) return complete(recorded);
+                    status->setText("Move not confirmed. Check Operations for " + operation + ". No retry sent.");
+                    cancel->setFocus();
+                });
+                return;
             } else {
                 if (reason == "gentrix: New space settings changed; review again")
                     status->setText("Startup settings changed. Close and review New space again. Nothing was created.");
@@ -279,7 +299,7 @@ private:
 class MoveDialog final : public SpaceDialog {
 public:
     MoveDialog(QWidget *parent, const QJsonObject &layout, const QStringList &tabs,
-               const QString &initial, std::function<void(QString)> moved)
+               const QString &initial, std::function<void(QString)> submitted, std::function<void(QString)> moved)
         : SpaceDialog(parent, "move", tabs.size() == 1 ? QString("Move tab") :
                       QString("Move %1 tabs").arg(tabs.size()), layout["instance"].toObject(), std::move(moved)),
           layoutRevision(layout["revision"].toString())
@@ -341,16 +361,20 @@ public:
         fields->addWidget(note("All panes move together. Processes keep running, drafts stay with their terminals "
                                "and working directories do not change. No machine migration."));
         connect(destination, &QComboBox::currentIndexChanged, this, &MoveDialog::review);
-        connect(confirm, &QPushButton::clicked, this, [this] {
+        connect(confirm, &QPushButton::clicked, this, [this, submitted = std::move(submitted)] {
             const auto target = destination->currentData().toString();
             const bool group = members.size() > 1;
+            const auto operation = QUuid::createUuid().toString(QUuid::Id128);
+            submitted(operation);
             const auto args = group ? QStringList{"move-tabs", instance["boot"].toString(),
-                    instance["keeper"].toString(), source, target, layoutRevision} + pairs :
-                QStringList{"move", pairs[0], pairs[1], source, target, layoutRevision};
+                    instance["keeper"].toString(), source, target, layoutRevision, "--operation", operation} + pairs :
+                QStringList{"move", pairs[0], pairs[1], source, target, layoutRevision, "--operation", operation};
             mutate(args, destination, [this, target, group](const QByteArray &out) {
                 const auto outcome = QJsonDocument::fromJson(out).object();
                 const auto changed = outcome[group ? "moved_tabs" : "changed"].toObject();
                 if (outcome.size() != 1 || changed["instance"] != instance || changed["destination"] != target)
+                    return QString();
+                if (!group && (!changed["hold"].isNull() || changed.contains("closed") || changed.contains("stops")))
                     return QString();
                 if (group && (changed["source"] != source ||
                     changed["layout"] != QString::number(layoutRevision.toULongLong() + members.size())))
@@ -365,7 +389,7 @@ public:
                         return QString();
                 }
                 return target;
-            });
+            }, operation);
         });
         cancel->setFocus();
         open();
@@ -520,7 +544,7 @@ void newSpace(QWidget *parent, const QJsonObject &instance, SpaceCreated submit)
 }
 
 void moveTabs(QWidget *parent, const QJsonObject &layout, const QStringList &tabs,
-              const QString &initial, std::function<void(QString)> moved)
+              const QString &initial, std::function<void(QString)> submitted, std::function<void(QString)> moved)
 {
-    new MoveDialog(parent, layout, tabs, initial, std::move(moved));
+    new MoveDialog(parent, layout, tabs, initial, std::move(submitted), std::move(moved));
 }

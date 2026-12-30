@@ -733,6 +733,8 @@ For scripts, `gentrix spaces` lists IDs, names and tab membership. `gentrix spac
 
 Append `--instance BOOT KEEPER` to `spaces`, `space-plan`, `space-new`, `move-review`, `move` and `move-tabs-review` to require the same local keeper throughout. Use the `instance` from the original listing, even if you open another window. A pinned command never starts replacement services.
 
+If a tab move reply is lost, the desktop checks the operation once on that keeper without moving anything again. It follows the destination only if every selected tab is still there at the recorded revision. If the lookup also fails, use **Operations → Inspect receipt**. A later receipt proves the move happened, not where the tab is now.
+
 With `tab.move_many`, use `gentrix move-tabs-review DEST TAB REV TAB REV ...` for 2–128 distinct live tabs from one space. Check the machine, both spaces, project roots and pane IDs. Use the returned instance, spaces, layout revision and ordered pairs with `gentrix move-tabs BOOT KEEPER SOURCE DEST LAYOUT_REV [--operation ID] TAB REV TAB REV ...`. One operation covers every member. Each tab gets its own move event with that ID. Older keepers do not support grouped moves.
 
 ### Split and park a tab
@@ -759,7 +761,7 @@ Select a whole tab and release Enter in the search field or results to recover i
 
 For scripts, inspect `gentrix park-review TAB REV` and disconnect writers and size controllers first. `gentrix park TAB REV` holds the whole layout, including every split. Output continues but a new writer or resize requires recovery. `gentrix parked` shows the holds. Use `gentrix recover TAB REV HOLD_OPERATION` with the **parked** revision and original hold operation. Recovery restores eligibility for a new grant, never an old writer.
 
-Append `--instance BOOT KEEPER` to `tabs`, `parked`, `park-review`, `park-tabs-review`, `park` or `recover` to require the original keeper. If a Park or Recover reply is lost, the desktop checks the operation once on that keeper without repeating the request. **Operations** lists the last 16 Park and Recover requests in this window, including unconfirmed ones. Choose **Inspect receipt** to check the original request; use **Refresh** on the desk to see current placement. A receipt alone does not mean the tab is still there.
+Append `--instance BOOT KEEPER` to `tabs`, `parked`, `park-review`, `park-tabs-review`, `park` or `recover` to require the original keeper. If a Park or Recover reply is lost, the desktop checks the operation once on that keeper without repeating the request. **Operations** lists the last 16 Park, Recover and tab Move requests in this window, including unconfirmed ones. Choose **Inspect receipt** to check the original request; use **Refresh** on the desk to see current placement. A receipt alone does not mean the tab is still there.
 
 With `tab.park_many`, `gentrix park-tabs-review TAB REV TAB REV ...` reviews 2–128 live tabs in one space. Use the same ordered pairs and the reviewed placement with `gentrix park-tabs BOOT KEEPER SOURCE LAYOUT_REV DURATION [--operation ID] TAB REV TAB REV ...`. All members share one hold operation and acceptance time, but each has its own parked revision. Inspect the operation if the reply is lost. Retrying that ID with an identical request returns the original receipt, not a new hold.
 

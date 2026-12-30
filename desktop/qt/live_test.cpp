@@ -129,7 +129,7 @@ static void pickTool(const QString &term, const QString &name)
 
 // Two fresh, echoing /bin/cat PTYs on disposable private services. A newline
 // makes cat itself return the composed line, not just the line discipline.
-static QProcess *holdClient(QWidget *desk, const QString &command)
+static QProcess *holdClient(QObject *desk, const QString &command)
 {
     for (auto *client : desk->findChildren<QProcess *>())
         if (client->arguments().value(0) == command && client->state() != QProcess::NotRunning) return client;
@@ -16739,6 +16739,7 @@ private slots:
 
     void moveSelectedTabs()
     {
+        const bool lost = panes.size() == 5;
         auto desk = makeDesk({}, false);
         desk->resize(1560, 780);
         desk->show();
@@ -16834,6 +16835,11 @@ private slots:
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".move-tabs.png", "PNG"));
         QTest::mouseClick(confirm, Qt::LeftButton);
+        if (lost) {
+            auto *client = holdClient(qApp, "move-tabs");
+            QVERIFY(client);
+            client->closeReadChannel(QProcess::StandardOutput);
+        }
         QTRY_COMPARE(rail->currentRow(), 1);
         QTRY_COMPARE(row->count(), 2);
         desk->activateWindow();
@@ -16862,8 +16868,11 @@ private slots:
         QTRY_VERIFY(QApplication::activeModalWidget());
         dialog = QApplication::activeModalWidget();
         auto *id = dialog->findChild<QLineEdit *>("operationId");
-        QTRY_VERIFY(id && id->isEnabled());
-        QTest::keyClicks(id, operation);
+        auto *history = dialog->findChild<QListWidget *>("pendingOperations");
+        QTRY_VERIFY(id && id->isEnabled() && history->count() == 1);
+        QVERIFY(id->text().isEmpty() && history->item(0)->text().contains("Move requested"));
+        history->setCurrentRow(0);
+        QCOMPARE(id->text(), operation);
         auto *lookup = dialog->findChild<QPushButton *>("inspectOperation");
         QTRY_VERIFY(lookup->isEnabled());
         QTest::mouseClick(lookup, Qt::LeftButton);
@@ -16874,6 +16883,86 @@ private slots:
         QVERIFY(text.contains("Revision: 2") && text.contains("Revision: 3"));
         QVERIFY(text.contains(rail->currentItem()->data(Qt::UserRole).toString()));
         QTest::keyClick(dialog, Qt::Key_Escape);
+    }
+
+    void lostMoveReply()
+    {
+        const auto mode = panes[1];
+        auto desk = makeDesk({}, false);
+        desk->resize(1310, 745);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *move = desk->findChild<QPushButton *>("moveTab");
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *operations = desk->findChild<QPushButton *>("operations");
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QTRY_VERIFY(move->isEnabled() && rail->count() == 2);
+        auto *pane = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(pane->isVisible() && pane->testAttribute(Qt::WA_InputMethodEnabled));
+        pane->setFocus();
+        QTest::keyClicks(pane, "draft");
+        QTRY_COMPARE(pane->document()->firstBlock().text(), "draft");
+        move->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        auto *confirm = dialog->findChild<QPushButton *>("moveConfirm");
+        auto *status = dialog->findChild<QLabel *>("moveStatus");
+        QTRY_VERIFY(confirm->isEnabled());
+        confirm->click();
+        auto *client = holdClient(qApp, "move");
+        QVERIFY(client);
+        const auto args = client->arguments();
+        const auto operation = args[7], guardBoot = args[9], guardKeeper = args[10];
+        client->closeReadChannel(QProcess::StandardOutput);
+        bool inspected = false;
+        connect(client, &QProcess::finished, desk.get(), [&, args, operation, guardBoot, guardKeeper] {
+            auto *lookup = holdClient(qApp, "inspect");
+            QVERIFY(lookup);
+            const QStringList expected{"inspect", operation, "--instance", guardBoot, guardKeeper};
+            QCOMPARE(lookup->arguments(), expected);
+            inspected = true;
+            if (mode == "unknown") lookup->closeReadChannel(QProcess::StandardOutput);
+            if (mode == "changed") {
+                // A newer revision in the same destination is not the tab
+                // placement described by the original receipt.
+                QProcess external;
+                external.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                               {"split", panes[2], "right", "2", "--", "/bin/cat"});
+                QVERIFY(external.waitForFinished(5000));
+                QCOMPARE(external.exitCode(), 0);
+            }
+        });
+        QTRY_VERIFY(inspected);
+        if (mode == "unknown") {
+            QTRY_VERIFY(status->text().contains("Move not confirmed") && status->text().contains(operation));
+            QVERIFY(!confirm->isEnabled());
+            QTest::keyClick(dialog, Qt::Key_Escape);
+        }
+        QTRY_VERIFY(!QApplication::activeModalWidget() && operations->isEnabled());
+        if (mode == "changed") QTRY_VERIFY(notice->text().contains("Move recorded"));
+        QTRY_VERIFY(rail->item(1)->text().contains("· 1"));
+        QCOMPARE(rail->currentRow(), mode == "lost" ? 1 : 0);
+        if (mode == "lost") {
+            QTRY_VERIFY(pane->isVisible());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            pane->setFocus();
+            QTest::keyClicks(pane, "-after");
+            QTRY_COMPARE(pane->document()->firstBlock().text(), "draft-after");
+        }
+        operations->click();
+        auto *history = QApplication::activeModalWidget();
+        QVERIFY(history);
+        auto *rows = history->findChild<QListWidget *>("pendingOperations");
+        QTRY_VERIFY(rows->isEnabled() && rows->count() == 1);
+        QCOMPARE(rows->item(0)->data(Qt::UserRole).toString(), operation);
+        rows->setCurrentRow(0);
+        history->findChild<QPushButton *>("inspectOperation")->click();
+        auto *details = history->findChild<QPlainTextEdit *>("operationDetails");
+        QTRY_VERIFY(details->toPlainText().contains("Destination: " + args[4]));
+        QVERIFY(details->toPlainText().contains(args[1]) && details->toPlainText().contains("Revision: 2"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (mode == "unknown" && !capture.isEmpty()) QVERIFY(history->grab().save(capture + ".move-lookup.png", "PNG"));
     }
 
     void moveAcrossReplacement()
@@ -19260,7 +19349,10 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "dragTabToSpace"});
     }
-    if (test.panes.size() == 5 && test.panes.first() == "--move-selected") {
+    if (test.panes.size() == 3 && test.panes.first() == "--lost-move")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "lostMoveReply"});
+    if ((test.panes.size() == 5 || (test.panes.size() == 6 && test.panes.last() == "lost")) &&
+        test.panes.first() == "--move-selected") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "moveSelectedTabs"});
     }

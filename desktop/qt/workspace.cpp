@@ -2001,7 +2001,7 @@ public:
         connect(operations, &QPushButton::clicked, this, [this] {
             if (!this->fence.composing)
                 inspectOperations(operations->window(), snapshot["layout"].toObject()["instance"].toObject(),
-                                  storageBlocked, this->readOnly, recentHolds);
+                                  storageBlocked, this->readOnly, recentLayout);
         });
         connect(create, &QPushButton::clicked, this, &Workspace::pickTool);
         reloadProfile = watchProfile(this, [this] {
@@ -3053,6 +3053,12 @@ private:
                 Page::regions(tab, page, QRectF(0, 0, 1, 1), {}, {})};
     }
 
+    void rememberLayout(const QString &operation, const QString &action)
+    {
+        if (recentLayout.size() == 16) recentLayout.removeLast();
+        recentLayout.prepend({operation, action});
+    }
+
     void reviewMove(const QStringList &ids, const QString &initial)
     {
         if (!move->isEnabled() || ids.isEmpty() || fence.composing)
@@ -3060,16 +3066,42 @@ private:
         for (const auto &id : ids)
             if (!byId.contains(id))
                 return;
-        const auto follow = ids.contains(active()->id) ? active()->id : ids.first();
+        const auto owner = snapshot["layout"].toObject()["instance"].toObject();
+        auto moved = ids;
+        const auto current = moved.indexOf(active()->id);
+        if (current > 0) moved.move(current, 0);
         moveTabs(list->window(), snapshot["layout"].toObject(), ids, initial,
-                 [this, follow](const QString &destination) { enterAfterChange(destination, follow); });
+                 [this](const QString &op) { rememberLayout(op, "Move"); },
+                 [this, owner, moved](const QString &destination) {
+            run({"tabs", "--instance", owner["boot"].toString(), owner["keeper"].toString()},
+                {}, visit, {}, false, destination, {}, {}, {}, moved);
+        });
     }
 
-    void enterAfterChange(const QString &destination, const QString &tab)
+    // A receipt proves a historical edit. Only follow if every member is
+    // still the exact reviewed tab, one revision later, in the chosen space.
+    bool movedHere(const QStringList &ids, const QString &destination, const QJsonObject &live) const
     {
-        if (!tab.isEmpty())
-            lastTab[destination] = tab;
-        run({"tabs"}, {}, visit, {}, false, destination);
+        const auto before = snapshot["layout"].toObject();
+        if (live["instance"] != before["instance"] || live["space"] != before["space"]) return false;
+        QSet<QString> missing(ids.cbegin(), ids.cend());
+        QHash<QString, QJsonObject> prior;
+        for (const auto &entry : before["tabs"].toArray()) {
+            const auto tab = entry.toObject();
+            const auto id = tab["id"].toString();
+            if (missing.contains(id)) prior.insert(id, tab);
+        }
+        for (const auto &entry : live["tabs"].toArray()) {
+            const auto tab = entry.toObject();
+            const auto id = tab["id"].toString();
+            if (!missing.remove(id)) continue;
+            const auto old = prior.value(id);
+            if (old.isEmpty() || tab.contains("end") || tab["hold"].isObject() ||
+                tab["space"].toString(live["space"].toString()) != destination ||
+                tab["revision"].toString().toULongLong() != old["revision"].toString().toULongLong() + 1 ||
+                tab["root"] != old["root"] || tab["splits"] != old["splits"]) return false;
+        }
+        return missing.isEmpty();
     }
 
     void enter(QListWidgetItem *item)
@@ -3319,7 +3351,7 @@ private:
     void run(QStringList args, const QString &select = {}, quint64 intent = 0,
              const HoldReceipt &receipt = {}, bool automatic = false, const QString &destination = {},
              const std::optional<Travel> &route = {}, const LocalLaunch &launch = {},
-             const std::optional<PaneTransfer> &transfer = {})
+             const std::optional<PaneTransfer> &transfer = {}, const QStringList &moved = {})
     {
         if (busy)
             return;
@@ -3331,12 +3363,10 @@ private:
         controls();
         const auto owner = snapshot["layout"].toObject()["instance"].toObject();
         const auto operation = HoldReceipt::address(args, owner);
-        if (!operation.isEmpty()) {
-            if (recentHolds.size() == 16) recentHolds.removeLast();
-            recentHolds.prepend({operation, args.first() == "recover"});
-        }
+        if (!operation.isEmpty())
+            rememberLayout(operation, args.first() == "recover" ? "Recover" : "Park");
         auto *proc = new QProcess(this);
-        if (!operation.isEmpty() || !receipt.operation.isEmpty())
+        if (!operation.isEmpty() || !receipt.operation.isEmpty() || !moved.isEmpty())
             QTimer::singleShot(8000, proc, &QProcess::kill);
         proc->setWorkingDirectory(QDir::homePath());
         connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError e) {
@@ -3346,7 +3376,7 @@ private:
             }
         });
         connect(proc, &QProcess::finished, this, [this, proc, args, select, intent, operation, receipt, automatic, destination,
-                issued = visit, style = styleRevision, route, navigation, launch, transfer](int code, QProcess::ExitStatus status) {
+                issued = visit, style = styleRevision, route, navigation, launch, transfer, moved](int code, QProcess::ExitStatus status) {
             proc->deleteLater();
             busy = browsingAllowed = false;
             if (navigation && (intent != visit || interacting())) {
@@ -3424,7 +3454,7 @@ private:
                 error("Local keeper changed or layout is stale. Reopen this window to inspect the new desk.");
                 return;
             }
-            if ((automatic || transfer) && interacting(automatic && !transfer)) {
+            if ((automatic || transfer || !moved.isEmpty()) && interacting(automatic && !transfer)) {
                 controls();
                 refresh.start(100);
                 return;
@@ -3470,7 +3500,8 @@ private:
             const bool lifecycle = !receipt.operation.isEmpty();
             const bool matches = lifecycle && receipt.matches(snapshot["layout"].toObject(), layout);
             const bool follow = intent == visit && (!lifecycle || (matches && !interacting())) &&
-                                (!transfer || transfer->matches(layout));
+                                (!transfer || transfer->matches(layout)) &&
+                                (moved.isEmpty() || movedHere(moved, destination, layout));
             const auto anchor = matches && receipt.recovering ? motion->anchor() : QRect();
             QList<QRectF> cells;
             if (matches && follow && !receipt.recovering && receipt.versions.size() == 1 &&
@@ -3503,8 +3534,14 @@ private:
             const bool reflect = !request.isEmpty() && intent == visit && !interacting() &&
                 placement.target == request["target"] && placement.space == space;
             const bool entering = !destination.isEmpty() && follow && (request.isEmpty() || reflect);
-            if (entering)
+            if (entering) {
                 currentSpace = destination;
+                if (!moved.isEmpty()) lastTab[destination] = moved.first();
+            }
+            if (!moved.isEmpty() && !follow) {
+                notice->setText("Move recorded. Check current tab placement in the desk and the receipt in Operations.");
+                notice->show();
+            }
             const auto chosen = (request.isEmpty() ? follow : reflect) ? pane : QString();
             present(snapshot, chosen, follow && receipt.recovering ? receipt.tab() : QString(), entering, launch.split);
             if (guide && args[0] == "desk" && active() && active()->isVisible() && !storageBlocked &&
@@ -3879,7 +3916,7 @@ private:
     bool presenting = false;
     QJsonObject prior;
     QList<Visit> past, future;
-    QList<HoldRequest> recentHolds;
+    QList<LayoutRequest> recentLayout;
     QTimer swipeIdle;
     QPointer<QPushButton> armed;
     const QPointingDevice *swipeDevice = nullptr;

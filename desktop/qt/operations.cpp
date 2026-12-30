@@ -121,8 +121,8 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance, const QStr
 
 class Operations final : public QDialog {
 public:
-    Operations(QWidget *parent, QJsonObject instance, bool blocked, bool readOnly, const QList<HoldRequest> &holds)
-        : QDialog(parent), instance(std::move(instance)), blocked(blocked), readOnly(readOnly), holds(holds)
+    Operations(QWidget *parent, QJsonObject instance, bool blocked, bool readOnly, const QList<LayoutRequest> &recent)
+        : QDialog(parent), instance(std::move(instance)), blocked(blocked), readOnly(readOnly), recent(recent)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("operationsDialog");
@@ -145,7 +145,7 @@ public:
         title->addWidget(reload);
         box->addLayout(title);
         rows->setObjectName("pendingOperations");
-        rows->setAccessibleName("Private launch reminders, pending reservations and recent Park and Recover requests");
+        rows->setAccessibleName("Private launch reminders, pending reservations and recent Park, Recover and Move requests");
         box->addWidget(rows, 1);
         auto *note = new QLabel("Reminders track launches. Pending means a reservation had no published receipt. "
                                "Neither proves success or failure. Inspect checks an operation ID without retrying it.");
@@ -259,9 +259,8 @@ private:
             add(value.toObject(), true);
         for (const auto &value : reminders)
             add(value.toObject(), false);
-        for (const auto &[operation, recovering] : holds) {
+        for (const auto &[operation, action] : recent) {
             if (owners.contains(operation)) continue;
-            const auto action = recovering ? "Recover" : "Park";
             auto *row = new QListWidgetItem(operation + "   ·   " + action + " requested in this window", rows);
             row->setData(Qt::UserRole, operation);
             if (id->text() == operation) rows->setCurrentItem(row);
@@ -445,7 +444,7 @@ private:
 
     const QJsonObject instance;
     const bool blocked, readOnly;
-    const QList<HoldRequest> holds;
+    const QList<LayoutRequest> recent;
     QJsonObject proposal;
     QPushButton *finish = new QPushButton("Finish request…");
     QJsonArray pending, reminders;
@@ -470,7 +469,7 @@ std::function<void()> watchReminders(QObject *owner, std::function<void(int, boo
     return [watch] { watch->request(); };
 }
 
-void inspectOperations(QWidget *parent, const QJsonObject &instance, bool blocked, bool readOnly, const QList<HoldRequest> &holds)
+void inspectOperations(QWidget *parent, const QJsonObject &instance, bool blocked, bool readOnly, const QList<LayoutRequest> &recent)
 {
-    new Operations(parent, instance, blocked, readOnly, holds);
+    new Operations(parent, instance, blocked, readOnly, recent);
 }
