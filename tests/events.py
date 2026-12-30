@@ -236,6 +236,11 @@ os.write(1, b'closed')
         self.assertEqual(cut['target'], target)
         self.assertFalse(cut['eof'])
         self.assertNotIn('ready', str(cut))
+        guard = ['--target', json.dumps(target)]
+        for condition in (['--screen', 'ready'], ['--recent', '1', 'ready', '--line'], ['--after', cut['resume']]):
+            self.cli('wait-output', task, '0', *condition, '--target', json.dumps(dict(target, occupant='2')), failure='Stale')
+        match = json.loads(self.cli('wait-output', task, '0', '--screen', 'ready', *guard))
+        self.assertEqual((match['target'], match['existing']), (target, True))
         rpc = self.connect(['output.wait'])
         def wait(mark, millis=0, who=target):
             return rpc(wait_output=dict(target=who, after=mark, millis=millis))
@@ -257,7 +262,7 @@ os.write(1, b'closed')
         stop(self.node)
         self.node = self.service('gentrix-node')
         self.cli('send', pane, data=b'a')
-        delta = json.loads(self.cli('wait-output', task, '3', '--after', cut['resume']))
+        delta = json.loads(self.cli('wait-output', task, '3', '--after', cut['resume'], *guard))
         self.assertEqual((delta['newBytes'], delta['parsed']), ('5', '10'))
         self.assertEqual(self.cli('capture', pane), 'ready')
         self.cli('send', pane, data=b'b')
@@ -268,6 +273,14 @@ os.write(1, b'closed')
         self.cli('wait-output', pane, '5', '--after', final['resume'], failure='end of output')
         self.cli('wait-output', pane, '5', '--screen', 'absent', failure='end of output')
         self.assertTrue(json.loads(self.cli('wait-output', pane, '0', '--screen', 'closed'))['existing'])
+
+    def test_output_pin_does_not_consume_literal_option_text(self):
+        pane = self.cli('open', '--grid', '20x2', '--', '/bin/printf', '--target\na\nb')
+        target = json.loads(self.cli('wait', pane, '3'))['target']
+        for suffix in ([], ['--target', json.dumps(target)]):
+            page = json.loads(self.cli('wait-output', pane, '0', '--recent', '1', '--target', '--line', *suffix))
+            self.assertEqual((page['target'], page['historyRows'], page['existing']), (target, 1, True))
+        self.cli('wait-output', pane, '0', '--screen', '--target', '--physical', failure='end of output')
 
     def test_output_search_limits_disclosure_and_binds_physical_offsets(self):
         group = self.cli('space-new', 'Group')
@@ -792,6 +805,11 @@ raise SystemExit(13)
             return rpc(events=dict(after=after, millis=0))['events']['events']
 
         global_cut, left, right, other = map(cursor, [None, source, dest, unrelated])
+        owner = initial['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        tab_wait = sp.Popen([BIN / 'gentrix', 'wait-close', source, '30', *guard], env=self.env,
+                            cwd=self.root, stdout=sp.PIPE, stderr=sp.PIPE)
+        self.addCleanup(stop, tab_wait)
         beside = dict(tab=dict(tab=dest, revision='1'), anchor=anchor, side='left')
         request = dict(operation=OP, instance=initial['instance'], layout=initial['revision'],
                        source=dict(tab=source, revision='2'), pane=moved, retire=False,
@@ -841,6 +859,7 @@ raise SystemExit(13)
             self.assertEqual({p['target']['pane'] for p in programs}, panes)
 
         # The old source cursor must see the operation that retires its tab.
+        self.assertIsNone(tab_wait.poll())
         left, right = cursor(source), cursor(dest)
         last = dict(operation='2' * 32, instance=initial['instance'], layout=layout['revision'],
                     source=post['source'], pane=remaining, retire=True,
@@ -857,6 +876,14 @@ raise SystemExit(13)
                              pane=remaining, source=source_cut, destination=dest_cut, retired=True)})
         self.assertEqual(changes(other), [])
         self.assertEqual(rpc(observe=dict(tab=source)), {'refused': 'missing'})
+        out, err = tab_wait.communicate(timeout=3)
+        self.assertNotEqual(tab_wait.returncode, 0)
+        self.assertEqual(out, b'')
+        self.assertIn(b'retired', err)
+        self.cli('wait-close', source, '0', *guard, failure='retired')
+        self.cli('wait-close', dest, '0', *guard, failure='timed out')
+        self.cli('wait-close', '--pane', remaining, '0', *guard, failure='timed out')
+        self.cli('wait-close', '3' * 32, '0', *guard, failure='Missing')
         final = rpc(tabs={})['tabs']['layout']
         self.assertEqual(final['retired'], [source_cut])
         scoped = rpc(observe=dict(tab=dest))['observation']['layout']

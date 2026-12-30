@@ -146,10 +146,10 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS|--wait-change] [--explain] [--instance BOOT KEEPER]\n\
-  gentrix wait-close TAB SECONDS\n\
-  gentrix wait-close --pane PANE SECONDS\n\
-  gentrix output-cursor PANE [--target JSON] | wait-output PANE SECONDS --after CURSOR\n\
-  gentrix wait-output PANE SECONDS (--screen TEXT | --recent ROWS TEXT) [--physical] [--line]\n\
+  gentrix wait-close TAB SECONDS [--instance BOOT KEEPER]\n\
+  gentrix wait-close --pane PANE|task:ID SECONDS [--target JSON] [--instance BOOT KEEPER]\n\
+  gentrix output-cursor PANE [--target JSON] | wait-output PANE SECONDS --after CURSOR [--target JSON]\n\
+  gentrix wait-output PANE SECONDS (--screen TEXT | --recent ROWS TEXT) [--physical] [--line] [--target JSON]\n\
   gentrix split PANE left|right|above|below REV [open options except --space]\n\
   gentrix arrange-review TAB REV ACTION [--instance BOOT KEEPER]  (read-only before and after)\n\
   gentrix arrange TAB REV [--operation ID] ACTION [--instance BOOT KEEPER]\n\
@@ -461,6 +461,7 @@ fn run() -> io::Result<()> {
             | "footprint"
             | "cache"
             | "events"
+            | "wait-close"
             | "recovery-history"
             | "recovery-find"
             | "recovery-evidence"

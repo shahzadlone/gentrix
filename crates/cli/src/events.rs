@@ -1,6 +1,5 @@
 mod explain;
 use super::*;
-use tabs::checked;
 
 fn cursor(value: &str) -> io::Result<EventCursor> {
     let mut fields = value.split(':');
@@ -27,8 +26,13 @@ fn cursor(value: &str) -> io::Result<EventCursor> {
 }
 
 pub(super) fn observe(client: &mut Client, tab: Option<TabId>) -> io::Result<Box<Observation>> {
-    let Outcome::Observation(snapshot) = checked(client, Action::Observe { tab })? else {
-        return Err(invalid());
+    let snapshot = match client.request(Action::Observe { tab })? {
+        Outcome::Observation(snapshot) => snapshot,
+        Outcome::Refused(Refusal::Missing) => {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "Missing"));
+        }
+        Outcome::Refused(reason) => return Err(io::Error::other(format!("{reason:?}"))),
+        _ => return Err(invalid()),
     };
     if snapshot.layout.instance != client.instance()
         || snapshot.cursor.keeper != client.instance().keeper
@@ -165,22 +169,43 @@ pub fn read(client: &mut Client, args: &[String]) -> io::Result<()> {
     writeln!(out)
 }
 
+fn retired() -> io::Error {
+    io::Error::other("Tab retired by a pane transfer, not ended")
+}
+
+// Resolve from the same cut as the cursor, including removed jobs. A label
+// is not an identity and a tab that once held a pane may no longer exist.
+fn close_target(snapshot: &Observation, selection: Selector) -> io::Result<Target> {
+    let missing = || io::Error::other("Missing pane or task");
+    let mut targets = snapshot.programs.iter().map(|p| p.target);
+    match selection {
+        Selector::Pane(id) => targets.find(|t| t.pane == id),
+        Selector::Task(id) => {
+            let binding = snapshot
+                .layout
+                .tasks
+                .iter()
+                .find(|b| b.task == id)
+                .ok_or_else(missing)?;
+            targets.find(|t| t.run == binding.run)
+        }
+        Selector::Purpose(_) => return Err(invalid()),
+    }
+    .ok_or_else(missing)
+}
+
 pub fn wait_close(client: &mut Client, args: &[String]) -> io::Result<()> {
-    let (filter, pane, secs) = match args {
+    let (filter, selection, secs) = match args {
         [tab, secs] => (
             Some(tab.parse::<TabId>().map_err(io::Error::other)?),
             None,
             secs,
         ),
-        [flag, id, secs] if flag == "--pane" => {
+        [flag, id, secs, options @ ..] if flag == "--pane" => {
             if !client.supports("pane.close") {
                 return Err(io::Error::other("Unsupported: pane.close"));
             }
-            (
-                None,
-                Some(id.parse::<PaneId>().map_err(io::Error::other)?),
-                secs,
-            )
+            (None, Some((selector(id, false)?, options)), secs)
         }
         _ => return Err(invalid()),
     };
@@ -188,28 +213,51 @@ pub fn wait_close(client: &mut Client, args: &[String]) -> io::Result<()> {
     let start = Instant::now();
     // A pane can move out of its original tab while waiting. Follow the global
     // cursor from the same cut; a retired source is not a closed pane.
-    let snapshot = observe(client, filter)?;
-    if let Some(id) = pane
-        && let Some(c) = snapshot.layout.closed.iter().find(|c| c.target.pane == id)
-    {
-        println!(
-            "{}",
-            serde_json::json!({"pane":id,"tab":c.tab,"closed":c.operation})
-        );
-        return Ok(());
-    }
-    let member = snapshot
-        .layout
-        .tabs
-        .iter()
-        .find(|t| match pane {
-            Some(p) => t.targets().any(|target| target.pane == p),
-            None => Some(t.id) == filter,
-        })
-        .ok_or_else(|| io::Error::other("Missing pane or tab"))?;
-    let mut tab = member.id;
+    let snapshot = observe(client, filter).map_err(|err| {
+        // A scoped snapshot cannot include a retired tab. Only classify it
+        // when this keeper still has the original retirement record.
+        if err.kind() == io::ErrorKind::NotFound
+            && let Some(id) = filter
+            && client.supports("pane.transfer")
+            && let Ok((layout, _)) = tabs::tabs(client)
+            && layout.instance == client.instance()
+            && layout.retired.iter().flatten().any(|t| t.tab == id)
+        {
+            return retired();
+        }
+        err
+    })?;
     let mut after = snapshot.cursor;
-    let mut end = member.end;
+    let target = if let Some((selection, options)) = selection {
+        let target = close_target(&snapshot, selection)?;
+        if !pinned(target, options)?.is_empty() {
+            return Err(invalid());
+        }
+        Some(target)
+    } else {
+        None
+    };
+    let pane = target.map(|t| t.pane);
+    let (mut tab, mut end) = if let Some(c) = snapshot
+        .layout
+        .closed
+        .iter()
+        .find(|c| Some(c.target) == target)
+    {
+        (c.tab, Some(c.operation))
+    } else {
+        let member = snapshot
+            .layout
+            .tabs
+            .iter()
+            .find(|t| match target {
+                Some(target) => t.targets().any(|p| p == target),
+                None => Some(t.id) == filter,
+            })
+            .ok_or_else(|| io::Error::other("Missing pane or tab"))?;
+        (member.id, member.end)
+    };
+    drop(snapshot);
     while end.is_none() {
         let remaining = timeout.saturating_sub(start.elapsed());
         if remaining.is_zero() {
@@ -222,27 +270,39 @@ pub fn wait_close(client: &mut Client, args: &[String]) -> io::Result<()> {
             false,
         )?;
         after = cursor;
-        end = events.iter().find_map(|event| match event.activity {
-            Activity::Transferred {
-                pane: moved,
-                destination,
-                ..
-            } if Some(moved) == pane => {
-                tab = destination.tab;
-                None
+        for event in events {
+            match event.activity {
+                Activity::Transferred {
+                    source,
+                    retired: true,
+                    ..
+                } if pane.is_none() && source.tab == tab => return Err(retired()),
+                Activity::Transferred {
+                    pane: moved,
+                    destination,
+                    ..
+                } if Some(moved) == pane => {
+                    tab = destination.tab;
+                }
+                Activity::Closed {
+                    operation,
+                    pane: closed,
+                    ..
+                } if Some(closed) == pane && event.tab == Some(tab) => {
+                    end = Some(operation);
+                    break;
+                }
+                Activity::Changed {
+                    operation,
+                    ended: true,
+                    ..
+                } if event.tab == Some(tab) => {
+                    end = Some(operation);
+                    break;
+                }
+                _ => {}
             }
-            Activity::Closed {
-                operation,
-                pane: closed,
-                ..
-            } if Some(closed) == pane && event.tab == Some(tab) => Some(operation),
-            Activity::Changed {
-                operation,
-                ended: true,
-                ..
-            } if event.tab == Some(tab) => Some(operation),
-            _ => None,
-        });
+        }
     }
     if let Some(pane) = pane {
         println!(

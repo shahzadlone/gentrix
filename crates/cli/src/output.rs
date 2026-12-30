@@ -169,7 +169,7 @@ pub fn wait(client: &mut Client, target: Target, seconds: &str, args: &[String])
     let deadline =
         Instant::now() + Duration::from_secs(seconds.parse::<u32>().map_err(|_| invalid())?.into());
     let (count, text, options) = match args {
-        [flag, cursor] if flag == "--after" => {
+        [flag, cursor, rest @ ..] if flag == "--after" && pinned(target, rest)?.is_empty() => {
             let (_, value) = cursor.rsplit_once(':').ok_or_else(invalid)?;
             let n = value.parse::<u64>().map_err(|_| invalid())?;
             if *cursor != resume(target, n) {
@@ -200,7 +200,8 @@ pub fn wait(client: &mut Client, target: Target, seconds: &str, args: &[String])
         line: false,
         partial: String::new(),
     };
-    for option in options {
+    // Consume the literal first: "--target" is also valid screen text.
+    for option in pinned(target, options)? {
         match option.as_str() {
             "--physical" if !pattern.physical => pattern.physical = true,
             "--line" if !pattern.line => pattern.line = true,

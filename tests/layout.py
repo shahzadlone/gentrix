@@ -1451,6 +1451,14 @@ while True: signal.pause()
         self.assertEqual((recorded['state'], recorded['exit'], recorded['eof']), ('removed', 19, True))
         self.assertEqual((recorded['tab'], recorded['target']), (tab['id'], location['target']))
         pin = json.dumps(location['target'])
+        owner = location['target']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        for selector in (task, done):
+            poll = ['wait-close', '--pane', selector, '0', '--target']
+            self.assertEqual(json.loads(self.cli(*poll, pin, *guard)), expected)
+            self.cli(*poll, json.dumps(dict(location['target'], occupant='2')), *guard, failure='Stale')
+            self.cli(*poll, pin, *guard[:-1], '7' * 32, failure='Stale')
+        self.cli('wait-close', '--pane', 'label:done', '0', failure='resolve the label')
         sample = json.loads(self.cli('describe', '--examples', task, '--target', pin))
         scope = sample['scope']
         self.assertEqual(scope['inactive'], {'removed': OP})
@@ -1482,7 +1490,11 @@ while True: signal.pause()
         tab, dest = self.tabs()
         _, blocked, _ = self.review(tab, live, b'Busy', 'close-pane')
         self.assertNotEqual(blocked.wait(timeout=4), 0)
-        wait = sp.Popen([BIN / 'gentrix', 'wait-close', '--pane', done, '6'], env=self.env, cwd=self.root, stdout=sp.PIPE)
+        address = json.loads(self.cli('address', done))
+        key = 'task:' + address['task']
+        self.cli('wait-close', '--pane', key, '0', '--target', json.dumps(tab['root']), failure='Stale')
+        wait = sp.Popen([BIN / 'gentrix', 'wait-close', '--pane', key, '6', '--target', json.dumps(address['target'])],
+                        env=self.env, cwd=self.root, stdout=sp.PIPE)
         self.addCleanup(stop, wait)
         session, proc, _ = self.review(tab, done, command='close-pane')
         request = json.loads(self.cli('move-pane-review', tab['id'], '2', done, 'beside', dest['id'], '1', target, 'left'))['request']

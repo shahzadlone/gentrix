@@ -264,6 +264,7 @@ In **Search → Actions**, select a command or setting and press **F1**, or righ
 - The keeper retains the latest 256 events across tabs. `Gap` means a requested interval cannot be supplied; `Stale` means a different keeper. Get a fresh snapshot instead of treating either as completion.
 - `gentrix wait PANE SECONDS --exit` waits only for the leader. Without `--exit`, it also waits for the PTY to drain. Negative exit values identify signals. `gentrix wait-close TAB SECONDS` waits for a reviewed tab end, not an exit, park or window close. Zero seconds checks the current state.
 - `gentrix wait-close --pane PANE SECONDS` follows the pane across tab moves until a reviewed removal or its current tab’s End. Exit, EOF, Park and retiring an empty source tab do not count. Zero seconds checks the current snapshot. A missing ID or event gap is an error, not proof of closure.
+- Pin either close wait with `--instance BOOT KEEPER`. If a tab retires because its last pane moved, waiting for that tab’s End fails immediately. To follow the occupant instead, use `gentrix wait-close --pane task:ID SECONDS --target JSON` with the target from `address`. The pin is checked even if the pane was already removed. Labels are not accepted.
 
 **Wait for output** without taking a writer or changing the view:
 
@@ -275,6 +276,8 @@ gentrix wait-output PANE 0 --recent 32 'build complete' --line
 ```
 
 Use `resume` from a cursor or match as `CURSOR`. `--after` counts newly parsed PTY bytes, including invisible controls and local echo, not resizes or previously displayed text. Cursors belong to one exact occupant and survive a node restart, not keeper replacement. End of output without a match, timeout, a gap and connection failure are not success. None stops the job.
+
+Append `--target JSON` to any `wait-output` command to require the original occupant before checking for a match. A pattern such as `--target` is still literal text in the pattern position.
 
 `--screen` checks the current grid and subsequent observed frames. `--recent N` also includes up to N preceding history rows (1–64), pinned to the same frame. `historyGap` reports earlier loss; it is null when history was not searched, including on an alternate screen. Matches are case-sensitive literal text within a line. Soft wraps join unless you add `--physical`; `--line` requires the whole line within the selected scope. `existing` means the first observed cut matched. Fast redraws can skip transient text. A match is not a readiness or completion receipt.
 
