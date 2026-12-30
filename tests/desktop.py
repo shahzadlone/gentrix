@@ -2028,6 +2028,11 @@ if sys.argv[1] == 'changed':
             file.write_text('index ' + label + '\n')
             sp.run(['/usr/bin/git', 'add', '--', file.name], cwd=folder, env=env, timeout=5, check=True)
             file.write_text('working bytes ' + label + '\n')
+            sub = folder / 'notes'
+            sub.mkdir()
+            (sub / 'first.txt').write_text('read on request ' + label)
+            (folder / '.hidden').touch()
+            (folder / 'link').symlink_to(sub)
             return self.cli('project-add', folder, json.loads(self.cli('project-review', folder))['review'])
         a, b = add('A'), add('B')
         one = self.cli('project-open', a, home)

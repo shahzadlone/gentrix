@@ -34,7 +34,7 @@ pub(super) struct Preview<'a> {
     pin: &'a str,
     selection: Selection,
     #[serde(flatten)]
-    content: blob::Content,
+    content: Content,
 }
 
 #[derive(Serialize)]
@@ -252,18 +252,6 @@ fn target<'a>(
     }
 }
 
-fn content(file: &Regular<'_>) -> Result<blob::Content, Refusal> {
-    let size = file.before.len();
-    blob::Content::read(size, || {
-        let mut data = Vec::with_capacity(size as usize + 1);
-        file.open()?
-            .take(size + 1)
-            .read_to_end(&mut data)
-            .map_err(|_| Refusal::Offline)?;
-        Ok(data)
-    })
-}
-
 pub(super) fn read<'a>(
     git: &Git<'_>,
     project: ProjectId,
@@ -319,7 +307,7 @@ pub(super) fn read<'a>(
     if compare && row.status == "unmerged" {
         return Err(Refusal::Unsupported);
     }
-    let bytes = file.as_ref().map(content).transpose()?;
+    let bytes = file.as_ref().map(Regular::content).transpose()?;
     if !compare {
         let content = bytes.ok_or(Refusal::Missing)?;
         file.as_ref().ok_or(Refusal::Missing)?.verify(&git.root)?;

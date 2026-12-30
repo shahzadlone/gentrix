@@ -3,8 +3,6 @@
 use super::*;
 use serde::Deserialize;
 
-pub(super) const MAX_TEXT: usize = 64 << 10;
-
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Side {
@@ -35,21 +33,6 @@ pub(super) struct Preview<'a> {
     content: Option<String>,
 }
 
-pub(super) fn request<T: serde::de::DeserializeOwned>() -> Result<T, Refusal> {
-    let mut input = Vec::new();
-    io::stdin()
-        .take(8193)
-        .read_to_end(&mut input)
-        .map_err(|_| Refusal::Invalid)?;
-    if input.len() > 8192 {
-        return Err(Refusal::Exhausted);
-    }
-    if input.trim_ascii_start().first() != Some(&b'{') {
-        return Err(Refusal::Invalid);
-    }
-    serde_json::from_slice(&input).map_err(|_| Refusal::Invalid)
-}
-
 fn object(change: Change, side: &Side) -> Option<Object> {
     match side {
         Side::Base if change.stages.is_none() => change.base,
@@ -76,39 +59,6 @@ pub(super) fn selected(
         return Err(Refusal::Ambiguous);
     }
     Ok(row)
-}
-
-#[derive(Serialize)]
-pub(super) struct Content {
-    pub size: Revision,
-    pub kind: &'static str,
-    #[serde(rename = "content")]
-    pub text: Option<String>,
-}
-
-impl Content {
-    pub(super) fn read(
-        size: u64,
-        load: impl FnOnce() -> Result<Vec<u8>, Refusal>,
-    ) -> Result<Self, Refusal> {
-        let (kind, text) = if size > MAX_TEXT as u64 {
-            ("too_large", None)
-        } else {
-            let bytes = load()?;
-            if bytes.len() as u64 != size {
-                return Err(Refusal::Stale);
-            }
-            match String::from_utf8(bytes) {
-                Ok(text) if !text.contains('\0') => ("text", Some(text)),
-                _ => ("binary", None),
-            }
-        };
-        Ok(Self {
-            size: Revision(size),
-            kind,
-            text,
-        })
-    }
 }
 
 pub(super) fn load(git: &Git<'_>, object: &Object) -> Result<Content, Refusal> {

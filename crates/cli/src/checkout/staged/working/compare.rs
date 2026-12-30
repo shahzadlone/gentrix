@@ -68,7 +68,7 @@ fn unified(
 pub(super) fn patch(
     git: &Git<'_>,
     before: Option<&Object>,
-    after: Option<blob::Content>,
+    after: Option<Content>,
 ) -> Result<(&'static str, Option<String>), Refusal> {
     let left = before.map(|obj| blob::load(git, obj)).transpose()?;
     for content in [left.as_ref(), after.as_ref()].into_iter().flatten() {

@@ -12,18 +12,20 @@
 
 class ProjectPreview final : public QDialog {
 public:
+    enum Source { Stored, Working, File };
     ProjectPreview(QWidget *parent, const QStringList &guard, const QString &id, const QString &pin,
-                   const QString &source, const QJsonObject &selection, const QString &mode = {}) : QDialog(parent)
+                   const QString &source, const QJsonObject &selection, Source type, const QString &mode = {}) : QDialog(parent)
     {
-        const bool working = selection.contains("version");
+        const bool working = type != Stored;
+        const bool file = type == File;
         setAttribute(Qt::WA_DeleteOnClose);
-        setObjectName(working ? "workingPreview" : "stagedPreview");
-        setWindowTitle(working ? "Projects · Private working file" : "Projects · Private Git object");
+        setObjectName(file ? "filePreview" : working ? "workingPreview" : "stagedPreview");
+        setWindowTitle(file ? "Files · Private text" : working ? "Projects · Private working file" : "Projects · Private Git object");
         resize(820, 535);
         auto *box = new QVBoxLayout(this);
         auto *origin = new QLabel(source + (working ? "\nVersion: " + selection["version"].toString() : "\nObject: " + selection["oid"].toString()));
-        auto *state = new QLabel(working ? "Checking the selected working file and index…" : "Checking the selected object and index…");
-        state->setObjectName(working ? "workingPreviewState" : "stagedPreviewState");
+        auto *state = new QLabel(file ? "Checking the saved root and file version…" : working ? "Checking the selected working file and index…" : "Checking the selected object and index…");
+        state->setObjectName(file ? "filePreviewState" : working ? "workingPreviewState" : "stagedPreviewState");
         for (auto *label : {origin, state}) {
             label->setTextFormat(Qt::PlainText);
             label->setWordWrap(true);
@@ -32,7 +34,7 @@ public:
         }
         auto *body = new QPlainTextEdit;
         body->setAccessibleName(working ? "Private working file, plain text only" : "Private Git object, plain text only");
-        body->setObjectName(working ? "workingText" : "stagedText");
+        body->setObjectName(file ? "fileText" : working ? "workingText" : "stagedText");
         body->setReadOnly(true);
         body->setTabChangesFocus(true);
         box->addWidget(body, 1);
@@ -45,12 +47,16 @@ public:
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         box->addWidget(close, 0, Qt::AlignRight);
         open();
-        fetch(this, QStringList{working ? "working-read" : "staged-read", id, pin} + guard,
-              [id, pin, selection, working, mode, state, body](const QJsonObject &data) {
-            if (data["project"] != id || data["pin"] != pin || data["selection"] != selection ||
+        const auto command = file ? QStringList{"files-read", id} : QStringList{working ? "working-read" : "staged-read", id, pin};
+        fetch(this, command + guard,
+              [id, pin, selection, working, file, mode, state, body](const QJsonObject &data) {
+            if (data["project"] != id || (!file && data["pin"] != pin) || data["selection"] != selection ||
                 (!working && data["mode"] != mode) || !data["size"].isString()) {
                 const bool stale = data["refused"] == "stale";
-                if (working)
+                if (file)
+                    state->setText(stale ? "File or root changed. Refresh Files and select the intended version."
+                        : "Cannot read this file. Check permissions and refresh Files.");
+                else if (working)
                     state->setText(stale ? "The working file, checkout or index changed. Reopen Working files and select the intended version."
                         : "Cannot verify this working file. Check file permissions and reopen Working files.");
                 else

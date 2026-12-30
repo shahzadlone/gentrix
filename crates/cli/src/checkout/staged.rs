@@ -3,7 +3,7 @@ mod blob;
 mod diff;
 mod working;
 use super::*;
-use crate::project_file::{Regular, version};
+use crate::project_file::{Content, MAX_TEXT, Name, Regular, request, version};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, fs::Metadata};
@@ -54,48 +54,6 @@ struct Change {
     base: Option<Object>,
     staged: Option<Object>,
     stages: Option<[Option<Object>; 3]>,
-}
-
-#[derive(Serialize)]
-struct Name {
-    display: String,
-    bytes: String,
-}
-
-impl Name {
-    fn new(path: &[u8]) -> Result<Self, Refusal> {
-        if path.is_empty()
-            || path.starts_with(b"/")
-            || path
-                .strip_suffix(b"/")
-                .unwrap_or(path)
-                .split(|b| *b == b'/')
-                .any(|s| matches!(s, b"" | b"." | b".."))
-        {
-            return Err(Refusal::Invalid);
-        }
-        let display = match std::str::from_utf8(path) {
-            Ok(s) => {
-                let mut out = String::with_capacity(s.len());
-                for c in s.chars() {
-                    if c == '\\'
-                        || c.is_control()
-                        || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-                    {
-                        out.extend(c.escape_default());
-                    } else {
-                        out.push(c);
-                    }
-                }
-                out
-            }
-            Err(_) => path.escape_ascii().to_string(),
-        };
-        Ok(Self {
-            display,
-            bytes: STANDARD.encode(path),
-        })
-    }
 }
 
 #[derive(Serialize)]
@@ -271,13 +229,13 @@ fn digest(admin: &Path, before: &Metadata) -> Result<String, Refusal> {
 fn read<'a>(project: &Project, pin: &'a str, query: Query) -> Result<Report<'a>, Refusal> {
     let selection = match query {
         Query::Index | Query::Working | Query::WorkingRead | Query::WorkingDiff => None,
-        Query::Blob => Some(Selection::Text(blob::request()?)),
-        Query::Diff => Some(Selection::Pair(blob::request()?)),
+        Query::Blob => Some(Selection::Text(request()?)),
+        Query::Diff => Some(Selection::Pair(request()?)),
     };
     let working = match query {
         Query::Working => Some(working::Request::List),
-        Query::WorkingRead => Some(working::Request::Text(blob::request()?)),
-        Query::WorkingDiff => Some(working::Request::Diff(blob::request()?)),
+        Query::WorkingRead => Some(working::Request::Text(request()?)),
+        Query::WorkingDiff => Some(working::Request::Diff(request()?)),
         _ => None,
     };
     let git = Git::open(

@@ -6,21 +6,27 @@
 #include <QJsonObject>
 #include <functional>
 
+class QCheckBox;
+class QSlider;
 class QComboBox;
 class QScrollArea;
 
-class ChangesPanel final : public QWidget {
+class ProjectInspector final : public QWidget {
 public:
-    explicit ChangesPanel(std::function<void()> close);
+    explicit ProjectInspector(std::function<void()> close);
     QSize sizeHint() const override { return {maximumWidth(), QWidget::sizeHint().height()}; }
     QSize minimumSizeHint() const override { return {1, QWidget::minimumSizeHint().height()}; }
-    void follow(const QJsonObject &instance, const QString &project);
+    void follow(const QJsonObject &instance, const QString &project, bool browse);
     void clear();
 
 private:
     void refresh();
     QJsonObject owner;
     QString id;
+    bool files = false;
+    int filesWidth = 340, changesWidth = 390;
+    QSlider *divider;
+    QCheckBox *hiddenNames;
     QComboBox *section;
     QScrollArea *scroll;
 };

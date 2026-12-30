@@ -1755,25 +1755,31 @@ public:
                     }
                 });
         });
+        files = actions->add("Files");
+        files->setObjectName("files");
+        files->setToolTip("Browse the active pane’s saved project without following links");
         changes = actions->add("Changes");
         changes->setObjectName("changes");
-        changes->setCheckable(true);
         changes->setToolTip("Follow the active pane’s saved project · Working files and staged changes");
-        connect(changes, &QPushButton::toggled, this, [this, body](bool open) {
-            if (!panel) {
-                panel = new ChangesPanel([this] { changes->setChecked(false); });
-                body->addWidget(panel);
-            }
-            if (open) {
-                panel->show();
-                followChanges();
-                panel->setFocus();
-            } else {
-                panel->hide();
-                panel->clear();
-                if (active()) active()->setFocus();
-            }
-        });
+        for (auto *button : {files, changes}) {
+            button->setCheckable(true);
+            connect(button, &QPushButton::clicked, this, [this, body, button](bool open) {
+                if (!panel) {
+                    panel = new ProjectInspector([this] { (files->isChecked() ? files : changes)->click(); });
+                    body->addWidget(panel);
+                }
+                if (open) {
+                    (button == files ? changes : files)->setChecked(false);
+                    panel->show();
+                    followInspector();
+                    panel->setFocus();
+                } else {
+                    panel->hide();
+                    panel->clear();
+                    if (active()) active()->setFocus();
+                }
+            });
+        }
         create = actions->add("New tab", !readOnly);
         create->setObjectName("newTab");
         create->setToolTip("Open a plain shell at Home. Search → Actions → New tab in folder to choose a directory.");
@@ -2039,6 +2045,7 @@ private:
                 showGentsInbox(pages->window(), owner);
         }});
         add(projects, "projects", "Review local projects and their roots without starting a program.");
+        add(files, "files", "Browse the active pane’s saved project. Read private text only by explicit selection.");
         add(changes, "changes", "Toggle working files and staged changes for the active pane’s saved project.");
         add(settings, "settings.open", "Inspect the local profile, shortcuts and proposed changes.", true);
         if (guide)
@@ -2130,7 +2137,7 @@ private:
                             }
                         }
                     }
-                } else if ((id.startsWith("split.") || id == "changes") && !target.task.isEmpty()) {
+                } else if ((id.startsWith("split.") || id == "changes" || id == "files") && !target.task.isEmpty()) {
                     for (const auto &v : layout["tasks"].toArray()) {
                         const auto binding = v.toObject();
                         if (binding["task"] == target.task) {
@@ -2469,7 +2476,7 @@ private:
 
     void remember()
     {
-        followChanges();
+        followInspector();
         if (presenting || !active() || (!recent.isEmpty() && recent.first().pane() == active()->current))
             return;
         const auto ticket = locate(snapshot["layout"].toObject(), active()->current);
@@ -2524,7 +2531,7 @@ private:
                           !readOnly && !storageBlocked, hostAllowed, hasHolds);
     }
 
-    void followChanges()
+    void followInspector()
     {
         if (!panel || panel->isHidden() || presenting) return;
         const auto layout = snapshot["layout"].toObject();
@@ -2540,7 +2547,7 @@ private:
                 }
             }
         }
-        panel->follow(owner, id);
+        panel->follow(owner, id, files->isChecked());
     }
 
     void controls()
@@ -2550,8 +2557,9 @@ private:
         reload->setEnabled(!busy);
         const bool canEdit = ready && !busy && !readOnly && !storageBlocked;
         projects->setEnabled(ready && !busy && !storageBlocked);
+        files->setEnabled(files->isChecked() || projects->isEnabled());
         changes->setEnabled(changes->isChecked() || projects->isEnabled());
-        followChanges();
+        followInspector();
         operations->setEnabled(ready && !busy);
         reviewReminders->setEnabled(operations->isEnabled());
         activity->setEnabled(ready && !busy);
@@ -3353,8 +3361,8 @@ private:
     QString launchSpace;
     quint64 launchRevision = 0;
     std::function<void()> reloadProfile;
-    ChangesPanel *panel = nullptr;
-    QPushButton *changes;
+    ProjectInspector *panel = nullptr;
+    QPushButton *files, *changes;
     QPushButton *projects, *create, *split, *park, *parked, *reload, *operations, *settings = nullptr;
     quint64 visit = 0, styleRevision = 0;
     QString keeper;

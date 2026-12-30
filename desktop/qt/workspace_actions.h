@@ -28,6 +28,8 @@ public:
                     continue;
                 auto *action = menu->addAction(button->text(), button, &QPushButton::click);
                 action->setEnabled(button->isEnabled());
+                action->setCheckable(button->isCheckable());
+                action->setChecked(button->isChecked());
             }
         });
     }

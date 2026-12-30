@@ -457,6 +457,10 @@ If confirmation is lost, **do not repeat the move**. Use **Operations** or `gent
 
 ### Adopt an existing directory
 
+**Files** opens a folder-first tree in the same inspector as **Changes**, including for projects without Git. Expand a folder with Right. Enter on a regular file opens its private, read-only text. **Hidden** includes dotfiles, never `.git`. This is a filesystem view, not a Git ignore filter. Links, other mounts and special files cannot be opened. **Refresh** restarts at the saved root. The tree loads 128 rows per page, at most 2,048 rows per view and 8,192 directory entries per scan.
+
+Send `{}` on stdin to `gentrix files PROJECT_ID [--instance BOOT KEEPER]` for the root. For a child directory send `{"folder":KEY}` using the entry’s `key` object. Use `"hidden":true` for dotfiles. Continue with the same folder, visibility, returned `revision` and next `offset` (in steps of 128). If the listing changed, start again. Send a file’s `key` directly to `gentrix files-read PROJECT_ID [--instance BOOT KEEPER]` for up to 64 KiB of UTF-8 text. Neither command runs Git or a project tool.
+
 **Changes** in the workspace header or **Search → Actions** opens a resizable side panel. It follows the active pane’s saved project across tabs, splits and Back, not the title or current shell directory. Switch between **Working** and **Staged**. Use **Refresh** after an edit or branch change. Focus the divider and use Left/Right to resize. Escape inside the panel returns to the pane. Closing discards the panel’s snapshots; no shell or Git write is requested.
 
 **Projects → Add project** previews a local directory and its resolved path. Saving registers that root in the private catalog. It does not run setup, inspect repository contents, open a terminal or change the current space. Identical folder names can coexist at different roots. A second path to the same directory does not create another project.

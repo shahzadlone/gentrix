@@ -174,7 +174,7 @@ public:
             const QJsonObject selection{{"index", index}, {"path", row["path"].toObject()["bytes"]},
                                         {"side", choice["side"]}, {"oid", choice["oid"]}};
             new ProjectPreview(this, guard, id, pin, visibleMessage(root) + "\n" + side->currentText() + ": " + path,
-                               selection, choice["mode"].toString());
+                               selection, ProjectPreview::Stored, choice["mode"].toString());
         });
         fetch(this, QStringList{"staged", id, pin} + guard, [this, status, origin, rows, id, pin, base, embedded](const QJsonObject &data) {
             if (data["pin"] != pin || data["project"] != id || data["base"] != base || !data["changes"].isArray()) {

@@ -5,6 +5,8 @@
 #include "project_originals.h"
 #include "project_preview.h"
 #include "project_diff.h"
+#include "project_files.h"
+#include <QCheckBox>
 #include "project_staged.h"
 #include "rail_width.h"
 
@@ -362,7 +364,7 @@ public:
             if (!item || !item->isSelected()) return;
             const auto key = item->data(0, Qt::UserRole).toJsonObject();
             if (!key["version"].isString()) return;
-            new ProjectPreview(dialog, guard, id, pin, visibleMessage(root) + "\nWorking file: " + item->text(3), key);
+            new ProjectPreview(dialog, guard, id, pin, visibleMessage(root) + "\nWorking file: " + item->text(3), key, ProjectPreview::Working);
         });
         connect(compare, &QPushButton::clicked, dialog, [guard, dialog, rows, id, root, pin] {
             const auto *item = rows->currentItem();
@@ -816,14 +818,16 @@ private:
 
 } // namespace
 
-ChangesPanel::ChangesPanel(std::function<void()> close)
+ProjectInspector::ProjectInspector(std::function<void()> close)
 {
     setObjectName("changesPanel");
-    setAccessibleName("Changes for the active pane’s saved project");
+    setAccessibleName("Files and changes for the active pane’s saved project");
     auto *across = new QHBoxLayout(this);
     across->setContentsMargins(0, 0, 0, 0);
     across->setSpacing(4);
-    across->addWidget(new RailWidth(this, Qt::LeftEdge));
+    divider = new RailWidth(this, Qt::LeftEdge);
+    divider->setAccessibleName("Project inspector width");
+    across->addWidget(divider);
     auto *column = new QVBoxLayout;
     across->addLayout(column, 1);
     auto *header = new QHBoxLayout;
@@ -832,6 +836,11 @@ ChangesPanel::ChangesPanel(std::function<void()> close)
     section->setAccessibleName("Changes to inspect");
     section->addItems({"Working", "Staged"});
     header->addWidget(section, 1);
+    hiddenNames = new QCheckBox("Hidden");
+    hiddenNames->setObjectName("filesHidden");
+    hiddenNames->setAccessibleName("Show hidden file and directory names");
+    hiddenNames->hide();
+    header->addWidget(hiddenNames, 1);
     auto *reload = button("changesRefresh", "Refresh");
     auto *dismiss = button("changesClose", "Close");
     header->addWidget(reload);
@@ -846,27 +855,45 @@ ChangesPanel::ChangesPanel(std::function<void()> close)
     auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this, dismiss, &QPushButton::click);
     escape->setContext(Qt::WidgetWithChildrenShortcut);
     connect(dismiss, &QPushButton::clicked, this, std::move(close));
-    connect(section, &QComboBox::currentIndexChanged, this, &ChangesPanel::refresh);
-    connect(reload, &QPushButton::clicked, this, &ChangesPanel::refresh);
+    connect(section, &QComboBox::currentIndexChanged, this, &ProjectInspector::refresh);
+    connect(hiddenNames, &QCheckBox::toggled, this, &ProjectInspector::refresh);
+    connect(reload, &QPushButton::clicked, this, &ProjectInspector::refresh);
 }
 
-void ChangesPanel::clear()
+void ProjectInspector::clear()
 {
     owner = {};
     id.clear();
     delete scroll->takeWidget();
 }
 
-void ChangesPanel::follow(const QJsonObject &instance, const QString &project)
+void ProjectInspector::follow(const QJsonObject &instance, const QString &project, bool browse)
 {
-    if (owner == instance && id == project && scroll->widget()) return;
+    if (owner == instance && id == project && files == browse && scroll->widget()) return;
+    if (files != browse) {
+        (files ? filesWidth : changesWidth) = divider->value();
+        files = browse;
+        divider->setValue(files ? filesWidth : changesWidth);
+        section->setVisible(!files);
+        hiddenNames->setVisible(files);
+        setFocusProxy(files ? static_cast<QWidget *>(hiddenNames) : section);
+    }
+    if (owner != instance || id != project) {
+        const QSignalBlocker block(hiddenNames);
+        hiddenNames->setChecked(false);
+    }
     owner = instance;
     id = project;
     refresh();
 }
 
-void ChangesPanel::refresh()
+void ProjectInspector::refresh()
 {
+    const QStringList guard{"--instance", owner["boot"].toString(), owner["keeper"].toString()};
+    if (files && !id.isEmpty() && !owner.isEmpty()) {
+        scroll->setWidget(new ProjectFiles(id, guard, hiddenNames->isChecked()));
+        return;
+    }
     // Each request belongs to one replaceable view. Changing project, desk
     // instance or section destroys its fetch receivers before showing rows.
     auto *page = new QWidget;
@@ -886,7 +913,6 @@ void ChangesPanel::refresh()
         state->setText("No saved project on this pane. Open a project shell from Projects to follow its changes. The shell’s current directory is not used.");
         return;
     }
-    const QStringList guard{"--instance", owner["boot"].toString(), owner["keeper"].toString()};
     fetch(page, QStringList{"checkout", id} + guard, [page, box, state, guard, project = id, working = section->currentIndex() == 0](const QJsonObject &data) {
         const auto record = data["project"].toObject();
         const auto root = record["root"].toString();

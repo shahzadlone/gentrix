@@ -39,6 +39,102 @@ class Projects(LocalDesk):
         return sp.check_output(['/usr/bin/git', *args], cwd=root, input=data, timeout=5,
                                env=dict(self.env, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null')).decode().strip()
 
+    def test_files_plain_project_escaped_paths_and_physical_revision_guards(self):
+        root = self.root / 'plain'
+        folder = root / 'nested'
+        folder.mkdir(parents=True)
+        project = self.add(root)
+        (root / 'empty').touch()
+        (root / '.secret').write_text('not listed by default')
+        (root / 'binary').write_bytes(b'bad\0')
+        (root / 'large').write_bytes(b'x' * 65537)
+        (root / 'full').write_bytes(b'x' * 65536)
+        (root / 'outside').symlink_to(self.root)
+        (root / 'loop').symlink_to(root / 'loop')
+        (folder / '.git').mkdir()
+        (folder / '.git/config').write_text('never listed')
+        (self.root / 'secret').write_text('outside text')
+        (root / 'hard').hardlink_to(self.root / 'secret')
+        os.mkfifo(root / 'pipe')
+        (folder / 'normal').write_text('selected file bytes')
+        odd = b'\xfe\tfile\n'
+        with open(os.fsencode(folder) + b'/' + odd, 'wb') as out:
+            out.write(b'raw bytes\r\n\x1b')
+        owner = self.layout()['instance']
+        def invoke(query, failure=None, command='files'):
+            return json.loads(self.cli(command, project, '--instance', owner['boot'], owner['keeper'],
+                                       data=json.dumps(query).encode(), failure=failure))
+        def read(key, failure=None):
+            return invoke(key, failure, 'files-read')
+        def entries(page):
+            return {base64.b64decode(e['name']['bytes']):e for e in page['entries']}
+        page = invoke({})
+        self.assertEqual(page['root'], str(root))
+        self.assertEqual(page['entries'][0]['name']['display'], 'nested')
+        self.assertEqual(page['hiddenCount'], 1)
+        self.assertNotIn('secret', json.dumps(page))
+        self.assertNotIn('normal', json.dumps(page))
+        rows = entries(page)
+        self.assertIn(b'.secret', entries(invoke(dict(hidden=True))))
+        for key, kind in [(b'outside', 'symlink'), (b'loop', 'symlink'), (b'hard', 'hardlink'), (b'pipe', 'special')]:
+            self.assertEqual(rows[key]['kind'], kind)
+            self.assertIsNone(rows[key]['key'])
+            self.assertEqual(read(dict(path=rows[key]['name']['bytes'], version='x'), 'Stale'), {'refused':'stale'})
+        self.assertEqual(read(rows[b'empty']['key'])['content'], '')
+        self.assertEqual(read(rows[b'full']['key'])['content'], 'x' * 65536)
+        for name, kind in [(b'large', 'too_large'), (b'binary', 'binary')]:
+            result = read(rows[name]['key'])
+            self.assertEqual(result['kind'], kind)
+            self.assertIsNone(result['content'])
+        key = rows[b'nested']['key']
+        children = entries(invoke(dict(folder=key, hidden=True)))
+        self.assertEqual(set(children), {b'normal', odd})
+        self.assertEqual(children[odd]['name']['display'], r'\xfe\tfile\n')
+        self.assertEqual(read(children[odd]['key'])['content'], 'raw bytes\r\n\x1b')
+        for path in [b'/tmp', b'../secret', b'nested/.git/config', b'nested//normal', b'nested/./normal', b'a\0b']:
+            altered = dict(key, path=base64.b64encode(path).decode())
+            self.assertEqual(read(altered, 'Invalid'), {'refused':'invalid'})
+            invoke(dict(folder=altered), 'Invalid')
+        saved = children[b'normal']['key']
+        self.assertEqual(read(saved)['content'], 'selected file bytes')
+        (folder / 'normal').write_text('private new content')
+        self.assertEqual(read(saved, 'Stale'), {'refused':'stale'})
+        folder.rename(root / 'moved')
+        folder.mkdir()
+        (folder / 'normal').write_text('wrong folder')
+        self.assertEqual(invoke(dict(folder=key), 'Stale'), {'refused':'stale'})
+        self.assertEqual(read(children[odd]['key'], 'Stale'), {'refused':'stale'})
+        root.rename(self.root / 'old')
+        root.mkdir()
+        self.assertEqual(invoke({}, 'Stale'), {'refused':'stale'})
+        self.assertEqual(read(rows[b'full']['key'], 'Stale'), {'refused':'stale'})
+
+    def test_files_folder_first_pagination_refuses_stale_and_mixed_cursors(self):
+        root = self.root / 'pages'
+        root.mkdir()
+        project = self.add(root)
+        def page(failure=None, **query):
+            return json.loads(self.cli('files', project, data=json.dumps(query).encode(), failure=failure))
+        self.assertEqual(page()['total'], 0)
+        (root / 'z-folder').mkdir()
+        for n in range(130):
+            (root / f'file-{n:03}').touch()
+        first = page()
+        self.assertEqual(first['total'], 131)
+        cursor = dict(offset=128, revision=first['revision'])
+        second = page(**cursor)
+        names = [r['name']['display'] for p in (first, second) for r in p['entries']]
+        self.assertEqual(names, ['z-folder'] + [f'file-{n:03}' for n in range(130)])
+        page('Invalid', offset=128)
+        page('Invalid', offset=3, revision=first['revision'])
+        page('Stale', **cursor, hidden=True)
+        (root / 'a-before').touch()
+        self.assertEqual(page('Stale', **cursor), {'refused':'stale'})
+        self.assertEqual(page()['entries'][1]['name']['display'], 'a-before')
+        for n in range(8193 - 132):
+            (root / f'overflow-{n}').touch()
+        self.assertEqual(page('Exhausted'), {'refused':'exhausted'})
+
     def test_checkout_shares_only_common_identity_and_does_not_touch_local_changes(self):
         main = self.root / 'one/work'
         link = self.root / 'two/work'

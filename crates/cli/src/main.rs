@@ -5,6 +5,7 @@ mod checkout;
 mod config;
 mod describe;
 mod events;
+mod files;
 mod focus;
 mod folder;
 mod gents_move;
@@ -65,6 +66,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix spaces | space-new [--operation ID] NAME\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (apply new-space preferences)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
+  gentrix files PROJECT_ID [--instance BOOT KEEPER]  (directory request on stdin; {} for root)\n\
+  gentrix files-read PROJECT_ID [--instance BOOT KEEPER]  (path and version on stdin; private text)\n\
   gentrix checkout PROJECT_ID [--instance BOOT KEEPER]  (read Git identity and base only)\n\
   gentrix working PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (unstaged and untracked paths, no file contents)\n\
   gentrix working-read PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (path, version on stdin; private text)\n\
@@ -414,7 +417,8 @@ fn run() -> io::Result<()> {
             | "recovery-shell" | "route" | "describe" | "gents" | "park-review"
             | "move-pane-review" | "map" | "directory-review" | "search" | "search-output"
             | "arrange-review" | "arrange" | "worktrees" | "worktree-review" | "staged"
-            | "staged-read" | "staged-diff" | "working" | "working-read" | "working-diff",
+            | "staged-read" | "staged-diff" | "working" | "working-read" | "working-diff" | "files"
+            | "files-read",
             [args @ .., flag, boot, keeper],
         ) if flag == "--instance" => (
             args,
@@ -692,6 +696,8 @@ fn run() -> io::Result<()> {
         }
         ("space-new", args) => spaces::create(&mut client, args)?,
         ("projects", []) => projects::list(&mut client)?,
+        ("files", [id]) => files::list(&mut client, id)?,
+        ("files-read", [id]) => files::preview(&mut client, id)?,
         ("checkout", [id]) => checkout::show(&mut client, id)?,
         ("working-diff", [id, pin]) => {
             checkout::staged::show(&mut client, id, pin, checkout::staged::Query::WorkingDiff)?
