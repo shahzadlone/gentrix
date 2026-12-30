@@ -87,9 +87,9 @@ QString destinationText(const QJsonObject &binding)
 class SessionMap final : public QDialog {
 public:
     SessionMap(QWidget *parent, const QJsonObject &owner, const Ticket &current, bool writable,
-               std::function<void(Ticket)> jump, const LinkedPreview &linked)
+               std::function<void(Ticket)> jump, const LinkedPreview &linked, const ReviewLog &record)
         : QDialog(parent), instance(owner), guard{"--instance", owner["boot"].toString(), owner["keeper"].toString()},
-          current(current), writable(writable), jump(std::move(jump)), linked(linked)
+          current(current), writable(writable), jump(std::move(jump)), linked(linked), record(record)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -438,7 +438,7 @@ private:
                 if (result["exact"].toBool() && sessions.size() == 1 &&
                     sessions.first().toObject()["scope"] == binding["gents"].toObject()["scope"]) {
                     status->setText("Exact Gents session verified. No conversation started.");
-                    return showGents(this, instance, result, writable, nullptr, linked);
+                    return showGents(this, instance, result, writable, nullptr, linked, record);
                 }
             } else {
                 const auto pane = binding["terminal"].toObject(), location = data["location"].toObject();
@@ -461,6 +461,7 @@ private:
     const bool writable;
     std::function<void(Ticket)> jump;
     const LinkedPreview linked;
+    const ReviewLog record;
     QString revision;
     QJsonObject bindings, entry, binding;
     QTimer inspectDelay;
@@ -481,7 +482,7 @@ private:
 } // namespace
 
 void showSessionMap(QWidget *parent, const QJsonObject &instance, const Ticket &current, bool writable,
-                    std::function<void(Ticket)> jump, const LinkedPreview &linked)
+                    std::function<void(Ticket)> jump, const LinkedPreview &linked, const ReviewLog &record)
 {
-    new SessionMap(parent, instance, current, writable, std::move(jump), linked);
+    new SessionMap(parent, instance, current, writable, std::move(jump), linked, record);
 }

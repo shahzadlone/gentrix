@@ -630,7 +630,7 @@ gentrix gents queue-move "$request" "$review" --instance "$boot" "$keeper"
 
 The source takes the destination’s position. Only the contiguous range between them is replaced. Every message in it must have the same compatible group. A change anywhere in the queue invalidates the review. The receipt lists the new physical IDs in order, not proof that the agent ran them.
 
-If confirmation is lost, **do not repeat the move**. Use **Operations** or `gentrix inspect OPERATION`. A signed command can still be applied after the issuer stops replying. An unresolved reservation stays pending; neither reopening the desk nor inspecting it dispatches another edit. Verify uncertain results at the issuer. Older Gentrix nodes that do not understand these journal entries will block storage; keep a compatible node available.
+If confirmation is lost, **do not repeat the move**. The window keeps the operation ID in **Operations** and checks once for a receipt matching the reviewed move. Inspect it again there or with `gentrix inspect OPERATION`. A signed command can still be applied after the issuer stops replying. An unresolved reservation stays pending; neither reopening the desk nor inspecting it dispatches another edit. Verify uncertain results at the issuer. Older Gentrix nodes that do not understand these journal entries will block storage; keep a compatible node available.
 
 ### Adopt an existing directory
 

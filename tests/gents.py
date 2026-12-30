@@ -1364,13 +1364,24 @@ class Gents(runtime.LocalDesk):
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
     def test_queue_move_dialog_on_real_issuer(self):
+        self.move_dialog('direct')
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_queue_move_lost_reply_recovers_exact_issuer_receipt(self):
+        self.move_dialog('lost')
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_queue_move_lost_inspection_keeps_manual_receipt(self):
+        self.move_dialog('unknown')
+
+    def move_dialog(self, mode):
         active, scope, submit = self.busy_session(edits=True)
         pair = {submit('left'), submit('right')}
         owner = json.loads(self.cli('tabs'))['layout']['instance']
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([self.bin / 'gentrix-qt-test', '--gents-move', json.dumps(owner), self.cli('gents', 'show', scope)],
+        sp.run([self.bin / 'gentrix-qt-test', '--gents-move', json.dumps(owner), self.cli('gents', 'show', scope), mode],
                cwd=self.root, env=env, timeout=30, check=True)
         history = json.loads(self.cli('gents', 'requests', scope))['requests']
         self.assertEqual({r['requestId'] for r in history if r['lifecycle'] == 'superseded'}, pair)

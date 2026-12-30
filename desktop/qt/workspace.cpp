@@ -2243,7 +2243,7 @@ private:
                         notice->setText("The original desk changed. Review the bookmark again.");
                         notice->show();
                     }
-                }, linked);
+                }, linked, referenceLog());
         }});
         items.append({"gents.read", "Gents sessions", "Work · Inspect an existing local session and its pending queue. No messages sent.",
                       {}, !layout.isEmpty(), false, [this, current, ticket, linked, owner = layout["instance"].toObject()] {
@@ -3113,7 +3113,7 @@ private:
 
     ReviewLog referenceLog()
     {
-        // Saving a reference does not resolve a pending layout warning.
+        // Task references and issuer edits do not resolve a layout warning.
         return [this](const QString &operation, const QString &action) { rememberRequest(operation, action); };
     }
 

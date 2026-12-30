@@ -6483,7 +6483,10 @@ private slots:
         const auto modal = [] { return QApplication::activeModalWidget(); };
         QWidget parent;
         parent.show();
-        showGents(&parent, owner, verified, true);
+        QList<LayoutRequest> recent;
+        showGents(&parent, owner, verified, true, nullptr, {}, [&](const QString &operation, const QString &action) {
+            recent.prepend({operation, action});
+        });
         QTRY_VERIFY(modal() && modal()->objectName() == "gentsWork");
         auto *work = modal();
         work->findChild<QPushButton *>("gentsPending")->click();
@@ -6515,8 +6518,9 @@ private slots:
         QCOMPARE(rows->currentItem()->text(1), "2");
         QTest::keyClick(rows, Qt::Key_Escape);
         QVERIFY(filter->text().isEmpty() && !earlier->isEnabled() && !later->isEnabled() && !message->isEnabled());
+        const bool unknown = panes[3] == "unknown";
         QString previous, operation;
-        for (bool apply : {false, true}) {
+        for (const auto pass : {0, 1, 2}) {
             rows->setCurrentItem(rows->topLevelItem(0));
             QVERIFY(!earlier->isEnabled() && later->isEnabled());
             QTest::keyClick(rows, Qt::Key_Down);
@@ -6539,10 +6543,14 @@ private slots:
             operation = text.section("\nOperation: ", -1);
             QCOMPARE(operation.size(), 32);
             QVERIFY(operation != previous);
-            if (!apply) {
+            coverConfirmation(review, approve);
+            QVERIFY(recent.isEmpty());
+            if (pass != 2) {
                 previous = operation;
-                QTest::keyClick(review, Qt::Key_Return);
+                if (pass == 0) QTest::keyClick(review, Qt::Key_Return);
+                else replaceReview(queue, approve, review, "gents");
                 QTRY_COMPARE(modal(), queue);
+                QVERIFY(recent.isEmpty() && rows->selectedItems().isEmpty());
                 QVERIFY(refresh->isEnabled() && !outcome->isVisible());
                 refresh->click();
                 QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
@@ -6556,9 +6564,16 @@ private slots:
             QTest::keyClick(approve, Qt::Key_Space);
             QVERIFY(!refresh->isEnabled() && !message->isEnabled());
             QCOMPARE(rows->topLevelItemCount(), 0);
+            QCOMPARE(recent.size(), 1);
+            QCOMPARE(recent.first().operation, operation);
+            QCOMPARE(recent.first().action, "Gents queue move");
+            if (panes[3] != "direct") loseReviewedReply(queue, operation, "gents", "queue-move", unknown);
         }
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
-        QVERIFY2(outcome->text().contains("Move recorded") && outcome->text().contains(operation), qPrintable(outcome->text()));
+        QVERIFY2(outcome->text().contains(unknown ? "Move unconfirmed" : "Move recorded"), qPrintable(outcome->text()));
+        QCOMPARE(outcome->text().contains("Receipt recovered"), panes[3] == "lost");
+        QVERIFY(outcome->text().contains(operation));
+        if (!capture.isEmpty()) QVERIFY(queue->grab().save(capture + ".queue-" + panes[3] + ".png", "PNG"));
         QVERIFY(!earlier->isVisible() && !later->isVisible());
         refresh->click();
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
@@ -6573,14 +6588,16 @@ private slots:
         queue->close();
         work->close();
 
-        ::inspectOperations(&parent, owner, false, true);
+        ::inspectOperations(&parent, owner, false, true, recent);
         QTRY_VERIFY(modal() && modal()->objectName() == "operationsDialog");
         auto *operations = modal();
         auto *id = operations->findChild<QLineEdit *>("operationId");
         auto *inspect = operations->findChild<QPushButton *>("inspectOperation");
         auto *details = operations->findChild<QPlainTextEdit *>("operationDetails");
-        QTRY_VERIFY_WITH_TIMEOUT(id->isEnabled(), 9000);
-        id->setText(operation);
+        auto *log = operations->findChild<QListWidget *>("pendingOperations");
+        QTRY_VERIFY_WITH_TIMEOUT(id->isEnabled() && log->count() == 1, 9000);
+        log->setCurrentRow(0);
+        QCOMPARE(id->text(), operation);
         QVERIFY(inspect->isEnabled());
         inspect->click();
         QTRY_VERIFY_WITH_TIMEOUT(inspect->isEnabled(), 9000);
@@ -6594,7 +6611,7 @@ private slots:
         operations->close();
     }
 
-    static void coverReference(QWidget *review, QPushButton *save)
+    static void coverConfirmation(QWidget *review, QPushButton *save)
     {
         QTest::mousePress(save, Qt::LeftButton);
         QDialog cover(review);
@@ -6606,12 +6623,13 @@ private slots:
         QVERIFY(save->isVisible() && save->isEnabled());
     }
 
-    static void loseReferenceReply(QWidget *review, const QString &operation, bool folder, bool loseLookup)
+    static void loseReviewedReply(QWidget *review, const QString &operation, const QString &command, const QString &verb, bool loseLookup)
     {
-        auto *client = holdClient(qApp, folder ? "recovery-folder" : "gents");
+        auto *client = holdClient(qApp, command);
         QVERIFY(client);
-        QCOMPARE(client->arguments().value(1), folder ? "save" : "link");
-        const auto expected = QStringList{"inspect", operation} + client->arguments().mid(3);
+        const auto args = client->arguments();
+        QCOMPARE(args.value(1), verb);
+        const auto expected = QStringList{"inspect", operation} + args.mid(args.indexOf("--instance"));
         QCOMPARE(expected.size(), 5);
         client->closeReadChannel(QProcess::StandardOutput);
         QObject scope;
@@ -6900,10 +6918,10 @@ private slots:
                     linkOperation = text.section("Operation: ", -1);
                     linkTask = text.section('\n', 0, 0).mid(5);
                     linkRequest = request;
-                    coverReference(review, confirm);
+                    coverConfirmation(review, confirm);
                     confirm->click();
                     QVERIFY(!confirm->isEnabled());
-                    loseReferenceReply(review, linkOperation, false, false);
+                    loseReviewedReply(review, linkOperation, "gents", "link", false);
                     QTRY_VERIFY2(status->text().contains("History link saved. Receipt found"), qPrintable(status->text()));
                 }
                 QTest::keyClick(review, Qt::Key_Escape);
@@ -20922,10 +20940,10 @@ private slots:
                 QTRY_VERIFY(!modal());
             } else {
                 const auto op = facts.section("Operation: ", -1);
-                coverReference(view, save);
+                coverConfirmation(view, save);
                 save->click();
                 const bool unknown = panes[1] == "unknown";
-                if (panes[1] != "review") loseReferenceReply(view, op, true, unknown);
+                if (panes[1] != "review") loseReviewedReply(view, op, "recovery-folder", "save", unknown);
                 const auto expected = unknown ? "Result unknown" : panes[1] == "review" ? "folder saved. No work" : "folder saved. Receipt found";
                 QTRY_VERIFY2(status->text().contains(expected), qPrintable(status->text()));
                 QCOMPARE(view->findChild<QPushButton *>("checkFolderNow")->isVisible(), !unknown);
@@ -22587,7 +22605,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsReading"});
     if (test.panes.size() == 7 && test.panes.first() == "--gents-queue")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQueue"});
-    if (test.panes.size() == 3 && test.panes.first() == "--gents-move")
+    if (test.panes.size() == 4 && test.panes.first() == "--gents-move")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsMove"});
     if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--gents")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsSessions"});

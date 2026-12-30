@@ -12,6 +12,7 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDialog>
 #include <QHeaderView>
@@ -466,7 +467,7 @@ public:
     enum View { History, Queue };
     Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin, View view, bool writable,
              const Ticket &origin = {}, const ReviewLog &record = {})
-        : QDialog(parent), instance(instance), scope(scope), queued(view == Queue),
+        : QDialog(parent), instance(instance), scope(scope), queued(view == Queue), record(record),
           guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
           args(QStringList{"gents", queued ? "queue" : "updates", pin} + guard)
     {
@@ -522,11 +523,11 @@ public:
             link->setEnabled(false);
             link->setToolTip("Review a private reference from task:" + origin.task + " to this request. No message sent.");
             selection->addWidget(link);
-            activation.bind(link, [this, origin, record] {
+            activation.bind(link, [this, origin] {
                 if (const auto *row = find->selected()) {
                     const QJsonObject entry{{"scope", this->scope}, {"requestId", row->text(4)}, {"createdAt", row->text(0)},
                                             {"documentId", row->text(RequestMarks::Document)}};
-                    new LinkReview(this, origin, guard, entry, record);
+                    new LinkReview(this, origin, guard, entry, this->record);
                 }
             });
         }
@@ -552,7 +553,7 @@ public:
         status->setWordWrap(true);
         box->addWidget(status);
         auto *bar = new QHBoxLayout;
-        if (queued && writable) {
+        if (queued && writable && record) {
             outcome = new QLabel;
             outcome->setObjectName("gentsMoveOutcome");
             outcome->setTextFormat(Qt::PlainText);
@@ -705,6 +706,10 @@ private:
             const auto request = data["request"].toObject();
             const auto operation = request["operation"].toString(), token = data["review"].toString();
             static const QRegularExpression id("\\A[0-9a-f]{32}\\z"), digest("\\A[0-9a-f]{64}\\z");
+            if (QApplication::activeModalWidget() != this) {
+                cancelMove();
+                return;
+            }
             if (!id.match(operation).hasMatch() || operation == QString(32, '0') || !digest.match(token).hasMatch() ||
                 request["instance"] != instance || request["queue"] != snapshot || request["source"] != source ||
                 request["destination"] != destination || data["order"] != order) {
@@ -719,9 +724,24 @@ private:
         });
     }
 
+    void cancelMove()
+    {
+        rows->setCurrentItem(nullptr);
+        rows->setEnabled(true);
+        refresh->setEnabled(true);
+        controls();
+        status->setText("Move cancelled. Nothing submitted. Select a message to start a new review.");
+        if (QApplication::activeModalWidget() == this) rows->setFocus();
+    }
+
     void confirm(const QJsonObject &request, const QString &token, const QString &change)
     {
-        auto *dialog = new QDialog(this);
+        class Review final : public QDialog {
+        public:
+            using QDialog::QDialog;
+            ButtonActivation approval{this};
+        };
+        auto *dialog = new Review(this);
         dialog->setObjectName("gentsMoveReview");
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->setWindowTitle("Review pending Gents move");
@@ -751,18 +771,12 @@ private:
         bar->addWidget(approve);
         box->addLayout(bar);
         connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
-        connect(approve, &QPushButton::clicked, dialog, &QDialog::accept);
-        connect(dialog, &QDialog::finished, this, [this, request, token, approve](int result) {
-            approve->setEnabled(false);
-            if (result == QDialog::Accepted)
-                return submit(request, token);
-            rows->setCurrentItem(nullptr);
-            rows->setEnabled(true);
-            refresh->setEnabled(true);
-            controls();
-            status->setText("Move cancelled. Nothing submitted. Select a message to start a new review.");
-            rows->setFocus();
-        }, Qt::SingleShotConnection);
+        connect(dialog, &QDialog::rejected, this, &Requests::cancelMove, Qt::SingleShotConnection);
+        dialog->approval.bind(approve, [this, dialog, request, token] {
+            QPointer<Requests> owner(this);
+            if (acceptLayer(dialog, this)) submit(request, token);
+            else if (owner) cancelMove();
+        });
         dialog->open();
         cancel->setFocus();
     }
@@ -773,29 +787,52 @@ private:
         close->setEnabled(false);
         clearSnapshot();
         const auto operation = request["operation"].toString();
+        record(operation, "Gents queue move");
         outcome->setText("Operation: " + operation);
         outcome->show();
         status->setText("Submitting this move once. Keep the operation ID until confirmed.");
         const auto encoded = QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact));
-        fetch(this, QStringList{"gents", "queue-move", encoded, token} + guard, [this, operation](const QJsonObject &data) {
-            writing = false;
-            close->setEnabled(true);
-            rows->setEnabled(true);
-            refresh->setEnabled(true);
-            const auto receipt = data["gents_reordered"].toObject();
-            const auto refusal = data["refused"].toString();
-            QString result;
-            if (receipt["instance"] == instance && receipt["operation"] == operation &&
-                receipt["replacements"].toArray().size() == 2 && !receipt["commandId"].toString().isEmpty())
-                result = "Move recorded. Both requests were replaced. Inspect the receipt in Operations. This is not proof of delivery.";
-            else if (!refusal.isEmpty() && refusal != "unknown" && refusal != "busy")
-                result = "Move refused: " + refusal + ". No retry sent.";
-            else
-                result = "Move unconfirmed. Do not repeat it. Inspect this ID in Operations on the original desk.";
-            outcome->setText(result + "\nOperation: " + operation);
-            status->setText("Refresh to read the current queue. No previous position will be reused.");
-            refresh->setFocus();
+        fetch(this, QStringList{"gents", "queue-move", encoded, token} + guard, [this, operation, token](const QJsonObject &data) {
+            resolveMove(operation, token, data, false);
         });
+    }
+
+    void resolveMove(const QString &operation, const QString &token, const QJsonObject &data, bool inspected)
+    {
+        const auto receipt = data["gents_reordered"].toObject();
+        // queue-review returns SHA-256 of the exact request binding. An
+        // inspect by operation ID alone does not prove this was our move.
+        QByteArray binding;
+        for (const auto &byte : receipt["binding"].toArray()) {
+            const int value = byte.toInt(-1);
+            if (value < 0 || value > 255) { binding.clear(); break; }
+            binding.append(char(value));
+        }
+        const auto refusal = data["refused"].toString();
+        QString result;
+        if (data.size() == 1 && receipt["instance"] == instance && receipt["operation"] == operation &&
+            receipt["replacements"].toArray().size() == 2 && !receipt["commandId"].toString().isEmpty() &&
+            binding.size() == 32 && QCryptographicHash::hash(binding, QCryptographicHash::Sha256).toHex() == token.toLatin1()) {
+            result = "Move recorded. Both requests were replaced. This is not proof of delivery.";
+            if (inspected) result += " Receipt recovered. Nothing retried.";
+        } else if (!inspected && !refusal.isEmpty() && refusal != "unknown" && refusal != "busy") {
+            result = "Move refused: " + refusal + ". No retry sent.";
+        } else if (!inspected) {
+            status->setText("Checking the move receipt once. Nothing retried.");
+            fetch(this, QStringList{"inspect", operation} + guard, [this, operation, token](const QJsonObject &reply) {
+                resolveMove(operation, token, reply, true);
+            });
+            return;
+        } else {
+            result = "Move unconfirmed. Do not repeat it. Inspect this ID in Operations on the original desk.";
+        }
+        writing = false;
+        close->setEnabled(true);
+        rows->setEnabled(true);
+        refresh->setEnabled(true);
+        outcome->setText(result + "\nOperation: " + operation);
+        status->setText("Refresh to read the current queue. No previous position will be reused.");
+        if (QApplication::activeModalWidget() == this) refresh->setFocus();
     }
 
     void load()
@@ -881,6 +918,7 @@ private:
 
     const QJsonObject instance, scope;
     const bool queued;
+    const ReviewLog record;
     const QStringList guard, args;
     GentsFind *find;
     RequestMarks *marks = nullptr;
@@ -1771,7 +1809,7 @@ public:
         activation.bind(history, [this, writable, origin, record] {
             new Requests(this, instance, scope, encoded(), Requests::History, writable, origin, record);
         });
-        activation.bind(queue, [this, writable] { new Requests(this, instance, scope, encoded(), Requests::Queue, writable); });
+        activation.bind(queue, [this, writable, record] { new Requests(this, instance, scope, encoded(), Requests::Queue, writable, {}, record); });
         activation.bind(questions, [this, preview] { new Questions(this, instance, scope, preview); });
         connect(inbox, &QPushButton::clicked, this, [this, preview] { showGentsInbox(this, instance, preview); });
         connect(rows, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *row) {
