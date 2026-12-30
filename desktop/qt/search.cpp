@@ -514,8 +514,8 @@ public:
         query->setObjectName("searchQuery");
         query->setAccessibleName("Search local tasks and spaces");
         query->setText(filter.query);
-        query->selectAll();
         returning = filter.position;
+        if (!returning) query->selectAll();
         auto *top = new QHBoxLayout;
         top->addWidget(query, 1);
         refresh->setObjectName("searchRefresh");
@@ -666,7 +666,10 @@ public:
         query->installEventFilter(this);
         rows->installEventFilter(this);
         installListKeys(query, rows, keys);
-        connect(query, &QLineEdit::textChanged, this, &Search::filterRows);
+        connect(query, &QLineEdit::textChanged, this, [this] {
+            blurredRange.reset();
+            filterRows();
+        });
         connect(rows, &QTreeWidget::currentItemChanged, this, &Search::selectRow);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Search::selectRow);
         if (!linked.isEmpty()) {
@@ -690,13 +693,20 @@ public:
             if (activation.composing()) return;
             if (loaded) {
                 selectedSpace = space->currentData().toString();
-                if (this->linked.isEmpty() && !returning) returning = returnPoint().position;
+                if (this->linked.isEmpty() && !returning) returning = position();
             }
             loadInventory(recent, names, selectedSpace);
         };
         connect(refresh, &QPushButton::clicked, this, load);
         query->setFocus();
         open();
+        // Opening a dialog can select the whole initial field. Restore
+        // synchronously after that, never from a delayed inventory reply.
+        if (returning) {
+            const auto [anchor, caret] = returning->range;
+            if (anchor == caret) query->setCursorPosition(caret);
+            else query->setSelection(anchor, caret - anchor);
+        }
         load();
     }
 
@@ -790,6 +800,12 @@ private:
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        // A click on Jump or Down into results can clear the line edit's
+        // selection before the visit is accepted. Keep its direction too.
+        if (object == query) {
+            if (event->type() == QEvent::FocusOut) blurredRange = queryRange();
+            if (event->type() == QEvent::FocusIn) blurredRange.reset();
+        }
         if (activation.filter(object, event)) return true;
         if (activation.composing() || event->type() != QEvent::KeyPress) return false;
         const auto *key = static_cast<QKeyEvent *>(event);
@@ -828,17 +844,31 @@ private:
                 SearchFilter::Kind(kind->currentIndex())};
     }
 
+    SearchFilter::QueryRange queryRange() const
+    {
+        if (blurredRange) return *blurredRange;
+        const int caret = query->cursorPosition();
+        if (!query->hasSelectedText()) return {caret, caret};
+        const int start = query->selectionStart();
+        return {caret == start ? query->selectionEnd() : start, caret};
+    }
+
+    SearchFilter::Position position() const
+    {
+        return {current, TreePlace::capture(rows), queryRange()};
+    }
+
     SearchFilter returnPoint() const
     {
         auto point = scope();
-        point.position = SearchFilter::Position{current, TreePlace::capture(rows)};
+        point.position = position();
         return point;
     }
 
     void readProcesses()
     {
         if (rows->currentItem())
-            returning = SearchFilter::Position{current, TreePlace::capture(rows)};
+            returning = position();
         requested = true;
         scan->setEnabled(false);
         for (auto *entry : std::as_const(tasks))
@@ -1103,6 +1133,7 @@ private:
     QLabel *coverage = new QLabel;
     QObject *processLookup = nullptr;
     bool requested = false, hasNames = false;
+    std::optional<SearchFilter::QueryRange> blurredRange;
     std::optional<SearchFilter::Position> returning;
     const QJsonObject owner;
     QString revision;

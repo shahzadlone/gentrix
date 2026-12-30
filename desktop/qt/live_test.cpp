@@ -13430,6 +13430,9 @@ private slots:
         query->setText("Bench");
         QTRY_VERIFY(go->isEnabled());
         dialog->findChild<QComboBox *>("searchKind")->setCurrentText("Empty spaces");
+        query->setSelection(4, -3);
+        QTest::keyClick(query, Qt::Key_Down);
+        QTRY_VERIFY(rows->hasFocus());
         rows->setCurrentItem(rows->topLevelItem(2));
         const auto choice = rows->currentItem()->text(1);
         rows->scrollToItem(rows->topLevelItem(10), QAbstractItemView::PositionAtTop);
@@ -13471,6 +13474,9 @@ private slots:
         rows->setFont(font);
         QTRY_VERIFY(go->isEnabled());
         QCOMPARE(query->text(), "Bench");
+        QVERIFY(query->hasFocus());
+        QCOMPARE(query->selectedText(), "enc");
+        QCOMPARE(query->cursorPosition(), 1);
         QCOMPARE(rows->topLevelItem(0)->text(1), "Bench");
         QCOMPARE(rows->currentItem()->text(1), choice);
         QVERIFY(preview->toPlainText().contains(space));
@@ -13480,12 +13486,20 @@ private slots:
         QVERIFY(!rows->viewport()->rect().intersects(rows->visualItemRect(rows->currentItem())));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".search-return.png", "PNG"));
+        QTest::keyClicks(query, "at");
+        QCOMPARE(query->text(), "Bath");
         QTest::keyClick(dialog, Qt::Key_Escape);
         resume();
         show();
+        // A cancelled edit did not change the saved range. Editing before
+        // the new inventory arrives must not restore it again on completion.
+        QCOMPARE(query->selectedText(), "enc");
         query->setText("Bench 1");
         query->setText("Bench"); // user input wins even before the model arrives
+        query->setCursorPosition(2);
         QTRY_VERIFY(go->isEnabled());
+        QCOMPARE(query->cursorPosition(), 2);
+        QVERIFY(!query->hasSelectedText());
         QCOMPARE(rows->currentItem()->text(1), "Bench");
         QTest::keyClick(dialog, Qt::Key_Escape);
         resume();
@@ -13714,6 +13728,7 @@ private slots:
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".all-tabs.png", "PNG"));
         query->setFocus();
+        query->setCursorPosition(2);
         QTest::keyClick(query, Qt::Key_Return);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -13736,6 +13751,10 @@ private slots:
         preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
         QTRY_VERIFY(pane->count() == 2 && preview->toPlainText().contains(panes[3]));
         QCOMPARE(query->text(), "Twin");
+        QCOMPARE(query->cursorPosition(), 2);
+        QVERIFY(!query->hasSelectedText());
+        QTest::keyClicks(query, "-");
+        QCOMPARE(query->text(), "Tw-in");
         QCOMPARE(dialog->findChild<QComboBox *>("searchSpace")->currentText(), "Other");
         QTest::keyClick(query, Qt::Key_Escape);
         desk->activateWindow();
@@ -15732,6 +15751,7 @@ private slots:
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".process-search.png", "PNG"));
         QVERIFY(origin->isVisible() && !desk->findChild<QWidget *>(panes[2]));
+        query->setSelection(1, 2);
         QTest::mouseClick(jump, Qt::LeftButton);
         QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
         auto *observer = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
@@ -15746,7 +15766,10 @@ private slots:
         QCOMPARE(kind->currentText(), "Processes");
         QCOMPARE(dialog->findChild<QComboBox *>("searchSpace")->currentText(), "Group");
         QCOMPARE(dialog->findChild<QComboBox *>("searchState")->currentText(), "Open");
-        QCOMPARE(dialog->findChild<QLineEdit *>("searchQuery")->text(), "HEAD");
+        query = dialog->findChild<QLineEdit *>("searchQuery");
+        QCOMPARE(query->text(), "HEAD");
+        QCOMPARE(query->selectedText(), "EA");
+        QCOMPARE(query->cursorPosition(), 3);
         QVERIFY(!dialog->findChild<QPushButton *>("searchJump")->isEnabled());
         scan = dialog->findChild<QPushButton *>("searchScan");
         QVERIFY(scan->isEnabled() && scan->text() == "Read processes");
