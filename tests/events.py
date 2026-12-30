@@ -155,13 +155,14 @@ class Events(LocalDesk):
             self.assertNotIn(secret, json.dumps([sample['scope'], sample['examples']]))
         examples = sample['examples']
         self.assertTrue({'tab.inspect','pane.transfer','program.wait','program.exit','run.processes','task.resolve',
+                         'storage.stage','journal.status',
                          'pane.history','pane.retention','events.subscribe','output.wait','program.reports'} <= examples.keys())
         self.assertTrue({'terminal.input','terminal.resize','tab.end','pane.close','run.open','run.stop',
                          'viewport.release'}.isdisjoint(examples))
         for name, example in examples.items():
             program, *command = shlex.split(example['command'])
             self.assertEqual(program, 'gentrix')
-            self.assertIn(command[0], ['describe', 'address', 'health', 'footprint', 'cache', 'pending', 'projects', 'temporary', 'gents',
+            self.assertIn(command[0], ['describe', 'address', 'health', 'storage', 'journal', 'footprint', 'cache', 'pending', 'projects', 'temporary', 'gents',
                                        'events', 'jobs', 'memory', 'pressure', 'reports', 'retention', 'evidence', 'history', 'output-cursor', 'wait',
                                        'park-review', 'move-pane-review'])
             if '--target' in command:
@@ -193,6 +194,10 @@ class Events(LocalDesk):
         self.cli('open', failure='StorageBlocked')
         blocked = json.loads(self.cli(*args))
         self.assertNotIn('project.inspect', blocked['examples'])
+        self.assertNotIn('journal.status', blocked['examples'])
+        storage = shlex.split(blocked['examples']['storage.stage']['command'])
+        self.assertEqual(storage, ['gentrix', 'storage', '--explain', *guard])
+        self.assertEqual(json.loads(self.cli(*storage[1:])), {'storage': {'fault': 'access', 'stage': 'request'}})
         for name in ('gents.read', 'gents.inbox'):
             self.assertEqual(blocked['examples'][name], desk['examples'][name])
         self.assertNotIn('gents.origin', blocked['examples'])
@@ -222,9 +227,10 @@ class Events(LocalDesk):
                     self.assertIn(options[0], ('list', 'inbox'))
                     self.assertEqual(tuple(options[1:]), guard)
                     continue
-                self.assertIn(command, ['describe', 'health', 'footprint', 'cache', 'pending',
+                self.assertIn(command, ['describe', 'health', 'storage', 'journal', 'footprint', 'cache', 'pending',
                                         'projects', 'temporary', 'events', 'resources', 'memory', 'pressure', 'build-gate'])
-                self.assertEqual(tuple(options), ('--redacted', *guard) if command == 'health' else guard)
+                flags = {'health': ('--redacted',), 'storage': ('--explain',)}
+                self.assertEqual(tuple(options), (*flags.get(command, ()), *guard))
 
         check(home, False)
         check(named, True, *guard)

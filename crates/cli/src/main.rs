@@ -124,7 +124,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix search-output [--space ID] [--state open|parked|ended] [--recent 1..64] [--layout REV] [--instance BOOT KEEPER]\n\
       literal case-sensitive text on stdin, no newline; returns positions without text\n\
-  gentrix tabs [--instance BOOT KEEPER] | parked [--instance BOOT KEEPER] | saved | storage [--explain] | journal\n\
+  gentrix tabs [--instance BOOT KEEPER] | parked [--instance BOOT KEEPER] | saved [--instance BOOT KEEPER]\n\
+  gentrix storage [--explain] [--instance BOOT KEEPER] | journal [--instance BOOT KEEPER]\n\
   gentrix describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix diagnostics review DIRECTORY | diagnostics save DIRECTORY REVIEW  (offline; reviewed redacted JSON on stdin)\n\
@@ -469,6 +470,9 @@ fn run() -> io::Result<()> {
             | "finish-review"
             | "finish"
             | "health"
+            | "storage"
+            | "journal"
+            | "saved"
             | "footprint"
             | "cache"
             | "events"

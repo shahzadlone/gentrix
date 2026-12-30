@@ -142,6 +142,14 @@ fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> O
             format!("health --redacted {owner}"),
             "Count-only report. No upload.",
         ),
+        "storage.stage" => (
+            format!("storage --explain {owner}"),
+            "Last reported fault on this keeper's node. No disk check or receipt lookup.",
+        ),
+        "journal.status" => (
+            format!("journal {owner}"),
+            "Remaining capacity on this keeper. The counts overlap. No slot is reserved.",
+        ),
         "build.gate" if scope.is_none() => (
             format!("build-gate {owner}"),
             "Inspect only. No command is started, queued or resumed.",

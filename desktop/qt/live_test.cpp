@@ -6846,6 +6846,21 @@ private slots:
         QVERIFY(copy->isEnabled());
         QVERIFY(details->toPlainText().contains("gentrix gents inbox --instance"));
         QVERIFY(!details->toPlainText().contains("my-private-purpose"));
+        query->setText("journal.status");
+        scope->click();
+        const auto owner = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8())
+                               .object()["instance"].toObject();
+        const auto pin = "--instance " + owner["boot"].toString() + " " + owner["keeper"].toString();
+        QVERIFY(copy->isEnabled());
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), "gentrix journal " + pin);
+        query->setText("storage.stage");
+        QVERIFY(copy->isEnabled());
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), "gentrix storage --explain " + pin);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".methods-storage.png", "PNG"));
         query->setText("run.resources");
         QVERIFY(copy->isEnabled());
         QVERIFY(details->toPlainText().contains(panes[2]));
@@ -6856,7 +6871,6 @@ private slots:
         QCOMPARE(json["capability"].toString(), QString("run.resources"));
         dialog->resize(555, 505);
         QTRY_VERIFY(copy->isVisibleTo(dialog));
-        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".methods.png", "PNG"));
         copy->click();

@@ -602,6 +602,29 @@ os.write(1, b'finished')
         review(raw, 'Conflict')
         self.cli('list', failure='cannot connect')
 
+    def test_storage_reads_pin_the_live_keeper_not_the_saved_one(self):
+        pane = self.cli('open', '--operation', OP, '--', '/bin/cat')
+        original = self.status(pane)['target']['instance']
+        guard = ('--instance', original['boot'], original['keeper'])
+        reads = [('storage',), ('storage', '--explain'), ('saved',), ('journal',)]
+        saved = json.loads(self.cli('saved'))
+        self.assertEqual(saved['evidence'], 'same_keeper')
+        self.restart()
+        for args in reads:
+            self.assertEqual(self.cli(*args, *guard), self.cli(*args))
+            self.cli(*args, '--instance', '2' * 32, original['keeper'], failure='Stale')
+        self.restart(cold=True)
+        current = json.loads(self.cli('describe'))['instance']
+        self.assertNotEqual(original, current)
+        for args in reads:
+            self.assertEqual(json.loads(self.cli(*args, *guard, failure='Stale')), {'refused': 'stale'})
+        after = json.loads(self.cli('saved', '--instance', current['boot'], current['keeper']))
+        self.assertEqual(after, dict(saved, evidence='interrupted'))
+        self.assertEqual(json.loads(self.cli('list')), [])
+        stop(self.node)
+        for args in reads:
+            self.cli(*args, *guard, failure='cannot connect')
+
     def test_health_comparison_and_redaction_never_rearm_or_identify_work(self):
         initial = json.loads(self.cli('health'))
         owner = initial['instance']

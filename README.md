@@ -328,6 +328,8 @@ The CLI can export the same reviewed report offline. Keep the redacted JSON from
 
 `gentrix storage --explain` adds the stage at which this node first blocked storage, when known. **Data health** and `gentrix health --redacted` include the same category (`storageStage`), not file paths or error logs. Older nodes may omit it. A late response does not restore write access. After repair restart **only the node**, not the keeper.
 
+In **Show operation**, search for `storage.stage` to copy a fault check for the current keeper. It reads the node’s last report, not the disk. Search for `journal.status` to check remaining operation capacity while storage is available. Append `--instance BOOT KEEPER` to `storage`, `storage --explain`, `journal` or `saved` to reject a replacement keeper. The IDs identify the live keeper answering the query, not the one in a saved layout. Restarting just the node keeps the same IDs.
+
 - `runtime` means the pinned storage kit could not be loaded. `open` means opening or verifying private state failed. Check the original mount, permissions, free space and competing writers.
 - `startup_deadline` means startup checks exceeded the wait for rescue access. This does not establish corruption. Check whether the volume and installation are responsive.
 - `request`, `request_deadline` or `worker_stopped` indicate a storage request failure, a missing reply by the deadline or a lost worker. Check the operation ID after repair; a missing reply is not permission to repeat the action.
