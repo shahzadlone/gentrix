@@ -120,7 +120,7 @@ class Idle(LocalDesk):
                 self.fail(f'post-eviction descriptors or threads: {current} != {baseline}')
             time.sleep(.01)
 
-    def measure(self, rows, viewers):
+    def measure(self, rows, viewers, phase='idle', step=None):
         groups = {name: [proc] for name, proc in self.services.items()}
         groups['children'] = [Path(f"/proc/{row['pid']}") for row in rows]
         if viewers:
@@ -128,7 +128,13 @@ class Idle(LocalDesk):
         # Leave the actual timed interval free of RPCs and /proc memory walks.
         wakeups = sched_enabled()
         before = {name: counters(paths, wakeups) for name, paths in groups.items()}
-        time.sleep(.25)
+        steps = 32 if step else 0
+        start = time.monotonic()
+        for i in range(steps):
+            step(i)
+            time.sleep(max(0, start + (i + 1) * .25 / steps - time.monotonic()))
+        if not steps:
+            time.sleep(.25)
         after = {name: counters(paths, wakeups) for name, paths in groups.items()}
         result = {}
         for name, paths in groups.items():
@@ -141,8 +147,64 @@ class Idle(LocalDesk):
             delta.setdefault('wakeups', None)
             result[name] = dict(memory(paths), **delta, intervalNs=stop - start, threads=len(threads),
                                 descriptors=sum(len(os.listdir(proc / 'fd')) for proc in paths))
-        print(json.dumps(dict(ptys=len(rows), viewers=len(viewers), historyRowsEach=128,
+        print(json.dumps(dict(phase=phase, steps=steps, ptys=len(rows), viewers=len(viewers), historyRowsEach=128,
                               ipSockets='denied', processes=result)), flush=True)
+
+    def test_directional_io(self):
+        # Keep the same child, writer, geometry and history. The side pipes
+        # drive output without PTY input and confirm input without PTY echo.
+        for name in ('render', 'received'):
+            os.mkfifo(self.root / name)
+        drive, ack = [os.open(self.root / name, os.O_RDWR | os.O_NONBLOCK) for name in ('render', 'received')]
+        self.addCleanup(os.close, drive)
+        self.addCleanup(os.close, ack)
+        pane = self.cli('open', '--grid', '80x24', '--', '/usr/bin/python3', '-c', r'''
+import os, select, tty
+tty.setraw(0)
+render = os.open('render', os.O_RDONLY)
+received = os.open('received', os.O_WRONLY)
+os.write(1, b'fixed row\r\n' * 151 + b'idle-ready')
+while True:
+    for fd in select.select([0, render], [], [])[0]:
+        c = os.read(fd, 1)
+        if fd == 0:
+            os.write(received, c)
+        else:
+            os.write(1, b'\rredraw-' + c + b'  ')
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'idle-ready')
+        before = self.status(pane)
+        target = before['target']
+        self.assertEqual(self.retention(target)['historyRows'], 128)
+        self.evict(target)
+        self.measure([before], [], 'raw-detached')
+        fd, writer = self.attach(pane)
+        until(fd, b'idle-ready')
+        viewers = [Path(f'/proc/{writer.pid}')]
+        def input_only(i):
+            byte = bytes([65 + i])
+            os.write(fd, byte)
+            self.assertEqual(until(ack, byte), byte)
+        def output_only(i):
+            byte = bytes([65 + i])
+            os.write(drive, byte)
+            until(fd, b'redraw-' + byte)
+        input_only(0)
+        row = self.status(pane)
+        self.assertEqual(row['frame'], before['frame'])
+        quiet = self.retention(target)
+        self.measure([row], viewers, 'raw-writer')
+        self.measure([row], viewers, 'input-no-echo', input_only)
+        self.assertEqual(self.status(pane), row)
+        self.assertEqual(self.retention(target), quiet)
+        self.measure([row], viewers, 'output-only', output_only)
+        active = self.retention(target)
+        self.assertEqual(int(active['parsed']) - int(quiet['parsed']), 32 * len(b'\rredraw-A  '))
+        self.assertEqual(active['historyRows'], 128)
+        self.assertFalse(active['historyGap'] or active['replyGap'])
+        self.assertEqual(self.status(pane), dict(row, frame=active['frame']))
+        os.write(fd, b'\x1d')
+        self.assertEqual(writer.wait(timeout=3), 0)
 
     def test_idle_matrix(self):
         panes = []

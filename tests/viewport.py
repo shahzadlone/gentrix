@@ -7,7 +7,7 @@ import socket
 import struct
 import unittest
 
-from runtime import LocalDesk, until
+from runtime import LocalDesk, stop, until
 
 
 def mouse(epoch, action, button, col, row, mods=0, x=0, y=0):
@@ -757,6 +757,87 @@ os.write(1, b'noise\n'*1500 + b'drained\n')
             self.assertEqual((end['eof'], end['exit']), (True, 0))
         os.write(fd, b'\x1d')
         self.assertEqual(writer.wait(timeout=3), 0)
+
+    def test_parked_parser_finishes_a_palette_change_across_cache_release_and_node_restart(self):
+        for name in ('advance', 'reply'):
+            os.mkfifo(self.root / name)
+        gate, reply = [os.open(self.root / name, os.O_RDWR | os.O_NONBLOCK) for name in ('advance', 'reply')]
+        self.addCleanup(os.close, gate)
+        self.addCleanup(os.close, reply)
+        pane = self.cli('open', '--grid', '30x3', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+out = os.open('reply', os.O_WRONLY)
+gate = os.open('advance', os.O_RDONLY)
+def report():
+    os.write(1, b'\x1b[6n')
+    data = bytearray()
+    while not data.endswith(b'R'):
+        data += os.read(0, 1)
+    os.write(out, data)
+os.write(1, ('\x1b]4;1;#123456\x07\x1b[31mold界\x1b[m\r\nplain\r\n'
+             '\x1b[31mink界\x1b[m\r\ncaret界\x1b[?1h\x1b[?2004h\x1b[6 q').encode())
+report()
+os.read(gate, 1)
+os.write(1, b'\x1b]4;1;#42')
+os.read(gate, 1)
+os.write(1, b'8ace\x07')
+report()
+assert os.read(0, 1) == b'!'
+''')
+        query = b'\x1b[3;8R'
+        self.assertEqual(until(reply, b'R'), query)
+        original = self.status(pane)
+        target = original['target']
+        view = self.connect_view(target, mapped=True)
+        cut, rows = view()
+        self.assertEqual(cut['cursor'], dict(row=2, column=7, utf16=6))
+        self.assertEqual(cut['modes'], dict(applicationCursor=True, bracketedPaste=True,
+                                            alternate=False, cursorShape=1))
+        self.assertEqual(rows[1], ('ink界', 0, [(0, 4, 0x123456, 0xffffffff, 0)], [(3, 2, 1)]))
+        def history():
+            rpc, _ = self._connect(target, ['pane.history', 'pane.styled', 'viewport.cells'])
+            return lambda frame: rpc(history=dict(target=target, frame=frame, start=0, count=1, styled=True))
+        before = history()
+        old = before(cut['frame'])['history']['rows']
+        self.assertEqual(old, [dict(text='old界', wrapped=False, paint=[[0, 4, 0x123456, 0xffffffff, 0]], spans=[[3, 2, 1]])])
+        # Park between the halves of an OSC 4 color value. Wait on parsed
+        # bytes, not on the visible effect of a still-unfinished sequence.
+        cursor = json.loads(self.cli('output-cursor', pane))['resume']
+        os.write(gate, b'a')
+        progress = json.loads(self.cli('wait-output', pane, '3', '--after', cursor))
+        self.assertEqual(int(progress['newBytes']), len(b'\x1b]4;1;#42'))
+        tab = json.loads(self.cli('address', pane))['tab']
+        hold = json.loads(self.cli('park', tab, '1', 'unlimited'))['changed']['hold']
+        held, same = view()
+        self.assertEqual((same, held['cursor'], held['modes']), (rows, cut['cursor'], cut['modes']))
+        self.assertEqual(before(held['frame'])['history']['rows'], old)
+        sample = json.loads(self.cli('retention', pane))
+        self.cli('release-cache', pane, sample['cachedFrame'], sample['evictions'], '--target', json.dumps(target))
+        stop(self.node)
+        os.write(gate, b'b')
+        self.assertEqual(until(reply, b'R'), query)
+        self.node = self.service('gentrix-node')
+        self.cli('send', pane, data=b'wrong', failure='Busy')
+        self.cli('resize', pane, '80', '25', failure='Busy')
+        after = history()
+        self.assertEqual(after(held['frame']), {'refused': 'gap'})
+        fresh = self.connect_view(target, mapped=True)
+        advanced, visible = fresh(held['frame'])
+        self.assertIsNone(advanced['base'])
+        self.assertEqual((advanced['cursor'], advanced['modes']), (cut['cursor'], cut['modes']))
+        self.assertEqual(visible, dict(rows) | {1: ('ink界', 0, [(0, 4, 0x428ace, 0xffffffff, 0)], [(3, 2, 1)])})
+        updated = after(advanced['frame'])['history']['rows']
+        self.assertEqual(updated, [dict(old[0], paint=[[0, 4, 0x428ace, 0xffffffff, 0]])])
+        current = self.status(pane)
+        for key in ('target', 'pid', 'grants', 'size'):
+            self.assertEqual(current[key], original[key])
+        self.cli('recover', tab, '2', hold['operation'])
+        self.assertEqual(self.status(pane), current)
+        self.assertEqual(fresh(), (advanced, visible))
+        self.assertEqual(after(advanced['frame'])['history']['rows'], updated)
+        self.cli('send', pane, data=b'!')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
 
     def test_cold_viewport_preserves_history_progress_and_rebases_after_idle(self):
         os.mkfifo(self.root / 'ready')
