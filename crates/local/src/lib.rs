@@ -869,6 +869,10 @@ impl Channel {
         {
             sample.managed = None;
         }
+        let interruptions = supports("run.interruptions");
+        if !interruptions && let Outcome::Tabs { unavailable, .. } = &mut outcome {
+            unavailable.clear();
+        }
         let incompatible = |layout: &Layout| {
             (layout.retired.is_some() && !supports("pane.transfer"))
                 || (!layout.closed.is_empty() && !supports("pane.close"))
@@ -883,15 +887,19 @@ impl Channel {
             Outcome::Tabs { layout, .. } => incompatible(layout),
             Outcome::Destinations { layout, .. } => incompatible(layout),
             Outcome::Saved(Some(saved)) => incompatible(&saved.layout),
-            Outcome::Observation(s) => incompatible(&s.layout),
+            Outcome::Observation(s) => {
+                incompatible(&s.layout)
+                    || (!interruptions && s.programs.iter().any(|p| p.owner_loss.is_some()))
+            }
             Outcome::Events { events, .. } => {
                 let arrange = supports("pane.arrange");
                 let transfer = supports("pane.transfer");
                 let stop = supports("run.stop");
                 let close = supports("pane.close");
                 let emergency = supports("run.emergency");
-                (!arrange || !transfer || !stop || !close || !emergency)
+                (!arrange || !transfer || !stop || !close || !emergency || !interruptions)
                     && events.iter().any(|e| match e.activity {
+                        Activity::Program(p) => !interruptions && p.owner_loss.is_some(),
                         Activity::Rearranged { .. } => !arrange,
                         Activity::Transferred { .. } => !transfer,
                         Activity::Signal { .. } => !stop,
@@ -1036,6 +1044,7 @@ impl Peer {
                     s.as_str(),
                     "storage.temporary"
                         | "run.managed"
+                        | "run.interruptions"
                         | "operation.finish"
                         | "shell.directory"
                         | "shell.split_directory"

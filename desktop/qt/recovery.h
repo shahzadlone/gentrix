@@ -3,6 +3,7 @@
 #include "search.h"
 
 QString savedThrough(const QJsonObject &checkpoint);
+void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &program);
 void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate = {});
 struct RecoveryLaunch {
     QJsonObject instance;

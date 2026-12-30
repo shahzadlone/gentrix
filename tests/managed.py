@@ -199,6 +199,72 @@ time.sleep(15)
         self.kill_unit('owner', first['target'], [owner])
         return first, second
 
+    def test_interruptions_survive_node_restart_without_rewriting_layout(self):
+        pane = self.launch('--', '/bin/cat')
+        other = self.cli('open', '--', '/bin/cat')
+        before = self.status(pane)
+        owner = json.loads(self.cli('memory', pane))['managed']['ownerPid']
+        tab, neighbor = [json.loads(self.cli('address', p))['tab'] for p in (pane, other)]
+        current = json.loads(self.cli('events', '--tab', tab))
+        sibling = json.loads(self.cli('events', '--tab', neighbor))
+        checkpoint = json.loads(self.cli('saved'))
+        old = events.Events.connect(self, ['tab.inspect', 'events.subscribe'])
+        self.kill_unit('owner', before['target'], [owner])
+        page = json.loads(self.cli('events', '--after', current['resume'], '--wait', '3000', '--explain'))
+        event, = page['events']
+        self.assertEqual(event['tab'], tab)
+        observation = event['activity']['program']
+        self.assertEqual(observation['target'], before['target'])
+        self.assertIsNone(observation['exit'])
+        self.assertFalse(observation['eof'])
+        loss = observation['ownerLoss']
+        self.assertLessEqual(int(loss['lastContactMs']), int(loss['observedMs']))
+        explanation, = page['explanations']
+        self.assertIn('owner unavailable', explanation['title'])
+        self.assertIn('Output unknown', explanation['scope'])
+        self.assertEqual(json.loads(self.cli('events', '--after', sibling['resume']))['events'], [])
+        self.assertNotIn('unavailable', old(tabs={})['tabs'])
+        self.assertEqual(old(observe={'tab': tab}), {'refused': 'unsupported'})
+        self.assertEqual(old(events=dict(after=current['snapshot']['cursor'], millis=0)), {'refused': 'unsupported'})
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        after = json.loads(self.cli('events', '--tab', tab))
+        self.assertEqual(after['snapshot']['layout'], current['snapshot']['layout'])
+        self.assertEqual(after['snapshot']['programs'], [observation])
+        self.assertEqual(json.loads(self.cli('tabs'))['unavailable'], [observation])
+        self.assertEqual(json.loads(self.cli('saved')), checkpoint)
+        self.assertEqual(json.loads(self.cli('events', '--after', page['resume']))['events'], [])
+
+    def test_loss_after_exit_keeps_observed_result(self):
+        pane = self.launch('--', '/bin/sh', '-c', 'exit 22')
+        final = json.loads(self.cli('wait', pane, '3'))
+        owner = json.loads(self.cli('memory', pane))['managed']['ownerPid']
+        snap = json.loads(self.cli('events'))
+        self.kill_unit('owner', final['target'], [owner])
+        event, = json.loads(self.cli('events', '--after', snap['resume'], '--wait', '3000'))['events']
+        last = event['activity']['program']
+        self.assertEqual((last['exit'], last['eof']), (22, True))
+        self.assertIn('ownerLoss', last)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
+    def test_original_pane_keeps_recovery_and_neighbor_draft(self):
+        pane = self.launch('--', '/bin/sh', '-c', 'echo ready-to-interrupt; exec /bin/cat')
+        neighbor = self.cli('split', pane, 'right', '1', '--', '/usr/bin/python3', '-c',
+                            'print(input()[::-1], flush=True); input()')
+        address = json.loads(self.cli('address', pane))
+        owner = json.loads(self.cli('memory', pane))['managed']['ownerPid']
+        other = self.status(neighbor)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(os.environ['GENTRIX_QT_CAPTURE']).resolve()))
+        ui = sp.Popen([BIN / 'gentrix-qt-test', '--owner-loss', json.dumps(address), neighbor],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(stop, ui)
+        until(ui.stdout.fileno(), b'owner-visible')
+        self.kill_unit('owner', address['target'], [owner])
+        output = ui.communicate(timeout=20)[0]
+        self.assertEqual(ui.returncode, 0, output.decode())
+        survivor, = json.loads(self.cli('list'))['partial_inventory']['live']
+        self.assertEqual((other['pid'], other['target']), (survivor['pid'], survivor['target']))
+
     def test_owner_loss_never_invents_an_exit(self):
         first, second = self.lose_owner()
         a, b = [s['target']['pane'] for s in (first, second)]

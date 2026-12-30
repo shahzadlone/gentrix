@@ -419,6 +419,7 @@ impl Owner {
             size: self.size,
             exit: self.exit,
             eof: self.eof,
+            owner_loss: None,
         };
         match &self.feed {
             Some(Reporter::Desk(feed)) => feed.program(program),

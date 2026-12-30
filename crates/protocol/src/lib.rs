@@ -832,6 +832,8 @@ pub enum Outcome {
     Tabs {
         layout: Layout,
         now_ms: Revision,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        unavailable: Vec<Program>,
     },
     Storage {
         fault: Option<StorageFault>,

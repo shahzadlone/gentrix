@@ -8,6 +8,7 @@
 
 class KeyTable;
 class QAction;
+struct Ticket;
 
 // A platform commit can arrive at the new focus object after reset. Once an
 // unfinished composition is cancelled, require a fresh start in this window.
@@ -31,4 +32,5 @@ void drainPane(QWidget *pane, std::function<void(bool)> done);
 void resumePane(QWidget *pane);
 // Only a failed stream with a verified prior target can be reconnected.
 void reconnectPane(QWidget *pane);
+void interruptPane(QWidget *pane, const Ticket &ticket, const QJsonObject &program);
 void commitPaneDivider(QWidget *pane);

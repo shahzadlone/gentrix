@@ -125,6 +125,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('run.resources', names)
         self.assertNotIn('run.memory', names)
         self.assertNotIn('run.managed', names)
+        self.assertNotIn('run.interruptions', names)
         self.cli('managed', '64', '96', '0', '--operation', runtime.OP, '--', '/bin/cat', failure='Unsupported')
         self.cli('inspect', runtime.OP, failure='Missing')
         self.assertNotIn('run.pressure', names)

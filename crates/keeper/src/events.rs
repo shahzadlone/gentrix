@@ -129,6 +129,31 @@ impl Feed {
         self.changed.notify_all();
     }
 
+    // Called under the desk lock for the same membership cut as Tabs. The
+    // journal survives event compaction; an unavailable owner never rebinds.
+    pub fn unavailable(&self) -> Vec<Program> {
+        self.journal
+            .lock()
+            .unwrap()
+            .programs
+            .values()
+            .filter_map(|(_, program)| program.owner_loss.map(|_| *program))
+            .collect()
+    }
+
+    pub fn owner_lost(&self, target: Target, loss: OwnerLoss) {
+        let mut journal = self.journal.lock().unwrap();
+        let (tab, program) = journal.programs.get_mut(&target.pane).unwrap();
+        if program.target != target || program.owner_loss.is_some() {
+            return;
+        }
+        program.owner_loss = Some(loss);
+        let (tab, last) = (*tab, *program);
+        journal.append(Some(tab), Activity::Program(last));
+        drop(journal);
+        self.changed.notify_all();
+    }
+
     pub fn program(&self, next: Program) {
         let mut journal = self.journal.lock().unwrap();
         let (tab, current) = journal.programs.get_mut(&next.target.pane).unwrap();

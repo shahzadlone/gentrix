@@ -179,11 +179,12 @@ pub(crate) fn start(
     let done = Arc::new((Mutex::new(Progress::default()), Condvar::new()));
     let notify = done.clone();
     let pidfd = Arc::downgrade(&handle);
+    let ready_ms = crate::desk::clock().ok();
     thread::Builder::new()
         .name("pty-supervisor".into())
         .spawn(move || {
             if published.recv().is_ok() {
-                observe(notices, target, &feed, &notify);
+                observe(notices, target, &feed, &notify, ready_ms);
             }
             drop(handle);
             drop(supervisor);
@@ -217,8 +218,15 @@ pub(crate) fn start(
     ))
 }
 
-fn observe(mut notices: OwnerPipe, target: Target, feed: &Feed, done: &Watch) {
+fn observe(
+    mut notices: OwnerPipe,
+    target: Target,
+    feed: &Feed,
+    done: &Watch,
+    mut last_contact_ms: Option<Revision>,
+) {
     while let Ok(notice) = notices.next_record::<Notice>() {
+        last_contact_ms = crate::desk::clock().ok();
         if let Some(program) = notice.program {
             if program.target != target {
                 break;
@@ -235,6 +243,13 @@ fn observe(mut notices: OwnerPipe, target: Target, feed: &Feed, done: &Watch) {
         progress.eof = notice.eof;
         done.1.notify_all();
     }
+    feed.owner_lost(
+        target,
+        OwnerLoss {
+            last_contact_ms,
+            observed_ms: crate::desk::clock().ok(),
+        },
+    );
     let mut progress = done.0.lock().unwrap();
     progress.offline = true;
     progress.followers.notify();

@@ -7,12 +7,22 @@ record!(EventCursor {
     tab: Option<TabId>,
     sequence: Revision
 });
-record!(Program {
-    target: Target,
-    size: Size,
-    exit: Option<i32>,
-    eof: bool
+record!(OwnerLoss {
+    last_contact_ms: Option<Revision>,
+    observed_ms: Option<Revision>,
 });
+
+/// Exit and EOF are positive observations, never inferred from owner loss.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Program {
+    pub target: Target,
+    pub size: Size,
+    pub exit: Option<i32>,
+    pub eof: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_loss: Option<OwnerLoss>,
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]

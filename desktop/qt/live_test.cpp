@@ -11030,6 +11030,74 @@ private slots:
         QTRY_VERIFY(!modal());
     }
 
+    void interruptedOwner()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto location = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        const auto task = location["task"].toString(), pane = location["target"].toObject()["pane"].toString();
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 690);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *writer = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        auto *leaf = desk->findChild<QWidget *>(pane);
+        auto *output = leaf->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(output->toPlainText().contains("ready-to-interrupt"));
+        QTRY_VERIFY(writer->testAttribute(Qt::WA_InputMethodEnabled));
+        writer->setFocus();
+        QTest::keyClicks(writer, "draft-before");
+        QTRY_VERIFY(writer->toPlainText().contains("draft-before"));
+        puts("owner-visible");
+        fflush(stdout);
+        auto *button = leaf->findChild<QPushButton *>("resumeInput");
+        QTRY_VERIFY(button->isVisible() && button->text() == "Recovery details…");
+        QVERIFY(writer->hasFocus() && writer->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(!output->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(output->toPlainText().contains("ready-to-interrupt"));
+        QVERIFY(leaf->findChild<QLabel *>("hint")->text().contains("Process state unknown"));
+        QTest::keyClicks(writer, "-after");
+        QTest::keyClick(writer, Qt::Key_Return);
+        QTRY_VERIFY(writer->toPlainText().contains("retfa-erofeb-tfard"));
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".interrupted-pane.png", "PNG"));
+        button->click();
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "ownerRecovery");
+        auto *card = modal();
+        auto *evidence = card->findChild<QPlainTextEdit *>("ownerEvidence");
+        QVERIFY(evidence->isReadOnly());
+        const auto facts = evidence->toPlainText();
+        QVERIFY(facts.contains(task) && facts.contains(pane) && facts.contains(location["target"].toObject()["run"].toString()));
+        QVERIFY(facts.contains("No exit observed") && facts.contains("Cause · Unknown") && !facts.contains("ready-to-interrupt"));
+        if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".owner-evidence.png", "PNG"));
+        card->findChild<QPushButton *>("ownerSavedText")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "savedOutput");
+        modal()->close();
+        QTRY_COMPARE(modal(), card);
+        card->close();
+        QTRY_VERIFY(!modal());
+        desk->findChild<QPushButton *>("openActivity")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskActivity");
+        auto *activity = modal();
+        auto *rows = activity->findChild<QTreeWidget *>("activityRows");
+        QTRY_COMPARE(rows->topLevelItemCount(), 2);
+        QCOMPARE(rows->topLevelItem(0)->data(0, Qt::UserRole).toString(), task);
+        QCOMPARE(rows->topLevelItem(0)->text(1), "Unknown");
+        QVERIFY(!activity->findChild<QPushButton *>("emergencyStop")->isEnabled());
+        QVERIFY(!activity->findChild<QPushButton *>("activityReports")->isEnabled());
+        activity->findChild<QPushButton *>("activityOutput")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "ownerRecovery");
+        QCOMPARE(modal()->findChild<QPlainTextEdit *>("ownerEvidence")->toPlainText(), facts);
+        modal()->close();
+        activity->close();
+        auto reopened = makeDesk({}, true);
+        reopened->show();
+        QTRY_VERIFY(reopened->findChild<QWidget *>(pane));
+        auto *view = reopened->findChild<QWidget *>(pane);
+        QTRY_COMPARE(view->findChild<QPushButton *>("resumeInput")->text(), "Recovery details…");
+        QVERIFY(!view->focusProxy()->testAttribute(Qt::WA_InputMethodEnabled));
+    }
+
     void managedResources()
     {
         const auto lost = QJsonDocument::fromJson(panes[1].toUtf8()).object();
@@ -15714,6 +15782,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "separateObserver"});
     if (test.panes.size() == 3 && test.panes.first() == "--build-warning")
         return QTest::qExec(&test, QStringList{app.applicationName(), "buildWarning"});
+    if (test.panes.size() == 3 && test.panes.first() == "--owner-loss")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedOwner"});
     if (test.panes.size() == 3 && test.panes.first() == "--managed-resources")
         return QTest::qExec(&test, QStringList{app.applicationName(), "managedResources"});
     if (test.panes.size() == 3 && test.panes.first() == "--build-resources")

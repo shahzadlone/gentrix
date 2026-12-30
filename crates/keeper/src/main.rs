@@ -221,6 +221,7 @@ impl Keeper {
                         size,
                         exit: None,
                         eof: false,
+                        owner_loss: None,
                     },
                 },
             );
@@ -410,6 +411,7 @@ impl Keeper {
                 let state = self.state.lock().unwrap();
                 return Ok(Outcome::Tabs {
                     layout: state.layout.clone(),
+                    unavailable: self.feed.unavailable(),
                     now_ms: desk::clock()?,
                 });
             }

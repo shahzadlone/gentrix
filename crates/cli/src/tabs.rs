@@ -20,8 +20,16 @@ fn duration(value: &str) -> io::Result<Option<u32>> {
         .ok_or_else(|| io::Error::other("expected 1..2147483647 seconds or unlimited"))
 }
 pub(super) fn tabs(client: &mut Client) -> io::Result<(Layout, Revision)> {
+    let (layout, now, _) = snapshot(client)?;
+    Ok((layout, now))
+}
+fn snapshot(client: &mut Client) -> io::Result<(Layout, Revision, Vec<Program>)> {
     match checked(client, Action::Tabs {})? {
-        Outcome::Tabs { layout, now_ms } => Ok((layout, now_ms)),
+        Outcome::Tabs {
+            layout,
+            now_ms,
+            unavailable,
+        } => Ok((layout, now_ms, unavailable)),
         _ => Err(invalid()),
     }
 }
@@ -186,7 +194,7 @@ fn report(
     mode: Listing<'_>,
     presentation: config::Presentation,
 ) -> io::Result<serde_json::Value> {
-    let (mut layout, mut now) = tabs(client)?;
+    let (mut layout, mut now, mut unavailable) = snapshot(client)?;
     let mut fault = storage(client)?;
     let mut interrupted = None;
     let focus = if matches!(mode, Listing::Desk { remember: true, .. }) {
@@ -202,6 +210,12 @@ fn report(
         };
     if matches!(mode, Listing::Parked) {
         layout.tabs.retain(|t| t.hold.is_some());
+        unavailable.retain(|p| {
+            layout
+                .tabs
+                .iter()
+                .any(|t| t.targets().any(|target| target == p.target))
+        });
     } else if layout.tabs.is_empty() && layout.spaces.is_empty() && fault.is_none() {
         match client.request(Action::Saved {})? {
             Outcome::Saved(Some(prior)) if prior.layout.instance != layout.instance => {
@@ -209,7 +223,7 @@ fn report(
             }
             // Another client may have created the first space or job between
             // observations. Its checkpoint is not an interrupted predecessor.
-            Outcome::Saved(Some(_)) => (layout, now) = tabs(client)?,
+            Outcome::Saved(Some(_)) => (layout, now, unavailable) = snapshot(client)?,
             Outcome::Saved(None) => {
                 if let Listing::Desk {
                     remember,
@@ -264,6 +278,9 @@ fn report(
         )
     {
         report["recoveryFocus"] = mark;
+    }
+    if !unavailable.is_empty() {
+        report["unavailable"] = serde_json::to_value(unavailable)?;
     }
     report["layout"] = serde_json::to_value(layout)?;
     report["nowMs"] = serde_json::to_value(now)?;

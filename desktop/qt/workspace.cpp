@@ -336,6 +336,11 @@ public:
     }
 
     QStringList members() const { return leaves.keys(); }
+    void interrupt(const Ticket &ticket, const QJsonObject &program)
+    {
+        if (auto *leaf = leaves.value(ticket.pane()))
+            interruptPane(leaf, ticket, program);
+    }
     void enableArrangement(bool enabled, bool otherTabs)
     {
         const bool allowed = enabled && !collapsed();
@@ -2465,7 +2470,8 @@ private:
         if (watcher)
             return;
         const auto id = keeper.toLatin1();
-        const int fd = gx_watch_layout(reinterpret_cast<const uint8_t *>(id.constData()), id.size(), revision);
+        const int fd = gx_watch_layout(reinterpret_cast<const uint8_t *>(id.constData()), id.size(), revision,
+                                       snapshot["unavailable"].toArray().size());
         if (fd < 0) {
             pauseUpdates();
             return;
@@ -3361,6 +3367,13 @@ private:
         for (const auto &id : cached.keys())
             if (!retainedIds.contains(id))
                 delete cached.take(id);
+        for (const auto &value : data["unavailable"].toArray()) {
+            const auto program = value.toObject(), target = program["target"].toObject();
+            const auto ticket = locate(layout, paneId(target));
+            if (ticket.task.isEmpty() || ticket.target != target || !program["ownerLoss"].isObject()) continue;
+            if (auto *page = byId.value(ticket.tab, cached.value(ticket.tab)))
+                page->interrupt(ticket, program);
+        }
         if (entering && select.isEmpty() && byId.contains(preferred))
             byId[preferred]->button->click();
         if ((first || entering) && active())

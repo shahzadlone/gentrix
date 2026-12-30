@@ -11,6 +11,7 @@
 #include "paint.h"
 #include "pointer.h"
 #include "rectangle.h"
+#include "recovery.h"
 #include "selection.h"
 #include "sizing.h"
 
@@ -154,6 +155,7 @@ public:
         connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &Terminal::clearTraces);
         connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, &Terminal::clearTraces);
         connect(resume, &QPushButton::clicked, this, [this] {
+            if (recovery) return recovery();
             if (frame.state == GX_ERROR)
                 reconnect();
             else
@@ -219,9 +221,20 @@ public:
             gx_close(view);
     }
 
+    void interrupted(const Ticket &ticket, const QJsonObject &program)
+    {
+        // A move changes the inspected placement, not the terminal identity.
+        const bool first = !recovery;
+        recovery = [this, ticket, program] { inspectOwnerLoss(window(), ticket, program); };
+        if (!first) return;
+        ownerMessage = program["exit"].isNull() ? "Owner unavailable · Process state unknown" : "Owner unavailable · Exit observed";
+        resetInput();
+        updateMode();
+    }
+
     void reconnect()
     {
-        if (frame.state != GX_ERROR || !frame.count)
+        if (recovery || frame.state != GX_ERROR || !frame.count)
             return;
         resetInput();
         // GX_ERROR disabled the old notifier. Keep the last cut and private
@@ -596,8 +609,8 @@ private:
         connect(notifier, &QSocketNotifier::activated, this, &Terminal::take);
     }
 
-    bool writable() const { return !observer && !draining && !maintenance && frame.state == GX_WRITER; }
-    bool canRequest() const { return !observer && (frame.state == GX_IDLE || frame.state == GX_RELEASED); }
+    bool writable() const { return !recovery && !observer && !draining && !maintenance && frame.state == GX_WRITER; }
+    bool canRequest() const { return !recovery && !observer && (frame.state == GX_IDLE || frame.state == GX_RELEASED); }
     bool acceptsInput() const
     {
         return writable() && !resetting && !review->isChecked() && hasFocus() && isVisible();
@@ -609,7 +622,9 @@ private:
             return;
         const bool updated = shown && *shown != frame.frame;
         QString state;
-        if (frame.state == GX_ERROR)
+        if (recovery)
+            state = "Owner unavailable";
+        else if (frame.state == GX_ERROR)
             state = "Offline";
         else if (frame.state == GX_FINISHED)
             state = "Finished";
@@ -635,10 +650,21 @@ private:
         if (!traceAllowed())
             clearTraces();
         const bool held = review->isChecked();
-        sizing->project(view, frame, held || bool(draining) || requesting);
+        sizing->project(view, frame, held || bool(draining) || requesting || bool(recovery));
         setAttribute(Qt::WA_InputMethodEnabled, writable() && !held);
         if (hasFocus())
             QGuiApplication::inputMethod()->update(Qt::ImEnabled);
+        if (recovery) {
+            status->setText("Interrupted");
+            deskStyle(status, "color: palette(window-text)");
+            resume->setText("Recovery details…");
+            resume->setToolTip("Inspect the original task without starting a process or requesting input");
+            resume->setEnabled(true);
+            resume->show();
+            setHint(ownerMessage + (frame.count ? " · Last known output" : ""));
+            notifyIndicator();
+            return;
+        }
         const bool disconnected = frame.state == GX_ERROR && frame.count;
         resume->setText(disconnected ? "Reconnect view" : frame.state == GX_IDLE ? "Request input" : "Resume input");
         resume->setToolTip(disconnected ? "Check the original terminal without requesting input or restarting the job" :
@@ -1636,6 +1662,8 @@ private:
     int shownRows = 0;
     QPoint shownCursor;
     QString explanation, preedit;
+    std::function<void()> recovery;
+    QString ownerMessage;
     QHash<quint64, quint16> down; // zero for local gestures with no guest release
     int preeditCursor = 0;
     uint64_t epoch = 0;
@@ -1748,6 +1776,11 @@ void commitPaneDivider(QWidget *pane)
 void reconnectPane(QWidget *pane)
 {
     static_cast<Terminal *>(pane->focusProxy())->reconnect();
+}
+
+void interruptPane(QWidget *pane, const Ticket &ticket, const QJsonObject &program)
+{
+    static_cast<Terminal *>(pane->focusProxy())->interrupted(ticket, program);
 }
 
 void resumePane(QWidget *pane)

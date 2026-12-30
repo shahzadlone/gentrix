@@ -66,7 +66,7 @@ typedef struct {
 
 // Owned one-shot socket: one byte invalidates the displayed layout. EOF means
 // subscription lost. Close after reading or to cancel without blocking the UI.
-int gx_watch_layout(const uint8_t *keeper, size_t len, uint64_t revision);
+int gx_watch_layout(const uint8_t *keeper, size_t len, uint64_t revision, size_t unavailable);
 
 // Pass the displayed parked Tab JSON. Returns an owned nonblocking socket or -1.
 // Read one JSON line (operation, members); to confirm within 60s write exactly

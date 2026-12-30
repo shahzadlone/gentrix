@@ -27,6 +27,60 @@ QString savedThrough(const QJsonObject &checkpoint)
         + (checkpoint["fallback"].toBool() ? " · Fallback: newer generation incomplete" : "");
 }
 
+void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &program)
+{
+    if (ticket.task.isEmpty() || ticket.target != program["target"] || !program["ownerLoss"].isObject()) return;
+    const auto loss = program["ownerLoss"].toObject();
+    auto *dialog = new QDialog(parent);
+    dialog->setObjectName("ownerRecovery");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle("Terminal owner unavailable · Local · Read only");
+    dialog->resize(690, 415);
+    auto *box = new QVBoxLayout(dialog);
+    auto *summary = new QLabel("The terminal connection was lost. Nothing was restarted or resent.");
+    summary->setWordWrap(true);
+    box->addWidget(summary);
+    auto *details = new QPlainTextEdit;
+    details->setReadOnly(true);
+    details->setTabChangesFocus(true);
+    details->setObjectName("ownerEvidence");
+    details->setAccessibleName("Last verified terminal evidence");
+    const auto code = program["exit"].toInteger();
+    const auto leader = program["exit"].isNull() ? QString("Unknown · No exit observed") :
+                        code < 0 ? QString("Signal %1").arg(-code) : QString("Exited (%1)").arg(code);
+    const auto instance = ticket.target["instance"].toObject();
+    auto time = [loss](const char *key) {
+        return loss[key].isString() ? loss[key].toString() + " ms since boot" : QString("Unknown");
+    };
+    details->setPlainText("Leader · " + leader + "\nOutput · " + (program["eof"].toBool() ? "Drained" : "Unknown") +
+        "\nCause · Unknown\nLast owner update · " + time("lastContactMs") + "\nLoss observed · " + time("observedMs") +
+        "\n\nTask · task:" + ticket.task + "\nSpace · " + ticket.space + "\nTab · " + ticket.tab + " · Revision " + ticket.revision +
+        "\nPane · " + ticket.pane() + "\nRun · " + ticket.target["run"].toString() + "\nAttempt · " + ticket.target["attempt"].toString() +
+        "\nKeeper · " + instance["keeper"].toString() + "\nBoot · " + instance["boot"].toString() +
+        "\n\nFiles and conversation history have not been checked. Verify pending operations and external effects before repeating work.");
+    box->addWidget(details);
+    auto *buttons = new QHBoxLayout;
+    auto *output = new QPushButton("Saved text…");
+    output->setObjectName("ownerSavedText");
+    output->setToolTip("Read separately saved text for this exact run. The keyring may prompt for access.");
+    auto *copy = new QPushButton("Copy task reference");
+    auto *close = new QPushButton("Close");
+    for (auto *button : {output, copy, close}) button->setAutoDefault(false);
+    buttons->addWidget(output);
+    buttons->addWidget(copy);
+    buttons->addStretch();
+    buttons->addWidget(close);
+    box->addLayout(buttons);
+    QObject::connect(output, &QPushButton::clicked, dialog, [dialog, ticket] {
+        inspectSavedOutput(dialog, ticket.task, ticket.target);
+    });
+    QObject::connect(copy, &QPushButton::clicked, dialog, [task = ticket.task] {
+        QApplication::clipboard()->setText("task:" + task);
+    });
+    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+    dialog->open();
+}
+
 namespace {
 
 class FocusReview final : public QDialog {

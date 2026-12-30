@@ -17,7 +17,13 @@ fn process(program: Program) -> String {
         Some(n) => format!("Exited ({n})"),
         None => "No exit observed".into(),
     };
-    let output = if program.eof { "drained" } else { "open" };
+    let output = if program.eof {
+        "drained"
+    } else if program.owner_loss.is_some() {
+        "unknown"
+    } else {
+        "open"
+    };
     format!(
         "Pane {} · Occupant {}\nRun {} · Attempt {}\n{} × {} · {exit} · Output {output}",
         t.pane, t.occupant.0, t.run, t.attempt, program.size.cols, program.size.rows
@@ -78,6 +84,13 @@ pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
                 receipt(operation),
             )
         }
+        Activity::Program(program) if program.owner_loss.is_some() => (
+            "Terminal owner unavailable",
+            process(program),
+            "Last observations only. Loss of the terminal owner does not identify a cause or prove program exit.",
+            "Nothing restarted. Check the original task and any external effects before acting.",
+            None,
+        ),
         Activity::Program(program) => (
             "Program observation",
             process(program),

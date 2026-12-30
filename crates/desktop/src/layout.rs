@@ -9,7 +9,12 @@ use std::{
     panic, slice, thread,
 };
 
-fn watch(mut wake: UnixStream, keeper: KeeperId, displayed: Revision) -> io::Result<()> {
+fn watch(
+    mut wake: UnixStream,
+    keeper: KeeperId,
+    displayed: Revision,
+    unavailable: usize,
+) -> io::Result<()> {
     wake.set_nonblocking(true)?;
     let mut client = Client::connect()?;
     if client.instance().keeper != keeper {
@@ -34,7 +39,16 @@ fn watch(mut wake: UnixStream, keeper: KeeperId, displayed: Revision) -> io::Res
             {
                 return Ok(());
             }
-            if cut.layout.revision != displayed {
+            // Loss is terminal for an exact run. Closed and ended programs
+            // stay in the desk, so this count only advances within a keeper.
+            if cut.layout.revision != displayed
+                || cut
+                    .programs
+                    .iter()
+                    .filter(|p| p.owner_loss.is_some())
+                    .count()
+                    != unavailable
+            {
                 break;
             }
             cursor = Some(cut.cursor);
@@ -48,7 +62,7 @@ fn watch(mut wake: UnixStream, keeper: KeeperId, displayed: Revision) -> io::Res
             } if next.keeper == keeper && next.tab.is_none() && next.sequence >= after.sequence => {
                 if events
                     .iter()
-                    .any(|e| !matches!(e.activity, Activity::Program(_)))
+                    .any(|e| !matches!(e.activity, Activity::Program(p) if p.owner_loss.is_none()))
                 {
                     break;
                 }
@@ -64,7 +78,12 @@ fn watch(mut wake: UnixStream, keeper: KeeperId, displayed: Revision) -> io::Res
 /// `id` must span `len` readable bytes for this call. Returns an owned socket
 /// or -1. One byte means refresh; EOF without a byte means the watch failed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn gx_watch_layout(id: *const u8, len: usize, revision: u64) -> i32 {
+pub unsafe extern "C" fn gx_watch_layout(
+    id: *const u8,
+    len: usize,
+    revision: u64,
+    unavailable: usize,
+) -> i32 {
     panic::catch_unwind(|| {
         if id.is_null() || len != 32 {
             return None;
@@ -77,7 +96,7 @@ pub unsafe extern "C" fn gx_watch_layout(id: *const u8, len: usize, revision: u6
         thread::Builder::new()
             .name("gx-layout".into())
             .spawn(move || {
-                let _ = watch(wake, keeper, Revision(revision));
+                let _ = watch(wake, keeper, Revision(revision), unavailable);
             })
             .ok()?;
         Some(fd.into_raw_fd())

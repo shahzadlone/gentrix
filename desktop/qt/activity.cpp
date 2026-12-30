@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "activity.h"
 #include "park.h"
+#include "recovery.h"
 #include "watch.h"
 
 #include "desk.h"
@@ -26,26 +27,27 @@ namespace {
 
 // Keep layout order within each group. Exit and PTY EOF are independent;
 // neither the tab's placement nor its leader tells us what a child is doing.
-enum Group { ExitedOpen, Nonzero, Zero, NoExitDrained, NoExitOpen, GroupCount };
+enum Group { Unavailable, ExitedOpen, Nonzero, Zero, NoExitDrained, NoExitOpen, GroupCount };
 
 class Program final : public QTreeWidgetItem {
 public:
     Program(QTreeWidgetItem *groups, Ticket route, const QString &space, const QJsonObject &tab,
             const QJsonObject &program)
         : ticket(std::move(route)), active(!tab.contains("operation") && !tab["end"].isString() && !tab["hold"].isObject()),
-          stoppable(!tab.contains("operation") && !tab["end"].isString() && program["exit"].isNull() && !program["eof"].toBool()),
+          interrupted(program["ownerLoss"].isObject() ? program : QJsonObject{}),
+          stoppable(interrupted.isEmpty() && !tab.contains("operation") && !tab["end"].isString() && program["exit"].isNull() && !program["eof"].toBool()),
           hold(tab["hold"].toObject()["operation"].toString())
     {
         const bool closed = tab.contains("operation");
         const QString placement = closed ? "Pane removed" : active ? "Open" : tab["end"].isString() ? "Ended" : "Parked";
         const auto code = program["exit"].toInteger();
         const bool exited = !program["exit"].isNull(), eof = program["eof"].toBool();
-        group = !exited ? (eof ? NoExitDrained : NoExitOpen) : !eof ? ExitedOpen : code ? Nonzero : Zero;
+        group = !interrupted.isEmpty() ? Unavailable : !exited ? (eof ? NoExitDrained : NoExitOpen) : !eof ? ExitedOpen : code ? Nonzero : Zero;
         groups[group].addChild(this);
         const QString leader = !exited ? QString("No exit observed") : code < 0
             ? QString("Signal %1").arg(-code) : QString("Exited (%1)").arg(code);
-        const QString output = eof ? "Drained" : exited ? "Still open" : "Open";
-        setText(0, leader);
+        const QString output = eof ? "Drained" : group == Unavailable ? "Unknown" : exited ? "Still open" : "Open";
+        setText(0, group == Unavailable ? "Owner unavailable" : leader);
         setText(1, output);
         setText(2, placement);
         setText(3, space);
@@ -58,6 +60,8 @@ public:
             "\nLocal · " + space + " · Space: " + ticket.space +
             "\ntask:" + ticket.task + "\nTab: " + ticket.tab + " · Revision: " + ticket.revision +
             "\nPane: " + ticket.pane() + "\nRun: " + ticket.target["run"].toString();
+        if (group == Unavailable)
+            details.prepend("Owner unavailable · Last observations only · Cause unknown\n");
         if (closed)
             details += "\nOriginal placement at removal · Operation " + tab["operation"].toString() +
                        "\nRead retained output with gentrix capture task:" + ticket.task;
@@ -68,6 +72,7 @@ public:
 
     const Ticket ticket;
     const bool active;
+    const QJsonObject interrupted;
     const bool stoppable;
     const QString hold;
     Group group;
@@ -285,7 +290,10 @@ public:
         output->setObjectName("activityOutput");
         connect(output, &QPushButton::clicked, this, [this] {
             const auto *item = current();
-            if (loaded && item && !item->active)
+            if (!loaded || !item) return;
+            if (item->group == Unavailable)
+                inspectOwnerLoss(this, item->ticket, item->interrupted);
+            else if (!item->active)
                 showEvidence(this, item->ticket, item->text(2) + " · No job was started.");
         });
         for (auto *button : {refresh, copy, emergency, close, observer, output, go}) {
@@ -450,7 +458,8 @@ private:
             if (!match && (!pin || item->ticket == *pin))
                 match = item;
             ++shown;
-            exits += item->group == ExitedOpen || item->group == Zero || item->group == Nonzero;
+            exits += item->group == ExitedOpen || item->group == Zero || item->group == Nonzero ||
+                     (item->group == Unavailable && item->interrupted["exit"].isDouble());
             draining += item->group == ExitedOpen;
         }
         counts->setText(QString("Programs: %1 of %2 · Leader exits: %3 · Output still open after exit: %4 · No exit observed: %5")
@@ -465,12 +474,14 @@ private:
     {
         const auto *item = current();
         copy->setEnabled(item);
-        reports->setEnabled(loaded && item);
+        const bool lost = item && item->group == Unavailable;
+        reports->setEnabled(loaded && item && !lost);
         go->setEnabled(item && item->active);
-        observer->setEnabled(go->isEnabled());
-        observer->setVisible(!item || item->active);
-        output->setVisible(item && !item->active);
-        output->setEnabled(loaded && item && !item->active);
+        observer->setEnabled(go->isEnabled() && !lost);
+        observer->setVisible(!item || (item->active && !lost));
+        output->setText(lost ? "Recovery details…" : "Retained output…");
+        output->setVisible(item && (!item->active || lost));
+        output->setEnabled(loaded && item && (!item->active || lost));
         emergency->setEnabled(loaded && item && item->stoppable);
         if (!loaded)
             preview->clear();
