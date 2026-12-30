@@ -188,6 +188,44 @@ class Protected(ArchiveDesk):
         self.assertEqual([e['id'] for e in self.archive('list')['entries']], [replacement] + ids[1:])
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
+    def test_return_uses_only_the_explicitly_opened_original_frame(self):
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        self.save()
+        self.cli('park', json.loads(self.cli('address', self.pane))['tab'], '1', 'unlimited')
+        for mode in ('archived', 'omitted'):
+            with self.subTest(mode=mode):
+                for file in ('advance', 'saved-later'):
+                    (self.root / file).unlink(missing_ok=True)
+                pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, time
+rows = ['before %d' % i for i in range(315)] + ['q'*78+'界EdgeMatch'] + ['visible %d' % i for i in range(23)]
+os.write(1, '\n'.join(rows).encode())
+while not os.path.exists('advance'):
+    time.sleep(.01)
+os.write(1, b'\r\nnew-cut')
+''')
+                self.cli('wait-output', pane, '3', '--screen', 'visible 22')
+                dest = self.cli('open', '--', '/bin/cat')
+                location = json.loads(self.cli('address', pane))
+                self.scope = ('task:' + location['task'], '--target', json.dumps(location['target']))
+                original = self.save()
+                before = [self.status(p)['grants'] for p in (pane, dest)]
+                proc = sp.Popen([self.bin / 'gentrix-qt-test', '--held-return', mode, pane, dest, location['tab']],
+                                cwd=self.root, env=env)
+                self.addCleanup(stop, proc)
+                self.cli('wait-output', pane, '6', '--screen', 'new-cut')
+                self.cli('wait', pane, '3')
+                later = self.save()
+                self.assertNotEqual(self.archive('read', original)['text']['cut']['frame'],
+                                    self.archive('read', later)['text']['cut']['frame'])
+                (self.root / 'saved-later').touch()
+                self.assertEqual(proc.wait(timeout=20), 0)
+                self.assertEqual([self.status(p)['grants'] for p in (pane, dest)], before)
+                self.cli('park', json.loads(self.cli('address', dest))['tab'], '1', 'unlimited')
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
     def test_keyboard_review_cold_observer_and_permanent_discard(self):
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):

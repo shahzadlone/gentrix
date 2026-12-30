@@ -8394,7 +8394,8 @@ private slots:
         QTest::keyClick(screen, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
         auto *query = pane->findChild<QLineEdit *>("findQuery");
         QVERIFY(query);
-        query->setText(mode == "mixed" ? "界EdgeMatch" : "visible 17");
+        const bool archived = mode == "archived" || mode == "omitted";
+        query->setText(mode == "omitted" ? "before 0" : mode == "mixed" || archived ? "界EdgeMatch" : "visible 17");
         QTRY_COMPARE(pane->findChild<QLabel *>("findCount")->text(), "1 / 1");
         QTest::keyClick(query, Qt::Key_Escape);
         if (mode == "large") {
@@ -8418,7 +8419,7 @@ private slots:
         QTRY_VERIFY(back->isEnabled() && desk->findChild<QWidget *>(panes[3])->isVisible());
         QProcess client;
         client.setProgram(QCoreApplication::applicationDirPath() + "/gentrix");
-        if (mode == "changed") {
+        if (mode == "changed" || archived) {
             QFile gate("advance");
             QVERIFY(gate.open(QIODevice::WriteOnly));
             gate.close();
@@ -8443,10 +8444,49 @@ private slots:
         auto *details = dialog->findChild<QLabel *>("evidenceDetails");
         auto *position = dialog->findChild<QLabel *>("evidencePosition");
         QVERIFY(text && saved && text->isReadOnly());
-        if (mode == "changed") {
+        if (mode == "changed" || archived) {
             QTRY_VERIFY(details->text().contains("Saved position expired"));
             QVERIFY(text->toPlainText().contains("new-cut") && text->toPlainText().contains("visible 17"));
             QVERIFY(!saved->isVisible() && !text->textCursor().hasSelection());
+            if (archived) {
+                QTRY_VERIFY(QFile::exists("saved-later"));
+                auto modal = [] { return QApplication::activeModalWidget(); };
+                auto *open = dialog->findChild<QPushButton *>("evidenceOutput");
+                QTest::keyClick(open, Qt::Key_Space);
+                QTRY_VERIFY(modal() && modal()->objectName() == "savedOutput");
+                auto *collection = modal();
+                auto *records = collection->findChild<QTreeWidget *>("outputRows");
+                QTRY_COMPARE(records->topLevelItemCount(), 2);
+                QVERIFY(records->topLevelItem(1)->text(1).contains(mode == "omitted" ? "Row omitted" : "Same frame"));
+                for (int i = 0; i < 2; ++i) {
+                    records->setCurrentItem(records->topLevelItem(i));
+                    collection->findChild<QPushButton *>("readOutput")->click();
+                    QTRY_VERIFY(modal() && modal()->objectName() == "outputSnapshot");
+                    auto *clip = modal();
+                    auto *label = clip->findChild<QLabel *>("snapshotStatus");
+                    auto *body = clip->findChild<QPlainTextEdit *>("snapshotScreen");
+                    QTRY_VERIFY2(!body->toPlainText().isEmpty(), qPrintable(label->text()));
+                    QVERIFY(body->isReadOnly() && !clip->findChild<QPushButton *>("snapshotApply")->isVisible());
+                    if (!i || mode == "omitted") {
+                        QVERIFY(label->text().contains(!i ? "Different frame" : "outside this snapshot"));
+                        QVERIFY(!body->textCursor().hasSelection());
+                        QCOMPARE(body->toPlainText().contains("new-cut"), !i);
+                    } else {
+                        QVERIFY(label->text().contains("Saved selection"));
+                        QCOMPARE(body->textCursor().selectedText(), selection);
+                        QVERIFY(body->toPlainText().contains("界\nEdgeMatch") && !body->toPlainText().contains("new-cut"));
+                        QTRY_VERIFY(body->viewport()->rect().intersects(body->cursorRect()));
+                        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                        if (!capture.isEmpty())
+                            QVERIFY(clip->grab().save(capture + ".archived-return.png", "PNG"));
+                    }
+                    QTest::keyClick(clip, Qt::Key_Escape);
+                    QTRY_COMPARE(modal(), collection);
+                }
+                QTest::keyClick(collection, Qt::Key_Escape);
+                QTRY_COMPARE(modal(), dialog);
+                QVERIFY(!text->textCursor().hasSelection());
+            }
         } else if (mode == "large") {
             QTRY_VERIFY(position->text().contains("Saved start only"));
             QVERIFY(text->toPlainText().startsWith("before 0\n") && !text->textCursor().hasSelection());

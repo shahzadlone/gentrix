@@ -11,3 +11,7 @@ struct OutputAnchor {
     int top = 0;
     int left = 0;
 };
+
+class QPlainTextEdit;
+// Only for an already verified frame, with one display block per physical row.
+QString restoreOutputAnchor(QPlainTextEdit *view, const OutputAnchor &anchor, int base);

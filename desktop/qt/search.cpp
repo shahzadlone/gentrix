@@ -4,6 +4,7 @@
 #include "desk.h"
 #include "fetch.h"
 #include "find.h"
+#include "saved_output.h"
 #include "keys.h"
 #include <QApplication>
 #include <QClipboard>
@@ -785,6 +786,29 @@ void searchTasks(QWidget *parent, const QString &keeper, const SearchFilter &fil
     new Search(parent, keeper, filter, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(jump));
 }
 
+QString restoreOutputAnchor(QPlainTextEdit *view, const OutputAnchor &anchor, int base)
+{
+    const auto offset = [view, base](QPoint point) {
+        const auto block = view->document()->findBlockByNumber(point.y() - base);
+        return block.isValid() && point.x() >= 0 && point.x() < block.length() ? block.position() + point.x() : -1;
+    };
+    const int begin = offset(anchor.start), finish = offset(anchor.end);
+    if (begin < 0)
+        return "Saved column unavailable";
+    QTextCursor cursor(view->document());
+    cursor.setPosition(begin);
+    if (finish >= begin)
+        cursor.setPosition(finish, QTextCursor::KeepAnchor);
+    view->setTextCursor(cursor);
+    view->verticalScrollBar()->setValue(anchor.top - base);
+    view->horizontalScrollBar()->setValue(anchor.left);
+    if (!view->viewport()->rect().intersects(view->cursorRect()))
+        view->centerCursor();
+    view->setFocus();
+    return finish < begin ? "Saved start only · Selection extends beyond this view" :
+           finish == begin ? "Saved position" : "Saved selection";
+}
+
 namespace {
 class RetainedRows final : public QPlainTextEdit {
     void resizeEvent(QResizeEvent *event) override
@@ -843,6 +867,14 @@ public:
             button->setEnabled(false);
         }
         actions->addStretch();
+        auto *clips = new QPushButton("Saved text…");
+        clips->setObjectName("evidenceOutput");
+        clips->setToolTip("Check separate local snapshots of this exact run. The keyring may prompt for access.");
+        clips->setAutoDefault(false);
+        actions->addWidget(clips);
+        connect(clips, &QPushButton::clicked, this, [this, ticket] {
+            inspectSavedOutput(this, ticket.task, ticket.target, this->anchor);
+        });
         auto *close = new QPushButton("Close");
         actions->addWidget(close);
         box->addLayout(actions);
@@ -911,27 +943,7 @@ private:
 
     void highlight(int base)
     {
-        const auto offset = [this, base](QPoint point) {
-            const auto block = text->document()->findBlockByNumber(point.y() - base);
-            return block.isValid() && point.x() < block.length() ? block.position() + point.x() : -1;
-        };
-        const int begin = offset(anchor.start), finish = offset(anchor.end);
-        if (begin < 0) {
-            position->setText(position->text() + " · Saved column unavailable");
-            return;
-        }
-        QTextCursor cursor(text->document());
-        cursor.setPosition(begin);
-        if (finish >= begin)
-            cursor.setPosition(finish, QTextCursor::KeepAnchor);
-        text->setTextCursor(cursor);
-        text->verticalScrollBar()->setValue(anchor.top - base);
-        text->horizontalScrollBar()->setValue(anchor.left);
-        if (!text->viewport()->rect().intersects(text->cursorRect()))
-            text->centerCursor();
-        position->setText(position->text() + (finish < begin ? " · Saved start only · Selection extends beyond this view" :
-                          finish == begin ? " · Saved position" : " · Saved selection"));
-        text->setFocus();
+        position->setText(position->text() + " · " + restoreOutputAnchor(text, anchor, base));
     }
 
     void showScreen()

@@ -1,5 +1,6 @@
 #include "saved_output.h"
 #include "fetch.h"
+#include "find.h"
 #include "visible_message.h"
 
 #include <QDateTime>
@@ -55,7 +56,7 @@ QLabel *note(const QString &name)
 // No live terminal, command handling, automatic copying or restore actions.
 class Snapshot final : public QDialog {
 public:
-    Snapshot(QWidget *parent, const QJsonObject &selection, bool manage)
+    Snapshot(QWidget *parent, const QJsonObject &selection, bool manage, const OutputAnchor &anchor = {})
         : QDialog(parent), entry(selection), id(entry["id"].toString()), saving(id.isEmpty())
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -107,7 +108,7 @@ public:
         open();
         closeButton->setFocus();
         status->setText(saving ? "Checking this task and current screen…" : "Checking the selected snapshot…");
-        fetch(this, saving ? command("review") : QStringList{"archive", "read", id}, [this, cut](const QJsonObject &data) {
+        fetch(this, saving ? command("review") : QStringList{"archive", "read", id}, [this, cut, tabs, anchor](const QJsonObject &data) {
             const auto text = data["text"].toObject();
             const auto actual = text["cut"].toObject();
             const auto rows = text["history"].toArray();
@@ -119,20 +120,51 @@ public:
                 status->setText(failure(data));
                 return;
             }
+            const bool exact = !anchor.frame.isEmpty() && anchor.frame == actual["frame"];
+            const bool restore = exact && anchor.start.y() >= -rows.size();
             QString prior;
             for (const auto &value : rows) {
                 const auto row = value.toObject();
                 prior += row["text"].toString();
-                if (!row["wrapped"].toBool())
+                if (restore || !row["wrapped"].toBool())
                     prior += '\n';
             }
-            screen->setPlainText(visibleMessage(text["screen"].toString()));
-            history->setPlainText(visibleMessage(prior));
+            auto grid = text["screen"].toString();
+            QString position;
+            if (restore) {
+                // Held selections use physical UTF-16 positions, not logical
+                // lines. Preserve wraps across the scrollback/grid boundary.
+                tabs->setTabText(0, "History + screen · Physical rows");
+                tabs->setTabVisible(1, false);
+                prior += grid;
+                auto adjusted = anchor;
+                const auto lines = QStringView(prior).split('\n');
+                const auto adjust = [&](QPoint &point) {
+                    const auto index = point.y() + rows.size();
+                    if (index < 0 || index >= lines.size() || point.x() > lines[index].size()) {
+                        point.setX(-1);
+                        return;
+                    }
+                    // Printed control marks can expand a single code unit.
+                    point.setX(visibleMessage(lines[index].left(point.x()).toString()).size());
+                };
+                adjust(adjusted.start);
+                adjust(adjusted.end);
+                screen->setPlainText(FindBar::displayText(visibleMessage(prior)));
+                position = restoreOutputAnchor(screen, adjusted, -rows.size());
+            } else {
+                screen->setPlainText(FindBar::displayText(visibleMessage(grid)));
+                history->setPlainText(FindBar::displayText(visibleMessage(prior)));
+                if (!anchor.frame.isEmpty())
+                    position = exact ? "Saved position outside this snapshot. No selection restored."
+                                     : "Different frame. No selection restored.";
+            }
             boundary->setText(QString("Frame %1 · %2 text bytes · %3 history rows · %4 older rows omitted%5")
                 .arg(actual["frame"].toString()).arg(actual["bytes"].toInt()).arg(rows.size()).arg(actual["omittedRows"].toInt())
                 .arg(actual["historyGap"].toBool() ? " · Earlier history lost" : ""));
-            status->setText(saving ? "Text only. No images or styles. Changes require a new review."
-                                   : "Read only. Direction and control marks are shown as code points.");
+            status->setText(!position.isEmpty() ? position :
+                saving ? "Text only. No images or styles. Changes require a new review."
+                       : "Read only. Direction and control marks are shown as code points.");
             apply->setEnabled(true);
         });
     }
@@ -207,8 +239,8 @@ private:
 
 class Collection final : public QDialog {
 public:
-    Collection(QWidget *parent, const QString &task = {}, const QJsonObject &target = {})
-        : QDialog(parent), task(task), target(target)
+    Collection(QWidget *parent, const QString &task = {}, const QJsonObject &target = {}, const OutputAnchor &anchor = {})
+        : QDialog(parent), task(task), target(target), anchor(anchor)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -224,6 +256,8 @@ public:
         rows->setAccessibleName("Saved text snapshots");
         rows->setStyleSheet("QTreeWidget::item { padding: 5px 8px; }");
         rows->setRootIsDecorated(false);
+        if (!anchor.frame.isEmpty())
+            about->setText(about->text() + "\nReturn point: frame " + anchor.frame + ". Only the same frame can restore a position.");
         rows->setHeaderLabels({"Saved (UTC)", "Frame", "History rows", "Task"});
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         box->addWidget(rows, 1);
@@ -245,7 +279,7 @@ public:
         connect(rows, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) { view->setEnabled(item); });
         connect(view, &QPushButton::clicked, this, [this] {
             const auto entry = rows->currentItem()->data(0, Qt::UserRole).toJsonObject();
-            auto *snapshot = new Snapshot(this, entry, this->task.isEmpty() && complete);
+            auto *snapshot = new Snapshot(this, entry, this->task.isEmpty() && complete, this->anchor);
             connect(snapshot, &QDialog::accepted, this, &Collection::load);
         });
         open();
@@ -271,7 +305,10 @@ private:
                 const auto cut = entry["cut"].toObject();
                 if (!task.isEmpty() && (cut["target"] != target || cut["task"] != task))
                     continue;
-                auto *row = new QTreeWidgetItem(rows, {when(entry), cut["frame"].toString(),
+                auto frame = cut["frame"].toString();
+                if (!anchor.frame.isEmpty() && anchor.frame == frame)
+                    frame += anchor.start.y() < -cut["savedRows"].toInt() ? " · Row omitted" : " · Same frame";
+                auto *row = new QTreeWidgetItem(rows, {when(entry), frame,
                     QString::number(cut["savedRows"].toInt()), cut["task"].toString()});
                 row->setData(0, Qt::UserRole, entry);
             }
@@ -284,6 +321,7 @@ private:
     }
     const QString task;
     const QJsonObject target;
+    const OutputAnchor anchor;
     bool complete = false;
     QLabel *status = note("outputStatus");
     QTreeWidget *rows = new QTreeWidget;
@@ -301,7 +339,7 @@ void manageSavedOutput(QWidget *parent)
     new Collection(parent);
 }
 
-void inspectSavedOutput(QWidget *parent, const QString &task, const QJsonObject &target)
+void inspectSavedOutput(QWidget *parent, const QString &task, const QJsonObject &target, const OutputAnchor &anchor)
 {
-    new Collection(parent, task, target);
+    new Collection(parent, task, target, anchor);
 }
