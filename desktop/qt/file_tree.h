@@ -1,17 +1,17 @@
 #pragma once
 
 #include "keys.h"
+#include "project_tree.h"
 
 #include <QApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPersistentModelIndex>
-#include <QTreeWidget>
 #include <functional>
 
 // A changed selection alone is not permission to read a file. In particular,
 // selection changes on press, before we know whether this will be a drag.
-class FileTree final : public QTreeWidget {
+class FileTree final : public ProjectTree {
 public:
     enum Gesture { Select, Open, Keep };
     std::function<void(Gesture)> request;

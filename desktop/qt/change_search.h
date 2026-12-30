@@ -2,6 +2,7 @@
 
 #include "change_tree.h"
 #include "keys.h"
+#include "project_tree.h"
 #include "projects.h"
 
 #include <QCheckBox>
@@ -17,14 +18,13 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QToolButton>
-#include <QTreeWidget>
 #include <utility>
 
 // Only completed Git listings can be filtered. Selection stays on real
 // items, so reading or comparing never resolves a path from the search text.
 class ChangeSearch final : public QWidget {
 public:
-    QTreeWidget *const rows = new QTreeWidget;
+    QTreeWidget *const rows = new ProjectTree;
     bool embedded() const { return saved != nullptr; }
     ReviewFolds &folds() { return saved ? saved->folds : localFolds; }
 
