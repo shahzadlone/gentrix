@@ -4,6 +4,7 @@
 #include "patch_hunks.h"
 #include "visible_message.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QGridLayout>
 #include <QScrollBar>
@@ -54,6 +55,11 @@ public:
         totals->setObjectName("diffTotals");
         line->addWidget(totals);
         line->addStretch();
+        auto *spacing = new QCheckBox("Ignore spacing changes");
+        spacing->setObjectName("diffIgnoreSpacing");
+        spacing->setToolTip("Recheck both versions. Ignore trailing whitespace and the width of whitespace runs, not every inserted space.");
+        spacing->setVisible(!pair["before"].isNull() && !pair["after"].isNull());
+        line->addWidget(spacing);
         auto *mode = new QComboBox;
         mode->setObjectName("diffLayout");
         mode->setAccessibleName("Private comparison layout");
@@ -62,11 +68,13 @@ public:
         tools->hide();
         box->addWidget(tools);
         connect(ranges, &QComboBox::activated, this, &ProjectDiff::jump);
-        connect(mode, &QComboBox::currentIndexChanged, this, [this, pair](int which) {
+        const auto layout = [this, pair](int which) {
+            if (model.hunks.isEmpty()) return;
             if (which && !left) split(pair["left"].toString(), pair["right"].toString());
             pages->setCurrentIndex(which);
             jump(current);
-        });
+        };
+        connect(mode, &QComboBox::currentIndexChanged, this, layout);
         patch = editor(working ? "workingPatch" : "stagedPatch", "Unified diff, read only. Minus is the first version, plus the second.");
         pages->addWidget(patch);
         box->addWidget(pages, 1);
@@ -92,9 +100,9 @@ public:
         connect(previous, &QPushButton::clicked, this, [this] { jump(current - 1); });
         connect(next, &QPushButton::clicked, this, [this] { jump(current + 1); });
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        open();
-        fetch(this, QStringList{working ? "working-diff" : "staged-diff", id, pin} + guard, [this, id, pin, selection, pair, working, tools, totals](const QJsonObject &data) {
-            if (data["project"] != id || data["pin"] != pin || data["selection"] != selection ||
+        const auto render = [=, this](const QJsonObject &data) {
+            if (data["spacing"] != (spacing->isChecked() ? "ignore_changes" : "exact") ||
+                data["project"] != id || data["pin"] != pin || data["selection"] != selection ||
                 data["before"] != pair["before"] || data["after"] != pair["after"]) {
                 const auto why = data["refused"].toString();
                 state->setText(why == "stale" && working ? "Working file, checkout or index changed. Reopen Working files."
@@ -105,6 +113,15 @@ public:
                 return;
             }
             const auto kind = data["kind"].toString();
+            if (kind == "same_ignoring_spacing" && spacing->isChecked()) {
+                state->setText("No differences under this spacing rule. The original bytes differ.");
+                ranges->hide();
+                mode->hide();
+                spacing->setEnabled(true);
+                tools->show();
+                spacing->setFocus();
+                return;
+            }
             if (kind != "hunks" || !data["patch"].toString().startsWith("@@ -")) {
                 state->setText(kind == "same_object" ? "Same object. Check the paths and modes above for changes."
                     : kind == "same_text" ? "Identical text. Check the file modes above for changes."
@@ -125,9 +142,36 @@ public:
             }
             for (const auto &hunk : std::as_const(model.hunks)) ranges->addItem(hunk.range);
             totals->setText(QString("+%1 added · −%2 removed").arg(model.additions).arg(model.deletions));
+            spacing->setEnabled(true);
+            ranges->show();
+            mode->show();
             tools->show();
-            jump(0);
-        }, QJsonDocument(selection).toJson(QJsonDocument::Compact));
+            layout(mode->currentIndex());
+        };
+        const auto request = [=, this](bool ignore) {
+            // Changing the rule requests both full versions again. No old
+            // patch, hunk position or total belongs to the new observation.
+            tools->hide();
+            spacing->setEnabled(false);
+            previous->setEnabled(false);
+            next->setEnabled(false);
+            ranges->clear();
+            totals->clear();
+            patch->clear();
+            if (left) {
+                delete pages->widget(1);
+                left = right = nullptr;
+            }
+            model = {};
+            current = 0;
+            state->setText("Checking both versions and the index…");
+            QStringList command{working ? "working-diff" : "staged-diff", id, pin};
+            if (ignore) command.append("--ignore-space-change");
+            fetch(this, command + guard, render, QJsonDocument(selection).toJson(QJsonDocument::Compact));
+        };
+        connect(spacing, &QCheckBox::toggled, this, request);
+        open();
+        request(false);
     }
 
 private:

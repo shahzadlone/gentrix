@@ -7,7 +7,7 @@ mod compare;
 pub(super) enum Request {
     List,
     Text(Selection),
-    Diff(Selection),
+    Diff(Selection, Spacing),
 }
 
 #[derive(Serialize)]
@@ -15,6 +15,7 @@ pub(super) struct Comparison<'a> {
     project: ProjectId,
     pin: &'a str,
     selection: Selection,
+    spacing: Spacing,
     before: Option<Object>,
     after: Option<String>,
     kind: &'static str,
@@ -85,10 +86,13 @@ fn scan(git: &Git<'_>) -> Result<Vec<u8>, Refusal> {
         ])
         .stderr(Stdio::piped());
     guard::confine(&mut command, git.deadline)?;
-    collect(command, 0)
+    match collect(command)? {
+        (0, output) => Ok(output),
+        _ => Err(Refusal::Denied),
+    }
 }
 
-fn collect(mut command: Command, expected: i32) -> Result<Vec<u8>, Refusal> {
+fn collect(mut command: Command) -> Result<(i32, Vec<u8>), Refusal> {
     let mut child = command.spawn().map_err(|_| Refusal::Unsupported)?;
     let mut output = Vec::new();
     let read = child
@@ -104,18 +108,17 @@ fn collect(mut command: Command, expected: i32) -> Result<Vec<u8>, Refusal> {
     }
     // Git can succeed after failing an optional filter or skipping a directory.
     // Do not return its fallback answer, nor pass private diagnostics on.
-    if status.code() != Some(expected)
-        || child
-            .stderr
-            .take()
-            .unwrap()
-            .read(&mut [0])
-            .map_err(|_| Refusal::Offline)?
-            != 0
+    if child
+        .stderr
+        .take()
+        .unwrap()
+        .read(&mut [0])
+        .map_err(|_| Refusal::Offline)?
+        != 0
     {
         return Err(Refusal::Denied);
     }
-    Ok(output)
+    Ok((status.code().ok_or(Refusal::Denied)?, output))
 }
 
 fn parse(raw: &[u8], width: usize) -> Result<Vec<Entry>, Refusal> {
@@ -270,8 +273,8 @@ pub(super) fn read<'a>(
     };
     let mut working = parse(&scan(git)?, width)?;
     let (selection, compare) = match request {
-        Request::Text(key) => (key, false),
-        Request::Diff(key) => (key, true),
+        Request::Text(key) => (key, None),
+        Request::Diff(key, spacing) => (key, Some(spacing)),
         Request::List => {
             for row in &mut working {
                 // Listing opens no content. Keep unavailable paths visible but unselectable.
@@ -312,11 +315,11 @@ pub(super) fn read<'a>(
     if stamp(pin, &index, &row, file.as_ref())? != selection.version {
         return Err(Refusal::Stale);
     }
-    if compare && row.status == "unmerged" {
+    if compare.is_some() && row.status == "unmerged" {
         return Err(Refusal::Unsupported);
     }
     let bytes = file.as_ref().map(Regular::content).transpose()?;
-    if !compare {
+    let Some(spacing) = compare else {
         let content = bytes.ok_or(Refusal::Missing)?;
         file.as_ref().ok_or(Refusal::Missing)?.verify(&git.root)?;
         return Ok(Report::WorkingRead(Preview {
@@ -325,8 +328,8 @@ pub(super) fn read<'a>(
             selection,
             content,
         }));
-    }
-    let (kind, patch) = compare::patch(git, row.index_object.as_ref(), bytes)?;
+    };
+    let (kind, patch) = compare::patch(git, row.index_object.as_ref(), bytes, spacing)?;
     let after = if let Some(file) = file {
         file.verify(&git.root)?;
         Some(selection.version.clone())
@@ -339,6 +342,7 @@ pub(super) fn read<'a>(
         pin,
         after,
         selection,
+        spacing,
         before: row.index_object,
         kind,
         patch,

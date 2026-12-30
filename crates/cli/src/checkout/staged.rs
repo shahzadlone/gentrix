@@ -23,18 +23,25 @@ enum Report<'a> {
     WorkingDiff(working::Comparison<'a>),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Spacing {
+    Exact,
+    IgnoreChanges,
+}
+
 pub(crate) enum Query {
     Index,
     Working,
     WorkingRead,
-    WorkingDiff,
+    WorkingDiff(Spacing),
     Blob,
-    Diff,
+    Diff(Spacing),
 }
 
 enum Selection {
     Text(blob::Selection),
-    Pair(diff::Selection),
+    Pair(diff::Selection, Spacing),
 }
 
 #[derive(Serialize)]
@@ -228,14 +235,14 @@ fn digest(admin: &Path, before: &Metadata) -> Result<String, Refusal> {
 
 fn read<'a>(project: &Project, pin: &'a str, query: Query) -> Result<Report<'a>, Refusal> {
     let selection = match query {
-        Query::Index | Query::Working | Query::WorkingRead | Query::WorkingDiff => None,
+        Query::Index | Query::Working | Query::WorkingRead | Query::WorkingDiff(_) => None,
         Query::Blob => Some(Selection::Text(request()?)),
-        Query::Diff => Some(Selection::Pair(request()?)),
+        Query::Diff(spacing) => Some(Selection::Pair(request()?, spacing)),
     };
     let working = match query {
         Query::Working => Some(working::Request::List),
         Query::WorkingRead => Some(working::Request::Text(request()?)),
-        Query::WorkingDiff => Some(working::Request::Diff(request()?)),
+        Query::WorkingDiff(spacing) => Some(working::Request::Diff(request()?, spacing)),
         _ => None,
     };
     let git = Git::open(
@@ -313,13 +320,14 @@ fn read<'a>(project: &Project, pin: &'a str, query: Query) -> Result<Report<'a>,
                 changes,
                 key,
             )?),
-            Selection::Pair(key) => Report::Diff(diff::read(
+            Selection::Pair(key, spacing) => Report::Diff(diff::read(
                 &git,
                 project.id,
                 pin,
                 fingerprint,
                 changes,
                 key,
+                spacing,
             )?),
         };
         verify()?;

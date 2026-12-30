@@ -25,6 +25,7 @@ pub(super) struct Comparison<'a> {
     project: ProjectId,
     pin: &'a str,
     selection: Selection,
+    spacing: Spacing,
     before: Option<Object>,
     after: Option<Object>,
     kind: &'static str,
@@ -60,6 +61,7 @@ fn compare(
     git: &Git<'_>,
     before: Option<&Object>,
     after: Option<&Object>,
+    spacing: Spacing,
 ) -> Result<(&'static str, Option<String>), Refusal> {
     if before.is_none() && after.is_none() {
         return Err(Refusal::Missing);
@@ -80,34 +82,41 @@ fn compare(
         }
     }
     let patch = if let (Some(a), Some(b)) = (before, after) {
-        let (code, raw) = git.bytes(
-            &[
-                "diff",
-                "--no-color",
-                "--no-ext-diff",
-                "--no-textconv",
-                "--no-renames",
-                "--text",
-                "--diff-algorithm=myers",
-                "--inter-hunk-context=0",
-                "--unified=3",
-                &a.oid,
-                &b.oid,
-                "--",
-            ],
-            MAX_OUTPUT,
-        )?;
-        if code != 0 {
-            return Err(Refusal::Invalid);
+        let mut args = vec![
+            "diff",
+            "--exit-code",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--text",
+            "--diff-algorithm=myers",
+            "--inter-hunk-context=0",
+            "--unified=3",
+        ];
+        if spacing == Spacing::IgnoreChanges {
+            args.push("--ignore-space-change");
         }
-        raw
+        args.extend([a.oid.as_str(), b.oid.as_str(), "--"]);
+        git.bytes(&args, MAX_OUTPUT)?
     } else {
         return single_side(&single.ok_or(Refusal::Invalid)?, before.is_none());
     };
-    unified(patch)
+    unified(patch, spacing)
 }
 
-pub(super) fn unified(raw: Vec<u8>) -> Result<(&'static str, Option<String>), Refusal> {
+pub(super) fn unified(
+    (code, raw): (i32, Vec<u8>),
+    spacing: Spacing,
+) -> Result<(&'static str, Option<String>), Refusal> {
+    // Both engines use exit 1 for differences. Only an explicitly filtered
+    // comparison of distinct inputs can legitimately produce no patch here.
+    if code == 0 && raw.is_empty() && spacing == Spacing::IgnoreChanges {
+        return Ok(("same_ignoring_spacing", None));
+    }
+    if code != 1 {
+        return Err(Refusal::Denied);
+    }
     let mut patch = String::from_utf8(raw).map_err(|_| Refusal::Invalid)?;
     let first = patch.find("\n@@ -").ok_or(Refusal::Invalid)?;
     patch.drain(..=first);
@@ -138,6 +147,7 @@ pub(super) fn read<'a>(
     index: Option<String>,
     changes: Vec<Change>,
     selection: Selection,
+    spacing: Spacing,
 ) -> Result<Comparison<'a>, Refusal> {
     let row = blob::selected(index, changes, &selection.index, &selection.path)?;
     let (before, after) = match (&selection.comparison, row.stages) {
@@ -147,11 +157,12 @@ pub(super) fn read<'a>(
         (Pair::OursTheirs, Some([_, ours, theirs])) => (ours, theirs),
         _ => return Err(Refusal::Invalid),
     };
-    let (kind, patch) = compare(git, before.as_ref(), after.as_ref())?;
+    let (kind, patch) = compare(git, before.as_ref(), after.as_ref(), spacing)?;
     Ok(Comparison {
         project,
         pin,
         selection,
+        spacing,
         before,
         after,
         kind,

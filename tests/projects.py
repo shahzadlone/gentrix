@@ -529,6 +529,62 @@ class Projects(LocalDesk):
         self.git(root, 'add', 'file')
         self.assertEqual(diff('added', failure='Stale'), {'refused': 'stale'})
 
+    def test_private_spacing_comparison_uses_whole_pairs_and_rechecks_versions(self):
+        root = self.root / 'spacing'
+        root.mkdir()
+        self.git(root, 'init', '-q', '-b', 'main')
+        project = self.add(root)
+        owner = self.layout()['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        def fill(width, word, tail):
+            (root / 'only').write_text('keep' + width + 'this' + tail + '\n')
+            (root / 'mixed').write_text('keep' + width + 'this\n' + 'context\n' * 10 + word + '\n')
+            (root / 'tokens').write_text(word + '\n')
+        fill(' ', 'token', '')
+        (root / 'removed').write_text(' \t\n')
+        self.git(root, 'add', '--all')
+        self.git(root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'start')
+        pin = json.loads(self.cli('checkout', project))['pin']
+        fill('   ', 'to ken', '  ')
+        (root / 'removed').unlink()
+        self.git(root, 'add', '--all')
+        fill('\t', 'token', '')
+        (root / 'new').write_text(' \t\n')
+        staged = json.loads(self.cli('staged', project, pin))
+        working = json.loads(self.cli('working', project, pin))
+        for section, page, entries in [('working', working, 'working'), ('staged', staged, 'changes')]:
+            paths = {row['path']['display']: row for row in page[entries]}
+            def diff(path, ignore=True, failure=None):
+                row = paths[path]
+                key = dict(path=row['path']['bytes'])
+                if section == 'working':
+                    key['version'] = row['version']
+                else:
+                    key.update(index=page['index'], comparison='base_staged')
+                flags = ['--ignore-space-change'] if ignore else []
+                response = json.loads(self.cli(section + '-diff', project, pin, *flags, *guard,
+                                               data=json.dumps(key).encode(), failure=failure))
+                if not failure:
+                    self.assertEqual(response['selection'], key)
+                    self.assertEqual(response['spacing'], 'ignore_changes' if ignore else 'exact')
+                return response
+            self.assertEqual(diff('only', False)['kind'], 'hunks')
+            equal = diff('only')
+            self.assertEqual((equal['kind'], equal['patch']), ('same_ignoring_spacing', None))
+            self.assertEqual(diff('tokens')['kind'], 'hunks')
+            self.assertIn('keep', diff('mixed', False)['patch'])
+            filtered = diff('mixed')['patch']
+            self.assertNotIn('keep', filtered)
+            self.assertIn('to ken', filtered)
+            self.assertIn('token', filtered)
+            if section == 'working':
+                self.assertIn('+ \t\n', diff('new')['patch'])
+                (root / 'only').write_text('changed on disk')
+            else:
+                self.assertIn('- \t\n', diff('removed')['patch'])
+                self.git(root, 'add', 'new')
+            self.assertEqual(diff('only', failure='Stale'), {'refused': 'stale'})
+
     def test_working_status_is_separate_from_index_and_blocks_filter_processes(self):
         root = self.root / 'repo'
         root.mkdir()
@@ -759,6 +815,7 @@ class Projects(LocalDesk):
         (link / 'test_runner.py').touch()
         (link / 'zzz.generated.js').write_text('generated output')
         self.git(link, 'add', '--', 'zzz.generated.js')
+        (link / 'zzz.generated.js').write_text('generated   output')
         first = b'first\n' + b'stable\n' * 12 + b'last\n'
         additions = b'wide ' + b'x' * 260 + b'\n' + b'extra\n' * 34
         second = b'changed\n' + additions + b'stable\n' * 12 + b'@@ -not-a-hunk\x1b'

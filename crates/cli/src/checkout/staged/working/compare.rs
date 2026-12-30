@@ -27,6 +27,7 @@ fn unified(
     git: &Git<'_>,
     before: &str,
     after: &str,
+    spacing: Spacing,
 ) -> Result<(&'static str, Option<String>), Refusal> {
     if before == after {
         return Ok(("same_text", None));
@@ -34,6 +35,9 @@ fn unified(
     let working = memory(after)?;
     let fd = working.as_raw_fd();
     let mut command = Command::new("/usr/bin/diff");
+    if spacing == Spacing::IgnoreChanges {
+        command.arg("--ignore-space-change");
+    }
     command
         .env_clear()
         .env("LANG", "C")
@@ -62,13 +66,14 @@ fn unified(
         });
     }
     // GNU diff exits 1 for differences, 2 for errors.
-    diff::unified(collect(command, 1)?)
+    diff::unified(collect(command)?, spacing)
 }
 
 pub(super) fn patch(
     git: &Git<'_>,
     before: Option<&Object>,
     after: Option<Content>,
+    spacing: Spacing,
 ) -> Result<(&'static str, Option<String>), Refusal> {
     let left = before.map(|obj| blob::load(git, obj)).transpose()?;
     for content in [left.as_ref(), after.as_ref()].into_iter().flatten() {
@@ -77,7 +82,7 @@ pub(super) fn patch(
         }
     }
     match (left.and_then(|x| x.text), after.and_then(|x| x.text)) {
-        (Some(a), Some(b)) => unified(git, &a, &b),
+        (Some(a), Some(b)) => unified(git, &a, &b, spacing),
         (None, Some(b)) => diff::single_side(&b, true),
         (Some(a), None) => diff::single_side(&a, false),
         (None, None) => Err(Refusal::Missing),
