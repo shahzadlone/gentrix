@@ -104,12 +104,6 @@ bool protectedInput(const QKeyEvent &event)
         || (mods == Qt::MetaModifier && (k == Qt::Key_C || k == Qt::Key_V));
 }
 
-bool chromeCommand(KeyTable::Scope scope, const QString &command)
-{
-    return command == "tab.picker" || command == "tab.all" ||
-           (scope == KeyTable::Scope::Inspector && (command == "files.open" || command == "review.open"));
-}
-
 QString legend(int key)
 {
     return QKeySequence(QKeyCombination::fromCombined(key)).toString(QKeySequence::NativeText);
@@ -214,7 +208,6 @@ void KeyTable::install(const QJsonObject &keyboard)
     keycaps.clear();
     capOwner.clear();
     displayed = 0;
-    unavailable.clear();
     entries.clear();
     inspectorEntries.clear();
     deskEntries.clear();
@@ -233,10 +226,10 @@ void KeyTable::install(const QJsonObject &keyboard)
             continue;
         }
         const bool leaf = rule["afterLeader"].toBool();
-        (leaf ? leaves : direct).insert(key, command);
+        const auto contexts = rule["contexts"].toArray();
         const bool enabled = rule["available"].toBool();
-        if (!enabled)
-            unavailable.insert(command);
+        const Binding binding{command, enabled, contexts.contains("inspector"), contexts.contains("desk")};
+        (leaf ? leaves : direct).insert(key, binding);
         const auto label = leaf ? prefix + " → " + legend(key) : legend(key);
         if (!preferred.contains(command) || (!leaf && origin == "profile"))
             preferred.insert(command, label);
@@ -251,13 +244,14 @@ void KeyTable::install(const QJsonObject &keyboard)
         }
         if (leaf) {
             entries.append(legend(key) + '\t' + command + (enabled ? "" : " (unavailable)"));
-            if (enabled && chromeCommand(Scope::Inspector, command)) inspectorEntries.append(entries.last());
-            if (enabled && chromeCommand(Scope::Desk, command)) deskEntries.append(entries.last());
+            if (binding.applies(Scope::Inspector)) inspectorEntries.append(entries.last());
+            if (binding.applies(Scope::Desk)) deskEntries.append(entries.last());
         }
     }
     guide = "Leader " + prefix + "   ·   Release, then choose within "
         + QString::number(timeout / 1000.0) + " s   ·   Esc cancels";
-    hint->setToolTip(guide + '\n' + entries.join('\n'));
+    terminalGuide = guide + '\n' + entries.join('\n');
+    hint->setToolTip(terminalGuide);
     legends(positions, {});
 }
 
@@ -293,7 +287,9 @@ void KeyTable::showGuide(const QStringList &entries)
     panel->raise();
     panel->show();
     message(guide);
-    hint->setAccessibleDescription(guide + '\n' + entries.join('\n'));
+    const auto description = &entries == &this->entries ? terminalGuide : guide + '\n' + entries.join('\n');
+    hint->setAccessibleDescription(description);
+    hint->setToolTip(description);
 }
 
 void KeyTable::message(const QString &text)
@@ -327,6 +323,7 @@ void KeyTable::setLauncher(bool empty, bool canCreate, bool hostAllowed)
 void KeyTable::reset()
 {
     timer.stop();
+    if (!panel->isHidden()) hint->setToolTip(terminalGuide);
     panel->hide();
     owner.clear();
     repeat.clear();
@@ -432,9 +429,8 @@ void KeyTable::repeatPress(QWidget *widget, const QKeyEvent &event)
 
 bool KeyTable::chromeBinding(int code, Scope scope) const
 {
-    const auto command = direct.value(code);
-    const auto &guide = scope == Scope::Inspector ? inspectorEntries : deskEntries;
-    return chromeCommand(scope, command) || (command == "leader" && !guide.isEmpty());
+    const auto binding = direct.constFind(code);
+    return binding != direct.cend() && binding->applies(scope);
 }
 
 bool KeyTable::chromeEvent(QWidget *widget, QEvent *event, Scope scope)
@@ -491,8 +487,9 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
     }
     if (second && !released)
         return Handled;
-    const auto command = (second ? leaves : direct).value(code);
-    if (scope != Scope::Terminal && second && !chromeCommand(scope, command)) {
+    const auto binding = (second ? leaves : direct).value(code);
+    const auto &command = binding.command;
+    if (scope != Scope::Terminal && second && !binding.applies(scope)) {
         reset();
         message(scope == Scope::Inspector ? "Not an inspector shortcut · Nothing sent" : "Not a desk shortcut · Nothing sent");
         return Handled;
@@ -516,7 +513,7 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
         return Find;
     if (command.isEmpty())
         message("Unbound leader key · Nothing sent");
-    else if (unavailable.contains(command) || !invoke(command))
+    else if (!binding.enabled || !invoke(command))
         message("Unavailable here · " + command + " · Nothing sent");
     else if (command.startsWith("resize.")) {
         owner = widget;

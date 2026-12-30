@@ -11454,6 +11454,66 @@ private slots:
         QTRY_VERIFY(shell->toPlainText().count("gx-ready>") >= 2);
     }
 
+    void keyContexts()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1380, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *screen = desk->findChild<QWidget *>(panes.last())->findChild<QPlainTextEdit *>();
+        auto *guide = desk->findChild<QLabel *>("leaderGuide");
+        QTRY_VERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(screen, "kept");
+        QTest::keyClick(screen, Qt::Key_B, Qt::ControlModifier);
+        QVERIFY(guide->isVisible() && guide->text().contains("tab.rename"));
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTest::keyClick(screen, Qt::Key_G, Qt::AltModifier);
+        auto *hidden = desk->findChild<QCheckBox *>("filesHidden");
+        QTRY_VERIFY(hidden && hidden->hasFocus());
+        QTest::keyClick(hidden, Qt::Key_B, Qt::ControlModifier);
+        QVERIFY(!guide->isVisible() && hidden->hasFocus());
+        desk->findChild<QPushButton *>("profileSettings")->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "profileDialog");
+        auto *source = dialog->findChild<QPlainTextEdit *>("profileSource");
+        auto *tabs = dialog->findChild<QTabWidget *>();
+        auto *table = dialog->findChild<QTreeWidget *>("profileShortcuts");
+        auto *detail = dialog->findChild<QLabel *>("shortcutInfo");
+        auto *plan = dialog->findChild<QPushButton *>("profilePlan");
+        auto *apply = dialog->findChild<QPushButton *>("profileApply");
+        QTRY_VERIFY(source->isEnabled() && source->toPlainText().contains("tab.rename"));
+        auto check = [&](const QString &expected) {
+            tabs->setCurrentIndex(2);
+            const auto matches = table->findItems("ctrl+b", Qt::MatchExactly);
+            QCOMPARE(matches.size(), 1);
+            table->setCurrentItem(matches.first());
+            QCOMPARE(matches.first()->text(1), "leader");
+            QVERIFY2(detail->text().contains(expected), qPrintable(detail->text()));
+        };
+        check("Focused terminal only");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".key-scope.png", "PNG"));
+        auto propose = [&](const QString &extra) {
+            tabs->setCurrentIndex(0);
+            source->appendPlainText(extra);
+            QVERIFY(!apply->isEnabled());
+            plan->click();
+            QTRY_VERIFY(apply->isEnabled());
+        };
+        propose("\"leader i\"=\"review.open\"");
+        check("Terminal and Files/Changes controls");
+        propose("\"leader t\"=\"tab.all\"");
+        check("including empty spaces");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        hidden->setFocus();
+        QTest::keyClick(hidden, Qt::Key_B, Qt::ControlModifier);
+        QVERIFY(!guide->isVisible() && hidden->hasFocus());
+    }
+
     void terminalBindings()
     {
         auto desk = makeDesk({}, false);
@@ -11507,8 +11567,11 @@ private slots:
         leader(hidden);
         QVERIFY(guide->isVisible() && guide->text().contains("files.open") && guide->text().contains("review.open"));
         QVERIFY(!guide->text().contains("split.right"));
+        QVERIFY(hint->toolTip().contains("review.open") && !hint->toolTip().contains("split.right"));
+        QCOMPARE(hint->accessibleDescription(), hint->toolTip());
         if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".project-keys.png", "PNG"));
         QTest::keyClick(hidden, Qt::Key_Escape);
+        QVERIFY(hint->toolTip().contains("split.right"));
         QVERIFY(!guide->isVisible() && files->isChecked());
         chord(hidden, Qt::Key_C);
         QVERIFY(hint->text().contains("Not an inspector shortcut") && hidden->hasFocus());
@@ -16507,6 +16570,8 @@ private slots:
             auto *guide = desk->findChild<QLabel *>("leaderGuide");
             QTest::keyClick(look, Qt::Key_B, Qt::ControlModifier);
             QVERIFY(guide->isVisible() && guide->text().contains("tab.picker") && !guide->text().contains("tab.new"));
+            QVERIFY(hint->toolTip().contains("tab.picker") && !hint->toolTip().contains("tab.new"));
+            QVERIFY(!hint->toolTip().contains("files.open") && !hint->toolTip().contains("review.open"));
             QTest::keyClick(look, Qt::Key_N);
             QVERIFY(!guide->isVisible() && !QApplication::activeModalWidget() && hint->text().contains("Nothing sent"));
             QTest::keyClick(look, Qt::Key_B, Qt::ControlModifier);
@@ -19319,6 +19384,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "rearrangeExisting"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--key-contexts")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "keyContexts"});
     if (test.panes.size() == 5 && test.panes.first() == "--bindings") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalBindings"});

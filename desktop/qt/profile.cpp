@@ -520,11 +520,6 @@ private:
         const auto timeout = QString::number(keyboard["timeoutMs"].toInt() / 1000.0);
         int issues = 0;
         const auto rules = keyboard["rules"].toArray();
-        const bool deskLeader = std::any_of(rules.begin(), rules.end(), [](const QJsonValue &value) {
-            const auto rule = value.toObject();
-            return rule["afterLeader"].toBool() && rule["available"].toBool() &&
-                   (rule["action"] == "tab.picker" || rule["action"] == "tab.all");
-        });
         for (const auto &value : rules) {
             const auto rule = value.toObject();
             const auto action = rule["action"].toString();
@@ -541,8 +536,8 @@ private:
                 notes << warning.toString();
             if (!shadow.isEmpty())
                 notes << "Overrides " + shadow + " where this shortcut applies.";
-            const bool desk = action == "tab.picker" || action == "tab.all" || (action == "leader" && deskLeader);
-            const bool inspector = action == "files.open" || action == "review.open" || action == "leader";
+            const auto contexts = rule["contexts"].toArray();
+            const bool desk = contexts.contains("desk"), inspector = contexts.contains("inspector");
             const auto state = !rule["available"].toBool() ? "Unavailable" : !notes.isEmpty() ? "Check" :
                                origin == "window" ? "Window" : desk ? "Terminal + desk" : inspector ? "Terminal + panel" : "Terminal";
             issues += !notes.isEmpty();

@@ -123,6 +123,33 @@ class Config(unittest.TestCase):
         explanation = self.config('explain', 'navigation.park_seconds')
         self.assertEqual(explanation['origins'], {'navigation.park_seconds': 'profile'})
 
+    def test_leader_contexts_come_from_surviving_followups_not_direct_bindings(self):
+        base = b'''schema=1
+[bindings]
+"ctrl+b"="leader"
+"leader f"="tab.rename"
+"leader r"="pane.next"
+"alt+g"="files.open"
+'''
+        def contexts(source):
+            report = self.config('check', '-', data=source)
+            self.assertNotIn('contexts', report['intent'])
+            return {row['source']: row['contexts'] for row in report['keyboard']['rules']}
+        terminal = contexts(base)
+        self.assertEqual(terminal['ctrl+b'], ['terminal'])
+        self.assertEqual(terminal['leader r'], ['terminal'])
+        self.assertEqual(terminal['alt+g'], ['terminal', 'inspector'])
+        self.assertEqual(terminal['alt+t'], ['terminal', 'inspector', 'desk'])
+        self.assertEqual(terminal['f6'], ['window'])
+        panel = contexts(base + b'"leader i"="review.open"\n')
+        self.assertEqual(panel['ctrl+b'], ['terminal', 'inspector'])
+        self.assertEqual(panel['leader i'], panel['ctrl+b'])
+        desk = contexts(base + b'"leader i"="review.open"\n"leader t"="tab.all"\n')
+        self.assertEqual(desk['ctrl+b'], ['terminal', 'inspector', 'desk'])
+        self.assertEqual(desk['leader t'], desk['ctrl+b'])
+        self.assertEqual(desk['leader i'], ['terminal', 'inspector'])
+        self.assertEqual(desk['leader f'], ['terminal'])
+
     def test_terminal_winners_are_not_portable_defaults(self):
         source = b'''schema=1
 [bindings]

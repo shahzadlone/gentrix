@@ -54,7 +54,23 @@ struct Rule<'a> {
     action: &'a str,
     shadows: Option<&'static str>,
     available: bool,
+    contexts: &'static [&'static str],
     warnings: Vec<&'static str>,
+}
+
+// Non-window scopes are nested. The winning leader reaches the widest
+// scope of its enabled leaves, not of direct shortcuts for those actions.
+const TERMINAL: &[&str] = &["terminal"];
+const INSPECTOR: &[&str] = &["terminal", "inspector"];
+const DESK: &[&str] = &["terminal", "inspector", "desk"];
+
+fn contexts(action: &str, origin: &str) -> &'static [&'static str] {
+    match (origin, action) {
+        ("window", _) => &["window"],
+        (_, "tab.picker" | "tab.all") => DESK,
+        (_, "files.open" | "review.open") => INSPECTOR,
+        _ => TERMINAL,
+    }
 }
 
 fn physical(key: &str) -> String {
@@ -171,6 +187,8 @@ pub(super) fn desktop(profile: &Resolved) -> Keyboard<'_> {
     let mut rules: Vec<Rule<'_>> =
         Vec::with_capacity(bindings.len() + DEFAULTS.len() + WINDOW.len());
     let mut claimed = BTreeMap::<_, usize>::new();
+    let mut prefix_index = None;
+    let mut prefix_contexts = TERMINAL;
     let mut add = |source, action, origin, builtin| {
         let (after_leader, key) = match str::strip_prefix(source, "leader ") {
             Some(key) => (true, key),
@@ -191,13 +209,21 @@ pub(super) fn desktop(profile: &Resolved) -> Keyboard<'_> {
                 entry.insert(rules.len());
             }
         }
+        let available = origin == "window" || implemented(action);
+        let contexts = contexts(action, origin);
+        if action == "leader" {
+            prefix_index = Some(rules.len());
+        } else if after_leader && available && contexts.len() > prefix_contexts.len() {
+            prefix_contexts = contexts;
+        }
         rules.push(Rule {
             source,
             origin,
             after_leader,
             action,
             shadows: None,
-            available: origin == "window" || implemented(action),
+            available,
+            contexts,
             warnings: warnings(&chord, action),
             chord,
         });
@@ -215,6 +241,7 @@ pub(super) fn desktop(profile: &Resolved) -> Keyboard<'_> {
             add(key, action, origin, Some(action));
         }
     }
+    rules[prefix_index.expect("validated leader")].contexts = prefix_contexts;
     Keyboard {
         leader,
         timeout_ms: 2200,

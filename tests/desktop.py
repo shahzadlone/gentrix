@@ -1822,6 +1822,21 @@ while True:
         self.assertEqual(self.cli('capture', pane), 'left日right')
         self.assertIn('ctrl+b', (self.root / 'managed.toml').read_text())
 
+    def test_shortcut_inspector_matches_terminal_only_leader_and_proposed_contexts(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        source = ('schema=1\n[bindings]\n"ctrl+b"="leader"\n"leader f"="tab.rename"\n'
+                  '"leader r"="pane.next"\n"alt+g"="files.open"\n')
+        profile.write_text(source)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--key-contexts', pane], env=env, cwd=self.root, timeout=20, check=True)
+        self.assertEqual(profile.read_text(), source)
+        self.assertEqual(self.cli('capture', pane), 'kept')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_terminal_bindings_are_scoped_and_literal_bytes_are_not_replayed(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

@@ -6,7 +6,6 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QTimer>
-#include <QSet>
 #include <QWidget>
 #include <functional>
 
@@ -60,16 +59,20 @@ private:
     QHash<int, TabBindings> keycaps;
     QPointer<QWidget> capOwner;
     int displayed = 0;
-    QHash<int, QString> direct, leaves;
+    struct Binding {
+        QString command;
+        bool enabled, inspector, desk;
+        bool applies(Scope scope) const { return enabled && (scope == Scope::Inspector ? inspector : desk); }
+    };
+    QHash<int, Binding> direct, leaves;
     QHash<QString, QString> preferred;
     QJsonObject installed;
-    QSet<QString> unavailable;
     QPointer<QWidget> owner;
     QTimer timer;
     QDeadlineTimer deadline;
     QLabel *hint, *panel;
     const QString normal;
-    QString launcher, guide, repeat;
+    QString launcher, guide, terminalGuide, repeat;
     QStringList entries, inspectorEntries, deskEntries;
     QPointer<QWidget> composingChrome;
     quint64 heldKey = 0;
