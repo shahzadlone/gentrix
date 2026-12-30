@@ -566,6 +566,8 @@ For scripts, pass the Inbox’s `questions` array on stdin to `gentrix gents att
 
 Select a row and choose **Read private question**, or run `gentrix gents question SCOPE_JSON DOCUMENT_ID UPDATED_AT` with its `documentId` and `updatedAt`. Both commands accept `--instance BOOT KEEPER`. This separate read shows the private title, summary, prompt, choices and any suggested order (32 KiB total for title, summary and original question payload). A changed or closed item needs a refresh. No other item is opened automatically.
 
+While **Read private question** or **Find linked tasks…** checks Gents, you can still browse. Changing the selection or filter, refreshing, or switching away cancels the lookup. Returning to the same row won’t open a late result. Choose the action again to retry.
+
 Reading never answers or dismisses a question. Use a Gents client that binds the answer to the original question. The source hash identifies the question text and originating request; it is not a receipt. In rc8, even a signed text reply can receive a request ID and then fail because the question requires a source-bound answer.
 
 Choose **Check resolution** on a private question to see whether Gents still reports it open, dismissed it without an answer, or accepted a response. The original question remains a snapshot. An accepted response shows the winning request and its separately observed state, not the answer text. If the source changed or the issuer cannot verify the record, resolution is unknown. Refresh the list before selecting another item.

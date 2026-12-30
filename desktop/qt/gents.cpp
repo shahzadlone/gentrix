@@ -25,6 +25,7 @@
 #include <QSet>
 #include <algorithm>
 #include <type_traits>
+#include <utility>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -1270,7 +1271,7 @@ public:
         box->addWidget(note);
         if (inbox) {
             find = new GentsFind(rows, "gentsInbox", "Find session, agent, requester, document or request ID");
-            find->changed = [this] { attention->cancelSeek(); controls(); };
+            find->changed = [this] { attention->cancelSeek(); choiceChanged(); };
             box->addWidget(find);
         }
         questionColumns(rows, inbox);
@@ -1305,8 +1306,8 @@ public:
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(refresh, &QPushButton::clicked, this, [this] { load(false); });
-        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Questions::controls);
-        connect(rows, &QTreeWidget::currentItemChanged, this, &Questions::controls);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Questions::choiceChanged);
+        connect(rows, &QTreeWidget::currentItemChanged, this, &Questions::choiceChanged);
         activation.bind(read, [this] { readSelected(); });
         activation.bind(originTasks, [this, preview] { checkOrigin(preview); });
         // Disabling the filter and rows during the issuer read would move
@@ -1324,10 +1325,27 @@ private:
         return row && !row->isHidden() && row->isSelected() ? row->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
     }
 
+    bool event(QEvent *event) override
+    {
+        if (lookup && (event->type() == QEvent::WindowBlocked || event->type() == QEvent::WindowDeactivate ||
+                       event->type() == QEvent::Hide))
+            choiceChanged();
+        return QDialog::event(event);
+    }
+
+    void choiceChanged()
+    {
+        if (lookup) {
+            delete std::exchange(lookup, nullptr);
+            status->setText("Lookup interrupted. Choose the question again to open it.");
+        }
+        controls();
+    }
+
     void controls()
     {
         const auto selection = selected();
-        const bool verified = !selection.isEmpty() && !rows->currentItem()->data(0, UnverifiedQuestion).toBool();
+        const bool verified = !lookup && !selection.isEmpty() && !rows->currentItem()->data(0, UnverifiedQuestion).toBool();
         activation.cancel();
         read->setEnabled(rows->isEnabled() && verified);
         originTasks->setEnabled(read->isEnabled());
@@ -1371,6 +1389,7 @@ private:
     void load(bool opening)
     {
         ++visit;
+        delete std::exchange(lookup, nullptr);
         if (!opening && attention) attention->cancelSeek();
         const bool seeking = attention && attention->seekingOldest();
         const auto original = selected();
@@ -1436,31 +1455,42 @@ private:
         return QString::fromUtf8(QJsonDocument(owner).toJson(QJsonDocument::Compact));
     }
 
+    // Only the current visit may reveal a question or its links. Destroying
+    // the fetch owner also disconnects results already waiting for delivery.
+    void inspect(const QStringList &args, std::function<void(const QJsonObject &)> present, const QByteArray &input = {})
+    {
+        rows->setFocus();
+        lookup = new QObject(this);
+        controls();
+        fetch(lookup, args + guard, [this, entry = selected(), present = std::move(present)](const QJsonObject &data) {
+            std::exchange(lookup, nullptr)->deleteLater();
+            if (selected() != entry || QApplication::activeModalWidget() != this) {
+                controls();
+                status->setText("Lookup interrupted. Choose the question again to open it.");
+                return;
+            }
+            present(data);
+        }, input);
+    }
+
     void checkOrigin(const LinkedPreview &preview)
     {
         const auto entry = selected();
-        busy(true);
         status->setText("Checking the original question, request document and saved task links…");
-        fetch(this, QStringList{"gents", "origin"} + guard, [this, entry, preview](const QJsonObject &data) {
-            if (!isVisible()) return;
-            if (selected() != entry || QApplication::activeModalWidget() != this) {
-                busy(false);
-                status->setText("Selection changed. No linked tasks opened.");
-                return;
-            }
+        inspect({"gents", "origin"}, [this, entry, preview](const QJsonObject &data) {
             const auto request = data["request"].toObject();
             if (data["question"] != entry["item"] || request["scope"] != entry["scope"] ||
                 request["requestId"] != entry["item"].toObject()["requestId"] || request["documentId"].toString().isEmpty() ||
                 !data["links"].isArray() || !data["observedUnixMs"].isString()) {
                 const auto issue = data["refused"].toString();
                 if (issue == "storage_blocked" || issue == "unsupported" || issue == "limit") {
-                    busy(false);
+                    controls();
                     status->setText(issue == "storage_blocked" ? "Task links unavailable. Check local storage." : repair(issue));
                     return;
                 }
                 return failed(data, rows->currentItem());
             }
-            busy(false);
+            controls();
             status->setText("Checked the selected question and request. Refresh for a new list.");
             auto *dialog = new QuestionOrigin(this, data, guard.last(), preview);
             connect(dialog, &QDialog::rejected, this, [this, entry] {
@@ -1477,18 +1507,16 @@ private:
         const auto owner = selection["scope"].toObject();
         if (item.isEmpty())
             return;
-        busy(true);
         status->setText("Rechecking the exact question and reading its private text…");
-        fetch(this, QStringList{"gents", "question", encoded(owner), item["documentId"].toString(), item["updatedAt"].toString()} + guard,
-              [this, owner, item](const QJsonObject &data) {
-            if (!isVisible()) return;
+        inspect({"gents", "question", encoded(owner), item["documentId"].toString(), item["updatedAt"].toString()},
+                [this, owner, item](const QJsonObject &data) {
             const auto question = data["question"].toObject();
             if (data["scope"] != owner || data["item"] != item || !data["sourceHash"].toString().startsWith("sha256:") ||
                 !data["title"].isString() || !question["version"].isDouble() || !question["prompt"].isString() ||
                 !question["options"].isArray() || !question["multiSelect"].isBool() ||
                 !question["allowFreeText"].isBool() || !question["optional"].isBool())
                 return failed(data, rows->currentItem());
-            busy(false);
+            controls();
             status->setText("Read-only snapshot. Refresh to check which questions are still open.");
             showQuestion(data, item, question);
         });
@@ -1653,6 +1681,7 @@ private:
     const bool inbox;
     const QStringList guard;
     quint64 visit = 0;
+    QObject *lookup = nullptr;
     QString installation, node;
     GentsFind *find = nullptr;
     QJsonObject displayed;

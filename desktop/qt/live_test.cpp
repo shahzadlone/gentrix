@@ -5298,6 +5298,48 @@ private slots:
         auto *filter = dialog->findChild<QLineEdit *>("gentsInboxFind");
         auto *matches = dialog->findChild<QLabel *>("gentsInboxMatches");
         QVERIFY(oldest && oldest->isEnabled() && filter && matches);
+        // Let the real client produce its reply, but do not dispatch finished
+        // until the list has already left and revisited the same question.
+        for (int pass = 0; pass < 4; ++pass) {
+            const bool linking = pass % 2;
+            (linking ? links : read)->click();
+            QVERIFY(rows->isEnabled() && filter->isEnabled() && refresh->isEnabled());
+            QVERIFY(!read->isEnabled() && !links->isEnabled() && !snooze->isEnabled());
+            QProcess *client = nullptr;
+            for (auto *process : qApp->findChildren<QProcess *>()) {
+                if (process->arguments().value(1) == (linking ? "origin" : "question") &&
+                    process->state() != QProcess::NotRunning) client = process;
+            }
+            QVERIFY(client && client->waitForReadyRead(7000));
+            QSignalSpy retired(client, &QProcess::finished);
+            if (pass == 0) {
+                QTest::keyClick(rows, Qt::Key_Home);
+                QVERIFY(route->toPlainText().contains(panes[4]) && read->isEnabled());
+                QTest::keyClick(rows, Qt::Key_End);
+            } else if (pass == 1) {
+                filter->setText("second");
+                QCOMPARE(matches->text(), "Showing 1 of 2");
+                filter->clear();
+            } else if (pass == 2) {
+                QDialog cover(dialog);
+                cover.open();
+                cover.reject();
+            } else {
+                refresh->click();
+                QVERIFY(!read->isEnabled() && !rows->isEnabled());
+            }
+            QTRY_COMPARE(retired.count(), 1);
+            QTRY_VERIFY_WITH_TIMEOUT(read->isEnabled() && links->isEnabled() && snooze->isEnabled(), 9000);
+            QCOMPARE(modal(), dialog);
+            if (pass == 2) {
+                dialog->activateWindow();
+                QVERIFY(QTest::qWaitForWindowActive(dialog));
+            }
+            QCOMPARE(route->toPlainText(), address);
+            if (pass != 3) QVERIFY(status->text().contains("interrupted"));
+            QVERIFY(!dialog->findChild<QPlainTextEdit *>("gentsQuestionBody") && !dialog->findChild<QWidget *>("gentsOrigin"));
+            if (pass == 0 && !capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".inbox-return.png", "PNG"));
+        }
         QTest::mousePress(snooze, Qt::LeftButton);
         QTest::keyClick(rows, Qt::Key_Home);
         QVERIFY(snooze->isEnabled());
@@ -5535,6 +5577,17 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(read->isEnabled(), 9000);
             QCOMPARE(rows->currentItem()->text(0), doc);
             QCOMPARE(rows->currentItem()->text(5), "Open");
+            read->click();
+            QVERIFY(rows->isEnabled() && !read->isEnabled());
+            auto *client = holdClient(qApp, "gents");
+            QVERIFY(client && client->waitForReadyRead(7000));
+            QSignalSpy retired(client, &QProcess::finished);
+            rows->clearSelection();
+            QVERIFY(!read->isEnabled());
+            rows->setCurrentItem(rows->topLevelItem(0), 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            QTRY_COMPARE(retired.count(), 1);
+            QVERIFY(modal() == list && read->isEnabled() && status->text().contains("interrupted"));
+            QVERIFY(!list->findChild<QPlainTextEdit *>("gentsQuestionBody"));
         }
         const auto before = QApplication::clipboard()->text();
         QTest::keyClick(read, Qt::Key_Space);
