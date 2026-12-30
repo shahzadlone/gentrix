@@ -2,6 +2,8 @@
 #include "arrange.h"
 #include "keys.h"
 
+#include <QAccessibleWidget>
+#include <QApplication>
 #include <QAction>
 #include <QButtonGroup>
 #include <QComboBox>
@@ -17,6 +19,7 @@
 #include <QSysInfo>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -27,6 +30,7 @@ public:
     Seam(Qt::Orientation axis, QSplitter *split, QWidget *page, const std::function<void(QSplitter *)> &committed)
         : QSplitterHandle(axis, split), page(page), committed(committed)
     {
+        QAccessible::registerAccessibleInterface(new Accessible(this));
         setFocusPolicy(Qt::StrongFocus);
         setAccessibleName(horizontal() ? "Column divider" : "Row divider");
         setContextMenuPolicy(Qt::ActionsContextMenu);
@@ -43,48 +47,103 @@ public:
         action(horizontal() ? "Move left" : "Move up", -3);
         action("Center pair", 0);
         action(horizontal() ? "Move right" : "Move down", 3);
-        connect(split, &QSplitter::splitterMoved, this, [this] { describe(); });
+        split->installEventFilter(this);
     }
 
 private:
+    class Accessible final : public QAccessibleWidget, public QAccessibleValueInterface {
+    public:
+        explicit Accessible(Seam *seam) : QAccessibleWidget(seam, QAccessible::Splitter), seam(seam) {}
+        void *interface_cast(QAccessible::InterfaceType type) override
+        {
+            if (type == QAccessible::ValueInterface) return static_cast<QAccessibleValueInterface *>(this);
+            return QAccessibleWidget::interface_cast(type);
+        }
+        QVariant currentValue() const override { return seam->position(); }
+        QVariant minimumValue() const override { return seam->range().first; }
+        QVariant maximumValue() const override { return seam->range().second; }
+        QVariant minimumStepSize() const override { return 1; }
+        void setCurrentValue(const QVariant &value) override
+        {
+            bool ok;
+            const int pixels = value.toInt(&ok);
+            if (ok && seam->isEnabled() && seam->isVisible() && !seam->dragging && !QApplication::activeModalWidget())
+                seam->place(pixels);
+        }
+    private:
+        Seam *seam;
+    };
+
     bool horizontal() const { return orientation() == Qt::Horizontal; }
     int coordinate(QPoint p) const { return horizontal() ? p.x() : p.y(); }
+    bool mirrored() const { return horizontal() && splitter()->isRightToLeft(); }
+    int position() const { return coordinate(pos()); }
     int extent() const
     {
         return horizontal() ? splitter()->width() - width() : splitter()->height() - height();
+    }
+    // All callers use physical pixels from the left/top. Qt reports the
+    // range in logical first-child pixels, including subtree minimums.
+    std::pair<int, int> range() const
+    {
+        const int span = extent();
+        if (!isVisible() || span < 2 || splitter()->count() != 2) return {position(), position()};
+        int first, last;
+        splitter()->getRange(1, &first, &last);
+        if (last < first) return {position(), position()};
+        if (mirrored()) std::tie(first, last) = std::pair{span - last, span - first};
+        const int margin = (span + 9) / 10;
+        return {qBound(first, margin, last), qBound(first, span - margin, last)};
     }
     void describe()
     {
         const int total = extent();
         if (!isVisible() || total <= 0)
             return;
-        const auto position = QString("%1% from %2").arg(qRound(100.0 * coordinate(pos()) / total))
-            .arg(horizontal() ? "left" : "top");
-        setAccessibleDescription(position + ". Arrows resize, Shift for fine steps, Home and End for limits, Enter to center. Escape returns to the pane.");
+        const int pixels = position();
+        const auto location = QString("%1% from %2 (%3 pixels)").arg(qRound(100.0 * pixels / total))
+            .arg(horizontal() ? "left" : "top").arg(pixels);
+        setAccessibleDescription(location + ". Arrows resize, Shift for fine steps, Home and End for limits, Enter to center. Escape returns to the pane.");
         setToolTip(accessibleName() + " · " + accessibleDescription());
+        if (announced != pixels) {
+            announced = pixels;
+            QAccessibleValueChangeEvent change(this, pixels);
+            QAccessible::updateAccessibility(&change);
+        }
     }
     void place(int value)
     {
-        const int span = extent();
-        if (span > 0) {
-            const int margin = (span + 9) / 10;
-            // QSplitter also enforces the minimum of each entire subtree.
-            const int before = coordinate(pos());
-            moveSplitter(qBound(margin, value, span - margin));
-            if (!dragging && coordinate(pos()) != before)
-                committed(splitter());
-        }
+        const auto [low, high] = range();
+        const int before = position();
+        const int next = qBound(low, value, high);
+        if (next == before) return;
+        if (dragging && original.isEmpty()) original = splitter()->saveState();
+        // Qt mirrors the handle's right edge; pos() is always its left.
+        moveSplitter(next + (mirrored() ? width() : 0));
+        if (!dragging && position() != before) committed(splitter());
     }
     void center() { place(extent() / 2); }
 public:
-    void step(int percent) { place(coordinate(pos()) + qRound(extent() * percent / 100.0)); }
+    void step(int percent) { place(position() + qRound(extent() * percent / 100.0)); }
 private:
     void cancel()
     {
         if (!dragging)
             return;
         dragging = false;
-        moveSplitter(start);
+        // A constrained pair's visible sizes are not its preferred weights.
+        // Restoring only the old pixel boundary would silently commit them.
+        if (!original.isEmpty()) {
+            splitter()->restoreState(std::exchange(original, QByteArray()));
+            // restoreState doesn't notify the tab and space maps.
+            emit splitter()->splitterMoved(mirrored() ? extent() - position() : position(), 1);
+        }
+    }
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (dragging && (event->type() == QEvent::Resize || event->type() == QEvent::LayoutDirectionChange))
+            cancel();
+        return false;
     }
     bool event(QEvent *event) override
     {
@@ -93,6 +152,8 @@ private:
         case QEvent::FocusOut:
         case QEvent::UngrabMouse:
         case QEvent::TouchCancel:
+        case QEvent::EnabledChange:
+        case QEvent::LayoutDirectionChange:
         case QEvent::Hide:
             cancel();
             break;
@@ -111,7 +172,7 @@ private:
         if (event->button() != Qt::LeftButton)
             return;
         setFocus(Qt::MouseFocusReason);
-        start = coordinate(pos());
+        start = position();
         origin = coordinate(event->globalPosition().toPoint());
         dragging = true;
     }
@@ -124,18 +185,18 @@ private:
     {
         if (event->button() != Qt::LeftButton || !dragging)
             return;
-        if (!splitter()->rect().contains(mapTo(splitter(), event->position().toPoint()))) {
+        if (position() == start || !splitter()->rect().contains(mapTo(splitter(), event->position().toPoint()))) {
             cancel();
             return;
         }
         dragging = false;
-        if (coordinate(pos()) != start)
-            committed(splitter());
+        original.clear();
+        committed(splitter());
     }
     void mouseDoubleClickEvent(QMouseEvent *event) override
     {
         if (event->button() == Qt::LeftButton) {
-            dragging = false;
+            cancel();
             center();
         }
     }
@@ -171,7 +232,8 @@ private:
     }
     QWidget *page;
     const std::function<void(QSplitter *)> &committed;
-    int start = 0, origin = 0;
+    QByteArray original;
+    int start = 0, origin = 0, announced = -1;
     bool dragging = false;
 };
 

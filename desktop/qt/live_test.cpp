@@ -6158,6 +6158,37 @@ private slots:
         QTest::keyClick(current, Qt::Key_R);
         QTRY_VERIFY(seam->hasFocus());
         QVERIFY(seam->accessibleDescription().contains("from left"));
+        auto *column = QAccessible::queryAccessibleInterface(seam);
+        QVERIFY(column && column->role() == QAccessible::Splitter && column->state().focused);
+        auto *value = column->valueInterface();
+        QVERIFY(value && value->minimumStepSize().toInt() == 1);
+        for (const auto direction : {Qt::RightToLeft, Qt::LeftToRight}) {
+            desk->setLayoutDirection(direction);
+            QTRY_COMPARE(split->isRightToLeft(), direction == Qt::RightToLeft);
+            QTest::keyClick(seam, Qt::Key_Return);
+            const auto x = seam->x();
+            QCOMPARE(value->currentValue().toInt(), x);
+            QVERIFY(value->minimumValue().toInt() < x && value->maximumValue().toInt() > x);
+            value->setCurrentValue(x + 1);
+            QCOMPARE(seam->x(), x + 1);
+            QTest::keyClick(seam, Qt::Key_Left);
+            QVERIFY(seam->x() < x);
+            QTest::keyClick(seam, Qt::Key_End);
+            QCOMPARE(seam->x(), value->maximumValue().toInt());
+            value->setCurrentValue(0);
+            QCOMPARE(seam->x(), value->minimumValue().toInt());
+            QTest::keyClick(seam, Qt::Key_Return);
+            const auto sizes = split->sizes();
+            QTest::mousePress(seam, Qt::LeftButton);
+            QTest::mouseMove(seam, seam->rect().center() + QPoint(72, 0));
+            QCOMPARE(seam->x(), x + 72);
+            value->setCurrentValue(x - 32);
+            QCOMPARE(value->currentValue().toInt(), x + 72);
+            desk->setLayoutDirection(direction == Qt::RightToLeft ? Qt::LeftToRight : Qt::RightToLeft);
+            QTest::mouseRelease(seam, Qt::LeftButton);
+            QCOMPARE(split->sizes(), sizes);
+        }
+        desk->setLayoutDirection(Qt::LeftToRight);
         QTest::keyClick(seam, Qt::Key_Return);
         const auto centered = split->sizes();
         QVERIFY(qAbs(centered[0] - centered[1]) <= 1);
@@ -6214,6 +6245,8 @@ private slots:
         auto *dialog = QApplication::activeModalWidget();
         QCOMPARE(dialog->objectName(), QString("splitPlacement"));
         QVERIFY(dialog->findChild<QLabel *>("splitTarget")->text().contains(sibling));
+        value->setCurrentValue(value->minimumValue());
+        QCOMPARE(split->sizes(), resized);
         auto *open = dialog->findChild<QPushButton *>("splitOpen");
         QVERIFY(open && !open->isEnabled());
         const auto side = [dialog](const QString &id) { return dialog->findChild<QToolButton *>(id); };
@@ -6268,6 +6301,17 @@ private slots:
         QTRY_VERIFY(child->hasFocus());
         auto *row = nested->handle(1);
         row->setFocus();
+        auto *separator = QAccessible::queryAccessibleInterface(row);
+        QVERIFY(separator && separator->role() == QAccessible::Splitter && separator->text(QAccessible::Name) == "Row divider");
+        auto *height = separator->valueInterface();
+        QVERIFY(height && height->currentValue().toInt() == row->y());
+        const int priorY = row->y();
+        height->setCurrentValue(height->maximumValue());
+        QVERIFY(row->y() > priorY && height->maximumValue().toInt() == row->y());
+        QTest::keyClick(row, Qt::Key_Home);
+        QCOMPARE(height->minimumValue().toInt(), row->y());
+        height->setCurrentValue(priorY);
+        QCOMPARE(row->y(), priorY);
         QTest::keyClick(row, Qt::Key_Up);
         QVERIFY(nested->sizes()[0] < nested->sizes()[1]);
         QCOMPARE(split->sizes(), resized);
@@ -15188,10 +15232,27 @@ private slots:
                 QCOMPARE(sizes[0], qBound(minimum, desired, maximum));
             };
             verifyShare();
-            // On a narrow desk a tile minimum can constrain the initial
-            // share. With room for both panes the original request wins.
+            // A cancelled drag must restore the preferred weights, not
+            // store the temporarily constrained pixels as the next ratio.
+            auto *handle = branch->handle(1);
+            const auto before = branch->saveState();
+            const auto original = branch->sizes();
+            const auto preview = [handle] {
+                QTest::mousePress(handle, Qt::LeftButton);
+                QTest::mouseMove(handle, handle->rect().center() - QPoint(88, 0));
+            };
+            preview();
+            QVERIFY(branch->sizes() != original);
+            QTest::keyClick(handle, Qt::Key_Escape);
+            QTest::mouseRelease(handle, Qt::LeftButton);
+            QCOMPARE(branch->sizes(), original);
+            QCOMPARE(branch->saveState(), before);
+            preview();
             desk->resize(1840, 760);
             QTRY_VERIFY(branch->width() > 1400);
+            QTest::mouseRelease(handle, Qt::LeftButton);
+            QCOMPARE(branch->saveState(), before);
+            QTest::keyClick(handle, Qt::Key_Escape);
             verifyShare();
             const auto sizes = branch->sizes();
             QCOMPARE(qRound(100.0 * sizes[1] / (sizes[0] + sizes[1])), 37);

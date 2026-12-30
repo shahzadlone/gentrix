@@ -687,7 +687,13 @@ public:
             const auto id = paneId(target);
             tasks.insert(id, bindings.value(target["run"].toString()));
             auto *leaf = leaves.value(id);
-            return leaf ? seat(leaf) : add(id, claimAll || id == claimPane);
+            auto *tile = leaf ? seat(leaf) : add(id, claimAll || id == claimPane);
+            // The removal control changes the tile minimum. Include it
+            // before scaling a pair's preferred weights, not after: Qt
+            // clamps each weight independently when restoring a drag.
+            if (auto *remove = links.value(id)->remove)
+                remove->setVisible(!branches.isEmpty());
+            return tile;
         };
         auto *first = ensure(root);
         QHash<QString, QList<int>> shares;
@@ -793,8 +799,6 @@ public:
             if (!leaves.contains(current))
                 current = paneId(root);
             for (auto *link : std::as_const(links)) {
-                if (link->remove)
-                    link->remove->setVisible(leaves.size() > 1);
                 if (std::exchange(link->minimized, false))
                     ensureTray()->add(link->leaf);
                 if (link->bounds.isValid()) {
