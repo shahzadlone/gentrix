@@ -2,6 +2,7 @@
 #include "fetch.h"
 #include "visible_message.h"
 #include "private_watch.h"
+#include "request_marks.h"
 #include "shelf.h"
 #include "tree_place.h"
 
@@ -366,7 +367,7 @@ public:
     Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin, View view, bool writable)
         : QDialog(parent), instance(instance), scope(scope), queued(view == Queue),
           guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
-          args(QStringList{"gents", queued ? "queue" : "requests", pin} + guard)
+          args(QStringList{"gents", queued ? "queue" : "updates", pin} + guard)
     {
         setWindowTitle(queued ? "Work · Pending Gents queue" : "Work · Physical Gents requests");
         setObjectName(queued ? "gentsQueue" : "gentsRequests");
@@ -375,7 +376,7 @@ public:
         auto *box = new QVBoxLayout(this);
         auto *note = new QLabel("Session: " + scope["sessionId"].toString() +
             (queued ? "\nPending user messages in Gents order. Groups show compatible neighbors. Running turns and approvals are excluded."
-                    : " · Read-only snapshot\nNewest creation time first. Ties use request ID, not queue order. Pending does not mean an approval is needed."));
+                    : " · Newest requests first, not queue order\nUpdates count unread activity in this snapshot. Marking one doesn’t answer a question or read a message."));
         note->setTextFormat(Qt::PlainText);
         note->setWordWrap(true);
         box->addWidget(note);
@@ -396,7 +397,8 @@ public:
             rows->header()->moveSection(1, 0);
             rows->header()->moveSection(2, 1);
         } else {
-            rows->setHeaderLabels({"Created", "Lifecycle", "Admission", "Origin", "Request ID", "Claimed", "Retries"});
+            rows->setHeaderLabels({"Created", "Lifecycle", "Admission", "Origin", "Request ID", "Claimed", "Retries", "Update", "Finished", "Document ID"});
+            rows->header()->moveSection(RequestMarks::State, 0);
         }
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
@@ -419,6 +421,16 @@ public:
                 rows->setFocus();
             }
         });
+        if (!queued) {
+            marks = new RequestMarks(rows, guard, [this](bool active) {
+                writing = active;
+                rows->setEnabled(!active);
+                refresh->setEnabled(!active);
+                close->setEnabled(!active);
+                controls();
+            });
+            box->addWidget(marks);
+        }
         status->setObjectName("gentsRequestStatus");
         status->setTextFormat(Qt::PlainText);
         status->setWordWrap(true);
@@ -457,7 +469,7 @@ public:
                 bar->addWidget(button);
                 connect(button, &QPushButton::clicked, this, [this, kind] {
                     if (const auto *row = find->selected())
-                        showActivity(this, this->scope, guard, row->text(4), row->text(0), {}, kind);
+                        showActivity(this, this->scope, guard, row->text(4), row->text(0), row->text(RequestMarks::Document), kind);
                 });
                 return button;
             };
@@ -488,7 +500,7 @@ private:
     void showText(RequestText field)
     {
         if (const auto *row = find->selected())
-            readText(this, scope, guard, row->text(4), row->text(0), queued ? row->text(3) : QString(), field);
+            readText(this, scope, guard, row->text(4), row->text(0), row->text(queued ? 3 : RequestMarks::Document), field);
     }
 
     void reject() override
@@ -522,10 +534,11 @@ private:
             shown = key;
             if (!row) target->clear();
             else {
-                target->setText(row->text(4) + " · " + row->text(0) + (queued ? " · Document: " + row->text(3) : QString()));
+                target->setText(row->text(4) + " · " + row->text(0) + " · Document: " + row->text(queued ? 3 : RequestMarks::Document));
                 target->setCursorPosition(0);
             }
         }
+        if (marks) marks->select();
         if (reply) reply->setEnabled(message->isEnabled());
         if (usage) usage->setEnabled(message->isEnabled());
         if (tools) tools->setEnabled(message->isEnabled());
@@ -543,6 +556,7 @@ private:
     void clearSnapshot()
     {
         snapshot = {};
+        if (marks) marks->clear();
         rows->clear();
         find->resetCount();
         controls();
@@ -699,18 +713,32 @@ private:
                     cells << QString::number(rows->topLevelItemCount() + 1) << (group >= 0 ? QString::number(group) : "Read only")
                           << request["documentId"].toString() << request["requestId"].toString();
                 } else {
+                    const auto update = request["update"].toObject();
+                    if (update["documentId"].toString().isEmpty()) {
+                        clearSnapshot();
+                        status->setText(repair({}));
+                        return;
+                    }
                     cells << request["lifecycle"].toString() << request["admission"].toString() << request["origin"].toString("unknown")
-                          << request["requestId"].toString() << request["claimedAt"].toString("unknown") << request["retries"].toString("unknown");
+                          << request["requestId"].toString() << request["claimedAt"].toString("unknown") << request["retries"].toString("unknown")
+                          << QString() << update["terminalizedAt"].toString("—") << update["documentId"].toString();
                 }
                 auto *row = new QTreeWidgetItem(rows, cells);
                 // This dialog is already bound to the exact session. Physical
                 // identity does not include the lifecycle or queue position.
-                const QStringList key{cells[4], cells[0], queued ? cells[3] : QString()};
+                const QStringList key{cells[4], cells[0], cells[queued ? 3 : RequestMarks::Document]};
                 row->setData(0, Qt::UserRole, key);
+                if (marks) {
+                    // Local read changes must never refilter the provider snapshot.
+                    row->setData(0, Qt::UserRole + 1, cells.join('\n'));
+                    row->setData(0, RequestMarks::RequestRole, request);
+                    row->setText(RequestMarks::State, "Checking");
+                }
                 if (key == original) match = row;
             }
             if (earlier && compatible && data["canReorder"].toBool())
                 snapshot = data;
+            if (marks) marks->load(data);
             find->apply();
             if (match && match->isHidden()) match = nullptr;
             rows->setCurrentItem(match);
@@ -737,6 +765,7 @@ private:
     const bool queued;
     const QStringList guard, args;
     GentsFind *find;
+    RequestMarks *marks = nullptr;
     QJsonObject snapshot;
     bool writing = false;
     QPushButton *earlier = nullptr, *later = nullptr;

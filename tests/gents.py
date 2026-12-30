@@ -238,6 +238,24 @@ class Gents(runtime.LocalDesk):
         runtime.stop(self.server)
         self.assertEqual(json.loads(self.cli(*read, failure='RuntimeUnavailable')), {'refused': 'runtime_unavailable'})
 
+    def test_desktop_gents_updates_follow_only_explicit_read_actions(self):
+        self.configure(CLI)
+        for _ in range(2):
+            self.query('utils', 'debug', 'request', 'submit', '--session-id', 'notes', '--no-wait',
+                       '--content', 'same private text')
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        scope = json.dumps(session['scope'])
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--gents-updates', json.dumps(owner), self.cli('gents', 'show', scope),
+                CLI, ENDPOINT], cwd=self.root, env=env, timeout=45, check=True)
+        page = self.cli('gents', 'updates', scope)
+        self.assertEqual([row['lifecycle'] for row in json.loads(page)['requests']], ['interrupted', 'pending'])
+        self.assertEqual(json.loads(self.cli('gents', 'read-state', data=page.encode()))['unread'], 2)
+        self.assertEqual(len(json.loads(self.cli('gents', 'queue', scope))['entries']), 1)
+
     def test_local_update_marks_do_not_follow_new_completions_or_lagging_readers(self):
         self.configure(CLI)
         for _ in range(2):

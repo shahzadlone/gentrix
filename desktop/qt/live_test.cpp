@@ -4412,6 +4412,142 @@ private slots:
         work->close();
     }
 
+    void gentsUpdates()
+    {
+        const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        const auto verified = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto scope = verified["sessions"].toArray().first().toObject()["scope"].toObject();
+        QWidget parent;
+        parent.show();
+        showGents(&parent, owner, verified);
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsWork");
+        auto *work = modal();
+        work->findChild<QPushButton *>("gentsHistory")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsRequests");
+        auto *history = modal();
+        auto *rows = history->findChild<QTreeWidget *>("gentsRequestRows");
+        auto *summary = history->findChild<QLabel *>("gentsUpdates");
+        auto *refresh = history->findChild<QPushButton *>("gentsRequestRefresh");
+        auto *field = history->findChild<QLineEdit *>("gentsRequestFind");
+        auto *mark = history->findChild<QPushButton *>("gentsMarkRead");
+        auto *undo = history->findChild<QPushButton *>("gentsMarkUnread");
+        auto *next = history->findChild<QPushButton *>("gentsNextUnread");
+        auto *input = history->findChild<QPushButton *>("gentsReadMessage");
+        auto *target = history->findChild<QLineEdit *>("gentsRequestTarget");
+        QVERIFY(mark && undo && next && !mark->isEnabled() && !undo->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(summary->text().contains("2 unread of 2"), 9000);
+        QVERIFY(next->isEnabled() && !input->isEnabled());
+        QTest::keyClick(next, Qt::Key_Space);
+        QCOMPARE(rows->currentItem(), rows->topLevelItem(0));
+        const auto request = rows->currentItem()->text(4);
+        const auto doc = rows->currentItem()->text(9);
+        const auto other = rows->topLevelItem(1)->text(4);
+        QVERIFY(!doc.isEmpty() && target->text().contains(doc));
+        QVERIFY(mark->isEnabled() && !undo->isEnabled() && !history->findChild<QPlainTextEdit *>("gentsMessageBody"));
+        QTest::keyClick(next, Qt::Key_Space);
+        QCOMPARE(rows->currentItem()->text(4), other);
+        QTest::keyClick(next, Qt::Key_Space);
+        QCOMPARE(rows->currentItem()->text(4), request);
+        field->setText(request);
+        QTest::keyClick(mark, Qt::Key_Space);
+        QVERIFY(!refresh->isEnabled() && !input->isEnabled() && !mark->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(undo->isEnabled(), 9000);
+        QVERIFY(!next->isEnabled() && summary->text().contains("1 unread of 2"));
+        QCOMPARE(rows->currentItem()->text(7), "Read");
+        input->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsMessage");
+        auto *body = modal()->findChild<QPlainTextEdit *>("gentsMessageBody");
+        QTRY_COMPARE_WITH_TIMEOUT(body->toPlainText(), QString("same private text"), 9000);
+        // Finish the selected request behind an already open private view.
+        QProcess issuer;
+        issuer.start(panes[3], {"utils", "debug", "request", "interrupt", request, "--node-did", scope["nodeDid"].toString(),
+                                "--output", "json", "--graphql", panes[4]});
+        QVERIFY(issuer.waitForFinished(6000) && !issuer.exitCode());
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), history);
+        QCOMPARE(rows->currentItem()->text(1), "pending");
+        QCOMPARE(rows->currentItem()->text(7), "Read");
+        undo->click();
+        QTRY_VERIFY_WITH_TIMEOUT(summary->text().contains("Refresh before marking"), 9000);
+        QVERIFY(!mark->isEnabled() && !undo->isEnabled());
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(summary->text().contains("2 unread of 2"), 9000);
+        QVERIFY(mark->isEnabled() && !undo->isEnabled());
+        QCOMPARE(rows->currentItem()->text(9), doc);
+        QCOMPARE(rows->currentItem()->text(1), "interrupted");
+        QCOMPARE(rows->currentItem()->text(7), "Unread");
+        QVERIFY(rows->currentItem()->text(8).contains('T'));
+        mark->click();
+        QTRY_VERIFY_WITH_TIMEOUT(undo->isEnabled(), 9000);
+        field->setText(other);
+        QVERIFY(!mark->isEnabled() && !undo->isEnabled() && target->text().isEmpty());
+        next->click();
+        QCOMPARE(rows->currentItem()->text(4), other);
+        input->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsMessage");
+        QTRY_COMPARE_WITH_TIMEOUT(modal()->findChild<QPlainTextEdit *>("gentsMessageBody")->toPlainText(), QString("same private text"), 9000);
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), history);
+        QVERIFY(summary->text().contains("1 unread of 2") && mark->isEnabled());
+        // Another client undoes the hidden row. No movement, query change
+        // or replacement of a text selection in this window's address.
+        target->selectAll();
+        const auto address = target->selectedText();
+        const QStringList guard{"--instance", owner["boot"].toString(), owner["keeper"].toString()};
+        QProcess client;
+        client.setProgram(QCoreApplication::applicationDirPath() + "/gentrix");
+        client.setArguments(QStringList{"gents", "updates", QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact))} + guard);
+        client.start();
+        QVERIFY(client.waitForFinished(9000) && !client.exitCode());
+        const auto page = client.readAllStandardOutput();
+        const auto first = QJsonDocument::fromJson(page).object()["requests"].toArray().first();
+        QCOMPARE(first.toObject()["requestId"].toString(), request);
+        client.setArguments(QStringList{"gents", "read-state"} + guard);
+        client.start();
+        client.write(page);
+        client.closeWriteChannel();
+        QVERIFY(client.waitForFinished(3000) && !client.exitCode());
+        const auto current = QJsonDocument::fromJson(client.readAllStandardOutput()).object()["marks"].toObject()[doc].toObject();
+        QVERIFY(current["read"].toBool());
+        client.setArguments(QStringList{"gents", "mark-unread", current["revision"].toString()} + guard);
+        client.start();
+        client.write(QJsonDocument(QJsonObject{{"scope", scope}, {"request", first}}).toJson());
+        client.closeWriteChannel();
+        QVERIFY(client.waitForFinished(9000) && !client.exitCode());
+        QTRY_VERIFY(summary->text().contains("2 unread of 2"));
+        QCOMPARE(target->selectedText(), address);
+        QCOMPARE(field->text(), other);
+        QCOMPARE(rows->currentItem()->text(4), other);
+        field->clear();
+        mark->click();
+        QTRY_VERIFY_WITH_TIMEOUT(undo->isEnabled(), 9000);
+        QVERIFY(next->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(history->grab().save(capture + ".updates.png", "PNG"));
+        undo->click();
+        QTRY_VERIFY_WITH_TIMEOUT(mark->isEnabled(), 9000);
+        QVERIFY(summary->text().contains("2 unread of 2"));
+        QFile local(qEnvironmentVariable("XDG_STATE_HOME") + "/gentrix-desktop/request-reads");
+        QVERIFY(local.open(QIODevice::ReadWrite));
+        const auto intact = local.readAll();
+        QVERIFY(!intact.isEmpty() && local.resize(0));
+        local.close();
+        QTRY_VERIFY(summary->text().contains("Updates unknown"));
+        QVERIFY(!mark->isEnabled() && !undo->isEnabled() && !next->isEnabled() && input->isEnabled());
+        QCOMPARE(rows->currentItem()->text(7), "Unknown");
+        QCOMPARE(rows->currentItem()->text(4), other);
+        if (!capture.isEmpty()) QVERIFY(history->grab().save(capture + ".updates-unavailable.png", "PNG"));
+        QVERIFY(local.open(QIODevice::WriteOnly) && local.write(intact) == intact.size());
+        local.close();
+        QTRY_VERIFY(summary->text().contains("2 unread of 2"));
+        rows->clearSelection();
+        QVERIFY(!mark->isEnabled() && !undo->isEnabled() && next->isEnabled());
+        history->close();
+        QTRY_COMPARE(modal(), work);
+        work->close();
+    }
+
     void gentsReading()
     {
         const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
@@ -14858,6 +14994,8 @@ int main(int argc, char **argv)
     if ((test.panes.size() == 6 && test.panes.first() == "--gents-questions") ||
         (test.panes.size() == 4 && test.panes.first() == "--gents-answered"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
+    if (test.panes.size() == 5 && test.panes.first() == "--gents-updates")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "gentsUpdates"});
     if (test.panes.size() == 5 && test.panes.first() == "--gents-reading")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsReading"});
     if (test.panes.size() == 7 && test.panes.first() == "--gents-queue")
