@@ -28,6 +28,7 @@
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QFontInfo>
 #include <QDir>
 #include <QSaveFile>
 #include <QJsonArray>
@@ -9702,9 +9703,13 @@ private slots:
                 pixels->setValue(28);
                 QVERIFY2(metrics->text().contains("Commit"), qPrintable(metrics->text() + warning->text()));
                 QVERIFY(warning->isHidden());
+                auto *rendered = type->findChild<QLabel *>("typeRendered");
+                QVERIFY(rendered);
                 sampleText->setFocus();
+                QTRY_VERIFY(rendered->text().contains("Type here"));
                 QInputMethodEvent preedit("n", {});
                 QApplication::sendEvent(sampleText, &preedit);
+                QTRY_VERIFY(rendered->text().startsWith("Finish composing"));
                 QInputMethodEvent commit;
                 commit.setCommitString("山道é");
                 QApplication::sendEvent(sampleText, &commit);
@@ -9713,8 +9718,30 @@ private slots:
                 QCOMPARE(sampleText->palette().base().color(), QColor("#e8edf5"));
                 QCOMPARE(terminal->palette().base().color(), QColor("#0b0b0b"));
                 QVERIFY(!terminal->toPlainText().contains("山道"));
+                QTRY_VERIFY(rendered->text().contains("U+00E9 · Primary: Commit"));
+                QTest::keyClick(sampleText, Qt::Key_Left);
+                QTRY_VERIFY(rendered->text().contains("U+9053"));
+                QVERIFY(rendered->text().contains("Fallback:") || rendered->text().contains("Missing glyph"));
+                QTest::keyClick(sampleText, Qt::Key_End);
+                sampleText->insertPlainText(" e\u0301");
+                QTRY_VERIFY(rendered->text().contains("U+0065 U+0301 · Primary: Commit"));
+                sampleText->insertPlainText("\U0001f600");
+                QTRY_VERIFY(rendered->text().contains("U+1F600"));
+                QVERIFY(!rendered->text().contains("Primary: Commit"));
+                sampleText->insertPlainText("\u0378");
+                QTRY_VERIFY(rendered->text().contains("U+0378 · Missing glyph"));
+                QTest::keyClick(sampleText, Qt::Key_Backspace);
+                sampleText->insertPlainText("\nا");
+                QTRY_VERIFY(rendered->text().contains("U+0627"));
+                QVERIFY(rendered->text().contains("Fallback:") || rendered->text().contains("Missing glyph"));
                 if (!capture.isEmpty())
                     QVERIFY(type->grab().save(capture + ".type.png", "PNG"));
+                sampleText->setPlainText("M");
+                QTRY_VERIFY(rendered->text().startsWith("Line start · U+004D · Primary: Commit"));
+                font->setCurrentText("system-mono");
+                QTRY_VERIFY(rendered->text().contains("Primary: " + QFontInfo(sampleText->font()).family()));
+                sampleText->clear();
+                QTRY_VERIFY(rendered->text().contains("Type here"));
                 QTest::keyClick(type, Qt::Key_Escape);
             } else {
                 pixels->setValue(22);

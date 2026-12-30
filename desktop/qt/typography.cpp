@@ -1,12 +1,15 @@
 #include "typography.h"
 #include "colors.h"
 
+#include <QAbstractTextDocumentLayout>
 #include <QComboBox>
 #include <QDialog>
 #include <QFile>
 #include <QFontDatabase>
 #include <QFontInfo>
 #include <QFontMetricsF>
+#include <QGlyphRun>
+#include <QInputMethodEvent>
 #include <QJsonObject>
 #include <QLabel>
 #include <QPlainTextEdit>
@@ -14,6 +17,9 @@
 #include <QRawFont>
 #include <QRegularExpression>
 #include <QSpinBox>
+#include <QTextBlock>
+#include <QTextLayout>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace {
@@ -47,6 +53,73 @@ QLabel *note(const QString &text = {})
     label->setWordWrap(true);
     return label;
 }
+
+// Inspect the shaped run in its original context. Asking a font about each
+// scalar separately misses composition, ligatures and fallback faces.
+class GlyphSample final : public QPlainTextEdit {
+public:
+    explicit GlyphSample(QLabel *label) : result(label)
+    {
+        refresh.setSingleShot(true);
+        connect(&refresh, &QTimer::timeout, this, [this] { result->setText(describe()); });
+        connect(this, &QPlainTextEdit::cursorPositionChanged, this, &GlyphSample::inspect);
+        connect(this, &QPlainTextEdit::textChanged, this, &GlyphSample::inspect);
+    }
+
+    void inspect() { refresh.start(0); }
+
+private:
+    void inputMethodEvent(QInputMethodEvent *event) override
+    {
+        QPlainTextEdit::inputMethodEvent(event);
+        inspect();
+    }
+
+    QString describe() const
+    {
+        auto cursor = textCursor();
+        const auto block = cursor.block();
+        document()->documentLayout()->blockBoundingRect(block);
+        const auto *layout = block.layout();
+        if (!layout->preeditAreaText().isEmpty())
+            return "Finish composing to check the rendered character.";
+        if (block.length() == 1)
+            return "Type here or move the caret to check a character.";
+        cursor.clearSelection();
+        cursor.setVisualNavigation(false);
+        const bool first = cursor.atBlockStart();
+        cursor.movePosition(first ? QTextCursor::NextCharacter : QTextCursor::PreviousCharacter, QTextCursor::KeepAnchor);
+        const int start = cursor.selectionStart(), end = cursor.selectionEnd();
+        QStringList codes;
+        for (int i = start; i < end; ++i) {
+            if (codes.size() == 8) {
+                codes << "…";
+                break;
+            }
+            const auto c = document()->characterAt(i);
+            const auto scalar = c.isHighSurrogate() && i + 1 < end
+                ? QChar::surrogateToUcs4(c, document()->characterAt(++i)) : c.unicode();
+            codes << "U+" + QString::number(scalar, 16).rightJustified(4, '0').toUpper();
+        }
+        const QString prefix = (first ? "Line start · " : "Before caret · ") + codes.join(' ') + " · ";
+        const auto runs = layout->glyphRuns(start - block.position(), end - start);
+        QStringList faces;
+        for (const auto &run : runs) {
+            const auto glyphs = run.glyphIndexes();
+            if (glyphs.contains(0)) return prefix + "Missing glyph";
+            if (glyphs.isEmpty()) continue;
+            const auto name = run.rawFont().familyName();
+            if (name.isEmpty()) return prefix + "Face unknown";
+            if (!faces.contains(name)) faces << name;
+        }
+        if (faces.isEmpty()) return prefix + "No glyph reported";
+        const bool primary = faces.size() == 1 && faces.first() == QRawFont::fromFont(font()).familyName();
+        return prefix + (primary ? "Primary: " : "Fallback: ") + faces.join(", ");
+    }
+
+    QLabel *const result;
+    QTimer refresh;
+};
 }
 
 TerminalType terminalType(const QJsonObject &appearance)
@@ -119,7 +192,9 @@ void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette 
     warning->setObjectName("typeWarning");
     box->addWidget(metrics);
     box->addWidget(warning);
-    auto *sample = new QPlainTextEdit;
+    auto *rendered = note();
+    rendered->setObjectName("typeRendered");
+    auto *sample = new GlyphSample(rendered);
     sample->setObjectName("typeSample");
     sample->setAccessibleName("Isolated input method and glyph sample");
     sample->setLineWrapMode(QPlainTextEdit::NoWrap);
@@ -127,7 +202,8 @@ void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette 
     sample->setPlainText("Local   0123456789  |  il1 O0 Wm  |  != ->\nCafé · Cafe\u0301 · 山道 · انتظار\nWaiting for review\n");
     sample->moveCursor(QTextCursor::End);
     box->addWidget(sample, 1);
-    box->addWidget(note("8–64 px displayed. Other sizes are adapted locally. A missing glyph may use another face or appear as a box."));
+    box->addWidget(rendered);
+    box->addWidget(note("8–64 px displayed. Other sizes are adapted locally. Move the caret to check which font drew a character."));
     auto *buttons = new QHBoxLayout;
     auto *license = new QPushButton("Commit Mono license…");
     license->setAutoDefault(false);
@@ -145,15 +221,10 @@ void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette 
         const auto type = terminalType({{"font", family->currentText()}, {"size", size->value()}});
         sample->setFont(type.font);
         const QFontMetricsF fm(type.font, sample->viewport());
-        const auto face = QRawFont::fromFont(type.font);
-        QStringList fallback;
-        for (const auto c : QStringLiteral("é\u0301山道ا"))
-            if (!face.supportsCharacter(c))
-                fallback << "U+" + QString::number(c.unicode(), 16).rightJustified(4, '0').toUpper();
-        metrics->setText(QString("%1 · %2 px · M advance %3 px · Line spacing %4 px\n%5")
+        metrics->setText(QString("%1 · %2 px · M advance %3 px · Line spacing %4 px")
             .arg(QFontInfo(type.font).family()).arg(type.font.pixelSize()).arg(fm.horizontalAdvance('M'), 0, 'f', 2)
-            .arg(fm.lineSpacing(), 0, 'f', 2).arg(fallback.isEmpty() ? "Primary face covers the sample probes."
-                                                                  : "Missing in primary face: " + fallback.join(", ")));
+            .arg(fm.lineSpacing(), 0, 'f', 2));
+        sample->inspect();
         warning->setText(type.warning);
         warning->setVisible(!type.warning.isEmpty());
     };
