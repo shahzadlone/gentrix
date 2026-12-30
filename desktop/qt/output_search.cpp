@@ -2,6 +2,7 @@
 #include "colors.h"
 #include "fetch.h"
 #include "keys.h"
+#include "list_activation.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -105,6 +106,8 @@ public:
         rows->header()->setSectionResizeMode(QHeaderView::Stretch);
         box->addWidget(rows, 1);
         installListKeys(query, rows, keys);
+        query->installEventFilter(this);
+        rows->installEventFilter(this);
         details->setObjectName("outputMatchDetails");
         details->setWordWrap(true);
         details->setTextFormat(Qt::PlainText);
@@ -122,20 +125,19 @@ public:
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(rows, &QTreeWidget::currentItemChanged, this, &OutputSearch::select);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &OutputSearch::select);
         connect(query, &QLineEdit::textChanged, this, &OutputSearch::invalidate);
         connect(space, &QComboBox::currentIndexChanged, this, &OutputSearch::invalidate);
         connect(state, &QComboBox::currentIndexChanged, this, &OutputSearch::invalidate);
         connect(recent, &QCheckBox::toggled, this, &OutputSearch::invalidate);
-        connect(query, &QLineEdit::returnPressed, scan, &QPushButton::click);
-        connect(scan, &QPushButton::clicked, this, &OutputSearch::start);
-        connect(read, &QPushButton::clicked, this, [this] {
+        activation.bind(scan, [this] { start(); });
+        activation.bind(read, [this] {
             const auto *m = current();
             showEvidence(this, m->ticket, "Output match · Frame " + m->anchor.frame + " · No job started.", m->anchor);
         });
-        connect(go, &QPushButton::clicked, this, [this, jump = std::move(jump)] {
+        activation.bind(go, [this, jump = std::move(jump)] {
             const auto ticket = current()->ticket;
-            accept();
-            jump(ticket);
+            if (acceptLayer(this, qobject_cast<QDialog *>(parentWidget()))) jump(ticket);
         });
         invalidate();
         open();
@@ -143,11 +145,22 @@ public:
     }
 
 private:
-    Match *current() const { return static_cast<Match *>(rows->currentItem()); }
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        return activation.filter(object, event, object == query ? scan : nullptr);
+    }
+
+    Match *current() const
+    {
+        auto *m = static_cast<Match *>(rows->currentItem());
+        return m && m->isSelected() && !m->isHidden() ? m : nullptr;
+    }
 
     void select()
     {
+        activation.cancel();
         const auto *m = current();
+        if ((!m && read->hasFocus()) || ((!m || !m->active) && go->hasFocus())) query->setFocus();
         read->setEnabled(m);
         go->setEnabled(m && m->active);
         if (!m) {
@@ -161,10 +174,11 @@ private:
     void invalidate()
     {
         changed = true;
+        if (rows->hasFocus() || details->hasFocus() || scan->hasFocus()) query->setFocus();
         rows->clear();
         select();
         scan->setEnabled(!pending && !query->text().isEmpty());
-        status->setText("Choose Scan or press Enter to read output. No automatic searches.");
+        status->setText("Choose Scan or release Enter in the query to read output. No automatic searches.");
     }
 
     void start()
@@ -188,6 +202,7 @@ private:
             args << "--recent" << "64";
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
         fetch(this, args, [this](const QJsonObject &data) {
+            if (!isVisible()) return;
             pending = false;
             scan->setEnabled(!query->text().isEmpty());
             if (changed)
@@ -215,6 +230,7 @@ private:
             if (data["unavailable"].toInt()) summary += " · Some frames unavailable";
             if (data["historyGaps"].toInt()) summary += " · Earlier history lost";
             if (recent->isChecked() && data["alternateScreens"].toInt()) summary += " · Alternate screens have no history";
+            if (rows->currentItem()) summary += " · Enter on a selected row reads the match";
             status->setText(summary);
         }, input);
     }
@@ -229,6 +245,7 @@ private:
     QTreeWidget *rows = new QTreeWidget;
     QLabel *status = new QLabel, *details = new QLabel;
     QPushButton *scan = new QPushButton("Scan"), *read = new QPushButton("Read match…"), *go = new QPushButton("Jump");
+    ListActivation activation{this, rows, read};
     bool pending = false, changed = false;
 };
 } // namespace

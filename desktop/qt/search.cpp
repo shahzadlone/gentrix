@@ -462,22 +462,18 @@ public:
         output->setEnabled(false);
         output->setToolTip("Choose which local terminal screens to read. The search above never reads terminal text.");
         top->addWidget(output);
-        connect(output, &QPushButton::clicked, this, [this, keys, jump] {
-            if (activation.composing())
-                return;
+        activation.bind(output, [this, keys, jump] {
             if (lookup) describe();
             const auto previous = returnPoint();
             searchOutput(this, snapshot, previous, keys, [this, previous, jump](Ticket ticket) {
-                accept();
-                jump(ticket, previous);
+                if (acceptLayer(this)) jump(ticket, previous);
             });
         });
         palette->setObjectName("searchActions");
         palette->setAutoDefault(false);
         top->addWidget(palette);
         box->addLayout(top);
-        connect(palette, &QPushButton::clicked, this, [this, commands = std::move(commands)] {
-            if (activation.composing()) return;
+        activation.bind(palette, [this, commands = std::move(commands)] {
             if (lookup) describe();
             commands(this);
         });
@@ -531,7 +527,7 @@ public:
         history->setObjectName("searchHistory");
         history->setAutoDefault(false);
         history->hide();
-        connect(history, &QPushButton::clicked, this, &Search::inspectHistory);
+        activation.bind(history, [this] { inspectHistory(); });
         box->addLayout(panel);
         auto *actions = new QHBoxLayout;
         guide->setWordWrap(true);
@@ -539,7 +535,7 @@ public:
         resources->setObjectName("searchResources");
         resources->setAutoDefault(false);
         resources->setEnabled(false);
-        connect(resources, &QPushButton::clicked, this, [this] { showTaskResources(this, current); });
+        activation.bind(resources, [this] { showTaskResources(this, current); });
         actions->addWidget(resources);
         copy->setObjectName("searchCopy");
         copy->setAutoDefault(false);
@@ -571,10 +567,9 @@ public:
         observer->setAutoDefault(false);
         observer->setEnabled(false);
         actions->addWidget(observer);
-        connect(observer, &QPushButton::clicked, this, [this] {
+        activation.bind(observer, [this] {
             const auto destination = current;
-            accept();
-            openObserver(destination);
+            if (acceptLayer(this)) openObserver(destination);
         });
         go->setObjectName("searchJump");
         go->setAutoDefault(false);
@@ -589,11 +584,10 @@ public:
         connect(query, &QLineEdit::textChanged, this, &Search::filterRows);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Search::describe);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Search::describe);
-        connect(go, &QPushButton::clicked, this, [this, jump = std::move(jump)] {
+        activation.bind(go, [this, jump = std::move(jump)] {
             const auto dest = current;
             const auto selected = returnPoint();
-            accept();
-            jump(dest, selected);
+            if (acceptLayer(this)) jump(dest, selected);
         });
         query->setFocus();
         open();
@@ -917,7 +911,7 @@ private:
     QPushButton *copy = new QPushButton("Copy address");
     QPushButton *resources = new QPushButton("Resources");
     QAction *taskAddress, *paneId, *exactTarget, *tabId;
-    ListActivation activation{rows, go};
+    ListActivation activation{this, rows, go};
     QHash<QString, QJsonObject> tabs;
     Ticket current;
     PreviewMap map, savedMap;

@@ -129,7 +129,7 @@ public:
         connect(query, &QLineEdit::textChanged, this, [this] { filter(nullptr); });
         connect(rows, &QTreeWidget::currentItemChanged, this, &Palette::describe);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Palette::describe);
-        connect(inspect, &QPushButton::clicked, this, [this] {
+        activation.bind(inspect, [this] {
             if (const auto *row = current())
                 this->explain(this, row->command, row->setting);
         });
@@ -144,15 +144,16 @@ public:
             // Filtering and the late settings catalog only hide or reorder rows.
             // Keep the clicked choice, not its position or the current selection.
             menu->addAction(inspect->text(), this, [this, row] {
-                this->explain(this, row->command, row->setting);
+                if (QApplication::activeModalWidget() == this && !row->isHidden())
+                    this->explain(this, row->command, row->setting);
             })->setObjectName("paletteContextExplain");
             menu->popup(rows->viewport()->mapToGlobal(point));
         });
-        connect(edit, &QPushButton::clicked, this, [this] {
+        activation.bind(edit, [this] {
             if (auto *row = current(); row && row->command.bindable && this->settings)
                 this->settings(this, {}, row->command.id);
         });
-        connect(go, &QPushButton::clicked, this, [this, search] {
+        activation.bind(go, [this, search] {
             auto *row = current();
             if (!row || !row->command.available)
                 return;
@@ -168,9 +169,7 @@ public:
             // Only the host supplies callable actions. Even a setting with a
             // matching name can never dispatch a workspace operation.
             const auto run = command.open;
-            accept();
-            search->accept();
-            run();
+            if (acceptLayer(this, search) && acceptLayer(search)) run();
         });
         installListKeys(query, rows, keys);
         query->installEventFilter(this);
@@ -239,9 +238,13 @@ private:
     {
         activation.cancel();
         const auto *row = current();
+        const bool canOpen = row && row->command.available;
+        const bool canEdit = settings && row && row->command.bindable;
+        if ((!row && inspect->hasFocus()) || (!canOpen && go->hasFocus()) || (!canEdit && edit->hasFocus()))
+            query->setFocus();
         inspect->setEnabled(row != nullptr);
-        go->setEnabled(row && row->command.available);
-        edit->setEnabled(settings && row && row->command.bindable);
+        go->setEnabled(canOpen);
+        edit->setEnabled(canEdit);
         detail->setText(!row ? "No matching action or setting" :
             (row->command.available ? QString() : QString("Unavailable here · ")) + row->command.detail);
     }
@@ -254,7 +257,7 @@ private:
     QLabel *detail = new QLabel;
     QPushButton *inspect = new QPushButton("Explain…");
     QPushButton *edit = new QPushButton("Edit shortcut…"), *go = new QPushButton("Open");
-    ListActivation activation{rows, go};
+    ListActivation activation{this, rows, go};
 };
 } // namespace
 

@@ -985,19 +985,23 @@ void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const Q
     // item's Return to the dialog before the asynchronous lookup completes.
     class Activation final : public QObject {
     public:
-        Activation(QTreeWidget *rows, QPushButton *button) : QObject(rows), choice(rows, button) {}
+        Activation(QTreeWidget *rows, QPushButton *button) : QObject(rows), choice(rows->window(), rows, button) {}
         bool eventFilter(QObject *object, QEvent *event) override { return choice.filter(object, event); }
         ListActivation choice;
     };
     auto *activation = new Activation(rows, inspect);
     rows->installEventFilter(activation);
-    QObject::connect(rows, &QTreeWidget::currentItemChanged, dialog, [status, inspect, activation](QTreeWidgetItem *item) {
+    const auto select = [rows, status, inspect, activation] {
         activation->choice.cancel();
-        inspect->setEnabled(item != nullptr);
-        status->setText(item ? "Original boot: " + item->data(0, Qt::UserRole).toJsonObject()["instance"].toObject()["boot"].toString() : QString());
-    });
+        const auto *item = rows->currentItem();
+        const bool chosen = item && item->isSelected() && !item->isHidden();
+        inspect->setEnabled(chosen && rows->isEnabled());
+        status->setText(chosen ? "Original boot: " + item->data(0, Qt::UserRole).toJsonObject()["instance"].toObject()["boot"].toString() : QString());
+    };
+    QObject::connect(rows, &QTreeWidget::currentItemChanged, dialog, select);
+    QObject::connect(rows, &QTreeWidget::itemSelectionChanged, dialog, select);
     QObject::connect(rows, &QTreeWidget::itemDoubleClicked, dialog, [inspect] { inspect->click(); });
-    QObject::connect(inspect, &QPushButton::clicked, dialog, [dialog, rows, status, inspect, instance, map, remember] {
+    activation->choice.bind(inspect, [dialog, rows, status, inspect, instance, map, remember] {
         const auto entry = rows->currentItem()->data(0, Qt::UserRole).toJsonObject();
         const auto original = entry["instance"].toObject();
         QStringList args{"recovery-history", entry["serial"].toString(), original["boot"].toString(), original["keeper"].toString()};
@@ -1007,9 +1011,16 @@ void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const Q
         inspect->setEnabled(false);
         status->setText("Checking the selected layout…");
         fetch(dialog, args, [dialog, rows, status, inspect, instance, original, map, entry](const QJsonObject &data) {
+            if (!dialog->isVisible()) return;
             rows->setEnabled(true);
+            const auto *item = rows->currentItem();
+            inspect->setEnabled(item && item->isSelected() && !item->isHidden());
+            if (!inspect->isEnabled() || item->data(0, Qt::UserRole).toJsonObject() != entry ||
+                QApplication::activeModalWidget() != dialog) {
+                status->setText("Selection changed. Inspect the layout again.");
+                return;
+            }
             rows->setFocus();
-            inspect->setEnabled(true);
             auto cut = data["checkpoint"].toObject();
             if (data["instance"] != instance || !data["readOnly"].toBool() || original == instance ||
                 cut["layout"].toObject()["instance"] != original || cut["serial"] != entry["serial"] ||
