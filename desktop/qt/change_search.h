@@ -1,6 +1,10 @@
 #pragma once
 
 #include "keys.h"
+#include "projects.h"
+
+#include <QComboBox>
+#include <QScrollBar>
 
 #include <QHBoxLayout>
 #include <QInputMethodEvent>
@@ -14,7 +18,10 @@
 // items, so reading or comparing never resolves a path from the search text.
 class ChangeSearch final : public QWidget {
 public:
-    explicit ChangeSearch(QTreeWidget *tree) : rows(tree)
+    QTreeWidget *const rows = new QTreeWidget;
+    bool embedded() const { return saved != nullptr; }
+
+    explicit ChangeSearch(ChangePosition *position) : saved(position)
     {
         auto *bar = new QHBoxLayout(this);
         bar->setContentsMargins(0, 0, 0, 0);
@@ -43,15 +50,82 @@ public:
         hide();
     }
 
-    void ready()
+    void ready(QLabel *summary, const QString &checkout, const QString &revision,
+               QComboBox *readSide = nullptr, QComboBox *comparePair = nullptr)
     {
-        if (!rows->topLevelItemCount()) return;
-        connect(query, &QLineEdit::textChanged, this, &ChangeSearch::filter);
-        filter();
-        show();
+        side = readSide;
+        pair = comparePair;
+        pin = checkout;
+        index = revision;
+        if (saved) query->setText(saved->filter);
+        const bool restoring = saved && !saved->selection.isEmpty();
+        if (rows->topLevelItemCount()) {
+            show();
+            connect(query, &QLineEdit::textChanged, this, [this] { filter(true); });
+            filter(!restoring);
+        }
+        if (!restoring) return;
+        QTreeWidgetItem *match = nullptr, *top = nullptr;
+        if (saved->pin == pin && saved->index == index && (side || saved->selection.value("version").isString())) {
+            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+                auto *item = rows->topLevelItem(i);
+                if (item->isHidden()) continue;
+                if (path(item) == saved->top) top = item;
+                if (identity(item) == saved->selection) match = item;
+            }
+        }
+        if (!match) {
+            if (!first && rows->topLevelItemCount()) return; // The filter already explains an empty result.
+            const auto original = summary->text();
+            summary->setText(original + (rows->topLevelItemCount() ?
+                "\nPrevious selection changed or missing. Select a row to review." : "\nPrevious selection no longer available."));
+            connect(rows, &QTreeWidget::itemSelectionChanged, this, [this, original, summary] {
+                if (rows->currentItem() && rows->currentItem()->isSelected()) summary->setText(original);
+            });
+            return;
+        }
+        rows->setCurrentItem(match);
+        if (side && !saved->side.isEmpty()) side->setCurrentIndex(side->findData(saved->side));
+        if (pair && !saved->comparison.isEmpty()) pair->setCurrentIndex(pair->findData(saved->comparison));
+        if (top) rows->scrollToItem(top, QAbstractItemView::PositionAtTop);
+        else rows->scrollToItem(match);
+        rows->horizontalScrollBar()->setValue(saved->horizontal);
+    }
+
+    void remember()
+    {
+        // A loading, refused or stale view must not overwrite the last
+        // reviewed revision. In particular, never let a second refresh
+        // turn a stale observation into a first-row selection.
+        if (isHidden()) return;
+        if (!first && saved->filter != query->text()) saved->selection = {};
+        saved->filter = query->text();
+        auto *item = rows->currentItem();
+        if (!item || !item->isSelected() || item->isHidden()) return;
+        saved->selection = identity(item);
+        saved->pin = pin;
+        saved->index = index;
+        saved->side = side ? side->currentData().toJsonObject() : QJsonObject{};
+        saved->comparison = pair ? pair->currentData().toJsonObject() : QJsonObject{};
+        saved->top = path(rows->itemAt(1, 1));
+        saved->horizontal = rows->horizontalScrollBar()->value();
     }
 
 private:
+    QString path(const QTreeWidgetItem *item) const
+    {
+        if (!item) return {};
+        const auto name = item->data(0, Qt::UserRole).toJsonObject().value("path");
+        return side ? name.toObject().value("bytes").toString() : name.toString();
+    }
+
+    QJsonObject identity(const QTreeWidgetItem *item) const
+    {
+        auto key = item->data(0, Qt::UserRole).toJsonObject();
+        if (!side && !key.value("version").isString())
+            key["version"] = item->data(0, Qt::UserRole + 1).toJsonObject().value("version");
+        return key;
+    }
     bool eventFilter(QObject *object, QEvent *event) override
     {
         if (event->type() == QEvent::InputMethod)
@@ -84,14 +158,14 @@ private:
 
     void step(bool forward)
     {
-        if (!first || first == last) return;
+        if (!first) return;
         auto *item = rows->currentItem();
         auto *target = !item ? nullptr : forward ? rows->itemBelow(item) : rows->itemAbove(item);
         rows->setCurrentItem(target ? target : forward ? first : last);
         rows->scrollToItem(rows->currentItem());
     }
 
-    void filter()
+    void filter(bool choose)
     {
         const auto words = query->text().simplified().split(' ', Qt::SkipEmptyParts);
         const int total = rows->topLevelItemCount();
@@ -120,7 +194,7 @@ private:
         if (!first) {
             rows->clearSelection();
             rows->setCurrentItem(nullptr);
-        } else if (!current || current->isHidden() || !current->isSelected()) {
+        } else if (choose && (!current || current->isHidden() || !current->isSelected())) {
             rows->setCurrentItem(first);
         }
         if (rows->currentItem()) rows->scrollToItem(rows->currentItem());
@@ -129,7 +203,9 @@ private:
         next->setEnabled(visible > 1);
     }
 
-    QTreeWidget *rows;
+    ChangePosition *const saved;
+    QComboBox *side = nullptr, *pair = nullptr;
+    QString pin, index;
     QLineEdit *query = new QLineEdit;
     QLabel *count = new QLabel;
     QToolButton *previous = new QToolButton, *next = new QToolButton;

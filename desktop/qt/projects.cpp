@@ -299,15 +299,16 @@ private:
         dialog->resize(working ? QSize(840, 510) : QSize(940, 600));
         auto *box = new QVBoxLayout(dialog);
         box->setContentsMargins(0, 0, 0, 0);
-        box->addWidget(listing(dialog, guard, id, root, pin, base, working, false));
+        box->addWidget(listing(dialog, guard, id, root, pin, base, working, new ChangeSearch(nullptr)));
         dialog->open();
     }
 
 public:
     static QWidget *listing(QWidget *parent, const QStringList &guard, const QString &id, const QString &root,
-                            const QString &pin, const QJsonValue &base, bool working, bool embedded)
+                            const QString &pin, const QJsonValue &base, bool working, ChangeSearch *search)
     {
-        if (!working) return new ProjectStaged(parent, guard, id, root, pin, base, embedded);
+        if (!working) return new ProjectStaged(parent, guard, id, root, pin, base, search);
+        const bool embedded = search->embedded();
         auto *dialog = new QWidget(parent);
         auto *box = new QVBoxLayout(dialog);
         const auto source = "Root: " + visibleMessage(root) + "\nBase: " + base.toString("Unborn branch");
@@ -321,7 +322,7 @@ public:
         auto *state = note("Reading local Git status without external helpers…");
         state->setObjectName("workingState");
         box->addWidget(state);
-        auto *rows = new QTreeWidget;
+        auto *rows = search->rows;
         rows->setObjectName("workingRows");
         rows->setAccessibleName("Working files reported by Git. Select a path for details.");
         rows->setHeaderLabels({"Working change", "Git XY", "Working mode", "Path"});
@@ -332,7 +333,6 @@ public:
         rows->setRootIsDecorated(false);
         rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-        auto *search = new ChangeSearch(rows);
         box->addWidget(search);
         box->addWidget(rows, 2);
         auto *detail = new QPlainTextEdit;
@@ -429,7 +429,7 @@ public:
             }
             state->setText(entries.isEmpty() ? "No unstaged, unmerged or untracked paths reported."
                 : QString("Unstaged: %1 · Unmerged: %2 · Untracked: %3").arg(entries.size() - conflicts - untracked).arg(conflicts).arg(untracked));
-            search->ready();
+            search->ready(state, pin, data["index"].toString());
             if (!embedded && !entries.isEmpty()) rows->setFocus();
         });
         return dialog;
@@ -905,6 +905,7 @@ ProjectInspector::ProjectInspector(std::function<void()> close, std::function<vo
 
 void ProjectInspector::clear()
 {
+    if (review) std::exchange(review, nullptr)->remember();
     active = {};
     owner = {};
     id.clear();
@@ -972,6 +973,7 @@ void ProjectInspector::bind(bool browse)
 
 void ProjectInspector::refresh()
 {
+    if (review) std::exchange(review, nullptr)->remember();
     reveal->hide();
     reveal->setProperty("selection", QVariant());
     verifiedRoot.clear();
@@ -1024,7 +1026,11 @@ void ProjectInspector::refresh()
             return;
         }
         state->setText("Checkout · " + visibleMessage(checkout["branch"].toString("Detached HEAD")));
-        auto *listing = ProjectsDialog::listing(page, guard, project, root, pin, checkout["commit"], working, true);
+        const auto scope = guard.at(1) + ':' + guard.at(2) + ':' + project + (working ? ":working" : ":staged");
+        auto *position = positions.object(scope);
+        if (!position) positions.insert(scope, position = new ChangePosition);
+        review = new ChangeSearch(position);
+        auto *listing = ProjectsDialog::listing(page, guard, project, root, pin, checkout["commit"], working, review);
         // The tree and text view already scroll. Their preferred desktop
         // heights must not force the panel's controls out of its viewport.
         for (auto *view : listing->findChildren<QAbstractScrollArea *>(Qt::FindDirectChildrenOnly)) {
@@ -1032,17 +1038,7 @@ void ProjectInspector::refresh()
             view->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
         }
         box->addWidget(listing, 1);
-        // Only this window remembers search terms. Never replay a private
-        // filter on another keeper, checkout or side of the index.
-        const auto scope = guard.at(1) + ':' + guard.at(2) + ':' + project + (working ? ":working" : ":staged");
-        auto *query = listing->findChild<QLineEdit *>("changeFilter");
-        if (const auto *saved = filters.object(scope)) query->setText(*saved);
-        connect(query, &QLineEdit::textChanged, listing, [this, scope](const QString &text) {
-            if (text.isEmpty()) filters.remove(scope);
-            else if (auto *saved = filters.object(scope)) *saved = text;
-            else filters.insert(scope, new QString(text));
-        });
-        auto *tree = listing->findChild<QTreeWidget *>();
+        auto *tree = review->rows;
         connect(tree, &QTreeWidget::itemSelectionChanged, listing, [this, tree] {
             const auto *item = tree->currentItem();
             auto key = item && item->isSelected() ? item->data(0, Qt::UserRole + 2).toJsonObject() : QJsonObject{};

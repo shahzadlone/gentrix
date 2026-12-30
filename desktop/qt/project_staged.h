@@ -19,8 +19,9 @@
 class ProjectStaged final : public QWidget {
 public:
     ProjectStaged(QWidget *parent, const QStringList &guard, const QString &id, const QString &root,
-                  const QString &pin, const QJsonValue &base, bool embedded) : QWidget(parent)
+                  const QString &pin, const QJsonValue &base, ChangeSearch *search) : QWidget(parent)
     {
+        const bool embedded = search->embedded();
         auto *box = new QVBoxLayout(this);
         const auto source = "Root: " + visibleMessage(root) + "\nBase: " + base.toString("Unborn branch · empty tree");
         auto *origin = new QLabel(embedded ? "Root: " + visibleMessage(root) : source);
@@ -36,14 +37,13 @@ public:
             box->setContentsMargins(0, 0, 0, 0);
             origin->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         }
-        auto *rows = new QTreeWidget;
+        auto *rows = search->rows;
         rows->setObjectName("stagedRows");
         rows->setAccessibleName("Staged changes and unresolved paths. Select a path to inspect modes, objects and conflict stages.");
         rows->setHeaderLabels({"Change", "Path", "Previous path"});
         rows->setRootIsDecorated(false);
         rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-        auto *search = new ChangeSearch(rows);
         box->addWidget(search);
         box->addWidget(rows, 1);
         auto *details = new QPlainTextEdit;
@@ -179,7 +179,7 @@ public:
             new ProjectPreview(this, guard, id, pin, visibleMessage(root) + "\n" + side->currentText() + ": " + path,
                                selection, ProjectPreview::Stored, choice["mode"].toString());
         });
-        fetch(this, QStringList{"staged", id, pin} + guard, [this, status, origin, rows, search, id, pin, base, embedded](const QJsonObject &data) {
+        fetch(this, QStringList{"staged", id, pin} + guard, [this, status, origin, rows, search, side, pair, id, pin, base, embedded](const QJsonObject &data) {
             if (data["pin"] != pin || data["project"] != id || data["base"] != base || !data["changes"].isArray()) {
                 const auto issue = data["refused"].toString();
                 status->setText(issue == "busy" ? "Git index locked. Wait for the writer to finish, then reopen."
@@ -205,7 +205,7 @@ public:
             }
             status->setText(changes.isEmpty() ? "No staged changes or conflicts observed."
                 : QString("Staged changes: %1 · Unmerged paths: %2").arg(changes.size() - conflicts).arg(conflicts));
-            search->ready();
+            search->ready(status, pin, index, side, pair);
             if (!embedded && !changes.isEmpty()) rows->setFocus();
         });
     }

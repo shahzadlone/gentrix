@@ -13,6 +13,13 @@ class QLabel;
 class QSlider;
 class QComboBox;
 class QScrollArea;
+class ChangeSearch;
+
+struct ChangePosition {
+    QString filter, pin, index, top;
+    QJsonObject selection, side, comparison;
+    int horizontal = 0;
+};
 
 class ProjectInspector final : public QWidget {
 public:
@@ -37,7 +44,8 @@ private:
     QString id, verifiedRoot, pinnedRoot;
     QPushButton *reveal;
     QJsonObject destination;
-    QCache<QString, QString> filters{64};
+    QCache<QString, ChangePosition> positions{64};
+    ChangeSearch *review = nullptr;
     QCheckBox *pinRoot;
     QLabel *context;
     bool files = false;

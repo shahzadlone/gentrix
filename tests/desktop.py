@@ -2045,6 +2045,14 @@ if sys.argv[1] == 'changed':
             for n in range(129):
                 (nested / f'entry-{n:03}').touch()
             (nested / 'target.txt').write_text('chosen hidden version')
+            for n in range(38):
+                (folder / f'zz-{n:02}-long-meaningful-path-with-a-shared-prefix-and-distinct-working-bytes.txt').touch()
+            stages = []
+            for i, name in enumerate([file.name, 'notes/first.txt', 'zz-current-' + label], 1):
+                oid = sp.check_output(['/usr/bin/git', 'hash-object', '-w', '--', name], cwd=folder, env=env, timeout=5).strip()
+                stages.append(b'100644 ' + oid + f' {i}\tzy-conflict\n'.encode())
+            sp.run(['/usr/bin/git', 'update-index', '--index-info'], cwd=folder, env=env, timeout=5, check=True,
+                   input=b''.join(stages))
             (folder / '.git/info').mkdir(exist_ok=True)
             (folder / '.git/info/exclude').write_text('notes/.more/entry-*\n')
             (folder / '.hidden').touch()
