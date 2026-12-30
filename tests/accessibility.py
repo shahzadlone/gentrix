@@ -44,6 +44,12 @@ with open('delivered', 'wb', buffering=0) as record:
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_FCITX_PREFIX'), 'needs the pinned Fcitx and Pinyin usr tree')
     def test_native_pinyin_commits_only_to_the_current_terminal_and_cancels_on_focus_loss(self):
+        self.input_pair('pinyin', 'a好xz', 'b好yv')
+
+    def test_native_dead_accent_does_not_follow_focus_or_cross_review(self):
+        self.input_pair('accent', 'éex', 'eée')
+
+    def input_pair(self, journey, first, second):
         guest = r'''
 import os, sys, tty
 with open(sys.argv[1], 'xb', buffering=0) as record:
@@ -56,9 +62,9 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         other = self.cli('split', source, 'right', '1', '--', '/usr/bin/python3', '-c', guest, 'second')
         for pane in (source, other):
             self.cli('wait-output', pane, '3', '--screen', 'ready')
-        self.run_reader('pinyin', source, json.loads(self.cli('address', source))['tab'], other)
-        self.assertEqual((self.root / 'first').read_text(), 'a好xz')
-        self.assertEqual((self.root / 'second').read_text(), 'b好yv')
+        self.run_reader(journey, source, json.loads(self.cli('address', source))['tab'], other)
+        self.assertEqual((self.root / 'first').read_text(), first)
+        self.assertEqual((self.root / 'second').read_text(), second)
         for pane in (source, other):
             self.assertEqual(self.cli('capture', pane).strip(), 'ready')
             self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
@@ -120,6 +126,8 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
                    TMPDIR=str(self.root), PATH=os.environ['PATH'], PYTHONPATH=os.environ.get('PYTHONPATH', ''))
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve()) + '.atspi.png'
+        if args[0] == 'accent':
+            env['QT_IM_MODULE'] = 'compose'
         if args[0] == 'pinyin':
             root = Path(os.environ['GENTRIX_TEST_FCITX_PREFIX']).resolve()
             env.update(ACCESS_PREFIX=str(root), PATH=f"{root}/bin:{env['PATH']}", LD_LIBRARY_PATH=str(root / 'lib'),
@@ -384,13 +392,12 @@ def review_journey(screen, desk, bus, events, source, tab, ended_pane=None):
     assert announcements() == receipts
 
 
-def pinyin_journey(screen, bus, original, sibling):
+def input_journey(screen, bus, original, sibling, accent):
     import dbus
     from Xlib import X
     from Xlib.ext import xtest
-    from effects.study import remote, windows
     from input.probe import AT, type_keys
-    from observer import read_node
+    from observer import prop, read_node, scan
 
     def received(first, second):
         expected = [first.encode(), second.encode()]
@@ -408,6 +415,53 @@ def pinyin_journey(screen, bus, original, sibling):
         xtest.fake_input(screen.conn, X.ButtonRelease, 1)
         screen.conn.sync()
         wait_for(lambda: read_node(bus, address).focused, 'focus reached selected terminal')
+
+    def blur(address, closed):
+        # Move X focus to an unrelated window, not another widget on the desk.
+        desk = screen.conn.get_input_focus().focus
+        sink = screen.root.create_window(0, 0, 1, 1, 0, X.CopyFromParent, X.InputOnly)
+        sink.map()
+        sink.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+        screen.conn.sync()
+        wait_for(lambda: not read_node(bus, address).focused and closed(), 'terminal lost X focus')
+        desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+        sink.destroy()
+        screen.conn.sync()
+        wait_for(lambda: read_node(bus, address).focused, 'return to terminal')
+
+    if accent:
+        from engineering.input.controls import physical
+        physical(screen, accent)
+        type_keys(screen, ['e'])
+        received('é', '')
+        physical(screen, accent)
+        focus(sibling)
+        type_keys(screen, ['e'])
+        received('é', 'e')
+        physical(screen, accent)
+        type_keys(screen, ['e'])
+        received('é', 'eé')
+        physical(screen, accent)
+        blur(sibling, lambda: True)
+        type_keys(screen, ['e'])
+        received('é', 'eée')
+        focus(original)
+        # Operate Review without a keystroke or focus switch that could
+        # consume the pending dead key independently of the mode change.
+        controls = [n.obj for n in scan(bus)[0].values() if n.name == 'Review' and n.showing]
+        assert len(controls) == 2
+        left = min(controls, key=lambda obj: dbus.Interface(obj, AT + 'Component').GetExtents(0, timeout=2)[0])
+        actions = dbus.Interface(left, AT + 'Action')
+        press = [a[0].lower() for a in actions.GetActions(timeout=1)].index('press')
+        physical(screen, accent)
+        for mode in ('Output held', 'Input enabled'):
+            assert actions.DoAction(press, timeout=1)
+            wait_for(lambda: mode in prop(read_node(bus, original).obj, 'Accessible', 'Description'), mode)
+            assert read_node(bus, original).focused
+        type_keys(screen, ['e', 'x'])
+        return received('éex', 'eée')
+
+    from effects.study import remote, windows
 
     def candidates():
         return any(135 < rect.width < 830 and 12 < rect.height < 340 and window.get_attributes().override_redirect
@@ -449,17 +503,7 @@ def pinyin_journey(screen, bus, original, sibling):
     latin('y')
     received('a好x', 'b好y')
     compose('ni')
-    # Move X focus to an unrelated window, not another widget on the desk.
-    desk = screen.conn.get_input_focus().focus
-    sink = screen.root.create_window(0, 0, 1, 1, 0, X.CopyFromParent, X.InputOnly)
-    sink.map()
-    sink.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
-    screen.conn.sync()
-    wait_for(lambda: not candidates(), 'old candidate closed on window blur')
-    desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
-    sink.destroy()
-    screen.conn.sync()
-    wait_for(lambda: read_node(bus, sibling).focused, 'return to second terminal')
+    blur(sibling, lambda: not candidates())
     latin('v')
     received('a好x', 'b好yv')
     focus(original)
@@ -496,6 +540,12 @@ def reader(binary, journey, source, tab=None, other=None):
         registry.RegisterEvent('object:property-change:accessible-value', [], '', timeout=2)
         registry.RegisterEvent('object:announcement', [], '', timeout=2)
         engine = nullcontext()
+        accent = None
+        if journey == 'accent':
+            from engineering.input.controls import layout
+            from Xlib import XK
+            accent = screen.conn.keysym_to_keycode(XK.string_to_keysym('apostrophe'))
+            layout(screen, 'us', 'intl', accent, 0xfe51)
         if journey == 'pinyin':
             from effects.study import pinyin
             engine = pinyin(sys.stderr)
@@ -509,7 +559,7 @@ def reader(binary, journey, source, tab=None, other=None):
                 return map_journey(screen, window, bus, events, source)
             if journey in ('park', 'end'):
                 return review_journey(screen, window, bus, events, source, tab, other)
-            assert journey in ('split', 'pinyin')
+            assert journey in ('split', 'pinyin', 'accent')
             names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']
 
             def find():
@@ -531,9 +581,9 @@ def reader(binary, journey, source, tab=None, other=None):
 
             wait_for(lambda: read_node(bus, original).focused and 'ready' in (read_node(bus, original).text or ''), 'initial pane focus')
             wait_for(lambda: 'Input enabled' in prop(read_node(bus, original).obj, 'Accessible', 'Description'), 'writer grant')
-            if journey == 'pinyin':
+            if journey in ('pinyin', 'accent'):
                 wait_for(lambda: 'Input enabled' in prop(read_node(bus, sibling).obj, 'Accessible', 'Description'), 'second writer grant')
-                return pinyin_journey(screen, bus, original, sibling)
+                return input_journey(screen, bus, original, sibling, accent)
             events.drain()
             type_keys(screen, ['a'])
             wait_for(lambda: (button, 'name') in events.drain(), 'reported title change on original tab object')

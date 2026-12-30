@@ -1467,21 +1467,32 @@ private:
         // grant, even if the same pane becomes active again before dispatch.
         QCoreApplication::removePostedEvents(this, QEvent::InputMethod);
         QCoreApplication::removePostedEvents(this, QEvent::KeyPress);
-        if (preedit.isEmpty())
+        if (!preedit.isEmpty()) {
+            fence.cancelledPreedit = true;
+            fence.composing = false;
+            watchComposition(nullptr);
+            preedit.clear();
+            viewport()->update();
+        } else if (!hasFocus() || !testAttribute(Qt::WA_InputMethodEnabled)) {
             return;
+        }
+        resetContext();
+    }
+
+    // XKB Compose consumes a dead key without a preedit event. Its prefix
+    // belongs to the old focus/grant, but isn't a cancelled visible preedit:
+    // the next complete accent must still be accepted as a standalone commit.
+    void resetContext()
+    {
         resetting = true;
-        fence.cancelledPreedit = true;
-        fence.composing = false;
-        watchComposition(nullptr);
-        preedit.clear();
         QGuiApplication::inputMethod()->reset();
         resetting = false;
-        viewport()->update();
     }
 
     void focusInEvent(QFocusEvent *event) override
     {
         QPlainTextEdit::focusInEvent(event);
+        if (acceptsInput()) resetContext();
         if (!review->isChecked()) viewport()->update(programCell());
     }
 
@@ -1644,6 +1655,8 @@ private:
 
     bool event(QEvent *event) override
     {
+        if (event->type() == QEvent::FocusAboutToChange && acceptsInput() && preedit.isEmpty())
+            resetContext();
         if (event->type() == QEvent::Hide) {
             resizeAnchor.reset();
             hideReader();
