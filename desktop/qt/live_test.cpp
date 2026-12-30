@@ -8786,6 +8786,100 @@ private slots:
         QTRY_VERIFY(shell->toPlainText().count("gx-ready>") >= 2);
     }
 
+    void pressureStop()
+    {
+        const auto target = QJsonDocument::fromJson(panes[3].toUtf8()).object();
+        const auto owner = target["instance"].toObject();
+        const auto run = target["run"].toString();
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *leaf = desk->findChild<QWidget *>(panes[2]);
+        auto *editor = leaf->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled) && editor->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo sibling");
+        QTRY_VERIFY(origin->toPlainText().contains("echo sibling"));
+        auto *watch = desk->findChild<PressureNotice *>();
+        QTRY_VERIFY(watch && watch->current());
+        // Feed a controlled episode into the actual workspace; process
+        // inspection, writer release, approval and exit are all live.
+        const auto base = watch->report()["revision"].toString().toULongLong();
+        const auto update = [&](int revision, QJsonArray members) {
+            QJsonObject group{{"device", "9"}, {"inode", "43"}, {"keeper", false}, {"runs", members}};
+            QJsonObject reason{{"signal", "max"}, {"phase", members.isEmpty() ? "unknown" : "critical"}, {"sinceMs", "1000"}};
+            QJsonObject alert{{"group", group}, {"openedMs", "7000"}, {"critical", true}, {"reasons", QJsonArray{reason}}};
+            return watch->receive(owner, {{"instance", owner}, {"revision", QString::number(base + revision)},
+                {"sampledMs", QString::number(8000 + revision * 2000)}, {"alerts", QJsonArray{alert}}});
+        };
+        const QString absent(32, 'b');
+        QVERIFY(update(1, {absent, run}));
+        QVERIFY(origin->hasFocus());
+        watch->click();
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "pressureWarnings");
+        auto *warning = modal();
+        auto *runs = warning->findChild<QComboBox *>("pressureRuns");
+        auto *review = warning->findChild<QPushButton *>("pressureReviewStop");
+        QVERIFY(review && review->isVisible() && !review->isEnabled());
+        runs->setCurrentIndex(0);
+        review->click();
+        QCOMPARE(modal(), warning);
+        QVERIFY(warning->findChild<QLabel *>("pressureState")->text().contains("No signal sent"));
+        QVERIFY(editor->testAttribute(Qt::WA_InputMethodEnabled));
+        for (int pass = 0; pass < 3; ++pass) {
+            runs->setCurrentText(run);
+            QVERIFY(review->isEnabled());
+            review->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "endDialog");
+            auto *dialog = modal();
+            auto *inspect = dialog->findChild<QPushButton *>("stopInspect");
+            auto *cancel = dialog->findChild<QPushButton *>("endCancel");
+            auto *confirm = dialog->findChild<QPushButton *>("endConfirm");
+            auto *saved = dialog->findChild<QCheckBox *>("endSaved");
+            auto *state = dialog->findChild<QLabel *>("endStatus");
+            QVERIFY(inspect && inspect->isEnabled() && !confirm->isEnabled());
+            if (!pass) {
+                QTest::keyClick(cancel, Qt::Key_Return);
+                QTRY_COMPARE(modal(), warning);
+                QVERIFY(editor->testAttribute(Qt::WA_InputMethodEnabled));
+                continue;
+            }
+            inspect->click();
+            QTRY_VERIFY(saved->isEnabled());
+            auto *members = dialog->findChild<QTreeWidget *>("endMembers");
+            QCOMPARE(members->topLevelItemCount(), 1);
+            QCOMPARE(members->topLevelItem(0)->text(0), panes[2]);
+            saved->click();
+            if (pass == 1) {
+                QVERIFY(update(2, {}));
+                QVERIFY(!review->isEnabled());
+                QVERIFY(update(3, {run}));
+                QVERIFY(!review->isEnabled());
+                confirm->click();
+                QVERIFY(state->text().contains("No signal sent"));
+            } else {
+                QVERIFY(update(4, {run, absent}));
+                confirm->click();
+                QTRY_VERIFY(state->text().contains("does not prove exit"));
+                QCOMPARE(members->topLevelItem(0)->text(4), "requested");
+            }
+            cancel->click();
+            QTRY_COMPARE(modal(), warning);
+        }
+        QTest::keyClick(warning, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        origin->setFocus();
+        QTest::keyClicks(origin, "-alive > proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+    }
+
     void stopJob()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -15428,6 +15522,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "removeSplit"});
     }
+    if (test.panes.size() == 4 && test.panes.first() == "--pressure-stop")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "pressureStop"});
     if (test.panes.size() == 5 && test.panes.first() == "--stop") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "stopJob"});

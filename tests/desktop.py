@@ -2557,6 +2557,23 @@ if sys.argv[1] == 'changed':
                 self.assertIsNone(self.status(job)['exit'])
             self.assertEqual(self.cli('capture', job), 'private-change' if mode == 'stale' else 'private')
 
+    def test_pressure_stop_requires_continuous_membership_and_preserves_the_other_writer(self):
+        first = self.cli('open', '--', '/bin/sh', '-i')
+        job = self.cli('split', first, 'right', '1', '--', '/bin/cat')
+        sibling = self.status(first)
+        target = self.status(job)['target']
+        with self.review_install(True) as desktop:
+            sp.run([desktop, '--pressure-stop', first, job, json.dumps(target)], cwd=self.root,
+                   env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=25, check=True)
+            self.assertEqual(json.loads(self.cli('wait', job, '3'))['exit'], -15)
+            current = self.status(first)
+            self.assertEqual((current['target'], current['pid'], current['exit']),
+                             (sibling['target'], sibling['pid'], None))
+            self.assertEqual(current['grants']['writer']['generation'], '1')
+            self.assertEqual((self.root / 'proof').read_text(), 'sibling-alive\n')
+            tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+            self.assertEqual(tab['revision'], '3')
+
     def test_stop_preserves_sibling_draft_and_leaves_output_open(self):
         self.review_stop('approved')
 

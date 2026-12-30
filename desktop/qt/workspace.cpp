@@ -1409,19 +1409,23 @@ struct LocalLaunch {
     SplitPlan split;
 };
 
+QJsonObject tabTarget(const QJsonObject &tab, QLatin1StringView field, const QString &id)
+{
+    const auto root = tab["root"].toObject();
+    if (root[field] == id) return root;
+    for (const auto &branch : tab["splits"].toArray()) {
+        const auto target = branch.toObject()["target"].toObject();
+        if (target[field] == id) return target;
+    }
+    return {};
+}
+
 Ticket locate(const QJsonObject &layout, const QString &pane)
 {
     for (const auto &value : layout["tabs"].toArray()) {
         const auto tab = value.toObject();
-        auto target = tab["root"].toObject();
-        if (paneId(target) != pane) {
-            for (const auto &branch : tab["splits"].toArray()) {
-                target = branch.toObject()["target"].toObject();
-                if (paneId(target) == pane)
-                    break;
-            }
-        }
-        if (paneId(target) != pane)
+        const auto target = tabTarget(tab, QLatin1StringView("pane"), pane);
+        if (target.isEmpty())
             continue;
         for (const auto &v : layout["tasks"].toArray()) {
             const auto binding = v.toObject();
@@ -1623,6 +1627,29 @@ public:
         spaceStatus->hide();
         place->addWidget(spaceStatus, 1);
         pressure = new PressureNotice;
+        if (!readOnly) {
+            pressure->reviewStop = [this](QWidget *parent, const QString &run, std::function<bool()> current) {
+                if (busy || layoutOffline || storageBlocked || this->fence.composing) return false;
+                const auto live = snapshot["layout"].toObject();
+                if (pressure->report()["instance"] != live["instance"]) return false;
+                for (const auto &value : live["tabs"].toArray()) {
+                    const auto tab = value.toObject();
+                    if (tab["hold"].isObject() || tab["end"].isString()) continue;
+                    const auto target = tabTarget(tab, QLatin1StringView("run"), run);
+                    if (target.isEmpty() || target["instance"] != live["instance"]) continue;
+                    const auto space = tab["space"].toString(live["space"].toString());
+                    const auto id = tab["id"].toString();
+                    const auto pane = paneId(target);
+                    if (pane.isEmpty() || !rows.contains(space)) return false;
+                    auto *page = byId.value(id, cached.value(id));
+                    auto *leaf = page ? page->findChild<QWidget *>(pane) : nullptr;
+                    reviewPane(parent, leaf, tab, rows.value(space)->data(Qt::UserRole + 1).toString(),
+                               PaneReview::Stop, pane, std::move(current));
+                    return true;
+                }
+                return false;
+            };
+        }
         place->addWidget(pressure);
         connect(pressure, &QToolButton::clicked, this, [this] {
             if (!this->fence.composing) pressure->inspect(this->pages->window());
@@ -3241,7 +3268,8 @@ private:
                     if (busy || readOnly || storageBlocked || !active() || active()->id != tab["id"].toString() ||
                         active()->revision != tab["revision"].toString() || QApplication::activeModalWidget())
                         return;
-                    reviewPane(leaf, tab, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(), effect);
+                    reviewPane(leaf->window(), leaf, tab, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
+                               effect, leaf->objectName());
                 };
                 page->bindButton(strip.add(id, page));
                 connect(page->button->pin, &QAction::triggered, this, &Workspace::controls);

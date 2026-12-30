@@ -28,13 +28,13 @@ namespace {
 class EndDialog final : public QDialog {
 public:
     EndDialog(QWidget *parent, const QJsonObject &tab, const QString &space, QWidget *leaf = nullptr,
-              PaneReview effect = PaneReview::Stop)
+              PaneReview effect = PaneReview::Stop, const QString &selected = {}, std::function<bool()> current = {})
         : QDialog(parent), tab(tab), removing(effect == PaneReview::Remove), emergency(effect == PaneReview::Emergency),
-          pane(emergency ? tab["target"].toObject()["pane"].toString() : leaf ? leaf->objectName() : QString())
+          pane(emergency ? tab["target"].toObject()["pane"].toString() : selected), current(std::move(current))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle(emergency ? "Emergency stop · No durable record" : removing ? "Remove finished pane?" :
-                       leaf ? "Stop one job?" : "End parked tab now?");
+                       !pane.isEmpty() ? "Stop one job?" : "End parked tab now?");
         setObjectName("endDialog");
         resize(800, 440);
         deskStyle(this, R"(
@@ -56,7 +56,7 @@ public:
             path->setText("Local · " + QSysInfo::machineHostName() + " / " + space + "\n" + place + "\nPane " + pane +
                           " · Run " + tab["target"].toObject()["run"].toString() +
                           (tab["hold"].isString() ? "\nParked · Hold stays in place: " + tab["hold"].toString() : QString()));
-        } else if (leaf)
+        } else if (!pane.isEmpty())
             path->setText(path->text() + "\nPane " + pane + (removing ? " · Only this pane will be removed." :
                           " · This pane stays open. Other jobs are not included."));
         path->setTextFormat(Qt::PlainText);
@@ -75,7 +75,7 @@ public:
             "No durable record. Only the latest emergency receipt for this job stays on this keeper. "
             "The layout does not change. This is not a forced kill." : removing ?
             "This permanently removes the finished pane from the shared tab in every window. "
-            "Other panes stay open. No signal is sent and no files are deleted. Cancel and park the tab to keep this layout." : leaf ?
+            "Other panes stay open. No signal is sent and no files are deleted. Cancel and park the tab to keep this layout." : !pane.isEmpty() ?
             "Stopping this job may lose unfinished input and unsaved work. Gentrix requests SIGTERM only for "
             "the reviewed process. It does not force a kill." :
             "This cannot be undone. Unfinished input and unsaved work can be lost. "
@@ -101,7 +101,7 @@ public:
             confirm->setText("Remove pane");
             saved->setText("I saved any output I need. I understand this cannot be undone.");
             status->setText("Checking this job’s exit, output and control grants…");
-        } else if (leaf || emergency) {
+        } else if (!pane.isEmpty()) {
             confirm->setText(emergency ? "Request emergency stop" : "Request SIGTERM");
             saved->setText(emergency ? "I checked this job and accept that there is no durable receipt." :
                                        "I checked this job and saved the work I need.");
@@ -117,6 +117,7 @@ public:
             connect(check, &QPushButton::clicked, this, [this, check, leaf = QPointer<QWidget>(leaf)] {
                 check->hide();
                 cancel->setFocus();
+                if (!checkSelection()) return;
                 if (!leaf || !canDrainPane(leaf))
                     return finish("Cannot release control. Check size control and the live terminal. No signal sent.");
                 status->setText("Checking input delivery and releasing this pane’s writer…");
@@ -151,6 +152,7 @@ public:
 private:
     void begin()
     {
+        if (!checkSelection()) return;
         const auto scope = emergency || pane.isEmpty() ? QJsonDocument(tab) : QJsonDocument(QJsonArray{tab, pane});
         const auto bytes = scope.toJson(QJsonDocument::Compact);
         const auto *data = reinterpret_cast<const uint8_t *>(bytes.constData());
@@ -225,9 +227,16 @@ private:
                         : "Review expired or unavailable. No signal sent. Inspect this job before resuming.");
     }
 
+    bool checkSelection()
+    {
+        if (!current || current()) return true;
+        finish("The original memory warning or affected run is no longer verified. No signal sent. Use Resume input if needed.");
+        return false;
+    }
+
     void submit()
     {
-        if (sent || fd < 0 || !saved->isChecked() || operation.isEmpty())
+        if (sent || fd < 0 || !saved->isChecked() || operation.isEmpty() || !checkSelection())
             return;
         sent = true;
         cancel->setEnabled(false);
@@ -354,6 +363,7 @@ private:
     const QJsonObject tab;
     const bool removing, emergency;
     const QString pane;
+    const std::function<bool()> current;
     int fd = -1;
     QSocketNotifier *watch = nullptr;
     QTimer deadline;
@@ -378,7 +388,9 @@ void reviewEmergency(QWidget *parent, const QJsonObject &scope, const QString &s
     new EndDialog(parent, scope, space, leaf, PaneReview::Emergency);
 }
 
-void reviewPane(QWidget *leaf, const QJsonObject &tab, const QString &space, PaneReview effect)
+void reviewPane(QWidget *parent, QWidget *leaf, const QJsonObject &tab, const QString &space, PaneReview effect,
+                const QString &pane, std::function<bool()> current)
 {
-    new EndDialog(leaf->window(), tab, space, leaf, effect);
+    if (pane.isEmpty() || (leaf && leaf->objectName() != pane)) return;
+    new EndDialog(parent, tab, space, leaf, effect, pane, std::move(current));
 }

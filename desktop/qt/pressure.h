@@ -2,6 +2,7 @@
 
 #include <QJsonObject>
 #include <QToolButton>
+#include <functional>
 
 // One non-interrupting warning surface per workspace, never per terminal.
 class PressureNotice final : public QToolButton {
@@ -13,6 +14,9 @@ public:
     void inspect(QWidget *parent);
     const QJsonObject &report() const { return snapshot; }
     bool current() const { return verified; }
+    // A read-only desk supplies no stop route. The final predicate stays
+    // bound to this warning and the same member through confirmation.
+    std::function<bool(QWidget *, const QString &, std::function<bool()>)> reviewStop;
 
 signals:
     void changed();

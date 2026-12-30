@@ -82,6 +82,10 @@ public:
         affected->addWidget(runs, 1);
         inspect->setObjectName("pressureInspect");
         affected->addWidget(inspect);
+        review->setObjectName("pressureReviewStop");
+        review->setVisible(bool(feed->reviewStop));
+        review->setToolTip("Review one open job. No other group member is included.");
+        affected->addWidget(review);
         box->addLayout(affected);
         auto *note = new QLabel("Runs share the selected group, not necessarily the cause. Parent groups can include unrelated work. "
                                 "Inspect before starting another build or reviewing a stop. No job or system policy was changed.");
@@ -90,7 +94,7 @@ public:
         auto *buttons = new QHBoxLayout;
         auto *compare = new QPushButton("Compare all tasks…");
         auto *close = new QPushButton("Close");
-        for (auto *button : {inspect, compare, close}) button->setAutoDefault(false);
+        for (auto *button : {inspect, review, compare, close}) button->setAutoDefault(false);
         buttons->addWidget(compare);
         buttons->addStretch();
         buttons->addWidget(close);
@@ -100,9 +104,19 @@ public:
             if (this->feed->current() && !runs->currentText().isEmpty())
                 showResourceOverview(this, instance(), runs->currentText());
         });
+        connect(review, &QPushButton::clicked, this, [this] {
+            const auto run = runs->currentText();
+            if (!this->feed->reviewStop || !this->feed->current() || run.isEmpty()) return;
+            auto current = [this, generation = choice, run] {
+                return this->feed->current() && choice == generation && runs->currentText() == run;
+            };
+            if (!this->feed->reviewStop(this, run, current))
+                status->setText("Cannot review this run. Check that the workspace is current and writable and the job is in an open tab. No signal sent.");
+        });
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(runs, &QComboBox::currentIndexChanged, this, [this] {
-            inspect->setEnabled(this->feed->current() && runs->currentIndex() >= 0);
+            ++choice;
+            controls();
         });
         connect(rows, &QTreeWidget::itemSelectionChanged, this, [this] { select(false); });
         connect(feed, &PressureNotice::changed, this, [this] { refresh(false); });
@@ -113,10 +127,19 @@ public:
 private:
     QJsonObject instance() const { return feed->report()["instance"].toObject(); }
 
+    void controls()
+    {
+        const bool selected = feed->current() && runs->currentIndex() >= 0;
+        inspect->setEnabled(selected);
+        review->setEnabled(selected && bool(feed->reviewStop));
+    }
+
     void select(bool returning)
     {
         const auto previous = runs->currentText();
+        const QSignalBlocker block(runs);
         inspect->setDown(false);
+        review->setDown(false);
         runs->hidePopup();
         runs->clear();
         auto *row = rows->currentItem();
@@ -126,7 +149,8 @@ private:
         runs->setPlaceholderText(!runs->count() ? "No associated run selected" : "Choose a run");
         runs->setCurrentIndex(returning ? runs->findText(previous) : runs->count() == 1 ? 0 : -1);
         runs->setEnabled(runs->count() > 0);
-        inspect->setEnabled(runs->currentIndex() >= 0);
+        if (!returning || previous != runs->currentText()) ++choice;
+        controls();
     }
 
     void refresh(bool initial)
@@ -175,6 +199,8 @@ private:
     QTreeWidget *rows = new QTreeWidget;
     QComboBox *runs = new QComboBox;
     QPushButton *inspect = new QPushButton("Inspect run…");
+    QPushButton *review = new QPushButton("Review stop…");
+    quint64 choice = 0;
 };
 } // namespace
 
