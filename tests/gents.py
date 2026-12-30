@@ -70,10 +70,13 @@ class Gents(runtime.LocalDesk):
         pane = self.cli('open', '--', '/bin/sh', '-i')
         owner = self.status(pane)['target']['instance']
         guard = ['--instance', owner['boot'], owner['keeper']]
+        probe = ['gents', 'runtime', *guard]
         self.configure(self.install)
+        self.cli(*probe, failure='UnsupportedBuild')
         self.cli('gents', 'list', failure='UnsupportedBuild')
         self.configure(CLI)
         self.runtime.chmod(0o755)
+        self.cli(*probe, failure='HomeUnavailable')
         self.cli('gents', 'list', failure='HomeUnavailable')
         self.runtime.chmod(0o700)
         self.assertEqual(json.loads(self.cli('gents', 'list', *guard))['sessions'], [])
@@ -92,6 +95,16 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(pin['requesterDid'], original['requester_did'])
         self.assertEqual(pin['createdAt'], original['created_at'])
         self.assertEqual(pin['installation'], listing['installation'])
+        command = json.loads(self.cli('describe', '--examples', *guard))['examples']['gents.runtime']['command']
+        self.assertEqual(shlex.split(command), ['gentrix', *probe])
+        self.cli(*probe[:-1], '7' * 32, failure='Stale')
+        start = time.time_ns() // 1_000_000
+        status = json.loads(self.cli(*probe))
+        observed = int(status.pop('observedUnixMs'))
+        self.assertLessEqual(start, observed)
+        self.assertLessEqual(observed, time.time_ns() // 1_000_000)
+        self.assertEqual(status, dict(installation=pin['installation'], nodeDid=pin['nodeDid'],
+                                      readiness=listing['readiness'], runnableAgentCount=0))
         show = ['gents', 'show', json.dumps(pin), *guard]
         sample = json.loads(self.cli(*show))
         self.assertTrue(sample['exact'])
@@ -156,6 +169,7 @@ class Gents(runtime.LocalDesk):
         cold('offline')
         owner = json.loads(self.cli('tabs'))['layout']['instance']
         show[-2:] = [owner['boot'], owner['keeper']]
+        self.cli('gents', 'runtime', *show[-3:], failure='RuntimeUnavailable')
         self.cli(*show, failure='RuntimeUnavailable')
         self.runtime.rename(self.root / 'disconnected')
         self.cli(*show, failure='HomeUnavailable')
@@ -925,6 +939,7 @@ class Gents(runtime.LocalDesk):
         self.await_request(request['request_id'], 'completed')
         second, = [item for item in self.mailbox('list') if item['session_id'] == 'second']
         self.assertEqual(second['payload'], first['payload'])
+        self.assertEqual(json.loads(self.cli('gents', 'runtime'))['runnableAgentCount'], 1)
         pane = self.cli('open', '--', '/bin/sh', '-i')
         owner = self.status(pane)['target']['instance']
         guard = ['--instance', owner['boot'], owner['keeper']]

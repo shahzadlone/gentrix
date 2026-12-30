@@ -1696,6 +1696,7 @@ private:
 };
 
 class Work final : public QDialog {
+    enum class Query { Runtime, Sessions, Exact };
 public:
     Work(QWidget *parent, const QJsonObject &owner, const QJsonObject &verified, bool writable, const Ticket &origin,
          const LinkedPreview &preview)
@@ -1735,6 +1736,8 @@ public:
         details->setTabChangesFocus(true);
         layout->addWidget(details, 1);
         auto *bar = new QHBoxLayout;
+        runtime->setObjectName("gentsRuntime");
+        runtime->setToolTip("Check the configured local runtime without listing sessions or starting an agent.");
         list->setObjectName("gentsList");
         inspect->setObjectName("gentsInspect");
         copy->setObjectName("gentsCopy");
@@ -1744,7 +1747,7 @@ public:
         questions->setObjectName("gentsOpenQuestions");
         inbox->setObjectName("gentsInboxOpen");
         inbox->setToolTip("Check open agent questions across all local Gents sessions. No question text.");
-        for (auto *button : {list, inspect, copy, inbox}) {
+        for (auto *button : {runtime, list, inspect, copy, inbox}) {
             button->setAutoDefault(false);
             bar->addWidget(button);
         }
@@ -1768,8 +1771,9 @@ public:
         }
         layout->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(list, &QPushButton::clicked, this, [this] { read(false); });
-        activation.bind(inspect, [this] { read(true); });
+        connect(runtime, &QPushButton::clicked, this, [this] { read(Query::Runtime); });
+        connect(list, &QPushButton::clicked, this, [this] { read(Query::Sessions); });
+        activation.bind(inspect, [this] { read(Query::Exact); });
         activation.bind(history, [this, writable, origin] {
             new Requests(this, instance, scope, encoded(), Requests::History, writable, origin);
         });
@@ -1822,39 +1826,67 @@ private:
         if (list->isEnabled()) status->setText("Select an existing session and inspect it to verify its route.");
     }
 
-    void read(bool exact)
+    void read(Query query)
     {
         QStringList args{"gents"};
-        if (exact)
+        if (query == Query::Exact)
             args << "show" << encoded();
         else
-            args << "list";
+            args << (query == Query::Runtime ? "runtime" : "list");
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
         const auto wanted = scope;
-        const auto place = exact ? TreePlace{} : TreePlace::capture(rows);
+        const auto place = query == Query::Sessions ? TreePlace::capture(rows) : TreePlace{};
+        runtime->setEnabled(false);
         list->setEnabled(false);
         inbox->setEnabled(false);
         actionsFor(false);
         details->clear();
-        if (!exact) {
+        if (query == Query::Sessions) {
             rows->clear();
             find->resetCount();
             find->setEnabled(false);
         }
         rows->setFocus();
-        status->setText("Reading local Gents metadata…");
-        fetch(this, args, [this, exact, wanted, place, at = visit](const QJsonObject &data) {
+        status->setText(query == Query::Runtime ? "Checking local Gents readiness without reading sessions…"
+                                                : "Reading local Gents metadata…");
+        fetch(this, args, [this, query, wanted, place, at = visit](const QJsonObject &data) {
+            runtime->setEnabled(true);
             list->setEnabled(true);
             inbox->setEnabled(true);
             actionsFor(false);
             // A → B → A is not the visit that requested this inspection.
-            if (exact && at != visit) {
+            if (query != Query::Sessions && at != visit) {
                 status->setText("Selection changed during inspection. Inspect the current session again.");
                 return;
             }
-            present(data, wanted, exact);
+            if (query == Query::Runtime) return presentRuntime(data);
+            present(data, wanted, query == Query::Exact);
             place.restore(rows);
         });
+    }
+
+    void presentRuntime(const QJsonObject &data)
+    {
+        bool valid;
+        const auto observed = data["observedUnixMs"].toString().toLongLong(&valid);
+        const auto count = data["runnableAgentCount"];
+        const auto installation = data["installation"].toString(), node = data["nodeDid"].toString();
+        if (!valid || installation.isEmpty() || node.isEmpty() || data["readiness"].toString().isEmpty() ||
+            (!count.isNull() && !count.isDouble())) {
+            status->setText(repair(data["refused"].toString()));
+            return;
+        }
+        const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);
+        const auto *first = rows->topLevelItem(0);
+        const auto listed = first ? first->data(0, Qt::UserRole).toJsonObject() : QJsonObject{};
+        const bool changed = first && (listed["installation"] != installation || listed["nodeDid"] != node);
+        status->setText(changed ? "Gents source changed. Read sessions again. No session verified."
+            : first ? "Runtime checked · Session list unchanged. Inspect the exact session again."
+                    : "Runtime checked · No sessions read. Choose Read sessions to list them.");
+        details->setPlainText("Local Gents rc8 · " + when + "\nReadiness: " + data["readiness"].toString() +
+            "\nRunnable agents: " + (count.isNull() ? QString("unknown") : QString::number(count.toInteger())) +
+            "\nNode: " + node + "\nInstallation: " + installation +
+            "\n\nA reachable runtime does not verify a session, model or billing account.");
     }
 
     void present(const QJsonObject &data, const QJsonObject &wanted, bool exact)
@@ -1914,6 +1946,7 @@ private:
     QLabel *status = new QLabel("No provider read yet.");
     QTreeWidget *rows = new QTreeWidget;
     QPlainTextEdit *details = new QPlainTextEdit;
+    QPushButton *runtime = new QPushButton("Check runtime");
     QPushButton *list = new QPushButton("Read sessions");
     QPushButton *inbox = new QPushButton("Question Inbox…");
     QPushButton *inspect = new QPushButton("Inspect exact session");

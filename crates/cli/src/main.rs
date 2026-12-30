@@ -129,6 +129,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix diagnostics review DIRECTORY | diagnostics save DIRECTORY REVIEW  (offline; reviewed redacted JSON on stdin)\n\
+  gentrix gents runtime [--instance BOOT KEEPER]  (local rc8 readiness only; no session list)\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix gents link-review task:ID --target JSON --instance BOOT KEEPER  (exact Gents request key on stdin)\n\
   gentrix gents link REVIEW --instance BOOT KEEPER  (reviewed request on stdin; no launch or delivery)\n\
@@ -658,6 +659,12 @@ fn run() -> io::Result<()> {
                         )
                     }
                 }
+                [verb] if verb == "runtime" => {
+                    if !client.supports("gents.runtime") {
+                        return print_outcome(Outcome::Refused(Refusal::Unsupported));
+                    }
+                    Action::GentsRuntime {}
+                }
                 [verb] if verb == "list" => Action::GentsList {},
                 [verb] if verb == "inbox" => Action::GentsInbox {},
                 [verb, value] if verb == "show" => Action::GentsShow(serde_json::from_str(value)?),
@@ -726,6 +733,7 @@ fn run() -> io::Result<()> {
                 Ok(())
             };
             match client.request(action)? {
+                Outcome::GentsRuntime(status) if verb == "runtime" => print_private(&status)?,
                 Outcome::GentsInbox(page) if verb == "inbox" => print_private(&page)?,
                 Outcome::GentsQuestions(page) if verb == "questions" => {
                     if page.scope != serde_json::from_str::<GentsScope>(&args[1])? {

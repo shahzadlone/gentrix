@@ -111,6 +111,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['files.create']['blocked'])
         self.assertFalse(methods['gents.queue']['blocked'])
         self.assertFalse(methods['gents.updates']['blocked'])
+        self.assertFalse(methods['gents.runtime']['blocked'])
         self.assertFalse(methods['gents.inbox']['blocked'])
         self.assertFalse(methods['gents.questions']['blocked'])
         self.assertFalse(methods['gents.question']['blocked'])
@@ -172,7 +173,8 @@ class Events(LocalDesk):
                 self.assertEqual(tuple(command[-3:]), guard)
                 self.cli(*command[:-1], '7'*32, failure='Stale')
             if command[0] == 'gents':
-                self.assertEqual(command[1:], [{'gents.read': 'list', 'gents.inbox': 'inbox'}[name], *guard])
+                verbs = {'gents.runtime': 'runtime', 'gents.read': 'list', 'gents.inbox': 'inbox'}
+                self.assertEqual(command[1:], [verbs[name], *guard])
                 self.assertEqual(json.loads(self.cli(*command, failure='NotConfigured')), {'refused': 'not_configured'})
                 continue
             result = self.cli(*command, failure='timed out' if command[0] == 'wait' else None)
@@ -198,7 +200,7 @@ class Events(LocalDesk):
         storage = shlex.split(blocked['examples']['storage.stage']['command'])
         self.assertEqual(storage, ['gentrix', 'storage', '--explain', *guard])
         self.assertEqual(json.loads(self.cli(*storage[1:])), {'storage': {'fault': 'access', 'stage': 'request'}})
-        for name in ('gents.read', 'gents.inbox'):
+        for name in ('gents.runtime', 'gents.read', 'gents.inbox'):
             self.assertEqual(blocked['examples'][name], desk['examples'][name])
         self.assertNotIn('gents.origin', blocked['examples'])
         self.assertIn('viewport.cache', blocked['examples'])
@@ -224,7 +226,7 @@ class Events(LocalDesk):
                 program, command, *options = shlex.split(example['command'])
                 self.assertEqual(program, 'gentrix')
                 if command == 'gents':
-                    self.assertIn(options[0], ('list', 'inbox'))
+                    self.assertIn(options[0], ('runtime', 'list', 'inbox'))
                     self.assertEqual(tuple(options[1:]), guard)
                     continue
                 self.assertIn(command, ['describe', 'health', 'storage', 'journal', 'footprint', 'cache', 'pending',
@@ -555,6 +557,11 @@ assert os.read(0, 1) == b'q'
         self.assertEqual(self.events()['snapshot']['programs'], [])
 
     def test_gents_reads_require_a_negotiated_installed_client(self):
+        with self.assertRaises(EOFError):
+            self.connect(['gents.read'])(gents_runtime={})
+        with self.assertRaises(EOFError):
+            self.connect(['gents.runtime'])(gents_list={})
+        self.assertEqual(self.connect(['gents.runtime'])(gents_runtime={}), {'refused': 'denied'})
         with self.assertRaises(EOFError):
             self.connect(['run.inspect'])(gents_list={})
         self.assertEqual(self.connect(['gents.read'])(gents_list={}), {'refused': 'denied'})

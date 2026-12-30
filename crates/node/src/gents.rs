@@ -26,6 +26,7 @@ static READER: Mutex<Option<Build>> = Mutex::new(None);
 struct Status {
     node_did: String,
     readiness_status: String,
+    runnable_agent_count: Option<u32>,
     node_readiness: Readiness,
 }
 #[derive(Deserialize)]
@@ -124,7 +125,7 @@ pub(super) fn verify_entry(
 pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcome {
     let run = || {
         let scope = match &action {
-            Action::GentsList {} | Action::GentsInbox {} => None,
+            Action::GentsRuntime {} | Action::GentsList {} | Action::GentsInbox {} => None,
             Action::GentsShow(s) | Action::GentsQueue(s) | Action::GentsQuestions(s) => {
                 Some(s.as_ref())
             }
@@ -153,6 +154,17 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
         };
         let mut cache = READER.try_lock().map_err(|_| Busy)?;
         let reader = Reader::open(client, &mut cache)?;
+        if matches!(action, Action::GentsRuntime {}) {
+            let status = runtime_status(&reader)?;
+            reader.recheck()?;
+            return Ok(Outcome::GentsRuntime(Box::new(GentsRuntime {
+                installation: reader.installation,
+                node_did: status.node_did,
+                readiness: status.readiness_status,
+                runnable_agent_count: status.runnable_agent_count,
+                observed_unix_ms: activity::observed_now()?,
+            })));
+        }
         let mut view = read(&reader, scope)?;
         match action {
             Action::GentsInbox {} => {
@@ -219,10 +231,7 @@ fn exact(reader: &Reader, pin: &GentsScope) -> Result<Session, GentsIssue> {
     Ok(doc)
 }
 
-fn read(reader: &Reader, pin: Option<&GentsScope>) -> Result<GentsView, GentsIssue> {
-    if pin.is_some_and(|p| !valid(p) || p.installation != reader.installation) {
-        return Err(IdentityChanged);
-    }
+fn runtime_status(reader: &Reader) -> Result<Status, GentsIssue> {
     let status: Status = reader.query(&["status"], RuntimeUnavailable)?;
     if status.node_readiness.process_state.as_deref() != Some("ready") {
         return Err(RuntimeUnavailable);
@@ -230,6 +239,14 @@ fn read(reader: &Reader, pin: Option<&GentsScope>) -> Result<GentsView, GentsIss
     if !did(&status.node_did) || !identifier(&status.readiness_status) {
         return Err(InvalidResponse);
     }
+    Ok(status)
+}
+
+fn read(reader: &Reader, pin: Option<&GentsScope>) -> Result<GentsView, GentsIssue> {
+    if pin.is_some_and(|p| !valid(p) || p.installation != reader.installation) {
+        return Err(IdentityChanged);
+    }
+    let status = runtime_status(reader)?;
     let docs = if let Some(p) = pin {
         if p.node_did != status.node_did {
             return Err(IdentityChanged);

@@ -130,6 +130,10 @@ fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> O
             format!("describe {owner}"),
             "Discovery does not acquire a grant.",
         ),
+        "gents.runtime" => (
+            format!("gents runtime {owner}"),
+            "Contacts the configured local Gents runtime. Private installation and node IDs, not sessions or messages.",
+        ),
         "gents.inbox" => (
             format!("gents inbox {owner}"),
             "Contacts the configured local Gents runtime across sessions. Private question IDs, not text. No read marks.",

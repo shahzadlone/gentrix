@@ -46,6 +46,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(self.status(pane), initial)
         original = initial['target']['instance']
         self.cli('terminal', pane, 'reset', failure='unavailable on this host')
+        self.assertEqual(json.loads(self.cli('gents', 'runtime', failure='Unsupported')), {'refused': 'unsupported'})
         runtime.stop(self.node)
         self.install(self.current, 'gentrix-node')
         self.node = self.service('gentrix-node')
@@ -59,6 +60,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertIn('layout.interrupted', names)
         self.assertIn('layout.earlier', names)
         self.assertIn('layout.find_task', names)
+        self.assertIn('gents.runtime', names)
+        self.assertEqual(json.loads(self.cli('gents', 'runtime', failure='NotConfigured')), {'refused': 'not_configured'})
         self.assertIn('gents.requests', names)
         self.assertIn('gents.updates', names)
         self.assertIn('gents.link_check', names)

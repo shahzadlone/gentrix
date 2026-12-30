@@ -551,6 +551,7 @@ pub enum Maintenance {
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Action {
     Describe {},
+    GentsRuntime {},
     GentsList {},
     GentsShow(Box<GentsScope>),
     SaveFolder {
@@ -837,6 +838,7 @@ record!(Status { target: Target, size: Size, grants: Grants, pid: u32, foregroun
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Outcome {
     Description(Box<Description>),
+    GentsRuntime(Box<GentsRuntime>),
     Gents(Box<GentsView>),
     GentsHistory(Box<GentsHistory>),
     GentsLinked(Box<GentsLink>),

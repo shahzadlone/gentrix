@@ -6293,6 +6293,27 @@ private slots:
         auto *status = work->findChild<QLabel *>("gentsStatus");
         auto *details = work->findChild<QPlainTextEdit *>("gentsDetails");
         QVERIFY(rows->topLevelItemCount() == 0 && !inspect->isEnabled() && !copy->isEnabled());
+        auto *runtime = work->findChild<QPushButton *>("gentsRuntime");
+        QVERIFY(runtime && runtime->isEnabled() && status->text().contains("No provider read"));
+        QTest::keyClick(runtime, Qt::Key_Space);
+        QVERIFY(!runtime->isEnabled() && !list->isEnabled() && !inbox->isEnabled());
+        auto *probe = holdClient(qApp, "gents");
+        QVERIFY(probe && probe->arguments().value(1) == "runtime" && probe->arguments().value(2) == "--instance");
+        QTRY_VERIFY_WITH_TIMEOUT(runtime->isEnabled(), 9000);
+        QVERIFY(list->isEnabled() && inbox->isEnabled() && !inspect->isEnabled() && !copy->isEnabled());
+        QCOMPARE(rows->topLevelItemCount(), 0);
+        if (panes.size() == 2) {
+            QVERIFY(status->text().contains("Not configured") && details->toPlainText().isEmpty());
+        } else {
+            const auto scope = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+            const auto sample = details->toPlainText();
+            QVERIFY2(status->text().contains("No sessions read"), qPrintable(status->text()));
+            QVERIFY(sample.contains(scope["installation"].toString()) && sample.contains(scope["nodeDid"].toString()));
+            QVERIFY(sample.contains("Runnable agents: 0") && !sample.contains(scope["requesterDid"].toString()));
+            QVERIFY(!sample.contains(scope["sessionId"].toString()) && !sample.contains("newer"));
+        }
+        const auto runtimeCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!runtimeCapture.isEmpty()) QVERIFY(work->grab().save(runtimeCapture + ".gents-runtime.png", "PNG"));
         list->click();
         QTRY_VERIFY_WITH_TIMEOUT(list->isEnabled(), 9000);
         if (panes.size() == 2) {
@@ -6338,6 +6359,21 @@ private slots:
             QCOMPARE(rows->topLevelItemCount(), 2);
             QCOMPARE(rows->currentItem(), original);
             QVERIFY(status->text().contains("Other rows"));
+            const auto home = qEnvironmentVariable("GENTRIX_GENTS_HOME");
+            const auto permissions = QFile::permissions(home);
+            QVERIFY(QFile::setPermissions(home, permissions | QFile::ExeGroup));
+            runtime->click();
+            QTRY_VERIFY_WITH_TIMEOUT(runtime->isEnabled(), 9000);
+            QVERIFY(status->text().contains("not private") && details->toPlainText().isEmpty());
+            QVERIFY(!copy->isEnabled() && !history->isEnabled() && !pending->isEnabled() && !questions->isEnabled());
+            QVERIFY(QFile::setPermissions(home, permissions));
+            runtime->click();
+            QTRY_VERIFY_WITH_TIMEOUT(runtime->isEnabled(), 9000);
+            QVERIFY(status->text().contains("Session list unchanged") && !copy->isEnabled() && inspect->isEnabled());
+            QCOMPARE(rows->currentItem(), original);
+            QCOMPARE(rows->topLevelItemCount(), 2);
+            inspect->click();
+            QTRY_VERIFY_WITH_TIMEOUT(copy->isEnabled(), 9000);
             auto *search = work->findChild<QLineEdit *>("gentsSessionFind");
             auto *found = work->findChild<QLabel *>("gentsSessionMatches");
             QTest::keyClick(details, Qt::Key_F, Qt::ControlModifier);
@@ -6764,6 +6800,7 @@ private slots:
             inspect(inbox ? "Find linked tasks" : "Read marks are explicit and local");
             const auto text = details->toPlainText();
             QVERIFY(text.contains(inbox ? "gents.origin · Verify" : "gents.updates · Inspect"));
+            if (!inbox) QVERIFY(text.contains("gents.runtime · Check local Gents"));
             QVERIFY(text.contains(inbox ? "gents.question · Read one private" : "gents.queue · Read"));
             QVERIFY(text.contains("Contacts the configured local Gents runtime"));
             QVERIFY(!text.contains("not_configured") && !text.contains("gents.reorder"));
@@ -6907,6 +6944,10 @@ private slots:
         QVERIFY(copy->isEnabled());
         copy->click();
         QCOMPARE(QApplication::clipboard()->text(), "gentrix journal " + pin);
+        query->setText("gents.runtime");
+        QVERIFY(copy->isEnabled());
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), "gentrix gents runtime " + pin);
         query->setText("storage.stage");
         QVERIFY(copy->isEnabled());
         copy->click();

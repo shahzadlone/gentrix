@@ -1000,7 +1000,8 @@ fn main() -> io::Result<()> {
             }
             if matches!(
                 request.action,
-                Action::GentsList {}
+                Action::GentsRuntime {}
+                    | Action::GentsList {}
                     | Action::GentsShow(_)
                     | Action::GentsRequests { .. }
                     | Action::GentsInbox {}

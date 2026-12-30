@@ -42,6 +42,17 @@ pub struct GentsView {
     pub sessions: Vec<GentsSession>,
 }
 
+/// Status from the pinned local runtime, independent of the session inventory.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsRuntime {
+    pub installation: String,
+    pub node_did: String,
+    pub readiness: String,
+    pub runnable_agent_count: Option<u32>,
+    pub observed_unix_ms: Revision,
+}
+
 /// A physical request is not a user turn, queue position or approval.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
