@@ -92,6 +92,16 @@ pub(super) fn start(mailbox: Arc<Mailbox>, source: Source) -> io::Result<()> {
             let result = panic::catch_unwind(|| observe(&mailbox, source));
             let mut reason = match result {
                 Ok(Ok(())) => return,
+                Ok(Err(e))
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::UnexpectedEof
+                            | io::ErrorKind::ConnectionReset
+                            | io::ErrorKind::BrokenPipe
+                    ) =>
+                {
+                    "View unavailable: connection interrupted".into()
+                }
                 Ok(Err(e)) => format!("View unavailable: {e}"),
                 Err(_) => "View worker stopped unexpectedly".into(),
             };

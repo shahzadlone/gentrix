@@ -1,4 +1,5 @@
 #include "terminal_controls.h"
+#include "boot_clock.h"
 #include "fetch.h"
 #include "sizing.h"
 
@@ -19,6 +20,29 @@ QString grantLine(const QString &name, const QJsonObject &grant, bool here)
     return name + " · " + who + " · Generation " + grant["generation"].toString() +
            (owner.isString() ? "\nView " + owner.toString() : QString());
 }
+}
+
+void FrameTrail::display(uint64_t frame)
+{
+    if (displayed == frame) return;
+    if (displayed && frame > *displayed && frame - *displayed > 1) {
+        before = *displayed;
+        after = frame;
+    }
+    displayed = frame;
+    shownUnixMs = QDateTime::currentMSecsSinceEpoch();
+    shownBootMs = bootMillis();
+}
+
+QString FrameTrail::firstShown() const
+{
+    return "First shown " + QDateTime::fromMSecsSinceEpoch(shownUnixMs).toString("yyyy-MM-dd HH:mm:ss");
+}
+
+QString FrameTrail::sampleAge() const
+{
+    const auto age = shownBootMs ? bootAgeSeconds(*shownBootMs) : std::nullopt;
+    return age ? QString("%1 s ago at check").arg(*age) : QString("Age unavailable");
 }
 
 TerminalControls::TerminalControls(QWidget *parent, GxView *view, SizeControl *sizing, const FrameTrail &trail,
@@ -122,6 +146,8 @@ void TerminalControls::sample()
     QString frames = QString("This view · Displayed %1 · Received %2 · Last full transfer %3")
                          .arg(trail.displayed ? QString::number(*trail.displayed) : "—",
                               local["frame"].toString(), local["fullFrame"].toString());
+    if (trail.displayed)
+        frames += "\n" + trail.firstShown() + " · " + trail.sampleAge();
     if (trail.after)
         frames += QString("\nLast catch-up: %1 → %2 · Skipped intermediate frames, not a history check.")
                       .arg(trail.before).arg(trail.after);

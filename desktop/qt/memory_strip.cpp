@@ -1,4 +1,5 @@
 #include "memory_strip.h"
+#include "boot_clock.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -11,7 +12,6 @@
 #include <QSysInfo>
 #include <QTreeWidget>
 #include <QVBoxLayout>
-#include <ctime>
 #include <limits>
 #include <optional>
 
@@ -118,10 +118,8 @@ QString buildLine(const QJsonObject &build)
 
 QString age(quint64 end)
 {
-    timespec now{};
-    const bool known = clock_gettime(CLOCK_BOOTTIME, &now) == 0;
-    const auto ms = quint64(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
-    return known && ms >= end ? QString("%1 s ago").arg((ms - end) / 1000) : QString("Age unknown");
+    const auto seconds = bootAgeSeconds(end);
+    return seconds ? QString("%1 s ago").arg(*seconds) : QString("Age unknown");
 }
 
 QLabel *label(const QString &text)

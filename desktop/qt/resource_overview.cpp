@@ -1,4 +1,5 @@
 #include "resource_overview.h"
+#include "boot_clock.h"
 #include "fetch.h"
 #include "memory_strip.h"
 #include "pressure.h"
@@ -15,7 +16,6 @@
 #include <QSysInfo>
 #include <QTreeWidget>
 #include <QVBoxLayout>
-#include <ctime>
 #include <optional>
 #include <utility>
 
@@ -256,11 +256,8 @@ private:
         if (incomplete)
             text += " · Incomplete observation";
         if (end) {
-            timespec now{};
-            const bool known = clock_gettime(CLOCK_BOOTTIME, &now) == 0;
-            const auto ms = quint64(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
-            text += known && ms >= end ? QString(" · Last sampled %1 s ago").arg((ms - end) / 1000)
-                                       : " · Sample age unavailable";
+            const auto seconds = bootAgeSeconds(end);
+            text += seconds ? QString(" · Last sampled %1 s ago").arg(*seconds) : " · Sample age unavailable";
             text += QString(" · %1 ms scan span").arg(end - start);
         }
         status->setText(text);

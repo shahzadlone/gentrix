@@ -1,3 +1,4 @@
+#include "boot_clock.h"
 #include "colors.h"
 #include "fetch.h"
 #include "search.h"
@@ -31,14 +32,6 @@
 #include <utility>
 
 namespace {
-
-std::optional<quint64> bootMillis()
-{
-    timespec time{};
-    if (clock_gettime(CLOCK_BOOTTIME, &time) != 0)
-        return {};
-    return quint64(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
-}
 
 struct Parked final : QTreeWidgetItem {
     using QTreeWidgetItem::QTreeWidgetItem;

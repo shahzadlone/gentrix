@@ -1,3 +1,4 @@
+#include "boot_clock.h"
 #include "colors.h"
 #include "search.h"
 
@@ -32,7 +33,6 @@
 #include <QSysInfo>
 #include <QTreeWidget>
 #include <QVBoxLayout>
-#include <ctime>
 #include <tuple>
 
 namespace {
@@ -468,11 +468,9 @@ private:
 
     void updateAge()
     {
-        timespec now{};
-        const bool known = clock_gettime(CLOCK_BOOTTIME, &now) == 0;
-        const auto ms = quint64(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
-        age->setText(known && ms >= end
-            ? QString("Sampled %1 s ago · %2 ms walk").arg((ms - end) / 1000).arg(duration)
+        const auto seconds = bootAgeSeconds(end);
+        age->setText(seconds
+            ? QString("Sampled %1 s ago · %2 ms walk").arg(*seconds).arg(duration)
             : "Sample age unavailable");
     }
 

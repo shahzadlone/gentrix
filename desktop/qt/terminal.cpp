@@ -718,7 +718,7 @@ private:
             delete notifier;
             listen(fd);
             frame.state = 0;
-            explanation = frame.count ? "Reconnecting original terminal · Last known output" : "Waiting for the initial view";
+            explanation = frame.count ? "Reconnecting original terminal" : "Waiting for the initial view";
         }
         updateMode();
     }
@@ -784,12 +784,19 @@ private:
                               .arg(writable() ? "link" : "window-text"));
     }
 
+    bool cachedScreen() const
+    {
+        return trail.displayed && (recovery || frame.state == GX_ERROR || frame.state == 0);
+    }
+
     void setHint(const QString &text)
     {
         hint = text;
         auto message = hint;
         if (!rejectedInput.isEmpty())
             message = rejectedInput + " · Check the program before leaving Review · " + message;
+        if (cachedScreen())
+            message = QString("Cached frame %1 · ").arg(*trail.displayed) + trail.firstShown() + " · " + message;
         if (imagesOmitted) message += " · Terminal images omitted (display limit)";
         reason->setText(message);
         setAccessibleDescription(status->text() + ". " + reason->text());
@@ -811,7 +818,7 @@ private:
             resume->setToolTip("Inspect the original task without starting a process or requesting input");
             resume->setEnabled(true);
             resume->show();
-            setHint(ownerMessage + (frame.count ? " · Last known output" : ""));
+            setHint(ownerMessage);
             notifyIndicator();
             return;
         }
@@ -984,6 +991,7 @@ private:
             }
             shown = frame.frame;
             trail.display(frame.frame);
+            if (cachedScreen()) setHint(hint);
             shownColumns = frame.cols;
             shownRows = int(frame.count);
             shownCursor = {frame.cursor_utf16, frame.cursor_y};
@@ -1805,7 +1813,7 @@ private:
             QPainter(viewport()).fillRect(caret, palette().link());
             return;
         }
-        if (review->isChecked() || frame.cursor_y < 0 || !hasFocus())
+        if (review->isChecked() || cachedScreen() || frame.cursor_y < 0 || !hasFocus())
             return;
         QPainter painter(viewport());
         paintedCell = programCell();

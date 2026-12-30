@@ -3635,6 +3635,18 @@ private slots:
         auto *retry = reader->findChild<QPushButton *>("resumeInput");
         QVERIFY(other && retry);
         QTRY_VERIFY(other->toPlainText().contains("$$ inter"));
+        other->setFocus();
+        const auto hasBlock = [other] {
+            const auto pixels = other->viewport()->grab().toImage();
+            auto cell = other->cursorRect();
+            // The native cursor is zero-width. Sample inside the program
+            // cell, not the antialiased edge of the preceding letter.
+            cell.setWidth(other->fontMetrics().horizontalAdvance('M'));
+            const auto next = cell.translated(cell.width(), 0);
+            return pixels.pixelColor(cell.center() * pixels.devicePixelRatio()) !=
+                   pixels.pixelColor(next.center() * pixels.devicePixelRatio());
+        };
+        QTRY_VERIFY(other->hasFocus() && hasBlock());
         QFile notify;
         QVERIFY(notify.open(stdout, QIODevice::WriteOnly));
         notify.write("draft-ready\n");
@@ -3642,15 +3654,43 @@ private slots:
         QTRY_VERIFY(button->isVisible() && retry->isVisible());
         QCOMPARE(button->text(), "Reconnect view");
         QCOMPARE(retry->text(), "Reconnect view");
+        auto *heldHint = pane->findChild<QLabel *>("hint"), *liveHint = reader->findChild<QLabel *>("hint");
+        QVERIFY(heldHint->text().startsWith("Cached frame ") && heldHint->text().contains(" · First shown "));
+        QVERIFY(liveHint->text().startsWith("Cached frame ") && liveHint->text().contains(" · First shown "));
+        const auto cached = liveHint->text().section(" · ", 0, 1);
+        QVERIFY(liveHint->text().contains("connection interrupted"));
+        QVERIFY(other->hasFocus());
+        QVERIFY(!hasBlock());
+        const auto disconnected = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!disconnected.isEmpty()) QVERIFY(reader->grab().save(disconnected + ".cached-screen.png", "PNG"));
+        QElapsedTimer outage;
+        outage.start();
         QTRY_VERIFY(QFile::exists("services-ready"));
+        QTRY_VERIFY(outage.elapsed() >= 1000);
         QTest::mouseClick(retry, Qt::LeftButton);
         if (cold) {
             QTRY_VERIFY(reader->findChild<QLabel *>("hint")->text().contains("keeper changed"));
+            QCOMPARE(liveHint->text().section(" · ", 0, 1), cached);
             QCOMPARE(retry->text(), "Reconnect view");
             QVERIFY(!other->testAttribute(Qt::WA_InputMethodEnabled));
         } else {
             QTRY_COMPARE(reader->findChild<QToolButton *>("status")->text(), "Read-only");
             QVERIFY(!retry->isVisible());
+            QVERIFY(!liveHint->text().contains("Cached frame"));
+            other->setFocus();
+            QTRY_VERIFY(hasBlock());
+            // A reconnect can resend a full but identical frame. Entering
+            // and leaving Review also rebuilds the same document.
+            QTest::keyClick(other, Qt::Key_S, chord);
+            QTRY_VERIFY(liveHint->text().contains("Output held"));
+            QTest::keyClick(other, Qt::Key_Escape);
+            reader->findChild<QToolButton *>("status")->click();
+            auto *controls = QApplication::activeModalWidget();
+            QVERIFY(controls);
+            const auto proof = controls->findChild<QLabel *>("controlFrames")->text();
+            QVERIFY(proof.contains(cached.section(" · ", 1)));
+            QVERIFY(proof.contains(" s ago at check") && !proof.contains(" · 0 s ago at check"));
+            QTest::keyClick(controls, Qt::Key_Escape);
         }
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -3669,6 +3709,7 @@ private slots:
         }
         QTRY_COMPARE(button->text(), "Request input");
         QVERIFY(!button->isEnabled());
+        QVERIFY(!heldHint->text().contains("Cached frame"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(desk->grab().save(capture + ".reconnect.png", "PNG"));
@@ -7303,7 +7344,10 @@ private slots:
         auto *progress = review->findChild<QLabel *>("controlFrames");
         auto *refresh = review->findChild<QPushButton *>("refreshControls");
         QVERIFY(progress);
-        QCOMPARE(progress->text(), "This view · Displayed " + initial + " · Received " + full + " · Last full transfer " + full);
+        QCOMPARE(progress->text().section('\n', 0, 0), "This view · Displayed " + initial + " · Received " + full + " · Last full transfer " + full);
+        const auto first = progress->text().section('\n', 1, 1).section(" · ", 0, 0);
+        QVERIFY(first.startsWith("First shown ") && progress->text().contains(" s ago at check"));
+        const auto origin = QDateTime::currentSecsSinceEpoch();
         QVERIFY(!progress->text().contains("catch-up"));
         QTRY_VERIFY(refresh->isEnabled());
         puts("full-received");
@@ -7320,7 +7364,8 @@ private slots:
             if (refresh->isEnabled()) refresh->click();
             return progress->text().contains("Received " + latest + " ·");
         })(), 3000);
-        QVERIFY(progress->text().endsWith("Last full transfer " + full));
+        QVERIFY(progress->text().contains("Last full transfer " + full + "\n" + first));
+        QTRY_VERIFY(QDateTime::currentSecsSinceEpoch() > origin);
         QVERIFY(progress->text().contains("Displayed " + initial + " ·"));
         QVERIFY(!screen->toPlainText().contains("private-rebase"));
         QTest::keyClick(review, Qt::Key_Escape);
@@ -7336,6 +7381,7 @@ private slots:
         QTRY_VERIFY(review->findChild<QPushButton *>("refreshControls")->isEnabled());
         QVERIFY(progress->text().contains("Displayed " + latest + " · Received " + latest + " · Last full transfer " + full));
         QVERIFY(progress->text().contains("Last catch-up: " + initial + " → " + latest));
+        QVERIFY(progress->text().contains("First shown ") && !progress->text().contains(first));
         QVERIFY(!progress->text().contains("private-"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".frame-trail.png", "PNG"));
@@ -7347,7 +7393,7 @@ private slots:
         auto *other = sample(fresh.get());
         QVERIFY(other);
         const auto joined = other->findChild<QLabel *>("controlFrames")->text();
-        QVERIFY(joined.endsWith("Last full transfer " + latest) && !joined.contains("catch-up"));
+        QVERIFY(joined.contains("Last full transfer " + latest + "\nFirst shown ") && !joined.contains("catch-up"));
     }
 
     void fullInput()
@@ -15019,6 +15065,7 @@ private slots:
             QVERIFY(view);
             QTRY_COMPARE(view->findChild<QToolButton *>("status")->text(), "Unavailable");
             QVERIFY(view->findChild<QLabel *>("hint")->text().startsWith("View unavailable:"));
+            QVERIFY(!view->findChild<QLabel *>("hint")->text().contains("Cached frame"));
             QVERIFY(view->findChild<QPlainTextEdit *>()->toPlainText().isEmpty());
             QVERIFY(!view->findChild<QPushButton *>("resumeInput")->isVisible());
             view->close();
@@ -15351,6 +15398,7 @@ private slots:
         QVERIFY(!output->testAttribute(Qt::WA_InputMethodEnabled));
         QVERIFY(output->toPlainText().contains("ready-to-interrupt"));
         QVERIFY(leaf->findChild<QLabel *>("hint")->text().contains("Process state unknown"));
+        QVERIFY(leaf->findChild<QLabel *>("hint")->text().startsWith("Cached frame "));
         QTest::keyClicks(writer, "-after");
         QTest::keyClick(writer, Qt::Key_Return);
         QTRY_VERIFY(writer->toPlainText().contains("retfa-erofeb-tfard"));

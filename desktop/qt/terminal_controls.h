@@ -17,14 +17,13 @@ struct FrameTrail {
     std::optional<uint64_t> displayed;
     uint64_t before = 0, after = 0;
 
-    void display(uint64_t frame)
-    {
-        if (displayed && frame > *displayed && frame - *displayed > 1) {
-            before = *displayed;
-            after = frame;
-        }
-        displayed = frame;
-    }
+    void display(uint64_t frame);
+    QString firstShown() const;
+    QString sampleAge() const;
+
+private:
+    qint64 shownUnixMs = 0;
+    std::optional<quint64> shownBootMs;
 };
 
 // A snapshot is evidence, not authority. Only the terminal owning the
