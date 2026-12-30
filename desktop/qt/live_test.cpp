@@ -5561,11 +5561,65 @@ private slots:
         QCOMPARE(nested->sizes(), vertical);
         QCOMPARE(railMap(), fullMap);
         QVERIFY(child->hasFocus() && !undo->isEnabled());
+        const auto emphasize = [&] {
+            QTest::keyClick(child, Qt::Key_F6);
+            QTest::keyClick(current, Qt::Key_E);
+            dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "dividerReview");
+            changes = dialog->findChild<QTreeWidget *>("dividerChanges");
+        };
+        // A nested boundary can change while the outer window stays put.
+        emphasize();
+        nested->setSizes({vertical[0] + 10, vertical[1] - 10});
+        QTRY_VERIFY(!QApplication::activeModalWidget() && child->hasFocus());
+        QVERIFY(!undo->isEnabled() && split->sizes() == resized);
+        nested->setSizes(vertical);
+        emphasize();
+        const int span = resized[0] + resized[1];
+        const int floor = span * 2 / 5;
+        auto *left = split->widget(0);
+        const int priorMinimum = left->minimumWidth();
+        QVERIFY(floor > left->minimumSizeHint().width() && floor < resized[0]);
+        left->setMinimumWidth(floor);
+        auto *stale = dialog->findChild<QPushButton *>("dividerApply");
+        stale->click();
+        QVERIFY(!stale->isEnabled() && dialog->findChild<QLabel *>("dividerStatus")->text().contains("review again"));
+        QCOMPARE(split->sizes(), resized);
+        QCOMPARE(nested->sizes(), vertical);
+        QVERIFY(!undo->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        emphasize();
+        QCOMPARE(changes->topLevelItemCount(), 2);
+        QCOMPARE(changes->topLevelItem(0)->text(3), QString("Left · %1 px").arg(floor));
+        QCOMPARE(changes->topLevelItem(0)->text(2), "40% / 60%");
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".limited.png", "PNG"));
+        dialog->findChild<QPushButton *>("dividerApply")->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(child->hasFocus());
+        QCOMPARE(split->sizes(), QList<int>({floor, span - floor}));
+        QCOMPARE(railMap(), map(current->icon()));
+        QVERIFY(railMap() != fullMap && undo->isEnabled());
+        emphasize();
+        QVERIFY(!dialog->findChild<QPushButton *>("dividerApply"));
+        QVERIFY(dialog->findChild<QLabel *>("dividerStatus")->text().contains("Already at the limit"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTest::keyClick(child, Qt::Key_F6);
-        QTest::keyClick(current, Qt::Key_E);
-        dialog = QApplication::activeModalWidget();
-        QVERIFY(dialog && dialog->objectName() == "dividerReview");
-        QCOMPARE(dialog->findChild<QTreeWidget *>("dividerChanges")->topLevelItemCount(), 2);
+        QTest::keyClick(current, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(split->sizes(), resized);
+        QCOMPARE(nested->sizes(), vertical);
+        QCOMPARE(railMap(), fullMap);
+        left->setMinimumWidth(priorMinimum);
+        desk->resize(desk->width() + floor, desk->height() + 220);
+        QTRY_VERIFY(split->width() > 3 * left->minimumSizeHint().width() + split->handleWidth());
+        emphasize();
+        QCOMPARE(changes->topLevelItemCount(), 2);
+        QVERIFY(changes->isColumnHidden(3));
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".emphasize.png", "PNG"));
         dialog->findChild<QPushButton *>("dividerApply")->click();
@@ -14046,8 +14100,18 @@ private slots:
         QVERIFY(warning);
         auto *terminal = desk->findChild<QWidget *>(sibling)->findChild<QPlainTextEdit *>();
         QVERIFY(terminal);
-        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
-        terminal->setFocus();
+        // The storage warning can leave three stacked rows without enough
+        // room. Use the visible pager rather than typing into a hidden pane.
+        if (!terminal->isVisible()) {
+            auto *next = desk->findChild<QToolButton *>("pane.next");
+            QVERIFY(next && next->isVisible());
+            const int count = desk->findChildren<QSplitter *>().size() + 1;
+            for (int i = 0; i < count && !terminal->isVisible(); ++i)
+                QTest::mouseClick(next, Qt::LeftButton);
+        }
+        QTRY_VERIFY(terminal->isVisible() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::mouseClick(terminal->viewport(), Qt::LeftButton);
+        QTRY_VERIFY(terminal->hasFocus());
         QTest::keyClicks(terminal, "-live");
         QTRY_VERIFY(terminal->toPlainText().contains("right-side-live"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");

@@ -54,12 +54,13 @@ public:
         changes->setObjectName("dividerChanges");
         changes->setRootIsDecorated(false);
         changes->setSelectionMode(QAbstractItemView::NoSelection);
-        changes->setHeaderLabels({"Divider", "Now", "After"});
+        changes->setHeaderLabels({"Divider", "Now", "After", "Minimum size"});
         changes->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         changes->header()->setStretchLastSection(false);
-        for (int i : {1, 2})
+        for (int i : {1, 2, 3})
             changes->header()->setSectionResizeMode(i, QHeaderView::ResizeToContents);
         draw(root, before.rect(), after.rect(), root->size(), {});
+        changes->setColumnHidden(3, !limited);
         preview(0, "Now", before);
         preview(1, "After", after);
         const auto count = changes->topLevelItemCount();
@@ -69,32 +70,60 @@ public:
         } else {
             changes->hide();
         }
-        auto *note = new QLabel(count ? "This window only. Terminals set to fit on divider moves will resize. Undo sizes with F6, then Ctrl+Z." :
-                                         "No visible divider needs to change.");
+        note = new QLabel(changed ? "This window only. Terminals set to fit on divider moves will resize. Undo sizes with F6, then Ctrl+Z." :
+                                   limited ? "Already at the limit. No divider will move." : "No visible divider needs to change.");
+        note->setObjectName("dividerStatus");
+        if (limited) note->setText(note->text() + " Enlarge the window for more room.");
         note->setWordWrap(true);
         box->addWidget(note);
         auto *actions = new QHBoxLayout;
         box->addLayout(actions);
         actions->addStretch();
-        auto *cancel = new QPushButton(count ? "Cancel" : "Close");
+        auto *cancel = new QPushButton(changed ? "Cancel" : "Close");
         cancel->setDefault(true);
         actions->addWidget(cancel);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        if (count) {
-            auto *apply = new QPushButton(action);
+        if (changed) {
+            apply = new QPushButton(action);
             apply->setObjectName("dividerApply");
             apply->setAutoDefault(false);
             deskStyle(apply, "QPushButton { background: palette(highlight); color: palette(highlighted-text); font-weight: 600; } QPushButton:focus { border: 2px solid palette(window-text); }");
             actions->addWidget(apply);
             connect(apply, &QPushButton::clicked, this, &QDialog::accept);
         }
+        if (limited) resize(610, sizeHint().height());
         cancel->setFocus();
-        root->installEventFilter(this);
     }
 
     DividerSizes original, proposed;
 
 private:
+    static std::pair<int, int> minimums(QSplitter *split)
+    {
+        const auto minimum = [split](int index) {
+            auto *child = split->widget(index);
+            const auto size = child->minimumSizeHint().expandedTo(child->minimumSize());
+            return split->orientation() == Qt::Horizontal ? size.width() : size.height();
+        };
+        return {minimum(0), minimum(1)};
+    }
+
+    void accept() override
+    {
+        if (!apply || !apply->isEnabled()) return;
+        // A new font or a terminal control can raise a minimum even if no
+        // visible boundary has moved yet. Never silently clamp on approval.
+        for (qsizetype i = 0; i < original.size(); ++i) {
+            const auto &entry = original[i];
+            if (entry.split->sizes() != entry.sizes || minimums(entry.split) != limits[i]) {
+                note->setText("Pane sizes changed. Close and review again. No divider was moved.");
+                apply->setEnabled(false);
+                return;
+            }
+        }
+        QDialog::accept();
+    }
+
     bool eventFilter(QObject *object, QEvent *event) override
     {
         // The review describes a particular set of visible boundaries.
@@ -105,6 +134,7 @@ private:
 
     void draw(QWidget *node, QRectF now, QRectF next, QSize room, const QString &path)
     {
+        node->installEventFilter(this);
         auto *split = qobject_cast<QSplitter *>(node);
         if (!split) {
             const auto color = node == active ? palette().link() : palette().shadow();
@@ -130,16 +160,23 @@ private:
                 target = first == active || first->isAncestorOf(active) ? qMax(prior, 2.0 / 3) : qMin(prior, 1.0 / 3);
             }
         }
-        const auto minimum = [&](int index) {
-            auto *child = split->widget(index);
-            return extent(child->minimumSizeHint().expandedTo(child->minimumSize()));
-        };
-        const int first = qBound(minimum(0), qRound(span * target), span - minimum(1));
+        const auto [low, high] = limits.emplaceBack(minimums(split));
+        const int requested = qRound(span * target);
+        const int first = qBound(low, requested, span - high);
         original.append({split, sizes});
         proposed.append({split, {first, span - first}});
-        if (qAbs(qint64(first) * total - qint64(span) * sizes[0]) * 2 > total) {
+        const bool moved = qAbs(qint64(first) * total - qint64(span) * sizes[0]) * 2 > total;
+        changed |= moved;
+        if (moved || requested != first) {
             const auto caption = path + (columns ? "Left / Right" : "Top / Bottom");
-            new QTreeWidgetItem(changes, {caption, ratio(sizes[0], total), ratio(first, span)});
+            QString limit;
+            if (requested != first) {
+                limited = true;
+                const bool leading = requested < first;
+                const auto side = columns ? (leading ? "Left" : "Right") : (leading ? "Top" : "Bottom");
+                limit = QString("%1 · %2 px").arg(side).arg(leading ? low : high);
+            }
+            new QTreeWidgetItem(changes, {caption, ratio(sizes[0], total), ratio(first, span), limit});
         }
         const auto part = [columns](QRectF rect, double fraction, int index) {
             if (columns) {
@@ -161,6 +198,10 @@ private:
 
     QWidget *active;
     bool emphasize;
+    bool changed = false, limited = false;
+    QList<std::pair<int, int>> limits;
+    QLabel *note;
+    QPushButton *apply = nullptr;
     QPixmap before{208, 112}, after{208, 112};
     QTreeWidget *changes = new QTreeWidget(this);
 };

@@ -699,7 +699,9 @@ To bring an existing job here, pick a side or **Window**, then choose **Open her
 
 Drag a divider to resize this window’s layout. Both the tab and space maps follow the drag; Escape before release undoes it. Press `F6`, then `R` on a tab to focus the divider beside its active pane. Use axis arrows, Shift for finer steps, Home/End for limits and Enter or double-click to center that pair. Escape returns to the pane. Right-click a divider for sizing controls.
 
-On the focused tab, press `B` for **Balance visible splits** or `E` for **Emphasize active pane**. Review each affected pair before applying. Balance centers visible dividers. Emphasize grows the active tile toward two thirds of each pair along its path without hiding its neighbors. Press `F6` then `Ctrl+Z` to undo the last balance or emphasis in this window before another divider, tiling or visibility edit. By default these changes do not resize the underlying PTYs.
+On the focused tab, press `B` for **Balance visible splits** or `E` for **Emphasize active pane**. Review each affected pair before applying. Balance centers visible dividers. Emphasize grows the active tile toward two thirds of each pair along its path without hiding its neighbors. If a pane needs more room, **Minimum size** identifies the side and its limit in pixels. Enlarge the window and review again for more room. A change to pane sizes or limits invalidates the old review.
+
+Press `F6` then `Ctrl+Z` to undo the last balance or emphasis in this window before another divider, tiling or visibility edit. By default these changes do not resize the underlying PTYs.
 
 Click a terminal’s **columns × rows** to inspect its actual grid. Request size control separately from input. Set dimensions or preview a fit to the pane, then apply the resize. Only the size controller can opt into fitting on committed divider moves. A drag preview or cancelled move never resizes the PTY. Closing the dialog keeps control; release it before parking or resizing from another client. A disconnected controller must request a new grant.
 
