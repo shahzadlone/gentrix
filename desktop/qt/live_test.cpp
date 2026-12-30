@@ -2,6 +2,7 @@
 #include "colors.h"
 #include "scene.h"
 #include "lifecycle.h"
+#include "memory_strip.h"
 #include "palette.h"
 #include "private_json.h"
 #include "recovery.h"
@@ -5361,6 +5362,20 @@ private slots:
         for (const auto *name : {"clearView", "clearAbovePrompt", "purgeHistory", "resetTerminal"})
             QVERIFY(!menu->findChild<QAction *>(name));
         menu->close();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto location = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        Ticket pin{location["space"].toString(), location["tab"].toString(), location["task"].toString(),
+                   location["target"].toObject(), location["tabRevision"].toString()};
+        QCOMPARE(pin.pane(), panes.last());
+        showTaskResources(desk.get(), pin);
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "taskResources");
+        auto *viewResources = QApplication::activeModalWidget();
+        QTRY_VERIFY(viewResources->findChild<QPushButton *>("refreshResources")->isEnabled());
+        QVERIFY(!viewResources->findChild<QPushButton *>("memoryDetails")->isEnabled());
+        QVERIFY(viewResources->findChild<QLabel *>("memorySummary")->text().contains("unavailable"));
+        QTest::keyClick(viewResources, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         screen->setFocus();
@@ -10731,6 +10746,43 @@ private slots:
         QTRY_VERIFY(!window);
     }
 
+    void memoryEvidence()
+    {
+        const QJsonObject owner{{"boot", "b"}, {"keeper", "k"}}, target{{"instance", owner}, {"pane", "p"}};
+        MemoryStrip strip(owner, target);
+        strip.show();
+        const QJsonObject host{{"swapTotalBytes", "0"}, {"swapFreeBytes", "0"}};
+        const QJsonObject child{{"currentBytes", "12"}, {"max", "max"}, {"swapMax", QJsonObject{{"bytes", "0"}}}};
+        const QJsonObject parent{{"currentBytes", "100"}, {"max", QJsonObject{{"bytes", "108"}}}};
+        QJsonObject sample{{"instance", owner}, {"target", target}, {"leaderExited", false}, {"startMs", "1"}, {"endMs", "2"},
+            {"host", host}, {"scope", QJsonObject{{"keeperInLeaf", false}, {"groups", QJsonArray{child, parent}}}}};
+        strip.display(sample);
+        auto *summary = strip.findChild<QLabel *>("memorySummary");
+        auto *details = strip.findChild<QPushButton *>("memoryDetails");
+        QVERIFY(summary->text().contains("RAM available Unknown") && summary->text().contains("Swap disabled"));
+        QVERIFY(summary->text().contains("108 B (Parent 1)") && summary->text().contains("Isolation unverified"));
+        details->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *rows = dialog->findChild<QTreeWidget *>("memoryLevels");
+        QCOMPARE(rows->topLevelItem(0)->text(2), "Unknown");
+        QCOMPARE(rows->topLevelItem(0)->text(3), "No cap");
+        QCOMPARE(rows->topLevelItem(0)->text(5), "0 B");
+        QCOMPARE(rows->topLevelItem(0)->text(6), "Unknown");
+        rows->setCurrentItem(rows->topLevelItem(1));
+        QVERIFY(dialog->findChild<QLabel *>("memoryFacts")->text().contains("Room to max: 8 B"));
+        dialog->close();
+        sample["leaderExited"] = true;
+        strip.display(sample);
+        QVERIFY(!details->isEnabled());
+        sample["scope"] = QJsonValue::Null;
+        strip.display(sample);
+        QVERIFY(summary->text().contains("Leader exited"));
+        sample["target"] = QJsonObject{{"pane", "other"}};
+        strip.display(sample);
+        QVERIFY(!details->isEnabled() && !summary->text().contains("Leader exited"));
+    }
+
     void resourceComparison()
     {
         const auto modal = [] { return QApplication::activeModalWidget(); };
@@ -10748,7 +10800,10 @@ private slots:
         QTest::keyClicks(origin, "echo kept");
         QTRY_VERIFY(origin->toPlainText().contains("echo kept"));
         auto open = [&] {
-            desk->findChild<QPushButton *>("searchTasks")->click();
+            // Parking the other task may still be reconciling in this window.
+            auto *search = desk->findChild<QPushButton *>("searchTasks");
+            QTRY_VERIFY(search && search->isEnabled());
+            search->click();
             QTRY_VERIFY(modal() && modal()->findChild<QPushButton *>("searchActions"));
             modal()->findChild<QPushButton *>("searchActions")->click();
             auto *field = modal()->findChild<QLineEdit *>("paletteQuery");
@@ -10765,9 +10820,36 @@ private slots:
         auto *refresh = dialog->findChild<QPushButton *>("overviewRefresh");
         auto *status = dialog->findChild<QLabel *>("overviewStatus");
         QVERIFY2(table && table->topLevelItemCount() == 4, qPrintable(status->text()));
+        auto *host = dialog->findChild<QLabel *>("memorySummary");
+        auto *memory = dialog->findChild<QPushButton *>("memoryDetails");
+        QVERIFY2(host && host->text().contains("RAM available") && host->text().contains("Host stalls"), qPrintable(host->text()));
+        QVERIFY(memory && memory->isEnabled());
+        memory->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "memoryBreakdown");
+        auto *levels = modal()->findChild<QTreeWidget *>("memoryLevels");
+        auto *heading = modal()->findChild<QLabel *>("memoryHeading");
+        QVERIFY(heading->text().contains("Keeper group"));
+        const auto count = levels->topLevelItemCount();
+        if (count) {
+            QCOMPARE(levels->topLevelItem(0)->text(0), "Leaf");
+            if (count > 1) {
+                QTest::keyClick(levels, Qt::Key_Down);
+                QVERIFY(modal()->findChild<QLabel *>("memoryFacts")->text().contains("Parent 1"));
+            }
+        } else {
+            QVERIFY(heading->text().contains("unavailable"));
+        }
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
         const auto id = [](QTreeWidgetItem *row) { return row->data(0, Qt::UserRole).toString(); };
         auto *first = table->topLevelItem(0);
         QCOMPARE(id(first), task);
+        QVERIFY(table->selectionModel()->isRowSelected(0));
+        table->clearSelection();
+        filter->setText(task);
+        filter->clear();
+        QVERIFY(!details->isEnabled() && table->selectedItems().isEmpty());
+        table->setCurrentItem(first);
         QCOMPARE(first->data(0, Qt::UserRole + 1).toJsonObject(), target["target"].toObject());
         QCOMPARE(first->text(4), "11");
         table->sortItems(4, Qt::AscendingOrder);
@@ -10802,11 +10884,16 @@ private slots:
                    {"park", target["tab"].toString(), target["tabRevision"].toString(), "unlimited"});
         QTRY_COMPARE(park.state(), QProcess::NotRunning);
         QCOMPARE(park.exitCode(), 0);
+        table->horizontalScrollBar()->setValue(84);
+        const int left = table->horizontalScrollBar()->value();
+        QVERIFY(left > 0);
         refresh->click();
-        QVERIFY(!details->isEnabled());
+        QVERIFY(!memory->isEnabled() && !details->isEnabled());
         QTRY_VERIFY(refresh->isEnabled());
         QVERIFY(table->currentItem() && id(table->currentItem()) == task);
         QVERIFY(table->currentItem()->text(1).contains("parked", Qt::CaseInsensitive));
+        QTRY_COMPARE(table->horizontalScrollBar()->value(), left);
+        QVERIFY(memory->isEnabled());
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".compare-tasks-narrow.png", "PNG"));
         details->click();
@@ -10815,6 +10902,18 @@ private slots:
         QTRY_VERIFY2(summary->text().contains("Leader PID " + panes[3]), qPrintable(summary->text()));
         auto *rows = modal()->findChild<QTreeWidget *>("resourceRows");
         QCOMPARE(rows->topLevelItemCount(), 11);
+        auto *resources = modal();
+        auto *inspect = resources->findChild<QPushButton *>("memoryDetails");
+        QTRY_VERIFY(inspect->isEnabled());
+        inspect->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "memoryBreakdown");
+        heading = modal()->findChild<QLabel *>("memoryHeading");
+        QVERIFY2(heading->text().contains(count ? "Leader shares the keeper group" : "Leader group unavailable"), qPrintable(heading->text()));
+        QCOMPARE(modal()->findChild<QTreeWidget *>("memoryLevels")->topLevelItemCount(), count);
+        if (!capture.isEmpty())
+            QVERIFY(modal()->grab().save(capture + ".memory-leader.png", "PNG"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), resources);
         QTest::keyClick(modal(), Qt::Key_Escape);
         QTRY_COMPARE(modal(), dialog);
         QVERIFY(origin->isVisible() && !desk->findChild<QWidget *>(worker));
@@ -10835,6 +10934,8 @@ private slots:
         refresh->click();
         QTRY_VERIFY(refresh->isEnabled());
         QVERIFY(!dialog->findChild<QPushButton *>("overviewDetails")->isEnabled());
+        QVERIFY(!dialog->findChild<QPushButton *>("memoryDetails")->isEnabled());
+        QVERIFY(!dialog->findChild<QLabel *>("memorySummary")->text().contains("available "));
         QCOMPARE(dialog->findChild<QTreeWidget *>("overviewRows")->topLevelItemCount(), 0);
         QVERIFY(dialog->findChild<QLabel *>("overviewStatus")->text().contains("keeper", Qt::CaseInsensitive));
         QTest::keyClick(dialog, Qt::Key_Escape);
@@ -15154,7 +15255,7 @@ int main(int argc, char **argv)
     if (test.panes.size() == 4 && test.panes.first() == "--observer")
         return QTest::qExec(&test, QStringList{app.applicationName(), "separateObserver"});
     if (test.panes.size() == 6 && test.panes.first() == "--resource-overview")
-        return QTest::qExec(&test, QStringList{app.applicationName(), "resourceComparison"});
+        return QTest::qExec(&test, QStringList{app.applicationName(), "memoryEvidence", "resourceComparison"});
     if (test.panes.size() == 4 && test.panes.first() == "--output-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "outputSearch"});
     if (test.panes.size() == 6 && test.panes.first() == "--processes")
@@ -15185,7 +15286,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "explainAction"});
     if (test.panes.size() == 3 && test.panes.first() == "--methods")
         return QTest::qExec(&test, QStringList{app.applicationName(), "showMethods"});
-    if (test.panes.size() == 2 && test.panes.first() == "--older-keeper")
+    if (test.panes.size() == 3 && test.panes.first() == "--older-keeper")
         return QTest::qExec(&test, QStringList{app.applicationName(), "olderKeeper"});
     if (test.panes.size() == 2 && test.panes.first() == "--images")
         return QTest::qExec(&test, QStringList{app.applicationName(), "inlineImages"});

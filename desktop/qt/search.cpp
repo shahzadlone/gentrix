@@ -8,6 +8,7 @@
 #include "saved_output.h"
 #include "keys.h"
 #include "list_activation.h"
+#include "memory_strip.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
@@ -214,12 +215,13 @@ public:
         setObjectName("taskResources");
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Resources · Local · " + QSysInfo::machineHostName());
-        resize(790, 505);
+        resize(840, 580);
         auto *box = new QVBoxLayout(this);
         auto *scope = new QLabel("task:" + this->ticket.task + "\nPane: " + this->ticket.pane());
         scope->setTextFormat(Qt::PlainText);
         scope->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
         box->addWidget(scope);
+        box->addWidget(memory);
         summary->setObjectName("resourceSummary");
         summary->setWordWrap(true);
         box->addWidget(summary);
@@ -314,7 +316,14 @@ private:
         summary->setText("Sampling the original task…");
         const auto pin = targetJson();
         retention->setText("Reading terminal retention…");
-        pending = 2;
+        pending = 3;
+        memory->reset();
+        const auto instance = ticket.target["instance"].toObject();
+        fetch(this, {"memory", "task:" + ticket.task, "--target", pin, "--instance", instance["boot"].toString(),
+                     instance["keeper"].toString()}, [this](const QJsonObject &data) {
+            memory->display(data);
+            sampleReceived();
+        });
         fetch(this, {"retention", "task:" + ticket.task, "--actions", "--target", pin}, [this](const QJsonObject &data) {
             if (data["target"] != ticket.target || !data["frame"].isString() || !data["historyRows"].isDouble()) {
                 retention->setText("Terminal retention unavailable for this task or keeper.");
@@ -400,6 +409,7 @@ private:
     }
 
     const Ticket ticket;
+    MemoryStrip *memory = new MemoryStrip(ticket.target["instance"].toObject(), ticket.target);
     QTreeWidget *rows = new QTreeWidget;
     QLabel *summary = new QLabel;
     QLabel *retention = new QLabel;

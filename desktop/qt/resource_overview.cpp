@@ -1,5 +1,6 @@
 #include "resource_overview.h"
 #include "fetch.h"
+#include "memory_strip.h"
 #include "search.h"
 
 #include <QDialog>
@@ -123,11 +124,13 @@ public:
         status->setWordWrap(true);
         status->setTextFormat(Qt::PlainText);
         box->addWidget(status);
+        box->addWidget(memory);
         rows->setObjectName("overviewRows");
         rows->setAccessibleName("Local task resources");
         rows->setRootIsDecorated(false);
         rows->setUniformRowHeights(true);
         rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setHeaderLabels({"Task", "State", "RSS (est.)", "CPU time", "Processes", "History rows", "Cache bytes",
                                "Observation", "Leader", "Output", "Space", "Tab", "Pane", "Run"});
         rows->header()->setStretchLastSection(false);
@@ -160,7 +163,13 @@ public:
             if (const auto *row = selected())
                 showTaskResources(this, row->ticket);
         });
-        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Overview::describe);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, [this] {
+            if (loaded && !selected()) {
+                pin = {};
+                chooseFirst = false;
+            }
+            describe();
+        });
         connect(filter, &QLineEdit::textChanged, this, [this] {
             if (loaded)
                 applyFilter();
@@ -203,10 +212,11 @@ private:
             if (row->isHidden())
                 continue;
             ++shown;
-            if ((pin.task.isEmpty() && !match) || (pin.task == row->ticket.task && pin.target == row->ticket.target))
+            if ((chooseFirst && !match) || (pin.task == row->ticket.task && pin.target == row->ticket.target))
                 match = row;
         }
-        rows->setCurrentItem(match, Task, QItemSelectionModel::ClearAndSelect);
+        rows->setCurrentItem(match, Task, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        if (match) chooseFirst = false;
         describe();
         summarize();
     }
@@ -258,15 +268,17 @@ private:
 
     void read()
     {
+        const auto place = TreePlace::capture(rows);
         loaded = false;
         clock.stop();
+        memory->reset();
         refresh->setEnabled(false);
         details->setEnabled(false);
         rows->clear();
         selection->clear();
         status->setText("Sampling local task resources…");
         fetch(this, {"resources", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
-              [this](const QJsonObject &reply) {
+              [this, place](const QJsonObject &reply) {
             refresh->setEnabled(true);
             rows->setSortingEnabled(false);
             loaded = populate(reply);
@@ -277,13 +289,17 @@ private:
                 status->setText("No verified sample. The keeper changed, is offline or does not support resource reporting.");
                 return;
             }
+            memory->display(reply["memory"].toObject());
             applyFilter();
+            rows->doItemsLayout();
+            place.restore(rows);
             if (rows->topLevelItemCount())
                 clock.start(1000);
         });
     }
 
     const QJsonObject instance;
+    MemoryStrip *memory = new MemoryStrip(instance);
     QLineEdit *filter = new QLineEdit;
     QLabel *status = new QLabel;
     QTreeWidget *rows = new QTreeWidget;
@@ -294,7 +310,7 @@ private:
     QTimer clock;
     quint64 start = 0, end = 0;
     int shown = 0;
-    bool loaded = false, incomplete = false;
+    bool loaded = false, incomplete = false, chooseFirst = true;
 };
 } // namespace
 

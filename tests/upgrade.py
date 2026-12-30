@@ -165,7 +165,7 @@ class Upgrade(runtime.LocalDesk):
         old = sp.check_output([self.bin / 'previous-client', 'capture', pane], cwd=self.root,
                               env=self.env, timeout=5, text=True)
         self.assertIn('echo preserved', old)
-        sp.run([self.bin / 'gentrix-qt-test', '--older-keeper', pane], cwd=self.root,
+        sp.run([self.bin / 'gentrix-qt-test', '--older-keeper', self.cli('address', pane), pane], cwd=self.root,
                env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=20, check=True)
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '2')
         self.assertIn('echo preserved-live', self.cli('capture', pane))
