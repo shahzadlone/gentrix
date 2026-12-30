@@ -628,6 +628,24 @@ class Desktop(runtime.LocalDesk):
         self.assertEqual((folder / 'runs').read_text(), 'launch\n')
 
     def test_review_new_home_shell_from_fallback_never_replays_old_job(self):
+        self.independent_shell()
+
+    def test_lost_independent_shell_reply_inspects_without_requesting_input(self):
+        self.independent_shell('lost')
+
+    def test_lost_independent_shell_and_lookup_keep_only_manual_review(self):
+        self.independent_shell('unknown')
+
+    def test_lost_post_launch_layout_keeps_the_independent_shell_reminder(self):
+        self.independent_shell('lost-layout')
+
+    def test_independent_shell_does_not_claim_input_after_a_later_split(self):
+        self.independent_shell('changed')
+
+    def test_independent_shell_respects_newer_window_input(self):
+        self.independent_shell('gesture')
+
+    def independent_shell(self, mode=None):
         folder = self.root / 'previous working directory'
         folder.mkdir()
         old = self.cli('open', '--cwd', folder, '--', '/bin/sh', '-c',
@@ -645,15 +663,31 @@ class Desktop(runtime.LocalDesk):
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         args = [self.bin / 'gentrix-qt-test', '--independent', original['task'], old]
+        if mode:
+            args.append(mode)
+        cursor = json.loads(self.cli('events'))['resume']
         sp.run(args, cwd=self.root, env=env, timeout=30, check=True)
-        job, = json.loads(self.cli('list'))
+        events = json.loads(self.cli('events', '--after', cursor))['events']
+        opened = [event['activity']['opened'] for event in events if 'opened' in event['activity']]
+        self.assertEqual(len(opened), 2 if mode == 'changed' else 1)
+        jobs = json.loads(self.cli('list'))
+        self.assertEqual(len(jobs), len(opened))
+        job, = (j for j in jobs if j['target'] == opened[0]['program']['target'])
         self.assertNotEqual(job['target']['run'], original['target']['run'])
         self.assertNotEqual(job['target']['instance'], original['target']['instance'])
         self.assertEqual((folder / 'runs').read_text(), 'launch\n')
         self.assertFalse((folder / 'proof').exists())
-        self.assertEqual((self.root / 'proof').read_text().strip(), str(self.root))
-        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
         self.assertNotIn('interrupted', json.loads(self.cli('tabs')))
+        reminders = json.loads(self.cli('reminders'))['reminders']
+        if mode:
+            ticket, = reminders
+            self.assertEqual((ticket['operation'], ticket['recoveryTask']), (opened[0]['operation'], original['task']))
+            self.assertEqual(json.loads(self.cli('inspect', ticket['operation'])), {'opened': job['target']})
+            self.assertTrue(all(j['grants']['writer']['generation'] == '0' for j in jobs))
+            self.assertFalse((self.root / 'proof').exists())
+        else:
+            self.assertEqual((self.root / 'proof').read_text().strip(), str(self.root))
+            self.assertEqual(reminders, [])
 
     def test_interrupted_file_check_clears_stale_results_and_does_not_run_project_setup(self):
         root = self.root / 'recorded root'

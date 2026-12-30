@@ -831,6 +831,8 @@ For the CLI, insert `--file PROJECT_ID` before `--target` and send JSON such as 
 
 For automation, run `gentrix recovery-review task:ID SERIAL --target JSON --instance BOOT KEEPER` with the **saved** task, generation and target, but the **live** instance. Inspect the proposal or `blocked` reason. This requires `shell.first_slot`: two windows cannot both start the first reviewed shell, even with different operation IDs. To accept that exact proposal, run `gentrix recovery-shell task:ID SERIAL OPERATION REVIEW --target JSON --instance BOOT KEEPER`. If the result is uncertain, inspect the operation; do not request another launch.
 
+If the launch reply is lost, the window checks the original operation once. A receipt can confirm the launch but does not grant input. A changed placement, intervening gesture or unconfirmed result keeps the reminder for inspection. Check **Operations** before requesting input or starting anything else.
+
 If the window closes before the new shell is confirmed, check **Operations → Independent shell reminder**. The reminder identifies the interrupted task (`recoveryTask`), not a command to run. **Finish request…** requires verified absence on the original desk, the same interrupted checkpoint, folder, shell and profile, and a still-empty live layout. Re-enter the starting folder when prompted. An older reminder that cannot distinguish an independent shell from a regular launch on an interrupted desk is for inspection only.
 
 ### Save terminal text privately

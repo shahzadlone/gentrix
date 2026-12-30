@@ -19238,6 +19238,7 @@ private slots:
 
     void independentShell()
     {
+        const auto mode = panes.value(3);
         auto desk = makeDesk({}, false);
         desk->resize(1250, 760);
         desk->show();
@@ -19249,6 +19250,8 @@ private slots:
         auto *dialog = QApplication::activeModalWidget();
         auto *review = dialog->findChild<QPushButton *>("reviewFreshShell");
         QVERIFY(review && review->isVisible() && review->isEnabled());
+        QString operation;
+        bool pinned = false, inspected = false, changed = false;
         for (int pass = 0; pass < 2; ++pass) {
             review->click();
             QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != dialog);
@@ -19271,12 +19274,88 @@ private slots:
                 QVERIFY(dialog->findChild<QPlainTextEdit *>("recoveryDetails")->toPlainText().contains(panes[1]));
             } else {
                 confirm->click();
+                auto *client = holdClient(desk.get(), "recovery-shell");
+                QVERIFY(client);
+                operation = client->arguments()[3];
+                const auto guard = client->arguments().mid(7);
+                QVERIFY(text.contains(operation) && guard.size() == 3 && guard.first() == "--instance");
+                const auto checkRefresh = [&, guard] {
+                    auto *tabs = holdClient(desk.get(), "tabs");
+                    QVERIFY(tabs);
+                    QCOMPARE(tabs->arguments(), QStringList{"tabs"} + guard);
+                    pinned = true;
+                    if (mode == "lost-layout") tabs->closeReadChannel(QProcess::StandardOutput);
+                };
+                if (mode == "lost" || mode == "unknown") {
+                    client->closeReadChannel(QProcess::StandardOutput);
+                    connect(client, &QProcess::finished, desk.get(), [&, guard, checkRefresh] {
+                        auto *lookup = holdClient(qApp, "inspect");
+                        QVERIFY(lookup);
+                        QCOMPARE(lookup->arguments(), QStringList({"inspect", operation}) + guard);
+                        inspected = true;
+                        if (mode == "unknown") lookup->closeReadChannel(QProcess::StandardOutput);
+                        else connect(lookup, &QProcess::finished, desk.get(), checkRefresh);
+                    });
+                } else {
+                    connect(client, &QProcess::finished, desk.get(), checkRefresh);
+                    if (mode == "changed") {
+                        // Let another real client split the new shell before
+                        // the window consumes the direct launch response.
+                        connect(client, &QProcess::readyReadStandardOutput, desk.get(), [&, client] {
+                            const auto bytes = client->peek(client->bytesAvailable());
+                            if (!bytes.endsWith('\n') || changed) return;
+                            const auto target = QJsonDocument::fromJson(bytes).object()["target"].toObject();
+                            QProcess split;
+                            split.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                                        {"split", target["pane"].toString(), "right", "1", "--", "/bin/cat"});
+                            QVERIFY(split.waitForFinished(4000) && !split.exitCode());
+                            changed = true;
+                        });
+                    } else if (mode == "gesture") {
+                        QTest::keyClick(desk.get(), Qt::Key_Shift);
+                    }
+                }
             }
         }
         QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        auto *operations = desk->findChild<QPushButton *>("operations");
+        QTRY_VERIFY(operations->isEnabled());
+        QCOMPARE(inspected, mode == "lost" || mode == "unknown");
+        QCOMPARE(pinned, mode != "unknown");
+        QCOMPARE(changed, mode == "changed");
+        if (!mode.isEmpty()) {
+            desk->findChild<QPushButton *>("refreshDesk")->click();
+            QTRY_VERIFY(operations->isEnabled());
+            QTRY_VERIFY2(notice->isVisible() && notice->text().contains(operation), qPrintable(notice->text()));
+            QVERIFY(notice->text().contains(mode == "unknown" ? "not confirmed" : "Input not requested"));
+            auto *reminders = desk->findChild<QToolButton *>("reviewReminders");
+            QTRY_VERIFY(reminders && reminders->isVisible());
+            const auto views = desk->findChildren<QPlainTextEdit *>();
+            QCOMPARE(views.size(), changed ? 2 : 1);
+            for (auto *view : views) {
+                auto *request = view->parentWidget()->findChild<QPushButton *>("resumeInput");
+                QTRY_VERIFY(request && request->isVisible() && request->isEnabled());
+                QVERIFY(!view->testAttribute(Qt::WA_InputMethodEnabled));
+            }
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".independent-" + mode + ".png", "PNG"));
+            operations->click();
+            auto *history = QApplication::activeModalWidget();
+            QVERIFY(history && history->objectName() == "operationsDialog");
+            auto *rows = history->findChild<QListWidget *>("pendingOperations");
+            auto *inspect = history->findChild<QPushButton *>("inspectOperation");
+            auto *details = history->findChild<QPlainTextEdit *>("operationDetails");
+            QTRY_VERIFY(rows->count() == 1 && inspect->isEnabled());
+            QCOMPARE(rows->item(0)->data(Qt::UserRole).toString(), operation);
+            QVERIFY(details->toPlainText().contains(panes[1]));
+            inspect->click();
+            QTRY_VERIFY(details->toPlainText().contains("Launch recorded"));
+            QVERIFY(!history->findChild<QPushButton *>("finishRequest")->isVisible());
+            return;
+        }
         QTRY_VERIFY2(!notice->isVisible(), qPrintable(notice->text()));
         const auto live = [&] { return qobject_cast<QPlainTextEdit *>(QApplication::focusWidget()); };
         QTRY_VERIFY(live() && live()->testAttribute(Qt::WA_InputMethodEnabled));
@@ -20183,7 +20262,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFolder"});
     if (test.panes.size() == 3 && test.panes.first() == "--finish-independent")
         return QTest::qExec(&test, QStringList{app.applicationName(), "finishIndependent"});
-    if (test.panes.size() == 3 && test.panes.first() == "--independent")
+    if ((test.panes.size() == 3 || test.panes.size() == 4) && test.panes.first() == "--independent")
         return QTest::qExec(&test, QStringList{app.applicationName(), "independentShell"});
     if (test.panes.size() == 4 && test.panes.first() == "--recovery-focus")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFocus"});

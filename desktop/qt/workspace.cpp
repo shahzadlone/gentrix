@@ -1444,6 +1444,7 @@ struct Travel {
 struct LocalLaunch {
     QJsonObject result;
     SplitPlan split;
+    bool independent = false;
 };
 
 QJsonObject tabTarget(const QJsonObject &tab, QLatin1StringView field, const QString &id)
@@ -3363,6 +3364,39 @@ private:
         notice->show();
         controls();
     }
+    void independentResult(const QStringList &args, quint64 issued, const QJsonObject &reply, const QString &diagnostic)
+    {
+        const auto operation = args[3];
+        const auto guard = args.mid(7);
+        const auto valid = [owner = snapshot["layout"].toObject()["instance"].toObject()](const QJsonObject &target) {
+            return target["instance"] == owner && destinationId(paneId(target)) && target["occupant"] == "1" &&
+                   destinationId(target["run"].toString()) && destinationId(target["attempt"].toString());
+        };
+        const auto target = reply["target"].toObject();
+        if (reply["operation"] == operation && valid(target)) {
+            unconfirmedLayout = "Independent shell recorded · Input not requested. Check Operations for " + operation;
+            run(QStringList{"tabs"} + guard, paneId(target), issued, {}, false, {}, {}, {reply, {}, true});
+            return;
+        }
+        // A receipt lookup is not delivery to the original window. Even a
+        // verified launch must not take input or retire the private reminder.
+        busy = true;
+        notice->setText("Checking independent shell on the original keeper · " + operation);
+        notice->show();
+        fetch(this, QStringList{"inspect", operation} + guard,
+              [this, valid, operation, guard, diagnostic](const QJsonObject &receipt) {
+            const auto opened = receipt["opened"].toObject();
+            if (receipt.size() != 1 || !valid(opened)) {
+                unconfirmedLayout = "Independent shell not confirmed. Check Operations for " + operation + ". No retry sent.";
+                return error(unconfirmedLayout + (diagnostic.isEmpty() ? QString() : "\n" + diagnostic));
+            }
+            busy = false;
+            unconfirmedLayout = "Independent shell recorded · Pane " + paneId(opened) +
+                                " · Input not requested. Check Operations for " + operation;
+            run(QStringList{"tabs"} + guard, {}, 0, {}, true);
+        });
+    }
+
     void run(QStringList args, const QString &select = {}, quint64 intent = 0,
              const HoldReceipt &receipt = {}, bool automatic = false, const QString &destination = {},
              const std::optional<Travel> &route = {}, const LocalLaunch &launch = {},
@@ -3380,8 +3414,10 @@ private:
         const auto [operation, action] = LayoutRequest::address(args, owner);
         if (!operation.isEmpty())
             rememberLayout(operation, action);
+        else if (args.first() == "recovery-shell")
+            rememberLayout(args[3], "Independent shell");
         auto *proc = new QProcess(this);
-        if (!operation.isEmpty() || (args.first() == "tabs" && args.contains("--instance")))
+        if (!operation.isEmpty() || args.first() == "recovery-shell" || (args.first() == "tabs" && args.contains("--instance")))
             QTimer::singleShot(8000, proc, &QProcess::kill);
         proc->setWorkingDirectory(QDir::homePath());
         connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError e) {
@@ -3441,7 +3477,13 @@ private:
                 });
                 return;
             }
+            if (args.first() == "recovery-shell") {
+                const auto reply = !code && status == QProcess::NormalExit ? QJsonDocument::fromJson(out).object() : QJsonObject{};
+                return independentResult(args, issued, reply, diagnostic);
+            }
             if (code || status != QProcess::NormalExit) {
+                if (launch.independent)
+                    return error(unconfirmedLayout);
                 if (transfer)
                     return error("Pane move recorded. Current layout unavailable. Check Operations for " +
                                  transfer->request["operation"].toString());
@@ -3450,11 +3492,10 @@ private:
                 error(diagnostic.isEmpty() ? "No confirmed result. Refresh before trying again." : diagnostic);
                 return;
             }
-            if (args[0] == "allocate" || args[0] == "recovery-shell") {
+            if (args[0] == "allocate") {
                 const auto result = QJsonDocument::fromJson(out).object();
                 const auto target = result["target"].toObject();
                 if (target["instance"] != snapshot["layout"].toObject()["instance"] ||
-                    (args[0] == "recovery-shell" && result["operation"] != args[3]) ||
                     paneId(target).isEmpty() || result["operation"].toString().isEmpty())
                     return error("Allocation not confirmed. Check Operations before repeating the request.");
                 run({"tabs"}, paneId(target), issued, {}, false, {}, {}, {result, launch.split});
@@ -3462,7 +3503,7 @@ private:
             }
             const auto data = QJsonDocument::fromJson(out).object();
             if (!data["layout"].toObject()["tabs"].isArray()) {
-                error("Could not read the live tab layout. No job was retried.");
+                error(launch.independent ? unconfirmedLayout : "Could not read the live tab layout. No job was retried.");
                 return;
             }
             const auto layout = data["layout"].toObject();
@@ -3551,8 +3592,14 @@ private:
             const auto pane = startup ? paneId(request["target"]) : select;
             const auto placement = request.isEmpty() ? Ticket{} : locate(layout, pane);
             const auto space = startup ? layout["space"].toString() : destination.isEmpty() ? currentSpace : destination;
+            // A reviewed empty desk can deliver exactly its first placement.
+            // A later split, move, hold or new space requires a fresh choice.
             const bool reflect = !request.isEmpty() && intent == visit && !interacting() &&
-                placement.target == request["target"] && placement.space == space;
+                placement.target == request["target"] && placement.space == space &&
+                (!launch.independent || (placement.revision == "1" && layout["tabs"].toArray().size() == 1 &&
+                                         layout["spaces"].toArray().isEmpty() && placement.space == layout["space"]));
+            if (launch.independent && reflect)
+                unconfirmedLayout.clear();
             const bool entering = !destination.isEmpty() && follow && (request.isEmpty() || reflect);
             if (entering) {
                 currentSpace = destination;
