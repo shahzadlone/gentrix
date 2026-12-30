@@ -60,6 +60,17 @@ fn alert(episode: &PressureEpisode, group: Option<AlertGroup>) -> PressureAlert 
 }
 
 impl Cut {
+    // The cache belongs to the keeper, not a guest. Missing placement
+    // cannot establish that a previously affected keeper is safe again.
+    fn cache_pressure(&self) -> Option<bool> {
+        if self.host.episode.is_some() {
+            return Some(true);
+        }
+        self.keeper
+            .as_ref()
+            .map(|levels| levels.iter().any(|id| self.groups[id].episode.is_some()))
+    }
+
     fn alerts(&self) -> Vec<PressureAlert> {
         let mut alerts = Vec::new();
         if let Some(episode) = &self.host.episode {
@@ -253,6 +264,9 @@ pub(super) fn start(keeper: &Arc<Keeper>) -> io::Result<()> {
             let mut sampler = Sampler::default();
             while let Some(keeper) = weak.upgrade() {
                 if let Ok(cut) = sampler.collect(&keeper) {
+                    if let Some(active) = cut.cache_pressure() {
+                        crate::viewport::set_pressure(active);
+                    }
                     keeper.pressure.publish(cut);
                 }
                 drop(keeper);

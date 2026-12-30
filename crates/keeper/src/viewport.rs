@@ -5,8 +5,10 @@ mod tests;
 use gentrix_protocol::*;
 use gentrix_terminal::{StyleRun, Terminal};
 use std::{
+    fs::File,
+    os::fd::{AsRawFd, RawFd},
     sync::{
-        Arc,
+        Arc, LazyLock, Mutex,
         atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
     },
     time::{Duration, Instant},
@@ -19,21 +21,49 @@ const COLD: Duration = Duration::from_secs(5);
 // One pool per keeper process, including held and temporary terminals. The
 // budget covers evictable row and raster bytes only. An observer may still own
 // a previous packet and each renderer may be building its next cut.
-static CACHE: Budget = Budget::new(8 * VIEW_MAX as u32);
+static CACHE: LazyLock<Budget> = LazyLock::new(|| Budget::new(8 * VIEW_MAX as u32));
+
+pub(super) fn set_pressure(active: bool) {
+    CACHE.set_pressure(active);
+}
 
 struct Budget {
     limit: u32,
     used: AtomicU32,
     bypasses: AtomicU64,
+    // Register only on a cold fill. Hot updates need no lock or new fd.
+    admission: Mutex<Option<crate::edge::Edge>>,
 }
 
 impl Budget {
-    const fn new(limit: u32) -> Self {
+    fn new(limit: u32) -> Self {
         Self {
             limit,
             used: AtomicU32::new(0),
             bypasses: AtomicU64::new(0),
+            admission: Mutex::new(Some(crate::edge::Edge::default())),
         }
+    }
+
+    fn set_pressure(&self, active: bool) {
+        let mut gate = self.admission.lock().unwrap();
+        if active {
+            if let Some(mut wake) = gate.take() {
+                wake.notify();
+            }
+        } else {
+            gate.get_or_insert_default();
+        }
+    }
+
+    fn listen(&self) -> Option<Arc<File>> {
+        let mut gate = self.admission.lock().unwrap();
+        // Running out of fds must not turn a cache miss into a failed paint.
+        let wake = gate.as_mut().and_then(|edge| edge.listen().ok());
+        if wake.is_none() {
+            self.bypasses.fetch_add(1, Relaxed);
+        }
+        wake
     }
 
     // Each job is the only writer of its own charge. The shared counter
@@ -99,7 +129,7 @@ pub(super) struct Projection {
     budget: &'static Budget,
     pub parsed: Revision,
     pub geometry: Revision,
-    cut: Option<Cut>,
+    cut: Option<(Cut, Arc<File>)>,
     evictions: Revision,
 }
 
@@ -127,7 +157,7 @@ impl Projection {
     }
 
     fn evict(&mut self) {
-        if let Some(cut) = self.cut.take() {
+        if let Some((cut, _)) = self.cut.take() {
             self.budget.replace(cut.encoded_bytes, 0);
             self.evictions.0 += 1;
         }
@@ -136,7 +166,7 @@ impl Projection {
     // The owner serializes this with every render and cold expiry. Dropping
     // this reference never invalidates packets in flight to existing readers.
     pub fn release(&mut self, pin: CachePin) -> Result<Outcome, Refusal> {
-        let cut = self.cut.as_ref().ok_or(Refusal::Stale)?;
+        let (cut, _) = self.cut.as_ref().ok_or(Refusal::Stale)?;
         if cut.frame != pin.cached_frame || self.evictions != pin.evictions {
             return Err(Refusal::Stale);
         }
@@ -146,11 +176,15 @@ impl Projection {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        self.cut.as_ref().map(|c| c.expires)
+        self.cut.as_ref().map(|(cut, _)| cut.expires)
     }
 
-    pub fn expire(&mut self, now: Instant) {
-        if self.deadline().is_some_and(|end| end <= now) {
+    pub fn pressure_fd(&self) -> RawFd {
+        self.cut.as_ref().map_or(-1, |(_, wake)| wake.as_raw_fd())
+    }
+
+    pub fn expire(&mut self, now: Instant, pressured: bool) {
+        if pressured || self.deadline().is_some_and(|end| end <= now) {
             self.evict();
         }
     }
@@ -171,8 +205,8 @@ impl Projection {
             alternate: vt.modes().map_err(|_| Refusal::Offline)?.alternate,
             history_rows: vt.history_len().map_err(|_| Refusal::Offline)? as u32,
             history_gap: vt.history_lost(),
-            cached_frame: self.cut.as_ref().map(|c| c.frame),
-            encoded_bytes: self.cut.as_ref().map_or(0, |c| c.encoded_bytes),
+            cached_frame: self.cut.as_ref().map(|(cut, _)| cut.frame),
+            encoded_bytes: self.cut.as_ref().map_or(0, |(cut, _)| cut.encoded_bytes),
             cold_after_ms: COLD.as_millis() as u32,
             evictions: self.evictions,
         }))
@@ -190,7 +224,7 @@ impl Projection {
             return Err(Refusal::Gap);
         }
         let mut transient = None;
-        let old = self.cut.as_ref();
+        let old = self.cut.as_ref().map(|(cut, _)| cut);
         if old.is_none_or(|c| c.frame != status.frame) {
             let modes = vt.modes().map_err(|_| Refusal::Offline)?;
             let caret = vt.cursor().map_err(|_| Refusal::Offline)?;
@@ -256,21 +290,29 @@ impl Projection {
                     cursor_shape: modes.cursor_shape,
                 },
             };
-            if self
-                .budget
-                .replace(old.map_or(0, |c| c.encoded_bytes), cut.encoded_bytes)
+            if let Some((prior, _)) = &mut self.cut {
+                if self.budget.replace(prior.encoded_bytes, cut.encoded_bytes) {
+                    *prior = cut;
+                } else {
+                    // Deliver against the original base before rebasing.
+                    self.evict();
+                    transient = Some(cut);
+                }
+            } else if let Some(wake) = self.budget.listen()
+                && self.budget.replace(0, cut.encoded_bytes)
             {
-                self.cut = Some(cut);
+                // A warning racing this fill leaves the fd readable. It
+                // cannot slip between checking admission and going idle.
+                self.cut = Some((cut, wake));
             } else {
-                // Deliver this diff against the original base. The next read
-                // rebases; no cross-job wait or loss of parser state.
-                self.evict();
                 transient = Some(cut);
             }
-        } else if let Some(cut) = &mut self.cut {
+        } else if let Some((cut, _)) = &mut self.cut {
             cut.expires = Instant::now() + COLD;
         }
-        let cut = transient.as_ref().or(self.cut.as_ref()).unwrap();
+        let cut = transient
+            .as_ref()
+            .unwrap_or_else(|| &self.cut.as_ref().unwrap().0);
         let base = after.filter(|&frame| frame >= cut.floor);
         let packets: Vec<_> = cut
             .rows

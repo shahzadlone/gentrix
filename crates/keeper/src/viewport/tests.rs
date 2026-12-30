@@ -26,7 +26,7 @@ fn concurrent_jobs_cannot_overbook_the_last_cache_slot() {
 
 #[test]
 fn growth_under_pressure_preserves_delivery_then_rebases_without_a_viewer_ack() {
-    static POOL: Budget = Budget::new(4096);
+    static POOL: LazyLock<Budget> = LazyLock::new(|| Budget::new(4096));
     let mut projection = Projection::new(&POOL);
     let mut vt = Terminal::new(30, 3).unwrap();
     let grant = Grant {
@@ -120,6 +120,54 @@ fn growth_under_pressure_preserves_delivery_then_rebases_without_a_viewer_ack() 
     assert_eq!(rebuilt.base, None);
     assert_eq!(text(&rebuilt, 2), "next");
     assert_eq!(vt.history_len().unwrap(), 1);
+
+    // Even a reader parked between the fill and entering poll wakes. No
+    // owner consumes the other owner's edge, and relief cannot erase it.
+    let mut other = Projection::new(&POOL);
+    let second = render(&mut other, &vt, 6, None);
+    let stale = CachePin {
+        cached_frame: second.frame,
+        evictions: other.evictions,
+        ..pin
+    };
+    let ready = |p: &Projection| {
+        let mut fd = libc::pollfd {
+            fd: p.pressure_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one pollfd and its owner is borrowed throughout the call.
+        unsafe { libc::poll(&mut fd, 1, 0) == 1 }
+    };
+    assert!(!ready(&projection));
+    POOL.set_pressure(true);
+    assert!(ready(&projection));
+    projection.expire(Instant::now(), true);
+    assert_eq!(projection.pressure_fd(), -1);
+    assert_eq!(POOL.used.load(Relaxed), second.lengths.iter().sum::<u32>());
+    let bypasses = POOL.bypasses.load(Relaxed);
+    for (frame, suffix) in [(7, "1"), (8, "2")] {
+        vt.feed(suffix.as_bytes()).unwrap();
+        let transient = render(&mut projection, &vt, frame, Some(Revision(frame - 1)));
+        assert_eq!(transient.base, None);
+        assert!(text(&transient, 2).ends_with(suffix));
+        assert!(projection.deadline().is_none());
+    }
+    assert_eq!(POOL.bypasses.load(Relaxed), bypasses + 2);
+    assert_eq!(text(&second, 2), "next");
+    assert_eq!(vt.history_len().unwrap(), 1);
+    POOL.set_pressure(false);
+    assert!(ready(&other));
+    other.expire(Instant::now(), true);
+    assert_eq!(other.release(stale), Err(Refusal::Stale));
+    assert_eq!(POOL.used.load(Relaxed), 0);
+    let new = render(&mut projection, &vt, 8, Some(rebuilt.frame));
+    assert_eq!(new.base, None);
+    assert_eq!(text(&new, 2), "next12");
+    assert!(!ready(&projection));
+    assert!(projection.deadline().is_some());
+    POOL.set_pressure(true);
+    assert!(ready(&projection));
     drop(projection);
     assert_eq!(POOL.used.load(Relaxed), 0);
     assert_eq!(text(&held, 2), "third");

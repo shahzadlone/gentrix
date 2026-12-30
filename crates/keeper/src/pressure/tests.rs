@@ -67,6 +67,47 @@ fn shared_group_notifies_all_observers_only_on_episode_changes() {
     assert!(clear.is_empty());
 }
 
+#[test]
+fn cache_pressure_tracks_the_keeper_ancestors_and_host_not_an_isolated_leader() {
+    let keeper = (Revision(1), Revision(2));
+    let parent = (Revision(1), Revision(3));
+    let guest = (Revision(1), Revision(4));
+    let mut detector = Detector::default();
+    let clear = detector.host(0, host(80, 80));
+    for t in [2, 4, 6] {
+        detector.host(t * 1000, host(1, 80));
+    }
+    let active = detector.host(8000, host(1, 80));
+    let mut cut = Cut {
+        start_ms: Revision(8000),
+        end_ms: Revision(8000),
+        host: clear.clone(),
+        keeper: Some(vec![keeper, parent].into()),
+        leaders: BTreeMap::from([(RunId::new(1).unwrap(), vec![guest, parent].into())]),
+        groups: BTreeMap::from([
+            (keeper, clear.clone()),
+            (parent, clear.clone()),
+            (guest, active.clone()),
+        ]),
+    };
+    assert_eq!(cut.alerts().len(), 1);
+    assert_eq!(cut.cache_pressure(), Some(false));
+    cut.groups.insert(parent, active.clone());
+    assert_eq!(cut.cache_pressure(), Some(true));
+    for t in (10..=20).step_by(2) {
+        cut.groups
+            .insert(parent, detector.host(t * 1000, host(80, 80)));
+        assert_eq!(cut.cache_pressure(), Some(true));
+    }
+    cut.groups
+        .insert(parent, detector.host(22000, host(80, 80)));
+    assert_eq!(cut.cache_pressure(), Some(false));
+    cut.keeper = None;
+    assert_eq!(cut.cache_pressure(), None);
+    cut.host = active;
+    assert_eq!(cut.cache_pressure(), Some(true));
+}
+
 fn host(ram: u64, swap: u64) -> HostMemory {
     HostMemory {
         total_bytes: Some(Revision(100)),

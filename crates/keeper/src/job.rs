@@ -421,6 +421,11 @@ impl Owner {
                     events: libc::POLLIN,
                     revents: 0,
                 },
+                libc::pollfd {
+                    fd: self.projection.pressure_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                },
             ];
             let deadline = self
                 .sync_until
@@ -456,7 +461,7 @@ impl Owner {
             }
             self.paste.flush(&mut self.pty, &self.terminal, self.eof);
             if deadline.is_some() {
-                self.projection.expire(Instant::now());
+                self.projection.expire(Instant::now(), fds[3].revents != 0);
             }
             if self.sync_until.is_some_and(|end| Instant::now() >= end) {
                 self.sync_until = None;

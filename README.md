@@ -362,6 +362,8 @@ With `viewport.follow`, the desktop and rescue terminal wait for the next commit
 
 **Settings → Data health → Viewport cache** or `gentrix cache [--instance BOOT KEEPER]` samples all local terminals, including held and temporary ones. The keeper retains at most 16 MiB of encoded rows and image packets for reuse across panes. When a new frame won’t fit, the keeper returns the update without caching it. `bypasses` counts these decisions since the keeper started, not missing output. This is not a process memory limit: in-flight packets, parser state, scrollback and viewers are separate. Sampling needs `viewport.cache` but not writable storage, and never renews a cache entry.
 
+Sustained pressure on the host or the keeper’s own group or ancestors releases reusable rows and images early. Until relief is confirmed, reads still work but can need full repaints and count as cache bypasses. A warning confined to a separate workload group does not turn off the keeper’s cache.
+
 **Search** (`Ctrl+Shift+P`) previews local tasks by purpose, space, project path or ID. It also searches this window’s fixed tab names and the last titles reported by panes already viewed here. These names are frozen when Search opens, even if a program changes its title. They stay out of CLI results. A tab name matches all its panes; a program title matches only that pane.
 
 Filter by type, space or tab state. **Processes** explicitly reads local executable names and PIDs, including parked work. A row leads to the owning task, not to a PID. The preview distinguishes a matching background job from the foreground group. Choose **Refresh processes** for a new observation. Reopening a saved process filter requires **Read processes**; ordinary Search never walks process trees.
