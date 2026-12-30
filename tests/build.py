@@ -1,10 +1,12 @@
 """Explicit foreground builds, never real memory exhaustion or host policy changes."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import subprocess as sp
 import unittest
 
-from runtime import BIN, LocalDesk
+from runtime import BIN, LocalDesk, stop
 
 
 class Builds(LocalDesk):
@@ -23,6 +25,48 @@ class Builds(LocalDesk):
         self.cli('build', '64', '96', '0', *cmd, failure='terminal session')
         self.assertFalse((self.root / 'ran').exists())
 
+    def test_gate_is_shared_volatile_versioned_and_independent_of_disk(self):
+        from events import Events
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.status(pane)
+        instance = before['target']['instance']
+        guard = ('--instance', instance['boot'], instance['keeper'])
+        old = Events.connect(self, ['run.pressure', 'pressure.follow'])
+        prior = old(follow_pressure={'instance': instance})['pressure_alerts']
+        self.assertNotIn('builds', prior)
+        peer = Events.connect(self, ['build.gate'])
+        self.assertEqual(peer(build_gate={'instance': instance, 'change': {'expected': '0', 'deferred': True}}),
+                         {'refused': 'denied'})
+        self.cli('build-gate', 'defer', '00', *guard, failure='Gentrix · local runtime')
+        initial = json.loads(self.cli('build-gate', *guard))
+        self.assertEqual(initial, {'instance': instance, 'builds': {'revision': '0', 'deferred': False}})
+        self.assertEqual(json.loads(self.cli('build-gate', 'allow', '0', *guard)), initial)
+        (self.root / 'state/gentrix/layouts').chmod(0o750)
+        self.cli('saved', failure='StorageBlocked')
+        with ThreadPoolExecutor(2) as pool:
+            def change(_):
+                return sp.run([BIN / 'gentrix', 'build-gate', 'defer', '0', *guard],
+                              capture_output=True, env=self.env, cwd=self.root, timeout=5)
+            results = list(pool.map(change, range(2)))
+        self.assertCountEqual([r.returncode for r in results], [0, 1])
+        self.assertIn(b'Conflict', next(r.stderr for r in results if r.returncode))
+        snapshot = json.loads(self.cli('pressure', '--alerts', '--after', prior['revision'], *guard))
+        self.assertEqual(snapshot['builds'], {'revision': '1', 'deferred': True})
+        self.assertNotIn('builds', old(follow_pressure={'instance': instance})['pressure_alerts'])
+        self.cli('build-gate', 'allow', '0', *guard, failure='Conflict')
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('build-gate'))['builds'], snapshot['builds'])
+        allowed = json.loads(self.cli('build-gate', 'allow', '1', *guard))
+        self.assertEqual(allowed['builds'], {'revision': '2', 'deferred': False})
+        self.assertEqual(self.status(pane), before)
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        self.cli('build-gate', 'defer', '2', *guard, failure='Stale')
+        self.assertEqual(json.loads(self.cli('build-gate'))['builds'], initial['builds'])
+
     def task(self, bus):
         (self.root / 'caller.py').write_text('''
 import json, os, subprocess, sys
@@ -30,7 +74,7 @@ from pathlib import Path
 assert os.environ['GENTRIX_TASK'].startswith('task:')
 original = Path('/proc/self/cgroup').read_text()
 print('caller-ready', flush=True)
-for line in sys.stdin:
+for number, line in enumerate(sys.stdin):
     if line.startswith('proof'):
         assert Path('/proc/self/cgroup').read_text() == original
         Path('returned').write_text(line)
@@ -41,7 +85,7 @@ for line in sys.stdin:
                              '/usr/bin/python3', 'payload.py', '$HOME *', '', 'space and 雪'],
                             env=dict(os.environ, DBUS_SESSION_BUS_ADDRESS=sys.argv[2]), capture_output=True)
     Path('result').write_text(json.dumps([result.returncode, result.stdout.decode(), result.stderr.decode()]))
-    print('answered-' + str(len(args)), flush=True)
+    print('answered-' + str(number), flush=True)
 ''')
         (self.root / 'payload.py').write_text('''
 import json, os, subprocess, sys
@@ -59,9 +103,9 @@ sys.exit(23)
         self.cli('wait-output', pane, '3', '--screen', 'caller-ready')
         return pane, self.status(pane)
 
-    def submit(self, pane, args):
+    def submit(self, pane, args, number=0):
         self.cli('send', pane, data=(json.dumps(args) + '\n').encode())
-        self.cli('wait-output', pane, '4', '--screen', f'answered-{len(args)}')
+        self.cli('wait-output', pane, '4', '--screen', f'answered-{number}')
         return json.loads((self.root / 'result').read_text())
 
     def returned(self, pane, before):
@@ -75,7 +119,7 @@ sys.exit(23)
         pane, before = self.task('unix:path=' + str(self.root / 'missing'))
         rc, _, _ = self.submit(pane, [])
         self.assertNotEqual(rc, 0)
-        rc, _, error = self.submit(pane, ['--placed', before['target']['run'], 'a' * 32])
+        rc, _, error = self.submit(pane, ['--placed', before['target']['run'], 'a' * 32, '0'], 1)
         self.assertNotEqual(rc, 0)
         self.assertIn('no exclusive placement', error)
         self.assertFalse((self.root / 'ran').exists())
@@ -91,7 +135,15 @@ sys.exit(23)
         pane, before = self.task(os.environ['DBUS_SESSION_BUS_ADDRESS'])
         origin = Path(f"/proc/{before['pid']}/cgroup").read_text().strip()
         owner = Path(f'/proc/{self.keeper.pid}/cgroup').read_text().strip()
-        rc, output, report = self.submit(pane, [])
+        instance = before['target']['instance']
+        guard = ('--instance', instance['boot'], instance['keeper'])
+        self.cli('build-gate', 'defer', '0', *guard)
+        rc, _, report = self.submit(pane, [])
+        self.assertNotEqual(rc, 0)
+        self.assertIn('Nothing queued', report)
+        self.cli('build-gate', 'allow', '1', *guard)
+        self.assertFalse((self.root / 'ran').exists())
+        rc, output, report = self.submit(pane, [], 1)
         self.assertEqual(rc, 23, report)
         self.assertEqual(output, 'build output\n')
         self.assertIn('verified high/max/swap 64/96/0 MiB', report)

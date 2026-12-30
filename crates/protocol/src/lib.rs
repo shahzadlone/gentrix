@@ -571,6 +571,10 @@ pub enum Action {
         instance: Instance,
         after: Option<Revision>,
     },
+    BuildGate {
+        instance: Instance,
+        change: Option<BuildChange>,
+    },
     WaitExit {
         target: Target,
         millis: u32,
@@ -884,6 +888,10 @@ pub enum Outcome {
     Memory(Box<MemorySample>),
     Pressure(Box<PressureReport>),
     PressureAlerts(Box<PressureAlerts>),
+    BuildGate {
+        instance: Instance,
+        gate: BuildGate,
+    },
     Reports(Box<ProgramReports>),
     Viewport(Box<Viewport>),
     Snapshot {

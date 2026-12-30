@@ -422,6 +422,7 @@ fn method(action: &Action) -> &'static str {
         Action::Observe { .. } | Action::Events { .. } => "events.subscribe",
         Action::FollowEvents { .. } => "events.follow",
         Action::FollowPressure { .. } => "pressure.follow",
+        Action::BuildGate { .. } => "build.gate",
         Action::WaitExit { .. } => "program.exit",
         Action::WaitOutput { .. } => "output.wait",
         Action::Open(_) => "run.open",
@@ -781,6 +782,11 @@ impl Channel {
         Ok((req, bytes))
     }
     pub fn respond(&mut self, call_id: Revision, mut outcome: Outcome) -> io::Result<()> {
+        if let Outcome::PressureAlerts(report) = &mut outcome
+            && !self.methods.iter().any(|m| m == "build.gate")
+        {
+            report.builds = None;
+        }
         if let Outcome::GentsQueue(queue) = &mut outcome {
             queue.can_reorder &= self.methods.iter().any(|m| m == "gents.reorder");
         }
@@ -1004,6 +1010,7 @@ impl Peer {
                         | "run.memory"
                         | "run.pressure"
                         | "pressure.follow"
+                        | "build.gate"
                         | "pane.retention"
                         | "viewport.release"
                         | "viewport.cache"

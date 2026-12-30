@@ -53,6 +53,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
       list-keys, appearance, tab-display, recovery and workspace read a profile draft on stdin without saving it\n\
   gentrix start                    (start or verify local services)\n\
   gentrix build HIGH_MIB MAX_MIB SWAP_MIB -- /absolute/program [ARGS...]  (inside a live task; requires a verified user scope)\n\
+  gentrix build-gate [defer|allow REV] --instance BOOT KEEPER  (new Gentrix builds only; no queue)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
   gentrix desk [--local-font|--workspace-ui] [--remember] [--cwd PATH]  (initialize a clean local desk or review existing work)\n\
   gentrix tabs --workspace-ui  (includes private font family and built-in recovery shortcuts)\n\
@@ -440,6 +441,7 @@ fn run() -> io::Result<()> {
             | "resources"
             | "memory"
             | "pressure"
+            | "build-gate"
             | "temporary"
             | "finish-review"
             | "finish"
@@ -543,6 +545,9 @@ fn run() -> io::Result<()> {
     }
     match (command.as_str(), rest) {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
+        ("build-gate", args) if args.is_empty() || expected.is_some() => {
+            build::gate(&mut client, args)?
+        }
         ("directory-review", args) => folder::review(&mut client, args)?,
         ("allocate", args) => reminders::allocate(&mut client, args)?,
         ("recovery-evidence", args) => {

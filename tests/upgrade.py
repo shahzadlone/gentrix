@@ -126,6 +126,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('run.memory', names)
         self.assertNotIn('run.pressure', names)
         self.assertNotIn('pressure.follow', names)
+        self.assertNotIn('build.gate', names)
+        self.cli('build-gate', failure='Unsupported')
         self.cli('pressure', '--alerts', '--instance', original['boot'], original['keeper'], failure='Unsupported')
         self.cli('pressure', '--instance', original['boot'], original['keeper'], failure='Unsupported')
         self.cli('pressure', pane, failure='Unsupported')

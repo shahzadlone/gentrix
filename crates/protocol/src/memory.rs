@@ -149,6 +149,19 @@ pub struct PressureAlert {
     pub reasons: Vec<AlertSignal>,
 }
 
+// Volatile per keeper. This is admission for explicit builds only, not a
+// queue of commands, a process control or a machine-wide setting.
+#[derive(Debug, Default, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct BuildGate {
+    pub revision: Revision,
+    pub deferred: bool,
+}
+record!(BuildChange {
+    expected: Revision,
+    deferred: bool,
+});
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct PressureAlerts {
@@ -156,4 +169,6 @@ pub struct PressureAlerts {
     pub revision: Revision,
     pub sampled_ms: Revision,
     pub alerts: Vec<PressureAlert>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builds: Option<BuildGate>,
 }

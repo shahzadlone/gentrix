@@ -188,7 +188,7 @@ class Events(LocalDesk):
                 program, command, *options = shlex.split(example['command'])
                 self.assertEqual(program, 'gentrix')
                 self.assertIn(command, ['describe', 'health', 'footprint', 'cache', 'pending',
-                                        'projects', 'temporary', 'events', 'resources', 'memory', 'pressure'])
+                                        'projects', 'temporary', 'events', 'resources', 'memory', 'pressure', 'build-gate'])
                 self.assertEqual(tuple(options), ('--redacted', *guard) if command == 'health' else guard)
 
         check(home, False)

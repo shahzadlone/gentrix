@@ -27,6 +27,7 @@ struct Published {
     alerts: Arc<Vec<PressureAlert>>,
     revision: Revision,
     changed: crate::edge::Edge,
+    builds: BuildGate,
 }
 
 struct Cut {
@@ -115,6 +116,25 @@ impl Published {
 }
 
 impl Monitor {
+    pub fn build_gate(&self, change: Option<BuildChange>) -> Result<BuildGate, Refusal> {
+        let mut state = self.0.lock().unwrap();
+        if let Some(change) = change {
+            if change.expected != state.builds.revision {
+                return Err(Refusal::Conflict);
+            }
+            if state.builds.deferred != change.deferred {
+                let revision = state.revision.next()?;
+                state.builds = BuildGate {
+                    revision: state.builds.revision.next()?,
+                    deferred: change.deferred,
+                };
+                state.revision = revision;
+                state.changed.notify();
+            }
+        }
+        Ok(state.builds)
+    }
+
     fn publish(&self, cut: Cut) {
         let alerts = cut.alerts();
         let cut = Arc::new(cut);
@@ -147,12 +167,14 @@ impl Monitor {
                 let sampled_ms = cut.end_ms;
                 let revision = state.revision;
                 let alerts = state.alerts.clone();
+                let builds = Some(state.builds);
                 drop(state);
                 return Ok(Outcome::PressureAlerts(Box::new(PressureAlerts {
                     instance,
                     revision,
                     sampled_ms,
                     alerts: (*alerts).clone(),
+                    builds,
                 })));
             }
             let wake = state.changed.listen()?;

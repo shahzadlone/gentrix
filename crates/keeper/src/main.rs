@@ -284,6 +284,15 @@ impl Keeper {
             }
             Action::Observe { tab } => return self.observe(tab),
             Action::Events { after, millis } => return self.events(after, millis),
+            Action::BuildGate { instance, change } => {
+                if instance != self.instance {
+                    return Err(Refusal::Stale);
+                }
+                return Ok(Outcome::BuildGate {
+                    instance,
+                    gate: self.pressure.build_gate(change)?,
+                });
+            }
             Action::FollowPressure { instance, after } => {
                 if attached.is_some() {
                     return Err(Refusal::Busy);

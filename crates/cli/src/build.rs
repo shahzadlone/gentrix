@@ -105,12 +105,59 @@ fn placement(client: &mut Client, target: Target) -> io::Result<Vec<GroupId>> {
     Ok(protected)
 }
 
+fn revision(text: &str) -> io::Result<Revision> {
+    let number: u64 = text.parse().map_err(|_| invalid())?;
+    if number.to_string() != text {
+        return Err(invalid());
+    }
+    Ok(Revision(number))
+}
+
+fn policy(client: &mut Client, change: Option<BuildChange>) -> io::Result<BuildGate> {
+    let instance = client.instance();
+    match client.request(Action::BuildGate { instance, change })? {
+        Outcome::BuildGate {
+            instance: actual,
+            gate,
+        } if actual == instance => Ok(gate),
+        Outcome::Refused(reason) => Err(io::Error::other(format!("Build gate: {reason:?}"))),
+        _ => Err(invalid()),
+    }
+}
+
+pub(super) fn gate(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let change = match args {
+        [] => None,
+        [verb, prior] if matches!(verb.as_str(), "allow" | "defer") => Some(BuildChange {
+            expected: revision(prior)?,
+            deferred: verb == "defer",
+        }),
+        _ => return Err(invalid()),
+    };
+    let gate = policy(client, change)?;
+    println!(
+        "{}",
+        serde_json::json!({"instance": client.instance(), "builds": gate})
+    );
+    Ok(())
+}
+
+fn admission(client: &mut Client) -> io::Result<Revision> {
+    let gate = policy(client, None)?;
+    if gate.deferred {
+        return Err(io::Error::other(
+            "New Gentrix builds are deferred on this keeper. Nothing queued. Inspect gentrix build-gate.",
+        ));
+    }
+    Ok(gate.revision)
+}
+
 pub(super) fn run(args: &[String]) -> io::Result<()> {
     let (placed, request) = match args {
-        [flag, run, id, rest @ ..] if flag == "--placed" => {
+        [flag, run, id, prior, rest @ ..] if flag == "--placed" => {
             let run: RunId = run.parse().map_err(io::Error::other)?;
             let build: OperationId = id.parse().map_err(io::Error::other)?;
-            (Some((run, build)), rest)
+            (Some((run, build, revision(prior)?)), rest)
         }
         _ => (None, args),
     };
@@ -133,10 +180,10 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
         ));
     }
     let target = origin(&mut client, task)?;
-    let build = match placed {
-        Some((run, build)) if run == target.run => build,
+    let (build, prior) = match placed {
+        Some((run, build, prior)) if run == target.run => (build, prior),
         Some(_) => return Err(io::Error::other("Build refused: initiating run changed")),
-        None => Client::operation_id()?,
+        None => (Client::operation_id()?, admission(&mut client)?),
     };
     let unit = format!("gentrix-build-{}-{build}.scope", target.run);
     if placed.is_none() {
@@ -160,6 +207,7 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
             .args(["build", "--placed"])
             .arg(target.run.to_string())
             .arg(build.to_string())
+            .arg(prior.0.to_string())
             .args(request)
             .exec();
         return Err(io::Error::other(format!("Build scope unavailable: {err}")));
@@ -181,6 +229,13 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
     }
     if origin(&mut client, task)? != target {
         return Err(io::Error::other("Build refused: original task changed"));
+    }
+    // The final admission read orders this launch against a concurrent
+    // change. A defer/allow cycle during placement is not a fresh request.
+    if admission(&mut client)? != prior {
+        return Err(io::Error::other(
+            "Build admission changed during placement. Nothing queued.",
+        ));
     }
     drop(client);
     let (Revision(device), Revision(inode)) = levels[0];

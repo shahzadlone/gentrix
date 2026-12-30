@@ -134,6 +134,10 @@ fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> O
             format!("health --redacted {owner}"),
             "Count-only report. No upload.",
         ),
+        "build.gate" if scope.is_none() => (
+            format!("build-gate {owner}"),
+            "Inspect only. No command is started, queued or resumed.",
+        ),
         "run.pressure" if scope.is_none() => (
             format!("pressure {owner}"),
             "Shared host and keeper pressure episodes. No change to OS policy.",

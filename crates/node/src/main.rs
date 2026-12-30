@@ -852,6 +852,10 @@ fn main() -> io::Result<()> {
             if matches!(
                 request.action,
                 Action::ReviewEnd { .. }
+                    | Action::BuildGate {
+                        change: Some(_),
+                        ..
+                    }
                     | Action::CreateFile { .. }
                     | Action::ReviewStop { .. }
                     | Action::ReviewEmergency(_)
