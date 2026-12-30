@@ -3,6 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import select
+import signal
 import subprocess as sp
 import unittest
 
@@ -125,14 +127,72 @@ sys.exit(23)
         self.assertFalse((self.root / 'ran').exists())
         self.returned(pane, before)
 
-    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1', 'needs a live user systemd manager')
-    def test_failed_capped_build_and_descendant_leave_origin_interactive(self):
+    def managed_task(self):
         # systemd-run --user connects directly to the manager socket.
         # Keep Gentrix's runtime and service locks inside this fixture.
         manager = self.root / 'systemd'
         manager.mkdir(mode=0o700)
         (manager / 'private').symlink_to(Path(os.environ['XDG_RUNTIME_DIR']) / 'systemd/private')
-        pane, before = self.task(os.environ['DBUS_SESSION_BUS_ADDRESS'])
+        return self.task(os.environ['DBUS_SESSION_BUS_ADDRESS'])
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1', 'needs a live user systemd manager')
+    def test_loss_of_whole_build_scope_keeps_caller_and_neighbor_interactive(self):
+        pane, before = self.managed_task()
+        other = self.cli('open', '--', '/usr/bin/python3', '-c',
+                         'print("neighbor-ready", flush=True); print(input()[::-1], flush=True); input()')
+        self.cli('wait-output', other, '3', '--screen', 'neighbor-ready')
+        neighbor = self.status(other)
+        # Both descendants time out on their own even if a precondition fails.
+        (self.root / 'payload.py').write_text('''
+import os, time
+from pathlib import Path
+if os.fork() == 0:
+    Path('members').write_text(f'{os.getppid()} {os.getpid()}')
+    with open('/dev/tty', 'w') as tty:
+        print('scope-ready', file=tty)
+time.sleep(15)
+''')
+        self.cli('send', pane, data=b'[]\n')
+        self.cli('wait-output', pane, '4', '--screen', 'scope-ready')
+        builder, child = map(int, (self.root / 'members').read_text().split())
+        tree = json.loads(self.cli('jobs', pane, '--resources'))
+        self.assertEqual({p['pid']: p['parent'] for p in tree['processes']},
+                         {before['pid']: self.keeper.pid, builder: before['pid'], child: builder})
+        fds = []
+        for pid in (builder, child):
+            fd = os.pidfd_open(pid)
+            self.addCleanup(os.close, fd)
+            fds.append(fd)
+        def group(pid):
+            return Path(f'/proc/{pid}/cgroup').read_text().strip().removeprefix('0::')
+        scope = group(builder)
+        self.assertRegex(scope, r'^/.*/gentrix\.slice/gentrix-build-' + before['target']['run'] + r'-[a-f0-9]{32}\.scope$')
+        self.assertEqual(scope, group(child))
+        for pid in (before['pid'], neighbor['pid'], self.keeper.pid, self.node.pid, os.getpid()):
+            self.assertNotEqual(scope, group(pid))
+        leaf = Path('/sys/fs/cgroup' + scope)
+        self.assertEqual((leaf / 'memory.max').read_text().strip(), str(96 << 20))
+        self.assertEqual((leaf / 'cgroup.stat').read_text().splitlines()[0], 'nr_descendants 0')
+        self.assertEqual(set(map(int, (leaf / 'cgroup.procs').read_text().split())), {builder, child})
+        self.assertFalse(select.select(fds, [], [], 0)[0])
+        # Only this fresh run's disposable scope, never a slice or a pattern.
+        sp.run(['systemctl', '--user', 'kill', '--kill-whom=all', '--signal=SIGKILL', leaf.name],
+               check=True, timeout=3)
+        self.cli('wait-output', pane, '4', '--screen', 'answered-0')
+        for fd in fds:
+            self.assertEqual(select.select([fd], [], [], 1)[0], [fd])
+        code, _, report = json.loads((self.root / 'result').read_text())
+        self.assertEqual(code, -signal.SIGKILL)
+        self.assertNotIn('oom', report.lower())
+        self.returned(pane, before)
+        self.cli('send', other, data=b'neighbor survived\n')
+        self.cli('wait-output', other, '3', '--screen', 'devivrus robhgien')
+        after = self.status(other)
+        self.assertEqual((after['target'], after['pid'], after['exit']), (neighbor['target'], neighbor['pid'], None))
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1', 'needs a live user systemd manager')
+    def test_failed_capped_build_and_descendant_leave_origin_interactive(self):
+        pane, before = self.managed_task()
         origin = Path(f"/proc/{before['pid']}/cgroup").read_text().strip()
         owner = Path(f'/proc/{self.keeper.pid}/cgroup').read_text().strip()
         instance = before['target']['instance']
