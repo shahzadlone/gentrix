@@ -202,6 +202,57 @@ exit 23
         self.cli('resources', '--instance', owner['boot'], '1' * 32, failure='Stale')
         self.assertEqual(self.status(other)['grants'], held['grants'])
 
+    def test_pressure_is_shared_even_without_viewers_and_never_rebinds_a_dead_leader(self):
+        from events import Events
+        panes = [self.cli('open', '--purpose', 'private-leader', '--', '/bin/cat') for _ in range(2)]
+        first, other = [self.status(p) for p in panes]
+        target = first['target']
+        wrong = dict(target, occupant='2')
+        self.cli('pressure', panes[0], '--target', json.dumps(wrong), failure='Stale')
+        self.cli('pressure', '--instance', target['instance']['boot'], '5' * 32, failure='Stale')
+        observer = Events.connect(self, ['run.pressure'])
+        self.assertEqual(observer(pressure={'target': wrong}), {'refused': 'stale'})
+        with self.assertRaises(EOFError):
+            Events.connect(self, ['run.memory'])(pressure={})
+        scope = json.loads(self.cli('memory', panes[0]))['scope']
+        before = time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1_000_000
+        self.cli('send', panes[1], data=b'responsive\n')
+        self.cli('wait-output', panes[1], '3', '--screen', 'responsive')
+        # No subscriptions: one subsequent cut still has both live leaders.
+        deadline = time.monotonic() + 5
+        while True:
+            a = observer(pressure={'target': target})['pressure']
+            if int(a['startMs']) >= before:
+                break
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.1)
+        raw = self.cli('pressure', panes[0], '--target', json.dumps(target))
+        self.assertNotIn('private', raw)
+        self.assertNotIn(str(self.root), raw)
+        self.assertNotIn(panes[1], raw)
+        self.assertEqual(json.loads(raw)['target'], target)
+        peer = Events.connect(self, ['run.pressure'])
+        b = peer(pressure={'target': other['target']})['pressure']
+        if a['startMs'] != b['startMs']:
+            a = observer(pressure={'target': target})['pressure']
+        self.assertEqual((a['startMs'], a['endMs'], a['host'], a['groups']),
+                         (b['startMs'], b['endMs'], b['host'], b['groups']))
+        self.assertEqual(a['target'], target)
+        self.assertEqual(a['instance'], target['instance'])
+        self.assertFalse(a['stale'])
+        if scope:
+            self.assertEqual([(level['device'], level['inode']) for level in a['groups']],
+                             [(level['device'], level['inode']) for level in scope['groups']])
+        else:
+            self.assertIsNone(a['groups'])
+        self.assertEqual(self.status(panes[0])['grants'], first['grants'])
+        self.cli('send', panes[0], data=b'final-output\n\x04')
+        self.cli('wait', panes[0], '3')
+        self.assertIn('final-output', self.cli('capture', panes[0]))
+        self.assertIsNone(observer(pressure={'target': target})['pressure']['groups'])
+        self.assertEqual(self.status(panes[1])['pid'], other['pid'])
+        self.assertIsNone(self.status(panes[1])['exit'])
+
     def test_memory_scope_stays_bound_to_the_original_leader(self):
         from concurrent.futures import ThreadPoolExecutor
         from events import Events

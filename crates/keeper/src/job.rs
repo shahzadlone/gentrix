@@ -14,7 +14,7 @@ use std::{
         fd::{AsRawFd, FromRawFd},
         unix::{net::UnixStream, process::ExitStatusExt},
     },
-    sync::{Arc, Condvar, Mutex, RwLock, mpsc},
+    sync::{Arc, Condvar, Mutex, RwLock, Weak, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -66,6 +66,8 @@ pub struct Job {
     pub task: TaskId,
     pub purpose: Option<String>,
     pub parked: RwLock<bool>,
+    pid: u32,
+    pidfd: Weak<File>,
     // One volatile receipt per physical job, independent of catalog capacity.
     pub emergency: Mutex<Option<EmergencyReceipt>>,
     tx: mpsc::SyncSender<Command>,
@@ -110,14 +112,18 @@ impl Job {
                         return;
                     }
                 };
-                if ready.send(Ok(())).is_ok() && published.recv().is_ok() {
+                let leader = (
+                    owner.pty.pid(),
+                    Arc::downgrade(owner.pidfd.as_ref().unwrap()),
+                );
+                if ready.send(Ok(leader)).is_ok() && published.recv().is_ok() {
                     let _ = owner.run(reader, rx, &notify);
                     let mut progress = notify.0.lock().unwrap();
                     progress.offline = true;
                     progress.followers.notify();
                 }
             })?;
-        started
+        let (pid, pidfd) = started
             .recv()
             .map_err(|_| io::Error::other("owner stopped during launch"))??;
         Ok((
@@ -125,6 +131,8 @@ impl Job {
                 target,
                 task,
                 purpose,
+                pid,
+                pidfd,
                 parked: RwLock::new(false),
                 emergency: Mutex::new(None),
                 tx,
@@ -134,6 +142,19 @@ impl Job {
             start,
         ))
     }
+    // A monitor must never enqueue requests on a PTY owner. Check before
+    // and after reading /proc: a recycled PID cannot satisfy the old pidfd.
+    pub(super) fn live_pid(&self) -> Option<u32> {
+        let fd = self.pidfd.upgrade()?;
+        let mut ready = libc::pollfd {
+            fd: fd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one initialized entry and a live descriptor, no waiting.
+        (unsafe { libc::poll(&mut ready, 1, 0) } == 0).then_some(self.pid)
+    }
+
     pub fn last_emergency(&self) -> Option<ReviewId> {
         self.emergency.lock().unwrap().as_ref().map(|r| r.review)
     }
@@ -287,7 +308,7 @@ struct Owner {
     projection: crate::viewport::Projection,
     pointer: mouse::Pointer,
     paste: crate::paste::Paste,
-    pidfd: Option<File>,
+    pidfd: Option<Arc<File>>,
     control: Control,
     size: Size,
     cell_pixels: Option<CellPixels>,
@@ -326,7 +347,7 @@ impl Owner {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: pidfd_open returned a new owned descriptor.
-        let pidfd = Some(unsafe { File::from_raw_fd(fd) });
+        let pidfd = Some(Arc::new(unsafe { File::from_raw_fd(fd) }));
         Ok(Self {
             target,
             feed,
@@ -396,7 +417,7 @@ impl Owner {
                     revents: 0,
                 },
                 libc::pollfd {
-                    fd: self.pidfd.as_ref().map_or(-1, AsRawFd::as_raw_fd),
+                    fd: self.pidfd.as_deref().map_or(-1, AsRawFd::as_raw_fd),
                     events: libc::POLLIN,
                     revents: 0,
                 },

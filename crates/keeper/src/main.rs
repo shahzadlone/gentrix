@@ -7,6 +7,7 @@ mod events;
 mod job;
 mod memory;
 mod paste;
+mod pressure;
 mod process;
 mod pty;
 mod temporary;
@@ -29,6 +30,7 @@ struct Keeper {
     instance: Instance,
     state: Mutex<State>,
     feed: Arc<events::Feed>,
+    pressure: pressure::Monitor,
 }
 fn result(phase: Phase) -> Result<Outcome, Refusal> {
     match phase {
@@ -421,6 +423,14 @@ impl Keeper {
                 let location = self.state.lock().unwrap().resolve(selector)?;
                 return Ok(Outcome::Located(Box::new(location)));
             }
+            Action::Pressure { target } => {
+                let job = target.map(|t| self.job(t)).transpose()?;
+                return self
+                    .pressure
+                    .report(self.instance, job.as_deref())
+                    .map(Box::new)
+                    .map(Outcome::Pressure);
+            }
             Action::Memory { target } => {
                 let job = target.map(|t| self.job(t)).transpose()?;
                 return memory::observe(self.instance, job.as_deref())
@@ -515,11 +525,13 @@ fn main() -> io::Result<()> {
         boot,
         keeper: KeeperId::new(nonce()?).unwrap(),
     };
-    let keeper = Keeper {
+    let keeper = Arc::new(Keeper {
         instance,
         state: Mutex::new(State::new(instance, SpaceId::new(nonce()?).unwrap())),
         feed: Arc::default(),
-    };
+        pressure: pressure::Monitor::default(),
+    });
+    pressure::start(&keeper)?;
     println!("gentrix-keeper ready");
     socket.serve(move |channel| keeper.run(channel))
 }

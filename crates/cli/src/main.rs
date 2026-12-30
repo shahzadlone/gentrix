@@ -98,6 +98,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix address PANE|task:ID|label:TEXT [--target JSON] | jobs PANE [--resources] [--target JSON]\n\
   gentrix resources [--instance BOOT KEEPER]  (compare local task samples without attaching)\n\
   gentrix memory [PANE [--target JSON]] [--instance BOOT KEEPER]  (host and keeper or task leader pressure)\n\
+  gentrix pressure [PANE [--target JSON]] [--instance BOOT KEEPER]  (shared sustained memory warnings)\n\
   gentrix retention PANE [--actions] [--target JSON] | cache [--instance BOOT KEEPER]\n\
   gentrix release-cache PANE CACHED_FRAME EVICTIONS --target JSON  (encoded viewport only)\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
@@ -432,6 +433,7 @@ fn run() -> io::Result<()> {
             | "processes"
             | "resources"
             | "memory"
+            | "pressure"
             | "temporary"
             | "finish-review"
             | "finish"
@@ -946,6 +948,7 @@ fn run() -> io::Result<()> {
         ("search", [query]) => search::list(&mut client, query)?,
         ("resources", []) => resources::run(&mut client)?,
         ("memory", []) => resources::memory(&mut client, None)?,
+        ("pressure", []) => resources::pressure(&mut client, None)?,
         ("processes", []) => search::processes(&mut client, "")?,
         ("processes", [query]) => search::processes(&mut client, query)?,
         ("evidence", [task, args @ ..]) => search::evidence(&mut client, task, args)?,
@@ -979,6 +982,9 @@ fn run() -> io::Result<()> {
                     };
                     let outcome = tabs::checked(&mut client, action)?;
                     println!("{}", serde_json::to_string(&outcome)?);
+                }
+                ("pressure", args) if pinned(target, args)?.is_empty() => {
+                    resources::pressure(&mut client, Some(target))?;
                 }
                 ("memory", args) if pinned(target, args)?.is_empty() => {
                     resources::memory(&mut client, Some(target))?;

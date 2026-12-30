@@ -328,6 +328,20 @@ Use `task:ID` instead of a pane ID for subsequent CLI operations. The child rece
 
 `scope.groups` runs from the verified cgroup v2 leaf through visible parents. Compare each level’s usage with its own `high` (reclaim), `max` and `swapMax`. Parent usage includes peers; never add levels. `"max"` means no local limit; `null` means unavailable, including an unverified scope or exited leader. A shared group can include the keeper, unrelated tasks and builds. A different group does not prove isolation or account for every descendant. OOM counters are cumulative group evidence, not the cause of a particular exit. Sampling changes no policy.
 
+`gentrix pressure [--instance BOOT KEEPER]` reads the keeper’s shared pressure monitor. Add `task:ID [--target JSON]` to see the latest coverage for that leader instead of the keeper. This requires `run.pressure`. The sampler runs about every two seconds, even with no viewers. It reads at most 256 distinct visible groups per pass. `groups: null` means no verified group sample for that subject yet, including after exit. `stale: true` means the last reading is not current. Never interpret either as healthy.
+
+An episode is identified by the keeper instance, host or group device/inode, and `openedMs`. Reasons can join it or escalate it in place. `sinceMs` marks the start of the triggering interval. Missing evidence breaks continuity but does not clear an active warning. Read `unknown` separately from `disabled`. Each signal needs six continuous seconds to warn or escalate and twelve seconds of relief to clear. A gap over 3.5 seconds breaks dwell. No machine policy is changed and no warning guarantees time before a kill.
+
+The initial local thresholds below are advisory, not a prediction of the machine’s OOM policy. `basisPoints` measures remaining capacity or newly stalled time in hundredths of a percent. Stall warnings use differences in cumulative PSI counters, not the fading ten-second average.
+
+| Signal | Warn | Critical | Relief |
+| --- | ---: | ---: | ---: |
+| Available RAM or room to memory max | ≤12% | ≤5% | ≥18% |
+| Free swap or room to swap max, when enabled | ≤15% | ≤5% | ≥25% |
+| Room to memory high | ≤5% | At or above high | ≥15% |
+| Some stalled | ≥10% | ≥25% | ≤5% |
+| Full stall | ≥3% | ≥10% | ≤1% |
+
 **Search → Resources** samples one task on the local machine without jumping to it, recovering a parked tab or taking input. Refresh samples the same occupant. CPU time is cumulative per process, not a load percentage. Estimated resident memory includes shared pages, so adding the rows is not a measure of unique memory. The age is time since the end of the walk, not a live feed.
 
 `gentrix jobs PANE --resources` also accepts `task:ID` in place of `PANE`. Add `--target JSON` with the exact target from `gentrix address` to refuse a changed occupant. `sample.startMs` and `endMs` use the target boot clock including suspend. Divide `usage.userTicks` and `systemTicks` by `sample.ticksPerSecond` for seconds; multiply `residentPages` by `sample.pageBytes` for approximate bytes. This requires `run.resources`; ordinary `jobs` still works on older keepers.

@@ -157,6 +157,21 @@ fn read_memory(client: &mut Client, target: Option<Target>) -> io::Result<Box<Me
     Ok(sample)
 }
 
+pub(super) fn pressure(client: &mut Client, target: Option<Target>) -> io::Result<()> {
+    let Outcome::Pressure(report) = tabs::checked(client, Action::Pressure { target })? else {
+        return Err(invalid());
+    };
+    if report.instance != client.instance()
+        || report.target != target
+        || report.start_ms > report.end_ms
+    {
+        return Err(invalid());
+    }
+    let mut out = io::stdout().lock();
+    serde_json::to_writer(&mut out, &report)?;
+    writeln!(out)
+}
+
 pub(super) fn memory(client: &mut Client, target: Option<Target>) -> io::Result<()> {
     let sample = read_memory(client, target)?;
     let mut out = io::stdout().lock();

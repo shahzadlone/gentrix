@@ -58,3 +58,67 @@ pub struct MemorySample {
     pub host: HostMemory,
     pub scope: Option<MemoryScope>,
 }
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PressureSignal {
+    Available,
+    SwapFree,
+    High,
+    Max,
+    SwapMax,
+    SomeStall,
+    FullStall,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PressurePhase {
+    Warning,
+    Critical,
+    Recovering,
+    Unknown,
+}
+
+record!(PressureReason {
+    signal: PressureSignal,
+    phase: PressurePhase,
+    since_ms: Revision,
+    basis_points: Option<u16>,
+});
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PressureEpisode {
+    pub opened_ms: Revision,
+    pub critical: bool,
+    pub reasons: Vec<PressureReason>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PressureZone {
+    pub unknown: Vec<PressureSignal>,
+    pub disabled: Vec<PressureSignal>,
+    pub episode: Option<PressureEpisode>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GroupPressure {
+    pub device: Revision,
+    pub inode: Revision,
+    pub zone: PressureZone,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PressureReport {
+    pub instance: Instance,
+    pub target: Option<Target>,
+    pub start_ms: Revision,
+    pub end_ms: Revision,
+    pub stale: bool,
+    pub host: PressureZone,
+    pub groups: Option<Vec<GroupPressure>>,
+}

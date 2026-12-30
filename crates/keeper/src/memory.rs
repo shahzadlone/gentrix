@@ -1,13 +1,15 @@
-//! Read on the observing connection, without holding desk or PTY locks. All
+//! Read on the observing connection or sampler thread, without PTY locks. All
 //! paths, PIDs and unrelated cgroup members stay out of the response.
 use crate::{desk::clock, job::Job};
 use gentrix_local::open_at;
 use gentrix_protocol::*;
 use std::{
+    collections::BTreeMap,
     ffi::{CStr, CString},
     fs::File,
     io::Read,
     os::{fd::AsRawFd, unix::fs::MetadataExt},
+    sync::Arc,
 };
 
 const MAX_DEPTH: usize = 24;
@@ -88,8 +90,7 @@ fn read<'a>(dir: &File, name: &CStr, buf: &'a mut String, max: u64) -> Option<&'
     text(open_at(dir, name, libc::O_RDONLY, 0).ok()?, buf, max)
 }
 
-fn group(dir: &File, buf: &mut String) -> Option<MemoryGroup> {
-    let meta = dir.metadata().ok()?;
+fn group(dir: &File, buf: &mut String, (device, inode): GroupId) -> MemoryGroup {
     let events = read(dir, c"memory.events", buf, 4096).unwrap_or_default();
     let event = |key| number(entry(events, key)?).map(Revision);
     let high_events = event("high");
@@ -100,9 +101,9 @@ fn group(dir: &File, buf: &mut String) -> Option<MemoryGroup> {
             .and_then(|v| number(v.trim()))
             .map(Revision)
     };
-    Some(MemoryGroup {
-        device: Revision(meta.dev()),
-        inode: Revision(meta.ino()),
+    MemoryGroup {
+        device,
+        inode,
         current_bytes: counter(c"memory.current"),
         swap_current_bytes: counter(c"memory.swap.current"),
         high: read(dir, c"memory.high", buf, 64).and_then(limit),
@@ -112,7 +113,7 @@ fn group(dir: &File, buf: &mut String) -> Option<MemoryGroup> {
         high_events,
         oom_events,
         oom_kills,
-    })
+    }
 }
 
 fn placement(record: &str) -> Option<&str> {
@@ -128,13 +129,26 @@ fn placement(record: &str) -> Option<&str> {
     Some(path)
 }
 
-fn scope(pid: u32, buf: &mut String) -> Option<MemoryScope> {
-    // Pin the kernel PID object before resolving its placement. Require a
-    // unified hierarchy and positive membership: cgroup and mount namespaces
-    // need not have the same root, even if the relative path happens to exist.
-    let proc = File::open(format!("/proc/{pid}")).ok()?;
-    let mut record = String::new();
-    let path = placement(read(&proc, c"cgroup", &mut record, 8192)?)?;
+pub(super) type GroupId = (Revision, Revision);
+pub(super) type Levels = Arc<[GroupId]>;
+pub(super) const MAX_GROUPS: usize = 256;
+
+struct Leaf {
+    members: Vec<u32>,
+    levels: Levels,
+}
+
+// A sampling pass reads each hierarchy level and member list once, even
+// when every job shares a scope. No directory string survives the pass.
+#[derive(Default)]
+pub(super) struct Scan {
+    pub groups: BTreeMap<GroupId, MemoryGroup>,
+    paths: BTreeMap<String, Leaf>,
+    buf: String,
+    record: String,
+}
+
+fn leaf(path: &str, buf: &mut String, groups: &mut BTreeMap<GroupId, MemoryGroup>) -> Option<Leaf> {
     let root = File::open("/sys/fs/cgroup").ok()?;
     let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
     // SAFETY: fstatfs initializes stat on success, while root remains open.
@@ -156,48 +170,83 @@ fn scope(pid: u32, buf: &mut String) -> Option<MemoryScope> {
         dirs.push(child);
     }
     let leaf = dirs.last()?;
-    let groups = dirs
-        .iter()
-        .rev()
-        .map(|dir| group(dir, buf))
-        .collect::<Option<_>>()?;
-    let members = read(leaf, c"cgroup.procs", buf, 64 << 10)?;
-    let mut found = false;
-    let mut keeper = false;
-    let owner = std::process::id();
-    for line in members.lines() {
-        let member = line.parse::<u32>().ok()?;
-        found |= member == pid;
-        keeper |= member == owner;
+    let members = read(leaf, c"cgroup.procs", buf, 64 << 10)?
+        .lines()
+        .map(str::parse)
+        .collect::<Result<Vec<u32>, _>>()
+        .ok()?;
+    let mut levels = Vec::with_capacity(dirs.len());
+    for dir in dirs.iter().rev() {
+        let meta = dir.metadata().ok()?;
+        let key = (Revision(meta.dev()), Revision(meta.ino()));
+        if groups.len() == MAX_GROUPS && !groups.contains_key(&key) {
+            return None;
+        }
+        groups.entry(key).or_insert_with(|| group(dir, buf, key));
+        levels.push(key);
     }
-    if !found || placement(read(&proc, c"cgroup", buf, 8192)?)? != path {
-        return None;
-    }
-    Some(MemoryScope {
-        groups,
-        keeper_in_leaf: keeper,
+    Some(Leaf {
+        members,
+        levels: levels.into(),
     })
+}
+
+impl Scan {
+    fn location(&mut self, pid: u32) -> Option<&Leaf> {
+        // Pin the PID object. Require positive membership: a cgroup namespace
+        // and the visible mount need not have the same root.
+        let proc = File::open(format!("/proc/{pid}")).ok()?;
+        let path = placement(read(&proc, c"cgroup", &mut self.record, 8192)?)?;
+        if !self.paths.contains_key(path) {
+            let data = leaf(path, &mut self.buf, &mut self.groups)?;
+            self.paths.insert(path.to_owned(), data);
+        }
+        let data = self.paths.get(path)?;
+        if !data.members.contains(&pid)
+            || placement(read(&proc, c"cgroup", &mut self.buf, 8192)?)? != path
+        {
+            return None;
+        }
+        Some(data)
+    }
+
+    pub fn levels(&mut self, pid: u32) -> Option<Levels> {
+        Some(self.location(pid)?.levels.clone())
+    }
+
+    fn scope(&mut self, pid: u32) -> Option<MemoryScope> {
+        let leaf = self.location(pid)?;
+        let levels = leaf.levels.clone();
+        let keeper_in_leaf = leaf.members.contains(&std::process::id());
+        Some(MemoryScope {
+            groups: levels.iter().map(|id| self.groups[id]).collect(),
+            keeper_in_leaf,
+        })
+    }
+
+    pub fn machine(&mut self) -> HostMemory {
+        host(
+            File::open("/proc/meminfo")
+                .ok()
+                .and_then(|f| text(f, &mut self.buf, 32 << 10))
+                .unwrap_or_default(),
+            File::open("/proc/pressure/memory")
+                .ok()
+                .and_then(|f| text(f, &mut self.record, 4096))
+                .unwrap_or_default(),
+        )
+    }
 }
 
 pub(super) fn observe(instance: Instance, job: Option<&Job>) -> Result<MemorySample, Refusal> {
     let start_ms = clock()?;
     let before = job.map(Job::status).transpose()?;
-    let mut buf = String::new();
-    let mut psi = String::new();
-    let host = host(
-        File::open("/proc/meminfo")
-            .ok()
-            .and_then(|f| text(f, &mut buf, 32 << 10))
-            .unwrap_or_default(),
-        File::open("/proc/pressure/memory")
-            .ok()
-            .and_then(|f| text(f, &mut psi, 4096))
-            .unwrap_or_default(),
-    );
+    let mut scan = Scan::default();
+    let host = scan.machine();
     let mut scope = match before {
         Some(status) if status.exit.is_some() => None,
-        Some(status) => scope(status.pid, &mut buf),
-        None => scope(std::process::id(), &mut buf),
+        Some(status) => scan.scope(status.pid),
+        None => scan.scope(std::process::id()),
     };
     // Only the job owner reaps the leader. Discard observations spanning a
     // reap, even if a successor now occupies the same PID and cgroup.

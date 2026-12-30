@@ -134,6 +134,10 @@ fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> O
             format!("health --redacted {owner}"),
             "Count-only report. No upload.",
         ),
+        "run.pressure" if scope.is_none() => (
+            format!("pressure {owner}"),
+            "Shared host and keeper pressure episodes. No change to OS policy.",
+        ),
         "run.memory" if scope.is_none() => (
             format!("memory {owner}"),
             "Local host and keeper cgroup. Not a task budget.",
@@ -185,6 +189,10 @@ fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> O
                 "run.processes" => (
                     format!("jobs task:{task} {pin}"),
                     "Process ancestry can be incomplete.",
+                ),
+                "run.pressure" => (
+                    format!("pressure task:{task} {pin}"),
+                    "Recent host and leader group pressure. Not a cause of exit.",
                 ),
                 "run.memory" => (
                     format!("memory task:{task} {pin}"),

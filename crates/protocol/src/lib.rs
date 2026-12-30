@@ -589,6 +589,9 @@ pub enum Action {
     Memory {
         target: Option<Target>,
     },
+    Pressure {
+        target: Option<Target>,
+    },
     Retention {
         target: Target,
     },
@@ -875,6 +878,7 @@ pub enum Outcome {
     },
     Processes(Box<ProcessTree>),
     Memory(Box<MemorySample>),
+    Pressure(Box<PressureReport>),
     Reports(Box<ProgramReports>),
     Viewport(Box<Viewport>),
     Snapshot {
