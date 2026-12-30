@@ -2230,9 +2230,11 @@ private:
                 showResourceOverview(pages->window(), owner);
         }});
         items.append({"describe", "Show operation", "Inspect live capabilities and copy scoped read-only examples. No operation runs.",
-                      {}, !layout.isEmpty(), false, [this, current, ticket, owner = layout["instance"].toObject()] {
-            if (current())
-                showOperation(pages->window(), owner, ticket);
+                      {}, !layout.isEmpty(), false, [this, current, ticket, space, owner = layout["instance"].toObject()] {
+            if (!current()) return;
+            auto origin = ticket;
+            origin.space = space;
+            showOperation(pages->window(), owner, origin);
         }});
         add(create, "tab.picker", "Choose a Host shell or show a task view. Opening the picker starts nothing.", true);
         add(allTabs, "tab.all", "Search tabs across local spaces and preview a matching pane before jumping.", true);

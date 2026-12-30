@@ -1,4 +1,5 @@
 #include "method_scope.h"
+#include "list_activation.h"
 #include "palette.h"
 
 #include <QApplication>
@@ -205,8 +206,8 @@ public:
             footer->addWidget(button);
         }
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(refresh, &QPushButton::clicked, this, &Explanation::load);
-        connect(copy, &QPushButton::clicked, this, [this] {
+        activation.bind(refresh, [this] { load(); });
+        activation.bind(copy, [this] {
             QApplication::clipboard()->setText(example);
             status->setText("Read or preview command copied, not run. It includes private identifiers.");
         });
@@ -283,6 +284,7 @@ private:
         });
     }
 
+    ButtonActivation activation{this};
     const ActionScope scope;
     const QString id;
     const bool setting;

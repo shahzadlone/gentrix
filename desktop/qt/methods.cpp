@@ -1,6 +1,8 @@
 #include "palette.h"
 #include "fetch.h"
 #include "method_scope.h"
+#include "list_activation.h"
+#include "tree_place.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -11,6 +13,8 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QShortcut>
+#include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -63,6 +67,7 @@ public:
         rows->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         rows->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
         rows->setUniformRowHeights(true);
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         layout->addWidget(rows, 2);
         details->setReadOnly(true);
         details->setObjectName("methodDetails");
@@ -85,18 +90,21 @@ public:
             bar->addWidget(button);
         }
         auto *close = new QPushButton("Close");
-        close->setDefault(true);
+        close->setAutoDefault(false);
         bar->addWidget(close);
         layout->addLayout(bar);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(query, &QLineEdit::textChanged, this, &Methods::filter);
+        connect(query, &QLineEdit::textChanged, this, [this] { filter(); });
         connect(rows, &QTreeWidget::currentItemChanged, this, &Methods::select);
-        connect(refresh, &QPushButton::clicked, this, &Methods::load);
-        connect(copy, &QPushButton::clicked, this, [this] {
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Methods::select);
+        auto *reload = new QShortcut(QKeySequence(Qt::Key_F5), this, refresh, &QPushButton::click);
+        reload->setAutoRepeat(false);
+        activation.bind(refresh, [this] { load(); });
+        activation.bind(copy, [this] {
             QApplication::clipboard()->setText(command);
             status->setText("Example copied. Not run.");
         });
-        connect(json, &QPushButton::clicked, this, [this] {
+        activation.bind(json, [this] {
             QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(context).toJson(QJsonDocument::Compact)));
             status->setText("Scope copied. Not a request.");
         });
@@ -108,15 +116,18 @@ public:
 private:
     void load()
     {
+        const auto place = TreePlace::capture(rows);
+        const auto previous = context.value("capability").toString();
+        const bool initial = context.isEmpty();
         rows->clear();
         select();
         authority->setText("Checking the original keeper and layout…");
         refresh->setEnabled(false);
-        query->setEnabled(false);
-        discoverMethods(this, instance, ticket, [this](const QJsonObject &data) {
+        discoverMethods(this, instance, ticket, [this, place, previous, initial, term = query->text()](const QJsonObject &data) {
             refresh->setEnabled(true);
             const auto info = data["description"].toObject();
-            if (data.isEmpty()) {
+            const auto scope = data["scope"].toObject();
+            if (data.isEmpty() || (ticket.task.isEmpty() && !ticket.space.isEmpty() && !scope["empty"].toBool())) {
                 authority->setText("Operation scope unavailable. The target or host may have changed, or discovery is unsupported. "
                                    "Close and refresh the desk before selecting a new scope.");
                 return;
@@ -132,46 +143,53 @@ private:
                 const auto name = method["capability"].toString();
                 auto *row = new QTreeWidgetItem(rows, {name, method["blocked"].toBool() ? "Blocked" : "Not blocked",
                     examples.contains(name) ? "Read or preview" : "Syntax only"});
-                row->setData(0, Qt::UserRole, method);
+                row->setData(0, Qt::UserRole, name);
+                row->setData(0, Qt::UserRole + 1, method);
             }
-            query->setEnabled(true);
-            query->setFocus();
-            filter();
+            // Typing during discovery is a new search. Otherwise restore the
+            // reading anchor independently of the chosen command and focus.
+            if (initial || term != query->text()) filter();
+            else {
+                filter(false, previous);
+                place.restore(rows);
+            }
         });
     }
 
-    void filter()
+    void filter(bool chooseFirst = true, const QString &previous = {})
     {
-        QTreeWidgetItem *first = nullptr;
+        QSignalBlocker block(rows);
+        QTreeWidgetItem *choice = nullptr;
         const auto term = query->text().trimmed();
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *row = rows->topLevelItem(i);
             row->setHidden(!row->text(0).contains(term, Qt::CaseInsensitive) &&
-                !row->data(0, Qt::UserRole).toJsonObject()["usage"].toString().contains(term, Qt::CaseInsensitive));
-            if (!first && !row->isHidden())
-                first = row;
+                !row->data(0, Qt::UserRole + 1).toJsonObject()["usage"].toString().contains(term, Qt::CaseInsensitive));
+            if (!choice && !row->isHidden() && (chooseFirst || row->text(0) == previous))
+                choice = row;
         }
-        rows->setCurrentItem(first);
-        if (first)
-            rows->scrollToItem(first);
+        rows->setCurrentItem(choice);
+        if (choice) rows->scrollToItem(choice);
         select();
+        if (!choice && chooseFirst && rows->topLevelItemCount()) status->setText("No matching negotiated method.");
     }
 
     void select()
     {
+        activation.cancel();
         const auto *row = rows->currentItem();
-        const bool selected = row && !row->isHidden();
+        const bool selected = row && row->isSelected() && !row->isHidden();
         command.clear();
         status->clear();
         json->setEnabled(selected);
         copy->setEnabled(false);
         details->clear();
         if (!selected) {
-            if (rows->topLevelItemCount())
-                status->setText("No matching negotiated method.");
+            context.remove("capability");
+            if (rows->topLevelItemCount()) status->setText("Select a visible method to inspect it.");
             return;
         }
-        const auto method = row->data(0, Qt::UserRole).toJsonObject();
+        const auto method = row->data(0, Qt::UserRole + 1).toJsonObject();
         const auto name = row->text(0);
         context["capability"] = name;
         const auto example = examples[name].toObject();
@@ -186,15 +204,19 @@ private:
             copy->setEnabled(!command.isEmpty());
         }
         text += "\nObserved context · Not a window or input grant\nBoot " + instance["boot"].toString();
-        if (!scope.isEmpty()) {
-            text += "\nSpace " + ticket.space + " · Layout revision " + scope["layoutRevision"].toString()
-                + "\nTab " + ticket.tab + " · Revision " + ticket.revision + "\ntask:" + ticket.task
+        if (!ticket.space.isEmpty())
+            text += "\nSpace " + ticket.space + " · Layout revision " + scope["layoutRevision"].toString();
+        if (!ticket.space.isEmpty() && ticket.task.isEmpty())
+            text += "\nNo open tabs in this space. Examples are host-wide, not limited to this space.";
+        if (!ticket.task.isEmpty()) {
+            text += "\nTab " + ticket.tab + " · Revision " + ticket.revision + "\ntask:" + ticket.task
                 + "\nPane " + ticket.pane() + " · Occupant " + ticket.target["occupant"].toString()
                 + "\nRun " + ticket.target["run"].toString() + " · Attempt " + ticket.target["attempt"].toString();
         }
         details->setPlainText(text);
     }
 
+    ButtonActivation activation{this};
     QJsonObject instance, context, examples;
     Ticket ticket;
     QString command;

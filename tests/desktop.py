@@ -2718,6 +2718,16 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(home['tabs'], [json.loads(self.cli('address', pane))['tab']])
         self.assertEqual(len(named['tabs']), 1)
 
+    def test_show_operation_keeps_empty_scope_and_fences_its_first_occupant(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        space = self.cli('space-new', 'Empty')
+        before = self.status(pane)
+        self.explain_action('--methods-empty', pane, space)
+        self.assertEqual(self.status(pane), before)
+        other, = [run for run in json.loads(self.cli('list')) if run['target']['pane'] != pane]
+        self.assertEqual(other['grants']['writer']['generation'], '0')
+        self.assertEqual(other['grants']['size']['generation'], '0')
+
     def test_show_operation_copies_only_scoped_observations_and_fences_changed_tab(self):
         pane = self.cli('open', '--purpose', 'my-private-purpose', '--', '/bin/cat')
         address = json.loads(self.cli('address', pane))

@@ -7336,6 +7336,8 @@ private slots:
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
             if (!capture.isEmpty())
                 QVERIFY(dialog->grab().save(capture + ".explain.png", "PNG"));
+            coverConfirmation(dialog, copy);
+            QCOMPARE(QApplication::clipboard()->text(), "original");
             copy->click();
             QCOMPARE(QApplication::clipboard()->text(), panes[2]);
         }
@@ -7365,17 +7367,26 @@ private slots:
 
     void showMethods()
     {
-        auto desk = makeDesk({}, false);
+        const bool empty = panes.first() == "--methods-empty";
+        auto desk = makeDesk({}, empty);
         desk->resize(1240, 720);
         desk->show();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
         auto *screen = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
-        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
-        screen->setFocus();
-        QTest::keyClicks(screen, "untouched");
-        QTRY_VERIFY(screen->toPlainText().contains("untouched"));
-        QTest::keyClick(screen, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        if (empty) {
+            auto *rail = desk->findChild<QListWidget *>("spaceList");
+            QTRY_COMPARE(rail->count(), 2);
+            QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(1)).center());
+            QTRY_VERIFY(desk->findChild<QPushButton *>("launcherSearch"));
+            desk->findChild<QPushButton *>("launcherSearch")->click();
+        } else {
+            QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+            screen->setFocus();
+            QTest::keyClicks(screen, "untouched");
+            QTRY_VERIFY(screen->toPlainText().contains("untouched"));
+            QTest::keyClick(screen, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        }
         QTRY_VERIFY(QApplication::activeModalWidget());
         QApplication::activeModalWidget()->findChild<QPushButton *>("searchActions")->click();
         auto *palette = QApplication::activeModalWidget();
@@ -7389,8 +7400,78 @@ private slots:
         auto *scope = dialog->findChild<QPushButton *>("methodScope");
         auto *details = dialog->findChild<QPlainTextEdit *>("methodDetails");
         auto *authority = dialog->findChild<QLabel *>("methodAuthority");
-        QTRY_VERIFY2(query->isEnabled(), qPrintable(authority->text()));
-        QVERIFY(authority->text().contains("Protocol v1"));
+        auto *rows = dialog->findChild<QTreeWidget *>("methodRows");
+        auto *refresh = dialog->findChild<QPushButton *>("methodRefresh");
+        QTRY_VERIFY2(refresh->isEnabled(), qPrintable(authority->text()));
+        QVERIFY2(authority->text().contains("Protocol v1"), qPrintable(authority->text()));
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (empty) {
+            query->setText("run.resources");
+            QVERIFY(copy->isEnabled() && details->toPlainText().contains("host-wide"));
+            QVERIFY(!details->toPlainText().contains(panes[1]) && details->toPlainText().contains(panes[2]));
+            scope->click();
+            const auto observed = QApplication::clipboard()->text();
+            const auto location = QJsonDocument::fromJson(observed.toUtf8()).object()["scope"].toObject();
+            QCOMPARE(location["space"].toString(), panes[2]);
+            QVERIFY(location["empty"].toBool() && !location.contains("target"));
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".methods-empty.png", "PNG"));
+            QProcess open;
+            open.start(QCoreApplication::applicationDirPath() + "/gentrix", {"open", "--space", panes[2], "--", "/bin/cat"});
+            QTRY_COMPARE(open.state(), QProcess::NotRunning);
+            QCOMPARE(open.exitCode(), 0);
+            QTest::keyClick(query, Qt::Key_F5);
+            QTRY_VERIFY(authority->text().contains("unavailable"));
+            QVERIFY(!copy->isEnabled() && !scope->isEnabled() && details->toPlainText().isEmpty());
+            QCOMPARE(QApplication::clipboard()->text(), observed);
+            return;
+        }
+        QApplication::clipboard()->setText("unchanged");
+        query->setText("pane.");
+        auto *chosen = rows->findItems("pane.history", Qt::MatchExactly).value(0);
+        QVERIFY(chosen && !chosen->isHidden());
+        rows->setCurrentItem(chosen);
+        QVERIFY(copy->isEnabled());
+        coverConfirmation(dialog, copy);
+        // The offscreen plugin does not reactivate the uncovered window.
+        dialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
+        QTest::mousePress(copy, Qt::LeftButton);
+        rows->setCurrentItem(rows->findItems("pane.capture", Qt::MatchExactly).value(0));
+        rows->setCurrentItem(chosen);
+        QTest::mouseRelease(copy, Qt::LeftButton);
+        QTest::mousePress(scope, Qt::LeftButton);
+        query->setText("output.wait");
+        query->setText("pane.history");
+        QTest::mouseRelease(scope, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+        rows->clearSelection();
+        QVERIFY(rows->currentItem() && !copy->isEnabled() && !scope->isEnabled() && details->toPlainText().isEmpty());
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(rows->selectedItems().isEmpty() && !copy->isEnabled() && !scope->isEnabled());
+        query->clear();
+        rows->setCurrentItem(rows->findItems("pane.history", Qt::MatchExactly).value(0));
+        rows->scrollToItem(rows->topLevelItem(10), QAbstractItemView::PositionAtTop);
+        auto *bar = rows->verticalScrollBar();
+        bar->setValue(bar->value() + 4);
+        const auto place = TreePlace::capture(rows);
+        QVERIFY(place.key.isValid() && place.offset > 0);
+        QTest::mousePress(copy, Qt::LeftButton);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_F5);
+        QVERIFY(!copy->isEnabled() && !scope->isEnabled());
+        details->setFocus();
+        QTRY_VERIFY(refresh->isEnabled());
+        QTest::mouseRelease(copy, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+        QVERIFY(details->hasFocus() && copy->isEnabled() && details->toPlainText().contains("gentrix history task:"));
+        QVERIFY(rows->currentItem() && rows->currentItem()->text(0) == "pane.history");
+        QCOMPARE(TreePlace::capture(rows).key, place.key);
+        QCOMPARE(TreePlace::capture(rows).offset, place.offset);
+        refresh->click();
+        query->setText("layout.folder");
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(copy->isEnabled() && details->toPlainText().contains("gentrix recovery-folder show task:"));
         query->setText("terminal.input");
         QVERIFY(!copy->isEnabled() && scope->isEnabled());
         QVERIFY(details->toPlainText().contains("no undo"));
@@ -7416,7 +7497,6 @@ private slots:
         QVERIFY(copy->isEnabled());
         copy->click();
         QCOMPARE(QApplication::clipboard()->text(), "gentrix storage --explain " + pin);
-        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".methods-storage.png", "PNG"));
         query->setText("run.resources");
@@ -22668,7 +22748,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsSessions"});
     if (test.panes.size() == 3 && (test.panes.first() == "--explain-action" || test.panes.first() == "--explain-empty"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "explainAction"});
-    if (test.panes.size() == 3 && test.panes.first() == "--methods")
+    if (test.panes.size() == 3 && (test.panes.first() == "--methods" || test.panes.first() == "--methods-empty"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "showMethods"});
     if (test.panes.size() == 3 && test.panes.first() == "--older-keeper")
         return QTest::qExec(&test, QStringList{app.applicationName(), "olderKeeper"});
