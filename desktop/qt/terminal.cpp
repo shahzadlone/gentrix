@@ -1683,11 +1683,12 @@ private:
                 return true;
             }
         }
-        // QWidget normally takes Tab for focus traversal before keyPressEvent.
+        // QWidget takes Tab for traversal before keyPressEvent. An inactive
+        // recipient must refuse the stroke, not change the next focus target.
         if (event->type() == QEvent::KeyPress) {
             auto *key = static_cast<QKeyEvent *>(event);
             if ((key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab) &&
-                (acceptsInput() || (fence.keys && !review->isChecked() && fence.keys->claims(*key)))) {
+                (!hasFocus() || acceptsInput() || (fence.keys && !review->isChecked() && fence.keys->claims(*key)))) {
                 keyPressEvent(key);
                 return true;
             }

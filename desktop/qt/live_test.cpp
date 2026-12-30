@@ -7657,32 +7657,42 @@ private slots:
 
         QLineEdit other;
         other.show();
-        QVERIFY(QTest::qWaitForWindowActive(&other));
-        other.setFocus();
-        QTRY_VERIFY(other.hasFocus());
-        QCOMPARE(desk->focusWidget(), screen);
-        QVERIFY(!screen->hasFocus());
-        QTest::keyClick(screen, Qt::Key_Shift);
-        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_B, {}, "b", true);
-        QApplication::sendEvent(screen, &repeat);
-        QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
-        QTest::keyClick(screen, Qt::Key_B);
-        QVERIFY(hint->text().startsWith("Key not sent"));
-        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
-        QVERIFY(other.hasFocus());
-        QTest::keyClicks(&other, "elsewhere");
-        QCOMPARE(other.text(), "elsewhere");
+        for (const auto key : {Qt::Key_B, Qt::Key_Tab, Qt::Key_Backtab}) {
+            other.activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(&other));
+            other.setFocus();
+            QTRY_VERIFY(other.hasFocus());
+            QCOMPARE(desk->focusWidget(), screen);
+            QVERIFY(!screen->hasFocus());
+            QTest::keyClick(screen, Qt::Key_Shift);
+            QKeyEvent repeat(QEvent::KeyPress, Qt::Key_B, {}, "b", true);
+            QApplication::sendEvent(screen, &repeat);
+            QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+            QTest::keyClick(screen, key);
+            QCOMPARE(desk->focusWidget(), screen);
+            QVERIFY(hint->text().startsWith("Key not sent"));
+            QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+            QVERIFY(other.hasFocus());
+            other.clear();
+            QTest::keyClicks(&other, "elsewhere");
+            QCOMPARE(other.text(), "elsewhere");
 
-        desk->activateWindow();
-        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
-        QTRY_VERIFY(screen->hasFocus());
-        QTest::keyClicks(screen, "unsafe-tail");
-        QTest::keyClick(screen, Qt::Key_Return);
-        QVERIFY(screen->accessibleDescription().contains("Key not sent"));
-        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
-        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".inactive-input.png", "PNG"));
-        QTest::keyClick(screen, Qt::Key_Escape);
-        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(screen->hasFocus());
+            QTest::keyClicks(screen, "unsafe-tail");
+            QTest::keyClick(screen, Qt::Key_Return);
+            QVERIFY(screen->accessibleDescription().contains("Key not sent"));
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (key == Qt::Key_Tab && !capture.isEmpty())
+                QVERIFY(desk->grab().save(capture + ".inactive-input.png", "PNG"));
+            // The same Tab after activation is ordinary Review navigation.
+            QTest::keyClick(screen, Qt::Key_Tab);
+            QVERIFY(!screen->hasFocus());
+            screen->setFocus();
+            QTest::keyClick(screen, Qt::Key_Escape);
+            QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        }
         QTest::keyClicks(screen, "-after");
         QTRY_VERIFY(screen->toPlainText().contains("ready-before-after"));
     }
