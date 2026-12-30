@@ -6,6 +6,7 @@ use std::collections::btree_map::{BTreeMap, Entry};
 
 const DEFAULTS: &[(&str, &str)] = &[
     ("ctrl+shift+f", "terminal.find"),
+    ("alt+t", "tab.picker"),
     ("alt+shift+left", "split.left"),
     ("alt+shift+right", "split.right"),
     ("alt+shift+up", "split.up"),
@@ -80,6 +81,7 @@ fn implemented(action: &str) -> bool {
             | "files.open"
             | "review.open"
             | "task.last"
+            | "tab.picker"
             | "tab.list"
             | "tab.last"
             | "tab.close"

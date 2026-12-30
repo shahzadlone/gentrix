@@ -1,12 +1,13 @@
 #include "colors.h"
 #include "arrange.h"
 #include "keys.h"
+#include "list_activation.h"
+#include "tool_picker.h"
 
 #include <QAccessibleWidget>
 #include <QApplication>
 #include <QAction>
 #include <QButtonGroup>
-#include <QComboBox>
 #include <QDialog>
 #include <QDir>
 #include <QGridLayout>
@@ -22,6 +23,20 @@
 #include <utility>
 
 namespace {
+class SplitContent final : public QPushButton {
+public:
+    SplitContent() : QPushButton("&Open here…")
+    {
+        setObjectName("splitContent");
+        setAutoDefault(false);
+        setEnabled(false);
+        setToolTip("Choose what to put here. Review the placement before opening.");
+    }
+
+    SplitSource source;
+    bool folder = false;
+};
+
 // Only the private widget geometry changes. In particular no pointer move
 // acquires a grant or sends a resize to a program.
 class Seam final : public QSplitterHandle {
@@ -311,41 +326,12 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
     box->addLayout(grid);
     auto *group = new QButtonGroup(dialog);
     label("Local dock share · Minimum tile sizes may limit it.");
-    QComboBox *content = nullptr;
-    if (!existing.isEmpty()) {
-        auto *row = new QHBoxLayout;
-        box->addLayout(row);
-        auto *name = new QLabel("&Open here");
-        row->addWidget(name);
-        content = new QComboBox;
-        content->setAccessibleName("Open here");
-        content->setObjectName("splitContent");
-        content->setEnabled(false);
-        content->setMinimumContentsLength(20);
-        content->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        name->setBuddy(content);
-        row->addWidget(content, 1);
-        content->addItem("New host shell");
-        for (const auto &source : existing) {
-            content->addItem("Move pane " + source.pane.left(6) + " · " + source.label, source.pane);
-            content->setItemData(content->count() - 1, "Tab " + source.tab + "\nPane " + source.pane, Qt::ToolTipRole);
-        }
-        deskStyle(content, "QComboBox { padding: 5px; background: palette(base); border: 1px solid palette(mid); }"
-                           "QComboBox:focus { border-color: palette(link); }");
-    }
+    auto *content = new SplitContent;
     auto *choice = label("Select a side or Window to continue.");
     choice->setObjectName("splitChoice");
     auto *actions = new QHBoxLayout;
     box->addLayout(actions);
-    QPushButton *folder = nullptr;
-    if (project.isEmpty()) {
-        folder = new QPushButton("Choose &folder…");
-        folder->setObjectName("splitFolder");
-        folder->setToolTip("Review the pane’s current directory or choose another host folder.");
-        folder->setAutoDefault(false);
-        folder->setEnabled(false);
-        actions->addWidget(folder);
-    }
+    actions->addWidget(content);
     actions->addStretch();
     auto *cancel = new QPushButton("Cancel");
     cancel->setDefault(true);
@@ -386,46 +372,63 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         if (selected == side)
             item->setChecked(true);
     }
-    const auto describe = [dialog, group, content, choice, open, folder, path, best] {
+    const auto describe = [dialog, group, content, choice, open, path, best] {
+        open->setDown(false);
         auto *button = group->checkedButton();
-        if (!button)
-            return;
+        if (!button) return;
         const auto side = button->objectName();
-        if (content)
-            content->setEnabled(true);
-        const bool moving = content && content->currentIndex() > 0;
-        if (folder)
-            folder->setEnabled(!moving);
+        content->setEnabled(true);
+        const bool moving = !content->source.tab.isEmpty();
         const auto where = side == "window" ? "Float here · Other windows and recovery: tile " + best : side;
-        choice->setText(moving ? "Move · " + where + " · Same job and folder. No new shell." : "New pane · " + where + " · " + path);
-        open->setText(moving ? "Review move…" : "Open host shell");
+        choice->setText(moving ? "Move pane " + content->source.pane + " · " + where + " · Same job and folder. No new shell." :
+                        "New pane · " + where + " · " + (content->folder ? QString("Folder pending review") : path));
+        open->setText(moving ? "Review move…" : content->folder ? "Review folder…" : "Open host shell");
         open->setEnabled(true);
-        if (dialog->isVisible())
-            dialog->adjustSize();
+        if (dialog->isVisible()) dialog->adjustSize();
     };
     QObject::connect(group, &QButtonGroup::buttonToggled, dialog, describe);
-    if (content)
-        QObject::connect(content, &QComboBox::currentIndexChanged, dialog, describe);
+    QObject::connect(share, &QSpinBox::valueChanged, open, [open] { open->setDown(false); });
+    QObject::connect(content, &QPushButton::clicked, dialog,
+                     [dialog, parent, space, pane, project, group, share, content, existing, describe, keys = keys.listKeys("palette")] {
+        if (QApplication::activeModalWidget() != dialog) return;
+        const auto side = group->checkedButton()->objectName();
+        const auto percent = share->value();
+        const auto select = [content, describe, group, share, side, percent](const SplitSource &source, bool folder) {
+            if (side != group->checkedButton()->objectName() || percent != share->value()) return;
+            content->source = source;
+            content->folder = folder;
+            describe();
+        };
+        QList<ToolGroup> groups{terminalTools(project, true, [select] { select({}, false); }, [select] { select({}, true); })};
+        if (!existing.isEmpty()) {
+            ToolGroup peers{"Existing tab", "Reuse a running job from another tab in this space and project. No new shell.", {}};
+            for (const auto &source : existing) {
+                peers.choices.append({"Move pane " + source.pane.left(6) + " · " + source.label,
+                                      "Tab " + source.tab + "\nPane " + source.pane, {}, [source, select] { select(source, false); }});
+            }
+            groups.append(std::move(peers));
+        }
+        chooseTool(parent->window(), "Open here", space + " · " + side + " · " + QString::number(percent) +
+                   "%\nBeside pane " + pane, std::move(groups), keys, dialog);
+    });
     describe();
     QObject::connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
     QObject::connect(share, &QSpinBox::valueChanged, parent, [group, preview = std::move(preview)](int percent) {
         for (auto *button : group->buttons())
             button->setIcon(preview(button->objectName(), percent));
     });
-    const auto submit = [dialog, group, share, content, existing, pane, best, commit = std::move(commit)](bool chooseFolder) {
+    QObject::connect(open, &QPushButton::clicked, dialog, [dialog, group, share, content, pane, best, commit = std::move(commit)] {
+        if (QApplication::activeModalWidget() != dialog) return;
         const auto side = group->checkedButton()->objectName();
         const bool window = side == "window";
         const SplitPlan plan{pane, window ? best : side, share->value(), window};
-        if (content && content->currentIndex() > 0) {
-            commit(plan, existing.at(content->currentIndex() - 1), false);
+        if (!content->source.tab.isEmpty()) {
+            commit(plan, content->source, false);
         } else {
-            dialog->accept();
-            commit(plan, {}, chooseFolder);
+            const bool folder = content->folder;
+            if (acceptLayer(dialog)) commit(plan, {}, folder);
         }
-    };
-    QObject::connect(open, &QPushButton::clicked, parent, [submit] { submit(false); });
-    if (folder)
-        QObject::connect(folder, &QPushButton::clicked, parent, [submit] { submit(true); });
+    });
     dialog->open();
     return dialog;
 }

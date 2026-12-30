@@ -1,4 +1,5 @@
 #include "start_folder.h"
+#include "list_activation.h"
 #include "arrange.h"
 #include "fetch.h"
 #include "search.h"
@@ -99,8 +100,7 @@ public:
                 return;
             auto args = std::move(proposal);
             auto launch = std::move(this->start);
-            accept();
-            launch(std::move(args));
+            if (acceptLayer(this)) launch(std::move(args));
         });
         if (inherit->isEnabled()) inherit->setChecked(true);
         else chosen->setChecked(true);

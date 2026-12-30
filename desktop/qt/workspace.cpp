@@ -34,6 +34,7 @@
 #include "tab_selection.h"
 #include "terminal.h"
 #include "temporary.h"
+#include "tool_picker.h"
 #include "workspace_actions.h"
 
 #include <QAction>
@@ -1815,9 +1816,10 @@ public:
             route.jump = [this](Ticket ticket) {
                 travel({std::move(ticket), filter}, Direction::Jump);
             };
+            const auto ticket = route.origin;
             openProjects(projects->window(), currentSpace, name, layout["instance"].toObject(), std::move(route),
-                !this->readOnly && !storageBlocked, [this, space = currentSpace, cut = revision](const QString &project) {
-                    if (create->isEnabled() && !this->fence.composing && space == currentSpace && cut == revision)
+                !this->readOnly && !storageBlocked, [this, space = currentSpace, layout, ticket](const QString &project) {
+                    if (currentLaunch(layout, space, ticket))
                         allocate({"--project", project});
                     else {
                         notice->setText("The original desk changed. Review the project again. Nothing started.");
@@ -1849,7 +1851,8 @@ public:
         }
         create = actions->add("New tab", !readOnly);
         create->setObjectName("newTab");
-        create->setToolTip("Open a plain shell at Home. Search → Actions → New tab in folder to choose a directory.");
+        create->setToolTip("Choose a Host shell at Home, in a folder or in a project, or open a task view.");
+        create->setFocusPolicy(Qt::TabFocus);
         split = actions->add("Split", !readOnly);
         split->setObjectName("splitPane");
         split->setToolTip("Preview a new pane beside the current terminal");
@@ -1965,9 +1968,7 @@ public:
                 inspectOperations(operations->window(), snapshot["layout"].toObject()["instance"].toObject(),
                                   storageBlocked, this->readOnly);
         });
-        connect(create, &QPushButton::clicked, this, [this] {
-            allocate({});
-        });
+        connect(create, &QPushButton::clicked, this, &Workspace::pickTool);
         reloadProfile = watchProfile(this, [this] {
             return busy || interacting() || this->fence.keys->pending();
         }, [this](const QJsonObject &data, const QString &error) {
@@ -2060,12 +2061,58 @@ private:
         return active() ? locate(snapshot["layout"].toObject(), active()->current) == ticket : ticket.tab.isEmpty();
     }
 
+    bool currentLaunch(const QJsonObject &layout, const QString &space, const Ticket &ticket) const
+    {
+        const auto now = snapshot["layout"].toObject();
+        return create->isEnabled() && !QApplication::activeModalWidget() && currentTarget(space, ticket) &&
+               now["instance"] == layout["instance"] && now["revision"] == layout["revision"];
+    }
+
+    void pickTool()
+    {
+        const auto layout = snapshot["layout"].toObject();
+        const auto space = currentSpace;
+        const auto ticket = active() ? locate(layout, active()->current) : Ticket{};
+        if (!currentLaunch(layout, space, ticket)) return;
+        const auto current = [this, layout, space, ticket] {
+            if (currentLaunch(layout, space, ticket)) return true;
+            notice->setText("The original desk changed. Choose a tool again. Nothing opened.");
+            notice->show();
+            return false;
+        };
+        auto terminals = terminalTools({}, !ticket.task.isEmpty(), [this, current] {
+            if (current()) allocate({});
+        }, [this, layout, space, ticket, current] {
+            if (current()) chooseFolder(layout, space, ticket);
+        });
+        terminals.choices.append({"Project shell…", "Choose a saved project or review a new root before opening a Host shell.",
+                                  "Open Projects…", [this, current] { if (current()) projects->click(); }});
+        ToolGroup views{"Task views", "Open a workspace view without creating a tab or starting a program.", {}};
+        const auto view = [this, current, &views](QPushButton *button, const QString &description) {
+            views.choices.append({button->text(), description, "Show view", [this, current, button] {
+                if (!current() || !button->isEnabled()) return;
+                if (button->isChecked()) panel->setFocus();
+                else button->click();
+            }});
+        };
+        view(files, "Show the Files panel for the pinned or active project. No new tab.");
+        view(changes, "Show working files and staged changes in the project panel. No new tab.");
+        view(activity, "Inspect local program exits and output. No new tab.");
+        views.choices.append({"Work · Gents sessions", "Inspect existing sessions and pending requests. No new tab or message.",
+                              "Show Work", [this, layout, ticket, current] {
+            if (current()) showGents(pages->window(), layout["instance"].toObject(), {}, !readOnly && !storageBlocked,
+                                     &ticket, linkedPreview(current));
+        }});
+        chooseTool(pages->window(), "New tab", "Host · " + QSysInfo::machineHostName() + " / " +
+                   rows.value(space)->data(Qt::UserRole + 1).toString(), {std::move(terminals), std::move(views)},
+                   fence.keys->listKeys("palette"));
+    }
+
     void chooseFolder(const QJsonObject &layout, const QString &space, const Ticket &ticket)
     {
-        if (readOnly || !create->isEnabled() || !currentTarget(space, ticket))
-            return;
-        newTabInFolder(pages->window(), layout, space, ticket, [this, space, ticket, cut = layout["revision"]](QStringList proposal) {
-            if (create->isEnabled() && currentTarget(space, ticket) && snapshot["layout"].toObject()["revision"] == cut)
+        if (!currentLaunch(layout, space, ticket)) return;
+        newTabInFolder(pages->window(), layout, space, ticket, [this, space, ticket, layout](QStringList proposal) {
+            if (currentLaunch(layout, space, ticket))
                 allocate(proposal);
             else {
                 notice->setText("The original desk changed. Review the folder again. Nothing started.");
@@ -2125,6 +2172,7 @@ private:
             if (current())
                 showOperation(pages->window(), owner, ticket);
         }});
+        add(create, "tab.picker", "Choose a Host shell or show a task view. Opening the picker starts nothing.", true);
         items.append({"tab.folder", "New tab in folder", "Review the current pane’s working directory or choose another folder for a host shell.",
                       {}, create->isEnabled() && !readOnly, false, [this, layout, ticket, space] {
             chooseFolder(layout, space, ticket);
@@ -2496,8 +2544,13 @@ private:
             active()->renameTab();
             return true;
         }
-        if (command == "tab.new" || command == "tab.close") {
-            auto *action = command == "tab.new" ? create : park;
+        if (command == "tab.new") {
+            if (!create->isEnabled()) return false;
+            allocate({});
+            return true;
+        }
+        if (command == "tab.picker" || command == "tab.close") {
+            auto *action = command == "tab.picker" ? create : park;
             if (!action->isEnabled())
                 return false;
             action->click();
@@ -2760,7 +2813,7 @@ private:
             };
             if (settings)
                 bind(launcher->repair, [this] { settings->click(); });
-            bind(launcher->shell, [this] { create->click(); });
+            bind(launcher->shell, [this] { if (create->isEnabled()) allocate({}); });
             bind(launcher->folder, [this] { chooseFolder(snapshot["layout"].toObject(), currentSpace, {}); });
             bind(launcher->projects, [this] { projects->click(); });
             bind(launcher->search, [this] { search->click(); });

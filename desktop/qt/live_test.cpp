@@ -114,6 +114,19 @@ static QString tabId(const QWidget *button)
     return static_cast<const TabButton *>(button)->id;
 }
 
+static void pickTool(const QString &term, const QString &name)
+{
+    auto *picker = QApplication::activeModalWidget();
+    QVERIFY(picker && picker->objectName() == "toolPicker");
+    auto *query = picker->findChild<QLineEdit *>("toolQuery");
+    auto *rows = picker->findChild<QTreeWidget *>("toolRows");
+    query->setFocus();
+    query->setText(term);
+    QVERIFY(rows->currentItem() && rows->currentItem()->text(0).contains(name));
+    QTest::keyClick(query, Qt::Key_Return);
+    QVERIFY(QApplication::activeModalWidget() != picker);
+}
+
 // Two fresh, echoing /bin/cat PTYs on disposable private services. A newline
 // makes cat itself return the composed line, not just the line discipline.
 class LiveTest final : public QObject {
@@ -326,13 +339,25 @@ private slots:
             QTest::keyClick(terminal, Qt::Key_Left, Qt::AltModifier | Qt::ShiftModifier);
             auto *dialog = QApplication::activeModalWidget();
             QVERIFY(dialog && dialog->objectName() == "splitPlacement");
-            auto *content = dialog->findChild<QComboBox *>("splitContent");
+            auto *content = dialog->findChild<QPushButton *>("splitContent");
             QVERIFY(content && content->isEnabled());
-            QCOMPARE(content->count(), 3); // no already placed, pinned last, held or foreign panes
-            QCOMPARE(content->itemData(1).toString(), panes[2]);
-            QCOMPARE(content->itemData(2).toString(), panes[3]);
-            content->setFocus();
-            QTest::keyClick(content, Qt::Key_End);
+            QTest::keyClick(content, Qt::Key_Space);
+            auto *picker = QApplication::activeModalWidget();
+            QVERIFY(picker && picker->objectName() == "toolPicker");
+            auto *query = picker->findChild<QLineEdit *>("toolQuery");
+            auto *rows = picker->findChild<QTreeWidget *>("toolRows");
+            query->setText("move pane");
+            auto *firstPeer = rows->currentItem();
+            QVERIFY(firstPeer && firstPeer->toolTip(0).contains(panes[2]));
+            auto *second = rows->itemBelow(firstPeer);
+            QVERIFY(second && second->toolTip(0).contains(panes[3]));
+            QVERIFY(!rows->itemBelow(second)); // no already placed, pinned last, held or foreign panes
+            rows->setFocus();
+            QTest::keyClick(rows, Qt::Key_End);
+            QCOMPARE(rows->currentItem(), second);
+            if (!capture.isEmpty()) QVERIFY(picker->grab().save(capture + ".split-tools.png", "PNG"));
+            QTest::keyClick(rows, Qt::Key_Return);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
             dialog->findChild<QSpinBox *>("splitShare")->setValue(39);
             auto *open = dialog->findChild<QPushButton *>("splitOpen");
             QVERIFY(open->text().contains("Review move"));
@@ -356,7 +381,7 @@ private slots:
         QTest::keyClick(review, Qt::Key_Escape);
         auto *dialog = QApplication::activeModalWidget();
         QVERIFY(dialog && dialog->objectName() == "splitPlacement");
-        QCOMPARE(dialog->findChild<QComboBox *>("splitContent")->currentData().toString(), panes[3]);
+        QVERIFY(dialog->findChild<QLabel *>("splitChoice")->text().contains(panes[3]));
         QCOMPARE(dialog->findChild<QSpinBox *>("splitShare")->value(), 39);
         dialog->findChild<QPushButton *>("splitOpen")->click();
         desk->resize(590, 420);
@@ -397,11 +422,11 @@ private slots:
         first->setFocus();
         place->click();
         dialog = QApplication::activeModalWidget();
-        auto *content = dialog->findChild<QComboBox *>("splitContent");
+        auto *content = dialog->findChild<QPushButton *>("splitContent");
         QVERIFY(!content->isEnabled());
         dialog->findChild<QToolButton *>("window")->click();
-        QCOMPARE(content->count(), 2);
-        content->setCurrentIndex(content->findData(panes[2]));
+        content->click();
+        pickTool(panes[2], "Move pane");
         dialog->findChild<QPushButton *>("splitOpen")->click();
         review = QApplication::activeModalWidget();
         apply = review->findChild<QPushButton *>("moveApply");
@@ -422,8 +447,14 @@ private slots:
         QTRY_VERIFY(place->isEnabled());
         place->click();
         dialog = QApplication::activeModalWidget();
-        QVERIFY(!dialog->findChild<QComboBox *>("splitContent"));
-        QTest::keyClick(dialog, Qt::Key_Escape);
+        dialog->findChild<QToolButton *>("right")->click();
+        dialog->findChild<QPushButton *>("splitContent")->click();
+        auto *picker = QApplication::activeModalWidget();
+        QVERIFY(picker && picker->objectName() == "toolPicker");
+        picker->findChild<QLineEdit *>("toolQuery")->setText("move pane");
+        QVERIFY(!picker->findChild<QPushButton *>("toolOpen")->isEnabled());
+        desk->resize(590, 420);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
     }
 
     void transferPane()
@@ -6558,7 +6589,15 @@ private slots:
             const auto choice = dialog->findChild<QLabel *>("splitChoice")->text();
             QVERIFY(choice.contains("Float here") && choice.contains("tile right"));
             QCOMPARE(choice.contains("Project "), project);
-            QCOMPARE(dialog->findChild<QPushButton *>("splitFolder") == nullptr, project);
+            dialog->findChild<QPushButton *>("splitContent")->click();
+            auto *picker = QApplication::activeModalWidget();
+            QVERIFY(picker && picker->objectName() == "toolPicker");
+            picker->findChild<QLineEdit *>("toolQuery")->setText("folder");
+            QCOMPARE(picker->findChild<QPushButton *>("toolOpen")->isEnabled(), !project);
+            QTest::keyClick(picker, Qt::Key_Escape);
+            QTest::keyClick(picker, Qt::Key_Escape);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+            QCOMPARE(dialog->findChild<QLabel *>("splitChoice")->text(), choice);
             auto *percent = dialog->findChild<QSpinBox *>("splitShare");
             const auto preview = window->icon().pixmap(192, 104).toImage();
             percent->setValue(37);
@@ -10861,6 +10900,9 @@ private slots:
             QVERIFY(view->parentWidget()->findChild<QLabel *>("hint")->text().contains("Literal leader unavailable"));
             chord(view, Qt::Key_C);
             QVERIFY(observer->findChild<QLabel *>("keyboardHelp")->text().contains("tab.new"));
+            QTest::keyClick(view, Qt::Key_T, Qt::AltModifier);
+            QVERIFY(!QApplication::activeModalWidget());
+            QVERIFY(observer->findChild<QLabel *>("keyboardHelp")->text().contains("tab.picker"));
             chord(view, Qt::Key_W);
             auto *tabs = observer->findChild<QListWidget *>("moreTabsList");
             QVERIFY(tabs && tabs->hasFocus());
@@ -15319,7 +15361,8 @@ private slots:
         origin->setFocus();
         QTest::keyClicks(origin, "private draft");
         QTRY_VERIFY(origin->toPlainText().contains("private draft"));
-        QTest::mouseClick(projects, Qt::LeftButton);
+        QTest::keyClick(origin, Qt::Key_T, Qt::AltModifier);
+        pickTool("saved project", "Project shell");
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();
         QCOMPARE(dialog->objectName(), "projectsDialog");
@@ -15377,6 +15420,12 @@ private slots:
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".projects.png", "PNG"));
         const auto selected = list->currentItem()->text(3);
+        auto *chosen = list->currentItem();
+        QTest::mousePress(launch, Qt::LeftButton);
+        list->setCurrentItem(list->topLevelItem(chosen == list->topLevelItem(0) ? 1 : 0));
+        list->setCurrentItem(chosen);
+        QTest::mouseRelease(launch, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
         QTest::keyClick(inspect, Qt::Key_Space);
         QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "projectCheckoutDialog");
         auto *checkout = QApplication::activeModalWidget();
@@ -15928,6 +15977,7 @@ private slots:
         for (auto *button : desk->findChildren<QPushButton *>())
             if (button->accessibleName() == "New tab")
                 QTest::mouseClick(button, Qt::LeftButton);
+        pickTool("home", "Plain shell at Home");
         QTRY_VERIFY(rail->item(1)->text().contains("· 2"));
         QTRY_VERIFY(!pane->isVisible());
     }
@@ -16116,8 +16166,13 @@ private slots:
                     create = button;
             QVERIFY(create && create->isEnabled());
             QTest::mouseClick(create, Qt::LeftButton);
+            pickTool("plain shell", "Plain shell at Home");
             terminal->setFocus();
             QTest::keyClicks(terminal, "-here >> proof");
+            // Return the offscreen platform to the issuing window, not the
+            // observer. Deliver the newer input before processing any reply.
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
             QTRY_VERIFY(show->isEnabled());
             QTRY_VERIFY(notice->isVisible() && notice->text().contains("1 saved launch reminder"));
             QTRY_VERIFY(remote->isVisible() && remote->text() == notice->text());
@@ -16170,6 +16225,114 @@ private slots:
         QFAIL("Expected client termination before consuming the reply");
     }
 
+    void tabPicker()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1220, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *create = desk->findChild<QPushButton *>("newTab");
+        QTRY_VERIFY(create->isEnabled() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        QTRY_COMPARE(origin->document()->firstBlock().text(), "draft");
+        QTest::keyClick(origin, Qt::Key_T, Qt::AltModifier);
+        auto *picker = QApplication::activeModalWidget();
+        QVERIFY(picker && picker->objectName() == "toolPicker");
+        auto *query = picker->findChild<QLineEdit *>("toolQuery");
+        auto *rows = picker->findChild<QTreeWidget *>("toolRows");
+        auto *go = picker->findChild<QPushButton *>("toolOpen");
+        auto *back = picker->findChild<QPushButton *>("allTools");
+        auto *detail = picker->findChild<QLabel *>("toolDetail");
+        QTRY_VERIFY(query->hasFocus());
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(rows->hasFocus());
+        QTest::keyClick(rows, Qt::Key_Up);
+        QVERIFY(query->hasFocus());
+        QTest::keyPress(query, Qt::Key_Return);
+        QVERIFY(!back->isVisible());
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(back->isVisible() && rows->currentItem()->text(0).contains("Home"));
+        QTRY_VERIFY(go->width() >= go->sizeHint().width());
+        if (!capture.isEmpty()) QVERIFY(picker->grab().save(capture + ".tab-tools.png", "PNG"));
+        QInputMethodEvent preedit("に", {});
+        QApplication::sendEvent(query, &preedit);
+        QTest::keyClick(query, Qt::Key_Return);
+        QTest::keyClick(query, Qt::Key_Escape);
+        QCOMPARE(QApplication::activeModalWidget(), picker);
+        QVERIFY(back->isVisible());
+        QInputMethodEvent done;
+        QApplication::sendEvent(query, &done);
+        QTest::keyPress(query, Qt::Key_Return);
+        query->setText("folder");
+        query->clear();
+        QTest::keyRelease(query, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), picker);
+        QTest::mousePress(go, Qt::LeftButton);
+        query->setText("folder");
+        QTest::mouseRelease(go, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), picker);
+        query->setText("program exits"); // a task view, outside Terminal
+        QVERIFY(!go->isEnabled() && !rows->currentItem() && detail->text().contains("No matching"));
+        QTest::keyClick(query, Qt::Key_Return);
+        QTest::keyClick(query, Qt::Key_Escape);
+        QVERIFY(query->text().isEmpty() && back->isVisible() && go->isEnabled());
+        QTest::keyClick(query, Qt::Key_Escape);
+        QVERIFY(!back->isVisible() && picker->isVisible());
+        QTest::keyClick(query, Qt::Key_Return);
+        QTest::mouseClick(back, Qt::LeftButton);
+        QVERIFY(!back->isVisible());
+        QTest::keyClick(query, Qt::Key_Escape);
+        QVERIFY(!QApplication::activeModalWidget());
+        const auto resume = [&] {
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(origin->hasFocus() && create->isEnabled());
+        };
+        resume();
+        desk->resize(460, 520);
+        QTest::keyClick(origin, Qt::Key_T, Qt::AltModifier);
+        picker = QApplication::activeModalWidget();
+        QVERIFY(picker);
+        rows = picker->findChild<QTreeWidget *>("toolRows");
+        QTRY_VERIFY(rows->hasFocus());
+        QVERIFY(picker->width() <= desk->width());
+        if (!capture.isEmpty()) QVERIFY(picker->grab().save(capture + ".compact-tools.png", "PNG"));
+        pickTool("program exits", "Activity");
+        auto *activity = QApplication::activeModalWidget();
+        QVERIFY(activity && activity->objectName() == "taskActivity");
+        QTest::keyClick(activity, Qt::Key_Escape);
+        resume();
+        desk->resize(1220, 740);
+        QTest::keyClick(origin, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        QApplication::activeModalWidget()->findChild<QPushButton *>("searchActions")->click();
+        query = QApplication::activeModalWidget()->findChild<QLineEdit *>("paletteQuery");
+        query->setText("tab.picker");
+        QTest::keyClick(query, Qt::Key_Return);
+        picker = QApplication::activeModalWidget();
+        QVERIFY(picker && picker->objectName() == "toolPicker");
+        auto *replacement = new QDialog(desk.get());
+        connect(qobject_cast<QDialog *>(picker), &QDialog::finished, replacement, &QDialog::open);
+        pickTool("home", "Home");
+        QCOMPARE(QApplication::activeModalWidget(), replacement);
+        replacement->reject();
+        resume();
+        QTest::keyClick(origin, Qt::Key_T, Qt::AltModifier);
+        QProcess cli;
+        cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"space-new", "While choosing"});
+        QVERIFY(cli.waitForFinished(3000) && cli.exitCode() == 0);
+        pickTool("home", "Home");
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QTRY_VERIFY(notice->text().contains("Stale desktop placement"));
+        resume();
+        QTest::keyClicks(origin, "-intact");
+        QTRY_COMPARE(origin->document()->firstBlock().text(), "draft-intact");
+    }
+
     void newFolder()
     {
         const bool split = panes[0] == "--split-folder";
@@ -16189,12 +16352,20 @@ private slots:
                 desk->findChild<QPushButton *>("splitPane")->click();
                 QTRY_VERIFY(QApplication::activeModalWidget());
                 auto *stage = QApplication::activeModalWidget();
-                auto *folder = stage->findChild<QPushButton *>("splitFolder");
-                QVERIFY(folder && !folder->isEnabled());
+                auto *content = stage->findChild<QPushButton *>("splitContent");
+                QVERIFY(content && !content->isEnabled());
                 stage->findChild<QToolButton *>("right")->click();
                 stage->findChild<QSpinBox *>("splitShare")->setValue(37);
-                QVERIFY(folder->isEnabled());
-                QTest::keyClick(folder, Qt::Key_Space);
+                QVERIFY(content->isEnabled());
+                QTest::keyClick(content, Qt::Key_Space);
+                pickTool("current pane", "Choose folder");
+                QCOMPARE(QApplication::activeModalWidget(), stage);
+                auto *open = stage->findChild<QPushButton *>("splitOpen");
+                QVERIFY(open->text().contains("Review folder"));
+                QTest::keyClick(open, Qt::Key_Space);
+            } else if (!cancel) {
+                QTest::keyClick(origin, Qt::Key_T, Qt::AltModifier);
+                pickTool("folder", "Choose folder");
             } else {
                 QTest::keyClick(origin, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
                 QTRY_VERIFY(QApplication::activeModalWidget());
@@ -17621,6 +17792,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "allocationReminder"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--tab-picker")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "tabPicker"});
     if (test.panes.size() == 4 && (test.panes.first() == "--new-folder" || test.panes.first() == "--split-folder"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "newFolder"});
     if (test.panes.size() == 4 && test.panes.first() == "--starting-folder")

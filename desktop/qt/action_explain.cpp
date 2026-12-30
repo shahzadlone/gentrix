@@ -99,6 +99,9 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
         return {"Local keeper · New name pending", {"space.create", "space.open"},
                 "space_created after creation. An optional shell has a separate opened event and operation.",
                 "No automatic undo. Creating the space does not prove a shell started."};
+    if (id == "tab.picker")
+        return {space + " · Choose a tool", {"space.open", "shell.directory", "project.open"},
+                "No event for browsing. Only a confirmed shell launch creates a tab and records opened.", launch};
     if (id == "tab.folder")
         return {space + " · Host folder pending", {"shell.directory", "space.open", "operation.finish"},
                 "opened after the reviewed launch. The current pane can supply a folder; it is not replaced.", launch};

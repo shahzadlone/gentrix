@@ -2380,6 +2380,20 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertIn('private draft', self.cli('capture', active))
         self.assertEqual(len(json.loads(self.cli('list'))), 2)
 
+    def test_tab_picker_never_launches_on_cancel_stale_scope_or_a_replaced_dialog(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--tab-picker', pane], cwd=self.root,
+               env=env, check=True, timeout=25)
+        after, = json.loads(self.cli('list'))
+        self.assertEqual((after['target'], after['pid']), (before['target'], before['pid']))
+        self.assertEqual(after['grants']['writer']['generation'], '1')
+        self.assertEqual(self.cli('capture', pane), 'draft-intact')
+        self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
+
     def new_shell_folder(self, mode, *, split=False):
         path = self.root / 'here with spaces'
         path.mkdir()
@@ -2559,6 +2573,8 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(studio['name'], 'Studio')
         self.assertEqual(studio['tabs'], [t['id'] for t in layout['tabs']])
         self.assertEqual(len(json.loads(self.cli('list'))), 3)
+        shell = self.status(layout['tabs'][-1]['root']['pane'])
+        self.assertEqual(Path(f"/proc/{shell['pid']}/cwd").resolve(), self.root)
 
     def test_live_membership_preserves_focus_and_does_not_claim_imports(self):
         active = self.cli('open', '--', '/bin/cat')

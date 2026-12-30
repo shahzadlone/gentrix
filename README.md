@@ -159,7 +159,11 @@ In the desktop workspace, press and release `Ctrl+Space` for the leader. The key
 
 The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pane.equalize`, `resize` and `split` in all four directions, `tab.next/previous`, `tab.1` through `tab.9`, `settings.open` and `navigation.back`. Directional focus does not wrap. Reverse direction across an unchanged split to return to the pane you just left, even if another neighbor is closer to the center. Only mapped resize repeats. Unavailable actions are reported, not run as shell commands. Profile bindings do not run in dialogs, during composition or while reviewing terminal output.
 
-`tab.list` opens the current space’s tab list even when every tab fits. Escape returns to the originating pane if it is still visible. **`tab.new` starts a terminal immediately**, just like **New tab**. It is unavailable in read-only windows. `tab.picker` is a separate action, not an alias for a direct launch.
+`tab.list` opens the current space’s tab list even when every tab fits. Escape returns to the originating pane if it is still visible.
+
+**New tab** or **Alt+T** (`tab.picker`) opens a chooser. **Terminal** offers a plain shell at Home, a reviewed folder or a project. **Task views** opens Files, Changes, Activity or Gents sessions without creating a tab. **`tab.new` starts a terminal immediately at Home**. Both launch shortcuts are unavailable in read-only windows.
+
+Search by name or description across all tools or inside one group. Down moves from search into the results; Up from the first choice returns to search. Release Enter to choose. Escape clears the search, then leaves the group, then closes the chooser. **All tools** goes straight back to the groups. In a narrow window the choices get focus first.
 
 `tab.1` through `tab.9` use the current strip order. `tab.last` opens the final tab in this space, not the most recently visited task. Missing positions consume the shortcut without typing. Hold the modifiers of a direct binding to show its keycap. Tab tooltips and **More tabs** also list the current shortcuts, including leader sequences. Double-click a tab that was already active to rename it. Double-clicking an inactive tab just selects it.
 
@@ -679,9 +683,9 @@ Press `/` to filter, Down or Enter to focus the pane list, then Enter to **Go to
 
 ### Start a new tab or split in a working directory
 
-**Search → Actions → New tab in folder** offers the current pane’s directory or a directory you choose. **Review folder** shows the resolved path, host shell and destination space. **Open new tab** starts a separate, unbound shell. It does not adopt a project, replay terminal input or run project setup. The shell’s own startup files still apply. Ordinary **New tab** still starts at Home.
+**New tab → Terminal → Choose folder…** or **Search → Actions → New tab in folder** offers the current pane’s directory or a directory you choose. **Review folder** shows the resolved path, host shell and destination space. **Open new tab** starts a separate, unbound shell. It does not adopt a project, replay terminal input or run project setup. The shell’s own startup files still apply.
 
-For **Split**, select a side or **Window**, then **Choose folder…**. Review the anchor’s current directory or choose a different one. **Open new pane** starts the shell beside that exact anchor. Project tabs still use their verified project root. **Open host shell** on an ordinary, unbound tab still uses Home.
+For **Split**, select a side or **Window**, then **Open here… → Terminal → Choose folder…**. **Use here** updates the preview only. **Review folder…** lets you check the anchor’s current directory or choose a different one. **Open new pane** starts the shell beside that exact anchor. Project tabs use their verified project root instead. **Open host shell** on an ordinary, unbound tab defaults to Home.
 
 The current folder comes from the original process, not a foreground child, terminal title or escape sequence. It is checked again on confirmation. If the pane moved, exited or changed directory, review again. A changed folder never falls back to Home.
 
@@ -696,7 +700,7 @@ gentrix allocate BOOT KEEPER SPACE LAYOUT_REV PANE right TAB_REV --cwd PATH --re
 
 ### Organize local spaces
 
-**New space** (`Alt+N`) asks for a name on the current machine. Space names are private layout metadata, not shell commands. Home and newly created spaces stay on the rail even when empty. **New tab** opens in the selected space; splits always belong to their tab. The rail shows each space’s last visited layout, not a capture of the terminal.
+**New space** (`Alt+N`) asks for a name on the current machine. Space names are private layout metadata, not shell commands. Home and newly created spaces stay on the rail even when empty. **New tab** targets the selected space; splits always belong to their tab. The rail shows each space’s last visited layout, not a capture of the terminal.
 
 In **Spaces**, arrows, Home, End and Page Up/Down move the focus outline without switching spaces. The selected row stays on the active space. Release Enter to open the focused space, or Escape to return to the active one. Background updates keep the outline on the same space.
 
@@ -823,7 +827,7 @@ python3 -B tests/desktop.py
 target/debug/gentrix-qt
 ```
 
-Run `gentrix-qt` without arguments to start the local desk. A clean first start opens one host shell at home. A previous checkpoint is not an instruction to relaunch. **New tab** opens another host shell. **Parked** recovers a held layout. These launch controls currently support host shells only.
+Run `gentrix-qt` without arguments to start the local desk. A clean first start opens one host shell at home. A previous checkpoint is not an instruction to relaunch. **New tab** lets you choose where to start a host shell. **Parked** recovers a held layout. These launch controls currently support host shells only.
 
 On Qt 6.8 or newer, Guided setup steps and Park, Recover and End results request a screen-reader announcement. Operation IDs remain available on the receipt rather than being read aloud automatically. Earlier Qt clients still show the text.
 
@@ -843,7 +847,7 @@ Use `gentrix-qt --cwd ./work` to start in a specific directory instead. A clean 
 
 **Window** (`Alt+Shift+W`, action `split.window`) previews a new floating pane inside the workspace. Unlike **Float this pane**, it leaves the original pane in place. The preview names the shared dock position, Right or Below. Other windows and recovery use that tile. The percentage controls its share when docked, not the floating frame size. If you keep typing before a launch reply arrives, the new shell stays tiled without taking focus or input.
 
-To bring an existing job here, pick a side or **Window**, then choose **Open here → Move pane** and **Review move**. Only other open tabs in this space and project are eligible. Unpin a tab before moving its last pane. Cancel the review to change the placement, share or source. Confirming moves the same pane without launching a shell. The move affects all windows; only this one applies the chosen floating or tiled view.
+To bring an existing job here, pick a side or **Window**, then choose **Open here… → Existing tab**. Select a pane, choose **Use here**, then **Review move…**. Only other open tabs in this space and project are eligible. Unpin a tab before moving its last pane. Cancel the review to change the placement, share or source. Confirming moves the same pane without launching a shell. The move affects all windows; only this one applies the chosen floating or tiled view.
 
 Drag a divider to resize this window’s layout. Both the tab and space maps follow the drag; Escape before release undoes it. Press `F6`, then `R` on a tab to focus the divider beside its active pane. Use axis arrows, Shift for finer steps, Home/End for limits and Enter or double-click to center that pair. Escape returns to the pane. Right-click a divider for sizing controls.
 

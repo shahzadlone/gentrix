@@ -1,6 +1,7 @@
 #include "change_search.h"
 #include "colors.h"
 #include "fetch.h"
+#include "list_activation.h"
 #include "visible_message.h"
 #include "projects.h"
 #include "project_originals.h"
@@ -184,12 +185,10 @@ public:
         connect(path, &QLineEdit::textChanged, this, &ProjectsDialog::invalidateReview);
         connect(review, &QPushButton::clicked, this, &ProjectsDialog::reviewPath);
         connect(save, &QPushButton::clicked, this, &ProjectsDialog::adopt);
-        connect(launch, &QPushButton::clicked, this, [this, openShell = std::move(openShell)] {
+        connect(list, &QTreeWidget::currentItemChanged, this, [this] { activation.cancel(); });
+        activation.bind(launch, [this, openShell = std::move(openShell)] {
             const auto project = selectedId();
-            if (!validId(project))
-                return;
-            accept();
-            openShell(project);
+            if (validId(project) && acceptLayer(this)) openShell(project);
         });
         setAdding(false);
         cancel->setFocus();
@@ -591,6 +590,7 @@ private:
 
     void selectionChanged()
     {
+        activation.cancel();
         const bool selected = !selectedId().isEmpty();
         const bool available = selected && list->currentItem()->text(2) == "available";
         launch->setEnabled(writable && validId(space) && available);
@@ -813,6 +813,7 @@ private:
     QPushButton *checkout = button("projectCheckout", "Inspect checkout…");
     QPushButton *worktrees = button("projectWorktrees", "Worktrees…");
     QPushButton *launch = button("projectOpen", "Open shell");
+    ListActivation activation{this, list, launch};
     QPushButton *cancel = button("projectsClose", "Close");
     QString reviewedPath, digest;
     QProcess *active = nullptr;
