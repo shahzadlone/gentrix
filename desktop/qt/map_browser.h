@@ -108,9 +108,11 @@ private:
             while (index.isValid() && !model.matchesQuery(index)) index = rows->indexBelow(index);
         }
         if (index.isValid()) {
+            // Qt dispatches the tree cell focus event only when the view
+            // itself has keyboard focus at the time the current row changes.
+            rows->setFocus();
             rows->setCurrentIndex(index);
             rows->scrollTo(index);
-            rows->setFocus();
         }
         return true;
     }

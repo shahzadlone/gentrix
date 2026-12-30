@@ -32,14 +32,7 @@ with open('delivered', 'wb', buffering=0) as record:
         self.cli('wait-output', source, '3', '--screen', 'ready')
         tab = json.loads(self.cli('address', source))['tab']
         before = [self.status(pane) for pane in (source, other)]
-        env = dict(self.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON='1', QT_QPA_PLATFORM='xcb', LIBGL_ALWAYS_SOFTWARE='1',
-                   GSETTINGS_BACKEND='memory', DBUS_SYSTEM_BUS_ADDRESS='unix:path=' + str(self.root / 'no-system'),
-                   TMPDIR=str(self.root), PATH=os.environ['PATH'], PYTHONPATH=os.environ.get('PYTHONPATH', ''))
-        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
-            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve()) + '.atspi.png'
-        sp.run(['dbus-run-session', '--config-file=' + str(LAB / 'session.conf'), '--', sys.executable,
-                '-B', Path(__file__).resolve(), '--reader', self.bin / 'gentrix-qt', source, other, tab],
-               cwd=self.root, env=env, check=True, timeout=30)
+        self.run_reader(source, other, tab)
         self.assertEqual((self.root / 'delivered').read_bytes(), b'ab')
         self.assertEqual(self.cli('capture', other), '')
         for initial, pane in zip(before, (source, other)):
@@ -48,6 +41,28 @@ with open('delivered', 'wb', buffering=0) as record:
                 self.assertEqual(after[key], initial[key])
             self.assertEqual(after['grants']['size'], initial['grants']['size'])
             self.assertEqual(after['grants']['writer']['generation'], '1')
+
+    def test_large_map_announces_the_selected_duplicate_after_filter_and_return(self):
+        source = self.cli('open', '--', '/bin/cat')
+        path = self.root / 'library.json'
+        path.write_text(json.dumps(dict(version=1, entries=[
+            dict(id=f'{i:032x}', kind='local', name='Duplicate', order=i) for i in range(10000, 0, -1)])))
+        token = json.loads(self.cli('map', 'preview', path))['review']
+        self.cli('map', 'import', path, token)
+        self.run_reader(source)
+        self.assertEqual(self.cli('capture', source), 'ab')
+        self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
+        self.assertEqual(json.loads(self.cli('map', 'list'))['bindings'], {})
+
+    def run_reader(self, *args):
+        env = dict(self.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON='1', QT_QPA_PLATFORM='xcb', LIBGL_ALWAYS_SOFTWARE='1',
+                   GSETTINGS_BACKEND='memory', DBUS_SYSTEM_BUS_ADDRESS='unix:path=' + str(self.root / 'no-system'),
+                   TMPDIR=str(self.root), PATH=os.environ['PATH'], PYTHONPATH=os.environ.get('PYTHONPATH', ''))
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve()) + '.atspi.png'
+        sp.run(['dbus-run-session', '--config-file=' + str(LAB / 'session.conf'), '--', sys.executable,
+                '-B', Path(__file__).resolve(), '--reader', self.bin / 'gentrix-qt', *args],
+               cwd=self.root, env=env, check=True, timeout=30)
 
 
 @contextmanager
@@ -77,7 +92,78 @@ def private_screen():
             server.terminate()
 
 
-def reader(binary, source, other, tab):
+def map_journey(screen, desk, bus, events, source, wait_for):
+    from Xlib import X, error
+    from input.probe import type_keys
+    from observer import prop, read_node, scan
+
+    # Scan only the desk. A virtual library has 60,000 cells; follow event
+    # addresses rather than recursively materializing every accessible object.
+    terminal = wait_for(lambda: next((a for a, n in scan(bus)[0].items()
+                        if n.name == 'Terminal ' + source and n.focused), None), 'initial terminal')
+    wait_for(lambda: 'Input enabled' in prop(read_node(bus, terminal).obj, 'Accessible', 'Description'), 'writer grant')
+    type_keys(screen, ['a'])
+    wait_for(lambda: 'a' in read_node(bus, terminal).text, 'original input')
+    title = screen.conn.intern_atom('_NET_WM_NAME')
+
+    def modal(prefix):
+        def new_window():
+            for window in reversed(screen.root.query_tree().children):
+                try:
+                    name = window.get_full_property(title, X.AnyPropertyType)
+                    if name and name.value.decode().startswith(prefix) and window.get_attributes().map_state == X.IsViewable:
+                        return window
+                except error.BadWindow:  # previous modal unmapped between X requests
+                    continue
+        window = wait_for(new_window, prefix)
+        window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+        screen.conn.sync()
+
+    type_keys(screen, ['Control_L+Shift_L+p'])
+    modal('Search · Local')
+    type_keys(screen, ['Shift_L+period'])
+    modal('Actions and settings')
+    type_keys(screen, ['m', 'a', 'p'])
+    events.drain()
+    type_keys(screen, ['Return'])
+    modal('Search · Import map')
+    wait_for(lambda: any(kind == 'selected' for _, kind in events.drain()), 'initial map selection')
+
+    def move(key, number, position, count):
+        events.drain()
+        type_keys(screen, [key])
+        def target():
+            for address, kind in events.drain():
+                if kind == 'focused':
+                    node = read_node(bus, address)
+                    if node.name == 'Duplicate':
+                        return node
+        cell = wait_for(target, (key, 'map cell focus', position))
+        assert cell.focused and cell.showing and cell.selected, (key, cell)
+        description = prop(cell.obj, 'Accessible', 'Description')
+        assert description == f'Entry {position} of {count} · Unresolved · no bookmark · ID {number:032x}', description
+        tree = bus.get_object(*prop(cell.obj, 'Accessible', 'Parent'), introspect=False)
+        assert prop(tree, 'Table', 'NRows') == count
+
+    move('End', 10000, 10000, 10000)
+    move('Home', 1, 1, 10000)
+    move('End', 10000, 10000, 10000)
+    type_keys(screen, ['Control_L+f', *'1388'])  # hexadecimal ID of entry 5,000
+    move('Return', 5000, 1, 1)
+    move('Escape', 5000, 5000, 10000)
+    if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+        from PIL import Image
+        pixels = screen.root.get_image(0, 0, 1440, 900, X.ZPixmap, 0xffffffff)
+        Image.frombytes('RGB', (1440, 900), pixels.data, 'raw', 'BGRX').save(capture + '.map.png')
+    type_keys(screen, ['Escape'])
+    desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+    screen.conn.sync()
+    wait_for(lambda: read_node(bus, terminal).focused, 'returned terminal')
+    type_keys(screen, ['b'])
+    wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
+
+
+def reader(binary, source, other=None, tab=None):
     if (not __debug__ or 'DISPLAY' in os.environ or 'WAYLAND_DISPLAY' in os.environ or
             Path.cwd() != Path.home() or Path(os.environ['XDG_RUNTIME_DIR']) != Path.cwd()):
         raise RuntimeError('run through the isolated test launcher')
@@ -116,6 +202,10 @@ def reader(binary, source, other, tab):
             window.configure(width=1340, height=800)
             window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
             screen.conn.sync()
+            if other is None:
+                map_journey(screen, window, bus, events, source, wait_for)
+                events.bus.close()
+                return
             names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']
 
             def find():
@@ -136,6 +226,7 @@ def reader(binary, source, other, tab):
                 return target
 
             wait_for(lambda: read_node(bus, original).focused and 'ready' in (read_node(bus, original).text or ''), 'initial pane focus')
+            wait_for(lambda: 'Input enabled' in prop(read_node(bus, original).obj, 'Accessible', 'Description'), 'writer grant')
             events.drain()
             type_keys(screen, ['a'])
             wait_for(lambda: (button, 'name') in events.drain(), 'reported title change on original tab object')

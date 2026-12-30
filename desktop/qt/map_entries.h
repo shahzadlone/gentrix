@@ -53,6 +53,12 @@ public:
         if (!index.isValid()) return {};
         const auto &n = node(index);
         if (role == Qt::UserRole) return n.entry;
+        if (role == Qt::AccessibleDescriptionRole && index.column() == 0) {
+            const auto &parent = nodes[n.parent];
+            auto detail = QString("Entry %1 of %2").arg(n.row + 1).arg(parent.children.size());
+            if (n.parent) detail += " in " + parent.name + " · Parent ID " + parent.id;
+            return detail + " · " + n.state + " · ID " + n.id;
+        }
         if (role != Qt::DisplayRole && role != Qt::AccessibleTextRole) return {};
         switch (index.column()) {
         case 0: return n.name;

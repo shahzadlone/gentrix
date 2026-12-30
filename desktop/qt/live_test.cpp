@@ -3802,6 +3802,8 @@ private slots:
         QCOMPARE(table->rowCount(), count);
         auto *cell = table->cellAt(target - 1, 0);
         QVERIFY(cell && cell->state().selected && cell->text(QAccessible::Name) == "Duplicate");
+        const auto description = cell->text(QAccessible::Description);
+        QVERIFY(description.startsWith(QString("Entry %1 of %2 · ").arg(target).arg(count)) && description.endsWith(id));
         QTRY_VERIFY(tree->viewport()->rect().intersects(tree->visualRect(tree->currentIndex())));
         QVERIFY(status->text().contains(QString::number(count)) && tree->viewport()->findChildren<QWidget *>().size() < 80);
         if (count == 10000) {
@@ -3867,6 +3869,9 @@ private slots:
             QCOMPARE(model->rowCount(group), 2);
             QCOMPARE(model->index(0, 3, group).data().toString(), QString(32, 'c'));
             QCOMPARE(model->index(1, 3, group).data().toString(), QString(32, 'b'));
+            const auto detail = model->index(1, 0, group).data(Qt::AccessibleDescriptionRole).toString();
+            QVERIFY(detail.startsWith("Entry 2 of 2 in Work / API · Parent ID " + QString(32, 'a')));
+            QVERIFY(detail.endsWith(QString(32, 'b')));
             tree->setCurrentIndex(model->index(1, 0, group));
             tree->collapse(group);
             QVERIFY(!modal()->findChild<QPushButton *>("mapTerminal")->isEnabled());
