@@ -72,11 +72,54 @@ fn print(data: &impl Serialize) -> io::Result<()> {
 }
 
 pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
+    with_matches(client, query, |search| print(&search))
+}
+
+// Freeze the placement shown in the terminal picker, not just the task.
+// A subsequent Resolve on the projection connection must still match it.
+pub(super) fn choices(client: &mut Client, query: &str) -> io::Result<Vec<(Location, String)>> {
+    with_matches(client, query, |search| {
+        let revisions: HashMap<_, _> = search
+            .layout
+            .tabs
+            .iter()
+            .map(|t| (t.id, t.revision))
+            .collect();
+        search
+            .results
+            .into_iter()
+            .map(|row| {
+                let location = Location {
+                    task: row.task,
+                    project: row.project,
+                    purpose: row.purpose.map(str::to_owned),
+                    space: row.space,
+                    tab: row.tab,
+                    tab_revision: *revisions.get(&row.tab).ok_or_else(invalid)?,
+                    target: row.target,
+                    parked: row.parked,
+                    ended: row.ended,
+                    closed: None,
+                };
+                Ok((location, row.space_name.to_owned()))
+            })
+            .collect()
+    })
+}
+
+fn with_matches<T>(
+    client: &mut Client,
+    query: &str,
+    present: impl FnOnce(Search<'_>) -> io::Result<T>,
+) -> io::Result<T> {
     let Outcome::Destinations { layout, purposes } =
         tabs::checked(client, Action::Destinations {})?
     else {
         return Err(invalid());
     };
+    if layout.instance != client.instance() {
+        return Err(io::Error::other("original keeper changed"));
+    }
     // Fold the selector, not the exact purpose. Trailing whitespace is
     // part of a label query and cannot match a valid launch purpose.
     let label = query
@@ -222,7 +265,7 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
         results.sort_by_key(|r| r.score);
         empty_spaces.sort_by_key(|r| r.score);
     }
-    print(&Search {
+    present(Search {
         layout: &layout,
         results,
         empty_spaces,

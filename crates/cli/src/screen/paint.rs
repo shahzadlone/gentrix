@@ -216,7 +216,22 @@ impl Painter {
         }
     }
 
-    pub fn draw(&mut self, grid: &Grid, outer: Size, resized: bool) -> &[u8] {
+    pub fn draw(
+        &mut self,
+        grid: &Grid,
+        mut outer: Size,
+        resized: bool,
+        preview: Option<&str>,
+    ) -> &[u8] {
+        let mut footer = 0;
+        if preview.is_some() {
+            footer = if outer.rows == 0 { 24 } else { outer.rows };
+            if footer == 1 {
+                self.window = None;
+                return b"\x1b[?25l\x1b[0m\x1b[H\x1b[2JCtrl+] Back";
+            }
+            outer.rows = footer - 1;
+        }
         let window = Window::follow(grid, outer, self.window);
         let full = resized || self.window != Some(window);
         let out = &mut self.buffer;
@@ -243,6 +258,20 @@ impl Painter {
                 window.left + window.size.cols,
                 self.color,
             );
+        }
+        if let Some(task) = preview
+            && (full || grid.finished)
+        {
+            let state = if grid.finished {
+                "Finished"
+            } else {
+                "Read only"
+            };
+            write!(
+                out,
+                "\x1b[{footer};1H\x1b[2K\x1b[7mCtrl+] Back | {state} | {task}\x1b[0m"
+            )
+            .unwrap();
         }
         if let Some(c) = grid.cursor {
             write!(

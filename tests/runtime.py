@@ -83,11 +83,14 @@ class LocalDesk(unittest.TestCase):
         return next(s for s in json.loads(self.cli('list')) if s['target']['pane'] == pane)
 
     def attach(self, pane, *flags, cleanup=None):
+        return self.terminal('attach', pane, *flags, cleanup=cleanup)
+
+    def terminal(self, *args, cleanup=None):
         cleanup = cleanup or self.addCleanup
         master, slave = pty.openpty()
         cleanup(os.close, master)
         try:
-            process = sp.Popen([self.bin / 'gentrix', 'attach', pane, *flags], cwd=self.root, env=self.env,
+            process = sp.Popen([self.bin / 'gentrix', *args], cwd=self.root, env=self.env,
                                stdin=slave, stdout=slave, stderr=slave)
         finally:
             os.close(slave)

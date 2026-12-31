@@ -198,6 +198,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix directory-review SPACE [PANE SIDE TAB_REV] FOLDER [--instance BOOT KEEPER]\n\
   gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [--project ID | FOLDER --review TOKEN | PANE SIDE TAB_REV [FOLDER --review TOKEN]]\n\
       FOLDER = --cwd PATH or --from task:ID --target JSON (for splits: the exact non-project anchor)\n\
+  gentrix browse [QUERY] [--instance BOOT KEEPER]  (read-only task browser; Ctrl+] returns from preview)\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix controls PANE [--target JSON]  (read-only input, size and paste observations)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
@@ -509,6 +510,7 @@ fn run() -> io::Result<()> {
             | "move-pane-review"
             | "map"
             | "directory-review"
+            | "browse"
             | "search"
             | "search-output"
             | "search-blocked"
@@ -1083,6 +1085,8 @@ fn run() -> io::Result<()> {
         }
         ("search-output", args) => search::scan(&mut client, args)?,
         ("search-blocked", [space, args @ ..]) => search::blocked(&mut client, space, args)?,
+        ("browse", []) => screen::browse(client, "")?,
+        ("browse", [query]) => screen::browse(client, query)?,
         ("search", []) => search::list(&mut client, "")?,
         ("search", [query]) => search::list(&mut client, query)?,
         ("resources", []) => resources::run(&mut client)?,

@@ -1,7 +1,9 @@
 //! Rescue view. Never replay a guest's escape stream on the outer terminal.
+mod browse;
+pub(super) use browse::browse;
 mod paint;
 mod resize;
-use gentrix_client::{Client, Grid};
+use gentrix_client::{Client, Grid, View};
 use gentrix_protocol::{INPUT_MAX, Right, Target};
 use std::{
     io::{self, IsTerminal, Read, Write},
@@ -10,11 +12,14 @@ use std::{
     thread,
 };
 
-struct Screen(libc::termios);
+struct Screen {
+    original: libc::termios,
+    bracketed: bool,
+}
 impl Screen {
-    fn enter() -> io::Result<Self> {
+    fn enter(bracketed: bool) -> io::Result<Self> {
         if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-            return Err(io::Error::other("attach requires a terminal"));
+            return Err(io::Error::other("requires a terminal on stdin and stdout"));
         }
         // SAFETY: tcgetattr initializes a live termios and cfmakeraw modifies a local copy.
         let screen = unsafe {
@@ -27,9 +32,15 @@ impl Screen {
             if libc::tcsetattr(0, libc::TCSAFLUSH, &raw) != 0 {
                 return Err(io::Error::last_os_error());
             }
-            Self(original)
+            Self {
+                original,
+                bracketed,
+            }
         };
         io::stdout().write_all(b"\x1b[?1049h\x1b[?7l")?;
+        if bracketed {
+            io::stdout().write_all(b"\x1b[?2004h")?;
+        }
         Ok(screen)
     }
     fn paint(&self, body: &[u8]) -> io::Result<()> {
@@ -42,9 +53,12 @@ impl Drop for Screen {
     fn drop(&mut self) {
         // SAFETY: restore the termios returned by tcgetattr on this fd.
         unsafe {
-            libc::tcsetattr(0, libc::TCSAFLUSH, &self.0);
+            libc::tcsetattr(0, libc::TCSAFLUSH, &self.original);
         }
         let mut out = io::stdout().lock();
+        if self.bracketed {
+            let _ = out.write_all(b"\x1b[?2004l");
+        }
         let _ = out.write_all(b"\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l");
         let _ = out.flush();
     }
@@ -74,6 +88,7 @@ fn observe(
     }
 }
 pub fn attach(client: Client, target: Target, readonly: bool) -> io::Result<()> {
+    let screen = Screen::enter(false)?;
     // A read-only rescue needs only its original resolving stream. Holding
     // an unused control channel here can strand inspection on a busy desk.
     let (reader, mut writer) = if readonly {
@@ -87,64 +102,92 @@ pub fn attach(client: Client, target: Target, readonly: bool) -> io::Result<()> 
         view.grant(Right::Write)?;
         (reader, Some(view))
     };
+    project(&screen, reader, target, writer.as_mut(), None)?;
+    drop(screen);
+    if let Some(view) = writer {
+        view.detach()?;
+    }
+    Ok(())
+}
+
+struct Ready {
+    keys: bool,
+    frame: bool,
+    resized: bool,
+}
+
+fn wait(resize: &mut resize::Resize, projection: Option<&UnixStream>) -> io::Result<Ready> {
+    let mut fds = [
+        0,
+        projection.map_or(-1, AsRawFd::as_raw_fd),
+        resize.fd.as_raw_fd(),
+    ]
+    .map(|fd| libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    });
+    loop {
+        // SAFETY: all descriptors are alive for the blocking call; poll ignores -1.
+        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) } >= 0 {
+            break;
+        }
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
+    let resized = fds[2].revents != 0;
+    if resized {
+        resize.changed()?;
+    }
+    Ok(Ready {
+        keys: fds[0].revents != 0,
+        frame: fds[1].revents != 0,
+        resized,
+    })
+}
+
+fn project(
+    screen: &Screen,
+    reader: Client,
+    target: Target,
+    mut writer: Option<&mut View>,
+    preview: Option<&str>,
+) -> io::Result<()> {
     let (mut wake, signal) = UnixStream::pair()?;
     let (tx, rx) = mpsc::sync_channel(1);
-    let screen = Screen::enter()?;
     let mut resize = resize::Resize::watch()?;
     let mut size = resize::dimensions()?;
     let mut painter = paint::Painter::new();
-    let mut current = None;
-    thread::Builder::new()
+    let mut current: Option<Arc<Grid>> = None;
+    let interrupt = reader.interrupt_handle()?;
+    let worker = thread::Builder::new()
         .name("projection".into())
         .spawn(move || observe(reader, target, signal, tx))?;
     let mut input = [0; INPUT_MAX];
-    loop {
-        let mut fds = [
-            libc::pollfd {
-                fd: 0,
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: wake.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: resize.fd.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-        ];
-        // SAFETY: all descriptors are alive for the blocking call.
-        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) } < 0 {
-            let e = io::Error::last_os_error();
-            if e.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(e);
-        }
-        let resized = fds[2].revents != 0;
-        if resized {
-            resize.changed()?;
+    let result = (|| loop {
+        let finished = current.as_ref().is_some_and(|grid| grid.finished);
+        let ready = wait(&mut resize, (!finished).then_some(&wake))?;
+        if ready.resized {
             size = resize::dimensions()?;
         }
-        if fds[1].revents != 0 {
+        if ready.frame {
             wake.read_exact(&mut [0])?;
             current = Some(rx.recv().map_err(|_| io::ErrorKind::UnexpectedEof)??);
         }
-        if (resized || fds[1].revents != 0)
+        if (ready.resized || ready.frame)
             && let Some(grid) = current.as_deref()
         {
-            screen.paint(painter.draw(grid, size, resized))?;
-            if grid.finished {
-                break;
+            screen.paint(painter.draw(grid, size, ready.resized, preview))?;
+            if grid.finished && preview.is_none() {
+                break Ok(());
             }
         }
-        if fds[0].revents != 0 {
+        if ready.keys {
             let n = io::stdin().read(&mut input)?;
             if n == 0 {
-                break;
+                break Ok(());
             }
             let len = input[..n].iter().position(|&b| b == 0x1d).unwrap_or(n);
             if len != 0
@@ -158,13 +201,16 @@ pub fn attach(client: Client, target: Target, readonly: bool) -> io::Result<()> 
                 }
             }
             if len != n {
-                break;
+                break Ok(());
             }
         }
-    }
-    drop(screen);
-    if let Some(view) = writer {
-        view.detach()?;
-    }
-    Ok(())
+    })();
+    // The reader can be blocked on either a quiet follow or a full channel.
+    // Release both before re-entering the picker, even on a paint error.
+    drop(rx);
+    interrupt.cancel();
+    worker
+        .join()
+        .map_err(|_| io::Error::other("projection stopped"))?;
+    result
 }
