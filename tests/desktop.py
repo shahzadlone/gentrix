@@ -3335,6 +3335,38 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(before, [self.status(p)['grants'] for p in others])
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_ambiguous_task_prefix_counts_retained_panes_and_requires_a_real_split_choice(self):
+        from layout import Layout
+        origin = self.cli('open', '--', '/bin/cat')
+        group = self.cli('space-new', 'Group')
+        # Guarantee two identical first digits in a tab outside the open space.
+        workers = [self.cli('open', '--space', group, '--purpose', 'Twin', '--', '/bin/true')]
+        for revision in range(1, 17):
+            workers.append(self.cli('split', workers[0], 'right', str(revision), '--purpose', 'Twin', '--', '/bin/true'))
+        buckets = {}
+        for pane in workers:
+            task = json.loads(self.cli('address', pane))['task']
+            buckets.setdefault(task[0], []).append((task, pane))
+        digit, twins = next((k, group) for k, group in buckets.items() if len(group) > 1)
+        chosen, original = twins[0]
+        self.cli('split', origin, 'right', '1', '--purpose', 'Twin', '--', '/bin/cat')
+        for _, pane in twins[1:]:
+            self.cli('wait', pane, '3')
+            tab = json.loads(self.cli('tabs'))['layout']['tabs'][1]
+            fd, proc, _ = Layout.review(self, tab, pane, command='close-pane')
+            os.write(fd, f'close {pane}\n'.encode())
+            proc.communicate(timeout=5)
+            self.assertEqual(proc.returncode, 0)
+        before = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--prefix-search', origin, digit, chosen, original],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual(self.cli('capture', origin), 'draft-safe')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
     def test_search_visit_restores_reading_place_without_selecting_a_replacement(self):
         origin = self.cli('open', '--', '/bin/sh', '-i')
         for i in range(24):

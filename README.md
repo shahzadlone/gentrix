@@ -493,6 +493,8 @@ Ordinary text ranks exact labels first, then exact places and reported titles, p
 
 In Search and `gentrix search`, `task:` narrows by task ID prefix only. A title, purpose or space named after a missing address is never a substitute. With space and state filters cleared, paste the full `task:ID`. For a removed pane, **Read retained output…** checks the original run. If the task is absent, choose **Find saved task**, then **Inspect saved layout…**. This selects the exact pane in a read-only tree without changing Back, saved focus or input control. An empty result covers only the available layouts, not all past work.
 
+When a task prefix matches several tasks, Search waits for you to type more digits or explicitly select a result. Filtered and removed panes still count. In **All tabs**, choose the matching pane too if several belong to that tab.
+
 In Search and **Actions and settings**, Enter opens the selected result on release. Changing the query, selection or filter, refreshing process matches, leaving the control or starting text composition cancels a held Enter. A setting that arrives while Enter is held won’t open on that release. Check the preview and press Enter again.
 
 **View in new window** opens a separate read-only terminal for the selected task or process result. It checks the original task, occupant and tab revision before showing output. A parked, ended or changed destination cannot be opened from an old preview. Neither input nor size control is requested. Closing either window leaves the other window and the job running.

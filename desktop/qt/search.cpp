@@ -234,7 +234,7 @@ public:
         setColumnHidden(7, true);
     }
 
-    void apply(SearchFilter scope, const Ticket *origin = nullptr)
+    void apply(SearchFilter scope, const Ticket *origin = nullptr, bool chooseFirst = true)
     {
         using MatchBy = Destination::MatchBy;
         auto by = MatchBy::Text;
@@ -274,7 +274,7 @@ public:
             for (auto *head : std::as_const(groups)) head->showTab();
         }
         auto *first = topLevelItem(0);
-        setCurrentItem(origin ? match : first && !first->isHidden() ? first : nullptr, 0,
+        setCurrentItem(origin ? match : chooseFirst && first && !first->isHidden() ? first : nullptr, 0,
                        QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     }
 };
@@ -604,6 +604,7 @@ public:
         box->addWidget(rows, 1);
         pane->setObjectName("matchingPanes");
         pane->setAccessibleName("Matching panes in this tab");
+        pane->setPlaceholderText("Choose a matching pane");
         pane->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         pane->hide();
         box->addWidget(pane);
@@ -743,6 +744,7 @@ private:
     void loadInventory(const QStringList &recent, const WindowNames &names, const QString &selectedSpace)
     {
         loaded = false;
+        prefixMatches = 0;
         if (refresh->hasFocus() || scan->hasFocus() || checkBlocks->hasFocus() || output->hasFocus() ||
             kind->hasFocus() || space->hasFocus() || state->hasFocus()) query->setFocus();
         refresh->setEnabled(false);
@@ -1049,11 +1051,19 @@ private:
         checkBlocks->setVisible(checkingBlocks());
         blockCoverage->setVisible(checkingBlocks());
         const bool restore = returning && (!processes || (requested && scan->isEnabled())) && (!checkingBlocks() || sampledBlocks);
-        rows->apply(std::move(selection), restore ? &returning->selected : nullptr);
+        // A space filter, a tab group or a removed pane can hide a second
+        // match. Count before filtering, never against the displayed rows.
+        prefixMatches = 0;
+        if (!processes && selection.query.size() < 37 && selection.query.startsWith("task:", Qt::CaseInsensitive)) {
+            const auto prefix = QStringView(selection.query).sliced(5);
+            for (const auto &value : snapshot["layout"].toObject()["tasks"].toArray())
+                if (value.toObject()["task"].toString().startsWith(prefix, Qt::CaseInsensitive)) ++prefixMatches;
+        }
+        rows->apply(std::move(selection), restore ? &returning->selected : nullptr, prefixMatches <= 1);
         selectRow();
         if (restore) {
             returning->top.restore(rows);
-            if (!rows->currentItem() && rows->topLevelItem(0) && !rows->topLevelItem(0)->isHidden())
+            if (!returning->selected.space.isEmpty() && !rows->currentItem() && rows->topLevelItem(0) && !rows->topLevelItem(0)->isHidden())
                 preview->setPlainText("Previous destination no longer matches. Press Down or select a result to preview it.");
             returning.reset();
         }
@@ -1153,6 +1163,7 @@ private:
             for (const auto *entry : item->members)
                 pane->addItem("Pane · " + entry->paneLabel(), entry->record["task"].toString());
             if (returning) pane->setCurrentIndex(pane->findData(returning->selected.task));
+            else pane->setCurrentIndex(prefixMatches > 1 ? -1 : 0);
         }
         if (!pane->count() && pane->hasFocus()) query->setFocus();
         pane->setVisible(pane->count() > 1);
@@ -1179,12 +1190,16 @@ private:
         resources->setEnabled(false);
         observer->setEnabled(false);
         auto *item = rows->currentItem();
-        const bool selected = item && !item->isHidden() && item->isSelected();
+        const bool choosePane = pane->count() && pane->currentIndex() < 0;
+        const bool selected = item && !item->isHidden() && item->isSelected() && !choosePane;
         if (!selected) {
             current = {};
-            preview->setPlainText(item && !item->isHidden() ? "Select a destination to preview it."
+            preview->setPlainText(choosePane ? "This tab has several matching tasks. Choose a matching pane to preview it."
+                : item && !item->isHidden() ? "Select a destination to preview it."
                 : kind->currentIndex() == SearchFilter::Processes ? "No process selected."
                 : checkingBlocks() && !sampledBlocks ? "No report sample. Previous results are not reused."
+                : prefixMatches > 1 ? QString("Ambiguous task prefix · %1 matches across the desk, including filtered or removed panes. "
+                                              "Type more digits or select a result.").arg(prefixMatches)
                 : kind->currentIndex() == SearchFilter::Tabs ? "No matching local tabs." : "No matching local tasks or spaces.");
             diagram->clear();
             if (!item && loaded) missingTask();
@@ -1266,6 +1281,7 @@ private:
     QLabel *blockCoverage = new QLabel;
     QObject *blockLookup = nullptr;
     bool sampledBlocks = false;
+    int prefixMatches = 0;
     bool requested = false, hasNames = false;
     std::optional<SearchFilter::QueryRange> blurredRange;
     std::optional<SearchFilter::Position> returning;

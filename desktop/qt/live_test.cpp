@@ -17665,6 +17665,78 @@ private slots:
         QTest::keyClick(parent, Qt::Key_Escape);
     }
 
+    void prefixSearch()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        QTRY_VERIFY(search->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "draft");
+        search->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        auto *field = dialog->findChild<QLineEdit *>("searchQuery");
+        auto *kind = dialog->findChild<QComboBox *>("searchKind");
+        auto *space = dialog->findChild<QComboBox *>("searchSpace");
+        auto *go = dialog->findChild<QPushButton *>("searchJump");
+        auto *copy = dialog->findChild<QPushButton *>("searchCopy");
+        auto *rows = dialog->findChild<QTreeWidget *>("searchResults");
+        auto *pane = dialog->findChild<QComboBox *>("matchingPanes");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        QTRY_VERIFY(kind->isEnabled());
+        space->setCurrentText("Group");
+        const auto key = "TASK:" + panes[2].toUpper();
+        field->setText(key);
+        QVERIFY(!rows->topLevelItem(0)->isHidden() && rows->topLevelItem(1)->isHidden());
+        QVERIFY(!go->isEnabled() && !copy->isEnabled() && !rows->currentItem());
+        QVERIFY(preview->toPlainText().contains("Ambiguous task prefix"));
+        QTest::keyClick(field, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QTest::keyClick(field, Qt::Key_Down);
+        QVERIFY(rows->hasFocus() && go->isEnabled() && preview->toPlainText().contains(panes[4]));
+        rows->clearSelection();
+        QVERIFY(!copy->isEnabled() && !go->isEnabled());
+        field->setFocus();
+        field->setText("task:" + panes[3]);
+        QVERIFY(go->isEnabled() && preview->toPlainText().contains(panes[4]));
+        QTest::keyPress(field, Qt::Key_Return);
+        field->setText(key);
+        field->setText("task:" + panes[3]);
+        QTest::keyRelease(field, Qt::Key_Return);
+        QVERIFY(dialog->isVisible() && go->isEnabled());
+        kind->setCurrentText("All tabs");
+        space->setCurrentText("Home");
+        field->setText("task:");
+        QVERIFY(!go->isEnabled() && !rows->currentItem());
+        QTest::keyClick(field, Qt::Key_Down);
+        QVERIFY(rows->currentItem() && pane->isVisible() && pane->currentIndex() == -1);
+        QVERIFY(!go->isEnabled() && !copy->isEnabled() && preview->toPlainText().contains("Choose a matching pane"));
+        QTest::keyClick(rows, Qt::Key_Return);
+        QVERIFY(dialog->isVisible());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".prefix-search.png", "PNG"));
+        pane->setFocus();
+        QTest::keyClick(pane, Qt::Key_Down);
+        QTRY_VERIFY(go->isEnabled() && copy->isEnabled());
+        const auto selected = pane->currentData().toString();
+        QVERIFY(!selected.isEmpty() && preview->toPlainText().contains("task:" + selected));
+        field->setFocus();
+        QTest::keyClick(field, Qt::Key_F5);
+        QTRY_VERIFY(go->isEnabled() && pane->currentData() == selected);
+        space->setCurrentText("Group");
+        field->setText("task:" + panes[3]);
+        QVERIFY(!pane->isVisible() && go->isEnabled() && preview->toPlainText().contains(panes[4]));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus() && !desk->findChild<QWidget *>(panes[4]));
+        QTest::keyClicks(origin, "-safe");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-safe"));
+    }
+
     void blockedSearch()
     {
         auto desk = makeDesk({}, false);
@@ -24035,6 +24107,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "memoryEvidence", "pressureEpisodes", "resourceComparison"});
     if (test.panes.size() == 4 && test.panes.first() == "--output-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "outputSearch"});
+    if (test.panes.size() == 5 && test.panes.first() == "--prefix-search")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "prefixSearch"});
     if (test.panes.size() == 5 && test.panes.first() == "--blocked-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "blockedSearch"});
     if (test.panes.size() == 6 && test.panes.first() == "--processes")
