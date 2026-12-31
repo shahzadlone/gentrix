@@ -177,6 +177,21 @@ pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
             "Reposition with a new review. A retired tab ID cannot be reused.",
             receipt(operation),
         ),
+        Activity::ReviewDue {
+            operation,
+            revision,
+            deadline_ms,
+            observed_ms,
+        } => (
+            "Park review due",
+            format!(
+                "Tab revision {}\nHold {operation}\nDeadline {} ms since boot · Observed {} ms since boot",
+                revision.0, deadline_ms.0, observed_ms.0
+            ),
+            "Review reminder only. No signal, input grant or layout change. The receipt is for the original Park.",
+            "Check Parked for the current hold before deciding. This event cannot end or recover work.",
+            receipt(operation),
+        ),
         Activity::Changed {
             operation,
             revision,
@@ -188,6 +203,12 @@ pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
                     "Tab ended",
                     "End is not proof that every leader exited. Inspect the individual results.",
                     "End is irreversible. No automatic restart or recovery.",
+                )
+            } else if hold.is_some_and(|h| h.operation != operation) {
+                (
+                    "End incomplete",
+                    "The original hold remains. Some jobs may have received a signal. Check each result separately.",
+                    "No timer restart. Recovery cannot undo a signal. Do not repeat an uncertain request.",
                 )
             } else if hold.is_some() {
                 (

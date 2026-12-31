@@ -1,6 +1,7 @@
 //! Layout publication locks the desk before the journal. Terminal owners
 //! only touch the journal on size, exit or EOF transitions. Subscribers never
 //! wait with the desk locked and serialization happens after both locks drop.
+mod reviews;
 use super::*;
 use gentrix_core::layout::{tab_id_in_use, transfer_pane};
 use std::{collections::VecDeque, sync::Condvar, time::Duration};
@@ -15,10 +16,20 @@ struct Journal {
     compacted: BTreeMap<TabId, Revision>,
     programs: BTreeMap<PaneId, (TabId, Program)>,
     subscribers: edge::Edge,
+    reviews: reviews::Reviews,
 }
 
 impl Journal {
     fn append(&mut self, tab: Option<TabId>, activity: Activity) {
+        if let Activity::Changed {
+            operation,
+            revision,
+            hold,
+            ..
+        } = activity
+        {
+            self.reviews.change(tab.unwrap(), operation, revision, hold);
+        }
         if self.history.len() == RETAIN {
             let lost = self.history.pop_front().unwrap();
             if let Some(id) = lost.tab {

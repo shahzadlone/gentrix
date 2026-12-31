@@ -996,13 +996,21 @@ impl Channel {
                 let stop = supports("run.stop");
                 let close = supports("pane.close");
                 let emergency = supports("run.emergency");
-                (!arrange || !transfer || !stop || !close || !emergency || !interruptions)
+                let reviews = supports("events.review_due");
+                (!arrange
+                    || !transfer
+                    || !stop
+                    || !close
+                    || !emergency
+                    || !interruptions
+                    || !reviews)
                     && events.iter().any(|e| match e.activity {
                         Activity::Program(p) => !interruptions && p.owner_loss.is_some(),
                         Activity::Rearranged { .. } => !arrange,
                         Activity::Transferred { .. } => !transfer,
                         Activity::Signal { .. } => !stop,
                         Activity::Emergency { .. } => !emergency,
+                        Activity::ReviewDue { .. } => !reviews,
                         Activity::Closed { .. } => !close,
                         _ => false,
                     })
@@ -1180,6 +1188,7 @@ impl Peer {
                         | "viewport.cache"
                         | "viewport.follow"
                         | "events.follow"
+                        | "events.review_due"
                         | "run.stop"
                         | "run.emergency"
                 ),

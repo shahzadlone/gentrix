@@ -60,10 +60,11 @@ fn watch(
                 cursor: next,
                 events,
             } if next.keeper == keeper && next.tab.is_none() && next.sequence >= after.sequence => {
-                if events
-                    .iter()
-                    .any(|e| !matches!(e.activity, Activity::Program(p) if p.owner_loss.is_none()))
-                {
+                if events.iter().any(|e| match e.activity {
+                    Activity::Program(p) => p.owner_loss.is_some(),
+                    Activity::ReviewDue { .. } => false,
+                    _ => true,
+                }) {
                     break;
                 }
                 cursor = Some(next);

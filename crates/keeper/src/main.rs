@@ -629,6 +629,7 @@ fn main() -> io::Result<()> {
         feed: Arc::default(),
         pressure: pressure::Monitor::default(),
     });
+    keeper.feed.start_reviews()?;
     pressure::start(&keeper)?;
     println!("gentrix-keeper ready");
     let clients = AtomicUsize::new(0);

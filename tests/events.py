@@ -4,6 +4,7 @@ import select
 import shlex
 import socket
 import subprocess as sp
+import time
 import unittest
 
 from runtime import BIN, LocalDesk, OP, stop
@@ -1095,6 +1096,79 @@ raise SystemExit(13)
         self.assertNotIn('Private target', str(events))
         self.assertEqual([self.events('--after', token)['events'] for token in scoped],
                          [[events[1]], [], [events[0]]])
+
+    def test_due_alarm_survives_no_node_without_rearming_recovered_group_members(self):
+        panes = [self.cli('open', '--', '/bin/cat') for _ in range(3)]
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        a, b, c = [t['id'] for t in layout['tabs']]
+        park = ('park-tabs', owner['boot'], owner['keeper'], layout['space'], layout['revision'],
+                '1', '--operation', OP, c, '1', b, '1', a, '1')
+        receipt = json.loads(self.cli(*park))
+        hold = receipt['parked_tabs']['hold']
+        self.cli('recover', b, '2', OP)
+        self.cli('park', b, '3', 'unlimited')
+        self.assertEqual(json.loads(self.cli(*park)), receipt)
+        current = json.loads(self.cli('tabs'))['layout']
+        snap = self.events()
+        scoped = [self.events('--tab', tab)['resume'] for tab in (a, b, c)]
+        status = [self.status(pane) for pane in panes]
+        stop(self.node)
+        clock = lambda: time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1_000_000
+        remaining = int(hold['deadlineMs']) - clock()
+        self.assertGreater(remaining, 0)
+        time.sleep((remaining + 200) / 1000)
+        offline_until = clock()
+        self.node = self.service('gentrix-node')
+        page = self.events('--after', snap['resume'], '--explain')
+        first, second = page['events']
+        self.assertEqual([first['tab'], second['tab']], [c, a])
+        due = first['activity']['review_due']
+        self.assertEqual(second['activity'], first['activity'])
+        self.assertEqual((due['operation'], due['revision'], due['deadlineMs']), (OP, '2', hold['deadlineMs']))
+        self.assertLessEqual(int(due['deadlineMs']), int(due['observedMs']))
+        self.assertLessEqual(int(due['observedMs']), offline_until)
+        self.assertEqual([self.events('--after', key)['events'] for key in scoped], [[second], [], [first]])
+        legacy = self.connect(['events.subscribe'])
+        self.assertEqual(legacy(events=dict(after=snap['snapshot']['cursor'], millis=0)), {'refused': 'unsupported'})
+        for explanation in page['explanations']:
+            self.assertIn('No signal', explanation['limit'])
+            self.assertEqual(json.loads(self.cli(*shlex.split(explanation['inspect'])[1:])), receipt)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], current)
+        self.assertEqual([self.status(pane) for pane in panes], status)
+        self.assertEqual(set(json.loads(self.cli('parked'))['needsReview']), {a, c})
+        self.assertEqual(json.loads(self.cli(*park)), receipt)
+        self.assertEqual(self.events('--after', page['resume'])['events'], [])
+
+    def test_quiet_follow_wakes_only_for_the_current_hold_and_leaves_close_wait_pending(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        tab = json.loads(self.cli('address', pane))['tab']
+        self.cli('park', tab, '1', '--operation', OP, '60')
+        self.cli('recover', tab, '2', OP)
+        before = self.events('--tab', tab)['resume']
+        hold = json.loads(self.cli('park', tab, '3', '1'))['changed']['hold']
+        after = self.events('--after', before)['resume']
+        self.assertEqual(self.events('--after', after)['events'], [])
+        proc = sp.Popen([BIN / 'gentrix', 'events', '--after', after, '--wait-change'],
+                        env=self.env, cwd=self.root, stdout=sp.PIPE)
+        self.addCleanup(stop, proc)
+        closing = sp.Popen([BIN / 'gentrix', 'wait-close', tab, '2'], env=self.env, cwd=self.root,
+                           stdout=sp.PIPE, stderr=sp.PIPE)
+        self.addCleanup(stop, closing)
+        page = self.events('--after', after, '--wait', '3000')
+        out, _ = proc.communicate(timeout=3)
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(json.loads(out), page)
+        event, = page['events']
+        self.assertEqual(event['activity']['review_due']['operation'], hold['operation'])
+        self.assertIsNone(closing.poll())
+        self.cli('recover', tab, '4', hold['operation'])
+        self.cli('send', pane, data=b'after-review\n')
+        self.cli('wait-output', pane, '3', '--screen', 'after-review')
+        out, err = closing.communicate(timeout=3)
+        self.assertNotEqual(closing.returncode, 0)
+        self.assertEqual(out, b'')
+        self.assertIn(b'timed out', err)
 
     def test_park_set_has_scoped_events_and_one_inspectable_receipt(self):
         for _ in range(3):

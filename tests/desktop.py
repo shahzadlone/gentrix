@@ -2894,7 +2894,10 @@ with open('typed', 'wb', buffering=0) as record:
         release('before-watch')
         phase('watch-paused')
         tab = json.loads(self.cli('address', other))['tab']
-        hold = json.loads(self.cli('park', tab, '1', 'unlimited'))['changed']['hold']
+        hold = json.loads(self.cli('park', tab, '1', '1s'))['changed']['hold']
+        release('after-park')
+        phase('watch-due')
+        self.assertEqual(self.status(other), job)
         self.cli('recover', tab, '2', hold['operation'])
         release('after-recovery')
         phase('watch-burst')

@@ -115,6 +115,14 @@ pub enum Activity {
         hold: Option<Hold>,
         ended: bool,
     },
+    /// The original hold reached its review threshold. No edit or exit.
+    #[serde(rename_all = "camelCase")]
+    ReviewDue {
+        operation: OperationId,
+        revision: Revision,
+        deadline_ms: Revision,
+        observed_ms: Revision,
+    },
     Closed {
         operation: OperationId,
         revision: Revision,
