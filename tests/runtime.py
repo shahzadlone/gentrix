@@ -235,6 +235,67 @@ class Runtime(LocalDesk):
         saved = json.loads(self.cli('saved'))['checkpoint']['layout']['tasks']
         self.assertIn(dict(task=one['task'], run=one['target']['run']), saved)
 
+    def test_explain_ambiguous_task_references_never_selects_or_falls_back_to_text(self):
+        label = 'Private build Ω'
+        group = self.cli('space-new', label)
+        a = self.cli('open', '--purpose', label, '--', '/bin/cat')
+        b = self.cli('split', a, 'right', '1', '--purpose', label, '--', '/bin/cat')
+        c = self.cli('open', '--space', group, '--purpose', label, '--', '/bin/cat')
+        address = json.loads(self.cli('address', c))
+        self.cli('park', address['tab'], '1', 'unlimited')
+        twin = self.cli('open', '--purpose', label.lower(), '--', '/bin/cat')
+        missing = 'task:' + '0' * 32
+        fake = self.cli('open', '--purpose', missing, '--', '/bin/cat')
+        owner = address['target']['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        before = self.cli('list'), self.cli('journal')
+        def explain(key):
+            raw = self.cli('address', '--explain', key, *guard)
+            self.assertNotIn('private', raw.lower())
+            self.assertNotIn('grants', raw)
+            data = json.loads(raw)
+            self.assertEqual(data['instance'], owner)
+            self.assertEqual(data['revision'], json.loads(self.cli('tabs'))['layout']['revision'])
+            return data['status'], data['candidates']
+        status, matches = explain('label:' + label)
+        self.assertEqual(status, 'ambiguous')
+        self.assertEqual([(r['target']['pane'], r['state']) for r in matches], [(a, 'open'), (b, 'open'), (c, 'parked')])
+        self.assertEqual(self.cli('address', 'label:' + label, failure='Ambiguous; inspect exact candidates'), '')
+        for row in matches:
+            ref = 'task:' + row['task']
+            exact = json.loads(self.cli('address', ref, '--target', json.dumps(row['target']), *guard))
+            self.assertEqual(row, {**{k:exact[k] for k in ('task', 'target', 'tab', 'space', 'tabRevision')},
+                                   'state':'parked' if exact['parked'] else 'open'})
+            self.assertEqual(explain(ref), ('unique', [row]))
+            self.assertIn(row, explain('task:' + row['task'][:16].upper())[1])
+        self.assertEqual(explain('label:' + label.lower())[1][0]['target']['pane'], twin)
+        self.assertEqual(explain('label:Private'), ('missing', []))
+        self.assertEqual(explain(missing), ('missing', []))
+        self.assertEqual(explain('label:' + missing)[1][0]['target']['pane'], fake)
+        for invalid in ('', '1' * 33, 'zz', '0x5', 'a '):
+            self.cli('address', '--explain', 'task:' + invalid, failure='hexadecimal')
+        self.cli('address', '--explain', 'label: ', failure='Invalid')
+        self.cli('address', '--explain', 'label:' + label, *guard[:-1], 'f' * 32, failure='Stale')
+        self.cli('address', a, *guard[:-1], 'f' * 32, failure='Stale')
+        self.assertEqual((self.cli('list'), self.cli('journal')), before)
+
+    def test_ambiguous_short_task_id_is_only_a_list_of_exact_choices(self):
+        # Seventeen tasks guarantee a shared first hex digit.
+        buckets = {}
+        for _ in range(17):
+            pane = self.cli('open', '--', '/bin/cat')
+            task = json.loads(self.cli('address', pane))['task']
+            buckets.setdefault(task[0], []).append((task, pane))
+        digit, matches = next((k, group) for k, group in buckets.items() if len(group) > 1)
+        key = 'task:' + digit
+        self.cli('address', key, failure='invalid TaskId')
+        self.cli('send', key, data=b'wrong', failure='invalid TaskId')
+        report = json.loads(self.cli('address', '--explain', key))
+        self.assertEqual(report['status'], 'ambiguous')
+        self.assertEqual([(r['task'], r['target']['pane']) for r in report['candidates']], matches)
+        for _, pane in matches:
+            self.assertEqual(self.cli('capture', pane), '')
+
     def test_launch_limits_and_failed_first_use(self):
         for invalid in ('', ' ', 'p\nq', 'a' * 257):
             self.cli('open', '--purpose', invalid, failure='Invalid')

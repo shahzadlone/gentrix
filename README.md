@@ -389,6 +389,8 @@ From the CLI, use `gentrix paste-status PANE [--target JSON]` and `gentrix ack-p
 
 `gentrix open --purpose "Build server" --cwd ./server -- /bin/sh -i` starts in the chosen directory. `gentrix address "label:Build server"` resolves an exact, unique purpose to a task, space, tab, pane and execution. Duplicate labels are ambiguous, including parked and retained jobs. Use `gentrix address PANE` to disambiguate. Purpose is live metadata, not saved text.
 
+Use `gentrix address --explain "label:Build server"` or `gentrix address --explain task:PREFIX` (1–32 hex digits) to see why an address matches. `status` is `missing`, `unique` or `ambiguous` at one layout revision. The candidates include exact task and target IDs, space, tab, tab revision and placement. Removed panes keep the placement at removal, even if that tab later retired. This selects nothing and prints no labels or output. Choose a full `task:ID`, then use `address task:ID --target JSON` to check the occupant. Both forms accept a trailing `--instance BOOT KEEPER`.
+
 Use `task:ID` instead of a pane ID for subsequent CLI operations. The child receives its own reference as `$GENTRIX_TASK`, independent of the selected window. In the desktop workspace, right-click a tab or focus it with F6 and press Ctrl+C to copy the reference of its selected pane. A copied reference grants no control. Saved layouts keep the task and run IDs; they do not turn interrupted tasks back into live jobs.
 
 `gentrix jobs PANE` shows the process tree observed under the original leader and the current foreground process group without arguments or environment. `incomplete` flags missing or changing evidence. This view is not proof that no descendant escaped, or permission to stop it.

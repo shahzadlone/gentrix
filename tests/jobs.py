@@ -331,7 +331,7 @@ exit 23
         done = self.cli('open', '--space', space, '--purpose', 'private-task', '--', '/bin/sh',
                         '-c', 'for i in $(seq 40); do echo private-output; done; exit 19')
         self.cli('wait', done, '3')
-        sibling = self.cli('split', done, 'right', '1', '--', '/bin/true')
+        sibling = self.cli('split', done, 'right', '1', '--purpose', 'private-task', '--', '/bin/true')
         self.cli('wait', sibling, '3')
         locations = [json.loads(self.cli('address', p)) for p in (done, sibling)]
         tab, = json.loads(self.cli('tabs'))['layout']['tabs']
@@ -348,6 +348,11 @@ exit 23
         self.assertNotIn('private', raw)
         rows = json.loads(raw)['tasks']
         self.assertCountEqual([r['target'] for r in rows], [a['target'] for a in locations])
+        self.cli('address', 'label:private-task', failure='Ambiguous')
+        choices = json.loads(self.cli('address', '--explain', 'label:private-task'))
+        self.assertEqual(choices['status'], 'ambiguous')
+        self.assertEqual(choices['candidates'], [{k:r[k] for k in ('task', 'target', 'space', 'tab', 'tabRevision', 'state')}
+                                                  for r in rows])
         keys = ('frame', 'historyRows', 'historyGap', 'alternate', 'encodedBytes')
         for location, state, revision, code in zip(locations, ('removed', 'ended'), ('3', '5'), (19, 0)):
             row = next(r for r in rows if r['target'] == location['target'])

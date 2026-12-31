@@ -1,6 +1,5 @@
 use super::*;
 use serde::Serialize;
-use std::collections::HashMap;
 
 #[derive(Serialize)]
 struct Report {
@@ -12,14 +11,9 @@ struct Report {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 struct Task {
-    task: TaskId,
-    target: Target,
-    space: SpaceId,
-    tab: TabId,
-    tab_revision: Revision,
-    state: &'static str,
+    #[serde(flatten)]
+    placement: placements::TaskPlacement,
     #[serde(flatten)]
     observation: Observation,
 }
@@ -228,31 +222,22 @@ pub(super) fn run(client: &mut Client) -> io::Result<()> {
     if layout.instance != client.instance() {
         return Err(io::Error::other("Stale keeper"));
     }
-    // Validates the MAX_PANES bound including removals, and uniqueness of
-    // targets and bindings. Legacy layouts without bindings cannot be joined.
-    gentrix_core::layout::validate(&layout).map_err(|e| io::Error::other(format!("{e:?}")))?;
-    let bindings: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b.task)).collect();
     let mut report = Report {
         instance: layout.instance,
         revision: layout.revision,
         incomplete: false,
         memory: None,
-        tasks: Vec::with_capacity(bindings.len()),
+        tasks: Vec::with_capacity(layout.tasks.len()),
     };
     let retain = client.supports("pane.retention");
-    let mut observe = |target: Target, space, tab, tab_revision, state| -> io::Result<()> {
-        let task = *bindings.get(&target.run).ok_or_else(invalid)?;
+    placements::visit(&layout, |placement| {
+        let target = placement.target;
         let tree = match client.request(Action::Resources { target })? {
             Outcome::Processes(tree) => tree,
             Outcome::Refused(Refusal::Offline) => {
                 report.incomplete = true;
                 report.tasks.push(Task {
-                    task,
-                    target,
-                    space,
-                    tab,
-                    tab_revision,
-                    state,
+                    placement,
                     observation: Observation::Unavailable {
                         unavailable: "owner",
                         incomplete: true,
@@ -278,12 +263,7 @@ pub(super) fn run(client: &mut Client) -> io::Result<()> {
         let totals = totals(&tree.processes, tree.incomplete, sample.page_bytes);
         report.incomplete |= totals.incomplete;
         report.tasks.push(Task {
-            task,
-            target,
-            space,
-            tab,
-            tab_revision,
-            state,
+            placement,
             observation: Observation::Available {
                 exit: tree.status.exit,
                 eof: tree.status.eof,
@@ -297,23 +277,7 @@ pub(super) fn run(client: &mut Client) -> io::Result<()> {
             },
         });
         Ok(())
-    };
-    for tab in &layout.tabs {
-        let state = if tab.end.is_some() {
-            "ended"
-        } else if tab.hold.is_some() {
-            "parked"
-        } else {
-            "open"
-        };
-        let space = tab.space.unwrap_or(layout.space);
-        for target in tab.targets() {
-            observe(target, space, tab.id, tab.revision, state)?;
-        }
-    }
-    for pane in &layout.closed {
-        observe(pane.target, pane.space, pane.tab, pane.revision, "removed")?;
-    }
+    })?;
 
     if client.supports("run.memory") {
         let sample = read_memory(client, None)?;

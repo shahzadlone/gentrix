@@ -16,6 +16,7 @@ mod guide;
 mod health;
 mod map;
 mod output;
+mod placements;
 mod private;
 mod private_copy;
 mod project_file;
@@ -114,7 +115,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   gentrix managed HIGH_MIB MAX_MIB SWAP_MIB [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] -- /absolute/program [ARGS...]\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
-  gentrix address PANE|task:ID|label:TEXT [--target JSON] | jobs PANE [--resources] [--target JSON]\n\
+  gentrix address PANE|task:ID|label:TEXT [--target JSON] [--instance BOOT KEEPER]\n\
+  gentrix address --explain label:TEXT|task:PREFIX [--instance BOOT KEEPER]  (candidates only)\n\
+  gentrix jobs PANE [--resources] [--target JSON]\n\
   gentrix resources [--instance BOOT KEEPER]  (compare local task samples without attaching)\n\
   gentrix memory [PANE [--target JSON]] [--instance BOOT KEEPER]  (host and keeper or task leader pressure)\n\
   gentrix pressure [PANE [--target JSON]] [--instance BOOT KEEPER]  (shared sustained memory warnings)\n\
@@ -508,6 +511,7 @@ fn run() -> io::Result<()> {
             | "search"
             | "search-output"
             | "search-blocked"
+            | "address"
             | "arrange-review"
             | "arrange"
             | "worktrees"
@@ -1092,8 +1096,19 @@ fn run() -> io::Result<()> {
         ("processes", []) => search::processes(&mut client, "")?,
         ("processes", [query]) => search::processes(&mut client, query)?,
         ("evidence", [task, args @ ..]) => search::evidence(&mut client, task, args)?,
+        ("address", [flag, value]) if flag == "--explain" => {
+            placements::explain(&mut client, value)?
+        }
         ("address", [value, args @ ..]) => {
-            let location = client.resolve(selector(value, true)?)?;
+            let location = client.resolve(selector(value, true)?).map_err(|error| {
+                if value.starts_with("label:") {
+                    io::Error::other(format!(
+                        "{error}; inspect exact candidates with address --explain label:TEXT"
+                    ))
+                } else {
+                    error
+                }
+            })?;
             if !pinned(location.target, args)?.is_empty() {
                 return Err(invalid());
             }
