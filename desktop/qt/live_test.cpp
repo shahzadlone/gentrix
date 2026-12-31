@@ -2245,6 +2245,90 @@ private slots:
         QTRY_VERIFY(b->toPlainText().contains("bd"));
     }
 
+    void revisedTabs()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1700, 750);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *row = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(row->count(), 3);
+        auto *first = qobject_cast<QPushButton *>(row->itemAt(0)->widget());
+        auto *second = qobject_cast<QPushButton *>(row->itemAt(1)->widget());
+        auto *third = qobject_cast<QPushButton *>(row->itemAt(2)->widget());
+        auto *screen = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        screen->setFocus();
+        QTest::keyClicks(screen, "draft");
+        auto split = [&](const QString &root, int revision) {
+            QProcess peer;
+            peer.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                       {"split", root, "right", QString::number(revision), "--", "/bin/cat"});
+            QVERIFY(peer.waitForFinished(3000) && !peer.exitCode());
+            const auto pane = QString::fromUtf8(peer.readAllStandardOutput()).trimmed();
+            QVERIFY(!pane.isEmpty());
+            QTRY_VERIFY(desk->findChild<QWidget *>(pane));
+        };
+        second->setFocus();
+        QTest::keyPress(second, Qt::Key_Return);
+        split(panes[2], 1);
+        QTest::keyRelease(second, Qt::Key_Return);
+        QVERIFY(second->hasFocus() && first->isChecked());
+        QTest::mousePress(second, Qt::LeftButton);
+        split(panes[2], 2);
+        QTest::mouseRelease(second, Qt::LeftButton);
+        QVERIFY(first->isChecked() && !second->isDown());
+        QTest::mousePress(second, Qt::LeftButton);
+        QTest::mouseMove(second, second->mapFromGlobal(third->mapToGlobal(third->rect().center())));
+        auto *drop = desk->findChild<QWidget *>("drop");
+        QTRY_VERIFY(drop->isVisible());
+        split(panes[3], 1);
+        QVERIFY(!drop->isVisible());
+        QTest::mouseRelease(second, Qt::LeftButton, {}, second->mapFromGlobal(third->mapToGlobal(third->rect().center())));
+        QCOMPARE(row->itemAt(1)->widget(), second);
+        QVERIFY(first->isChecked());
+        second->setFocus();
+        QTest::keyClick(second, Qt::Key_M);
+        QPointer<QListWidget> list = desk->findChild<QListWidget *>("moreTabsList");
+        QVERIFY(list && list->hasFocus());
+        auto *chosen = list->item(1);
+        QCOMPARE(list->currentItem(), chosen);
+        const auto original = chosen->icon().cacheKey();
+        QTest::keyPress(list, Qt::Key_Space);
+        split(panes[2], 3);
+        QTest::keyRelease(list, Qt::Key_Space);
+        QVERIFY(list && list->hasFocus() && first->isChecked());
+        QCOMPARE(list->currentItem(), chosen);
+        QVERIFY(chosen->text().contains("Updated") && chosen->icon().cacheKey() != original);
+        QCOMPARE(chosen->toolTip(), second->toolTip());
+        QVERIFY(!list->item(2)->text().contains("Updated"));
+        const auto hit = list->visualItemRect(chosen).center();
+        QTest::mousePress(list->viewport(), Qt::LeftButton, {}, hit);
+        split(panes[2], 4);
+        QTest::mouseRelease(list->viewport(), Qt::LeftButton, {}, hit);
+        QVERIFY(list && list->hasFocus() && first->isChecked());
+        QTest::mousePress(list->viewport(), Qt::LeftButton, {}, hit);
+        list->setCurrentRow(0);
+        list->setCurrentItem(chosen);
+        QTest::mouseRelease(list->viewport(), Qt::LeftButton, {}, hit);
+        QVERIFY(list && list->hasFocus() && first->isChecked());
+        QTest::mousePress(list->viewport(), Qt::LeftButton, {}, hit);
+        QEvent lost(QEvent::UngrabMouse);
+        QApplication::sendEvent(list->viewport(), &lost);
+        QTest::mouseRelease(list->viewport(), Qt::LeftButton, {}, hit);
+        QVERIFY(list && list->hasFocus() && first->isChecked());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".revised-tabs.png", "PNG"));
+        QTest::mousePress(list->viewport(), Qt::LeftButton, {}, hit);
+        split(panes[3], 2);
+        QTest::mouseRelease(list->viewport(), Qt::LeftButton, {}, hit);
+        QTRY_VERIFY(!list && second->isChecked());
+        first->click();
+        QTRY_VERIFY(screen->hasFocus());
+        QTest::keyClicks(screen, "safe");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "draftsafe");
+    }
+
     void moreTabs()
     {
         auto desk = makeDesk({}, false);
@@ -23408,6 +23492,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "changingDrag"});
     }
+    if (test.panes.size() == 4 && test.panes.first() == "--revised-tabs")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "revisedTabs"});
     if (test.panes.size() == 3 && test.panes.first() == "--more") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "moreTabs"});

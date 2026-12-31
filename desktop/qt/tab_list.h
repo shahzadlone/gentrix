@@ -6,6 +6,7 @@
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
 #include <utility>
@@ -15,6 +16,7 @@
 class TabActivation {
 public:
     void cancel() { pending.clear(); }
+    void revoke(QPushButton *button) { if (pending == button) cancel(); }
 
     bool filter(QWidget *owner, QPushButton *choice, QEvent *event)
     {
@@ -102,8 +104,8 @@ public:
                 setCurrentItem(item);
         }
         refreshBindings();
-        connect(this, &QListWidget::currentItemChanged, this, [this] { activation.cancel(); });
-        connect(this, &QListWidget::itemSelectionChanged, this, [this] { activation.cancel(); });
+        connect(this, &QListWidget::currentItemChanged, this, &TabList::cancel);
+        connect(this, &QListWidget::itemSelectionChanged, this, &TabList::cancel);
         connect(this, &QListWidget::itemClicked, this, &TabList::choose);
         place();
         show();
@@ -112,18 +114,28 @@ public:
         scrollToItem(currentItem(), PositionAtCenter);
     }
 
+    bool pointing() const { return !pointer.isNull(); }
+
+    void revised(TabButton *button)
+    {
+        const int index = targets.indexOf(button);
+        if (index < 0) return; // Arrived after the list opened.
+        activation.revoke(button);
+        if (pointer == button) pointer.clear();
+        auto *entry = item(index);
+        entry->setIcon(button->icon());
+        auto title = QStringLiteral("Updated · ") + button->fullTitle();
+        if (button->isChecked()) title.prepend("Current · ");
+        entry->setData(Qt::UserRole + 1, title);
+        describe(entry, button);
+    }
+
     void refreshBindings()
     {
         // Rows stay pinned while open, but current bindings follow the live
         // strip. Removed targets never inherit a neighbor's shortcut.
         for (int i = 0; i < count(); ++i) {
-            if (auto *button = targets.at(i).data()) {
-                auto *entry = item(i);
-                const auto text = entry->data(Qt::UserRole + 1).toString() + " · " + button->positionLabel();
-                entry->setText(text);
-                entry->setData(Qt::AccessibleTextRole, text + " · " + button->id);
-                entry->setToolTip(button->toolTip());
-            }
+            if (auto *button = targets.at(i).data()) describe(item(i), button);
         }
     }
 
@@ -152,10 +164,28 @@ protected:
         return activation.filter(this, choice, event) || QListWidget::event(event);
     }
 
+    bool viewportEvent(QEvent *event) override
+    {
+        if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::TouchCancel || event->type() == QEvent::Hide)
+            cancel();
+        return QListWidget::viewportEvent(event);
+    }
+
     void mousePressEvent(QMouseEvent *event) override
     {
-        activation.cancel();
+        cancel();
         QListWidget::mousePressEvent(event);
+        if (event->buttons() == Qt::LeftButton && event->modifiers() == Qt::NoModifier) {
+            auto *entry = itemAt(event->pos());
+            if (entry && entry == currentItem() && entry->isSelected()) pointer = target(entry);
+        }
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (event->button() != Qt::LeftButton || event->buttons() || event->modifiers()) pointer.clear();
+        QListWidget::mouseReleaseEvent(event);
+        pointer.clear();
     }
 
     void focusOutEvent(QFocusEvent *event) override
@@ -182,6 +212,20 @@ protected:
     }
 
 private:
+    static void describe(QListWidgetItem *entry, TabButton *button)
+    {
+        const auto text = entry->data(Qt::UserRole + 1).toString() + " · " + button->positionLabel();
+        entry->setText(text);
+        entry->setData(Qt::AccessibleTextRole, text + " · " + button->id);
+        entry->setToolTip(button->toolTip());
+    }
+
+    void cancel()
+    {
+        activation.cancel();
+        pointer.clear();
+    }
+
     QPushButton *target(QListWidgetItem *item) const
     {
         return item ? targets.at(row(item)).data() : nullptr;
@@ -189,13 +233,15 @@ private:
 
     void choose(QListWidgetItem *item)
     {
-        if (auto *button = target(item))
-            button->click();
+        if (pointer && pointer == target(item) && item == currentItem() && item->isSelected() &&
+            !item->isHidden() && hasFocus() && isVisible() && window()->isActiveWindow())
+            pointer->click();
     }
 
     TabActivation activation;
     QWidget *strip;
     QBoxLayout *tabs;
     QPointer<QWidget> origin;
+    QPointer<QPushButton> pointer;
     QList<QPointer<TabButton>> targets;
 };

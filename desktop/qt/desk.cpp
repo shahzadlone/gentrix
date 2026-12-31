@@ -280,7 +280,22 @@ public:
     }
 
     QPointer<SpaceDrop> spaceDrop;
-    bool reordering() const { return dragging && rect().contains(mapFromGlobal(pointer)); }
+    bool pointing() const
+    {
+        return (pressed && (!dragging || rect().contains(mapFromGlobal(pointer)))) ||
+               (choices && choices->pointing());
+    }
+
+    void revised(TabButton *tab)
+    {
+        // A new split or a departing pane can change the eventual input
+        // recipient without changing the tab button or its strip position.
+        activation.revoke(tab);
+        if (pressed == tab || anchor == tab) cancelDrag();
+        if (middle == tab) middle.clear();
+        if (priorClick == tab) priorClick.clear();
+        if (choices && choices->isVisible()) choices->revised(tab);
+    }
 
     QList<TabButton *> ordered() const
     {
@@ -1082,7 +1097,8 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
                     strip->setLegends(labels, held);
             },
             [tabs] { return tabs->ordered(); },
-            [tabs] { return tabs->reordering(); }
+            [tabs] { return tabs->pointing(); },
+            [tabs](TabButton *tab) { tabs->revised(tab); }
         }, directory);
     } else {
         auto *warning = new QLabel;

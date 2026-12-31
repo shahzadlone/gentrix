@@ -1951,6 +1951,24 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual([self.cli('capture', pane) for pane in tabs], ['draftsafe'] + [''] * 5)
         self.assertEqual(self.status(tabs[0])['grants']['writer']['generation'], '1')
 
+    def test_revised_splits_cancel_only_their_own_held_tab_choices(self):
+        tabs = [self.cli('open', '--', '/bin/cat') for _ in range(3)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--revised-tabs', *tabs], cwd=self.root, env=env, timeout=25, check=True)
+        current = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual([tab['root']['pane'] for tab in current], tabs)
+        self.assertEqual([tab['revision'] for tab in current], ['1', '5', '3'])
+        self.assertEqual(self.cli('capture', tabs[0]), 'draftsafe')
+        self.assertEqual(self.status(tabs[0])['grants']['writer']['generation'], '1')
+        for tab in current[1:]:
+            self.assertEqual(self.cli('capture', tab['root']['pane']), '')
+            for branch in tab['splits']:
+                pane = branch['target']['pane']
+                self.assertEqual(self.cli('capture', pane), '')
+                self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
+
     def test_moving_tabs_does_not_retarget_the_open_chooser(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

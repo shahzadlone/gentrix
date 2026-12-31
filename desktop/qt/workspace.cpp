@@ -2656,7 +2656,7 @@ private:
         // cold desk a first arrival must also revoke held launcher actions.
         const auto held = QApplication::mouseButtons();
         const bool passive = membershipOnly && held == Qt::LeftButton &&
-                             (strip.reordering() || list->pointing() || snapshot.contains("interrupted"));
+                             (strip.pointing() || list->pointing() || snapshot.contains("interrupted"));
         return fence.composing || QApplication::activeModalWidget() || QApplication::activePopupWidget() ||
                (held && !passive);
     }
@@ -3935,7 +3935,9 @@ private:
                         row->setIcon(page->button->icon());
                 });
             }
+            const bool revised = !page->revision.isEmpty() && tab["revision"] != page->revision;
             page->updateTree(tab, bindings, detailed, claimAll, select, plan, cold);
+            if (revised) strip.revised(page->button);
             if (id == recovered) {
                 page->requestWriters();
                 // Inserting the page into an empty stack can transiently
