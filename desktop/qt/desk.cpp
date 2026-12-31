@@ -182,7 +182,7 @@ public:
     TabButton *add(const QString &id, QWidget *page)
     {
         auto *tab = new TabButton(id, widget());
-        tab->describe(id.toHtmlEscaped(), "Arrows to explore, M for more tabs, Enter to open, Ctrl+Left or Ctrl+Right to move");
+        tab->describe(id.toHtmlEscaped(), "Arrows to explore, M for more tabs, release Enter or Space to open, Ctrl+Left or Ctrl+Right to move");
         tab->setCheckable(true);
         // A sole autoExclusive button can toggle itself off when a space
         // restores its active tab. A group keeps even one tab selected.
@@ -442,6 +442,8 @@ private:
         auto *tab = dynamic_cast<TabButton *>(object);
         if (!tab)
             return QScrollArea::eventFilter(object, event);
+        if (activation.filter(tab, pressed || middle ? nullptr : tab, event))
+            return true;
         if (middle == tab && (event->type() == QEvent::UngrabMouse || event->type() == QEvent::Hide ||
                               event->type() == QEvent::TouchCancel))
             middle.clear();
@@ -486,12 +488,6 @@ private:
             case Qt::Key_Backtab:
                 cancelDrag();
                 pages->currentWidget()->setFocus();
-                return true;
-            case Qt::Key_Return:
-            case Qt::Key_Enter:
-            case Qt::Key_Space:
-                if (!key->isAutoRepeat() && !pressed)
-                    tab->click();
                 return true;
             default: return false;
             }
@@ -876,6 +872,7 @@ private:
     QTimer conceal;
     QToolButton *before = new QToolButton(this), *after = new QToolButton(this), *edge = nullptr;
     QToolButton *more = new QToolButton(this);
+    TabActivation activation;
     QPointer<TabList> choices;
     QPointer<QWidget> revealed;
     QTimer relayout, scroll;

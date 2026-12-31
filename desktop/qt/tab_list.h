@@ -3,10 +3,68 @@
 #include "colors.h"
 #include "tab_button.h"
 #include <QHBoxLayout>
+#include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QListWidget>
 #include <QPointer>
 #include <QPushButton>
+#include <utility>
+
+// The focused strip button and the chooser use the same gesture. A position
+// or label may change during a press; the original button must still own it.
+class TabActivation {
+public:
+    void cancel() { pending.clear(); }
+
+    bool filter(QWidget *owner, QPushButton *choice, QEvent *event)
+    {
+        switch (event->type()) {
+        case QEvent::FocusOut:
+        case QEvent::WindowDeactivate:
+        case QEvent::WindowBlocked:
+            composing = false;
+            cancel();
+            return false;
+        case QEvent::InputMethod:
+            composing = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
+            cancel();
+            return false;
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+            cancel();
+            return false;
+        case QEvent::KeyPress:
+        case QEvent::KeyRelease:
+            break;
+        default:
+            return false;
+        }
+        const auto &key = *static_cast<QKeyEvent *>(event);
+        const bool press = event->type() == QEvent::KeyPress;
+        if (press && !key.isAutoRepeat()) cancel();
+        if (key.key() != Qt::Key_Return && key.key() != Qt::Key_Enter && key.key() != Qt::Key_Space)
+            return false;
+        event->accept();
+        if (key.isAutoRepeat()) return true;
+        const bool valid = choice && choice->isEnabled() && owner->hasFocus() && owner->isVisible() &&
+                           owner->window()->isActiveWindow() && !composing &&
+                           !(key.modifiers() & ~Qt::KeypadModifier) && !layoutCommit(key);
+        if (press) {
+            if (valid) {
+                pending = choice;
+                stroke = strokeId(key);
+            }
+        } else if (std::exchange(pending, {}) == choice && valid && stroke == strokeId(key)) {
+            choice->click();
+        }
+        return true;
+    }
+
+private:
+    QPointer<QPushButton> pending;
+    quint64 stroke = 0;
+    bool composing = false;
+};
 
 // An inline chooser rather than a popup: passive layout reconciliation must
 // continue while the user is reading. Keep row positions pinned until closed.
@@ -17,7 +75,7 @@ public:
     {
         setObjectName("moreTabsList");
         setAccessibleName("More tabs");
-        setAccessibleDescription(strip->accessibleDescription() + ". Enter opens the highlighted tab. Escape returns.");
+        setAccessibleDescription(strip->accessibleDescription() + ". Release Enter or Space to open the highlighted tab. Escape returns.");
         deskStyle(this, "QListWidget { border: 1px solid palette(link); background: palette(window); }"
                       "QListWidget::item { padding: 6px; } QListWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }"
                       "QListWidget::item:disabled { color: palette(shadow); }");
@@ -44,6 +102,8 @@ public:
                 setCurrentItem(item);
         }
         refreshBindings();
+        connect(this, &QListWidget::currentItemChanged, this, [this] { activation.cancel(); });
+        connect(this, &QListWidget::itemSelectionChanged, this, [this] { activation.cancel(); });
         connect(this, &QListWidget::itemClicked, this, &TabList::choose);
         place();
         show();
@@ -82,6 +142,22 @@ public:
     }
 
 protected:
+    bool event(QEvent *event) override
+    {
+        QPushButton *choice = nullptr;
+        if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
+            auto *item = currentItem();
+            if (item && item->isSelected() && !item->isHidden()) choice = target(item);
+        }
+        return activation.filter(this, choice, event) || QListWidget::event(event);
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        activation.cancel();
+        QListWidget::mousePressEvent(event);
+    }
+
     void focusOutEvent(QFocusEvent *event) override
     {
         QListWidget::focusOutEvent(event);
@@ -100,10 +176,6 @@ protected:
             else
                 strip->setFocus();
             break;
-        case Qt::Key_Return: case Qt::Key_Enter: case Qt::Key_Space:
-            if (!event->isAutoRepeat())
-                choose(currentItem());
-            break;
         default:
             QListWidget::keyPressEvent(event);
         }
@@ -121,6 +193,7 @@ private:
             button->click();
     }
 
+    TabActivation activation;
     QWidget *strip;
     QBoxLayout *tabs;
     QPointer<QWidget> origin;
