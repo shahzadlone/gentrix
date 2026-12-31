@@ -158,8 +158,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS|--wait-change] [--explain] [--instance BOOT KEEPER]\n\
-  gentrix wait-close TAB SECONDS [--instance BOOT KEEPER]\n\
-  gentrix wait-close --pane PANE|task:ID SECONDS [--target JSON] [--instance BOOT KEEPER]\n\
+  gentrix wait-close [--observe] TAB SECONDS [--instance BOOT KEEPER]\n\
+  gentrix wait-close [--observe] --pane PANE|task:ID SECONDS [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix output-cursor PANE [--target JSON] | wait-output PANE SECONDS --after CURSOR [--target JSON]\n\
   gentrix wait-output PANE SECONDS (--screen TEXT | --recent ROWS TEXT) [--physical] [--line] [--target JSON]\n\
   gentrix split PANE left|right|above|below REV [open options except --space]\n\
@@ -202,7 +202,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix history PANE [FRAME START COUNT] [--target JSON]\n\
   gentrix link PANE FRAME ROW COLUMN [--target JSON]  (inspect only; row -1 is the latest history row)\n\
   gentrix terminal PANE clear|clear-above|purge|reset  (shared effect; interactive review)\n\
-  gentrix capture PANE [--command|--output] | resize PANE COLS ROWS | wait PANE SECONDS [--exit] [--target JSON]\n\
+  gentrix capture PANE [--command|--output] | resize PANE COLS ROWS\n\
+  gentrix wait [--observe] PANE|task:ID SECONDS [--exit] [--target JSON] [--instance BOOT KEEPER]\n\
 Use a full pane ID or task:ID for PANE and ANCHOR. Open starts missing services. Closing never ends a job.";
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, USAGE)
@@ -477,6 +478,7 @@ fn run() -> io::Result<()> {
             | "footprint"
             | "cache"
             | "events"
+            | "wait"
             | "wait-close"
             | "recovery-history"
             | "recovery-find"
@@ -532,6 +534,10 @@ fn run() -> io::Result<()> {
             }),
         ),
         _ => (rest, None),
+    };
+    let (rest, observe_wait) = match (command.as_str(), rest) {
+        ("wait" | "wait-close", [flag, args @ ..]) if flag == "--observe" => (args, true),
+        _ => (rest, false),
     };
     let (rest, presentation) = match (command.as_str(), rest) {
         ("desk" | "tabs", [flag, args @ ..]) if flag == "--local-font" => {
@@ -842,7 +848,7 @@ fn run() -> io::Result<()> {
             }
         }
         ("events", args) => events::read(&mut client, args)?,
-        ("wait-close", args) => events::wait_close(&mut client, args)?,
+        ("wait-close", args) => events::wait_close(&mut client, args, observe_wait)?,
         ("tabs", []) => tabs::list(&mut client, tabs::Listing::Tabs, presentation)?,
         ("parked", []) => tabs::list(
             &mut client,
@@ -1292,13 +1298,26 @@ fn run() -> io::Result<()> {
                         } else {
                             client.wait(target, millis)?
                         };
-                        if s.exit.is_some() && (exit_only || s.eof) {
-                            println!("{}", serde_json::to_string(&s)?);
-                            break;
+                        if s.target != target {
+                            return Err(invalid());
                         }
-                        if start.elapsed() >= timeout {
+                        let observed = s.exit.is_some() && (exit_only || s.eof);
+                        if !observed && start.elapsed() < timeout {
+                            continue;
+                        }
+                        if observe_wait {
+                            let until = if exit_only { "exit" } else { "drain" };
+                            println!(
+                                "{}",
+                                serde_json::json!({"until":until,"observed":observed,"target":target,
+                                    "exit":s.exit,"eof":s.eof})
+                            );
+                        } else if observed {
+                            println!("{}", serde_json::to_string(&s)?);
+                        } else {
                             return Err(io::ErrorKind::TimedOut.into());
                         }
+                        break;
                     }
                 }
                 ("send" | "paste", []) | ("paste", [_]) => {

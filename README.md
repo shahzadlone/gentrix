@@ -313,6 +313,10 @@ For the focused pane, search Actions for **Recovery focus**, **Recovery folder**
 - `gentrix wait-close --pane PANE SECONDS` follows the pane across tab moves until a reviewed removal or its current tab’s End. Exit, EOF, Park and retiring an empty source tab do not count. Zero seconds checks the current snapshot. A missing ID or event gap is an error, not proof of closure.
 - Pin either close wait with `--instance BOOT KEEPER`. If a tab retires because its last pane moved, waiting for that tab’s End fails immediately. To follow the occupant instead, use `gentrix wait-close --pane task:ID SECONDS --target JSON` with the target from `address`. The pin is checked even if the pane was already removed. Labels are not accepted.
 
+Use `gentrix wait --observe task:ID SECONDS [--exit]`, `gentrix wait-close --observe --pane task:ID SECONDS` or `gentrix wait-close --observe TAB SECONDS` to get an observation even at the deadline. Check **`observed`**, not the command’s exit code: `false` means the condition wasn’t seen by the last check. Connection failure, a missing target, retirement and gaps remain errors. Without `--observe`, timeout remains an error too.
+
+The `until` field identifies `exit` (leader), `drain` (leader and output), `pane` (removal or End) or `tab` (End only). Process observations include the exact target, `exit` and `eof`, not the PID or control grants. Close observations identify the keeper, tab at the last observation, target for a pane and closing operation if observed. Append `--target JSON` to pin a task, then `--instance BOOT KEEPER` to pin any wait.
+
 **Wait for output** without taking a writer or changing the view:
 
 ```sh

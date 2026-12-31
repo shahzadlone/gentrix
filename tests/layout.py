@@ -1537,6 +1537,11 @@ while True: signal.pause()
         os.write(session, f'close {done}\n'.encode())
         self.assertEqual(proc.wait(timeout=4), 0)
         self.assertEqual(json.loads(wait.communicate(timeout=5)[0]), dict(tab=dest['id'], pane=done, closed=OP))
+        pin = ['--target', json.dumps(address['target'])]
+        self.assertEqual(json.loads(self.cli('wait-close', '--observe', '--pane', key, '0', *pin)),
+                         dict(until='pane', observed=True, target=address['target'], tab=dest['id'],
+                              instance=address['target']['instance'], operation=OP))
+        self.cli('wait-close', '--observe', '--pane', key, '0', '--target', json.dumps(tab['root']), failure='Stale')
         self.assertIsNone(self.status(live)['exit'])
         self.assertIsNone(self.status(target)['exit'])
         new = self.cli('split', target, 'right', '5', '--', '/bin/cat')
@@ -1560,11 +1565,24 @@ with open('release') as gate:
         try:
             result = json.loads(self.cli('wait', pane, '3', '--exit'))
             self.assertEqual((result['exit'], result['eof']), (7, False))
+            target = result['target']
+            owner = target['instance']
+            key = 'task:' + json.loads(self.cli('address', pane))['task']
+            pin = ['--target', json.dumps(target), '--instance', owner['boot'], owner['keeper']]
+            self.assertEqual(json.loads(self.cli('wait', '--observe', key, '0', '--exit', *pin)),
+                             dict(until='exit', observed=True, target=target, exit=7, eof=False))
+            self.assertEqual(json.loads(self.cli('wait', '--observe', key, '0', *pin)),
+                             dict(until='drain', observed=False, target=target, exit=7, eof=False))
+            self.cli('wait', '--observe', shell, '0', *pin, failure='Stale')
+            self.cli('wait', key, '0', *pin, failure='timed out')
+            self.assertEqual(json.loads(self.cli('wait-close', '--observe', tab['id'], '0')),
+                             dict(until='tab', observed=False, tab=tab['id'], instance=owner, target=None, operation=None))
             _, proc, _ = self.review(tab, pane, b'Busy', 'close-pane')
             self.assertNotEqual(proc.wait(timeout=3), 0)
         finally:
             os.write(fd, b'done\n')
-        self.cli('wait', pane, '3')
+        self.assertEqual(json.loads(self.cli('wait', '--observe', key, '3', *pin)),
+                         dict(until='drain', observed=True, target=target, exit=7, eof=True))
         self.assertEqual(self.cli('capture', pane), 'final bytes')
         self.assertEqual(self.tabs(), [tab])
         self.cli('wait-close', '--pane', pane, '0', failure='timed out')
@@ -1706,6 +1724,9 @@ while True: signal.pause()
         closed, _ = watcher.communicate(timeout=5)
         self.assertEqual(watcher.returncode, 0)
         self.assertEqual(json.loads(closed), dict(tab=tab['id'], end=self.tabs()[0]['end']))
+        self.assertEqual(json.loads(self.cli('wait-close', '--observe', tab['id'], '0')),
+                         dict(until='tab', observed=True, tab=tab['id'], instance=tab['root']['instance'],
+                              target=None, operation=json.loads(closed)['end']))
         scan = json.loads(self.cli('search-output', '--state', 'ended', data=b'final'))
         self.assertEqual(scan['scanned'], 2)
         ended, = scan['results']
@@ -1719,6 +1740,8 @@ while True: signal.pause()
         self.assertEqual(json.loads(out)['changed']['stops'],
                          [{'pane': left, 'state': 'requested'}, {'pane': right, 'state': 'exited'}])
         self.assertEqual(json.loads(self.cli('wait', left, '3'))['exit'], -15)
+        self.assertEqual(json.loads(self.cli('wait', '--observe', left, '0', '--exit')),
+                         dict(until='exit', observed=True, target=tab['root'], exit=-15, eof=True))
         self.assertEqual(self.status(right)['exit'], 23)
         self.assertEqual(self.cli('capture', right), 'final')
         address = json.loads(self.cli('address', right))

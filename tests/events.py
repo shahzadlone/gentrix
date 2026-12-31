@@ -564,6 +564,10 @@ assert os.read(0, 1) == b'q'
         self.cli('events', '--after', changes['resume'], failure='Stale')
         lost = self.cli('events', '--after', changes['resume'], '--explain', failure='Stale')
         self.assertEqual(json.loads(lost), {'refused': 'stale'})
+        owner = final['target']['instance']
+        for command, key in [('wait', pane), ('wait-close', tab)]:
+            stale = self.cli(command, '--observe', key, '0', '--instance', owner['boot'], keeper, failure='Stale')
+            self.assertEqual(json.loads(stale), {'refused': 'stale'})
         self.assertEqual(self.events()['snapshot']['programs'], [])
 
     def test_gents_reads_require_a_negotiated_installed_client(self):
@@ -943,6 +947,10 @@ raise SystemExit(13)
         self.assertEqual(out, b'')
         self.assertIn(b'retired', err)
         self.cli('wait-close', source, '0', *guard, failure='retired')
+        self.cli('wait-close', '--observe', source, '0', *guard, failure='retired')
+        self.cli('wait-close', '--observe', '3' * 32, '0', *guard, failure='Missing')
+        self.assertEqual(json.loads(self.cli('wait-close', '--observe', '--pane', moved, '0', *guard)),
+                         dict(until='pane', observed=False, target=target, instance=owner, tab=dest, operation=None))
         self.cli('wait-close', dest, '0', *guard, failure='timed out')
         self.cli('wait-close', '--pane', remaining, '0', *guard, failure='timed out')
         self.cli('wait-close', '3' * 32, '0', *guard, failure='Missing')

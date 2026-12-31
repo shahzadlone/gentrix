@@ -194,7 +194,7 @@ fn close_target(snapshot: &Observation, selection: Selector) -> io::Result<Targe
     .ok_or_else(missing)
 }
 
-pub fn wait_close(client: &mut Client, args: &[String]) -> io::Result<()> {
+pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Result<()> {
     let (filter, selection, secs) = match args {
         [tab, secs] => (
             Some(tab.parse::<TabId>().map_err(io::Error::other)?),
@@ -261,13 +261,16 @@ pub fn wait_close(client: &mut Client, args: &[String]) -> io::Result<()> {
     while end.is_none() {
         let remaining = timeout.saturating_sub(start.elapsed());
         if remaining.is_zero() {
+            if report {
+                break;
+            }
             return Err(io::ErrorKind::TimedOut.into());
         }
         let (cursor, events) = next(
             client,
             after,
             Some(remaining.as_millis().clamp(1, 5000) as u32),
-            false,
+            report,
         )?;
         after = cursor;
         for event in events {
@@ -304,7 +307,14 @@ pub fn wait_close(client: &mut Client, args: &[String]) -> io::Result<()> {
             }
         }
     }
-    if let Some(pane) = pane {
+    if report {
+        let until = if pane.is_some() { "pane" } else { "tab" };
+        println!(
+            "{}",
+            serde_json::json!({"until":until,"observed":end.is_some(),"target":target,
+                "instance":client.instance(),"tab":tab,"operation":end})
+        );
+    } else if let Some(pane) = pane {
         println!(
             "{}",
             serde_json::json!({"pane":pane,"tab":tab,"closed":end})
