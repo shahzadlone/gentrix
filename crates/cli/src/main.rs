@@ -87,6 +87,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix spaces --explain SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (both accept --instance BOOT KEEPER)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
+  gentrix project-discover PATH [--review NAME PIN] [--instance BOOT KEEPER]  (direct child checkout markers only)\n\
   gentrix files PROJECT_ID [--instance BOOT KEEPER]  (directory request on stdin; {} for root)\n\
   gentrix files-find PROJECT_ID [--instance BOOT KEEPER]  (query and hidden on stdin; file names only)\n\
   gentrix files-check PROJECT_ID [--instance BOOT KEEPER]  (path and version on stdin; metadata only)\n\
@@ -492,6 +493,7 @@ fn run() -> io::Result<()> {
             | "projects"
             | "checkout"
             | "project-review"
+            | "project-discover"
             | "project-add"
             | "processes"
             | "resources"
@@ -944,6 +946,9 @@ fn run() -> io::Result<()> {
         ("worktree-review", [id, pin]) => checkout::worktrees::run(&mut client, id, Some(pin))?,
         ("route", args) => config::routes::run(&mut client, args)?,
         ("project-review", [path]) => projects::review(&mut client, path)?,
+        ("project-discover", [path, options @ ..]) => {
+            projects::discover::run(&mut client, path, options)?
+        }
         ("project-add", [path, review, options @ ..]) => {
             projects::add(&mut client, path, review, options)?
         }

@@ -37,30 +37,33 @@ fn refusal(error: io::Error) -> Refusal {
     }
 }
 
-fn directory(path: &str) -> Result<(File, DirectoryIdentity), Refusal> {
+fn directory(path: &str) -> Result<File, Refusal> {
     if !valid(path) {
         return Err(Refusal::Invalid);
     }
-    let file = OpenOptions::new()
+    OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_PATH | libc::O_DIRECTORY)
         .open(path)
-        .map_err(refusal)?;
+        .map_err(refusal)
+}
+
+fn identity(file: &File) -> Result<DirectoryIdentity, Refusal> {
     let meta = file.metadata().map_err(refusal)?;
+    if !meta.is_dir() {
+        return Err(Refusal::Invalid);
+    }
     let birth = meta
         .created()
         .map_err(refusal)?
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Refusal::Unsupported)?;
-    Ok((
-        file,
-        DirectoryIdentity {
-            device: Revision(meta.dev()),
-            inode: Revision(meta.ino()),
-            created_secs: Revision(birth.as_secs()),
-            created_nanos: birth.subsec_nanos(),
-        },
-    ))
+    Ok(DirectoryIdentity {
+        device: Revision(meta.dev()),
+        inode: Revision(meta.ino()),
+        created_secs: Revision(birth.as_secs()),
+        created_nanos: birth.subsec_nanos(),
+    })
 }
 
 pub fn descriptor(file: &File) -> String {
@@ -80,8 +83,18 @@ fn resolved(file: &File) -> Result<String, Refusal> {
 }
 
 pub fn review(source: String) -> Result<(ProjectReview, DirectoryIdentity), Refusal> {
-    let (file, identity) = directory(&source)?;
-    let root = resolved(&file)?;
+    let file = directory(&source)?;
+    review_directory(source, &file)
+}
+
+// Discovery already holds a descriptor opened beneath the selected parent.
+// Do not resolve the child a second time through a possibly substituted link.
+pub fn review_directory(
+    source: String,
+    file: &File,
+) -> Result<(ProjectReview, DirectoryIdentity), Refusal> {
+    let identity = identity(file)?;
+    let root = resolved(file)?;
     let mut hash = Sha256::new();
     hash.update(b"gentrix.v1.project.review\0");
     hash.update(serde_json::to_vec(&(&source, &root, identity)).unwrap());
@@ -103,8 +116,8 @@ pub fn pin(project: &Project) -> Result<File, Refusal> {
 }
 
 pub fn pin_directory(root: &str, expected: DirectoryIdentity) -> Result<File, Refusal> {
-    let (file, identity) = directory(root)?;
-    if identity != expected || resolved(&file)? != root {
+    let file = directory(root)?;
+    if identity(&file)? != expected || resolved(&file)? != root {
         return Err(Refusal::Stale);
     }
     Ok(file)

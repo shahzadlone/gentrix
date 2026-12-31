@@ -1,3 +1,4 @@
+pub(super) mod discover;
 use super::*;
 use gentrix_local::project;
 use serde::Serializer;

@@ -1207,6 +1207,126 @@ class Projects(LocalDesk):
         (repo / '.git').chmod(0o777)
         self.cli('checkout', root_id, failure='Denied')
 
+    def test_discovery_reads_only_direct_markers_and_pins_the_review_not_the_name(self):
+        base = self.root / 'collections'
+        base.mkdir()
+        original = self.layout()
+        alias = self.root / 'alias'
+        alias.symlink_to(base)
+        main, linked = base / 'main', base / 'linked α'
+        (main / '.git').mkdir(parents=True)
+        linked.mkdir()
+        (linked / '.git').write_text('gitdir: private-marker-text')
+        setup = linked / 'setup.sh'
+        setup.write_text('#!/bin/sh\ntouch setup-ran\n')
+        setup.chmod(0o700)
+        (base / 'nested/deeper/.git').mkdir(parents=True)
+        (base / '.hidden/.git').mkdir(parents=True)
+        (base / 'unsupported\nname/.git').mkdir(parents=True)
+        os.makedirs(os.fsencode(base) + b'/raw-\xff/.git')
+        (base / 'symlink').symlink_to(main)
+        (base / 'indirect').mkdir()
+        (base / 'indirect/.git').symlink_to(main / '.git')
+        (base / 'pipe').mkdir()
+        os.mkfifo(base / 'pipe/.git')
+        saved = self.add(main)
+        def scan():
+            data = self.cli('project-discover', 'alias')
+            self.assertNotIn('private-marker-text', data)
+            return json.loads(data)
+        first = scan()
+        self.assertEqual((first['source'], first['root']), (str(alias), str(base)))
+        self.assertEqual((first['scanned'], first['skipped']), (9, 6))
+        row, known = first['candidates']
+        self.assertEqual((known['name'], known['marker'], known['state'], known['existing'], known['pin']),
+                         ('main', 'directory', 'saved', saved, None))
+        self.assertEqual((row['name'], row['marker'], row['state']), (linked.name, 'file', 'new'))
+        args = ('project-discover', alias, '--review', linked.name, row['pin'])
+        review = json.loads(self.cli(*args))
+        self.assertEqual(review, self.review(linked))
+        for name in [main.name, '../collections/' + linked.name, 'symlink', '.hidden', 'nested/deeper']:
+            self.cli('project-discover', alias, '--review', name, row['pin'], failure='Stale')
+        alias.unlink()
+        other = self.root / 'other'
+        (other / linked.name / '.git').mkdir(parents=True)
+        alias.symlink_to(other)
+        self.cli(*args, failure='Stale')
+        alias.unlink()
+        alias.symlink_to(base)
+        (linked / '.git').write_text('gitdir: changed')
+        self.cli(*args, failure='Stale')
+        new = scan()['candidates'][0]
+        fresh = (*args[:-1], new['pin'])
+        self.assertEqual(json.loads(self.cli(*fresh)), review)
+        moved = linked.rename(self.root / 'moved')
+        linked.symlink_to(moved)
+        self.cli(*fresh, failure='Stale')
+        linked.unlink()
+        linked.mkdir()
+        (linked / '.git').write_text('gitdir: changed')
+        self.cli(*fresh, failure='Stale')
+        self.cli('project-add', linked, review['review'], failure='Stale')
+        main.rename(base / 'renamed')
+        (main / '.git').mkdir(parents=True)
+        for conflict in scan()['candidates'][1:]:
+            self.assertEqual((conflict['state'], conflict['existing'], conflict['pin']), ('conflict', saved, None))
+        self.assertFalse((moved / 'setup-ran').exists() or (self.root / 'setup-ran').exists())
+        self.assertEqual([p['id'] for p in self.projects()], [saved])
+        self.assertEqual(self.layout(), original)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_discovery_limits_never_return_a_partial_list_or_an_adoption_token(self):
+        base = self.root / 'many'
+        base.mkdir()
+        self.assertEqual(json.loads(self.cli('project-discover', base))['candidates'], [])
+        for i in range(64):
+            (base / str(i) / '.git').mkdir(parents=True)
+        rows = json.loads(self.cli('project-discover', base))['candidates']
+        self.assertEqual({r['name'] for r in rows}, {str(i) for i in range(64)})
+        self.cli('project-add', base / rows[0]['name'], rows[0]['pin'], failure='Stale')
+        (base / 'overflow/.git').mkdir(parents=True)
+        self.assertEqual(json.loads(self.cli('project-discover', base, failure='Exhausted')), {'refused':'exhausted'})
+        (base / 'overflow/.git').rmdir()
+        for i in range(65, 8192):
+            (base / str(i)).touch()
+        self.assertEqual(json.loads(self.cli('project-discover', base))['scanned'], 8192)
+        (base / 'one more').touch()
+        self.assertEqual(json.loads(self.cli('project-discover', base, failure='Exhausted')), {'refused':'exhausted'})
+        self.assertEqual(self.projects(), [])
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_PRIVATE_MOUNTS') == '1', 'requires private user/mount namespaces')
+    def test_discovery_does_not_cross_a_child_or_marker_bind_mount(self):
+        if not self.private_mount_child(__file__):
+            return
+        base = self.root / 'base'
+        target = self.root / 'separate'
+        (target / '.git').mkdir(parents=True)
+        child, marker = base / 'child', base / 'other/.git'
+        child.mkdir(parents=True)
+        marker.mkdir(parents=True)
+        for mount in (child, marker):
+            sp.run(['mount', '--bind', target, mount], check=True)
+            self.addCleanup(sp.run, ['umount', mount], check=True)
+        result = json.loads(self.cli('project-discover', base))
+        self.assertEqual((result['candidates'], result['skipped']), ([], 2))
+
+    def test_discover_review_cancel_and_save_leave_the_active_terminal_alone(self):
+        folder = self.root / 'checkouts'
+        for child in ('a', 'b', 'c'):
+            (folder / child / '.git').mkdir(parents=True)
+        self.add(folder / 'a')
+        origin = self.cli('open', '--', '/bin/cat')
+        before = self.layout()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--discover-projects', origin, folder],
+               env=env, cwd=self.root, timeout=25, check=True)
+        self.assertEqual({p['root'] for p in self.projects()}, {str(folder / name) for name in ('a', 'b')})
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
     def test_review_adopt_alias_duplicate_names_and_durable_catalog(self):
         initial = self.layout()
         first = self.root / 'one/work'
@@ -1317,7 +1437,8 @@ class Projects(LocalDesk):
         layout = self.layout()
         instance = layout['instance']
         review = self.review(path)['review']
-        actions = [('projects',), ('project-review', path), ('project-add', path, review)]
+        actions = [('projects',), ('project-review', path), ('project-add', path, review),
+                   ('project-discover', path), ('project-discover', path, '--review', 'child', review)]
         for args in actions:
             self.cli(*args, '--instance', instance['boot'], '2' * 32, failure='Stale')
             self.cli(*args, '--instance', '2' * 32, instance['keeper'], failure='Stale')

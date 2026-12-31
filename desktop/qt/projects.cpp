@@ -82,6 +82,39 @@ struct Reply {
     QString refusal;
 };
 
+// Both sources offer a directory, never permission to register or launch it.
+// A changed selection or covering dialog also invalidates an in-flight review.
+class RootPicker final : public QDialog {
+public:
+    explicit RootPicker(QWidget *parent) : QDialog(parent)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        rows->setRootIsDecorated(false);
+        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        rows->installEventFilter(this);
+        review->setEnabled(false);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &RootPicker::changed);
+        connect(rows, &QTreeWidget::currentItemChanged, this, &RootPicker::changed);
+    }
+
+    void changed() { activation.cancel(); ++choice; }
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::WindowBlocked) changed();
+        return QDialog::event(event);
+    }
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        return (object == rows && activation.filter(object, event)) || QDialog::eventFilter(object, event);
+    }
+
+    QTreeWidget *rows = new QTreeWidget(this);
+    QPushButton *review = button("", "Review as project…");
+    ListActivation activation{this, rows, review};
+    quint64 choice = 0;
+};
+
 class ProjectsDialog final : public QDialog {
 public:
     ProjectsDialog(QWidget *parent, const QString &space, const QString &spaceName,
@@ -138,7 +171,9 @@ public:
         input->addWidget(path, 1);
         auto *browse = button("projectBrowse", "Browse…");
         input->addWidget(browse);
+        input->addWidget(discover);
         input->addWidget(review);
+        discover->setToolTip("Check direct child folders for a .git directory or file. No Git commands or setup.");
         fields->addLayout(input);
         preview->setObjectName("projectPreview");
         preview->setAccessibleName("Project review");
@@ -187,6 +222,7 @@ public:
         });
         connect(path, &QLineEdit::textChanged, this, &ProjectsDialog::invalidateReview);
         activation.bind(review, [this] { reviewPath(); });
+        activation.bind(discover, [this] { findCheckouts(); });
         activation.bind(save, [this] { adopt(); });
         connect(list, &QTreeWidget::currentItemChanged, this, &ProjectsDialog::selectionChanged);
         activation.bind(launch, [this, openShell = std::move(openShell)] {
@@ -440,37 +476,129 @@ public:
     }
 
 private:
+    QString absoluteInput() const
+    {
+        const auto input = path->text();
+        return input.startsWith('/') ? input : QDir::homePath() + '/' + input;
+    }
+
+    void findCheckouts()
+    {
+        invalidateReview();
+        const auto source = absoluteInput();
+        auto *picker = new RootPicker(this);
+        picker->setWindowTitle("Add project · Find checkouts");
+        picker->setObjectName("discoverProjects");
+        picker->resize(790, 460);
+        auto *box = new QVBoxLayout(picker);
+        auto *location = note("Checking direct children of " + visibleMessage(source));
+        box->addWidget(location);
+        box->addWidget(note("A .git marker is a hint, not a verified repository. No Git commands, setup or file contents."));
+        auto *rows = picker->rows;
+        rows->setObjectName("discoverRows");
+        rows->setAccessibleName("Possible checkouts in the chosen directory");
+        rows->setHeaderLabels({"Folder", ".git marker", "Catalog", "Saved project ID"});
+        box->addWidget(rows, 1);
+        auto *counts = note({});
+        box->addWidget(counts);
+        auto *state = note("Looking for checkout markers…");
+        state->setObjectName("discoverState");
+        box->addWidget(state);
+        auto *bar = new QHBoxLayout;
+        auto *close = button("discoverClose", "Cancel");
+        auto *choose = picker->review;
+        choose->setObjectName("discoverReview");
+        bar->addStretch();
+        bar->addWidget(close);
+        bar->addWidget(choose);
+        box->addLayout(bar);
+        connect(close, &QPushButton::clicked, picker, &QDialog::reject);
+        connect(path, &QLineEdit::textChanged, picker, [picker] { if (picker->isVisible()) picker->reject(); });
+        const auto selected = [rows] {
+            auto *item = rows->currentItem();
+            return item && item->isSelected() && !item->isHidden() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
+        };
+        connect(rows, &QTreeWidget::itemSelectionChanged, picker, [rows, choose, state, selected] {
+            const auto row = selected();
+            choose->setEnabled(rows->isEnabled() && !row["pin"].toString().isEmpty());
+            if (row.isEmpty()) state->setText("Select a folder to review.");
+            else if (row["state"] == "saved") state->setText("Already saved. Select this project in Projects.");
+            else if (row["state"] == "conflict") state->setText("The path or directory belongs to a different saved root. Check Projects.");
+            else state->setText("Review checks the same folder and marker again. Saving is separate.");
+        });
+        picker->activation.bind(choose, [this, picker, choose, rows, selected, state, source] {
+            const auto row = selected();
+            const auto pin = row["pin"].toString(), name = row["name"].toString();
+            if (pin.isEmpty() || !writable || source != absoluteInput()) return;
+            choose->setEnabled(false);
+            rows->setEnabled(false);
+            state->setText("Rechecking the selected folder and marker…");
+            fetch(picker, QStringList{"project-discover", source, "--review", name, pin} + guard,
+                  [this, picker, state, child = row["path"].toString(), requested = picker->choice](const QJsonObject &data) {
+                if (!picker->isVisible()) return;
+                if (requested != picker->choice || QApplication::activeModalWidget() != picker) {
+                    state->setText("Review interrupted. Cancel and find checkouts again.");
+                    return;
+                }
+                if (data["source"] != child || data["root"] != child || !data["existing"].isNull()) {
+                    state->setText("Folder or marker no longer verified. Cancel and find checkouts again.");
+                    return;
+                }
+                if (!acceptLayer(picker, this) || requested != picker->choice) return;
+                path->setText(child);
+                presentReview(child, data, {});
+                if (save->isEnabled()) preview->setFocus();
+            });
+        });
+        picker->open();
+        fetch(picker, QStringList{"project-discover", source} + guard,
+              [picker, location, rows, state, counts, source](const QJsonObject &data) {
+            if (!picker->isVisible()) return;
+            const auto root = data["root"].toString();
+            if (components(data["source"].toString()) != components(source) || !root.startsWith('/') || !data["candidates"].isArray()) {
+                state->setText(data["refused"] == "exhausted" ? "Over 8,192 entries or 64 candidates. No partial list shown. Choose a narrower folder."
+                    : "Cannot check this folder. Check the path and the original desk.");
+                return;
+            }
+            location->setText("Direct children of " + visibleMessage(root));
+            for (const auto &entry : data["candidates"].toArray()) {
+                auto row = entry.toObject();
+                const auto name = row["name"].toString();
+                const auto child = QDir(root).filePath(name);
+                if (!validRoot(child, name)) {
+                    rows->clear();
+                    state->setText("Invalid child directory. No partial list shown.");
+                    return;
+                }
+                row["path"] = child;
+                auto *item = new QTreeWidgetItem(rows, {visibleMessage(name), row["marker"].toString(), row["state"].toString(), row["existing"].toString()});
+                item->setData(0, Qt::UserRole, row);
+                item->setToolTip(0, visibleMessage(child));
+            }
+            counts->setText(QString("%1 entries · %2 candidates · %3 skipped (hidden, linked or unsupported)")
+                            .arg(data["scanned"].toInt()).arg(rows->topLevelItemCount()).arg(data["skipped"].toInt()));
+            rows->setCurrentItem(nullptr);
+            state->setText(rows->topLevelItemCount() ? "Select a folder to review." : "No eligible checkout markers in these direct children.");
+            if (QApplication::activeModalWidget() == picker && rows->topLevelItemCount()) rows->setFocus();
+        });
+    }
+
     void listWorktrees()
     {
         const auto id = selectedId();
         if (!validId(id))
             return;
         const auto root = list->currentItem()->text(1);
-        class Worktrees final : public QDialog {
-        public:
-            using QDialog::QDialog;
-            ButtonActivation activation{this};
-            quint64 choice = 0;
-            bool event(QEvent *event) override
-            {
-                if (event->type() == QEvent::WindowBlocked) ++choice;
-                return QDialog::event(event);
-            }
-        };
-        auto *dialog = new Worktrees(this);
-        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        auto *dialog = new RootPicker(this);
         dialog->setWindowTitle("Projects · Existing worktrees");
         dialog->setObjectName("worktreesDialog");
         dialog->resize(900, 530);
         auto *box = new QVBoxLayout(dialog);
         box->addWidget(note("Registered worktrees for " + visibleMessage(root)));
-        auto *rows = new QTreeWidget;
+        auto *rows = dialog->rows;
         rows->setObjectName("worktreeRows");
         rows->setAccessibleName("Git worktrees registered with this repository");
         rows->setHeaderLabels({"Location", "Directory", "Registration", "Branch", "Root"});
-        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-        rows->setRootIsDecorated(false);
         box->addWidget(rows, 2);
         auto *detail = new QPlainTextEdit;
         detail->setReadOnly(true);
@@ -483,21 +611,15 @@ private:
         state->setObjectName("worktreeState");
         box->addWidget(state);
         auto *bar = new QHBoxLayout;
-        auto *reviewRoot = button("worktreeReview", "Review as project…");
-        reviewRoot->setEnabled(false);
+        auto *reviewRoot = dialog->review;
+        reviewRoot->setObjectName("worktreeReview");
         auto *close = button("worktreeClose", "Close");
         bar->addStretch();
         bar->addWidget(close);
         bar->addWidget(reviewRoot);
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
-        const auto changed = [dialog] {
-            dialog->activation.cancel();
-            ++dialog->choice;
-        };
-        connect(list, &QTreeWidget::itemSelectionChanged, dialog, changed);
-        connect(rows, &QTreeWidget::itemSelectionChanged, dialog, changed);
-        connect(rows, &QTreeWidget::currentItemChanged, dialog, changed);
+        connect(list, &QTreeWidget::itemSelectionChanged, dialog, &RootPicker::changed);
         connect(rows, &QTreeWidget::itemSelectionChanged, dialog, [this, rows, detail, state, reviewRoot] {
             const auto *item = rows->currentItem();
             const auto row = item && item->isSelected() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
@@ -747,6 +869,7 @@ private:
         preview->clear();
         save->setEnabled(false);
         review->setEnabled(!path->text().isEmpty() && !path->text().contains(QChar::Null));
+        discover->setEnabled(writable && review->isEnabled());
         status->setText("Review the directory before saving.");
     }
 
@@ -755,8 +878,7 @@ private:
         invalidateReview();
         review->setEnabled(false);
         status->setText("Checking the directory…");
-        const auto input = path->text();
-        const auto source = input.startsWith('/') ? input : QDir::homePath() + '/' + input;
+        const auto source = absoluteInput();
         run({"project-review", source}, [this, source](const Reply &reply) {
             review->setEnabled(true);
             presentReview(source, reply.success ? QJsonDocument::fromJson(reply.output).object() : QJsonObject(), reply.detail);
@@ -884,6 +1006,7 @@ private:
     QLabel *status = note({});
     QPushButton *refresh = button("projectsRefresh", "Refresh");
     QPushButton *add = button("projectAdd", "Add project");
+    QPushButton *discover = button("projectDiscover", "Find checkouts…");
     QPushButton *review = button("projectReview", "Review");
     QPushButton *save = button("projectSave", "Save project");
     QPushButton *checkout = button("projectCheckout", "Inspect checkout…");

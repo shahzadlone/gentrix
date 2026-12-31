@@ -21002,6 +21002,88 @@ private slots:
         QVERIFY(origin->isVisible() && origin->toPlainText().contains("private draft"));
     }
 
+    void discoverProjects()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1270, 725);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *projects = desk->findChild<QPushButton *>("projects");
+        QTRY_VERIFY(projects->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        projects->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "projectsDialog");
+        auto *dialog = modal();
+        auto *path = dialog->findChild<QLineEdit *>("projectPath");
+        auto *save = dialog->findChild<QPushButton *>("projectSave");
+        auto *add = dialog->findChild<QPushButton *>("projectAdd");
+        auto *find = dialog->findChild<QPushButton *>("projectDiscover");
+        auto *projectsList = dialog->findChild<QTreeWidget *>("projectList");
+        QTRY_COMPARE(projectsList->topLevelItemCount(), 1);
+        add->click();
+        QVERIFY(!find->isEnabled());
+        path->setText("checkouts");
+        dialog->findChild<QPushButton *>("projectReview")->click();
+        QTRY_VERIFY(save->isEnabled());
+        for (int pass : {0, 1, 2, 3}) {
+            find->click();
+            auto *picker = modal();
+            QVERIFY(picker && picker->objectName() == "discoverProjects" && !save->isEnabled());
+            auto *rows = picker->findChild<QTreeWidget *>("discoverRows");
+            auto *choose = picker->findChild<QPushButton *>("discoverReview");
+            auto *state = picker->findChild<QLabel *>("discoverState");
+            QTRY_COMPARE(rows->topLevelItemCount(), 3);
+            QVERIFY(!choose->isEnabled() && rows->selectedItems().isEmpty());
+            QTest::keyClick(rows, Qt::Key_Home);
+            QVERIFY(!choose->isEnabled() && state->text().contains("Already saved"));
+            QTest::keyClick(rows, Qt::Key_Down);
+            QVERIFY(choose->isEnabled() && rows->currentItem()->text(0) == "b");
+            QTest::keyPress(rows, Qt::Key_Return);
+            QTest::keyClick(rows, Qt::Key_Down);
+            QTest::keyClick(rows, Qt::Key_Up);
+            QTest::keyRelease(rows, Qt::Key_Return);
+            QVERIFY(modal() == picker && choose->isEnabled() && !holdClient(qApp, "project-discover"));
+            if (pass == 0) {
+                QTest::keyClick(rows, Qt::Key_Escape);
+            } else if (pass == 1) {
+                QDir marker(panes[2] + "/b");
+                QVERIFY(marker.rename(".git", "old"));
+                QVERIFY(marker.mkdir(".git"));
+                choose->click();
+                QTRY_VERIFY(state->text().contains("no longer verified"));
+                QTest::keyClick(picker, Qt::Key_Escape);
+            } else if (pass == 2) {
+                choose->click();
+                QVERIFY(holdClient(qApp, "project-discover"));
+                rows->setCurrentItem(rows->topLevelItem(2));
+                rows->setCurrentItem(rows->topLevelItem(1));
+                QTRY_VERIFY(state->text().contains("interrupted"));
+                QTest::keyClick(picker, Qt::Key_Escape);
+            } else {
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(picker->grab().save(capture + ".discover.png", "PNG"));
+                QTest::keyClick(rows, Qt::Key_Return);
+            }
+            QTRY_COMPARE(modal(), dialog);
+            QCOMPARE(path->text(), pass == 3 ? panes[2] + "/b" : QString("checkouts"));
+            QCOMPARE(save->isEnabled(), pass == 3);
+            QCOMPARE(projectsList->topLevelItemCount(), 1);
+        }
+        QTest::keyClick(save, Qt::Key_Space);
+        QTRY_COMPARE(projectsList->topLevelItemCount(), 2);
+        QCOMPARE(projectsList->currentItem()->text(1), panes[2] + "/b");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void projectAdoption()
     {
         auto desk = makeDesk({}, false);
@@ -25203,6 +25285,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "refreshProjects"});
     if (test.panes.size() == 4 && test.panes.first() == "--worktrees")
         return QTest::qExec(&test, QStringList{app.applicationName(), "registeredWorktrees"});
+    if (test.panes.size() == 3 && test.panes.first() == "--discover-projects")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "discoverProjects"});
     if (test.panes.size() == 2 && test.panes.first() == "--projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectAdoption"});
     if ((test.panes.size() == 1 || test.panes.size() == 3) && test.panes.first() == "--space-launcher")
