@@ -1487,7 +1487,7 @@ Ticket locate(const QJsonObject &layout, const QString &pane)
 // currentWidget(), including while parked terminals remain cached.
 class SpaceLauncher final : public QScrollArea {
 public:
-    explicit SpaceLauncher(QStackedWidget *pages) : QScrollArea(pages)
+    explicit SpaceLauncher(QStackedWidget *pages) : QScrollArea(pages), activation(pages->window())
     {
         setObjectName("spaceLauncher");
         setAccessibleName("Empty space launcher");
@@ -1551,6 +1551,9 @@ public:
 
     void display(const QString &space, const QString &message, bool writable, bool hostAllowed, bool hasHolds)
     {
+        // The same widgets serve several empty spaces. Even returning to
+        // the original one is a new visit, not a continuation of a press.
+        activation.cancel();
         title->setAccessibleName(cold && !cold->isHidden() ? "Live · " + space : space);
         title->setToolTip(space.toHtmlEscaped());
         hint->setText(message);
@@ -1566,6 +1569,7 @@ public:
         fit();
     }
 
+    ButtonActivation activation;
     QPushButton *repair = action("launcherSettings", "Open Settings…", "Review the profile and workspace defaults");
     QPushButton *shell = action("launcherShell", "Plain shell at Home", "Start a new Host shell in your home directory in this space");
     QPushButton *folder = action("launcherFolder", "Choose folder…", "Review a directory for a new Host shell in this space");
@@ -2939,16 +2943,9 @@ private:
         if (!launcher) {
             launcher = new SpaceLauncher(pages);
             const auto bind = [this](QPushButton *button, auto invoke) {
-                connect(button, &QPushButton::pressed, this, [this] {
-                    launchSpace = currentSpace;
-                    launchRevision = revision;
-                });
-                connect(button, &QPushButton::clicked, this, [this, button, invoke] {
-                    if (!button->isVisible() || !button->isEnabled() || busy || fence.composing ||
-                        QApplication::activeModalWidget() || !byId.isEmpty() ||
-                        currentSpace != launchSpace || revision != launchRevision)
-                        return;
-                    invoke();
+                launcher->activation.bind(button, [this, invoke] {
+                    if (!busy && !fence.composing && !QApplication::activePopupWidget() && byId.isEmpty())
+                        invoke();
                 });
             };
             if (settings)
@@ -4136,8 +4133,6 @@ private:
     QLabel *notice, *profileWarning;
     SpaceLauncher *launcher = nullptr;
     bool hostAllowed = false;
-    QString launchSpace;
-    quint64 launchRevision = 0;
     std::function<void()> reloadProfile;
     QPointer<ProjectInspector> panel;
     QPushButton *inspectorChoice = nullptr;
