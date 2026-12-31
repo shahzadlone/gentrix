@@ -2894,6 +2894,22 @@ with open('typed', 'wb', buffering=0) as record:
                               palette_next='alt+down', palette_previous='alt+up', activity_next='ctrl+k'))
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
 
+    def test_activity_refresh_preserves_latest_reading_but_never_an_old_action(self):
+        self.cli('open', '--', '/bin/cat')
+        space = self.cli('space-new', 'Group')
+        panes = [self.cli('open', '--space', space, '--', '/bin/cat') for _ in range(24)]
+        choice = json.loads(self.cli('address', panes[2]))
+        before = self.status(panes[2])
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--activity-place', space, choice['task'], choice['tab']],
+               cwd=self.root, env=env, timeout=25, check=True)
+        held, = json.loads(self.cli('parked'))['layout']['tabs']
+        self.assertEqual(held['id'], choice['tab'])
+        self.assertEqual(self.status(panes[2]), before)
+        self.assertEqual(self.cli('capture', panes[2]), '')
+
     def test_activity_wait_pins_the_job_and_separates_exit_drain_close_and_cancel(self):
         import shlex
         from layout import Layout

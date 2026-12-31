@@ -4,6 +4,7 @@
 #include "recovery.h"
 #include "watch.h"
 #include "task_wait.h"
+#include "tree_place.h"
 
 #include "desk.h"
 #include "fetch.h"
@@ -294,6 +295,8 @@ public:
         rows->setObjectName("activityRows");
         rows->setAccessibleName(recovery ? "Interrupted tasks across local spaces" : "Local programs grouped by leader exit and output");
         rows->setHeaderLabels({"Leader", "Output", "Placement", "Space", "Task", "Tab"});
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setRootIsDecorated(false);
         rows->setUniformRowHeights(true);
         rows->header()->setStretchLastSection(false);
@@ -312,6 +315,7 @@ public:
         box->addWidget(note);
         auto *actions = new QHBoxLayout;
         refresh->setObjectName("activityRefresh");
+        refresh->setToolTip("Refresh the original desk · F5 in the filter or list");
         copy->setObjectName("activityCopy");
         observer->setObjectName("activityObserver");
         observer->setToolTip("View the selected task in a separate read-only window");
@@ -386,6 +390,10 @@ private:
             return QDialog::eventFilter(object, event);
         const auto *key = static_cast<QKeyEvent *>(event);
         if (layoutCommit(*key)) return false;
+        if (key->key() == Qt::Key_F5 && !key->modifiers()) {
+            if (!key->isAutoRepeat()) refresh->click();
+            return true;
+        }
         if (object == rows && key->matches(QKeySequence::Copy)) {
             if (!key->isAutoRepeat()) copy->click();
             return true;
@@ -411,30 +419,34 @@ private:
 
     void read()
     {
-        // Only the first snapshot may choose a default. A cleared selection
-        // must survive refresh, even when Qt still has a current index.
-        if (loaded) {
-            const auto *item = current();
-            selected = item ? item->ticket : Ticket{};
-        }
-        loaded = false;
+        stale = true;
         refresh->setEnabled(false);
         watch->setEnabled(false);
-        rows->clear();
-        describe();
         if (dismiss) dismiss->setEnabled(false);
-        counts->setText("Reading local program activity…");
+        describe();
+        counts->setText(loaded ? "Refreshing · Previous snapshot for reading only." : "Reading local program activity…");
         fetch(this, {"events", "--instance", instance["boot"].toString(), instance["keeper"].toString()}, [this](const QJsonObject &data) {
             refresh->setEnabled(true);
-            loaded = populate(data["snapshot"].toObject());
-            if (!loaded) {
-                counts->setText("Local activity unavailable");
-                preview->setPlainText("Could not verify a snapshot of this local desk. It may be offline or replaced.");
+            // Capture at publication: a later scroll, filter or deliberate
+            // deselection during the read supersedes the initial position.
+            const auto place = TreePlace::capture(rows);
+            const auto *item = current();
+            const auto choice = item ? item->ticket : Ticket{};
+            const bool preserve = loaded;
+            const QSignalBlocker block(rows);
+            if (!populate(data["snapshot"].toObject())) {
+                counts->setText(loaded ? "Refresh failed · Previous snapshot for reading only. Try Refresh again."
+                                       : "Local activity unavailable");
+                if (!loaded) preview->setPlainText("Could not verify a snapshot of this local desk. It may be offline or replaced.");
+                announce(counts, counts->text());
                 return;
             }
+            loaded = true;
+            stale = false;
             resume = data["resume"].toString();
             watch->setEnabled(!resume.isEmpty());
-            filter(selected ? &*selected : nullptr);
+            filter(preserve ? &choice : nullptr);
+            place.restore(rows);
         });
     }
 
@@ -502,6 +514,7 @@ private:
         }
         if (!programs.isEmpty() || !tasks.isEmpty())
             return false;
+        rows->clear();
         for (auto &group : groups)
             rows->addTopLevelItems(group.takeChildren());
         return true;
@@ -525,44 +538,49 @@ private:
                      (item->group == Unavailable && item->interrupted["exit"].isDouble());
             draining += item->group == ExitedOpen;
         }
-        if (recovery) {
+        // Keep the refresh or failure notice visible while filtering.
+        if (!stale && recovery) {
             dismiss->setEnabled(text.isEmpty() && shown);
             counts->setText(QString("Affected tasks: %1 of %2 · No exit observed: %3 · Exit observed: %4")
                                 .arg(shown).arg(rows->topLevelItemCount()).arg(shown - exits).arg(exits));
-        } else {
+        } else if (!stale) {
             counts->setText(QString("Programs: %1 of %2 · Leader exits: %3 · Output still open after exit: %4 · No exit observed: %5")
                                 .arg(shown).arg(rows->topLevelItemCount()).arg(exits).arg(draining).arg(shown - exits));
         }
         hasMatches = shown != 0;
         rows->setCurrentItem(match);
         describe();
-        if (pin && !pin->task.isEmpty() && !match && shown)
-            preview->setPlainText("The previous selection changed or is no longer visible. Select a program to continue.");
+        if (pin && !pin->task.isEmpty() && !match) {
+            const QString lost = "The previous selection changed or is no longer visible.";
+            if (shown) preview->setPlainText(lost + " Select a program to continue.");
+            announce(counts, lost);
+        }
     }
 
     void describe()
     {
         activation.cancel();
         const auto *item = current();
-        copy->setEnabled(item);
+        const bool verified = item && !stale;
+        copy->setEnabled(verified);
         const bool lost = item && item->group == Unavailable;
-        reports->setEnabled(loaded && item && !lost);
-        wait->setEnabled(!recovery && item && !lost);
+        reports->setEnabled(verified && !lost);
+        wait->setEnabled(!recovery && verified && !lost);
         // Saved references survive the terminal owner. They do not attest
         // to the identity of a program that wrote to this terminal.
-        linked->setEnabled(item);
-        go->setEnabled(item && item->active);
+        linked->setEnabled(verified);
+        go->setEnabled(verified && item->active);
         observer->setEnabled(go->isEnabled() && !lost);
         observer->setVisible(!recovery && (!item || (item->active && !lost)));
         output->setText(lost ? "Recovery details…" : "Retained output…");
         output->setVisible(item && (!item->active || lost));
-        output->setEnabled(loaded && item && (!item->active || lost));
-        emergency->setEnabled(loaded && item && item->stoppable);
+        output->setEnabled(verified && (!item->active || lost));
+        emergency->setEnabled(verified && item->stoppable);
         if (!loaded)
             preview->clear();
-        else if (item)
-            preview->setPlainText(item->details);
-        else if (rows->topLevelItemCount()) {
+        else if (item) {
+            if (preview->toPlainText() != item->details) preview->setPlainText(item->details);
+        } else if (rows->topLevelItemCount()) {
             preview->setPlainText(hasMatches ? "Select a program to continue." : "No matching local programs.");
         } else
             preview->setPlainText(recovery ? "No interrupted tasks in this snapshot." : "No local programs in this snapshot.");
@@ -571,8 +589,7 @@ private:
     const QJsonObject instance;
     const bool recovery;
     QPushButton *dismiss = nullptr;
-    std::optional<Ticket> selected;
-    bool loaded = false, hasMatches = false;
+    bool loaded = false, stale = true, hasMatches = false;
     QLineEdit *query = new QLineEdit;
     QLabel *counts = new QLabel;
     QTreeWidget *rows = new QTreeWidget;

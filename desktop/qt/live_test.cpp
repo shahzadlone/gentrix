@@ -15883,6 +15883,109 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("keys-returned"));
     }
 
+    void activityPlace()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1740, 750);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *activity = desk->findChild<QPushButton *>("openActivity");
+        QTRY_VERIFY(activity->isVisible() && activity->isEnabled());
+        QTest::mouseClick(activity, Qt::LeftButton);
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "taskActivity");
+        auto *query = dialog->findChild<QLineEdit *>("activityQuery");
+        auto *rows = dialog->findChild<QTreeWidget *>("activityRows");
+        auto *refresh = dialog->findChild<QPushButton *>("activityRefresh");
+        auto *counts = dialog->findChild<QLabel *>("activityCounts");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("activityPreview");
+        auto *jump = dialog->findChild<QPushButton *>("activityJump");
+        auto *wait = dialog->findChild<QPushButton *>("activityWait");
+        auto *copy = dialog->findChild<QPushButton *>("activityCopy");
+        auto *watch = dialog->findChild<QPushButton *>("activityWatchOpen");
+        QTRY_VERIFY(query->hasFocus() && wait->isEnabled() && rows->topLevelItemCount() == 25);
+        auto issue = [](QStringList args) {
+            QProcess tool;
+            const auto cli = QCoreApplication::applicationDirPath() + "/gentrix";
+            tool.start(cli, args);
+            QVERIFY(tool.waitForFinished(3000) && !tool.exitCode());
+            if (args.first() == "open") {
+                // Exit and drain move this arrival ahead of the running group.
+                const auto pane = QString::fromUtf8(tool.readAllStandardOutput()).trimmed();
+                tool.start(cli, {"wait", pane, "2"});
+                QVERIFY(tool.waitForFinished(3000) && !tool.exitCode());
+            }
+        };
+        issue({"open", "--space", panes[1], "--", "/bin/true"});
+        QInputMethodEvent composing("先", {}), end;
+        QApplication::sendEvent(query, &composing);
+        QTest::keyClick(query, Qt::Key_F5);
+        QVERIFY(refresh->isEnabled());
+        QApplication::sendEvent(query, &end);
+        QTest::keyClick(query, Qt::Key_F5);
+        QVERIFY(!refresh->isEnabled() && !jump->isEnabled() && !wait->isEnabled() && !watch->isEnabled());
+        query->setText("Group");
+        query->setSelection(4, -3);
+        auto *chosen = rows->topLevelItem(3);
+        rows->setCurrentItem(chosen);
+        const auto task = chosen->data(0, Qt::UserRole);
+        QCOMPARE(task.toString(), panes[2]);
+        auto *reading = rows->topLevelItem(11);
+        rows->scrollToItem(reading, QAbstractItemView::PositionAtTop);
+        auto *bar = rows->verticalScrollBar();
+        bar->setValue(bar->value() + 5);
+        const auto place = TreePlace::capture(rows);
+        QCOMPARE(place.key, reading->data(0, Qt::UserRole));
+        QCOMPARE(place.offset, 5);
+        QVERIFY(!wait->isEnabled() && !copy->isEnabled() && preview->toPlainText().contains(panes[2]));
+        QTest::keyPress(query, Qt::Key_Return);
+        QTRY_VERIFY(refresh->isEnabled() && rows->topLevelItemCount() == 26);
+        QTest::keyRelease(query, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QCOMPARE(rows->currentItem()->data(0, Qt::UserRole), task);
+        QCOMPARE(rows->indexOfTopLevelItem(rows->currentItem()), 4);
+        QCOMPARE(TreePlace::capture(rows).key, place.key);
+        QCOMPARE(TreePlace::capture(rows).offset, place.offset);
+        QVERIFY(query->hasFocus() && query->cursorPosition() == 1 && query->selectedText() == "rou");
+        QVERIFY(jump->isEnabled() && wait->isEnabled() && watch->isEnabled());
+        rows->setFocus();
+        preview->selectAll();
+        const auto evidence = preview->textCursor().selectedText();
+        QTest::keyPress(rows, Qt::Key_Return);
+        QTest::keyClick(rows, Qt::Key_F5);
+        int torn = 0;
+        for (auto *reader : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (reader->arguments().mid(0, 2) == QStringList{"events", "--instance"} && reader->state() != QProcess::NotRunning) {
+                reader->closeReadChannel(QProcess::StandardOutput);
+                ++torn;
+            }
+        }
+        QCOMPARE(torn, 1);
+        QTRY_VERIFY(refresh->isEnabled() && counts->text().contains("Refresh failed"));
+        QTest::keyRelease(rows, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QCOMPARE(preview->textCursor().selectedText(), evidence);
+        QCOMPARE(rows->currentItem()->data(0, Qt::UserRole), task);
+        QVERIFY(!copy->isEnabled() && !jump->isEnabled() && !watch->isEnabled() && !wait->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".activity-retry.png", "PNG"));
+        query->setText(panes[2]);
+        QVERIFY(counts->text().contains("Refresh failed") && !wait->isEnabled());
+        issue({"park", panes[3], "1", "unlimited"});
+        QTest::keyClick(rows, Qt::Key_F5);
+        QTRY_VERIFY(refresh->isEnabled() && watch->isEnabled());
+        QVERIFY(rows->hasFocus() && !rows->currentItem() && !jump->isEnabled() && !wait->isEnabled());
+        QVERIFY(preview->toPlainText().contains("previous selection changed"));
+        query->setFocus();
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(wait->isEnabled() && !jump->isEnabled() && rows->currentItem()->text(2) == "Parked");
+        rows->clearSelection();
+        QTest::keyClick(rows, Qt::Key_F5);
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(!rows->currentItem() && !wait->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Escape);
+    }
+
     void activityWait()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -23674,6 +23777,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "splitShares"});
     if (test.panes.size() == 2 && test.panes.first() == "--lists")
         return QTest::qExec(&test, QStringList{app.applicationName(), "scopedListNavigation"});
+    if (test.panes.size() == 4 && test.panes.first() == "--activity-place")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "activityPlace"});
     if (test.panes.size() == 4 && test.panes.first() == "--activity-wait")
         return QTest::qExec(&test, QStringList{app.applicationName(), "activityWait"});
     if (test.panes.size() == 2 && test.panes.first() == "--watch-activity")
