@@ -1788,10 +1788,7 @@ public:
                         windowNames(true), this->fence.keys->listKeys("search"),
                         [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedMap,
                         [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab, SearchFilter selection) {
-                const auto layout = snapshot["layout"].toObject();
-                if (busy || locate(layout, target.pane()) != target || !layout["tabs"].toArray().contains(tab)) return false;
-                reviewHolds(dialog, {target, std::move(selection)});
-                return true;
+                return reviewOriginalHold(dialog, target, tab, std::move(selection));
             }, [this](Ticket ticket, SearchFilter selection) {
                 travel({std::move(ticket), std::move(selection)}, Direction::Jump);
             });
@@ -1979,7 +1976,9 @@ public:
             }
             openActivity(activity->window(), instance, this->fence.keys->listKeys("activity"), [this](Ticket ticket) {
                 travel({std::move(ticket), filter}, Direction::Jump);
-            }, std::move(control), std::move(dismiss));
+            }, std::move(control), [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab) {
+                return reviewOriginalHold(dialog, target, tab, filter);
+            }, std::move(dismiss));
         };
         connect(activity, &QPushButton::clicked, this, [inspect] { inspect(false); });
         connect(interruptions, &QPushButton::clicked, this, [inspect] { inspect(true); });
@@ -3309,6 +3308,16 @@ private:
         }
         remember();
         last->setEnabled(previousTask());
+    }
+
+    bool reviewOriginalHold(QDialog *dialog, const Ticket &target, const QJsonObject &tab, SearchFilter selection)
+    {
+        // Search and Activity may have read a newer layout while this desk
+        // deferred reconciliation behind the modal. Never borrow its twin.
+        const auto layout = snapshot["layout"].toObject();
+        if (busy || locate(layout, target.pane()) != target || !layout["tabs"].toArray().contains(tab)) return false;
+        reviewHolds(dialog, {target, std::move(selection)});
+        return true;
     }
 
     void reviewHolds(QWidget *parent, const Visit &reviewed)

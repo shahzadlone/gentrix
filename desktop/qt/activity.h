@@ -10,6 +10,7 @@ inline bool interruptedWork(const QJsonObject &program)
 }
 
 using DismissInterruptions = std::function<void(const QStringList &runs)>;
+using ActivityHold = std::function<bool(QDialog *, const Ticket &, const QJsonObject &)>;
 void openActivity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys,
                   std::function<void(Ticket)> jump, std::function<QWidget *(const Ticket &)> control,
-                  DismissInterruptions dismiss);
+                  ActivityHold review, DismissInterruptions dismiss);

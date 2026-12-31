@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "activity.h"
 #include "park.h"
+#include "shelf.h"
 #include "recovery.h"
 #include "watch.h"
 #include "task_wait.h"
@@ -40,7 +41,8 @@ public:
         : ticket(std::move(route)), active(!tab.contains("operation") && !tab["end"].isString() && !tab["hold"].isObject()),
           interrupted(program["ownerLoss"].isObject() ? program : QJsonObject{}),
           stoppable(interrupted.isEmpty() && !tab.contains("operation") && !tab["end"].isString() && program["exit"].isNull() && !program["eof"].toBool()),
-          hold(tab["hold"].toObject()["operation"].toString())
+          hold(tab["end"].isString() ? QString() : tab["hold"].toObject()["operation"].toString()),
+          heldTab(hold.isEmpty() ? QJsonObject{} : tab), removal(tab["operation"].toString())
     {
         const bool closed = tab.contains("operation");
         const QString placement = closed ? "Pane removed" : active ? "Open" : tab["end"].isString() ? "Ended" : "Parked";
@@ -72,7 +74,7 @@ public:
                        "\nRead retained output with gentrix capture task:" + ticket.task;
         else if (!active)
             details += tab["end"].isString() ? "\nThis tab ended. No program will be restarted."
-                                             : "\nRecover this tab from Parked in its space before jumping.";
+                                             : "\n" + holdAddress(hold, ticket.tab) + " · Recovery applies to the whole tab.";
     }
 
     const Ticket ticket;
@@ -80,6 +82,8 @@ public:
     const QJsonObject interrupted;
     const bool stoppable;
     const QString hold;
+    const QJsonObject heldTab;
+    const QString removal;
     Group group;
     QString details;
 };
@@ -209,7 +213,7 @@ private:
 class Activity final : public QDialog {
 public:
     Activity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys, std::function<void(Ticket)> jump,
-             std::function<QWidget *(const Ticket &)> control, DismissInterruptions acknowledge)
+             std::function<QWidget *(const Ticket &)> control, ActivityHold review, DismissInterruptions acknowledge)
         : QDialog(parent), instance(instance), recovery(bool(acknowledge))
     {
         setObjectName("taskActivity");
@@ -346,7 +350,17 @@ public:
             else if (!item->active)
                 showEvidence(this, item->ticket, item->text(2) + " · No job was started.");
         });
-        for (auto *button : {refresh, copy, emergency, close, observer, output, go}) {
+        parked->setObjectName("activityParked");
+        parked->setToolTip("Review the original parked tab and every pane in it. Nothing is recovered automatically.");
+        activation.bind(parked, [this, review = std::move(review)] {
+            const auto *item = current();
+            if (!review(this, item->ticket, item->heldTab)) {
+                query->setFocus();
+                parked->setEnabled(false);
+                preview->appendPlainText("This hold does not match the desk. Close Activity and refresh the desk before reviewing it.");
+            }
+        });
+        for (auto *button : {refresh, copy, emergency, close, observer, output, parked, go}) {
             button->setAutoDefault(false);
             actions->addWidget(button);
         }
@@ -524,11 +538,31 @@ private:
     {
         const QSignalBlocker blocker(rows);
         const auto text = query->text().trimmed();
+        const auto colon = text.indexOf(':');
+        const auto field = colon < 0 ? QString() : text.left(colon).toLower();
+        const auto value = QStringView(text).sliced(colon + 1).trimmed();
+        const bool exact = destinationId(text);
+        const auto matches = [&](const Program *item) {
+            const auto &ticket = item->ticket;
+            if (field == "name") return item->text(3).contains(value, Qt::CaseInsensitive);
+            if (field == "task") return ticket.task.startsWith(value, Qt::CaseInsensitive);
+            if (field == "pane") return ticket.pane().startsWith(value, Qt::CaseInsensitive);
+            if (field == "run") return ticket.target["run"].toString().startsWith(value, Qt::CaseInsensitive);
+            if (field == "tab") return ticket.tab.startsWith(value, Qt::CaseInsensitive);
+            if (field == "space") return ticket.space.startsWith(value, Qt::CaseInsensitive);
+            if (field == "hold") return !item->hold.isEmpty() &&
+                (!item->hold.compare(value, Qt::CaseInsensitive) || !holdAddress(item->hold, ticket.tab).compare(text, Qt::CaseInsensitive));
+            if (exact) return !ticket.task.compare(text, Qt::CaseInsensitive) || !ticket.tab.compare(text, Qt::CaseInsensitive) ||
+                !ticket.pane().compare(text, Qt::CaseInsensitive) || !ticket.space.compare(text, Qt::CaseInsensitive) ||
+                !ticket.target["run"].toString().compare(text, Qt::CaseInsensitive) || !item->hold.compare(text, Qt::CaseInsensitive) ||
+                !item->removal.compare(text, Qt::CaseInsensitive);
+            return item->details.contains(text, Qt::CaseInsensitive);
+        };
         Program *match = nullptr;
         int shown = 0, exits = 0, draining = 0;
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *item = static_cast<Program *>(rows->topLevelItem(i));
-            item->setHidden(!item->details.contains(text, Qt::CaseInsensitive));
+            item->setHidden(!matches(item));
             if (item->isHidden())
                 continue;
             if (!match && (!pin || item->ticket == *pin))
@@ -548,6 +582,8 @@ private:
                                 .arg(shown).arg(rows->topLevelItemCount()).arg(exits).arg(draining).arg(shown - exits));
         }
         hasMatches = shown != 0;
+        if (!pin && (field == "hold" || (shown > 1 && (exact || field == "task" || field == "pane" || field == "run" ||
+                                                       field == "tab" || field == "space")))) match = nullptr;
         rows->setCurrentItem(match);
         describe();
         if (pin && !pin->task.isEmpty() && !match) {
@@ -570,6 +606,10 @@ private:
         // to the identity of a program that wrote to this terminal.
         linked->setEnabled(verified);
         go->setEnabled(verified && item->active);
+        const bool held = item && !lost && !item->hold.isEmpty();
+        go->setVisible(!held);
+        parked->setVisible(held);
+        parked->setEnabled(verified && held);
         observer->setEnabled(go->isEnabled() && !lost);
         observer->setVisible(!recovery && (!item || (item->active && !lost)));
         output->setText(lost ? "Recovery details…" : "Retained output…");
@@ -604,6 +644,7 @@ private:
     QPushButton *observer = new QPushButton("View in new window");
     QPushButton *output = new QPushButton("Retained output…");
     QPushButton *emergency = new QPushButton("Emergency stop…");
+    QPushButton *parked = new QPushButton("Review in Parked…");
     QPushButton *go = new QPushButton("Jump");
     ListActivation activation{this, rows, recovery ? output : go};
 };
@@ -611,7 +652,7 @@ private:
 
 void openActivity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys,
                   std::function<void(Ticket)> jump, std::function<QWidget *(const Ticket &)> control,
-                  DismissInterruptions dismiss)
+                  ActivityHold review, DismissInterruptions dismiss)
 {
-    new Activity(parent, instance, keys, std::move(jump), std::move(control), std::move(dismiss));
+    new Activity(parent, instance, keys, std::move(jump), std::move(control), std::move(review), std::move(dismiss));
 }

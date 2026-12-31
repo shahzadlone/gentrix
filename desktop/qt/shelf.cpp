@@ -135,7 +135,7 @@ public:
         if (!target.tab.isEmpty()) {
             query->hide();
             scope->hide();
-            rows->setAccessibleName("Whole parked tab selected in Search");
+            rows->setAccessibleName("Whole parked tab containing the selected pane");
             selectedPane = target.pane();
         }
         connect(scope, &QComboBox::currentIndexChanged, this, &Shelf::filter);
@@ -233,7 +233,7 @@ private:
                 if (!row->notice.isEmpty()) continue;
                 if (current.value(row->tab["id"].toString()) != row->tab) {
                     row->notice = selectedPane.isEmpty() ? "This hold changed. Refresh the desk and reopen Parked." :
-                        "This hold changed. Close Search and refresh the desk. No other hold was selected.";
+                        "This hold changed. Close the review and refresh the desk. No other hold was selected.";
                     row->setText(4, "Hold changed");
                 } else if (!lost.isEmpty() && std::any_of(row->addresses.cbegin(), row->addresses.cend(),
                            [&lost](const QString &address) { return lost.contains(address); })) {
@@ -537,8 +537,8 @@ private:
         if (!available(row))
             return;
         const auto tab = row->tab;
-        auto *search = qobject_cast<QDialog *>(parentWidget());
-        if (acceptLayer(this, search) && (!search || acceptLayer(search))) action(tab);
+        auto *source = qobject_cast<QDialog *>(parentWidget());
+        if (acceptLayer(this, source) && (!source || acceptLayer(source))) action(tab);
     }
 
     std::function<QIcon(const QJsonObject &)> map;

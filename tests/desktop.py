@@ -3919,7 +3919,7 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(self.status(pane)['target'], address['target'])
         self.assertEqual(json.loads(self.cli('pending'))['pending'], [])
 
-    def search_hold(self, mode):
+    def search_hold(self, mode, source='--hold-route'):
         origin = self.cli('open', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Work')
         left = self.cli('open', '--space', space, '--purpose', 'Twin', '--', '/bin/cat')
@@ -3941,7 +3941,7 @@ with open('typed', 'wb', buffering=0) as out:
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([self.bin / 'gentrix-qt-test', '--hold-route', mode, origin, pane, address['task'],
+        sp.run([self.bin / 'gentrix-qt-test', source, mode, origin, pane, address['task'],
                 address['tab'], hold, decoy], cwd=self.root, env=env, timeout=30, check=True)
         self.assertEqual((self.root / 'proof').read_text(), 'before-after\n')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
@@ -3975,6 +3975,18 @@ with open('typed', 'wb', buffering=0) as out:
 
     def test_search_hold_refuses_recovery_followed_by_a_new_hold_of_the_same_jobs(self):
         self.search_hold('stale')
+
+    def test_activity_hold_review_is_scoped_and_recovers_only_the_original_split(self):
+        self.search_hold('recover', '--activity-hold')
+
+    def test_activity_hold_review_follows_the_receipt_after_a_lost_reply(self):
+        self.search_hold('lost', '--activity-hold')
+
+    def test_activity_hold_review_preserves_input_after_a_confirmed_recovery(self):
+        self.search_hold('newer', '--activity-hold')
+
+    def test_activity_hold_review_rejects_both_older_and_newer_snapshots_after_repark(self):
+        self.search_hold('stale', '--activity-hold')
 
     def test_open_shelf_retires_only_changed_holds_and_stops_on_disconnect(self):
         panes = [self.cli('open', '--', '/bin/cat') for _ in range(3)]

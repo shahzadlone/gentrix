@@ -12285,10 +12285,35 @@ private slots:
 
     void searchHold()
     {
+        const bool activity = panes[0] == "--activity-hold";
         const bool stale = panes[1] == "stale";
         const bool newer = panes[1] == "newer";
+        if (activity && panes[1] == "recover") {
+            auto reader = makeDesk({}, true);
+            reader->resize(1760, 760);
+            reader->show();
+            QVERIFY(QTest::qWaitForWindowActive(reader.get()));
+            auto *open = reader->findChild<QPushButton *>("openActivity");
+            QTRY_VERIFY(open->isVisible() && open->isEnabled());
+            QTest::mouseClick(open, Qt::LeftButton);
+            auto *group = QApplication::activeModalWidget();
+            QVERIFY(group && group->objectName() == "taskActivity");
+            group->findChild<QLineEdit *>("activityQuery")->setText(panes[3]);
+            auto *review = group->findChild<QPushButton *>("activityParked");
+            QTRY_VERIFY(review->isVisible() && review->isEnabled());
+            QTest::mouseClick(review, Qt::LeftButton);
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "shelfDialog");
+            QVERIFY(dialog->findChild<QLabel *>("shelfAccess")->text().contains("Read-only"));
+            QVERIFY(!dialog->findChild<QPushButton *>("shelfRecover")->isVisible());
+            QVERIFY(!dialog->findChild<QPushButton *>("shelfEnd")->isVisible());
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), group);
+            QTest::keyClick(group, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+        }
         auto desk = makeDesk({}, false);
-        desk->resize(1280, 760);
+        desk->resize(activity ? 1760 : 1280, 760);
         desk->show();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
@@ -12317,15 +12342,50 @@ private slots:
         auto *forward = desk->findChild<QPushButton *>("navigateForward");
         for (int visit = 0; visit < 2; ++visit) {
             QVERIFY(!back->isEnabled() && !forward->isEnabled());
-            QTest::keyClick(origin, Qt::Key_O, Qt::AltModifier);
+            if (activity) {
+                auto *open = desk->findChild<QPushButton *>("openActivity");
+                QTRY_VERIFY(open->isEnabled() && open->isVisible());
+                QTest::mouseClick(open, Qt::LeftButton);
+            } else QTest::keyClick(origin, Qt::Key_O, Qt::AltModifier);
             auto *search = QApplication::activeModalWidget();
-            QVERIFY(search && search->objectName() == "taskSearch");
-            auto *state = search->findChild<QComboBox *>("searchState");
-            QTRY_VERIFY(state->isEnabled());
-            state->setCurrentText("Parked");
-            auto *query = search->findChild<QLineEdit *>("searchQuery");
+            QVERIFY(search && search->objectName() == (activity ? "taskActivity" : "taskSearch"));
+            auto *query = search->findChild<QLineEdit *>(activity ? "activityQuery" : "searchQuery");
+            auto *review = search->findChild<QPushButton *>(activity ? "activityParked" : "searchParked");
+            if (activity) {
+                auto *rows = search->findChild<QTreeWidget *>("activityRows");
+                auto *preview = search->findChild<QPlainTextEdit *>("activityPreview");
+                QTRY_COMPARE(rows->topLevelItemCount(), 4);
+                const auto address = "task:" + panes[4];
+                query->setText(address.toUpper());
+                QVERIFY(preview->toPlainText().contains(panes[3]) && !preview->toPlainText().contains(panes[7]));
+                int count = 0;
+                for (int i = 0; i < rows->topLevelItemCount(); ++i) count += !rows->topLevelItem(i)->isHidden();
+                QCOMPARE(count, 1);
+                query->setText("name:" + address);
+                QVERIFY(preview->toPlainText().contains(panes[7]));
+                query->setText("tab:" + panes[5]);
+                QVERIFY(!rows->currentItem() && !review->isEnabled());
+                query->setText("hold:" + panes[6] + "/tab:" + panes[5]);
+                QVERIFY(!rows->currentItem() && !review->isEnabled());
+                QTest::keyClick(query, Qt::Key_Down);
+                QVERIFY(review->isEnabled() && preview->toPlainText().contains(panes[6]));
+                query->setFocus();
+                query->setText("task:" + QString(32, '0'));
+                QVERIFY(!review->isEnabled() && !rows->currentItem());
+                query->setText("pane:" + panes[3]);
+                QTest::keyClick(query, Qt::Key_Return);
+                QCOMPARE(QApplication::activeModalWidget(), search);
+                QTest::keyClick(query, Qt::Key_F5);
+                QVERIFY(!review->isEnabled());
+                QTRY_VERIFY(review->isEnabled());
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(search->grab().save(capture + ".activity-hold.png", "PNG"));
+            } else {
+                auto *state = search->findChild<QComboBox *>("searchState");
+                QTRY_VERIFY(state->isEnabled());
+                state->setCurrentText("Parked");
+            }
             query->setText(panes[3]);
-            auto *review = search->findChild<QPushButton *>("searchParked");
             QVERIFY(review->isVisible() && review->isEnabled());
             QTest::mousePress(review, Qt::LeftButton);
             query->setText(panes[7]);
@@ -12357,6 +12417,21 @@ private slots:
             if (stale && visit) {
                 QTRY_VERIFY(preview->toPlainText().contains("This hold changed"));
                 QVERIFY(!recover->isEnabled() && !dialog->findChild<QPushButton *>("shelfEnd")->isEnabled());
+                if (activity) {
+                    QTest::keyClick(cancel, Qt::Key_Escape);
+                    QTRY_COMPARE(QApplication::activeModalWidget(), search);
+                    search->activateWindow();
+                    QVERIFY(QTest::qWaitForWindowActive(search));
+                    query->setFocus();
+                    QTest::keyClick(query, Qt::Key_F5);
+                    QTRY_VERIFY(search->findChild<QPushButton *>("activityRefresh")->isEnabled());
+                    QVERIFY(!review->isEnabled());
+                    QTest::keyClick(query, Qt::Key_Down);
+                    QVERIFY(review->isEnabled());
+                    QTest::mouseClick(review, Qt::LeftButton);
+                    QCOMPARE(QApplication::activeModalWidget(), search);
+                    QVERIFY(!review->isEnabled() && search->findChild<QPlainTextEdit *>("activityPreview")->toPlainText().contains("does not match the desk"));
+                }
                 return;
             }
             QTRY_VERIFY2(recover->isEnabled(), qPrintable(preview->toPlainText()));
@@ -12386,7 +12461,7 @@ private slots:
             search->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(search));
             QCOMPARE(query->text(), panes[3]);
-            QVERIFY(review->hasFocus() && !search->findChild<QPushButton *>("searchJump")->isEnabled());
+            QVERIFY(review->hasFocus() && !search->findChild<QPushButton *>(activity ? "activityJump" : "searchJump")->isEnabled());
             QTest::keyClick(review, Qt::Key_Escape);
             desk->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -12423,9 +12498,9 @@ private slots:
         QTest::keyClick(right, Qt::Key_O, Qt::AltModifier);
         auto *again = QApplication::activeModalWidget();
         QVERIFY(again && again->objectName() == "taskSearch");
-        QCOMPARE(again->findChild<QLineEdit *>("searchQuery")->text(), panes[3]);
+        QCOMPARE(again->findChild<QLineEdit *>("searchQuery")->text(), activity ? QString() : panes[3]);
         QCOMPARE(again->findChild<QComboBox *>("searchState")->currentText(), "Open");
-        QTRY_VERIFY(again->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[3]));
+        if (!activity) QTRY_VERIFY(again->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[3]));
         QTest::keyClick(again, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -24177,7 +24252,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "reviewThreshold"});
     if (test.panes.size() == 3 && test.panes.first() == "--hold-receipt")
         return QTest::qExec(&test, QStringList{app.applicationName(), "holdReceipt"});
-    if (test.panes.size() == 8 && test.panes.first() == "--hold-route")
+    if (test.panes.size() == 8 && (test.panes.first() == "--hold-route" || test.panes.first() == "--activity-hold"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "searchHold"});
     if (test.panes.size() == 3 && test.panes.first() == "--shelf-peers")
         return QTest::qExec(&test, QStringList{app.applicationName(), "shelfPeers"});
