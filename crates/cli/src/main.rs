@@ -122,6 +122,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix retention PANE [--actions] [--target JSON] | cache [--instance BOOT KEEPER]\n\
   gentrix release-cache PANE CACHED_FRAME EVICTIONS --target JSON  (encoded viewport only)\n\
   gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
+  gentrix search-blocked SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix search-output [--space ID] [--state open|parked|ended] [--recent 1..64] [--layout REV] [--instance BOOT KEEPER]\n\
       literal case-sensitive text on stdin, no newline; returns positions without text\n\
   gentrix tabs [--instance BOOT KEEPER] | parked [--instance BOOT KEEPER] | saved [--instance BOOT KEEPER]\n\
@@ -506,6 +507,7 @@ fn run() -> io::Result<()> {
             | "directory-review"
             | "search"
             | "search-output"
+            | "search-blocked"
             | "arrange-review"
             | "arrange"
             | "worktrees"
@@ -1075,6 +1077,7 @@ fn run() -> io::Result<()> {
             print_outcome(client.request(action)?)?;
         }
         ("search-output", args) => search::scan(&mut client, args)?,
+        ("search-blocked", [space, args @ ..]) => search::blocked(&mut client, space, args)?,
         ("search", []) => search::list(&mut client, "")?,
         ("search", [query]) => search::list(&mut client, query)?,
         ("resources", []) => resources::run(&mut client)?,

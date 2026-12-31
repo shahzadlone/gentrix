@@ -539,6 +539,7 @@ impl Owner {
                                     | Action::Marked { .. }
                                     | Action::Link(_)
                                     | Action::Reports { .. }
+                                    | Action::BlockedReports { .. }
                             )
                         )
                     {
@@ -776,6 +777,16 @@ impl Owner {
                     return Err(Refusal::Busy);
                 }
                 self.paste.acknowledge(generation)
+            }
+            Action::BlockedReports { .. } => {
+                let (count, newest_age_ms, evicted) = self.terminal.blocked_reports();
+                Ok(Outcome::BlockedReports(BlockedReports {
+                    target: self.target,
+                    frame: self.frame,
+                    count,
+                    newest_age_ms,
+                    evicted,
+                }))
             }
             Action::Reports { .. } => {
                 let (osc7501, evicted) = self.terminal.reports();

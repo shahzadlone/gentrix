@@ -639,6 +639,10 @@ impl Terminal {
         self.replies.reports.end();
     }
 
+    pub(super) fn blocked_reports(&self) -> (usize, Option<u64>, bool) {
+        self.replies.reports.blocked()
+    }
+
     pub(super) fn reports(&self) -> (Vec<gentrix_protocol::ProgramReport>, bool) {
         self.replies.reports.snapshot()
     }

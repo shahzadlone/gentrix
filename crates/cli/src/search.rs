@@ -1,5 +1,7 @@
+mod blocked;
 mod content;
 use super::*;
+pub(super) use blocked::blocked;
 pub(super) use content::scan;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};

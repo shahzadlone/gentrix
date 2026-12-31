@@ -34,6 +34,8 @@ fn program_reports_are_scoped_replaced_and_never_read_back() -> io::Result<()> {
     }
     assert!(vt.take_replies().is_empty());
     assert!(other.reports().0.is_empty());
+    assert_eq!(other.blocked_reports(), (0, None, false));
+    assert!(matches!(vt.blocked_reports(), (1, Some(_), false)));
     assert_eq!(vt.capture()?, "\n\n");
     let (records, evicted) = vt.reports();
     assert!(!evicted);
@@ -58,6 +60,7 @@ fn program_reports_are_scoped_replaced_and_never_read_back() -> io::Result<()> {
     let records = vt.reports().0;
     let child = &records[0];
     assert_eq!(child.state, ReportedState::Working);
+    assert_eq!(vt.blocked_reports(), (0, None, false));
     assert_eq!((child.progress, child.kind), (None, None));
     assert!(child.message.is_empty() && child.title.is_empty());
     vt.feed(b"\x1b]7501;state=done:id=ab\x07\x1b]7501;state=clear:id=a\x07")?;
@@ -120,6 +123,7 @@ fn program_reports_bound_retention_by_last_update_and_surface_loss() -> io::Resu
     let (records, lost) = vt.reports();
     assert!(lost);
     assert_eq!(records.len(), 64);
+    assert_eq!(vt.blocked_reports(), (0, None, true));
     assert_eq!(records[0].id, "64");
     assert_eq!(records[1].id, "0");
     assert!(!records.iter().any(|r| r.id == "1"));
@@ -127,6 +131,7 @@ fn program_reports_bound_retention_by_last_update_and_surface_loss() -> io::Resu
     assert!(vt.reports().1);
     vt.feed(b"\x1b]7501;state=clear\x07")?;
     assert_eq!(vt.reports(), (vec![], false));
+    assert_eq!(vt.blocked_reports(), (0, None, false));
     vt.feed(b"\x1b]7501;state=idle\x07")?;
     vt.reset()?;
     assert!(vt.reports().0.is_empty());

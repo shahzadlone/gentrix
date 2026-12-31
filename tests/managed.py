@@ -199,6 +199,23 @@ time.sleep(15)
         self.kill_unit('owner', first['target'], [owner])
         return first, second
 
+    def test_blocked_scan_distinguishes_missing_owner_from_no_claim(self):
+        group = self.cli('space-new', 'Separate')
+        pane = self.launch('--', '/bin/sh', '-c', r"printf '\033]7501;state=blocked\007ready'; exec /bin/cat")
+        self.cli('wait-output', pane, '3', '--screen', 'ready')
+        self.cli('open', '--', '/bin/cat')
+        target = self.status(pane)['target']
+        observed = json.loads(self.cli('search-blocked', group))
+        self.assertEqual((observed['scanned'], observed['unavailable']), (2, 0))
+        self.assertEqual([r['target'] for r in observed['results']], [target])
+        owner = json.loads(self.cli('memory', pane))['managed']['ownerPid']
+        cursor = json.loads(self.cli('events'))['resume']
+        self.kill_unit('owner', target, [owner])
+        lost, = json.loads(self.cli('events', '--after', cursor, '--wait', '3000'))['events']
+        self.assertIn('ownerLoss', lost['activity']['program'])
+        missing = json.loads(self.cli('search-blocked', group))
+        self.assertEqual((missing['scanned'], missing['unavailable'], missing['results']), (1, 1, []))
+
     def test_interruptions_survive_node_restart_without_rewriting_layout(self):
         pane = self.launch('--', '/bin/cat')
         other = self.cli('open', '--', '/bin/cat')

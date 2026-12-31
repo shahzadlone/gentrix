@@ -79,6 +79,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('events.follow', names)
         self.assertNotIn('events.review_due', names)
         self.assertNotIn('program.reports', names)
+        self.assertNotIn('program.blocked', names)
+        self.assertEqual(json.loads(self.cli('search-blocked', 'a' * 32, failure='Unsupported')), {'refused': 'unsupported'})
         self.assertEqual(json.loads(self.cli('reports', pane, failure='Unsupported')), {'refused': 'unsupported'})
         page = json.loads(self.cli('events', '--after', original['keeper'] + ':0', '--wait-change'))
         self.assertEqual(page['events'][0]['activity']['opened']['program']['target'], initial['target'])

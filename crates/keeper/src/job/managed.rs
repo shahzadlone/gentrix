@@ -94,6 +94,7 @@ impl Remote {
                         | Action::History { .. }
                         | Action::Link(_)
                         | Action::Reports { .. }
+                        | Action::BlockedReports { .. }
                         | Action::Marked { .. }
                         | Action::PasteStatus { .. },
                     ) => Refusal::Offline,

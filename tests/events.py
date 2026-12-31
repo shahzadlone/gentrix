@@ -686,6 +686,66 @@ raise SystemExit(13)
         self.assertEqual((final['exit'], final['eof']), (13, True))
         self.assertEqual([(r['state'], r['id']) for r in final['osc7501']], [('done', 'other')])
 
+    def test_search_includes_this_space_or_blocked_elsewhere_without_report_text(self):
+        group = self.cli('space-new', 'Private workspace')
+        here = self.cli('open', '--space', group, '--purpose', 'private-purpose', '--', '/bin/cat')
+        fake = self.cli('open', '--', '/bin/sh', '-c', r"printf '\033]2;blocked\007permission needed'; exec /bin/cat")
+        self.cli('wait-output', fake, '3', '--screen', 'permission needed')
+        peer = self.cli('split', fake, 'right', '1', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+for n in range(65):
+    os.write(1, f'\x1b]7501;state=done:id={n}\x07'.encode())
+os.write(1, b'\x1b]7501;state=blocked:id=private-id:app=private-app:msg=UHJpdmF0ZQ==\x07')
+os.write(1, b'\x1b]7501;state=blocked:id=private-id/k:kind=auth\x07\x1b]7501;state=working\x07ready')
+assert os.read(0, 1) == b'a'
+os.write(1, b'\x1b]7501;state=clear:id=private-id\x07cleared')
+os.read(0, 1)
+''')
+        self.cli('wait-output', peer, '3', '--screen', 'ready')
+        local, remote = [json.loads(self.cli('address', p)) for p in (here, peer)]
+        target = remote['target']
+        owner = target['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        revision = json.loads(self.cli('tabs'))['layout']['revision']
+        before = self.events(), self.status(peer), self.cli('journal')
+        rpc = self.connect(['program.blocked'])
+        claim = rpc(blocked_reports=dict(target=target))['blocked_reports']
+        self.assertGreaterEqual(claim.pop('newestAgeMs'), 0)
+        self.assertEqual(claim, dict(target=target, frame=before[1]['frame'], count=2, evicted=True))
+        self.assertEqual(rpc(blocked_reports=dict(target=dict(target, run='1' * 32))), {'refused': 'stale'})
+        with self.assertRaises(EOFError):
+            rpc(reports=dict(target=target))
+        with self.assertRaises(EOFError):
+            self.connect(['program.reports'])(blocked_reports=dict(target=target))
+        def scan(*args):
+            raw = self.cli('search-blocked', group, *args, *guard)
+            self.assertNotIn('private', raw.lower())
+            self.assertNotIn('auth', raw)
+            return json.loads(raw)
+        result = scan('--layout', revision)
+        self.assertEqual((result['space'], result['revision'], result['instance']), (group, revision, owner))
+        self.assertEqual((result['eligible'], result['scanned'], result['unavailable'], result['evicted'], result['limited']),
+                         (2, 2, 0, 1, False))
+        a, b = result['results']
+        def identity(record):
+            return {k:record[k] for k in ('space', 'task', 'target', 'tab')}
+        self.assertEqual(a, dict(identity(local), blocked=None))
+        self.assertGreaterEqual(b['blocked'].pop('newestAgeMs'), 0)
+        self.assertEqual(b, dict(identity(remote), blocked=dict(frame=claim['frame'], count=2, evicted=True)))
+        self.assertEqual((self.events(), self.status(peer), self.cli('journal')), before)
+        hold = json.loads(self.cli('park', remote['tab'], '2', 'unlimited'))['changed']['hold']
+        self.cli('search-blocked', group, '--layout', revision, failure='Stale')
+        self.cli('search-blocked', 'f' * 32, failure='Missing')
+        self.cli('search-blocked', group, '--layout', '01', failure='Gentrix')
+        self.assertEqual([r['target'] for r in scan()['results']], [local['target'], target])
+        self.cli('recover', remote['tab'], '3', hold['operation'])
+        self.cli('send', peer, data=b'a')
+        self.cli('wait-output', peer, '3', '--screen', 'cleared')
+        cleared = scan()
+        self.assertEqual(cleared['results'], [a])
+        self.assertEqual(cleared['evicted'], 1)
+
     def test_pressure_alerts_are_instance_bound_and_quiet_wait_is_cancellable(self):
         pane = self.cli('open', '--purpose', 'private-pressure', '--', '/bin/cat')
         before = self.status(pane)

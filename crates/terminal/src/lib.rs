@@ -366,6 +366,11 @@ impl Terminal {
         self.vt.end_reports();
     }
 
+    /// Count retained blocked claims, newest age (ms) and evidence loss.
+    pub fn blocked_reports(&self) -> (usize, Option<u64>, bool) {
+        self.vt.blocked_reports()
+    }
+
     /// Current OSC 7501 records, newest first, and whether updates displaced
     /// any records since full clear. No permission or verified identity.
     pub fn reports(&self) -> (Vec<gentrix_protocol::ProgramReport>, bool) {

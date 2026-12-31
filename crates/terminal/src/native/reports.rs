@@ -81,6 +81,19 @@ impl Reports {
         None
     }
 
+    pub(super) fn blocked(&self) -> (usize, Option<u64>, bool) {
+        let mut blocked = self
+            .records
+            .iter()
+            .rev()
+            .filter(|r| r.state == ReportedState::Blocked);
+        let newest = blocked
+            .next()
+            .map(|r| r.updated.elapsed().as_millis() as u64);
+        let count = usize::from(newest.is_some()) + blocked.count();
+        (count, newest, self.evicted)
+    }
+
     pub(super) fn snapshot(&self) -> (Vec<ProgramReport>, bool) {
         let now = Instant::now();
         let records = self

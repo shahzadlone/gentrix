@@ -531,6 +531,7 @@ fn method(action: &Action) -> &'static str {
         Action::Follow { .. } => "viewport.follow",
         Action::History { .. } => "pane.history",
         Action::Reports { .. } => "program.reports",
+        Action::BlockedReports { .. } => "program.blocked",
         Action::Link(_) => "pane.link",
         Action::Marked { .. } => "pane.marked",
         Action::PasteStatus { .. } | Action::AcknowledgePaste { .. } => "terminal.paste",
@@ -1171,6 +1172,7 @@ impl Peer {
                         | "terminal.clear_prompt"
                         | "pane.marked"
                         | "program.reports"
+                        | "program.blocked"
                         | "pane.link"
                         | "pane.styled"
                         | "viewport.title"

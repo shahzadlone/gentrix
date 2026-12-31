@@ -792,6 +792,9 @@ pub enum Action {
     Reports {
         target: Target,
     },
+    BlockedReports {
+        target: Target,
+    },
     Link(LinkCell),
     Marked {
         target: Target,
@@ -971,6 +974,7 @@ pub enum Outcome {
         build: OperationId,
     },
     Reports(Box<ProgramReports>),
+    BlockedReports(BlockedReports),
     Viewport(Box<Viewport>),
     Snapshot {
         frame: Revision,

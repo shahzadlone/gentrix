@@ -3,6 +3,18 @@ use super::*;
 
 pub const REPORT_LIMIT: usize = 64;
 
+/// Retained OSC 7501 claims, not verified work state. No record identifiers,
+/// free text or request details leave the terminal owner on this path.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct BlockedReports {
+    pub target: Target,
+    pub frame: Revision,
+    pub count: usize,
+    pub newest_age_ms: Option<u64>,
+    pub evicted: bool,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ReportedState {
