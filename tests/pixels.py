@@ -463,8 +463,28 @@ printf '{marker(0).decode()}interactive\\n'
             wait_for(lambda: snapshot(binary)['grants']['writer']['owner'] is None, 'writer release')
 
 
+def settings_only(binary):
+    from accessibility import focus_window, private_screen
+    with private_screen() as screen:
+        offline()
+        with sp.Popen([binary, '--settings']) as dialog:
+            try:
+                focus_window(screen, 'Gentrix · Settings only')
+                keyboard(screen.conn, ['Escape'])('Escape')
+                assert dialog.wait(timeout=4) == 0
+            finally:
+                stop(dialog)
+
+
 @needs_display
 class Startup(IsolatedHome):
+    def test_settings_only_closes_without_creating_a_profile_or_starting_services(self):
+        self.prepare(BIN / 'gentrix')
+        run_private(self.home, self.env, '--settings', self.cli.with_name('gentrix-qt'))
+        self.assertFalse((self.home / '.config/gentrix/gentrix.toml').exists())
+        self.assertFalse((self.home / 'gentrix').exists())
+        self.assertFalse((self.home / '.local/state/gentrix').exists())
+
     def test_first_launch_and_reattach_in_same_home(self):
         self.prepare(BIN / 'gentrix')
         run_private(self.home, self.env, '--startup', self.cli.with_name('gentrix-qt'))
@@ -477,6 +497,8 @@ class Startup(IsolatedHome):
 if __name__ == '__main__':
     if sys.argv[1:2] == ['--startup']:
         startup(Path(sys.argv[2]))
+    elif sys.argv[1:2] == ['--settings']:
+        settings_only(Path(sys.argv[2]))
     elif sys.argv[1:2] == ['--display']:
         change_display(Path(sys.argv[2]))
     elif sys.argv[1:2] == ['--sink']:

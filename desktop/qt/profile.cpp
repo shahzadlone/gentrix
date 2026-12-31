@@ -5,6 +5,7 @@
 #include "health.h"
 #include "profile_conflict.h"
 #include "profile_import.h"
+#include "list_activation.h"
 #include "list_editor.h"
 #include "shortcuts.h"
 #include "tab_display.h"
@@ -19,6 +20,7 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QHeaderView>
+#include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -194,16 +196,20 @@ void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &or
 class Profile final : public QDialog {
 public:
     Profile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
-            const QString &setting, const QString &action, ProfileWindow window, GuideBar &guide)
+            const QString &setting, const QString &action, ProfileWindow window, GuideBar *guide)
         : QDialog(parent), applied(std::move(applied)), target(action.isEmpty() ? setting : action),
           targetShortcut(!action.isEmpty())
     {
         setAttribute(Qt::WA_WindowPropagation);
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("profileDialog");
-        setWindowTitle("Settings · Profile");
+        setWindowTitle(parent ? "Settings · Profile" : "Gentrix · Settings only");
         resize(1000, 660);
-        deskStyle(this, R"(
+        if (!parent) {
+            setWindowIcon(QIcon(":/weave.png"));
+            setPalette(deskColors({}));
+        }
+        deskStyle(this, (parent ? QString() : deskWindowStyle()) + R"(
             QLabel#profilePath { font-weight: 600; }
             QLabel#profileDigest { color: palette(light); }
             QLabel#profileWarning { color: palette(link-visited); }
@@ -231,12 +237,15 @@ public:
         health->setToolTip("Compare keeper and saved layout, review storage and preview redacted diagnostics");
         connect(health, &QPushButton::clicked, this, [this, instance] { inspectHealth(this, instance); });
         header->addWidget(health);
+        if (!parent) health->hide();
         box->addLayout(header);
         box->addWidget(digest);
         box->addWidget(warning);
         warning->hide();
-        auto *scope = new QLabel("Apply replaces the entire profile, including comments. Omitted settings use defaults. "
-                                 "It does not launch tools or change running terminals.");
+        auto *scope = new QLabel(parent ? "Apply replaces the entire profile, including comments. Omitted settings use defaults. "
+                                        "It does not launch tools or change running terminals."
+                                      : "Settings only · No desk, services or shell started. Apply replaces the entire profile, "
+                                        "including comments. Omitted settings use defaults.");
         scope->setWordWrap(true);
         box->addWidget(scope);
         auto *body = new QHBoxLayout;
@@ -304,7 +313,9 @@ public:
         recovery->addWidget(safe, 1);
         recovery->addWidget(resetKey);
         keyBox->addLayout(recovery);
-        auto *keyScope = new QLabel("Built-in mode is immediate. Reset edits the draft only. The table shows the profile.");
+        if (!parent) safe->hide();
+        auto *keyScope = new QLabel(parent ? "Built-in mode is immediate. Reset edits the draft only. The table shows the profile."
+                                           : "Reset edits the draft only. The table shows the profile.");
         keyScope->setWordWrap(true);
         keyBox->addWidget(keyScope);
         shortcutSearch->setObjectName("shortcutSearch");
@@ -336,7 +347,7 @@ public:
         connect(workspace, &QPushButton::clicked, this, [edit] { edit(editWorkspace); });
         connect(editTabs, &QPushButton::clicked, this, [edit] { edit(editTabDisplay); });
         connect(editTimers, &QPushButton::clicked, this, [edit] { edit(editRecovery); });
-        connect(customize, &QPushButton::clicked, this, [edit, &guide] { edit(editAppearance, guide); });
+        connect(customize, &QPushButton::clicked, this, [edit, guide] { edit(editAppearance, guide); });
         keyBox->addWidget(shortcuts, 1);
         auto *details = new QScrollArea;
         details->setFrameShape(QFrame::NoFrame);
@@ -371,9 +382,13 @@ public:
         local->addWidget(new QLabel("Local readiness"), 1);
         local->addWidget(inspect);
         right->addLayout(local);
-        connect(inspect, &QPushButton::clicked, this, [this, show = std::move(window.inspect)] {
-            show(this, displayed, !token.isEmpty());
-        });
+        if (window.inspect) {
+            connect(inspect, &QPushButton::clicked, this, [this, show = std::move(window.inspect)] {
+                show(this, displayed, !token.isEmpty());
+            });
+        } else {
+            inspect->hide();
+        }
         readiness->setReadOnly(true);
         readiness->setTabChangesFocus(true);
         readiness->setObjectName("profileReadiness");
@@ -411,7 +426,7 @@ public:
                 run({"plan", "--previous"});
             }
         });
-        connect(apply, &QPushButton::clicked, this, [this] {
+        approval.bind(apply, [this] {
             if (isRollback())
                 run({"rollback", token});
             else
@@ -631,6 +646,7 @@ private:
 
     void discardPlan()
     {
+        approval.cancel();
         if (token.isEmpty())
             return;
         if (!isRollback()) shortcutRevision.reset();
@@ -710,6 +726,7 @@ private:
 
     void run(QStringList args, const QByteArray &input = {}, std::optional<Resolution> resolution = {})
     {
+        approval.cancel();
         const bool comparing = args.first() == "compare";
         const bool resetting = args.first() == "shortcuts";
         const bool planning = args.first() == "plan";
@@ -801,7 +818,7 @@ private:
                     : "Review the changes and local readiness. Nothing applied yet.");
             } else {
                 status->setText(saving ? "Profile applied · Running terminals unchanged." : "Current profile · No changes staged.");
-                if (saving)
+                if (saving && applied)
                     applied(data);
                 saving = false;
                 current = data;
@@ -820,6 +837,7 @@ private:
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
     }
 
+    ButtonActivation approval{this};
     std::function<void(const QJsonObject &)> applied;
     QString target;
     bool targetShortcut;
@@ -860,8 +878,13 @@ private:
 
 } // namespace
 
+std::unique_ptr<QWidget> makeSettings()
+{
+    return std::unique_ptr<QWidget>(new Profile(nullptr, {}, {}, {}, {}, {}, nullptr));
+}
+
 void openProfile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
                  const QString &setting, const QString &action, ProfileWindow window, GuideBar &guide)
 {
-    (new Profile(parent, instance, std::move(applied), setting, action, std::move(window), guide))->open();
+    (new Profile(parent, instance, std::move(applied), setting, action, std::move(window), &guide))->open();
 }

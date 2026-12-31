@@ -14,7 +14,24 @@ import time
 import unittest
 
 import runtime
+from package import IsolatedHome
 from storage import ReceiptDesk, interrupt_before_dispatch
+
+
+class SettingsOnly(IsolatedHome):
+    def test_settings_reviews_without_starting_a_desk_or_replacing_a_rejected_file(self):
+        self.prepare(runtime.BIN / 'gentrix')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            self.env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        for tail in (['--read-only'], ['--cwd', '.'], ['0' * 32]):
+            result = sp.run([self.cli.with_name('gentrix-qt'), '--settings', *tail], cwd=self.home,
+                            env=self.env, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 2, result.stderr)
+        sp.run([self.cli.with_name('gentrix-qt-test'), '--standalone-settings'], cwd=self.home,
+               env=self.env, timeout=25, check=True)
+        self.assertEqual((self.home / '.config/gentrix/gentrix.toml').read_bytes(), b'schema=8\n')
+        self.assertFalse((self.home / 'gentrix').exists())
+        self.assertFalse((self.home / '.local/state/gentrix').exists())
 
 
 class OperationDesk(ReceiptDesk):

@@ -4,6 +4,27 @@
 #include <cmath>
 #include <iterator>
 
+QString deskWindowStyle()
+{
+    return QStringLiteral(R"(
+        QDialog, QMenu, QToolTip { background: palette(window); color: palette(window-text); }
+        QMenu::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+        QLabel#brand { font-size: 21px; font-weight: 500; padding-right: 14px; }
+        QWidget#drop { background: palette(link); }
+        QLabel#hint, QLabel#keyboardHelp { color: palette(light); }
+        QLabel#status { font-weight: 600; }
+        QPushButton { background: palette(button); color: palette(button-text); border: 1px solid palette(mid);
+                      border-radius: 8px; padding: 0 14px; min-height: 38px; }
+        QPushButton:disabled { color: palette(shadow); }
+        QPushButton:hover, QPushButton:pressed { background: palette(midlight); }
+        QPushButton:checked { background: palette(alternate-base); border-color: palette(bright-text); color: palette(link); }
+        QPushButton:focus { border-color: palette(link); }
+        QPlainTextEdit { background: palette(base); color: palette(text); border: 1px solid palette(mid); padding: 10px;
+                         selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
+        QPlainTextEdit:focus { border-color: palette(bright-text); }
+    )");
+}
+
 void refreshDeskStyle(QWidget *widget, const QPalette &palette)
 {
     auto sheet = widget->property("deskStyle").toString();

@@ -294,7 +294,7 @@ private:
 
 class Customize final : public QDialog {
 public:
-    Customize(QWidget *parent, const QByteArray &draft, Staged staged, GuideBar &guide)
+    Customize(QWidget *parent, const QByteArray &draft, Staged staged, GuideBar *guide)
         : QDialog(parent), draft(draft), staged(std::move(staged))
     {
         setWindowTitle("Customize appearance");
@@ -492,7 +492,10 @@ public:
         practice->setObjectName("appearanceGuide");
         practice->setAutoDefault(false);
         practice->setToolTip("Resume or replay local practice using the active shortcuts. Your draft stays here.");
-        connect(practice, &QPushButton::clicked, this, [this, &guide] { guide.openGuide(this); });
+        if (guide)
+            connect(practice, &QPushButton::clicked, this, [this, guide] { guide->openGuide(this); });
+        else
+            practice->hide();
         footer->addWidget(practice);
         footer->addStretch();
         auto *cancel = new QPushButton("Cancel");
@@ -683,7 +686,7 @@ private:
 };
 } // namespace
 
-void editAppearance(QWidget *parent, const QByteArray &draft, Staged staged, GuideBar &guide)
+void editAppearance(QWidget *parent, const QByteArray &draft, Staged staged, GuideBar *guide)
 {
     (new Customize(parent, draft, std::move(staged), guide))->open();
 }

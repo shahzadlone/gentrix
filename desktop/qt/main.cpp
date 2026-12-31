@@ -1,4 +1,5 @@
 #include "desk.h"
+#include "profile.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -14,11 +15,20 @@ int main(int argc, char **argv)
     QCommandLineParser parser;
     parser.setApplicationDescription("Open the local desk, or attach to named panes. Closing never ends jobs.");
     parser.addHelpOption();
+    parser.addOption({"settings", "Edit the local profile without starting the desk, services or a shell."});
     parser.addOption({"read-only", "View output without requesting input control."});
     parser.addOption({"cwd", "Start a clean desk in this folder or review existing local work.", "path"});
     parser.addPositionalArgument("PANE", "Full pane IDs from gentrix list.", "[PANE...]");
     parser.process(app);
     const auto panes = parser.positionalArguments();
+    if (parser.isSet("settings")) {
+        if (parser.isSet("cwd") || parser.isSet("read-only") || !panes.isEmpty()) {
+            qCritical("Use --settings without --cwd, --read-only or pane IDs.");
+            return 2;
+        }
+        showDesk(makeSettings());
+        return app.exec();
+    }
     QString directory;
     if (parser.isSet("cwd")) {
         const auto path = parser.value("cwd");

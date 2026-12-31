@@ -1,6 +1,7 @@
 #pragma once
 #include <QPlainTextEdit>
 #include <functional>
+#include <memory>
 #include <optional>
 
 class GuideBar;
@@ -35,6 +36,7 @@ struct ProfileWindow {
     std::function<void(QWidget *, const QJsonObject &, bool)> inspect;
 };
 
+std::unique_ptr<QWidget> makeSettings();
 void openProfile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
                  const QString &setting, const QString &action, ProfileWindow window, GuideBar &guide);
 

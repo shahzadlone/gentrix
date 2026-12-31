@@ -15,6 +15,7 @@ QPalette deskColors(const QJsonObject &appearance);
 bool deskContrastAdjusted(const QJsonObject &appearance);
 
 class QWidget;
+QString deskWindowStyle();
 // Qt resolves palette(...) in stylesheets against the application palette,
 // not the widget. Bind those tokens to this desk instead.
 void deskStyle(QWidget *widget, const QString &sheet);

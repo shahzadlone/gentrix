@@ -84,6 +84,8 @@ Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. If supervising
 
 **Settings** and `gentrix config` use the same offline validator. The default file is `$XDG_CONFIG_HOME/gentrix/gentrix.toml` or `~/.config/gentrix/gentrix.toml`. No file is required. `config init` writes a minimal one only if absent. Use `config --file PATH …` to work with another destination.
 
+Run `gentrix-qt --settings` by itself to edit the profile without starting services, a desk or a shell. **Compare setups** can inspect saved matches but cannot verify projects in this mode. Open the desk for live window details, data health and guided practice. A rejected file still needs repair on disk; the last approved copy is not permission to overwrite it.
+
 ```sh
 gentrix config check --strict examples/gentrix.toml
 gentrix config show

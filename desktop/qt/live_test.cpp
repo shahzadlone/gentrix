@@ -7,6 +7,7 @@
 #include "pressure.h"
 #include "palette.h"
 #include "private_json.h"
+#include "profile.h"
 #include "recovery.h"
 #include "rectangle.h"
 #include "resource_overview.h"
@@ -10843,6 +10844,80 @@ private slots:
         QVERIFY(draft->toPlainText().contains("# pending edit"));
     }
 
+    void standaloneSettings()
+    {
+        const auto file = QDir::homePath() + "/.config/gentrix/gentrix.toml";
+        const QString text = "schema=1\n[navigation]\npark_seconds=177\n";
+        auto start = [] {
+            auto settings = makeSettings();
+            QPointer<QWidget> window(settings.get());
+            showDesk(std::move(settings));
+            return window;
+        };
+        auto window = start();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *source = window->findChild<QPlainTextEdit *>("profileSource");
+        auto *apply = window->findChild<QPushButton *>("profileApply");
+        auto *plan = window->findChild<QPushButton *>("profilePlan");
+        QTRY_VERIFY(!source->isReadOnly() && source->toPlainText().contains("schema"));
+        QVERIFY(!window->findChild<QPushButton *>("profileWindow")->isVisible());
+        QVERIFY(!window->findChild<QPushButton *>("dataHealth")->isVisible());
+        auto *tabs = window->findChild<QTabWidget *>();
+        tabs->setCurrentIndex(2);
+        QVERIFY(!window->findChild<QCheckBox *>("safeKeys")->isVisible());
+        tabs->setCurrentIndex(0);
+        source->setPlainText(text);
+        window->findChild<QPushButton *>("customizeAppearance")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *editor = QApplication::activeModalWidget();
+        auto *motion = editor->findChild<QComboBox *>("motionChoice");
+        QTRY_VERIFY(motion->isEnabled());
+        motion->setCurrentIndex((motion->currentIndex() + 1) % motion->count());
+        QVERIFY(editor->findChild<QPushButton *>("stageAppearance")->isEnabled());
+        QVERIFY(!editor->findChild<QPushButton *>("appearanceGuide")->isVisible());
+        QTest::keyClick(editor, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(source->toPlainText(), text);
+        window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        plan->click();
+        QTRY_VERIFY(apply->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(window->grab().save(capture + ".settings-only.png", "PNG"));
+        QTest::mousePress(apply, Qt::LeftButton);
+        window->findChild<QPushButton *>("compareSetups")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *compare = QApplication::activeModalWidget();
+        compare->findChild<QTabWidget *>("setupPages")->setCurrentIndex(1);
+        QTRY_VERIFY(compare->findChild<QLabel *>("setupIdentity")->text().contains("No matches saved"));
+        QTest::keyClick(compare, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        QTest::mouseRelease(apply, Qt::LeftButton);
+        QVERIFY(apply->isEnabled() && !QFile::exists(file));
+        apply->click();
+        QTRY_VERIFY(window->findChild<QLabel *>("profileStatus")->text().contains("Profile applied"));
+        QVERIFY(!apply->isEnabled());
+        source->appendPlainText("# not saved");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window);
+        QFile disk(file);
+        QVERIFY(disk.open(QIODevice::ReadOnly));
+        QCOMPARE(disk.readAll(), text.toUtf8());
+        disk.close();
+        QVERIFY(disk.open(QIODevice::WriteOnly));
+        QCOMPARE(disk.write("schema=8\n"), 9);
+        disk.close();
+        window = start();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        QTRY_VERIFY(window->findChild<QLabel *>("profileWarning")->text().contains("last approved"));
+        QCOMPARE(window->findChild<QPlainTextEdit *>("profileSource")->toPlainText(), text);
+        QVERIFY(!window->findChild<QPushButton *>("profileApply")->isEnabled());
+        window->close();
+        QTRY_VERIFY(!window);
+    }
+
     void profileReview()
     {
         auto desk = makeDesk({}, false);
@@ -10934,6 +11009,8 @@ private slots:
         QVERIFY(tab->text().contains(QString("%1 panes").arg(count)));
         QTest::mouseClick(rollback, Qt::LeftButton);
         QTRY_VERIFY(apply->isEnabled());
+        QCOMPARE(contents(), text + "# revised");
+        coverConfirmation(dialog, apply);
         QCOMPARE(contents(), text + "# revised");
         QTest::mouseClick(apply, Qt::LeftButton);
         QTRY_COMPARE(contents(), original);
@@ -23018,6 +23095,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "parkAndRecover"});
     }
+    if (test.panes == QStringList{"--standalone-settings"})
+        return QTest::qExec(&test, QStringList{app.applicationName(), "standaloneSettings"});
     if (test.panes == QStringList{"--profile"} && !qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileReview"});
     if (test.panes.size() == 2 && test.panes.first() == "--storage") {
