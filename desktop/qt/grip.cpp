@@ -1,13 +1,12 @@
 #include "colors.h"
+#include "drop_marker.h"
 #include "rearrange.h"
 #include "tab_button.h"
 
 #include <QApplication>
 #include <QKeyEvent>
-#include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPaintEvent>
 #include <QToolButton>
 #include <utility>
 
@@ -17,20 +16,6 @@ struct Drop {
     QRect cell;
     QString tab;
     bool operator==(const Drop &) const = default;
-};
-
-// show() and setGeometry() can both precede the next paint. A release
-// during that interval must not commit the newly computed drop.
-class DropMarker final : public QLabel {
-public:
-    using QLabel::QLabel;
-    bool painted = false;
-
-    void paintEvent(QPaintEvent *event) override
-    {
-        QLabel::paintEvent(event);
-        if (event->region().contains(rect().center())) painted = true;
-    }
 };
 
 // Use implicit mouse capture on the grip, never a drag payload that can
@@ -168,7 +153,7 @@ private:
         if (next == drop)
             return;
         drop = next;
-        marker->painted = false;
+        marker->invalidate();
         if (drop.cell.isEmpty()) {
             marker->hide();
             return;
@@ -176,7 +161,6 @@ private:
         marker->setText(!drop.tab.isEmpty() ? "Review move" : drop.side.isEmpty() ? "Swap panes" : "Place " + drop.side);
         marker->setGeometry(drop.cell);
         marker->show();
-        marker->update();
     }
 
     void mouseReleaseEvent(QMouseEvent *event) override
@@ -186,7 +170,7 @@ private:
         const bool current = !event->buttons() && pressed == host->revision;
         const bool open = current && !marker && rect().contains(event->position().toPoint());
         QStringList args;
-        const bool confirmed = current && marker && marker->painted && marker->isVisible() &&
+        const bool confirmed = current && marker && marker->displayed() &&
                                hit(event->globalPosition().toPoint()) == drop;
         const auto tab = confirmed ? drop.tab : QString();
         if (confirmed && !drop.pane.isEmpty()) {

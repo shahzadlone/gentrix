@@ -485,7 +485,7 @@ private:
 } // namespace
 
 SpaceDrop::SpaceDrop(QListWidget *list, std::function<void(QString, QString)> review)
-    : QLabel(list->viewport()), list(list), review(std::move(review))
+    : DropMarker(list->viewport()), list(list), review(std::move(review))
 {
     setObjectName("spaceDrop");
     setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -525,6 +525,7 @@ QListWidgetItem *SpaceDrop::hit(QPoint global) const
 
 void SpaceDrop::describe(bool ready)
 {
+    invalidate();
     const QString hint = ready ? "Release to review" : "Hold here";
     setText(fontMetrics().elidedText(hint + " · " + name, Qt::ElideRight, width() - 10));
     deskStyle(this, ready ? "background: palette(alternate-base); border: 2px solid palette(link); border-radius: 6px;"
@@ -553,7 +554,7 @@ void SpaceDrop::hover(QPoint global)
 void SpaceDrop::release(const QString &tab, QPoint global)
 {
     auto *item = hit(global);
-    if (!isVisible() || pause.isActive() || !item || item->data(Qt::UserRole).toString() != target ||
+    if (!displayed() || pause.isActive() || !item || item->data(Qt::UserRole).toString() != target ||
         list->visualItemRect(item) != geometry())
         return;
     const QString id = target;

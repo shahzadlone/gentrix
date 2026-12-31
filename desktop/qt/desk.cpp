@@ -1,5 +1,6 @@
 #include "desk.h"
 #include "colors.h"
+#include "drop_marker.h"
 #include "profile.h"
 #include "scene.h"
 #include "search.h"
@@ -82,7 +83,7 @@ public:
         row->setSpacing(6);
         row->setAlignment(Qt::AlignLeft);
         row->setSizeConstraint(QLayout::SetMinimumSize);
-        marker = new QWidget(widget());
+        marker = new DropMarker(widget());
         marker->setObjectName("drop");
         marker->setAttribute(Qt::WA_TransparentForMouseEvents);
         marker->hide();
@@ -473,6 +474,7 @@ private:
         case QEvent::FocusOut:
         case QEvent::UngrabMouse:
         case QEvent::WindowDeactivate:
+        case QEvent::WindowBlocked:
         case QEvent::TouchCancel:
         case QEvent::Hide:
             if (pressed == tab)
@@ -523,6 +525,11 @@ private:
         case QEvent::MouseButtonPress: {
             auto *mouse = static_cast<QMouseEvent *>(event);
             middle.clear();
+            if (pressed || mouse->buttons() != mouse->button()) {
+                cancelDrag();
+                priorClick.clear();
+                return true;
+            }
             if (mouse->button() == Qt::MiddleButton) {
                 priorClick.clear();
                 if (event->type() == QEvent::MouseButtonPress && !pressed && mouse->modifiers() == Qt::NoModifier &&
@@ -570,9 +577,12 @@ private:
                     scroll.start(360);
             }
             pointer = pos;
-            anchor = hit(pos);
-            if (anchor && (anchor == tab || !sameGroup(tab, anchor)))
-                anchor = nullptr;
+            auto *candidate = hit(pos);
+            if (candidate && (candidate == tab || !sameGroup(tab, candidate))) candidate = nullptr;
+            if (anchor != candidate) {
+                anchor = candidate;
+                marker->invalidate();
+            }
             if (spaceDrop)
                 spaceDrop->hover(pos);
             showDrop();
@@ -594,7 +604,8 @@ private:
                 break;
             auto *target = hit(mouse->globalPosition().toPoint());
             const bool click = !dragging && target == tab;
-            const bool move = dragging && target && target == anchor && hit(pointer) == anchor;
+            const bool move = dragging && target && target == anchor && hit(pointer) == anchor &&
+                              marker->displayed() && marker->geometry() == dropBounds();
             if (dragging && !target && spaceDrop)
                 spaceDrop->release(tab->id, mouse->globalPosition().toPoint());
             const bool edit = click && rename && active == tab && window()->isActiveWindow();
@@ -677,18 +688,34 @@ private:
         else if (trailing(r) >= bar->value() + span - inset) bar->setValue(trailing(r) + 1 + inset - span);
     }
 
+    QRect dropBounds() const
+    {
+        const auto r = anchor->geometry();
+        // The outer gutter can be narrower than the inter-tab gap. Keep
+        // the center of the marker inside the content at either extreme.
+        if (vertical) {
+            const int y = r.y() > pressed->y() ? r.bottom() + 2 : r.top() - 4;
+            return {r.x(), qBound(0, y, widget()->height() - 3), r.width(), 3};
+        }
+        const int x = r.x() > pressed->x() ? r.right() + 2 : r.left() - 4;
+        return {qBound(0, x, widget()->width() - 3), r.y(), 3, r.height()};
+    }
+
     void showDrop()
     {
         // Reflow may move the shown tab away from a stationary pointer.
         // Only a new pointer move can nominate its replacement, never paint.
         if (anchor && hit(pointer) != anchor) anchor = nullptr;
-        marker->setVisible(anchor);
-        if (!anchor) return;
-        const auto r = anchor->geometry();
-        if (vertical)
-            marker->setGeometry(r.x(), anchor->y() > pressed->y() ? r.bottom() + 2 : r.top() - 4, r.width(), 3);
-        else
-            marker->setGeometry(anchor->x() > pressed->x() ? r.right() + 2 : r.left() - 4, r.y(), 3, r.height());
+        if (!anchor) {
+            marker->hide();
+            return;
+        }
+        const auto bounds = dropBounds();
+        if (marker->geometry() != bounds) {
+            marker->invalidate();
+            marker->setGeometry(bounds);
+        }
+        marker->show();
     }
 
     void layoutEdges()
@@ -894,7 +921,7 @@ private:
     QElapsedTimer lastWheel;
     int distance = 48, remainder = 0;
     bool pixelWheel = false, horizontalWheel = false;
-    QWidget *marker;
+    DropMarker *marker;
     QStringList order, pins;
     QHash<QString, TabButton *> visible;
     QButtonGroup selection;

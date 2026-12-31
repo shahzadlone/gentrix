@@ -1,6 +1,6 @@
 #pragma once
 
-#include <QLabel>
+#include "drop_marker.h"
 #include <QTimer>
 #include <functional>
 
@@ -8,7 +8,7 @@ class QJsonObject;
 class QListWidget;
 class QListWidgetItem;
 
-class SpaceDrop final : public QLabel {
+class SpaceDrop final : public DropMarker {
 public:
     SpaceDrop(QListWidget *list, std::function<void(QString, QString)> review);
     void setSource(const QString &space);

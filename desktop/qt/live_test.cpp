@@ -227,6 +227,7 @@ private slots:
         const auto drop = other->mapFromGlobal(first->mapToGlobal(first->rect().center()));
         QTest::mousePress(other, Qt::LeftButton);
         QTest::mouseMove(other, drop);
+        desk->findChild<QWidget *>("drop")->repaint();
         QTest::mouseRelease(other, Qt::LeftButton, Qt::NoModifier, drop);
         QVERIFY(first->x() < other->x());
         QVERIFY(a->isVisible() && first->isChecked());
@@ -2558,6 +2559,41 @@ private slots:
             QTest::mouseMove(held, point(destination));
             QTRY_VERIFY(drop->isVisible() && held->hasFocus() && first->isChecked());
         };
+        // A first offer, a new target and a new drag at the very same
+        // coordinates each need a paint. None may inherit the prior cue.
+        for (int pass = 0; pass < 3; ++pass) {
+            if (pass) {
+                drag(pass == 1 ? neighbor : anchor);
+                drop->repaint();
+                if (pass == 2) QTest::keyClick(held, Qt::Key_Escape);
+            }
+            desk->setUpdatesEnabled(false);
+            if (pass == 1) QTest::mouseMove(held, point(anchor));
+            else drag(anchor);
+            QVERIFY(drop->isVisible());
+            QTest::mouseRelease(held, Qt::LeftButton, {}, point(anchor));
+            desk->setUpdatesEnabled(true);
+            QVERIFY(!drop->isVisible() && at(1) == held && at(2) == anchor && first->isChecked());
+        }
+        drag(anchor);
+        drop->repaint();
+        QTest::mousePress(held, Qt::MiddleButton, {}, point(anchor));
+        QTest::mouseRelease(held, Qt::MiddleButton, {}, point(anchor));
+        QTest::mouseRelease(held, Qt::LeftButton, {}, point(anchor));
+        QVERIFY(!drop->isVisible() && at(1) == held && first->isChecked() && !QApplication::activeModalWidget());
+        desk->setLayoutDirection(Qt::RightToLeft);
+        QTRY_VERIFY(first->x() > held->x());
+        for (int index : {0, 1}) {
+            drag(first);
+            drop->repaint();
+            QVERIFY(drop->visibleRegion().contains(drop->rect().center()));
+            QCOMPARE(drop->x() > first->x(), index == 0);
+            QTest::mouseRelease(held, Qt::LeftButton, {}, point(first));
+            QCOMPARE(at(index), held);
+            QVERIFY(first->isChecked());
+        }
+        desk->unsetLayoutDirection();
+        QTRY_VERIFY(first->x() < held->x());
         held->setFocus();
         QTest::keyPress(held, Qt::Key_Return);
         QVERIFY(held->hasFocus() && first->isChecked());
@@ -2575,6 +2611,7 @@ private slots:
         QVERIFY(drop->isVisible() && first->isChecked());
         moveAway(at(5));
         QTRY_VERIFY(drop->isVisible() && drop->x() > anchor->geometry().right());
+        drop->repaint();
         QTest::mouseRelease(held, Qt::LeftButton, {}, point(anchor));
         QVERIFY(at(0) == first && at(1) == anchor && at(2) == held && first->isChecked());
         // Departure before the marker slides another tab beneath a still
@@ -2939,6 +2976,8 @@ private slots:
         auto *drop = strip->findChild<QWidget *>("drop");
         QVERIFY(drop->isVisible() && drop->width() > drop->height());
         QCOMPARE(button(0), b);
+        drop->repaint();
+        if (!capture.isEmpty()) QVERIFY(strip->grab().save(capture + ".tab-insert.png", "PNG"));
         QTest::mouseRelease(b, Qt::LeftButton, {}, point);
         QCOMPARE(button(0), a);
         QVERIFY(a->isChecked());
@@ -20998,6 +21037,15 @@ private slots:
         QVERIFY(drop->isVisible() && drop->text().startsWith("Hold here"));
         release(1);
         QVERIFY(!drop->isVisible() && !QApplication::activeModalWidget());
+        // Seeing the hold cue isn't evidence that the ready cue painted.
+        start();
+        hover(1);
+        drop->repaint();
+        desk->setUpdatesEnabled(false);
+        QTRY_VERIFY(drop->text().startsWith("Release to review"));
+        release(1);
+        desk->setUpdatesEnabled(true);
+        QVERIFY(!drop->isVisible() && !QApplication::activeModalWidget() && other->isChecked());
         start();
         hover(2);
         QTRY_VERIFY(drop->text().startsWith("Release to review"));
@@ -21021,10 +21069,11 @@ private slots:
         hover(2);
         QTRY_VERIFY(drop->isVisible() && drop->text().startsWith("Release to review"));
         QCOMPARE(drop->geometry(), rail->visualItemRect(rail->item(2)));
+        drop->repaint();
         QVERIFY(other->isChecked() && !pane->isVisible());
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
-            QVERIFY(desk->grab().save(capture + ".transfer.png", "PNG"));
+            QVERIFY(desk->grab().save(capture + ".space-drop.png", "PNG"));
         release(2);
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();
