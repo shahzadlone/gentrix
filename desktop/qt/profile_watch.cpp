@@ -14,6 +14,11 @@
 #include <sys/stat.h>
 #include <utility>
 
+QString profileFilePath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/gentrix/gentrix.toml";
+}
+
 namespace {
 
 // A directory event might only be an unrelated save, particularly when
@@ -148,7 +153,7 @@ private:
         result({}, "Profile rejected · " + error + " · Window settings unchanged. Repair the file or retry with Refresh.");
     }
 
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/gentrix/gentrix.toml";
+    const QString path = profileFilePath();
     QFileSystemWatcher files;
     QTimer debounce;
     Stamp stamp;

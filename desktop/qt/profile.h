@@ -43,6 +43,8 @@ void openProfile(QWidget *parent, const QJsonObject &instance, std::function<voi
 void exportProfile(QWidget *parent, ProfileDraft *draft, const QByteArray &source);
 void compareSetups(QWidget *parent, const QJsonObject &instance);
 
+QString profileFilePath();
+
 // The returned function requests a fresh read even if file watching failed.
 std::function<void()> watchProfile(QObject *parent, std::function<bool()> blocked,
                                    std::function<void(const QJsonObject &, const QString &)> result);

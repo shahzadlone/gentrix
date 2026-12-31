@@ -10592,6 +10592,13 @@ private slots:
         };
         compare(plan);
         choose("chooseDraft", "31");
+        coverConfirmation(comparison, stage);
+        QTest::mousePress(stage, Qt::LeftButton);
+        comparison->findChild<QPushButton *>("chooseDisk")->click();
+        comparison->findChild<QPushButton *>("chooseDraft")->click();
+        QTest::mouseRelease(stage, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), comparison);
+        QCOMPARE(draft->toPlainText(), mine);
         if (!capture.isEmpty())
             QVERIFY(comparison->grab().save(capture + ".profile-conflict.png", "PNG"));
         QTest::keyClick(comparison, Qt::Key_Escape);
@@ -10606,6 +10613,17 @@ private slots:
         QTRY_VERIFY(plan->isEnabled() && status->text().contains("changed again"));
         QCOMPARE(draft->toPlainText(), mine);
         QVERIFY(!apply->isEnabled());
+        compare(plan);
+        choose("chooseDraft", "32");
+        {
+            QDialog peer(profile);
+            connect(qobject_cast<QDialog *>(comparison), &QDialog::accepted, &peer, &QDialog::open);
+            stage->click();
+            QCOMPARE(QApplication::activeModalWidget(), &peer);
+            QVERIFY(plan->isEnabled() && !apply->isEnabled());
+            QCOMPARE(draft->toPlainText(), mine);
+            peer.reject();
+        }
         compare(plan);
         choose("chooseDraft", "32");
         stage->click();
@@ -10844,17 +10862,92 @@ private slots:
         QVERIFY(draft->toPlainText().contains("# pending edit"));
     }
 
+    static QPointer<QWidget> startSettings()
+    {
+        auto settings = makeSettings();
+        QPointer<QWidget> window(settings.get());
+        showDesk(std::move(settings));
+        return window;
+    }
+
+    void retryProfile()
+    {
+        const auto file = qEnvironmentVariable("XDG_CONFIG_HOME") + "/gentrix/gentrix.toml";
+        auto replace = [&](const QByteArray &bytes) {
+            QSaveFile out(file);
+            QVERIFY(out.open(QIODevice::WriteOnly));
+            QCOMPARE(out.write(bytes), bytes.size());
+            QVERIFY(out.commit());
+        };
+        auto window = startSettings();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *draft = window->findChild<QPlainTextEdit *>("profileSource");
+        auto *readiness = window->findChild<QPlainTextEdit *>("profileReadiness");
+        auto *review = window->findChild<QPushButton *>("profilePlan");
+        auto *apply = window->findChild<QPushButton *>("profileApply");
+        QTRY_VERIFY(review->isEnabled() && readiness->toPlainText().contains("unsupported schema"));
+        QVERIFY(draft->isReadOnly() && draft->toPlainText().isEmpty() && !apply->isEnabled());
+        QVERIFY(window->findChild<QLabel *>("profilePath")->text().contains(file));
+        QCOMPARE(review->text(), "Retry reading profile");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(window->grab().save(capture + ".profile-retry.png", "PNG"));
+        replace(QByteArray(1, char(0xff)));
+        review->click();
+        QTRY_VERIFY(review->isEnabled() && readiness->toPlainText().contains("UTF-8"));
+        QVERIFY(draft->isReadOnly() && !apply->isEnabled());
+        replace("schema=1\n# repaired\n");
+        review->click();
+        QTRY_VERIFY(!draft->isReadOnly() && draft->toPlainText().contains("# repaired"));
+        QVERIFY(!apply->isEnabled());
+        const QString approved = "schema=1\n[navigation]\npark_seconds=50\n";
+        draft->setPlainText(approved);
+        review->click();
+        QTRY_VERIFY(apply->isEnabled());
+        apply->click();
+        QTRY_VERIFY(window->findChild<QLabel *>("profileStatus")->text().contains("Profile applied"));
+        window->close();
+        QTRY_VERIFY(!window);
+        replace("schema=99\n");
+        window = startSettings();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        draft = window->findChild<QPlainTextEdit *>("profileSource");
+        review = window->findChild<QPushButton *>("profilePlan");
+        apply = window->findChild<QPushButton *>("profileApply");
+        QTRY_VERIFY(review->isEnabled() && draft->toPlainText() == approved);
+        QCOMPARE(review->text(), "Compare with disk…");
+        const auto mine = "# unsaved\n" + approved;
+        draft->setPlainText(mine);
+        review->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *comparison = QApplication::activeModalWidget();
+        QVERIFY(comparison->findChild<QLabel *>("conflictSummary")->text().contains("Last approved"));
+        QVERIFY(!comparison->findChild<QPushButton *>("stageResolution")->isEnabled());
+        QTest::keyClick(comparison, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(draft->toPlainText(), mine);
+        QVERIFY(!apply->isEnabled());
+        replace("schema=1\n[navigation]\npark_seconds=75\n");
+        window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        review->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        comparison = QApplication::activeModalWidget();
+        auto *stage = comparison->findChild<QPushButton *>("stageResolution");
+        QVERIFY(stage->isEnabled());
+        if (!capture.isEmpty()) QVERIFY(comparison->grab().save(capture + ".profile-repaired.png", "PNG"));
+        stage->click();
+        QTRY_VERIFY(apply->isEnabled());
+        QCOMPARE(draft->toPlainText(), QString(mine).replace("50", "75"));
+        QVERIFY(!window->findChild<QLabel *>("profileWarning")->isVisible());
+        window->close();
+        QTRY_VERIFY(!window);
+    }
+
     void standaloneSettings()
     {
         const auto file = QDir::homePath() + "/.config/gentrix/gentrix.toml";
         const QString text = "schema=1\n[navigation]\npark_seconds=177\n";
-        auto start = [] {
-            auto settings = makeSettings();
-            QPointer<QWidget> window(settings.get());
-            showDesk(std::move(settings));
-            return window;
-        };
-        auto window = start();
+        auto window = startSettings();
         QVERIFY(QTest::qWaitForWindowActive(window));
         auto *source = window->findChild<QPlainTextEdit *>("profileSource");
         auto *apply = window->findChild<QPushButton *>("profileApply");
@@ -10909,7 +11002,7 @@ private slots:
         QVERIFY(disk.open(QIODevice::WriteOnly));
         QCOMPARE(disk.write("schema=8\n"), 9);
         disk.close();
-        window = start();
+        window = startSettings();
         QVERIFY(QTest::qWaitForWindowActive(window));
         QTRY_VERIFY(window->findChild<QLabel *>("profileWarning")->text().contains("last approved"));
         QCOMPARE(window->findChild<QPlainTextEdit *>("profileSource")->toPlainText(), text);
@@ -23095,6 +23188,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "parkAndRecover"});
     }
+    if (test.panes == QStringList{"--retry-profile"} && !qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME"))
+        return QTest::qExec(&test, QStringList{app.applicationName(), "retryProfile"});
     if (test.panes == QStringList{"--standalone-settings"})
         return QTest::qExec(&test, QStringList{app.applicationName(), "standaloneSettings"});
     if (test.panes == QStringList{"--profile"} && !qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME"))

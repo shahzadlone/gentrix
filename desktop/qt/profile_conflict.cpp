@@ -1,6 +1,8 @@
 #include "colors.h"
 #include "profile_conflict.h"
 #include "profile.h"
+#include "list_activation.h"
+#include "visible_message.h"
 
 #include <QByteArrayView>
 #include <QDialog>
@@ -115,7 +117,7 @@ bool consume(QByteArrayView &source, QByteArrayView prefix)
 
 class ProfileConflict final : public QDialog {
 public:
-    ProfileConflict(QWidget *parent, const QJsonObject &current, const QByteArray &draft,
+    ProfileConflict(QDialog *parent, const QJsonObject &current, const QByteArray &draft,
                     const QJsonObject &comparison, Stage stage)
         : QDialog(parent), original(current["source"].toString().toUtf8())
     {
@@ -141,7 +143,9 @@ public:
         nav->addWidget(next);
         box->addLayout(nav);
         auto *grid = new QGridLayout;
-        baseColumn.add(grid, 0, "conflictOriginal", "Original");
+        const bool fallback = !current["warning"].toString().isEmpty();
+        const QString origin = fallback ? "Last approved" : "Original";
+        baseColumn.add(grid, 0, "conflictOriginal", origin);
         draftColumn.add(grid, 1, "conflictDraft", "Draft");
         diskColumn.add(grid, 2, "conflictDisk", "On disk");
         chooseDraft->setCheckable(true);
@@ -163,10 +167,10 @@ public:
         const auto to = comparison["path"].toString();
         const bool wasPresent = current["present"].toBool();
         const bool present = comparison["present"].toBool();
-        paths = "Original · " + from;
+        paths = origin + " · " + visibleMessage(from);
         if (!wasPresent)
             paths += " · Missing file, showing built-in template";
-        paths += "\nOn disk · " + to;
+        paths += "\nOn disk · " + visibleMessage(to);
         if (!present)
             paths += wasPresent && from == to ? " · File removed, showing built-in template" :
                                                " · Missing file, showing built-in template";
@@ -183,7 +187,8 @@ public:
             error = "Incomplete profile comparison. Draft unchanged.";
             regions.clear();
         } else if (!comparison["error"].isNull()) {
-            error = "Invalid profile on disk · " + comparison["error"].toString();
+            error = "Invalid profile on disk · " + visibleMessage(comparison["error"].toString());
+            help->setText("Comparison only. Repair the file outside Settings, then compare again. Your draft is retained.");
         }
         if (regions.isEmpty()) {
             baseColumn.show(original);
@@ -199,10 +204,10 @@ public:
         connect(chooseDraft, &QPushButton::clicked, this, [this] { choose(Side::Draft); });
         connect(chooseDisk, &QPushButton::clicked, this, [this] { choose(Side::Disk); });
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        connect(review, &QPushButton::clicked, this, [this, stage = std::move(stage)] {
+        approval.bind(review, [this, owner = QPointer<QDialog>(parent), stage = std::move(stage)] {
             const auto bytes = compose();
-            accept();
-            stage(bytes);
+            if (acceptLayer(this, owner->isModal() ? owner.data() : nullptr) && owner && owner->isVisible())
+                stage(bytes);
         });
         showRegion(0);
         cancel->setFocus();
@@ -281,6 +286,7 @@ private:
 
     void updateChoice()
     {
+        approval.cancel();
         if (!regions.isEmpty()) {
             const auto &r = regions.at(index);
             chooseDraft->setChecked(r.side == Side::Draft);
@@ -319,6 +325,7 @@ private:
         return bytes;
     }
 
+    ButtonActivation approval{this};
     const QByteArray original;
     QList<Region> regions;
     qsizetype size = original.size();
@@ -334,7 +341,7 @@ private:
 };
 } // namespace
 
-void compareProfile(QWidget *parent, const QJsonObject &current, const QByteArray &draft,
+void compareProfile(QDialog *parent, const QJsonObject &current, const QByteArray &draft,
                     const QJsonObject &comparison, Stage stage)
 {
     (new ProfileConflict(parent, current, draft, comparison, std::move(stage)))->open();

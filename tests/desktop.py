@@ -19,6 +19,19 @@ from storage import ReceiptDesk, interrupt_before_dispatch
 
 
 class SettingsOnly(IsolatedHome):
+    def test_profile_retry_reads_outside_repairs_and_keeps_the_approved_draft_for_review(self):
+        self.prepare(runtime.BIN / 'gentrix')
+        self.env['XDG_CONFIG_HOME'] = str(self.home / 'settings directory')
+        path = Path(self.env['XDG_CONFIG_HOME']) / 'gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'schema=99\n')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            self.env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.cli.with_name('gentrix-qt-test'), '--retry-profile'], cwd=self.home,
+               env=self.env, timeout=25, check=True)
+        self.assertEqual(path.read_bytes(), b'schema=1\n[navigation]\npark_seconds=75\n')
+        self.assertFalse((self.home / 'gentrix').exists())
+
     def test_settings_reviews_without_starting_a_desk_or_replacing_a_rejected_file(self):
         self.prepare(runtime.BIN / 'gentrix')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):

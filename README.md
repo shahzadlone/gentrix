@@ -86,6 +86,8 @@ Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. If supervising
 
 Run `gentrix-qt --settings` by itself to edit the profile without starting services, a desk or a shell. **Compare setups** can inspect saved matches but cannot verify projects in this mode. Open the desk for live window details, data health and guided practice. A rejected file still needs repair on disk; the last approved copy is not permission to overwrite it.
 
+If Settings can’t read the profile, check **Local readiness** for the error. Repair the file outside Settings and choose **Retry reading profile**. If a last approved revision is available, choose **Compare with disk…** instead. Compare the repaired file with your draft, resolve conflicts, then review. Cancel keeps the draft. Only **Apply replacement** writes the file.
+
 ```sh
 gentrix config check --strict examples/gentrix.toml
 gentrix config show

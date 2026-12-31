@@ -9,6 +9,7 @@
 #include "list_editor.h"
 #include "shortcuts.h"
 #include "tab_display.h"
+#include "visible_message.h"
 #include "workspace_settings.h"
 
 #include <QApplication>
@@ -417,7 +418,12 @@ public:
             discardPlan();
             status->setText("Imported into draft only · Review before applying.");
         });
-        connect(plan, &QPushButton::clicked, this, &Profile::review);
+        approval.bind(plan, [this] {
+            if (current.isEmpty())
+                run({"show"});
+            else
+                review();
+        });
         connect(rollback, &QPushButton::clicked, this, [this] {
             if (isRollback()) {
                 discardPlan();
@@ -479,7 +485,10 @@ private:
         editTabs->setEnabled(ready && !isRollback());
         editTimers->setEnabled(ready && !isRollback());
         customize->setEnabled(ready && !isRollback());
-        plan->setEnabled(ready && !isRollback());
+        plan->setEnabled(!busy && !isRollback());
+        plan->setText(current.isEmpty() ? "Retry reading profile" : current["warning"].toString().isEmpty()
+                      ? "Review changes" : "Compare with disk…");
+        plan->setAccessibleName(plan->text());
         rollback->setEnabled(ready && current["canRollback"].toBool());
         rollback->setText(isRollback() ? "Back to draft" : "Review rollback");
         rollback->setAccessibleName(rollback->text());
@@ -615,12 +624,13 @@ private:
     {
         displayed = data;
         const bool preview = !token.isEmpty();
-        path->setText("Profile · " + data["path"].toString());
+        path->setText("Profile · " + visibleMessage(data["path"].toString()));
         digest->setText((preview ? "Proposed intent digest · " : "Intent digest · ") + data["fingerprint"].toString());
         const auto message = data["warning"].toString();
-        warning->setText(message);
+        warning->setText("Profile rejected · Showing the last approved revision. Repair the file, then compare with disk.");
         warning->setVisible(!message.isEmpty());
         QStringList report;
+        if (!message.isEmpty()) report << visibleMessage(message) << QString();
         for (const auto &item : data["readiness"].toArray())
             report.append(item.toString());
         readiness->setPlainText(report.join('\n'));
@@ -629,7 +639,7 @@ private:
         keys->clear();
         addKeys(keys, data["intent"].toObject(), origins);
         filterKeys();
-        tabs->setTabText(0, preview ? "Proposed settings" : "Current settings");
+        tabs->setTabText(0, preview ? "Proposed settings" : message.isEmpty() ? "Current settings" : "Last approved");
         tabs->setTabVisible(1, preview);
         changes->clear();
         if (preview) {
@@ -673,6 +683,8 @@ private:
 
     void review()
     {
+        if (!current["warning"].toString().isEmpty())
+            return compareDisk("Profile rejected. Draft retained · Repair the file and compare again.");
         if (const auto bytes = draftBytes())
             run({"plan", "-"}, *bytes);
     }
@@ -682,7 +694,15 @@ private:
         busy = saving = false;
         discardPlan();
         controls();
-        status->setText(message);
+        if (current.isEmpty()) {
+            const auto config = qEnvironmentVariable("XDG_CONFIG_HOME");
+            path->setText(!config.isEmpty() && QDir::isRelativePath(config) ? "Invalid XDG_CONFIG_HOME" :
+                          "Profile · " + visibleMessage(profileFilePath()));
+            readiness->setPlainText(visibleMessage(message));
+            status->setText("Cannot read profile · Check the file and retry. Nothing replaced.");
+        } else {
+            status->setText(visibleMessage(message));
+        }
     }
 
     void compareDisk(const QString &reason)
@@ -711,7 +731,8 @@ private:
         }
         if (!draft || source->revision() != revision)
             return fail("Draft changed · Compare again.");
-        fail("Profile changed outside Settings. Compare with disk before applying.");
+        fail(data["error"].isNull() ? "Profile changed outside Settings. Compare with disk before applying." :
+             "Profile on disk is invalid. Draft retained · Repair the file and compare again.");
         compareProfile(this, current, *draft, data, [this, base, revision](const QByteArray &resolved) {
             if (revision != source->revision())
                 return fail("Draft changed · Compare again.");
@@ -817,7 +838,8 @@ private:
                     ? "No effective changes · Applying still replaces the whole file."
                     : "Review the changes and local readiness. Nothing applied yet.");
             } else {
-                status->setText(saving ? "Profile applied · Running terminals unchanged." : "Current profile · No changes staged.");
+                status->setText(saving ? "Profile applied · Running terminals unchanged." : data["warning"].toString().isEmpty()
+                                ? "Current profile · No changes staged." : "See Local readiness for the file error.");
                 if (saving && applied)
                     applied(data);
                 saving = false;

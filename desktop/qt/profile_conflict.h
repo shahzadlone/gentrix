@@ -4,7 +4,7 @@
 #include <functional>
 
 class QJsonObject;
-class QWidget;
+class QDialog;
 
-void compareProfile(QWidget *parent, const QJsonObject &current, const QByteArray &draft,
+void compareProfile(QDialog *parent, const QJsonObject &current, const QByteArray &draft,
                     const QJsonObject &comparison, std::function<void(const QByteArray &)> stage);
