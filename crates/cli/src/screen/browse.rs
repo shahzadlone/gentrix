@@ -155,7 +155,7 @@ impl Picker {
 }
 
 #[derive(Default)]
-struct Keys {
+pub(super) struct Keys {
     escape: bool,
     parameter: Option<u16>,
     paste: bool,
@@ -164,7 +164,7 @@ struct Keys {
 impl Keys {
     // CSI and SS3 may be split across reads. A bracketed paste is not a
     // sequence of deliberate navigation or preview commands.
-    fn feed(&mut self, b: u8) -> Option<u8> {
+    pub(super) fn feed(&mut self, b: u8) -> Option<u8> {
         if b == 0x1b {
             self.escape = true;
             self.parameter = None;
@@ -192,6 +192,8 @@ impl Keys {
             return match (p, b) {
                 (0, b'A') => Some(b'k'),
                 (0, b'B') => Some(b'j'),
+                (0, b'C') => Some(b'l'),
+                (0, b'D') => Some(b'h'),
                 (0, b'H') | (1, b'~') => Some(b'g'),
                 (0, b'F') | (4, b'~') => Some(b'G'),
                 (5, b'~') => Some(b'b'),

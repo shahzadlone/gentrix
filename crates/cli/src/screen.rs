@@ -166,6 +166,7 @@ fn project(
         .name("projection".into())
         .spawn(move || observe(reader, target, signal, tx))?;
     let mut input = [0; INPUT_MAX];
+    let mut keys = browse::Keys::default();
     let result = (|| loop {
         let finished = current.as_ref().is_some_and(|grid| grid.finished);
         let ready = wait(&mut resize, (!finished).then_some(&wake))?;
@@ -188,6 +189,21 @@ fn project(
             let n = io::stdin().read(&mut input)?;
             if n == 0 {
                 break Ok(());
+            }
+            if let Some(task) = preview {
+                let mut repaint = false;
+                for key in input[..n].iter().filter_map(|&b| keys.feed(b)) {
+                    if key == 0x1d {
+                        return Ok(());
+                    }
+                    if let Some(grid) = current.as_deref() {
+                        repaint |= painter.pan(grid, key);
+                    }
+                }
+                if repaint && let Some(grid) = current.as_deref() {
+                    screen.paint(painter.draw(grid, size, true, Some(task)))?;
+                }
+                continue;
             }
             let len = input[..n].iter().position(|&b| b == 0x1d).unwrap_or(n);
             if len != 0

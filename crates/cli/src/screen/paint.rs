@@ -163,7 +163,12 @@ struct Window {
 }
 
 impl Window {
-    fn follow(grid: &Grid, outer: Size, previous: Option<Self>) -> Self {
+    fn position(
+        grid: &Grid,
+        outer: Size,
+        previous: Option<Self>,
+        anchor: Option<(u16, u16)>,
+    ) -> Self {
         let axis = |limit: u16, full: u16, caret: Option<u16>, last: u16| {
             let visible = if limit == 0 { full } else { limit.min(full) };
             let start = last.min(full - visible);
@@ -177,18 +182,12 @@ impl Window {
         let geometry = grid.geometry;
         let alternate = grid.modes.alternate;
         let old = previous.filter(|w| w.geometry == geometry && w.alternate == alternate);
-        let (cols, left) = axis(
-            outer.cols,
-            grid.size.cols,
-            grid.cursor.map(|c| c.column),
-            old.map_or(0, |w| w.left),
-        );
-        let (rows, top) = axis(
-            outer.rows,
-            grid.size.rows,
-            grid.cursor.map(|c| c.row),
-            old.map_or(0, |w| w.top),
-        );
+        let cursor = grid.cursor.filter(|_| anchor.is_none());
+        let (x, y) = anchor
+            .or_else(|| old.map(|w| (w.left, w.top)))
+            .unwrap_or_default();
+        let (cols, left) = axis(outer.cols, grid.size.cols, cursor.map(|c| c.column), x);
+        let (rows, top) = axis(outer.rows, grid.size.rows, cursor.map(|c| c.row), y);
         Self {
             left,
             top,
@@ -203,6 +202,9 @@ pub(super) struct Painter {
     color: Color,
     buffer: String,
     window: Option<Window>,
+    // The reader's preference survives an outer resize that temporarily
+    // shows more of the grid. The actual window is always clamped.
+    anchor: Option<(u16, u16)>,
     through: Revision,
 }
 
@@ -212,8 +214,41 @@ impl Painter {
             color: Color::detect(),
             buffer: String::new(),
             window: None,
+            anchor: None,
             through: Revision(0),
         }
+    }
+
+    pub(super) fn pan(&mut self, grid: &Grid, key: u8) -> bool {
+        let Some(window) = self.window else {
+            return false;
+        };
+        if key == b'c' {
+            if self.anchor.take().is_none() {
+                return false;
+            }
+            self.window = None;
+            return true;
+        }
+        let right = grid.size.cols - window.size.cols;
+        let bottom = grid.size.rows - window.size.rows;
+        if right == 0 && bottom == 0 {
+            return false;
+        }
+        let (x, y) = self.anchor.unwrap_or((window.left, window.top));
+        let (mut left, mut top) = (x.min(right), y.min(bottom));
+        match key {
+            b'h' => left = left.saturating_sub(1),
+            b'l' => left = (left + 1).min(right),
+            b'k' => top = top.saturating_sub(1),
+            b'j' => top = (top + 1).min(bottom),
+            b'g' => left = 0,
+            b'G' => left = right,
+            b'b' => top = top.saturating_sub(window.size.rows),
+            b'f' => top = (top + window.size.rows).min(bottom),
+            _ => return false,
+        }
+        self.anchor.replace((left, top)) != Some((left, top))
     }
 
     pub fn draw(
@@ -232,7 +267,15 @@ impl Painter {
             }
             outer.rows = footer - 1;
         }
-        let window = Window::follow(grid, outer, self.window);
+        // Coordinates in an alternate buffer or a reflowed guest do not
+        // identify the same cells. Resume following on the new surface.
+        if self
+            .window
+            .is_none_or(|w| w.geometry != grid.geometry || w.alternate != grid.modes.alternate)
+        {
+            self.anchor = None;
+        }
+        let window = Window::position(grid, outer, self.window, self.anchor);
         let full = resized || self.window != Some(window);
         let out = &mut self.buffer;
         out.clear();
@@ -267,13 +310,26 @@ impl Painter {
             } else {
                 "Read only"
             };
-            write!(
-                out,
-                "\x1b[{footer};1H\x1b[2K\x1b[7mCtrl+] Back | {state} | {task}\x1b[0m"
-            )
-            .unwrap();
+            write!(out, "\x1b[{footer};1H\x1b[2K\x1b[7mCtrl+] Back | ").unwrap();
+            if self.anchor.is_some() {
+                write!(
+                    out,
+                    "Pan {},{} | c Follow | ",
+                    window.left + 1,
+                    window.top + 1
+                )
+                .unwrap();
+            }
+            write!(out, "{state} | {task}").unwrap();
+            if self.anchor.is_none() && window.size != grid.size {
+                out.push_str(" | Arrows pan");
+            }
+            out.push_str("\x1b[0m");
         }
-        if let Some(c) = grid.cursor {
+        if let Some(c) = grid.cursor
+            && (window.left..window.left + window.size.cols).contains(&c.column)
+            && (window.top..window.top + window.size.rows).contains(&c.row)
+        {
             write!(
                 out,
                 "\x1b[{};{}H\x1b[?25h",
