@@ -2922,6 +2922,28 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(self.status(panes[2]), before)
         self.assertEqual(self.cli('capture', panes[2]), '')
 
+    def test_activity_wait_distinguishes_retirement_from_end_and_follows_only_on_request(self):
+        from layout import transfer_args
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        space = self.cli('space-new', 'Build')
+        moving, anchor = [self.cli('open', '--space', space, '--', '/bin/cat') for _ in range(2)]
+        _, src, dst = json.loads(self.cli('tabs'))['layout']['tabs']
+        plan = json.loads(self.cli('move-pane-review', src['id'], '1', moving, 'beside', dst['id'], '1', anchor, 'left'))
+        before = [self.status(p) for p in (moving, anchor)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--activity-retire', origin, moving, src['id'], dst['id']],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'wait-transfer')
+        self.cli(*transfer_args(plan['request']))
+        tail, _ = ui.communicate(timeout=12)
+        self.assertEqual(ui.returncode, 0, tail)
+        self.assertEqual(json.loads(self.cli('address', moving))['tab'], dst['id'])
+        self.assertEqual([self.status(p) for p in (moving, anchor)], before)
+        self.assertEqual(self.cli('capture', origin), 'gx-ready> echo before')
+
     def test_activity_wait_pins_the_job_and_separates_exit_drain_close_and_cancel(self):
         import shlex
         from layout import Layout

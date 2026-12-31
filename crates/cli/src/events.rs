@@ -169,7 +169,12 @@ pub fn read(client: &mut Client, args: &[String]) -> io::Result<()> {
     writeln!(out)
 }
 
-fn retired() -> io::Error {
+// Retirement is a CLI conclusion from a transfer or a retained tab version,
+// not a new keeper refusal and never a successful close observation.
+fn retired(report: bool) -> io::Error {
+    if report {
+        println!("{}", serde_json::json!({"refused":"retired"}));
+    }
     io::Error::other("Tab retired by a pane transfer, not ended")
 }
 
@@ -221,9 +226,13 @@ pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Res
             && client.supports("pane.transfer")
             && let Ok((layout, _)) = tabs::tabs(client)
             && layout.instance == client.instance()
-            && layout.retired.iter().flatten().any(|t| t.tab == id)
         {
-            return retired();
+            if layout.retired.iter().flatten().any(|t| t.tab == id) {
+                return retired(report);
+            }
+            if report && !layout.tabs.iter().any(|t| t.id == id) {
+                println!("{}", serde_json::json!({"refused": Refusal::Missing}));
+            }
         }
         err
     })?;
@@ -279,7 +288,7 @@ pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Res
                     source,
                     retired: true,
                     ..
-                } if pane.is_none() && source.tab == tab => return Err(retired()),
+                } if pane.is_none() && source.tab == tab => return Err(retired(report)),
                 Activity::Transferred {
                     pane: moved,
                     destination,

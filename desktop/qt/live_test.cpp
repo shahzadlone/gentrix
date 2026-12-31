@@ -16212,6 +16212,28 @@ private slots:
         QVERIFY(condition && limit && start && cancel && result && copy && address);
         QVERIFY(address->toPlainText().contains(panes[2]) && address->toPlainText().contains(panes[3]));
         QTRY_VERIFY(condition->hasFocus());
+        if (panes[0] == "--activity-retire") {
+            condition->setCurrentIndex(3);
+            limit->setValue(30);
+            start->click();
+            QVERIFY(cancel->isEnabled());
+            puts("wait-transfer");
+            fflush(stdout);
+            QTRY_VERIFY(result->text().contains("Original tab retired"));
+            QCOMPARE(condition->currentData().toString(), "tab");
+            QVERIFY(result->text().contains("not End") && !cancel->isEnabled());
+            limit->setValue(0);
+            start->click();
+            QTRY_VERIFY(result->text().contains("Original tab retired"));
+            if (!capture.isEmpty()) QVERIFY(wait->grab().save(capture + ".wait-retired.png", "PNG"));
+            condition->setCurrentIndex(2);
+            start->click();
+            QTRY_VERIFY(result->text().contains("Not observed") && result->text().contains(panes[4]));
+            QVERIFY(address->toPlainText().contains(panes[3]));
+            wait->close();
+            QTRY_VERIFY(!wait);
+            return;
+        }
         auto client = []() -> QProcess * {
             for (auto *proc : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly))
                 if (proc->arguments().value(1) == "--observe" && proc->state() != QProcess::NotRunning) return proc;
@@ -24158,7 +24180,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "scopedListNavigation"});
     if (test.panes.size() == 4 && test.panes.first() == "--activity-place")
         return QTest::qExec(&test, QStringList{app.applicationName(), "activityPlace"});
-    if (test.panes.size() == 4 && test.panes.first() == "--activity-wait")
+    if ((test.panes.size() == 4 && test.panes.first() == "--activity-wait") ||
+        (test.panes.size() == 5 && test.panes.first() == "--activity-retire"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "activityWait"});
     if (test.panes.size() == 2 && test.panes.first() == "--watch-activity")
         return QTest::qExec(&test, QStringList{app.applicationName(), "watchActivityEvents"});

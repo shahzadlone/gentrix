@@ -165,6 +165,10 @@ private:
         if (data["refused"] == "gap") return "Gap in activity. Closure could not be verified. Check again for a fresh snapshot.";
         const QString unknown = "Could not verify the original target or result. No completion inferred. Refresh Activity.";
         const auto until = condition->currentData().toString();
+        if (until == "tab" && data["refused"] == "retired")
+            return "Original tab retired when its last pane moved. This was not End. To follow the pane, choose “Pane is removed or its tab ends”.";
+        if (until == "tab" && data["refused"] == "missing")
+            return "Original tab not found. Neither End nor retirement could be verified. Refresh Activity.";
         if (!data["observed"].isBool() || data["until"] != until) return unknown;
         const bool observed = data["observed"].toBool();
         const QString pending = seconds->value() ? "Time limit reached. Condition not observed." : "Not observed at this check.";

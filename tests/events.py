@@ -936,6 +936,9 @@ os.read(0, 1)
         tab_wait = sp.Popen([BIN / 'gentrix', 'wait-close', source, '30', *guard], env=self.env,
                             cwd=self.root, stdout=sp.PIPE, stderr=sp.PIPE)
         self.addCleanup(stop, tab_wait)
+        observing = sp.Popen([BIN / 'gentrix', 'wait-close', '--observe', source, '30', *guard],
+                             env=self.env, cwd=self.root, stdout=sp.PIPE, stderr=sp.PIPE)
+        self.addCleanup(stop, observing)
         beside = dict(tab=dict(tab=dest, revision='1'), anchor=anchor, side='left')
         request = dict(operation=OP, instance=initial['instance'], layout=initial['revision'],
                        source=dict(tab=source, revision='2'), pane=moved, retire=False,
@@ -986,6 +989,7 @@ os.read(0, 1)
 
         # The old source cursor must see the operation that retires its tab.
         self.assertIsNone(tab_wait.poll())
+        self.assertIsNone(observing.poll())
         left, right = cursor(source), cursor(dest)
         last = dict(operation='2' * 32, instance=initial['instance'], layout=layout['revision'],
                     source=post['source'], pane=remaining, retire=True,
@@ -1006,9 +1010,14 @@ os.read(0, 1)
         self.assertNotEqual(tab_wait.returncode, 0)
         self.assertEqual(out, b'')
         self.assertIn(b'retired', err)
-        self.cli('wait-close', source, '0', *guard, failure='retired')
-        self.cli('wait-close', '--observe', source, '0', *guard, failure='retired')
-        self.cli('wait-close', '--observe', '3' * 32, '0', *guard, failure='Missing')
+        out, err = observing.communicate(timeout=3)
+        self.assertNotEqual(observing.returncode, 0)
+        self.assertIn(b'retired', err)
+        self.assertEqual(json.loads(out), {'refused': 'retired'})
+        self.assertEqual(self.cli('wait-close', source, '0', *guard, failure='retired'), '')
+        for tab, reason in [(source, 'retired'), ('3' * 32, 'Missing')]:
+            out = self.cli('wait-close', '--observe', tab, '0', *guard, failure=reason)
+            self.assertEqual(json.loads(out), {'refused': reason.lower()})
         self.assertEqual(json.loads(self.cli('wait-close', '--observe', '--pane', moved, '0', *guard)),
                          dict(until='pane', observed=False, target=target, instance=owner, tab=dest, operation=None))
         self.cli('wait-close', dest, '0', *guard, failure='timed out')
