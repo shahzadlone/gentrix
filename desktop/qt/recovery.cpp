@@ -347,6 +347,12 @@ struct Evidence final : QTreeWidgetItem {
         return !task.isEmpty() && !tab.isEmpty() && !tab.contains("end") && later.isEmpty() && observed.isEmpty() && loss.isEmpty();
     }
 
+    OutputAnchor position(const QJsonObject &focus) const
+    {
+        return focus["task"] == task && focus["target"] == target ?
+            OutputAnchor::fromJson(focus["position"].toObject()) : OutputAnchor{};
+    }
+
     void identify(const QJsonObject &target, const QJsonObject &binding)
     {
         this->target = target;
@@ -496,6 +502,23 @@ public:
         details->setReadOnly(true);
         details->setTabChangesFocus(true);
         box->addWidget(details, 1);
+        auto *copies = new QHBoxLayout;
+        auto *last = new QLabel("Encrypted terminal text · Not checked in this window.");
+        last->setObjectName("recoveryCopyStatus");
+        last->setTextFormat(Qt::PlainText);
+        last->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
+        last->setWordWrap(true);
+        copies->addWidget(last, 1);
+        auto *check = new QPushButton("Check text copy…");
+        check->setObjectName("checkRecoveryCopy");
+        check->setAutoDefault(false);
+        check->setToolTip("Check one encrypted copy for this exact run with the original keyring. No text opened or restored.");
+        copies->addWidget(check);
+        box->addLayout(copies);
+        activation.bind(check, [this, last, anchor = item.position(checkpoint["recoveryFocus"].toObject())] {
+            checkSavedCopy(this, key["task"].toString(), key["target"].toObject(), anchor,
+                           [last](const QString &result) { last->setText(result); });
+        });
         auto *caution = new QLabel("This checks the local launch, not commands run inside the terminal. Verify any external result with its issuer before repeating work.");
         caution->setWordWrap(true);
         box->addWidget(caution);
@@ -610,7 +633,7 @@ private:
                         state == "missing" ? "Original directory missing." : "Could not verify directory identity.";
             }
             text += "\nNo automatic file scan. Unsaved changes: unknown.\n"
-                    "\nBackup freshness and last successful restore: unknown.\nThis checkpoint contains no terminal text. Check Saved text separately.";
+                    "\nBackup freshness and last successful restore: unknown.\nA readable text copy is not a restore or a backup of this job’s files.";
             details->setPlainText(text);
         });
     }
@@ -619,6 +642,7 @@ private:
     const QString project, serial, saved;
     const bool fallback, earlier;
     const QJsonObject key, later, observed, loss;
+    ButtonActivation activation{this};
     QJsonObject checked;
     QString root;
     QPushButton *history = new QPushButton("Linked history…"), *folder = new QPushButton("Recovery folder…");
@@ -783,9 +807,7 @@ public:
         checks->addStretch();
         card->addLayout(checks);
         activation.bind(output, [this, focus = checkpoint["recoveryFocus"].toObject()] {
-            const bool same = focus["task"] == selected->task && focus["target"] == selected->target;
-            inspectSavedOutput(this, selected->task, selected->target,
-                               same ? OutputAnchor::fromJson(focus["position"].toObject()) : OutputAnchor{});
+            inspectSavedOutput(this, selected->task, selected->target, selected->position(focus));
         });
         body->addLayout(card, 3);
         box->addLayout(body, 1);

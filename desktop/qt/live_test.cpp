@@ -23395,6 +23395,52 @@ private slots:
                 QTest::keyClick(copy, Qt::Key_Escape);
                 QTRY_COMPARE(modal(), check);
             }
+            QTest::keyClick(check, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), collection);
+            QTest::keyClick(collection, Qt::Key_Escape);
+            QTRY_VERIFY(modal() && button(modal(), "checkRecovery"));
+            QTest::keyClick(button(modal(), "checkRecovery"), Qt::Key_Space);
+            auto *card = modal();
+            QVERIFY(card && card->objectName() == "recoveryCard");
+            auto *observation = card->findChild<QLabel *>("recoveryCopyStatus");
+            auto *again = button(card, "refreshEvidence");
+            QTRY_VERIFY(again->isEnabled());
+            QVERIFY(observation->text().contains("Not checked"));
+            QTest::keyClick(button(card, "checkRecoveryCopy"), Qt::Key_Space);
+            check = modal();
+            QVERIFY(check && check->objectName() == "verifySnapshotCopy");
+            path = check->findChild<QLineEdit *>("copyFile");
+            inspect = button(check, "checkCopy");
+            show = button(check, "readCopy");
+            for (const auto &folder : QStringList{"later", "other", "original"}) {
+                path->setText(QDir::home().filePath(folder + "/gentrix-saved-text.json"));
+                QTest::keyClick(path, Qt::Key_Return);
+                QTRY_VERIFY(inspect->isEnabled());
+                const auto result = observation->text();
+                QVERIFY(result.startsWith("Text copy checked ") && !result.contains(path->text()) && !result.contains("private-screen"));
+                QVERIFY(!check->findChild<QPlainTextEdit *>("snapshotScreen"));
+                if (folder == "other") {
+                    QVERIFY(result.contains("different task or run") && !result.contains("Snapshot:") && !show->isEnabled());
+                } else {
+                    QVERIFY(show->isEnabled() && result.contains("Readable copy · Saved ") && result.contains("Earlier history lost"));
+                    QVERIFY(result.contains(folder == "later" ? "Different frame" : "Same frame"));
+                }
+            }
+            const auto verified = observation->text();
+            path->setText(QDir::home().filePath("other/gentrix-saved-text.json"));
+            inspect->click();
+            auto *pending = holdClient(qApp, "archive");
+            QVERIFY(pending && pending->waitForReadyRead(5000));
+            path->clear();
+            QTRY_VERIFY(!holdClient(qApp, "archive"));
+            QVERIFY(!show->isEnabled());
+            QTest::keyClick(check, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), card);
+            again->click();
+            QTRY_VERIFY(again->isEnabled());
+            QCOMPARE(observation->text(), verified);
+            QVERIFY(card->findChild<QPlainTextEdit *>("recoveryEvidence")->toPlainText().contains("last successful restore: unknown"));
+            if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".recovery-copy.png", "PNG"));
             QCOMPARE(QApplication::clipboard()->text(), "untouched");
             return;
         }

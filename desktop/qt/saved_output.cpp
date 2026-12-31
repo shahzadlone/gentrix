@@ -282,7 +282,8 @@ struct SavedScope {
 
 class CheckCopy final : public QDialog {
 public:
-    CheckCopy(QWidget *parent, const SavedScope &selection) : QDialog(parent), scope(selection)
+    CheckCopy(QWidget *parent, const SavedScope &selection, std::function<void(const QString &)> report = {})
+        : QDialog(parent), scope(selection), report(std::move(report))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -332,24 +333,25 @@ public:
             check->setEnabled(false);
             status->setText("Checking file and keyring…");
             fetch(this, {"archive", "check-copy", path->text()}, [this, issued = generation](const QJsonObject &data) {
-                if (issued != generation) return;
+                if (issued != generation || !isVisible()) return;
                 check->setEnabled(true);
                 const auto cut = data["cut"].toObject();
                 if (data["id"].toString().size() != 32 || data["review"].toString().size() != 64 || cut.isEmpty()) {
-                    status->setText("Copy not verified. Check the owner-only file, format and original keyring. No text loaded.");
+                    publish("Copy not verified. Check the owner-only file, format and original keyring. No text loaded.");
                     return;
                 }
                 if (!scope.matches(cut)) {
-                    status->setText("This copy belongs to a different task or run. No text loaded.");
+                    publish("This copy belongs to a different task or run. No text loaded.");
                     return;
                 }
                 verified = data;
-                status->setText("Readable copy · Saved " + when(data) + " · Frame " + scope.frame(cut) +
-                    "\nSnapshot: " + data["id"].toString() + "\ntask:" + cut["task"].toString() +
-                    "\nRun: " + cut["target"].toObject()["run"].toString() +
-                    QString("\n%1 history rows · %2 older rows omitted").arg(cut["savedRows"].toInt()).arg(cut["omittedRows"].toInt()) +
-                    (cut["historyGap"].toBool() ? " · Earlier history lost" : "") +
-                    "\nOpen only in private. This may contain secrets or drafts.");
+                publish("Readable copy · Saved " + when(data) + " · Frame " + scope.frame(cut) +
+                        "\nSnapshot: " + data["id"].toString() +
+                        QString("\n%1 history rows · %2 older rows omitted").arg(cut["savedRows"].toInt()).arg(cut["omittedRows"].toInt()) +
+                        (cut["historyGap"].toBool() ? " · Earlier history lost" : ""));
+                status->setText(status->text() + "\ntask:" + cut["task"].toString() +
+                                "\nRun: " + cut["target"].toObject()["run"].toString() +
+                                "\nOpen only in private. This may contain secrets or drafts.");
                 read->setEnabled(true);
             });
         });
@@ -359,6 +361,14 @@ public:
         path->setFocus();
     }
 private:
+    // A card may retain the observation, never the file path, review token
+    // or authority to read the copy. Date the check separately from the cut.
+    void publish(const QString &summary)
+    {
+        status->setText(summary);
+        if (report) report("Text copy checked " + QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) + "\n" + summary);
+    }
+
     void invalidate()
     {
         ++generation;
@@ -371,6 +381,7 @@ private:
     ButtonActivation activation{this};
     quint64 generation = 0;
     const SavedScope scope;
+    const std::function<void(const QString &)> report;
     QJsonObject verified;
     QLineEdit *path = new QLineEdit;
     QLabel *status = note("copyStatus");
@@ -494,6 +505,12 @@ void reviewOutputSave(QWidget *parent, const QString &task, const QJsonObject &t
 void manageSavedOutput(QWidget *parent)
 {
     new Collection(parent);
+}
+
+void checkSavedCopy(QWidget *parent, const QString &task, const QJsonObject &target, const OutputAnchor &anchor,
+                    std::function<void(const QString &)> report)
+{
+    new CheckCopy(parent, {task, target, anchor}, std::move(report));
 }
 
 void inspectSavedOutput(QWidget *parent, const QString &task, const QJsonObject &target, const OutputAnchor &anchor)
