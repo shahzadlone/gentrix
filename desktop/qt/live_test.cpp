@@ -15122,7 +15122,9 @@ private slots:
                     auto *body = clip->findChild<QPlainTextEdit *>("snapshotScreen");
                     QTRY_VERIFY2(!body->toPlainText().isEmpty(), qPrintable(label->text()));
                     QVERIFY(body->isReadOnly() && !clip->findChild<QPushButton *>("snapshotApply")->isVisible());
+                    auto *back = clip->findChild<QPushButton *>("snapshotPosition");
                     if (!i || mode == "omitted") {
+                        QVERIFY(!back);
                         QVERIFY(label->text().contains(!i ? "Different frame" : "outside this snapshot"));
                         QVERIFY(!body->textCursor().hasSelection());
                         QCOMPARE(body->toPlainText().contains("new-cut"), !i);
@@ -15130,7 +15132,16 @@ private slots:
                         QVERIFY(label->text().contains("Saved selection"));
                         QCOMPARE(body->textCursor().selectedText(), selection);
                         QVERIFY(body->toPlainText().contains("界\nEdgeMatch") && !body->toPlainText().contains("new-cut"));
-                        QTRY_VERIFY(body->viewport()->rect().intersects(body->cursorRect()));
+                        QVERIFY(back && back->isVisible());
+                        QTest::keyClick(body, Qt::Key_F, Qt::ControlModifier);
+                        auto *query = clip->findChild<QLineEdit *>("previewQuery");
+                        QTRY_VERIFY(query->hasFocus());
+                        QTest::keyClicks(query, "before 100");
+                        QCOMPARE(body->textCursor().selectedText(), "before 100");
+                        QTest::keyClick(back, Qt::Key_Space);
+                        QVERIFY(!query->isVisible() && !query->isUndoAvailable() && query->text().isEmpty());
+                        QCOMPARE(body->textCursor().selectedText(), selection);
+                        QTRY_VERIFY(body->hasFocus() && body->viewport()->rect().intersects(body->cursorRect()));
                         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
                         if (!capture.isEmpty())
                             QVERIFY(clip->grab().save(capture + ".archived-return.png", "PNG"));
@@ -23605,6 +23616,14 @@ private slots:
                 QCOMPARE(screen->textCursor().selectedText(), "private-screen");
                 QTest::keyClick(query, Qt::Key_Escape);
                 QVERIFY(!query->isVisible() && modal() == copy);
+                auto *back = button(copy, "snapshotPosition");
+                QCOMPARE(back != nullptr, exact);
+                if (exact) {
+                    screen->moveCursor(QTextCursor::Start);
+                    QVERIFY(!screen->textCursor().hasSelection());
+                    back->click();
+                    QCOMPARE(screen->textCursor().selectedText(), "private-screen");
+                }
                 QTest::keyClick(copy, Qt::Key_Escape);
                 QTRY_COMPARE(modal(), check);
             }
@@ -23755,8 +23774,13 @@ private slots:
             }
             if (fromTree) {
                 QVERIFY(!apply->isVisible() && !backup->isVisible());
-                if (observer) QVERIFY(!screen->textCursor().hasSelection());
+                auto *back = button(dialog, "snapshotPosition");
+                if (observer) QVERIFY(!back && !screen->textCursor().hasSelection());
                 else if (mode == "rectangle") {
+                    QVERIFY(back && back->isVisible());
+                    screen->moveCursor(QTextCursor::Start);
+                    QVERIFY(screen->find("17955"));
+                    back->click();
                     QVERIFY(status->text().contains("Saved row only"));
                     QCOMPARE(screen->textCursor().block().text(), "private-screen");
                     QVERIFY(!screen->textCursor().hasSelection() && screen->extraSelections().isEmpty());

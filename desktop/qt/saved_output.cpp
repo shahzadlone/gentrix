@@ -139,7 +139,7 @@ public:
         status->setText(saving ? "Checking this task and current screen…" : "Checking the selected snapshot…");
         const auto args = saving ? command("review") : mode == Copy ? QStringList{"archive", "read-copy", file} :
                           QStringList{"archive", "read", id};
-        fetch(this, args, [this, cut, tabs, anchor, mode, find](const QJsonObject &data) {
+        fetch(this, args, [this, cut, tabs, anchor, mode, find, actions, search](const QJsonObject &data) {
             const auto text = data["text"].toObject();
             const auto actual = text["cut"].toObject();
             const auto rows = text["history"].toArray();
@@ -184,7 +184,21 @@ public:
                     adjust(adjusted.end);
                 }
                 screen->setPlainText(FindBar::displayText(visibleMessage(prior)));
-                position = restoreOutputAnchor(screen, adjusted, -rows.size());
+                const int base = -rows.size();
+                position = restoreOutputAnchor(screen, adjusted, base);
+                // Reuse the verified document and display offsets, not the
+                // current cursor, which can move during Find or selection.
+                if (adjusted.rectangle ? adjusted.firstRow() - base < screen->blockCount() : adjusted.start.x() >= 0) {
+                    auto *saved = new QPushButton("Saved position");
+                    saved->setObjectName("snapshotPosition");
+                    saved->setAutoDefault(false);
+                    saved->installEventFilter(search);
+                    actions->insertWidget(1, saved);
+                    activation.bind(saved, [this, search, adjusted, base] {
+                        search->reset();
+                        status->setText(restoreOutputAnchor(screen, adjusted, base));
+                    });
+                }
             } else {
                 screen->setPlainText(FindBar::displayText(visibleMessage(grid)));
                 history->setPlainText(FindBar::displayText(visibleMessage(prior)));
