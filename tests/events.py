@@ -1066,6 +1066,11 @@ os.read(0, 1)
         self.assertIn(b'retired', err)
         self.assertEqual(json.loads(out), {'refused': 'retired'})
         self.assertEqual(self.cli('wait-close', source, '0', *guard, failure='retired'), '')
+        for command in (['wait'], ['wait-close', '--pane']):
+            for key in ('3' * 32, 'task:' + '3' * 32):
+                self.assertEqual(self.cli(*command, key, '0', *guard, failure='Missing'), '')
+                refusal = self.cli(command[0], '--observe', *command[1:], key, '0', *guard, failure='Missing')
+                self.assertEqual(json.loads(refusal), {'refused': 'missing'})
         for tab, reason in [(source, 'retired'), ('3' * 32, 'Missing')]:
             out = self.cli('wait-close', '--observe', tab, '0', *guard, failure=reason)
             self.assertEqual(json.loads(out), {'refused': reason.lower()})

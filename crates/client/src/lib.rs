@@ -274,9 +274,20 @@ impl Client {
         })
     }
 }
+/// Preserve a service refusal separately from transport and decoding errors.
+#[derive(Debug)]
+pub struct Refused(pub Refusal);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Gentrix: {:?}", self.0)
+    }
+}
+impl std::error::Error for Refused {}
+
 fn check(o: Outcome) -> io::Result<Outcome> {
     match o {
-        Outcome::Refused(r) => Err(io::Error::other(format!("Gentrix: {r:?}"))),
+        Outcome::Refused(r) => Err(io::Error::other(Refused(r))),
         other => Ok(other),
     }
 }

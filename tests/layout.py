@@ -1545,7 +1545,8 @@ while True: signal.pause()
         self.assertEqual(json.loads(self.cli('wait-close', '--observe', '--pane', key, '0', *pin)),
                          dict(until='pane', observed=True, target=address['target'], tab=dest['id'],
                               instance=address['target']['instance'], operation=OP))
-        self.cli('wait-close', '--observe', '--pane', key, '0', '--target', json.dumps(tab['root']), failure='Stale')
+        refused = self.cli('wait-close', '--observe', '--pane', key, '0', '--target', json.dumps(tab['root']), failure='Stale')
+        self.assertEqual(json.loads(refused), {'refused': 'stale'})
         self.assertIsNone(self.status(live)['exit'])
         self.assertIsNone(self.status(target)['exit'])
         new = self.cli('split', target, 'right', '5', '--', '/bin/cat')
@@ -1577,7 +1578,8 @@ with open('release') as gate:
                              dict(until='exit', observed=True, target=target, exit=7, eof=False))
             self.assertEqual(json.loads(self.cli('wait', '--observe', key, '0', *pin)),
                              dict(until='drain', observed=False, target=target, exit=7, eof=False))
-            self.cli('wait', '--observe', shell, '0', *pin, failure='Stale')
+            refused = self.cli('wait', '--observe', shell, '0', *pin, failure='Stale')
+            self.assertEqual(json.loads(refused), {'refused': 'stale'})
             self.cli('wait', key, '0', *pin, failure='timed out')
             self.assertEqual(json.loads(self.cli('wait-close', '--observe', tab['id'], '0')),
                              dict(until='tab', observed=False, tab=tab['id'], instance=owner, target=None, operation=None))

@@ -100,7 +100,7 @@ fn next(
         }
     };
     if explain {
-        println!("{}", serde_json::to_string(&Outcome::Refused(refusal))?);
+        report_refusal(refusal);
     }
     Err(io::Error::other(format!("{refusal:?}")))
 }
@@ -180,8 +180,13 @@ fn retired(report: bool) -> io::Error {
 
 // Resolve from the same cut as the cursor, including removed jobs. A label
 // is not an identity and a tab that once held a pane may no longer exist.
-fn close_target(snapshot: &Observation, selection: Selector) -> io::Result<Target> {
-    let missing = || io::Error::other("Missing pane or task");
+fn close_target(snapshot: &Observation, selection: Selector, report: bool) -> io::Result<Target> {
+    let missing = || {
+        if report {
+            report_refusal(Refusal::Missing);
+        }
+        io::Error::other("Missing pane or task")
+    };
     let mut targets = snapshot.programs.iter().map(|p| p.target);
     match selection {
         Selector::Pane(id) => targets.find(|t| t.pane == id),
@@ -208,6 +213,9 @@ pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Res
         ),
         [flag, id, secs, options @ ..] if flag == "--pane" => {
             if !client.supports("pane.close") {
+                if report {
+                    report_refusal(Refusal::Unsupported);
+                }
                 return Err(io::Error::other("Unsupported: pane.close"));
             }
             (None, Some((selector(id, false)?, options)), secs)
@@ -231,15 +239,15 @@ pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Res
                 return retired(report);
             }
             if report && !layout.tabs.iter().any(|t| t.id == id) {
-                println!("{}", serde_json::json!({"refused": Refusal::Missing}));
+                report_refusal(Refusal::Missing);
             }
         }
         err
     })?;
     let mut after = snapshot.cursor;
     let target = if let Some((selection, options)) = selection {
-        let target = close_target(&snapshot, selection)?;
-        if !pinned(target, options)?.is_empty() {
+        let target = close_target(&snapshot, selection, report)?;
+        if !check_pin(target, options, report)?.is_empty() {
             return Err(invalid());
         }
         Some(target)

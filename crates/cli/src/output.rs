@@ -16,6 +16,7 @@ pub(super) fn progress(
             after,
             millis,
         },
+        false,
     )? {
         Outcome::Output(p) if p.target == target => Ok(p),
         _ => Err(invalid()),

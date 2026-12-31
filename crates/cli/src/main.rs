@@ -352,10 +352,17 @@ fn opened(client: &mut Client, action: Action) -> io::Result<Target> {
 }
 
 fn pinned(target: Target, args: &[String]) -> io::Result<&[String]> {
+    check_pin(target, args, false)
+}
+
+fn check_pin(target: Target, args: &[String], report: bool) -> io::Result<&[String]> {
     if let [rest @ .., flag, json] = args
         && flag == "--target"
     {
         if serde_json::from_str::<Target>(json)? != target {
+            if report {
+                report_refusal(Refusal::Stale);
+            }
             return Err(io::Error::other("Stale terminal target"));
         }
         return Ok(rest);
@@ -380,9 +387,18 @@ fn print_private(value: &impl serde::Serialize) -> io::Result<()> {
     writeln!(out, "{}", &text[start..])
 }
 
-fn bounded_wait(client: &mut Client, action: Action) -> io::Result<Outcome> {
+fn report_refusal(reason: Refusal) {
+    println!("{}", serde_json::json!({"refused":reason}));
+}
+
+fn bounded_wait(client: &mut Client, action: Action, report: bool) -> io::Result<Outcome> {
     match client.wait_bounded(action, &io::stdout())? {
-        Outcome::Refused(reason) => Err(io::Error::other(format!("{reason:?}"))),
+        Outcome::Refused(reason) => {
+            if report {
+                report_refusal(reason);
+            }
+            Err(io::Error::other(format!("{reason:?}")))
+        }
         outcome => Ok(outcome),
     }
 }
@@ -592,10 +608,7 @@ fn run() -> io::Result<()> {
     }
     .map_err(|e| io::Error::other(format!("cannot connect to gentrix-node: {e}")))?;
     if expected.is_some_and(|owner| client.instance() != owner) {
-        println!(
-            "{}",
-            serde_json::to_string(&Outcome::Refused(Refusal::Stale))?
-        );
+        report_refusal(Refusal::Stale);
         return Err(io::Error::other("Stale: local keeper changed"));
     }
     if let Some((remember, path)) = desk {
@@ -1131,17 +1144,29 @@ fn run() -> io::Result<()> {
             println!("{}", serde_json::to_string(&location)?);
         }
         (_, [pane, options @ ..]) => {
-            let target = if let Some(value) = pane.strip_prefix("temporary:") {
+            let lookup = if let Some(value) = pane.strip_prefix("temporary:") {
                 let id: PaneId = value.parse().map_err(io::Error::other)?;
-                client
-                    .temporaries()?
-                    .into_iter()
-                    .find(|session| session.target.pane == id)
-                    .ok_or_else(|| io::Error::other("Missing temporary terminal"))?
-                    .target
+                client.temporaries().and_then(|sessions| {
+                    sessions
+                        .into_iter()
+                        .find(|session| session.target.pane == id)
+                        .map(|session| session.target)
+                        .ok_or_else(|| io::Error::other(gentrix_client::Refused(Refusal::Missing)))
+                })
             } else {
-                client.resolve(selector(pane, false)?)?.target
+                client
+                    .resolve(selector(pane, false)?)
+                    .map(|location| location.target)
             };
+            let target = lookup.inspect_err(|error| {
+                if observe_wait
+                    && let Some(reason) = error
+                        .get_ref()
+                        .and_then(|e| e.downcast_ref::<gentrix_client::Refused>())
+                {
+                    report_refusal(reason.0);
+                }
+            })?;
             match (command.as_str(), options) {
                 ("controls", args) if pinned(target, args)?.is_empty() => {
                     let status = client.wait(target, 0)?;
@@ -1311,7 +1336,7 @@ fn run() -> io::Result<()> {
                     println!("{}", snapshot.text);
                 }
                 ("wait", [secs, options @ ..]) => {
-                    let exit_only = match pinned(target, options)? {
+                    let exit_only = match check_pin(target, options, observe_wait)? {
                         [] => false,
                         [flag] if flag == "--exit" => true,
                         _ => return Err(invalid()),
@@ -1327,7 +1352,8 @@ fn run() -> io::Result<()> {
                         } else {
                             Action::Wait { target, millis }
                         };
-                        let Outcome::Status(s) = bounded_wait(&mut client, action)? else {
+                        let Outcome::Status(s) = bounded_wait(&mut client, action, observe_wait)?
+                        else {
                             return Err(invalid());
                         };
                         if s.target != target {

@@ -114,6 +114,8 @@ class Upgrade(runtime.LocalDesk):
         self.cli('emergency-stop', source, '1', pane, failure='Unsupported')
         self.cli('close-pane', source, '1', pane, failure='Unsupported')
         self.cli('wait-close', '--pane', pane, '0', failure='Unsupported')
+        refused = self.cli('wait-close', '--observe', '--pane', pane, '0', failure='Unsupported')
+        self.assertEqual(json.loads(refused), {'refused': 'unsupported'})
         self.cli('stop', source, '1', pane, failure='Unsupported')
         self.cli('move-pane-review', source, '1', pane, 'new', failure='Unsupported')
         self.cli('move-pane', original['boot'], original['keeper'], '1', source, '1', pane,

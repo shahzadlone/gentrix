@@ -161,7 +161,9 @@ private:
 
     QString observation(const QJsonObject &data) const
     {
-        if (data["refused"] == "stale") return "Keeper changed. Reopen Activity to choose a new target.";
+        if (data["refused"] == "stale") return "Keeper changed or the original target no longer matches. Reopen Activity to choose a new target.";
+        if (data["refused"] == "offline") return "Terminal unavailable. This check cannot confirm exit or drained output. Check Activity for the last observations.";
+        if (data["refused"] == "unsupported") return "This keeper does not support the selected wait. No completion inferred.";
         if (data["refused"] == "gap") return "Gap in activity. Closure could not be verified. Check again for a fresh snapshot.";
         const QString unknown = "Could not verify the original target or result. No completion inferred. Refresh Activity.";
         const auto until = condition->currentData().toString();
@@ -169,6 +171,8 @@ private:
             return "Original tab retired when its last pane moved. This was not End. To follow the pane, choose “Pane is removed or its tab ends”.";
         if (until == "tab" && data["refused"] == "missing")
             return "Original tab not found. Neither End nor retirement could be verified. Refresh Activity.";
+        if (data["refused"] == "missing")
+            return "Original task or pane not found. This does not prove exit or removal. Refresh Activity.";
         if (!data["observed"].isBool() || data["until"] != until) return unknown;
         const bool observed = data["observed"].toBool();
         const QString pending = seconds->value() ? "Time limit reached. Condition not observed." : "Not observed at this check.";

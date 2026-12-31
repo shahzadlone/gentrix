@@ -322,6 +322,8 @@ For the focused pane, search Actions for **Recovery focus**, **Recovery folder**
 
 Use `gentrix wait --observe task:ID SECONDS [--exit]`, `gentrix wait-close --observe --pane task:ID SECONDS` or `gentrix wait-close --observe TAB SECONDS` to get an observation even at the deadline. Check **`observed`**, not the command’s exit code: `false` means the condition wasn’t seen by the last check. Connection failure, a missing target, retirement and gaps remain errors. Without `--observe`, timeout remains an error too.
 
+With `--observe`, a missing task or pane reports `{"refused":"missing"}`. A different keeper or occupant reports `stale`. If the terminal owner is unavailable, an exit or drain check can return `offline` even after an earlier confirmed exit. Check **Activity** for the last observations. These refusals exit unsuccessfully; they are not timeouts or proof that anything stopped. A lost connection may leave no reply at all.
+
 If the last pane moved away, `wait-close --observe TAB SECONDS` fails with `{"refused":"retired"}`, even when the move happened before the check. A tab absent from both the current layout and retirement records gives `{"refused":"missing"}`. Neither result means End. In **Wait**, choose **Pane is removed or its tab ends** to follow the original pane instead.
 
 The `until` field identifies `exit` (leader), `drain` (leader and output), `pane` (removal or End) or `tab` (End only). Process observations include the exact target, `exit` and `eof`, not the PID or control grants. Close observations identify the keeper, tab at the last observation, target for a pane and closing operation if observed. Append `--target JSON` to pin a task, then `--instance BOOT KEEPER` to pin any wait.
