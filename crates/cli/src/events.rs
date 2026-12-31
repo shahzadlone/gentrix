@@ -82,7 +82,7 @@ fn next(
 ) -> io::Result<(EventCursor, Vec<Event>)> {
     let refusal = loop {
         let outcome = match millis {
-            Some(millis) => client.request(Action::Events { after, millis })?,
+            Some(millis) => client.wait_bounded(Action::Events { after, millis }, &io::stdout())?,
             None => client.wait_events(after, &io::stdout())?,
         };
         match outcome {

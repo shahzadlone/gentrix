@@ -869,23 +869,6 @@ impl Writer {
                 )
             }
             Action::Inspect { operation } => (*operation, Transaction::Inspect(*operation)),
-            Action::Wait { .. } | Action::WaitExit { .. } => {
-                let result = call(peer, action, bytes)?;
-                // Queue a witnessed wait before replying, even if the event
-                // consumer hasn't run yet. Never stall a wait on storage.
-                if let Outcome::Status(status) = &result
-                    && let Some(code) = status.exit
-                {
-                    let _ = self.queue.try_send(Work::Observed(RunObservation {
-                        target: status.target,
-                        code: Some(code),
-                        drained: status.eof,
-                        workload_oom: None,
-                        owner_loss: None,
-                    }));
-                }
-                return Ok(result);
-            }
             _ => return call(peer, action, bytes),
         };
         let (intent, outcome) = match self.apply(txn)? {
@@ -990,11 +973,31 @@ fn main() -> io::Result<()> {
             let (request, bytes) = client.next_request()?;
             if matches!(
                 request.action,
-                Action::Follow { .. } | Action::FollowEvents { .. } | Action::FollowPressure { .. }
+                Action::Follow { .. }
+                    | Action::FollowEvents { .. }
+                    | Action::FollowPressure { .. }
+                    | Action::Events { .. }
+                    | Action::Wait { .. }
+                    | Action::WaitExit { .. }
+                    | Action::WaitOutput { .. }
+                    | Action::Watch { .. }
+                    | Action::Viewport { after: Some(_), .. }
             ) {
-                // This read does not touch the catalog. If the viewer goes
-                // away, drop the upstream stream rather than leave it asleep.
+                // Drop the upstream stream if the reader leaves during a wait.
                 let outcome = peer.forward_subscription(request.action, &client)?;
+                // Queue a witnessed exit before replying, even if the event
+                // consumer hasn't run yet. Never stall a wait on storage.
+                if let Outcome::Status(status) = &outcome
+                    && let Some(code) = status.exit
+                {
+                    let _ = writer.queue.try_send(Work::Observed(RunObservation {
+                        target: status.target,
+                        code: Some(code),
+                        drained: status.eof,
+                        workload_oom: None,
+                        owner_loss: None,
+                    }));
+                }
                 client.respond(request.call_id, outcome)?;
                 continue;
             }

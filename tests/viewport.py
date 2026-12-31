@@ -704,6 +704,31 @@ assert os.read(0,1) == b'z'
         self.cli('send', pane, data=b'still-alive')
         self.cli('wait-output', pane, '2', '--screen', 'still-alive')
 
+    def test_cancelled_bounded_reads_release_slots_before_the_deadline(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.status(pane)
+        target = before['target']
+        after = json.loads(self.cli('events'))['snapshot']['cursor']
+        waits = [
+            ('program.wait', dict(wait=dict(target=target, millis=5000))),
+            ('program.exit', dict(wait_exit=dict(target=target, millis=5000))),
+            ('output.wait', dict(wait_output=dict(target=target, after={'frame': before['frame']}, millis=5000))),
+            ('events.subscribe', dict(events=dict(after=after, millis=5000))),
+            ('viewport.v1', dict(viewport=dict(target=target, after=before['frame']))),
+            ('pane.capture', dict(watch=dict(target=target, after=before['frame']))),
+        ]
+        # No publication or timeout between readers. Leaking a slot at
+        # either hop keeps a later viewer from inspecting the same job.
+        for _ in range(16):
+            for method, action in waits:
+                rpc, reader = self._connect(target, [method])
+                stream, _ = rpc(defer=True, **action)
+                reader.close()
+                stream.close()
+        self.assertEqual(self.status(pane), before)
+        self.cli('send', pane, data=b'still-alive')
+        self.cli('wait-output', pane, '2', '--screen', 'still-alive')
+
     def test_full_client_budget_includes_rescue_and_does_not_evict_the_node_feed(self):
         pane = self.cli('open', '--', '/bin/sh', '-c', 'echo active; exec cat')
         self.cli('wait-output', pane, '3', '--screen', 'active')

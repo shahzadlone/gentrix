@@ -1,13 +1,57 @@
 //! One readiness edge per observed revision. Register and notify under the
 //! publisher's lock, but only poll after releasing it. The last disconnected
 //! observer releases the fd even if the source stays quiet indefinitely.
+use gentrix_local::Channel;
 use gentrix_protocol::Refusal;
 use std::{
     fs::File,
-    io::Write,
+    io::{self, Write},
     os::fd::FromRawFd,
     sync::{Arc, Weak},
+    time::{Duration, Instant},
 };
+
+/// A single absolute deadline survives unrelated publications. Register
+/// under the source lock, then drop it before waiting on either descriptor.
+pub(super) enum Wait<'a> {
+    Poll,
+    Until(&'a Channel, Instant),
+    Change(&'a Channel),
+}
+
+impl<'a> Wait<'a> {
+    pub fn bounded(channel: &'a Channel, millis: u32) -> Result<Self, Refusal> {
+        match millis {
+            0 => Ok(Self::Poll),
+            1..=5000 => Ok(Self::Until(
+                channel,
+                Instant::now() + Duration::from_millis(millis.into()),
+            )),
+            _ => Err(Refusal::Invalid),
+        }
+    }
+
+    pub fn pending(&self) -> bool {
+        match self {
+            Self::Poll => false,
+            Self::Until(_, deadline) => Instant::now() < *deadline,
+            Self::Change(_) => true,
+        }
+    }
+
+    pub fn sleep(&self, wake: &File) -> Result<(), Refusal> {
+        let result = match self {
+            Self::Poll => unreachable!(),
+            Self::Until(channel, deadline) => channel.wait_for_reader(wake, *deadline),
+            Self::Change(channel) => channel.wait_for_change(wake),
+        };
+        match result {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => Ok(()),
+            Err(_) => Err(Refusal::Offline),
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Edge(Weak<File>);

@@ -180,7 +180,7 @@ pub(crate) fn start(
     let (supervisor, mut control, notices, ready, handle) =
         prepare(&setup).map_err(|_| Refusal::LaunchFailed)?;
     let (start, published) = mpsc::channel();
-    let done = Arc::new((Mutex::new(Progress::default()), Condvar::new()));
+    let done = Arc::new(Watch::default());
     let notify = done.clone();
     let pidfd = Arc::downgrade(&handle);
     let ready_ms = crate::desk::clock().ok();
@@ -316,15 +316,9 @@ fn observe(
             program.workload_oom = observed;
             feed.program(program);
         }
-        let mut progress = done.0.lock().unwrap();
-        if notice.frame != progress.frame || (notice.exited && notice.eof) {
-            progress.followers.notify();
-        }
-        progress.frame = notice.frame;
-        progress.parsed = notice.parsed;
-        progress.exited = notice.exited;
-        progress.eof = notice.eof;
-        done.1.notify_all();
+        done.lock()
+            .unwrap()
+            .publish(notice.frame, notice.parsed, notice.exited, notice.eof);
     }
     let owner_oom = owner.and_then(|scope| scope.finish(scope.watch.kernel_delta()));
     let observed_ms = crate::desk::clock().ok();
@@ -336,15 +330,12 @@ fn observe(
             owner_oom,
         },
     );
-    let mut progress = done.0.lock().unwrap();
-    progress.offline = true;
-    progress.followers.notify();
-    done.1.notify_all();
+    done.lock().unwrap().disconnect();
 }
 
 fn publish(mut notices: OwnerPipe, rx: mpsc::Receiver<Option<Program>>, done: Arc<Watch>) {
     while let Ok(program) = rx.recv() {
-        let progress = done.0.lock().unwrap();
+        let progress = done.lock().unwrap();
         let notice = Notice {
             program,
             frame: progress.frame,

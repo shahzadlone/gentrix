@@ -9,7 +9,7 @@ pub(super) fn progress(
     after: Option<OutputMark>,
     millis: u32,
 ) -> io::Result<OutputProgress> {
-    match tabs::checked(
+    match bounded_wait(
         client,
         Action::WaitOutput {
             target,

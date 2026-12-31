@@ -339,7 +339,9 @@ impl Keeper {
                 return self.job(target)?.follow(channel, after);
             }
             Action::Observe { tab } => return self.observe(tab),
-            Action::Events { after, millis } => return self.events(after, millis),
+            Action::Events { after, millis } => {
+                return self.events(after, edge::Wait::bounded(channel, millis)?);
+            }
             Action::AdmitBuild(request) => return self.admit_build(request),
             Action::BuildGate { instance, change } => {
                 if instance != self.instance {
@@ -363,7 +365,7 @@ impl Keeper {
                 if attached.is_some() {
                     return Err(Refusal::Busy);
                 }
-                return self.follow_events(after, channel);
+                return self.events(after, edge::Wait::Change(channel));
             }
             Action::CreateSpace { .. } => return self.create(action),
             Action::MoveTabs(_) => return self.move_group(action),
@@ -557,7 +559,12 @@ impl Keeper {
             Action::Wait { target, .. }
             | Action::WaitExit { target, .. }
             | Action::WaitOutput { target, .. }
-            | Action::PasteStatus { target }
+            | Action::Watch { target, .. }
+            | Action::Viewport {
+                target,
+                after: Some(_),
+            } => return self.job(target)?.wait(channel, action),
+            Action::PasteStatus { target }
             | Action::AcknowledgePaste { target, .. }
             | Action::Capture { target }
             | Action::Reports { target }
@@ -567,8 +574,9 @@ impl Keeper {
             | Action::History { target, .. }
             | Action::Viewport { target, .. }
             | Action::Retention { target }
-            | Action::ReleaseCache(CachePin { target, .. })
-            | Action::Watch { target, .. } => return self.job(target)?.request(action, bytes),
+            | Action::ReleaseCache(CachePin { target, .. }) => {
+                return self.job(target)?.request(action, bytes);
+            }
             Action::Detach { view } => {
                 if attached.as_ref().is_none_or(|a| a.view != view) {
                     return Err(Refusal::Denied);

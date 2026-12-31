@@ -452,6 +452,40 @@ assert os.read(0, 1) == b'q'
         self.cli('send', pane, data=b'q')
         self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
 
+    def test_closing_a_bounded_wait_pipe_cancels_only_its_reader(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        tab = json.loads(self.cli('address', pane))['tab']
+        cursor = self.events('--tab', tab)['resume']
+        output = json.loads(self.cli('output-cursor', pane))['resume']
+        before = self.status(pane)
+        def subscribe(*args):
+            proc = sp.Popen([BIN / 'gentrix', *args], env=self.env, cwd=self.root,
+                            stdout=sp.PIPE, stderr=sp.DEVNULL)
+            self.addCleanup(stop, proc)
+            return proc
+        live = subscribe('wait-output', pane, '10', '--after', output)
+        waits = [subscribe(*args) for args in (
+            ('events', '--after', cursor, '--wait', '5000'),
+            ('wait-close', '--observe', '--pane', pane, '30'),
+            ('wait-close', tab, '30'),
+            ('wait', '--observe', pane, '30', '--exit'),
+            ('wait', pane, '30'),
+            ('wait-output', pane, '30', '--after', output),
+            ('wait-output', pane, '30', '--screen', 'never'),
+        )]
+        self.assertFalse(select.select([p.stdout for p in [*waits, live]], [], [], .2)[0])
+        for proc in waits:
+            proc.stdout.close()
+        for proc in waits:
+            self.assertNotEqual(proc.wait(timeout=2), 0)
+        self.assertIsNone(live.poll())
+        self.assertEqual(self.status(pane), before)
+        self.cli('send', pane, data=b'still here\n')
+        out, _ = live.communicate(timeout=3)
+        self.assertEqual(live.returncode, 0)
+        self.assertGreater(int(json.loads(out)['newBytes']), 0)
+        self.assertIn('still here', self.cli('capture', pane))
+
     def test_waiting_observer_does_not_hold_control_or_replay_on_loss(self):
         pane = self.cli('open', '--', '/bin/cat')
         initial = self.status(pane)

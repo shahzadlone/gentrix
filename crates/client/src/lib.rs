@@ -58,6 +58,14 @@ impl Client {
     ) -> io::Result<Outcome> {
         self.peer.wait_events(after, consumer.as_fd())
     }
+    /// Abort the read if the consumer disconnects. Drop this client on error.
+    pub fn wait_bounded(
+        &mut self,
+        action: Action,
+        consumer: &impl std::os::fd::AsFd,
+    ) -> io::Result<Outcome> {
+        self.peer.wait_bounded(action, consumer.as_fd())
+    }
     pub fn wait_pressure(
         &mut self,
         after: Option<Revision>,

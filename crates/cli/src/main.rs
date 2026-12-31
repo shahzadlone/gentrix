@@ -380,6 +380,13 @@ fn print_private(value: &impl serde::Serialize) -> io::Result<()> {
     writeln!(out, "{}", &text[start..])
 }
 
+fn bounded_wait(client: &mut Client, action: Action) -> io::Result<Outcome> {
+    match client.wait_bounded(action, &io::stdout())? {
+        Outcome::Refused(reason) => Err(io::Error::other(format!("{reason:?}"))),
+        outcome => Ok(outcome),
+    }
+}
+
 fn print_outcome(outcome: Outcome) -> io::Result<()> {
     println!("{}", serde_json::to_string(&outcome)?);
     if let Outcome::Refused(reason) = outcome {
@@ -1315,15 +1322,13 @@ fn run() -> io::Result<()> {
                     loop {
                         let remaining = timeout.saturating_sub(start.elapsed());
                         let millis = remaining.as_millis().min(5000) as u32;
-                        let s = if exit_only {
-                            let Outcome::Status(s) =
-                                tabs::checked(&mut client, Action::WaitExit { target, millis })?
-                            else {
-                                return Err(invalid());
-                            };
-                            s
+                        let action = if exit_only {
+                            Action::WaitExit { target, millis }
                         } else {
-                            client.wait(target, millis)?
+                            Action::Wait { target, millis }
+                        };
+                        let Outcome::Status(s) = bounded_wait(&mut client, action)? else {
+                            return Err(invalid());
                         };
                         if s.target != target {
                             return Err(invalid());

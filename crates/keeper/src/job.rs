@@ -15,7 +15,7 @@ use std::{
         fd::{AsRawFd, FromRawFd},
         unix::{net::UnixStream, process::ExitStatusExt},
     },
-    sync::{Arc, Condvar, Mutex, RwLock, Weak, mpsc},
+    sync::{Arc, Mutex, RwLock, Weak, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -28,9 +28,38 @@ struct Progress {
     eof: bool,
     offline: bool,
     followers: crate::edge::Edge,
+    output: crate::edge::Edge,
+    completion: crate::edge::Edge,
 }
 
 impl Progress {
+    fn publish(&mut self, frame: Revision, parsed: Revision, exited: bool, eof: bool) -> bool {
+        let finished = self.exited != exited || self.eof != eof;
+        let output = self.frame != frame || self.parsed != parsed || self.eof != eof;
+        if self.frame != frame || (finished && exited && eof) {
+            self.followers.notify();
+        }
+        if output {
+            self.output.notify();
+        }
+        // A noisy PTY must not wake every process-exit waiter on each frame.
+        if finished {
+            self.completion.notify();
+        }
+        self.frame = frame;
+        self.parsed = parsed;
+        self.exited = exited;
+        self.eof = eof;
+        output || finished
+    }
+
+    fn disconnect(&mut self) {
+        self.offline = true;
+        self.followers.notify();
+        self.output.notify();
+        self.completion.notify();
+    }
+
     fn listen(&mut self, after: Revision) -> Result<Option<Arc<File>>, Refusal> {
         if self.offline {
             return Err(Refusal::Offline);
@@ -61,7 +90,7 @@ impl Progress {
         }
     }
 }
-type Watch = (Mutex<Progress>, Condvar);
+type Watch = Mutex<Progress>;
 pub struct Job {
     pub target: Target,
     pub task: TaskId,
@@ -122,7 +151,7 @@ impl Job {
         let (tx, rx) = mpsc::sync_channel(gentrix_local::CONNECTION_LIMIT);
         let (ready, started) = mpsc::channel();
         let (start, published) = mpsc::channel();
-        let done = Arc::new((Mutex::new(Progress::default()), Condvar::new()));
+        let done = Arc::new(Watch::default());
         let notify = done.clone();
         thread::Builder::new()
             .name("pty-owner".into())
@@ -140,10 +169,7 @@ impl Job {
                 );
                 if ready.send(Ok(leader)).is_ok() && published.recv().is_ok() {
                     let _ = owner.run(reader, rx, &notify);
-                    let mut progress = notify.0.lock().unwrap();
-                    progress.offline = true;
-                    progress.followers.notify();
-                    notify.1.notify_all();
+                    notify.lock().unwrap().disconnect();
                 }
             })?;
         let (pid, pidfd) = started
@@ -204,7 +230,7 @@ impl Job {
         after: Revision,
     ) -> Result<Outcome, Refusal> {
         loop {
-            let wake = self.done.0.lock().unwrap().listen(after)?;
+            let wake = self.done.lock().unwrap().listen(after)?;
             if let Some(wake) = wake {
                 channel
                     .wait_for_change(&wake)
@@ -241,6 +267,14 @@ impl Job {
         } else {
             None
         };
+        self.submit(Order::Client(action), bytes)
+    }
+
+    pub fn wait(
+        &self,
+        channel: &gentrix_local::Channel,
+        action: Action,
+    ) -> Result<Outcome, Refusal> {
         let (millis, after) = match action {
             Action::Wait { millis, .. }
             | Action::WaitExit { millis, .. }
@@ -249,19 +283,23 @@ impl Job {
             | Action::Viewport {
                 after: Some(after), ..
             } => (5000, Some(after)),
-            _ => (0, None),
+            _ => unreachable!(),
         };
-        if millis > 5000 {
-            return Err(Refusal::Invalid);
-        }
+        let wait = crate::edge::Wait::bounded(channel, millis)?;
         if millis != 0 {
-            let (lock, changed) = &*self.done;
-            let progress = lock.lock().unwrap();
-            let (progress, wait) = changed
-                .wait_timeout_while(progress, Duration::from_millis(millis.into()), |p| {
-                    !p.offline && p.waiting(&action)
-                })
-                .unwrap();
+            let mut progress = self.done.lock().unwrap();
+            while !progress.offline && progress.waiting(&action) && wait.pending() {
+                let wake = match action {
+                    Action::Wait { .. } | Action::WaitExit { .. } => {
+                        progress.completion.listen()?
+                    }
+                    Action::WaitOutput { .. } => progress.output.listen()?,
+                    _ => progress.followers.listen()?,
+                };
+                drop(progress);
+                wait.sleep(&wake)?;
+                progress = self.done.lock().unwrap();
+            }
             if progress.offline {
                 return Err(Refusal::Offline);
             }
@@ -269,12 +307,12 @@ impl Job {
                 if frame > progress.frame {
                     return Err(Refusal::Gap);
                 }
-                if wait.timed_out() {
+                if progress.waiting(&action) {
                     return Ok(Outcome::Unchanged {});
                 }
             }
         }
-        self.submit(Order::Client(action), bytes)
+        self.submit(Order::Client(action), Vec::new())
     }
 
     // Called under the job's exclusive gate. Check both grants and the paste
@@ -554,25 +592,16 @@ impl Owner {
                     self.respond(cmd);
                 }
             }
-            let mut progress = done.0.lock().unwrap();
-            if progress.frame != self.frame
-                || progress.exited != self.exit.is_some()
-                || progress.eof != self.eof
-                || progress.parsed != self.projection.parsed
-            {
-                if progress.frame != self.frame || (self.eof && self.exit.is_some()) {
-                    progress.followers.notify();
-                }
-                progress.frame = self.frame;
-                progress.exited = self.exit.is_some();
-                progress.eof = self.eof;
-                progress.parsed = self.projection.parsed;
-                done.1.notify_all();
-                if let Some(Reporter::Remote(tx)) = &self.feed {
-                    // A queued notice will read the latest counters. Never
-                    // wait for a viewer to consume a frame to drain the PTY.
-                    let _ = tx.try_send(None);
-                }
+            let changed = done.lock().unwrap().publish(
+                self.frame,
+                self.projection.parsed,
+                self.exit.is_some(),
+                self.eof,
+            );
+            if changed && let Some(Reporter::Remote(tx)) = &self.feed {
+                // A queued notice will read the latest counters. Never
+                // wait for a viewer to consume a frame to drain the PTY.
+                let _ = tx.try_send(None);
             }
         }
     }

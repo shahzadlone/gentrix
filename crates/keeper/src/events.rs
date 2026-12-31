@@ -4,7 +4,7 @@
 mod reviews;
 use super::*;
 use gentrix_core::layout::{tab_id_in_use, transfer_pane};
-use std::{collections::VecDeque, sync::Condvar, time::Duration};
+use std::collections::VecDeque;
 
 const RETAIN: usize = 256;
 const PAGE: usize = 64;
@@ -59,7 +59,6 @@ impl Journal {
 #[derive(Default)]
 pub(super) struct Feed {
     journal: Mutex<Journal>,
-    changed: Condvar,
 }
 
 impl Feed {
@@ -68,7 +67,6 @@ impl Feed {
             .lock()
             .unwrap()
             .append(None, Activity::SpaceCreated { operation, space });
-        self.changed.notify_all();
     }
 
     pub fn publish(&self, tab: TabId, activity: Activity) {
@@ -77,8 +75,6 @@ impl Feed {
             journal.programs.insert(program.target.pane, (tab, program));
         }
         journal.append(Some(tab), activity);
-        drop(journal);
-        self.changed.notify_all();
     }
 
     pub fn moved(
@@ -115,8 +111,6 @@ impl Feed {
         journal.programs.get_mut(&request.pane).unwrap().0 = receipt.destination.tab;
         journal.append(Some(receipt.source.tab), activity);
         journal.append(Some(receipt.destination.tab), activity);
-        drop(journal);
-        self.changed.notify_all();
         Ok(receipt)
     }
 
@@ -136,8 +130,6 @@ impl Feed {
         for member in tabs {
             journal.append(Some(member.tab), activity(member.revision));
         }
-        drop(journal);
-        self.changed.notify_all();
     }
 
     // Called under the desk lock for the same membership cut as Tabs. The
@@ -161,8 +153,6 @@ impl Feed {
         program.owner_loss = Some(loss);
         let (tab, last) = (*tab, *program);
         journal.append(Some(tab), Activity::Program(last));
-        drop(journal);
-        self.changed.notify_all();
     }
 
     pub fn program(&self, next: Program) {
@@ -171,14 +161,7 @@ impl Feed {
         *current = next;
         let tab = *tab;
         journal.append(Some(tab), Activity::Program(next));
-        drop(journal);
-        self.changed.notify_all();
     }
-}
-
-enum Wait<'a> {
-    Bounded(Duration),
-    Change(&'a Channel),
 }
 
 impl Keeper {
@@ -246,18 +229,7 @@ impl Keeper {
         })))
     }
 
-    pub fn events(&self, after: EventCursor, millis: u32) -> Result<Outcome, Refusal> {
-        if millis > 5000 {
-            return Err(Refusal::Invalid);
-        }
-        self.event_page(after, Wait::Bounded(Duration::from_millis(millis.into())))
-    }
-
-    pub fn follow_events(&self, after: EventCursor, channel: &Channel) -> Result<Outcome, Refusal> {
-        self.event_page(after, Wait::Change(channel))
-    }
-
-    fn event_page(&self, mut after: EventCursor, wait: Wait<'_>) -> Result<Outcome, Refusal> {
+    pub fn events(&self, mut after: EventCursor, wait: edge::Wait<'_>) -> Result<Outcome, Refusal> {
         if after.keeper != self.instance.keeper {
             return Err(Refusal::Stale);
         }
@@ -283,29 +255,15 @@ impl Keeper {
                     .take_while(|e| e.sequence > after.sequence)
                     .any(matches)
         };
-        let journal = match wait {
-            Wait::Bounded(duration) => {
-                self.feed
-                    .changed
-                    .wait_timeout_while(journal, duration, |j| pending(j))
-                    .unwrap()
-                    .0
-            }
-            Wait::Change(channel) => {
-                let mut journal = journal;
-                while pending(&journal) {
-                    let wake = journal.subscribers.listen()?;
-                    drop(journal);
-                    channel
-                        .wait_for_change(&wake)
-                        .map_err(|_| Refusal::Offline)?;
-                    journal = self.feed.journal.lock().unwrap();
-                    // A different tab may have advanced the shared journal.
-                    // Recheck loss and scope before exposing any cursor.
-                }
-                journal
-            }
-        };
+        let mut journal = journal;
+        while wait.pending() && pending(&journal) {
+            let wake = journal.subscribers.listen()?;
+            drop(journal);
+            wait.sleep(&wake)?;
+            // Another tab can advance the journal. Recheck loss and scope
+            // before exposing any cursor, including at the deadline.
+            journal = self.feed.journal.lock().unwrap();
+        }
         if journal.lost(after) {
             return Err(Refusal::Gap);
         }

@@ -1017,7 +1017,8 @@ mod tests {
         )
         .unwrap();
 
-        let Ok(Outcome::Events { events, .. }) = keeper.events(before.cursor, 0) else {
+        let Ok(Outcome::Events { events, .. }) = keeper.events(before.cursor, edge::Wait::Poll)
+        else {
             panic!()
         };
         let activity = Activity::Transferred {
@@ -1039,7 +1040,9 @@ mod tests {
         assert_eq!(events[2].tab, Some(beside.id()));
         assert!(matches!(events[2].activity, Activity::Program(p)
             if p.target == job.target && p.size == size));
-        let Ok(Outcome::Events { events: last, .. }) = keeper.events(scoped.cursor, 0) else {
+        let Ok(Outcome::Events { events: last, .. }) =
+            keeper.events(scoped.cursor, edge::Wait::Poll)
+        else {
             panic!()
         };
         assert_eq!(last, events[..1]);
@@ -1106,7 +1109,8 @@ mod tests {
         let mut reversed = request.clone();
         reversed.tabs.reverse();
         assert!(matches!(submit(&reversed), Err(Refusal::Conflict)));
-        let Ok(Outcome::Events { events, .. }) = keeper.events(before.cursor, 0) else {
+        let Ok(Outcome::Events { events, .. }) = keeper.events(before.cursor, edge::Wait::Poll)
+        else {
             panic!()
         };
         assert_eq!(events.len(), request.tabs.len());
@@ -1235,7 +1239,7 @@ mod tests {
             sequence: Revision(0),
         };
         assert!(
-            matches!(keeper.events(after, 0), Ok(Outcome::Events { events, .. }) if events.is_empty())
+            matches!(keeper.events(after, edge::Wait::Poll), Ok(Outcome::Events { events, .. }) if events.is_empty())
         );
     }
 
@@ -1270,7 +1274,7 @@ mod tests {
             tab: None,
             sequence: Revision(0),
         };
-        let Ok(Outcome::Events { events, .. }) = keeper.events(after, 0) else {
+        let Ok(Outcome::Events { events, .. }) = keeper.events(after, edge::Wait::Poll) else {
             panic!()
         };
         assert_eq!(events.len(), request.tabs.len());

@@ -1268,6 +1268,27 @@ impl Peer {
         self.exchange(action, &[], Some(Downstream::Consumer(consumer)))
     }
 
+    /// Only observational waits can be abandoned on a lost result pipe.
+    /// After an interrupted exchange the caller must drop this connection.
+    pub fn wait_bounded(
+        &mut self,
+        action: Action,
+        consumer: BorrowedFd<'_>,
+    ) -> io::Result<Outcome> {
+        let millis = match action {
+            Action::Wait { millis, .. }
+            | Action::WaitExit { millis, .. }
+            | Action::WaitOutput { millis, .. }
+            | Action::Events { millis, .. } => millis,
+            _ => return Err(io::ErrorKind::InvalidInput.into()),
+        };
+        self.exchange(
+            action,
+            &[],
+            (millis != 0).then_some(Downstream::Consumer(consumer)),
+        )
+    }
+
     pub fn call(&mut self, action: Action, bytes: &[u8]) -> io::Result<Outcome> {
         self.exchange(action, bytes, None)
     }

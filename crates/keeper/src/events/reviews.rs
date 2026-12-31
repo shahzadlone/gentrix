@@ -142,10 +142,7 @@ impl Feed {
                     let Ok(now) = desk::clock() else {
                         break;
                     };
-                    if journal.due(now) {
-                        drop(journal);
-                        feed.changed.notify_all();
-                    }
+                    journal.due(now);
                 }
                 eprintln!("Park review alarm stopped. Check gentrix parked.");
             })?;
