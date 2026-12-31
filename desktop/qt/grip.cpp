@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPaintEvent>
 #include <QToolButton>
 #include <utility>
 
@@ -16,6 +17,20 @@ struct Drop {
     QRect cell;
     QString tab;
     bool operator==(const Drop &) const = default;
+};
+
+// show() and setGeometry() can both precede the next paint. A release
+// during that interval must not commit the newly computed drop.
+class DropMarker final : public QLabel {
+public:
+    using QLabel::QLabel;
+    bool painted = false;
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        QLabel::paintEvent(event);
+        if (event->region().contains(rect().center())) painted = true;
+    }
 };
 
 // Use implicit mouse capture on the grip, never a drag payload that can
@@ -77,11 +92,12 @@ private:
                     cell.translate(0, cell.height());
             }
         }
-        return {leaf->objectName(), side, cell, {}};
+        return {leaf->objectName(), side, cell.translated(page->mapTo(page->window(), QPoint())), {}};
     }
 
     void cancel()
     {
+        activation.cancel();
         if (pressed.isEmpty())
             return;
         pressed.clear();
@@ -94,8 +110,14 @@ private:
 
     bool event(QEvent *event) override
     {
+        if (activation.filter(this, pressed.isEmpty() ? this : nullptr, event)) {
+            if (event->type() == QEvent::KeyPress && !pressed.isEmpty()) cancel();
+            return true;
+        }
         switch (event->type()) {
+        case QEvent::WindowBlocked:
         case QEvent::WindowDeactivate:
+        case QEvent::InputMethod:
         case QEvent::UngrabMouse:
         case QEvent::TouchCancel:
         case QEvent::FocusOut:
@@ -110,10 +132,8 @@ private:
 
     void mousePressEvent(QMouseEvent *event) override
     {
-        if (event->button() != Qt::LeftButton) {
-            cancel();
-            return;
-        }
+        cancel();
+        if (event->button() != Qt::LeftButton || event->buttons() != Qt::LeftButton) return;
         setFocus(Qt::MouseFocusReason);
         pressed = host->revision;
         origin = event->globalPosition().toPoint();
@@ -136,7 +156,7 @@ private:
             deskStyle(source, "#dragSource { background: transparent; border: 2px dashed palette(window-text); }");
             source->setGeometry(bounds(host->leaves.value(pane)));
             source->show();
-            marker = new QLabel(page->window());
+            marker = new DropMarker(page->window());
             marker->setObjectName("dropCell");
             marker->setAttribute(Qt::WA_TransparentForMouseEvents);
             marker->setAlignment(Qt::AlignCenter);
@@ -148,28 +168,26 @@ private:
         if (next == drop)
             return;
         drop = next;
-        if (!drop.tab.isEmpty()) {
-            marker->setText("Review move");
-            marker->setGeometry(drop.cell);
-            marker->show();
-            return;
-        }
-        if (drop.pane.isEmpty()) {
+        marker->painted = false;
+        if (drop.cell.isEmpty()) {
             marker->hide();
             return;
         }
-        marker->setText(drop.side.isEmpty() ? "Swap panes" : "Place " + drop.side);
-        marker->setGeometry(drop.cell.translated(host->page->mapTo(host->page->window(), QPoint())));
+        marker->setText(!drop.tab.isEmpty() ? "Review move" : drop.side.isEmpty() ? "Swap panes" : "Place " + drop.side);
+        marker->setGeometry(drop.cell);
         marker->show();
+        marker->update();
     }
 
     void mouseReleaseEvent(QMouseEvent *event) override
     {
         if (pressed.isEmpty() || event->button() != Qt::LeftButton)
             return;
-        const bool open = !marker && rect().contains(event->position().toPoint());
+        const bool current = !event->buttons() && pressed == host->revision;
+        const bool open = current && !marker && rect().contains(event->position().toPoint());
         QStringList args;
-        const bool confirmed = marker && pressed == host->revision && hit(event->globalPosition().toPoint()) == drop;
+        const bool confirmed = current && marker && marker->painted && marker->isVisible() &&
+                               hit(event->globalPosition().toPoint()) == drop;
         const auto tab = confirmed ? drop.tab : QString();
         if (confirmed && !drop.pane.isEmpty()) {
             args = {"arrange", host->page->objectName(), pressed};
@@ -218,7 +236,8 @@ private:
     QString pressed;
     QPoint origin;
     QWidget *source = nullptr;
-    QLabel *marker = nullptr;
+    DropMarker *marker = nullptr;
+    TabActivation activation;
     Drop drop;
 };
 } // namespace

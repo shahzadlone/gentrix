@@ -3,70 +3,11 @@
 #include "colors.h"
 #include "tab_button.h"
 #include <QHBoxLayout>
-#include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
-#include <utility>
-
-// The focused strip button and the chooser use the same gesture. A position
-// or label may change during a press; the original button must still own it.
-class TabActivation {
-public:
-    void cancel() { pending.clear(); }
-    void revoke(QPushButton *button) { if (pending == button) cancel(); }
-
-    bool filter(QWidget *owner, QPushButton *choice, QEvent *event)
-    {
-        switch (event->type()) {
-        case QEvent::FocusOut:
-        case QEvent::WindowDeactivate:
-        case QEvent::WindowBlocked:
-            composing = false;
-            cancel();
-            return false;
-        case QEvent::InputMethod:
-            composing = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
-            cancel();
-            return false;
-        case QEvent::MouseButtonPress:
-        case QEvent::MouseButtonDblClick:
-            cancel();
-            return false;
-        case QEvent::KeyPress:
-        case QEvent::KeyRelease:
-            break;
-        default:
-            return false;
-        }
-        const auto &key = *static_cast<QKeyEvent *>(event);
-        const bool press = event->type() == QEvent::KeyPress;
-        if (press && !key.isAutoRepeat()) cancel();
-        if (key.key() != Qt::Key_Return && key.key() != Qt::Key_Enter && key.key() != Qt::Key_Space)
-            return false;
-        event->accept();
-        if (key.isAutoRepeat()) return true;
-        const bool valid = choice && choice->isEnabled() && owner->hasFocus() && owner->isVisible() &&
-                           owner->window()->isActiveWindow() && !composing &&
-                           !(key.modifiers() & ~Qt::KeypadModifier) && !layoutCommit(key);
-        if (press) {
-            if (valid) {
-                pending = choice;
-                stroke = strokeId(key);
-            }
-        } else if (std::exchange(pending, {}) == choice && valid && stroke == strokeId(key)) {
-            choice->click();
-        }
-        return true;
-    }
-
-private:
-    QPointer<QPushButton> pending;
-    quint64 stroke = 0;
-    bool composing = false;
-};
 
 // An inline chooser rather than a popup: passive layout reconciliation must
 // continue while the user is reading. Keep row positions pinned until closed.

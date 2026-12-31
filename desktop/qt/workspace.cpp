@@ -645,6 +645,9 @@ public:
                     bool claimAll, const QString &claimPane, const SplitPlan &plan, bool cold)
     {
         detailed = detailedMaps;
+        if (tab["revision"] != revision)
+            for (auto *link : std::as_const(links))
+                if (link->grip) placeGrip(link->grip, &gripHost);
         const auto old = tree["splits"].toArray();
         const auto branches = tab["splits"].toArray();
         const auto root = tab["root"].toObject();

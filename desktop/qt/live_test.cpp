@@ -650,6 +650,7 @@ private slots:
             QTest::mouseMove(grip, p);
             auto *label = desk->findChild<QLabel *>("dropCell");
             QVERIFY(label && label->isVisible() && label->text().contains("Review move"));
+            label->repaint();
             if (cancel)
                 QTest::keyClick(grip, Qt::Key_Escape);
             QTest::mouseRelease(grip, Qt::LeftButton, {}, p);
@@ -13489,6 +13490,28 @@ private slots:
         QTRY_VERIFY(grip->isEnabled() && shell->testAttribute(Qt::WA_InputMethodEnabled));
         QTest::keyClicks(shell, "echo $$ drag-");
         QTRY_VERIFY(shell->toPlainText().contains("drag-"));
+        grip->setFocus();
+        QTest::keyPress(grip, Qt::Key_Space);
+        shell->setFocus();
+        grip->setFocus();
+        QTest::keyRelease(grip, Qt::Key_Space);
+        QVERIFY(!QApplication::activeModalWidget());
+        QInputMethodEvent composing("先", {}), end;
+        QApplication::sendEvent(grip, &composing);
+        QTest::keyClick(grip, Qt::Key_Return);
+        QApplication::sendEvent(grip, &end);
+        QVERIFY(!QApplication::activeModalWidget());
+        for (const auto key : {Qt::Key_Return, Qt::Key_Space}) {
+            grip->setFocus();
+            QTest::keyPress(grip, key);
+            QVERIFY(!QApplication::activeModalWidget());
+            QTest::keyRelease(grip, key);
+            auto *review = QApplication::activeModalWidget();
+            QVERIFY(review && review->objectName() == "arrangeDialog");
+            QTest::keyClick(review, Qt::Key_Escape);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        }
         QTest::mouseClick(grip, Qt::LeftButton);
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();
@@ -13505,6 +13528,29 @@ private slots:
         auto start = [grip] { QTest::mousePress(grip, Qt::LeftButton); };
         auto drag = [grip](QPoint pos) { QTest::mouseMove(grip, pos); };
         auto release = [grip](QPoint pos) { QTest::mouseRelease(grip, Qt::LeftButton, {}, pos); };
+        // Hold back the first frame, then the change from a painted swap to
+        // an unpainted edge. Neither release should dispatch an arrangement.
+        for (bool change : {false, true}) {
+            start();
+            if (change) {
+                drag(point(.5, .5));
+                QVERIFY(marker());
+                marker()->repaint();
+            }
+            desk->setUpdatesEnabled(false);
+            drag(point(.1, .5));
+            QVERIFY(marker() && marker()->text() == "Place left");
+            release(point(.1, .5));
+            desk->setUpdatesEnabled(true);
+            QVERIFY(!marker() && !holdClient(desk.get(), "arrange") && !QApplication::activeModalWidget());
+        }
+        start();
+        drag(point(.5, .5));
+        QVERIFY(marker());
+        marker()->repaint();
+        QTest::keyClick(grip, Qt::Key_Space);
+        release(point(.5, .5));
+        QVERIFY(!marker() && !holdClient(desk.get(), "arrange") && !QApplication::activeModalWidget());
         start();
         drag(point(.5, .5));
         QTRY_VERIFY(marker() && marker()->isVisible());
@@ -13550,11 +13596,13 @@ private slots:
         QCOMPARE(split()->widget(0), source);
         start();
         drag(point(.5, .5));
+        marker()->repaint();
         release(point(.5, .5));
         QTRY_VERIFY(grip->isEnabled() && split()->widget(0) == target);
         QVERIFY(shell->hasFocus());
         start();
         drag(point(.5, .1));
+        marker()->repaint();
         release(point(.5, .1));
         QTRY_VERIFY(grip->isEnabled() && split()->orientation() == Qt::Vertical);
         QCOMPARE(split()->widget(0), source);
@@ -13562,6 +13610,7 @@ private slots:
         start();
         drag(point(.5, .5));
         QVERIFY(marker() && marker()->isVisible());
+        marker()->repaint();
         QProcess other;
         other.start(QCoreApplication::applicationDirPath() + "/gentrix", {"arrange", tabId(tab), "4", "rotate"});
         QVERIFY(other.waitForFinished(3000));
@@ -13602,6 +13651,9 @@ private slots:
                 const auto point = grip->mapFromGlobal(b->mapToGlobal(b->rect().center()));
                 QTest::mousePress(grip, Qt::LeftButton);
                 QTest::mouseMove(grip, point);
+                auto *marker = desk->findChild<QLabel *>("dropCell");
+                QVERIFY(marker && marker->isVisible());
+                marker->repaint();
                 QTest::mouseRelease(grip, Qt::LeftButton, {}, point);
             } else {
                 action->trigger();

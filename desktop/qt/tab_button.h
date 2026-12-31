@@ -1,10 +1,70 @@
 #pragma once
 
 #include "keys.h"
+#include <QInputMethodEvent>
+#include <QKeyEvent>
 #include <QAction>
 #include <QPushButton>
 #include <QStyleOptionButton>
 #include <QStylePainter>
+#include <utility>
+
+// The strip, chooser and pane grip activate on a matching physical release.
+// Position and labels may change, but never substitute another button.
+class TabActivation {
+public:
+    void cancel() { pending.clear(); }
+    void revoke(QAbstractButton *button) { if (pending == button) cancel(); }
+
+    bool filter(QWidget *owner, QAbstractButton *choice, QEvent *event)
+    {
+        switch (event->type()) {
+        case QEvent::FocusOut:
+        case QEvent::WindowDeactivate:
+        case QEvent::WindowBlocked:
+            composing = false;
+            cancel();
+            return false;
+        case QEvent::InputMethod:
+            composing = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
+            cancel();
+            return false;
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+            cancel();
+            return false;
+        case QEvent::KeyPress:
+        case QEvent::KeyRelease:
+            break;
+        default:
+            return false;
+        }
+        const auto &key = *static_cast<QKeyEvent *>(event);
+        const bool press = event->type() == QEvent::KeyPress;
+        if (press && !key.isAutoRepeat()) cancel();
+        if (key.key() != Qt::Key_Return && key.key() != Qt::Key_Enter && key.key() != Qt::Key_Space)
+            return false;
+        event->accept();
+        if (key.isAutoRepeat()) return true;
+        const bool valid = choice && choice->isEnabled() && owner->hasFocus() && owner->isVisible() &&
+                           owner->window()->isActiveWindow() && !composing &&
+                           !(key.modifiers() & ~Qt::KeypadModifier) && !layoutCommit(key);
+        if (press) {
+            if (valid) {
+                pending = choice;
+                stroke = strokeId(key);
+            }
+        } else if (std::exchange(pending, {}) == choice && valid && stroke == strokeId(key)) {
+            choice->click();
+        }
+        return true;
+    }
+
+private:
+    QPointer<QAbstractButton> pending;
+    quint64 stroke = 0;
+    bool composing = false;
+};
 
 // The title follows the chosen tab identity. Shortcuts follow the visible
 // position. Never put a binding in QPushButton::shortcut or resize on Alt.

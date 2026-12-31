@@ -239,7 +239,7 @@ If you change a preview while holding its confirmation button, release it and co
 
 Focus a pane, then press `F6` and `A` or choose **Arrange existing panes** on the tab. Preview a clockwise quarter turn, a swap or moving the focused pane beside a different pane in this tab. `pane.rotate` opens the same review. Cancel leaves the tree untouched. Apply changes the shared layout, not the running jobs. Each window keeps its own divider proportions for surviving forks, selection, zoom and input ownership.
 
-Drag the six-dot grip beside a terminal’s status to another pane. The dashed outline marks the source. Release over the highlighted center to swap, or an edge to place. Escape or releasing outside the preview cancels. Click the grip instead to pick a destination and review the before and after maps.
+Drag the six-dot grip beside a terminal’s status to another pane. The dashed outline marks the source. Release over the highlighted center to swap, or an edge to place. Escape, releasing outside the preview or releasing before the new highlight appears cancels the drag. To pick a destination and review the before and after maps, click the grip or focus it and press Enter or Space.
 
 ```sh
 gentrix arrange-review TAB REV rotate
