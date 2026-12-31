@@ -572,6 +572,8 @@ Open **Search → Actions → Gents sessions**. Nothing contacts Gents until you
 
 Inspecting a session updates only that row. The others stay visible from the previous list. Moving away or clearing selection disables scope copying, history, queue and open questions, even if you return before the check finishes. Inspect again to verify the selected session. **Read sessions** refreshes the inventory, not the verification.
 
+You can keep filtering and browsing during **Read sessions**. The new list keeps your latest choice only if the full session identity still matches. A failed refresh leaves the previous list for reading only. Check the runtime if needed, then use **Read sessions** again before inspecting a session.
+
 Keep the selection and filter steady until you release Enter or a button. Changing either cancels a held row action, even if you return to the same row. This includes private reads, copying a scope, reviewing a queue move and changing a read mark or snooze. A local update to the attention controls can also cancel a held mark or snooze.
 
 From the intended terminal, open **Gents sessions**, inspect the exact session, then select one physical request in history and choose **Link to task…**. Review the original pane, session and document before saving. Cancel leaves both alone. **Linked history…** in Gents sessions, the lost-owner details or **Check recovery evidence…** reads the local reference first, even if Gents is unavailable. Reading the private message or selected reply is a separate action. Neither opens a new conversation or continues the old one.
@@ -630,7 +632,7 @@ Marks are private to this device. A finished request becomes unread even if you 
 
 **Ctrl+F** in Gents sessions, Request history or Pending queue searches the current metadata snapshot, not message text or omitted history. Down or Enter selects a visible match; Escape clears the filter first. In these lists and the Inbox, Home and End select the first and last visible matches. Hiding a selected row drops its actions. Refresh keeps the filter. Queue positions always refer to the full order; clear the filter and select a message again before reviewing a move.
 
-When refreshing a Gents list, the first visible record keeps its place if it still matches, even if new rows arrived above it or the selected record is offscreen. Reading position is separate from selection. A missing record never hands its actions to the next row.
+Press F5 in the filter or list to refresh metadata in Gents sessions, Request history, Pending queue or the Inbox. The first visible record keeps its place if it still matches, even if new rows arrived above it or the selected record is offscreen. Reading position is separate from selection. A missing record never hands its actions to the next row.
 
 In Request history and Pending queue, **Selected request** identifies the target of the controls even when you scroll away. Use **Show selected** to return to its row without reading a message. The read-only field includes the request ID, creation time and document ID.
 

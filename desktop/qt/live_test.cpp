@@ -5938,7 +5938,7 @@ private slots:
                 cover.open();
                 cover.reject();
             } else {
-                refresh->click();
+                QTest::keyClick(filter, Qt::Key_F5);
                 QVERIFY(!read->isEnabled() && !rows->isEnabled());
             }
             QTRY_COMPARE(retired.count(), 1);
@@ -6431,6 +6431,15 @@ private slots:
         QVERIFY(!inspect->isEnabled() && details->toPlainText().contains(current["installation"].toString()));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(work->grab().save(capture + ".gents-source.png", "PNG"));
+        const auto home = qEnvironmentVariable("GENTRIX_GENTS_HOME");
+        const auto permissions = QFile::permissions(home);
+        QVERIFY(QFile::setPermissions(home, permissions | QFile::ExeGroup));
+        QTest::keyClick(query, Qt::Key_F5);
+        QTRY_VERIFY_WITH_TIMEOUT(list->isEnabled(), 9000);
+        QVERIFY(status->text().contains("source changed") && status->text().contains("not private"));
+        QVERIFY(rows->currentItem() && !inspect->isEnabled() && !copy->isEnabled());
+        QCOMPARE(rows->currentItem()->data(0, Qt::UserRole).toJsonObject(), previous);
+        QVERIFY(QFile::setPermissions(home, permissions));
         list->click();
         QTRY_VERIFY_WITH_TIMEOUT(list->isEnabled(), 9000);
         QCOMPARE(query->text(), "twin");
@@ -6649,7 +6658,7 @@ private slots:
                 QTRY_VERIFY(QDateTime::currentSecsSinceEpoch() > last.toSecsSinceEpoch());
                 issue({"submit", "--session-id", scope["sessionId"].toString(), "--no-wait", "--content", "new question"});
             }
-            refresh->click();
+            QTest::keyClick(pending ? static_cast<QWidget *>(tree) : static_cast<QWidget *>(find), Qt::Key_F5);
             QVERIFY(!read->isEnabled() && !reveal->isEnabled() && target->text().isEmpty());
             auto font = tree->font();
             font.setPixelSize(19);
@@ -7304,10 +7313,51 @@ private slots:
             QVERIFY(details->toPlainText().contains("Session: newer") && !details->toPlainText().contains("Latest observed"));
             rows->setCurrentItem(original);
             QVERIFY(!copy->isEnabled());
+            work->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(work));
+            search->setFocus();
+            QInputMethodEvent composing("先", {}), end;
+            QApplication::sendEvent(search, &composing);
+            QTest::keyClick(search, Qt::Key_F5);
+            QVERIFY(list->isEnabled());
+            QApplication::sendEvent(search, &end);
+            QTest::keyClick(search, Qt::Key_F5);
+            QVERIFY(!list->isEnabled() && !inspect->isEnabled() && rows->topLevelItemCount() == 2);
+            QVERIFY(search->hasFocus() && search->isEnabled() && status->text().contains("reading only"));
+            auto *listing = holdClient(qApp, "gents");
+            QVERIFY(listing && listing->arguments().at(1) == "list" && listing->waitForReadyRead(7000));
+            rows->setCurrentItem(newer);
+            search->setText("NEWER");
+            search->setSelection(4, -3);
+            QVERIFY(!inspect->isEnabled() && details->toPlainText().contains("Session: newer"));
+            QTRY_VERIFY_WITH_TIMEOUT(list->isEnabled(), 9000);
+            QVERIFY(rows->currentItem() && inspect->isEnabled() && !copy->isEnabled() && !history->isEnabled() && !pending->isEnabled() && !questions->isEnabled());
+            QCOMPARE(rows->currentItem()->text(0), "newer");
+            QVERIFY(search->hasFocus() && search->selectedText() == "EWE" && search->cursorPosition() == 1);
+            QCOMPARE(found->text(), "Showing 1 of 2");
+            inspect->click();
+            QTRY_VERIFY_WITH_TIMEOUT(copy->isEnabled(), 9000);
+            QVERIFY(QFile::setPermissions(home, permissions | QFile::ExeGroup));
+            QTest::keyClick(rows, Qt::Key_F5);
+            QVERIFY(!copy->isEnabled() && !history->isEnabled() && !pending->isEnabled() && !questions->isEnabled());
+            QTRY_VERIFY_WITH_TIMEOUT(list->isEnabled(), 9000);
+            QVERIFY(status->text().contains("not private") && status->text().contains("reading only"));
+            QCOMPARE(rows->topLevelItemCount(), 2);
+            search->clear();
+            rows->setCurrentItem(rows->findItems("original", Qt::MatchExactly).first());
+            QVERIFY(details->toPlainText().contains("Session: original") && status->text().contains("reading only"));
+            QVERIFY(!inspect->isEnabled() && !copy->isEnabled() && !history->isEnabled());
+            if (!capture.isEmpty()) QVERIFY(work->grab().save(capture + ".gents-list-stale.png", "PNG"));
+            QVERIFY(QFile::setPermissions(home, permissions));
+            runtime->click();
+            QTRY_VERIFY_WITH_TIMEOUT(runtime->isEnabled(), 9000);
+            QVERIFY(status->text().contains("reading only") && !inspect->isEnabled());
             list->click();
-            QTRY_COMPARE(rows->topLevelItemCount(), 2);
-            QVERIFY(rows->currentItem() && !copy->isEnabled() && !history->isEnabled() && !pending->isEnabled() && !questions->isEnabled());
-            QCOMPARE(rows->currentItem()->text(0), scope["sessionId"].toString());
+            rows->clearSelection();
+            QTRY_VERIFY_WITH_TIMEOUT(list->isEnabled(), 9000);
+            QVERIFY(!rows->currentItem() && !inspect->isEnabled() && !copy->isEnabled());
+            QTest::keyClick(rows, Qt::Key_Home);
+            QVERIFY(inspect->isEnabled() && !copy->isEnabled());
         }
         QTest::keyClick(work, Qt::Key_Escape);
         QTRY_VERIFY(!QApplication::activeModalWidget());

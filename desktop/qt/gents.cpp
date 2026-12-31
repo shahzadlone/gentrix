@@ -377,13 +377,15 @@ void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &
 // keyboard index is not evidence of a selection (e.g. after Ctrl+click).
 class GentsFind final : public QWidget {
 public:
-    GentsFind(QTreeWidget *tree, const QString &name, const QString &prompt) : rows(tree)
+    GentsFind(QTreeWidget *tree, QPushButton *refresh, const QString &name, const QString &prompt)
+        : rows(tree), refresh(refresh)
     {
         auto *bar = new QHBoxLayout(this);
         bar->setContentsMargins(0, 0, 0, 0);
         query->setObjectName(name + "Find");
         query->setAccessibleName(prompt + ", metadata only");
         query->setPlaceholderText(prompt + " · Ctrl+F");
+        refresh->setToolTip("F5 from the filter or list · Refresh metadata only");
         query->setClearButtonEnabled(true);
         query->setMaxLength(256);
         query->installEventFilter(this);
@@ -431,9 +433,16 @@ public:
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (event->type() != QEvent::KeyPress || !isEnabled()) return false;
+        if (event->type() == QEvent::InputMethod)
+            composing = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
+        if (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide) composing = false;
+        if (event->type() != QEvent::KeyPress || composing || !isEnabled()) return false;
         const auto *key = static_cast<QKeyEvent *>(event);
-        if (key->modifiers() & ~Qt::KeypadModifier) return false;
+        if ((key->modifiers() & ~Qt::KeypadModifier) || layoutCommit(*key)) return false;
+        if (key->key() == Qt::Key_F5) {
+            if (!key->isAutoRepeat()) refresh->click();
+            return true;
+        }
         if (key->key() == Qt::Key_Escape && !query->text().isEmpty()) {
             query->clear();
             return true;
@@ -458,6 +467,8 @@ private:
     }
 
     QTreeWidget *rows;
+    QPushButton *refresh;
+    bool composing = false;
     QLineEdit *query = new QLineEdit;
     QLabel *matches = new QLabel;
 };
@@ -482,7 +493,7 @@ public:
         note->setTextFormat(Qt::PlainText);
         note->setWordWrap(true);
         box->addWidget(note);
-        find = new GentsFind(rows, "gentsRequest", queued ? "Find position, group, date, document or request ID" : "Find request ID, date, lifecycle, admission or origin");
+        find = new GentsFind(rows, refresh, "gentsRequest", queued ? "Find position, group, date, document or request ID" : "Find request ID, date, lifecycle, admission or origin");
         find->changed = [this] {
             // Never carry a choice made in a partial order into a move.
             if (earlier) rows->setCurrentItem(nullptr);
@@ -1302,7 +1313,7 @@ public:
         note->setText(origin + "\nRead-only mailbox snapshot. Select a question, then choose Read private question to see its text.");
         box->addWidget(note);
         if (inbox) {
-            find = new GentsFind(rows, "gentsInbox", "Find session, agent, requester, document or request ID");
+            find = new GentsFind(rows, refresh, "gentsInbox", "Find session, agent, requester, document or request ID");
             find->changed = [this] { attention->cancelSeek(); choiceChanged(); };
             box->addWidget(find);
         }
@@ -1747,7 +1758,7 @@ public:
         status->setWordWrap(true);
         status->setTextFormat(Qt::PlainText);
         layout->addWidget(status);
-        find = new GentsFind(rows, "gentsSession", "Find session, node, agent, requester or state");
+        find = new GentsFind(rows, list, "gentsSession", "Find session, node, agent, requester or state");
         find->changed = [this] { activation.cancel(); };
         rows->installEventFilter(this);
         find->setEnabled(false);
@@ -1841,7 +1852,7 @@ private:
     void actionsFor(bool verified)
     {
         activation.cancel();
-        inspect->setEnabled(list->isEnabled() && !oldSource && !scope.isEmpty());
+        inspect->setEnabled(list->isEnabled() && !oldSource && !stale && !scope.isEmpty());
         for (auto *button : {copy, history, queue, questions}) button->setEnabled(verified);
     }
 
@@ -1853,9 +1864,14 @@ private:
         ++visit;
         scope = next;
         actionsFor(false);
+        preview();
+        if (list->isEnabled() && !stale) status->setText(oldSource ? sourceWarning : "Select an existing session and inspect it to verify its route.");
+    }
+
+    void preview()
+    {
         if (scope.isEmpty()) details->clear();
         else details->setPlainText("List preview · Session not verified.\n" + identity(scope));
-        if (list->isEnabled()) status->setText(oldSource ? sourceWarning : "Select an existing session and inspect it to verify its route.");
     }
 
     void read(Query query)
@@ -1866,23 +1882,17 @@ private:
         else
             args << (query == Query::Runtime ? "runtime" : "list");
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
-        const auto wanted = oldSource ? QJsonObject{} : scope;
-        const auto place = query == Query::Sessions && !oldSource ? TreePlace::capture(rows) : TreePlace{};
         runtime->setEnabled(false);
         list->setEnabled(false);
         inbox->setEnabled(false);
         actionsFor(false);
-        details->clear();
-        if (query == Query::Sessions) {
-            oldSource = false;
-            rows->clear();
-            find->resetCount();
-            find->setEnabled(false);
-        }
-        rows->setFocus();
-        status->setText(query == Query::Runtime ? "Checking local Gents readiness without reading sessions…"
-                                                : "Reading local Gents metadata…");
-        fetch(this, args, [this, query, wanted, place, at = visit](const QJsonObject &data) {
+        if (query == Query::Sessions) preview();
+        else details->clear();
+        if (query != Query::Sessions || !find->isAncestorOf(focusWidget())) rows->setFocus();
+        status->setText(query == Query::Runtime ? "Checking local Gents readiness without reading sessions…" :
+                        query == Query::Sessions && rows->topLevelItemCount() ? "Refreshing · Previous session list for reading only." :
+                        "Reading local Gents metadata…");
+        fetch(this, args, [this, query, at = visit](const QJsonObject &data) {
             runtime->setEnabled(true);
             list->setEnabled(true);
             inbox->setEnabled(true);
@@ -1893,6 +1903,10 @@ private:
                 status->setText("Selection changed during inspection. Inspect the current session again.");
                 return;
             }
+            // List reads never verify a session. Preserve what the user is
+            // reading now, not the row that was selected at dispatch.
+            const auto wanted = oldSource ? QJsonObject{} : scope;
+            const auto place = query == Query::Sessions && !oldSource ? TreePlace::capture(rows) : TreePlace{};
             present(data, wanted, query == Query::Exact);
             place.restore(rows);
         });
@@ -1906,7 +1920,7 @@ private:
         const auto installation = data["installation"].toString(), node = data["nodeDid"].toString();
         if (!valid || installation.isEmpty() || node.isEmpty() || data["readiness"].toString().isEmpty() ||
             (!count.isNull() && !count.isDouble())) {
-            status->setText((oldSource ? QString(sourceWarning) + " " : QString()) + repair(data["refused"].toString()));
+            status->setText((oldSource ? QString(sourceWarning) + " " : stale ? QString(staleWarning) + " " : QString()) + repair(data["refused"].toString()));
             return;
         }
         const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);
@@ -1918,7 +1932,7 @@ private:
             oldSource = true;
             actionsFor(false);
         }
-        status->setText(oldSource ? sourceWarning
+        status->setText(oldSource ? sourceWarning : stale ? staleWarning
             : first ? "Runtime checked · Session list unchanged. Inspect the exact session again."
                     : "Runtime checked · No sessions read. Choose Read sessions to list them.");
         if (!sameVisit) return;
@@ -1933,8 +1947,18 @@ private:
         const auto sessions = data["sessions"].toArray();
         if (!data["sessions"].isArray() || data["exact"] != exact ||
             (exact && (wanted.isEmpty() || sessions.size() != 1 || sessions.first().toObject()["scope"] != wanted))) {
-            status->setText(repair(data["refused"].toString()));
+            auto message = repair(data["refused"].toString());
+            if (!exact && rows->topLevelItemCount()) {
+                stale = true;
+                actionsFor(false);
+                message += " " + QString(oldSource ? sourceWarning : staleWarning);
+            }
+            status->setText(message);
             return;
+        }
+        if (!exact) {
+            oldSource = stale = false;
+            rows->clear();
         }
         QTreeWidgetItem *match = nullptr;
         for (const auto &value : sessions) {
@@ -1981,8 +2005,9 @@ private:
     const QJsonObject instance;
     GentsFind *find;
     quint64 visit = 0;
-    bool oldSource = false;
+    bool oldSource = false, stale = false;
     static constexpr auto sourceWarning = "Gents source changed. Previous list only. Choose Read sessions and select a session again.";
+    static constexpr auto staleWarning = "Previous session list for reading only. Choose Read sessions to verify the list again.";
     QJsonObject scope;
     QLabel *status = new QLabel("No provider read yet.");
     QTreeWidget *rows = new QTreeWidget;
