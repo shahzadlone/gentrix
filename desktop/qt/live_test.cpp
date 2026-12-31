@@ -15647,6 +15647,52 @@ private slots:
         QTRY_VERIFY(terminal->hasFocus() && !back->isEnabled());
         QTest::keyClicks(terminal, "-kept");
         QTRY_VERIFY(terminal->toPlainText().contains("draft-kept"));
+
+        // Visit the moved occupant, then move its whole tab while reading
+        // Recents. Membership follows the target; a press is location-bound.
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        search->click();
+        dialog = QApplication::activeModalWidget();
+        query = dialog->findChild<QLineEdit *>("searchQuery");
+        query->setText(panes[2]);
+        QTRY_VERIFY(dialog->findChild<QPushButton *>("searchJump")->isEnabled());
+        QTest::keyClick(query, Qt::Key_Return);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(back->isEnabled() && desk->findChild<QWidget *>(panes[2]));
+        back->click();
+        QTRY_VERIFY(terminal->hasFocus());
+        search->click();
+        dialog = QApplication::activeModalWidget();
+        query = dialog->findChild<QLineEdit *>("searchQuery");
+        auto *kind = dialog->findChild<QComboBox *>("searchKind");
+        QTRY_VERIFY(kind->isEnabled());
+        kind->setCurrentText("Recent tasks");
+        query->setText("Twin");
+        rows = dialog->findChild<QTreeWidget *>("searchResults");
+        jump = dialog->findChild<QPushButton *>("searchJump");
+        preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        QVERIFY(jump->isEnabled() && rows->topLevelItem(1)->isHidden() && preview->toPlainText().contains(panes[2]));
+        const auto home = dialog->findChild<QComboBox *>("searchSpace")->itemData(1).toString();
+        const auto binary = QCoreApplication::applicationDirPath() + "/gentrix";
+        move.start(binary, {"address", panes[2]});
+        QVERIFY(move.waitForFinished(3000) && !move.exitCode());
+        const auto location = QJsonDocument::fromJson(move.readAllStandardOutput()).object();
+        const auto tab = location["tab"].toString(), revision = location["tabRevision"].toString();
+        move.start(binary, {"move-review", tab, revision, home});
+        QVERIFY(move.waitForFinished(3000) && !move.exitCode());
+        const auto plan = QJsonDocument::fromJson(move.readAllStandardOutput()).object();
+        move.start(binary, {"move", tab, revision, plan["source"].toString(), home, plan["layout"].toString()});
+        QVERIFY(move.waitForFinished(3000) && !move.exitCode());
+        QTest::keyPress(query, Qt::Key_Return);
+        QTest::keyClick(query, Qt::Key_F5);
+        QTRY_VERIFY(preview->toPlainText().contains("Previous destination"));
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(dialog->isVisible() && !jump->isEnabled() && !rows->currentItem());
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(jump->isEnabled() && rows->currentItem()->text(1) == "Home");
+        QVERIFY(rows->topLevelItem(1)->isHidden() && preview->toPlainText().contains(panes[2]));
+        QTest::keyClick(rows, Qt::Key_Escape);
     }
 
     void allTabs()
@@ -15862,6 +15908,20 @@ private slots:
         QTRY_COMPARE(results->topLevelItemCount(), 4);
         auto *last = desk->findChild<QPushButton *>("lastTask");
         QVERIFY(last && !last->isEnabled());
+        auto *kind = dialog->findChild<QComboBox *>("searchKind");
+        query->setText("Same");
+        QTest::keyPress(query, Qt::Key_Return);
+        kind->setCurrentText("Recent tasks");
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(!jump->isEnabled() && results->topLevelItem(0)->isHidden());
+        QVERIFY(preview->toPlainText().contains("No matching recent tasks"));
+        query->setText("task:" + QString(32, 'f'));
+        QVERIFY(!dialog->findChild<QPushButton *>("searchHistory")->isVisible());
+        QVERIFY(!dialog->findChild<QPushButton *>("searchOutput")->isEnabled());
+        query->clear();
+        QVERIFY(preview->toPlainText().contains(originId) && results->topLevelItem(1)->isHidden());
+        kind->setCurrentText("All destinations");
+        QVERIFY(dialog->findChild<QPushButton *>("searchOutput")->isEnabled());
         query->setText("oth  AME");
         QVERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[1]));
         QVERIFY(!results->topLevelItem(1)->isHidden() && results->topLevelItem(2)->isHidden());
@@ -16097,6 +16157,16 @@ private slots:
         query->setText("Same");
         preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
         QTRY_VERIFY(preview->toPlainText().contains(rightId));
+        kind = dialog->findChild<QComboBox *>("searchKind");
+        kind->setCurrentText("Recent tasks");
+        results = dialog->findChild<QTreeWidget *>("searchResults");
+        query->setText("label:Same");
+        QVERIFY(!results->currentItem() && preview->toPlainText().contains("Ambiguous purpose"));
+        query->clear();
+        QCOMPARE(results->topLevelItem(0)->text(3), rightId.left(10));
+        QCOMPARE(results->topLevelItem(1)->text(3), originId.left(10));
+        QVERIFY(!results->topLevelItem(1)->isHidden() && results->topLevelItem(2)->isHidden());
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".search-recent.png", "PNG"));
         QTest::keyClick(dialog, Qt::Key_Escape);
         QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
@@ -16145,6 +16215,8 @@ private slots:
         query->setText("task:" + task);
         preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
         QTRY_VERIFY(preview->toPlainText().contains("Recover this tab"));
+        dialog->findChild<QComboBox *>("searchKind")->setCurrentText("Recent tasks");
+        QVERIFY(preview->toPlainText().contains(rightId) && preview->toPlainText().contains("Recover this tab"));
         sample(true);
         QVERIFY(!dialog->findChild<QPushButton *>("searchObserver")->isEnabled());
         QTest::keyClick(query, Qt::Key_Return);

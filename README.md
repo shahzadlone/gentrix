@@ -508,6 +508,8 @@ Ordinary text ranks exact labels first, then exact places and reported titles, p
 
 Ties prefer recently visited tasks in this window. The map highlights the exact destination, not the last active split. Empty spaces appear separately. **Jump** rechecks the selection without starting a job or requesting a writer. If a space gained a tab during preview, search again.
 
+Choose **Recent tasks** to limit Search to the last 64 distinct tasks visited in this window that still belong to tabs. Clear the query to see the most recent first. Previewing a result does not add it or its sibling panes. A moved task stays on the list, but you must select its new location again after refresh. Switch to **All destinations** to search terminal output or check a missing address against saved history.
+
 In Search and `gentrix search`, `task:` narrows by task ID prefix only. A title, purpose or space named after a missing address is never a substitute. With space and state filters cleared, paste the full `task:ID`. For a removed pane, **Read retained output…** checks the original run. If the task is absent, choose **Find saved task**, then **Inspect saved layout…**. This selects the exact pane in a read-only tree without changing Back, saved focus or input control. An empty result covers only the available layouts, not all past work.
 
 When a task prefix matches several tasks, Search waits for you to type more digits or explicitly select a result. Filtered and removed panes still count. In **All tabs**, choose the matching pane too if several belong to that tab.

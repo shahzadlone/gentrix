@@ -41,7 +41,7 @@ namespace {
 // Sorting must not use the previous query's ordering to break a tie.
 class Destination final : public QTreeWidgetItem {
 public:
-    Destination(QTreeWidget *tree, const QJsonObject &record, const QStringList &recent, const WindowNames &names)
+    Destination(QTreeWidget *tree, const QJsonObject &record, const QList<Ticket> &recent, const WindowNames &names)
         : QTreeWidgetItem(tree), record(record), ordinal(tree->topLevelItemCount() - 1)
     {
         const auto target = record["target"].toObject();
@@ -70,8 +70,14 @@ public:
         if (!fixed.isEmpty()) fields.append(fixed);
         if (!reported.isEmpty()) fields.append(reported);
         setText(5, windowName());
-        const int index = recent.indexOf(task);
-        recency = index < 0 ? recent.size() : index;
+        // Placement may change. Never hand a visit to another occupant.
+        for (const auto &visit : recent) {
+            if (visit.task == task && visit.target == target) {
+                visited = true;
+                break;
+            }
+            ++recency;
+        }
     }
 
     void setProcesses(const QJsonObject &group)
@@ -139,6 +145,7 @@ public:
         if ((outside ? inclusion.isUndefined() : !scope.space.isEmpty() && record["space"] != scope.space) ||
             (!scope.state.isEmpty() && text(4) != scope.state) ||
             (scope.kind == SearchFilter::Empty && !task.isEmpty()) ||
+            (scope.kind == SearchFilter::Recent && !visited) ||
             ((scope.kind == SearchFilter::Tasks || grouping) && task.isEmpty())) {
             setHidden(true);
             return;
@@ -234,8 +241,8 @@ private:
     }
 
     QStringList ids, fields;
-    int ordinal, recency, score = 0;
-    bool grouping = false;
+    int ordinal, recency = 0, score = 0;
+    bool grouping = false, visited = false;
 };
 
 class Destinations final : public QTreeWidget {
@@ -522,7 +529,7 @@ private:
 class Search final : public QDialog {
 public:
     Search(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
-           const QStringList &recent, WindowNames names,
+           const QList<Ticket> &recent, WindowNames names,
            const QJsonObject &keys, std::function<void(QDialog *)> commands, PreviewMap map, PreviewMap savedMap,
            ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump, const QJsonObject &linked = {})
         : QDialog(parent), owner(instance), map(std::move(map)), savedMap(std::move(savedMap)), linked(linked)
@@ -573,7 +580,7 @@ public:
         auto *filters = new QHBoxLayout;
         kind->setObjectName("searchKind");
         kind->setAccessibleName("Destination type");
-        kind->addItems({"All destinations", "Tasks", "Empty spaces", "Processes", "All tabs", "Space or blocked elsewhere"});
+        kind->addItems({"All destinations", "Tasks", "Empty spaces", "Processes", "All tabs", "Space or blocked elsewhere", "Recent tasks"});
         kind->setCurrentIndex(filter.kind);
         space->setObjectName("searchSpace");
         space->setAccessibleName("Space");
@@ -761,12 +768,13 @@ public:
 private:
     void allowOutput()
     {
-        // Output search accepts one space, not a sampled union. Never let
-        // it silently widen or narrow the user's intended read scope.
-        output->setEnabled(loaded && !checkingBlocks() && kind->currentIndex() != SearchFilter::Empty && state->currentData() != "Empty");
+        // Output search accepts one space, not an arbitrary set of tasks.
+        // Never silently widen the user's intended read scope.
+        output->setEnabled(loaded && !checkingBlocks() && kind->currentIndex() != SearchFilter::Recent &&
+                           kind->currentIndex() != SearchFilter::Empty && state->currentData() != "Empty");
     }
 
-    void loadInventory(const QStringList &recent, const WindowNames &names, const QString &selectedSpace)
+    void loadInventory(const QList<Ticket> &recent, const WindowNames &names, const QString &selectedSpace)
     {
         loaded = false;
         ambiguity.clear();
@@ -1073,7 +1081,8 @@ private:
         rows->setColumnHidden(5, processes || checkingBlocks() || (!grouped && !hasNames));
         rows->setColumnHidden(6, !processes);
         rows->setColumnHidden(7, !checkingBlocks());
-        rows->setAccessibleName(grouped ? "Tabs across spaces" : "Task destinations");
+        rows->setAccessibleName(grouped ? "Tabs across spaces" : selection.kind == SearchFilter::Recent ?
+                                "Recent tasks in this window" : "Task destinations");
         query->setToolTip(processes ? "Match an executable or PID, not a task address." :
                           "Match words in any order · label: exact case-sensitive purpose · task: task ID prefix · name: names and paths only");
         query->setPlaceholderText(processes ? "Executable name or exact PID" : grouped ? "Tab, pane, space, project path or ID" :
@@ -1129,7 +1138,8 @@ private:
             preview->setPlainText("Invalid task address.");
             return;
         }
-        if (tasks.contains(task) || kind->currentIndex() == SearchFilter::Empty || space->currentIndex() || state->currentIndex()) {
+        if (tasks.contains(task) || kind->currentIndex() == SearchFilter::Empty || kind->currentIndex() == SearchFilter::Recent ||
+            space->currentIndex() || state->currentIndex()) {
             preview->setPlainText("No result in this scope. Clear the filters to check the exact task address.");
             return;
         }
@@ -1247,6 +1257,7 @@ private:
                 : kind->currentIndex() == SearchFilter::Processes ? "No process selected."
                 : checkingBlocks() && !sampledBlocks ? "No report sample. Previous results are not reused."
                 : !ambiguity.isEmpty() ? ambiguity
+                : kind->currentIndex() == SearchFilter::Recent ? "No matching recent tasks in this window."
                 : kind->currentIndex() == SearchFilter::Tabs ? "No matching local tabs." : "No matching local tasks or spaces.");
             diagram->clear();
             if (!item && loaded) missingTask();
@@ -1258,6 +1269,7 @@ private:
         observer->setVisible(!historical && linked.isEmpty());
         guide->setText(!linked.isEmpty() ? "Exact linked task · Escape returns to linked tasks" :
                        historical ? "No live destination · Read only · Escape returns to the workspace" :
+                       kind->currentIndex() == SearchFilter::Recent ? "Visited in this window · Down to browse · Release Enter to jump" :
                        "Down to browse · Release Enter to jump · No launch or input request");
         preview->setMaximumHeight(historical ? QWIDGETSIZE_MAX : 160);
         if (!selected) return;
@@ -1397,7 +1409,7 @@ QWidget *practiceSearch(const QString &query, const QJsonArray &records, const T
 }
 
 void searchTasks(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
-                 const QStringList &recent,
+                 const QList<Ticket> &recent,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
                  PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump)
 {

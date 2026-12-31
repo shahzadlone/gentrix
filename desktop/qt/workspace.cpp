@@ -1784,10 +1784,7 @@ public:
         const auto browseDesk = [this, savedMap](const SearchFilter &scope) {
             if (this->fence.composing || QApplication::activeModalWidget()) return;
             cancelTravel();
-            QStringList order;
-            for (const auto &ticket : std::as_const(recent))
-                order.append(ticket.task);
-            searchTasks(search->window(), snapshot["layout"].toObject()["instance"].toObject(), currentSpace, scope, order,
+            searchTasks(search->window(), snapshot["layout"].toObject()["instance"].toObject(), currentSpace, scope, recent,
                         windowNames(true), this->fence.keys->listKeys("search"),
                         [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedMap,
                         [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab, SearchFilter selection) {

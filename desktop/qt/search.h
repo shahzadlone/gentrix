@@ -35,7 +35,7 @@ struct WindowNames {
 };
 
 struct SearchFilter {
-    enum Kind { All, Tasks, Empty, Processes, Tabs, SpaceOrBlocked };
+    enum Kind { All, Tasks, Empty, Processes, Tabs, SpaceOrBlocked, Recent };
     struct QueryRange {
         int anchor, caret;
     };
@@ -54,7 +54,7 @@ QWidget *practiceSearch(const QString &query, const QJsonArray &records, const T
 using PreviewMap = std::function<QIcon(const QJsonObject &, const QString &)>;
 using ParkedPreview = std::function<bool(QDialog *, const Ticket &, const QJsonObject &, SearchFilter)>;
 void searchTasks(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
-                 const QStringList &recent,
+                 const QList<Ticket> &recent,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
                  PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump);
 using LinkedPreview = std::function<void(QDialog *, const QJsonObject &)>;
