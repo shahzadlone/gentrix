@@ -1,5 +1,6 @@
 #include "health.h"
 #include "fetch.h"
+#include "list_activation.h"
 #include "private_copy.h"
 #include "recovery.h"
 #include "resource_overview.h"
@@ -13,6 +14,7 @@
 #include <QLocale>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QShortcut>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -22,6 +24,17 @@ QString counts(const QJsonObject &layout)
     return QString("Spaces: %1 · Tabs: %2 · Parked: %3 · Ended: %4 · Removed panes: %5")
         .arg(layout["spaces"].toInt()).arg(layout["tabs"].toInt()).arg(layout["parked"].toInt())
         .arg(layout["ended"].toInt()).arg(layout["removed"].toInt());
+}
+
+QString lossCounts(const QJsonObject &losses)
+{
+    if (losses.isEmpty()) return "\nTerminal owner losses: unknown";
+    const int total = losses["total"].toInt();
+    QString text = QString("\nRecorded terminal owner losses: %1").arg(total);
+    if (total)
+        text += QString(" · Exit unknown: %1 · Drain unknown: %2")
+                    .arg(losses["withoutExit"].toInt()).arg(losses["withoutDrain"].toInt());
+    return text;
 }
 
 QString comparison(const QString &state)
@@ -110,7 +123,7 @@ public:
         exports->addWidget(copy);
         exports->addWidget(save);
         review->addLayout(exports);
-        connect(save, &QPushButton::clicked, this, [this] { saveDiagnostics(this, preview->toPlainText()); });
+        activation.bind(save, [this] { saveDiagnostics(this, preview->toPlainText()); });
         tabs->addTab(report, "Redacted diagnostics");
         auto *disk = new QWidget;
         auto *usage = new QVBoxLayout(disk);
@@ -180,7 +193,10 @@ public:
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(refresh, &QPushButton::clicked, this, &Health::read);
-        connect(copy, &QPushButton::clicked, this, [this] {
+        refresh->setToolTip("Compare the live keeper and the saved layout again · F5");
+        auto *reload = new QShortcut(QKeySequence(Qt::Key_F5), this, refresh, &QPushButton::click);
+        reload->setAutoRepeat(false);
+        activation.bind(copy, [this] {
             QApplication::clipboard()->setText(preview->toPlainText());
             status->setText("Redacted report copied · No issue submitted.");
         });
@@ -250,6 +266,7 @@ private:
 
     void read()
     {
+        activation.cancel();
         measure->setEnabled(false);
         diskAvailable = false;
         sample->setEnabled(false);
@@ -275,12 +292,14 @@ private:
             live->setText("Revision " + data["revision"].toString() + " · " + counts(d["live"].toObject()) +
                           QString("\nPrograms: %1 · Leader exits: %2 · Output drained: %3 · Temporary shells: %4")
                               .arg(d["programs"].toInt()).arg(d["exited"].toInt()).arg(d["drained"].toInt())
-                              .arg(d["temporary"].isDouble() ? QString::number(d["temporary"].toInt()) : "Unknown"));
+                              .arg(d["temporary"].isDouble() ? QString::number(d["temporary"].toInt()) : "Unknown") +
+                          lossCounts(d["ownerLosses"].toObject()));
             auto checkpoint = comparison(d["checkpoint"].toString());
             if (d["saved"].isObject()) {
                 checkpoint += "\n" + savedThrough({{"savedUnixMs", data["savedUnixMs"]}, {"fallback", d["fallback"]}})
                               + " · Generation " + data["serial"].toString() + "\nRevision " + data["savedRevision"].toString()
                               + " · " + counts(d["saved"].toObject());
+                if (d["checkpoint"] == "interrupted") checkpoint += lossCounts(d["interruptedOwnerLosses"].toObject());
             }
             saved->setText(checkpoint);
             const auto journal = d["journal"].toObject();
@@ -318,6 +337,7 @@ private:
     }
 
     const QJsonObject instance;
+    ButtonActivation activation{this};
     QLabel *live = new QLabel, *saved = new QLabel, *admission = new QLabel, *status = new QLabel;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *sizes = new QLabel, *cache = new QLabel;

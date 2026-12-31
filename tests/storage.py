@@ -554,6 +554,7 @@ os.write(1, b'finished')
         for data in [full, b'', b'{"schema":1,' + raw[1:], raw + b'junk',
                      json.dumps(dict(report, clientVersion='private-name')).encode(),
                      json.dumps(dict(report, storageStage='private-path')).encode(),
+                     json.dumps(dict(report, ownerLosses=dict(report['ownerLosses'], target='private'))).encode(),
                      json.dumps(dict(report, live=dict(report['live'], command='private'))).encode(),
                      json.dumps(dict(report, journal=dict(report['journal'], path='/private'))).encode(),
                      json.dumps(dict(report, protocol=99)).encode(),
@@ -658,6 +659,8 @@ os.write(1, b'finished')
         self.assertEqual(redacted['saved'], desk)
         self.assertEqual(redacted['checkpoint'], 'matches')
         self.assertEqual((redacted['programs'], redacted['exited'], redacted['drained']), (2, 1, 1))
+        self.assertEqual(redacted['ownerLosses'], dict(total=0, withoutExit=0, withoutDrain=0))
+        self.assertNotIn('interruptedOwnerLosses', redacted)
         self.assertEqual(redacted['journal'], json.loads(journal)['journal'])
         self.assertEqual(redacted['pending'], 0)
         self.assertEqual(self.cli('list'), live)
@@ -669,6 +672,7 @@ os.write(1, b'finished')
         self.assertEqual((cold['programs'], cold['live']['tabs']), (0, 0))
         self.assertEqual(cold['checkpoint'], 'interrupted')
         self.assertEqual(cold['saved'], desk)
+        self.assertEqual(cold['interruptedOwnerLosses'], dict(total=0, withoutExit=0, withoutDrain=0))
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], dict(checkpoint, observedExits=[
             dict(target=tab['root'], code=37, drained=True)]))
         stop(self.node)

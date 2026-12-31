@@ -1,4 +1,5 @@
 #include "desk.h"
+#include "health.h"
 #include "colors.h"
 #include "scene.h"
 #include "lifecycle.h"
@@ -17383,6 +17384,22 @@ private slots:
         QVERIFY(modal()->findChild<QPushButton *>("activityOutput")->isVisible());
     }
 
+    void interruptedHealth()
+    {
+        QWidget parent;
+        parent.show();
+        inspectHealth(&parent, QJsonDocument::fromJson(panes[1].toUtf8()).object());
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QTRY_VERIFY(dialog->findChild<QPushButton *>("healthRefresh")->isEnabled());
+        const auto live = dialog->findChild<QLabel *>("healthLive")->text();
+        const auto saved = dialog->findChild<QLabel *>("healthSaved")->text();
+        QVERIFY(live.contains("Programs: 0") && live.contains("owner losses: 0"));
+        QVERIFY(saved.contains("Interrupted") && saved.contains("owner losses: 1 · Exit unknown: 1 · Drain unknown: 1"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".health-interrupted.png", "PNG"));
+    }
+
     void interruptedOwner()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -17436,6 +17453,13 @@ private slots:
         modal()->close();
         QTRY_COMPARE(modal(), card);
         card->close();
+        QTRY_VERIFY(!modal());
+        inspectHealth(desk.get(), location["target"].toObject()["instance"].toObject());
+        QTRY_VERIFY(modal() && modal()->objectName() == "healthDialog");
+        QTRY_VERIFY(modal()->findChild<QPushButton *>("healthRefresh")->isEnabled());
+        QVERIFY(modal()->findChild<QLabel *>("healthLive")->text().contains("owner losses: 1 · Exit unknown: 1 · Drain unknown: 1"));
+        QVERIFY(!modal()->findChild<QLabel *>("healthSaved")->text().contains("owner losses"));
+        modal()->close();
         QTRY_VERIFY(!modal());
         desk->findChild<QPushButton *>("openActivity")->click();
         QTRY_VERIFY(modal() && modal()->objectName() == "taskActivity");
@@ -22487,6 +22511,16 @@ private slots:
         QCOMPARE(QApplication::clipboard()->text(), "unchanged");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".diagnostics.png", "PNG"));
+        for (auto *action : {copy, save}) {
+            QTest::mousePress(action, Qt::LeftButton);
+            QTest::keyClick(preview, Qt::Key_F5);
+            QVERIFY(!refresh->isEnabled() && !copy->isEnabled() && !save->isEnabled());
+            QTRY_VERIFY(copy->isEnabled() && save->isEnabled());
+            QTest::mouseRelease(action, Qt::LeftButton);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+            QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+            QCOMPARE(preview->toPlainText(), json);
+        }
         const auto report = QDir::home().absoluteFilePath("gentrix-diagnostics.json");
         auto local = [&] {
             QVERIFY(save->isVisible() && save->isEnabled());
@@ -24558,6 +24592,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "buildWarning"});
     if (test.panes.size() == 3 && test.panes.first() == "--grouped-recovery")
         return QTest::qExec(&test, QStringList{app.applicationName(), "groupedRecovery"});
+    if (test.panes.size() == 2 && test.panes.first() == "--health-loss")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedHealth"});
     if (test.panes.size() == 3 && test.panes.first() == "--owner-loss")
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedOwner"});
     if (test.panes.size() == 3 && test.panes.first() == "--managed-resources")

@@ -2,6 +2,7 @@
 //! from counts and enums, never by scrubbing a serialized desk or error log.
 use super::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 pub(super) mod export;
 
@@ -31,6 +32,40 @@ impl From<&Layout> for Counts {
     }
 }
 
+// These counts overlap. An owner can disappear after both an observed
+// leader exit and EOF. Neither observation can be inferred from the loss.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct OwnerLosses {
+    total: usize,
+    without_exit: usize,
+    without_drain: usize,
+}
+
+impl OwnerLosses {
+    fn record(&mut self, exited: bool, drained: bool) {
+        self.total += 1;
+        self.without_exit += usize::from(!exited);
+        self.without_drain += usize::from(!drained);
+    }
+
+    fn interrupted(saved: &SavedLayout) -> Self {
+        let mut counts = Self::default();
+        if !saved.observed_losses.is_empty() {
+            let exits: HashMap<_, _> = saved
+                .observed_exits
+                .iter()
+                .map(|exit| (exit.target.run, &exit.target))
+                .collect();
+            for loss in &saved.observed_losses {
+                let exited = exits.get(&loss.target.run).copied() == Some(&loss.target);
+                counts.record(exited, loss.drained);
+            }
+        }
+        counts
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Comparison {
@@ -52,6 +87,10 @@ struct Diagnostics<'a> {
     programs: usize,
     exited: usize,
     drained: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    owner_losses: Option<OwnerLosses>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    interrupted_owner_losses: Option<OwnerLosses>,
     temporary: Option<usize>,
     emergency_stop: bool,
     storage_fault: Option<StorageFault>,
@@ -135,14 +174,31 @@ pub(super) fn show(client: &mut Client, args: &[String]) -> io::Result<()> {
         Some(_) => Comparison::Different,
     };
     let programs = &observation.programs;
+    let mut exited = 0;
+    let mut drained = 0;
+    let mut losses = OwnerLosses::default();
+    for program in programs {
+        exited += usize::from(program.exit.is_some());
+        drained += usize::from(program.eof);
+        if program.owner_loss.is_some() {
+            losses.record(program.exit.is_some(), program.eof);
+        }
+    }
+    let interrupted_owner_losses = saved
+        .as_deref()
+        .filter(|s| s.layout.instance != live.instance)
+        .filter(|_| client.supports("layout.losses") && client.supports("layout.exits"))
+        .map(OwnerLosses::interrupted);
     let diagnostics = Diagnostics {
         schema: 1,
         client_version: env!("CARGO_PKG_VERSION"),
         protocol: VERSION,
         live: Counts::from(live),
         programs: programs.len(),
-        exited: programs.iter().filter(|p| p.exit.is_some()).count(),
-        drained: programs.iter().filter(|p| p.eof).count(),
+        exited,
+        drained,
+        owner_losses: client.supports("run.interruptions").then_some(losses),
+        interrupted_owner_losses,
         temporary,
         emergency_stop: client.supports("run.emergency"),
         storage_fault,

@@ -236,6 +236,11 @@ time.sleep(15)
         self.assertEqual(observation['target'], before['target'])
         self.assertIsNone(observation['exit'])
         self.assertFalse(observation['eof'])
+        live = json.loads(self.cli('health', '--redacted'))
+        self.assertEqual((live['programs'], live['exited'], live['drained']), (2, 0, 0))
+        self.assertEqual(live['ownerLosses'], dict(total=1, withoutExit=1, withoutDrain=1))
+        self.assertNotIn('interruptedOwnerLosses', live)
+        self.assertNotIn(pane, str(live))
         loss = observation['ownerLoss']
         self.assertLessEqual(int(loss['lastContactMs']), int(loss['observedMs']))
         explanation, = page['explanations']
@@ -262,6 +267,12 @@ time.sleep(15)
         record = dict(target=before['target'], drained=False, ownerLoss=loss)
         self.assertEqual(desk['interrupted'], dict(checkpoint['checkpoint'], observedLosses=[record]))
         instance = desk['layout']['instance']
+        cold = json.loads(self.cli('health', '--redacted'))
+        self.assertEqual(cold['ownerLosses'], dict(total=0, withoutExit=0, withoutDrain=0))
+        self.assertEqual(cold['interruptedOwnerLosses'], live['ownerLosses'])
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(capture).resolve()))
+            sp.run([BIN / 'gentrix-qt-test', '--health-loss', json.dumps(instance)], cwd=self.root, env=env, check=True, timeout=15)
         key = ('task:' + address['task'], desk['interrupted']['serial'], '--target', json.dumps(before['target']),
                '--instance', instance['boot'], instance['keeper'])
         evidence = json.loads(self.cli('recovery-evidence', *key))['evidence']
@@ -465,6 +476,9 @@ x = bytearray(40 * 1024 * 1024)
         last = event['activity']['program']
         self.assertEqual((last['exit'], last['eof']), (22, True))
         self.assertIn('ownerLoss', last)
+        live = json.loads(self.cli('health', '--redacted'))
+        self.assertEqual(live['ownerLosses'], dict(total=1, withoutExit=0, withoutDrain=0))
+        self.assertEqual((live['exited'], live['drained']), (1, 1))
         self.cli('journal')
         stop(self.node)
         stop(self.keeper)
@@ -473,6 +487,9 @@ x = bytearray(40 * 1024 * 1024)
         saved = json.loads(self.cli('saved'))['checkpoint']
         self.assertEqual(saved['observedExits'], [dict(target=final['target'], code=22, drained=True)])
         self.assertEqual(saved['observedLosses'], [dict(target=final['target'], drained=True, ownerLoss=last['ownerLoss'])])
+        cold = json.loads(self.cli('health', '--redacted'))
+        self.assertEqual(cold['interruptedOwnerLosses'], live['ownerLosses'])
+        self.assertEqual(cold['programs'], 0)
 
     @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
     def test_original_pane_keeps_recovery_and_neighbor_draft(self):
