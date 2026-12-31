@@ -13,6 +13,7 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QShortcut>
 #include <QVBoxLayout>
 #include <utility>
 
@@ -141,6 +142,8 @@ public:
         nav->addWidget(position, 1);
         nav->addWidget(previous);
         nav->addWidget(next);
+        nav->addWidget(previousConflict);
+        nav->addWidget(nextConflict);
         box->addLayout(nav);
         auto *grid = new QGridLayout;
         const bool fallback = !current["warning"].toString().isEmpty();
@@ -199,10 +202,30 @@ public:
             position->setText(error.isEmpty() ? "No text changes. Review accepts the current target and keeps the draft intact." :
                                                 "Comparison only · Review unavailable");
         }
-        connect(previous, &QPushButton::clicked, this, [this] { showRegion(index - 1); });
-        connect(next, &QPushButton::clicked, this, [this] { showRegion(index + 1); });
-        connect(chooseDraft, &QPushButton::clicked, this, [this] { choose(Side::Draft); });
-        connect(chooseDisk, &QPushButton::clicked, this, [this] { choose(Side::Disk); });
+        approval.bind(previous, [this] { showRegion(index - 1); });
+        approval.bind(next, [this] { showRegion(index + 1); });
+        const auto bindConflict = [this](QPushButton *button, int direction, QKeySequence sequence) {
+            button->setToolTip("Skip resolved changes and wrap around · " + sequence.toString(QKeySequence::NativeText));
+            button->setAccessibleDescription(button->toolTip());
+            auto *key = new QShortcut(sequence, this, button, &QPushButton::click);
+            key->setAutoRepeat(false);
+            approval.bind(button, [this, direction] {
+                const int count = regions.size();
+                int at = index;
+                do {
+                    at = (at + direction + count) % count;
+                } while (regions.at(at).side != Side::Neither);
+                if (at != index) showRegion(at);
+            });
+        };
+        bindConflict(previousConflict, -1, QKeySequence(Qt::SHIFT | Qt::Key_F3));
+        bindConflict(nextConflict, 1, QKeySequence(Qt::Key_F3));
+        approval.bind(chooseDraft, [this] { choose(Side::Draft); });
+        approval.bind(chooseDisk, [this] { choose(Side::Disk); });
+        // Qt toggles checkable buttons before clicked(), even if a held
+        // choice was cancelled. Paint only the region's committed choice.
+        for (auto *button : {chooseDraft, chooseDisk})
+            connect(button, &QPushButton::clicked, this, &ProfileConflict::updateChoice);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         approval.bind(review, [this, owner = QPointer<QDialog>(parent), stage = std::move(stage)] {
             const auto bytes = compose();
@@ -281,12 +304,13 @@ private:
         size -= r.chosen().size();
         r.side = side;
         size += r.chosen().size();
-        updateChoice();
     }
 
     void updateChoice()
     {
         approval.cancel();
+        previousConflict->setEnabled(unresolved != 0);
+        nextConflict->setEnabled(unresolved != 0);
         if (!regions.isEmpty()) {
             const auto &r = regions.at(index);
             chooseDraft->setChecked(r.side == Side::Draft);
@@ -335,6 +359,8 @@ private:
     QLabel *summary = label("conflictSummary"), *position = label("conflictRegion");
     QPushButton *previous = button("conflictPrevious", "Previous change");
     QPushButton *next = button("conflictNext", "Next change");
+    QPushButton *previousConflict = button("previousUnresolved", "Previous conflict");
+    QPushButton *nextConflict = button("nextUnresolved", "Next conflict");
     QPushButton *chooseDraft = button("chooseDraft", "Use draft");
     QPushButton *chooseDisk = button("chooseDisk", "Use disk");
     QPushButton *review = button("stageResolution", "Review resolution");
