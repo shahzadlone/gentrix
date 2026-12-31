@@ -24,6 +24,12 @@ private:
     QSocketNotifier *alarm = nullptr;
 };
 
+// The Park operation can cover multiple tabs. A reminder names one of them.
+inline QString holdAddress(const QString &operation, const QString &tab)
+{
+    return "hold:" + operation + "/tab:" + tab;
+}
+
 enum class ShelfAccess { Observe, StorageBlocked, Edit };
 void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
                const std::function<QIcon(const QJsonObject &)> &map,

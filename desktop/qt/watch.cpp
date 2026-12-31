@@ -2,6 +2,7 @@
 #include "announce.h"
 #include "fetch.h"
 #include "list_activation.h"
+#include "shelf.h"
 
 #include <QKeyEvent>
 #include <QApplication>
@@ -10,12 +11,14 @@
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPointer>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace {
 class Watch final : public QDialog {
@@ -50,6 +53,21 @@ public:
         details->setReadOnly(true);
         details->setTabChangesFocus(true);
         box->addWidget(details, 2);
+        auto *holdRow = new QHBoxLayout;
+        address->setObjectName("watchHoldAddress");
+        address->setReadOnly(true);
+        address->setAccessibleName("Original hold address for All parked");
+        address->setToolTip("Copy this address into All parked to find this tab and hold only.");
+        holdRow->addWidget(address, 1);
+        check->setObjectName("watchHoldCheck");
+        check->setAutoDefault(false);
+        holdRow->addWidget(check);
+        box->addLayout(holdRow);
+        result->setObjectName("watchHoldResult");
+        result->setTextFormat(Qt::PlainText);
+        result->setWordWrap(true);
+        box->addWidget(result);
+        activation.bind(check, [this] { checkHold(); });
         rows->installEventFilter(this);
         auto describe = [this] {
             activation.cancel();
@@ -57,10 +75,19 @@ public:
                 offer->close();
                 offer = nullptr;
             }
+            delete std::exchange(checking, nullptr);
+            result->clear();
+            result->hide();
             const auto *item = selected();
             lookup->setEnabled(item && !item->data(0, Lookup).toString().isEmpty());
             details->setPlainText(item ? item->data(0, Description).toString() : QString());
+            const auto hold = item ? item->data(0, Hold).toString() : QString();
+            address->setText(hold.isEmpty() ? QString() : holdAddress(hold, item->text(2)));
+            address->setCursorPosition(0);
+            address->setVisible(!hold.isEmpty());
+            check->setVisible(!hold.isEmpty());
         };
+        describe();
         connect(rows, &QTreeWidget::currentItemChanged, this, describe);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, describe);
         rows->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -119,7 +146,7 @@ public:
     }
 
 private:
-    enum { Description = Qt::UserRole, Record, Lookup };
+    enum { Description = Qt::UserRole, Record, Lookup, Hold, HoldRevision };
     static constexpr auto hint = "Select an event. Press F1 or right-click → Explain for the exact record.";
     QString sequence() const { return cursor.section(':', 1, 1); }
     QStringList pin() const { return {"--instance", instance["boot"].toString(), instance["keeper"].toString()}; }
@@ -144,11 +171,51 @@ private:
     void showRecord()
     {
         const auto *item = selected();
-        if (!item || QApplication::activeModalWidget() || !isActiveWindow()) return;
+        if (!item || QApplication::activeModalWidget() || QApplication::activeWindow() != this) return;
         const auto event = item->data(0, Record).toJsonObject();
         details->setPlainText(item->data(0, Description).toString() + "\n\nEvent record\n" +
                               QString::fromUtf8(QJsonDocument(event).toJson(QJsonDocument::Indented)));
         details->setFocus();
+    }
+
+    void checkHold()
+    {
+        const auto *item = selected();
+        if (!item || checking) return;
+        const auto hold = item->data(0, Hold).toString();
+        const auto tab = item->text(2);
+        const auto sequence = item->text(0).toULongLong();
+        const auto revision = item->data(0, HoldRevision).toString();
+        checking = new QObject(this);
+        result->setText("Checking the original hold…");
+        result->show();
+        // A read independent of Pause and the event stream. Changing selection
+        // destroys its request, even for a round trip to the same event.
+        fetch(checking, QStringList{"events", "--tab", tab} + pin(), [this, hold, tab, sequence, revision](const QJsonObject &data) {
+            std::exchange(checking, nullptr)->deleteLater();
+            const auto snapshot = data["snapshot"].toObject();
+            const auto cut = snapshot["cursor"].toObject();
+            const auto layout = snapshot["layout"].toObject();
+            const auto tabs = layout["tabs"].toArray();
+            const auto at = cut["sequence"].toString();
+            QString message;
+            if (data["refused"] == "stale") {
+                message = "Keeper changed. The original hold cannot be checked here.";
+            } else if (layout["instance"] != instance || cut["keeper"] != instance["keeper"] || cut["tab"] != tab ||
+                       at.toULongLong() < sequence || tabs.size() != 1 || tabs.first().toObject()["id"] != tab) {
+                message = "Could not verify the original hold. Check again when connected.";
+            } else {
+                const auto current = tabs.first().toObject();
+                message = "At sequence " + at + " · ";
+                if (current["end"].isString()) message += "This tab ended. The hold no longer applies.";
+                else if (current["hold"].isNull()) message += "This tab was no longer parked.";
+                else if (current["hold"].toObject()["operation"] != hold) message += "Different hold. This reminder does not apply.";
+                else if (current["revision"] != revision) message += "Same hold, changed tab. Review the new revision in Parked.";
+                else message += "Original hold still parked. Review in All parked.";
+            }
+            result->setText(message);
+            announce(result, message);
+        });
     }
 
     void restart()
@@ -258,6 +325,11 @@ private:
             description += "\n\nInspect separately: " + lookup;
         item->setData(0, Description, description);
         item->setData(0, Record, event);
+        const auto hold = activity.contains("review_due") ? operation : facts["hold"].toObject()["operation"].toString();
+        if (!hold.isEmpty()) {
+            item->setData(0, Hold, hold);
+            item->setData(0, HoldRevision, facts["revision"].toString());
+        }
         item->setData(0, Lookup, lookup);
         rows->addTopLevelItem(item);
     }
@@ -269,6 +341,10 @@ private:
     QLabel *status = new QLabel;
     QTreeWidget *rows = new QTreeWidget;
     QPlainTextEdit *details = new QPlainTextEdit;
+    QObject *checking = nullptr;
+    QLineEdit *address = new QLineEdit;
+    QPushButton *check = new QPushButton("Check hold");
+    QLabel *result = new QLabel;
     QPushButton *pause = new QPushButton("Pause"), *reset = new QPushButton("New snapshot"),
                 *lookup = new QPushButton("Copy inspect command");
     ListActivation activation{this, rows, lookup};

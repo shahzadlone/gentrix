@@ -75,7 +75,7 @@ public:
         auto *search = new QHBoxLayout;
         query->setObjectName("shelfQuery");
         query->setAccessibleName("Search parked tabs");
-        query->setPlaceholderText("Host, space, tab, pane, task or program");
+        query->setPlaceholderText("Host, space, tab, pane, task, program or hold:ID");
         query->setClearButtonEnabled(true);
         search->addWidget(query, 1);
         scope->setObjectName("shelfScope");
@@ -411,11 +411,17 @@ private:
         const auto text = query->text().trimmed();
         const bool exact = destinationId(text);
         const bool names = text.startsWith("name:", Qt::CaseInsensitive);
+        const bool byHold = text.startsWith("hold:", Qt::CaseInsensitive);
         const bool typed = text.startsWith("task:", Qt::CaseInsensitive) || text.startsWith("pane:", Qt::CaseInsensitive) ||
                            text.startsWith("tab:", Qt::CaseInsensitive) || text.startsWith("space:", Qt::CaseInsensitive) ||
                            text.startsWith("run:", Qt::CaseInsensitive);
         const auto term = QStringView(text).sliced(names ? 5 : 0);
         const auto matches = [&](const Parked *row) {
+            if (byHold) {
+                const auto op = row->tab["hold"].toObject()["operation"].toString();
+                return QStringView(text).sliced(5).compare(op, Qt::CaseInsensitive) == 0 ||
+                    text.compare(holdAddress(op, row->tab["id"].toString()), Qt::CaseInsensitive) == 0;
+            }
             if (!typed && !exact && row->terms.contains(term, Qt::CaseInsensitive)) return true;
             if (names) return false;
             for (const auto &address : row->addresses) {
@@ -431,7 +437,11 @@ private:
         // Program observations and deadlines only admit new matches. Do not
         // arm a late row or disturb the reader's existing preview.
         if (!selectFirst && selected()) return;
-        if (selectFirst && !selected())
+        // A Park address may cover a group or only its remaining members.
+        // Pasting it is a lookup, not a choice of the first tab to recover.
+        if (selectFirst && byHold)
+            rows->setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
+        else if (selectFirst && !selected())
             rows->setCurrentItem(firstVisible(), 0, QItemSelectionModel::ClearAndSelect);
         describe();
     }
@@ -460,6 +470,8 @@ private:
             if (!holdNotice.isEmpty()) text += holdNotice + '\n';
             text += "Whole tab · Hold " + row->tab["hold"].toObject()["operation"].toString() +
                     "\nSelected pane: " + selectedPane + '\n';
+        } else {
+            text += "Hold " + row->tab["hold"].toObject()["operation"].toString() + '\n';
         }
         text += row->panes.join('\n');
         if (row->pending)

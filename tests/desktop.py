@@ -2900,6 +2900,10 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(self.status(other), job)
         self.cli('recover', tab, '2', hold['operation'])
         release('after-recovery')
+        phase('watch-repark')
+        newer = json.loads(self.cli('park', tab, '3', 'unlimited'))['changed']['hold']
+        phase('watch-replaced')
+        self.cli('recover', tab, '4', newer['operation'])
         phase('watch-burst')
         self.assertEqual(self.status(other)['grants'], job['grants'])
         rpc = Events.connect(self, ['view.attach', 'terminal.resize'])
