@@ -3,6 +3,7 @@
 #include "find.h"
 #include "list_activation.h"
 #include "private_copy.h"
+#include "preview_find.h"
 #include "visible_message.h"
 
 #include <QDateTime>
@@ -96,6 +97,17 @@ public:
         history->setAccessibleName("Recent history text");
         tabs->addTab(screen, "Screen");
         tabs->addTab(history, "Recent history");
+        auto *find = new QPushButton("Find…");
+        find->setObjectName("snapshotFind");
+        find->setAutoDefault(false);
+        find->setToolTip("Find in the displayed text only · Ctrl+F");
+        auto *search = new PreviewFind(screen, find);
+        box->addWidget(search);
+        connect(find, &QPushButton::clicked, this, [this] { activation.cancel(); });
+        connect(tabs, &QTabWidget::currentChanged, this, [this, search, tabs] {
+            activation.cancel();
+            search->setPage(tabs->currentWidget());
+        });
         box->addWidget(tabs, 1);
         box->addWidget(boundary);
         box->addWidget(status);
@@ -105,6 +117,7 @@ public:
         copy->setVisible(mode == Manage || mode == Salvage);
         copy->setEnabled(false);
         activation.bind(copy, [this] { saveSnapshotCopy(this, entry, scope->text() + "\n\n" + boundary->text()); });
+        actions->addWidget(find);
         actions->addWidget(copy);
         actions->addStretch();
         apply->setObjectName("snapshotApply");
@@ -119,12 +132,14 @@ public:
         box->addLayout(actions);
         connect(closeButton, &QPushButton::clicked, this, &QDialog::reject);
         activation.bind(apply, [this] { act(); });
+        for (auto *control : QList<QWidget *>{this, tabs, copy, apply, find, closeButton, scope, warning, boundary, status})
+            control->installEventFilter(search);
         open();
         closeButton->setFocus();
         status->setText(saving ? "Checking this task and current screen…" : "Checking the selected snapshot…");
         const auto args = saving ? command("review") : mode == Copy ? QStringList{"archive", "read-copy", file} :
                           QStringList{"archive", "read", id};
-        fetch(this, args, [this, cut, tabs, anchor, mode](const QJsonObject &data) {
+        fetch(this, args, [this, cut, tabs, anchor, mode, find](const QJsonObject &data) {
             const auto text = data["text"].toObject();
             const auto actual = text["cut"].toObject();
             const auto rows = text["history"].toArray();
@@ -183,6 +198,7 @@ public:
             status->setText(!position.isEmpty() ? position :
                 saving ? "Text only. No images or styles. Changes require a new review."
                        : "Read only. Direction and control marks are shown as code points.");
+            find->setEnabled(true);
             apply->setEnabled(saving || mode == Manage);
             copy->setEnabled(mode == Manage || mode == Salvage);
         }, mode == Copy ? entry["review"].toString().toLatin1() : QByteArray());

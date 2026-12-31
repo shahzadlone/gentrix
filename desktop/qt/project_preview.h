@@ -84,7 +84,10 @@ public:
         find->setObjectName("previewFind");
         find->setToolTip("Find in displayed text · Ctrl+F");
         find->setAutoDefault(false);
-        auto *search = new PreviewFind(pages, body, find);
+        auto *search = new PreviewFind(body, find);
+        connect(pages, &QStackedWidget::currentChanged, search, [pages, search] {
+            search->setPage(pages->currentWidget());
+        });
         box->addWidget(search);
         box->addWidget(pages, 1);
         auto *note = new QLabel(working

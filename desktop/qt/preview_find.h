@@ -9,16 +9,14 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QStackedWidget>
 #include <QTextEdit>
 #include <QToolButton>
 
-// Search only the displayed snapshot. Markdown need not have the same
-// contents, line numbers or character offsets as its raw source.
+// Search only the displayed snapshot. Positions and query text are private
+// to the current document, even if another page displays the same bytes.
 class PreviewFind final : public QWidget {
 public:
-    PreviewFind(QStackedWidget *pages, QPlainTextEdit *raw, QPushButton *open)
-        : pages(pages), raw(raw), open(open)
+    PreviewFind(QPlainTextEdit *initial, QPushButton *open) : open(open)
     {
         auto *bar = new QHBoxLayout(this);
         bar->setContentsMargins(0, 0, 0, 0);
@@ -47,14 +45,30 @@ public:
         connect(done, &QToolButton::clicked, this, &PreviewFind::dismiss);
         connect(open, &QPushButton::clicked, this, &PreviewFind::start);
         connect(query, &QLineEdit::textChanged, this, &PreviewFind::match);
-        connect(pages, &QStackedWidget::currentChanged, this, [this] {
-            if (!isHidden()) dismiss();
-            this->pages->currentWidget()->installEventFilter(this);
-        });
         open->setEnabled(false);
         query->installEventFilter(this);
-        raw->installEventFilter(this);
+        setPage(initial);
+    }
+
+    void setPage(QWidget *current)
+    {
+        reset();
+        if (page) page->removeEventFilter(this);
+        page = current;
+        rich = qobject_cast<QTextEdit *>(page);
+        raw = qobject_cast<QPlainTextEdit *>(page);
+        page->installEventFilter(this);
+    }
+
+    void reset()
+    {
         hide();
+        composing = false;
+        text.clear();
+        offset = -1;
+        // clear() is undoable. A new page must not recover the old query.
+        query->setText({});
+        count->clear();
     }
 
 private:
@@ -83,7 +97,6 @@ private:
     void start()
     {
         if (isHidden()) {
-            rich = qobject_cast<QTextEdit *>(pages->currentWidget());
             text = (rich ? rich->document() : raw->document())->toPlainText();
             show();
             match();
@@ -94,11 +107,8 @@ private:
 
     void dismiss()
     {
-        hide();
-        text.clear();
-        offset = -1;
-        query->clear();
-        pages->currentWidget()->setFocus();
+        reset();
+        page->setFocus();
     }
 
     void match()
@@ -153,8 +163,8 @@ private:
         count->setText(QString("%1 / %2").arg(current).arg(hits) + (wrapped ? " · Wrapped" : ""));
     }
 
-    QStackedWidget *pages;
-    QPlainTextEdit *raw;
+    QWidget *page = nullptr;
+    QPlainTextEdit *raw = nullptr;
     QTextEdit *rich = nullptr;
     QPushButton *open;
     QLineEdit *query = new QLineEdit;

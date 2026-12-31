@@ -13255,8 +13255,28 @@ private slots:
         QTRY_VERIFY(text->viewport()->rect().intersects(text->cursorRect()));
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".return-match.png", "PNG"));
+        query = dialog->findChild<QLineEdit *>("previewQuery");
+        auto *matches = dialog->findChild<QLabel *>("previewMatches");
+        QTest::keyClick(text, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(query->hasFocus());
+        query->setText("retained");
+        QCOMPARE(matches->text(), "No matches");
+        query->setText("177");
+        QVERIFY(text->textCursor().selectedText() == "177" && matches->text().startsWith("1 / "));
+        QTest::keyClick(query, Qt::Key_F3);
+        QVERIFY(matches->text().startsWith("2 / "));
         screen->click();
         QCOMPARE(text->toPlainText().trimmed(), "retained");
+        QVERIFY(!query->isVisible() && query->text().isEmpty());
+        dialog->findChild<QPushButton *>("evidenceFind")->click();
+        QTRY_VERIFY(query->hasFocus());
+        QVERIFY(!query->isUndoAvailable());
+        query->setText("TAIN");
+        QCOMPARE(text->textCursor().selectedText(), "tain");
+        QCOMPARE(matches->text(), "1 / 1");
+        QTest::keyClick(query, Qt::Key_Escape);
+        QVERIFY(dialog->isVisible() && !query->isVisible());
+        QCOMPARE(text->textCursor().selectedText(), "tain");
         savedPosition->click();
         QTRY_COMPARE(text->textCursor().selectedText(), "17777");
         screen->click();
@@ -23435,6 +23455,31 @@ private slots:
                     continue;
                 }
                 dialog->resize(670, 485);
+                auto *pages = dialog->findChild<QTabWidget *>("snapshotPages");
+                auto *query = dialog->findChild<QLineEdit *>("previewQuery");
+                auto *count = dialog->findChild<QLabel *>("previewMatches");
+                QTest::keyClick(dialog, Qt::Key_F, Qt::ControlModifier);
+                QTRY_VERIFY(query->hasFocus());
+                QTest::keyClicks(query, "17955");
+                QCOMPARE(count->text(), "No matches");
+                QTest::mousePress(apply, Qt::LeftButton);
+                pages->setCurrentIndex(1);
+                pages->setCurrentIndex(0);
+                QTest::mouseRelease(apply, Qt::LeftButton);
+                QVERIFY(apply->isEnabled() && !query->isVisible() && query->text().isEmpty());
+                pages->setCurrentIndex(1);
+                QTest::keyClick(history, Qt::Key_F, Qt::ControlModifier);
+                QTRY_VERIFY(query->hasFocus());
+                QTest::keyClick(query, Qt::Key_Z, Qt::ControlModifier);
+                QVERIFY(query->text().isEmpty());
+                query->setText("17955");
+                QCOMPARE(count->text(), "1 / 1");
+                QCOMPARE(history->textCursor().selectedText(), "17955");
+                QTRY_VERIFY(count->width() >= count->sizeHint().width());
+                QTRY_VERIFY(history->viewport()->rect().intersects(history->cursorRect()));
+                if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".snapshot-find.png", "PNG"));
+                pages->setCurrentIndex(0);
+                QVERIFY(!query->isVisible() && query->text().isEmpty());
                 QVERIFY(screen->find("private-screen"));
                 if (!capture.isEmpty())
                     QVERIFY(dialog->grab().save(capture + ".output-save.png", "PNG"));
@@ -23544,6 +23589,13 @@ private slots:
                 QCOMPARE(screen->toPlainText().contains("new-cut"), !exact);
                 QCOMPARE(screen->textCursor().selectedText(), exact ? QString("private-screen") : QString());
                 QVERIFY(screen->isReadOnly() && !button(copy, "snapshotApply")->isVisible() && !button(copy, "snapshotCopy")->isVisible());
+                button(copy, "snapshotFind")->click();
+                auto *query = copy->findChild<QLineEdit *>("previewQuery");
+                QTRY_VERIFY(query->hasFocus());
+                query->setText("PRIVATE-SCREEN");
+                QCOMPARE(screen->textCursor().selectedText(), "private-screen");
+                QTest::keyClick(query, Qt::Key_Escape);
+                QVERIFY(!query->isVisible() && modal() == copy);
                 QTest::keyClick(copy, Qt::Key_Escape);
                 QTRY_COMPARE(modal(), check);
             }
@@ -23622,6 +23674,9 @@ private slots:
             QVERIFY(stale && stale->objectName() == "outputSnapshot");
             QTRY_VERIFY(stale->findChild<QLabel *>("snapshotStatus")->text().contains("Copy changed"));
             QVERIFY(stale->findChild<QPlainTextEdit *>("snapshotScreen")->toPlainText().isEmpty());
+            QVERIFY(!button(stale, "snapshotFind")->isEnabled());
+            QTest::keyClick(stale, Qt::Key_F, Qt::ControlModifier);
+            QVERIFY(!stale->findChild<QLineEdit *>("previewQuery")->isVisible());
             QTest::keyClick(stale, Qt::Key_Escape);
             QTRY_COMPARE(modal(), check);
             inspect->click();
@@ -23657,6 +23712,12 @@ private slots:
             if (mode == "copy" || mode == "salvage") {
                 QCOMPARE(apply->isVisible(), mode == "copy");
                 QVERIFY(backup->isEnabled());
+                auto *pages = dialog->findChild<QTabWidget *>("snapshotPages");
+                QTest::mousePress(backup, Qt::LeftButton);
+                pages->setCurrentIndex(1);
+                pages->setCurrentIndex(0);
+                QTest::mouseRelease(backup, Qt::LeftButton);
+                QCOMPARE(modal(), dialog);
                 QTest::keyClick(backup, Qt::Key_Space);
                 auto *exporter = modal();
                 QVERIFY(exporter && exporter->objectName() == "snapshotExport");
@@ -23700,6 +23761,12 @@ private slots:
             apply->click();
             QTRY_VERIFY(apply->isEnabled() && status->text().contains("No undo"));
             QVERIFY(button(dialog, "snapshotClose")->isDefault());
+            auto *pages = dialog->findChild<QTabWidget *>("snapshotPages");
+            QTest::mousePress(apply, Qt::LeftButton);
+            pages->setCurrentIndex(1);
+            pages->setCurrentIndex(0);
+            QTest::mouseRelease(apply, Qt::LeftButton);
+            QVERIFY(apply->isEnabled() && status->text().contains("No undo") && modal() == dialog);
             if (!pass) {
                 if (!capture.isEmpty())
                     QVERIFY(dialog->grab().save(capture + ".output-discard.png", "PNG"));

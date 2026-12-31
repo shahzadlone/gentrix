@@ -6,6 +6,7 @@
 #include "fetch.h"
 #include "find.h"
 #include "output_search.h"
+#include "preview_find.h"
 #include "recovery.h"
 #include "saved_output.h"
 #include "keys.h"
@@ -1505,9 +1506,14 @@ public:
         saved->setAutoDefault(false);
         saved->hide();
         box->addWidget(saved, 0, Qt::AlignLeft);
-        connect(saved, &QPushButton::clicked, this, &Evidence::restore);
+        activation.bind(saved, [this] { restore(); });
         text->setObjectName("retainedOutput");
         text->setAccessibleName("Retained terminal rows, read only");
+        find->setObjectName("evidenceFind");
+        find->setAutoDefault(false);
+        find->setToolTip("Find in the displayed page only · Ctrl+F");
+        box->addWidget(search);
+        connect(find, &QPushButton::clicked, this, [this] { activation.cancel(); });
         text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         text->setReadOnly(true);
         text->setTabChangesFocus(true);
@@ -1517,7 +1523,7 @@ public:
         older->setObjectName("evidenceEarlier");
         newer->setObjectName("evidenceLater");
         screen->setObjectName("evidenceScreen");
-        for (auto *button : {older, newer, screen}) {
+        for (auto *button : {older, newer, screen, find}) {
             actions->addWidget(button);
             button->setAutoDefault(false);
             button->setEnabled(false);
@@ -1535,9 +1541,11 @@ public:
         actions->addWidget(close);
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(older, &QPushButton::clicked, this, [this] { page(qMax(0, first - 64), first); });
-        connect(newer, &QPushButton::clicked, this, [this] { page(end, qMin(end + 64, retained)); });
-        connect(screen, &QPushButton::clicked, this, &Evidence::showScreen);
+        for (auto *control : QList<QWidget *>{this, older, newer, screen, find, clips, saved, close})
+            control->installEventFilter(search);
+        activation.bind(older, [this] { page(qMax(0, first - 64), first); });
+        activation.bind(newer, [this] { page(end, qMin(end + 64, retained)); });
+        activation.bind(screen, [this] { showScreen(); });
         open();
         fetch(this, {"evidence", task, "--target", target}, [this, ticket](const QJsonObject &result) {
             if (result["task"] != ticket.task || result["target"] != ticket.target || !result["text"].isString() ||
@@ -1605,7 +1613,9 @@ private:
     void showScreen()
     {
         first = end = retained;
+        search->reset();
         text->setPlainText(snapshot);
+        find->setEnabled(!text->document()->isEmpty());
         position->setText(QString("Read only · Screen · %1 prior rows retained").arg(retained));
         older->setEnabled(retained > 0 && !expired);
         newer->setEnabled(false);
@@ -1615,6 +1625,8 @@ private:
     void page(int start, int stop, bool restoring = false)
     {
         restoringPosition = restoring;
+        search->reset();
+        find->setEnabled(false);
         saved->setEnabled(false);
         older->setEnabled(false);
         newer->setEnabled(false);
@@ -1649,6 +1661,7 @@ private:
             if (mixed)
                 pending.append(snapshot);
             text->setPlainText(FindBar::displayText(pending.join('\n')));
+            find->setEnabled(!text->document()->isEmpty());
             pending.clear();
             position->setText(QString("Read only · Retained rows %1–%2 of %3").arg(first + 1).arg(end).arg(retained) +
                               (mixed ? " + screen" : ""));
@@ -1683,6 +1696,9 @@ private:
     bool gap = false, expired = false;
     QLabel *details = new QLabel("Looking up the original task…"), *position = new QLabel;
     RetainedRows *text = new RetainedRows;
+    ButtonActivation activation{this};
+    QPushButton *find = new QPushButton("Find…");
+    PreviewFind *search = new PreviewFind(text, find);
     QPushButton *older = new QPushButton("Earlier rows"), *newer = new QPushButton("Later rows"),
                 *screen = new QPushButton("Screen");
 };
