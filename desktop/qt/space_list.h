@@ -3,6 +3,10 @@
 #include "keys.h"
 #include "lifecycle.h"
 #include "scene.h"
+#include <QApplication>
+#include <QMouseEvent>
+#include <QSignalBlocker>
+#include <functional>
 #include <QPainter>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
@@ -23,6 +27,20 @@ public:
         setAccessibleDescription("Arrows explore spaces. Enter opens one. Escape returns to the active space.");
         connect(this, &QListWidget::currentItemChanged, this, [this] { pending = QPersistentModelIndex(); });
     }
+
+    // A space ID survives a different last tab, a new split or a previously
+    // empty launcher's first arrival. None inherits a pending visit.
+    void preview(QListWidgetItem *item, const QString &tab, const QString &revision)
+    {
+        constexpr int Tab = Qt::UserRole + 2, Revision = Qt::UserRole + 3;
+        if (item->data(Tab).toString() == tab && item->data(Revision).toString() == revision) return;
+        if (pending.isValid() && indexFromItem(item) == pending) changed = true;
+        item->setData(Tab, tab);
+        item->setData(Revision, revision);
+    }
+
+    bool pointing() const { return pointer && pending.isValid(); }
+    std::function<void()> changedDuringVisit;
 
     void reflect(QListWidgetItem *item)
     {
@@ -70,7 +88,8 @@ private:
         if (event->type() == QEvent::Hide || event->type() == QEvent::WindowDeactivate ||
             event->type() == QEvent::ScreenChangeInternal)
             settle();
-        if (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide || event->type() == QEvent::WindowDeactivate) {
+        if (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide || event->type() == QEvent::WindowDeactivate ||
+            event->type() == QEvent::WindowBlocked || event->type() == QEvent::EnabledChange) {
             pending = QPersistentModelIndex();
             composing = false;
             restore();
@@ -81,10 +100,47 @@ private:
         return QListWidget::event(event);
     }
 
+    bool viewportEvent(QEvent *event) override
+    {
+        if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::TouchCancel || event->type() == QEvent::Hide)
+            pending = QPersistentModelIndex();
+        return QListWidget::viewportEvent(event);
+    }
+
     void mousePressEvent(QMouseEvent *event) override
     {
         pending = QPersistentModelIndex();
         QListWidget::mousePressEvent(event);
+        if (event->buttons() == Qt::LeftButton && !event->modifiers() && !composing) {
+            pointer = true;
+            changed = false;
+            pending = indexAt(event->pos());
+        }
+    }
+
+    void mouseDoubleClickEvent(QMouseEvent *event) override
+    {
+        // A single release already opened the space. Do not activate a
+        // different row which landed under the second press after reflow.
+        pending = QPersistentModelIndex();
+        event->accept();
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        // Some styles also emit activated() on a single mouse click. Only
+        // the checked release may open the row, independent of that setting.
+        {
+            const QSignalBlocker block(this);
+            QListWidget::mouseReleaseEvent(event);
+        }
+        if (!pointing()) return;
+        const auto target = std::exchange(pending, QPersistentModelIndex());
+        if (event->button() != Qt::LeftButton || event->buttons() || event->modifiers() ||
+            !viewport()->rect().contains(event->pos()) || indexAt(event->pos()) != target ||
+            !window()->isActiveWindow() || QApplication::activeModalWidget() || QApplication::activePopupWidget()) return;
+        if (changed) return changedDuringVisit();
+        emit itemActivated(itemFromIndex(target));
     }
 
     void keyPressEvent(QKeyEvent *event) override
@@ -96,6 +152,7 @@ private:
         case Qt::Key_Enter:
         case Qt::Key_Escape:
             if (plain && !event->isAutoRepeat()) {
+                pointer = changed = false;
                 pending = indexFromItem(event->key() == Qt::Key_Escape ? active : currentItem());
                 stroke = strokeId(*event);
             }
@@ -124,10 +181,11 @@ private:
     {
         if (event->key() != Qt::Key_Return && event->key() != Qt::Key_Enter && event->key() != Qt::Key_Escape)
             return QListWidget::keyReleaseEvent(event);
-        if (event->isAutoRepeat()) return;
+        if (event->isAutoRepeat() || pointer) return;
         const auto target = std::exchange(pending, QPersistentModelIndex());
         if (!target.isValid() || stroke != strokeId(*event) || !hasFocus() || composing ||
             (event->modifiers() & ~Qt::KeypadModifier) || layoutCommit(*event)) return;
+        if (changed) return changedDuringVisit();
         if (event->key() == Qt::Key_Escape) restore();
         if (target == currentIndex()) emit itemActivated(currentItem());
     }
@@ -138,4 +196,5 @@ private:
     QPersistentModelIndex pending;
     quint64 stroke = 0;
     bool composing = false;
+    bool pointer = false, changed = false;
 };

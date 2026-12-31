@@ -770,7 +770,7 @@ gentrix allocate BOOT KEEPER SPACE LAYOUT_REV PANE right TAB_REV --cwd PATH --re
 
 **New space** (`Alt+N`) asks for a name on the current machine. Space names are private layout metadata, not shell commands. Home and newly created spaces stay on the rail even when empty. **New tab** targets the selected space; splits always belong to their tab. The rail shows each space’s last visited layout, not a capture of the terminal.
 
-In **Spaces**, arrows, Home, End and Page Up/Down move the focus outline without switching spaces. The selected row stays on the active space. Release Enter to open the focused space, or Escape to return to the active one. Background updates keep the outline on the same space.
+In **Spaces**, arrows, Home, End and Page Up/Down move the focus outline without switching spaces. The selected row stays on the active space. Release Enter to open the focused space, or Escape to return to the active one. Background updates keep the outline on the same space. If the previewed tab or its layout changes while you hold Enter or the mouse button, check the updated map and choose again. Changes in other spaces don’t cancel your choice.
 
 Opening another space from the rail adds a **Back** point for the current pane, minimized tray or empty launcher. **Back** and **Forward** return to the tray if all panes were minimized and the original pane is still hidden. Choosing a pane explicitly in Search still restores it. Browsing, reselecting the active space and background updates leave **Forward** intact. If a launcher now contains a new task, returning stops with a notice instead of selecting that task.
 

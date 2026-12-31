@@ -1846,7 +1846,9 @@ public:
             });
             this->strip.setSpaceDrop(spaceDrop);
         }
-        connect(list, &QListWidget::itemClicked, this, &Workspace::enter);
+        list->changedDuringVisit = [this] {
+            addNotice("Space layout changed. Check its map and choose again.");
+        };
         connect(list, &QListWidget::itemActivated, this, &Workspace::enter);
         actions = new WorkspaceActions;
         header->addWidget(actions);
@@ -2657,12 +2659,11 @@ private:
 
     bool interacting(bool membershipOnly = false) const
     {
-        // The strip needs departures before drop. On a cold desk there is
-        // no live pane to disturb, and a first arrival must revoke held
-        // launcher actions before release. Neither path requests input.
+        // The strip and rail need live destinations before release. On a
+        // cold desk a first arrival must also revoke held launcher actions.
         const auto held = QApplication::mouseButtons();
         const bool passive = membershipOnly && held == Qt::LeftButton &&
-                             (strip.reordering() || snapshot.contains("interrupted"));
+                             (strip.reordering() || list->pointing() || snapshot.contains("interrupted"));
         return fence.composing || QApplication::activeModalWidget() || QApplication::activePopupWidget() ||
                (held && !passive);
     }
@@ -3097,9 +3098,11 @@ private:
             if (count) {
                 const auto tab = previews.value(id);
                 const auto tabId = tab["id"].toString();
+                list->preview(row, tabId, tab["revision"].toString());
                 const auto *page = byId.value(tabId, cached.value(tabId));
                 row->setIcon(page && page->button ? page->button->icon() : Page::diagram(pages->window()->palette(), tab, detailed, page));
             } else {
+                list->preview(row, {}, {});
                 row->setIcon({});
             }
             if (id == currentSpace) {

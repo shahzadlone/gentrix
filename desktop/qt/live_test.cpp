@@ -1454,6 +1454,88 @@ private slots:
         desk->resize(before);
     }
 
+    void heldSpaceVisit()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1240, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QTRY_VERIFY(rail->count() == 3 && rail->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        const auto point = [rail](int row) { return rail->visualItemRect(rail->item(row)).center(); };
+        const auto press = [&](int row) { QTest::mousePress(rail->viewport(), Qt::LeftButton, {}, point(row)); };
+        const auto release = [&](int row) { QTest::mouseRelease(rail->viewport(), Qt::LeftButton, {}, point(row)); };
+        const auto changed = [notice] { return notice->isVisible() && notice->text().contains("Space layout changed"); };
+        auto *surface = rail->viewport();
+        rail->setFocus();
+        press(1);
+        QEvent lost(QEvent::UngrabMouse);
+        QApplication::sendEvent(surface, &lost);
+        release(1);
+        QVERIFY(origin->isVisible() && !back->isEnabled());
+        press(1);
+        QDialog peer(desk.get());
+        QLineEdit newer(&peer);
+        peer.open();
+        QTRY_VERIFY(newer.hasFocus());
+        peer.reject();
+        desk->activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), desk.get());
+        rail->setFocus();
+        QTRY_VERIFY(rail->hasFocus());
+        release(1);
+        QVERIFY(origin->isVisible() && !back->isEnabled());
+        const auto space = [rail](int i) { return rail->item(i)->data(Qt::UserRole).toString(); };
+        QProcess client;
+        auto run = [&](QStringList args) {
+            client.start(QCoreApplication::applicationDirPath() + "/gentrix", args);
+            QVERIFY(client.waitForFinished(4000));
+            QCOMPARE(client.exitCode(), 0);
+        };
+        // A different launcher's new occupant cannot cancel this visit.
+        press(2);
+        run({"open", "--space", space(1), "--", "/bin/cat"});
+        const auto first = QString::fromUtf8(client.readAllStandardOutput().trimmed());
+        QTRY_VERIFY(!rail->item(1)->icon().isNull());
+        release(2);
+        QVERIFY(rail->item(2)->isSelected() && back->isEnabled());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus() && forward->isEnabled());
+        rail->setFocus();
+        press(2);
+        run({"open", "--space", space(2), "--", "/bin/cat"});
+        QTRY_VERIFY(!rail->item(2)->icon().isNull());
+        release(2);
+        QVERIFY(changed() && origin->isVisible() && forward->isEnabled() && !back->isEnabled());
+        rail->setFocus();
+        QTest::keyClick(rail, Qt::Key_Home);
+        QTest::keyClick(rail, Qt::Key_Down);
+        QCOMPARE(rail->currentRow(), 1);
+        QTest::keyPress(rail, Qt::Key_Return);
+        const auto map = [rail] { return rail->item(1)->icon().pixmap(rail->iconSize()).toImage(); };
+        const auto before = map();
+        run({"split", first, "right", "1", "--", "/bin/cat"});
+        QTRY_VERIFY(map() != before && !changed());
+        QTest::keyRelease(rail, Qt::Key_Return);
+        QVERIFY(changed() && origin->isVisible() && forward->isEnabled() && !back->isEnabled());
+        QVERIFY(rail->hasFocus() && rail->item(0)->isSelected());
+        if (const auto path = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !path.isEmpty())
+            QVERIFY(desk->grab().save(path + ".held-space.png", "PNG"));
+        QTest::keyClick(rail, Qt::Key_Return);
+        QVERIFY(rail->item(1)->isSelected() && !forward->isEnabled() && back->isEnabled());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "safe");
+        QTRY_VERIFY(origin->toPlainText().contains("draftsafe"));
+    }
+
     void spaceVisits()
     {
         auto desk = makeDesk({}, false);
@@ -23050,6 +23132,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "stackedPanes"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--held-space")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "heldSpaceVisit"});
     if (test.panes.size() == 3 && test.panes.first() == "--space-visits")
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceVisits"});
     if (test.panes.size() == 2 && test.panes.first() == "--rail")

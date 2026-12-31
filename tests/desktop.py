@@ -1851,6 +1851,23 @@ os.write(1, b'\x1b]2;done\x07complete')
             self.assertEqual(current['grants']['size'], old['grants']['size'])
             self.assertEqual(self.cli('capture', pane), expected)
 
+    def test_rail_release_never_enters_a_changed_launcher_or_revised_split(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        self.cli('space-new', 'Bench')
+        self.cli('space-new', 'Studio')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--held-space', origin], env=env,
+               cwd=self.root, timeout=25, check=True)
+        self.assertEqual(self.cli('capture', origin), 'draftsafe')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        others = [row for row in json.loads(self.cli('list')) if row['target']['pane'] != origin]
+        self.assertEqual(len(others), 3)
+        for job in others:
+            self.assertEqual(job['grants']['writer']['generation'], '0')
+            self.assertEqual(self.cli('capture', job['target']['pane']), '')
+
     def test_rail_history_keeps_the_reviewed_split_and_refuses_a_repopulated_launcher(self):
         left = self.cli('open', '--', '/bin/cat')
         right = self.cli('split', left, 'right', '1', '--', '/bin/sh', '-i')
