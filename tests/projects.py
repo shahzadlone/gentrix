@@ -1834,6 +1834,17 @@ class Projects(LocalDesk):
         self.assertIn(disguised, ordered('task:'))
         self.assertFalse(search('task:')['emptySpaces'])
         self.assertEqual(ordered('name:' + ref), [disguised])
+        self.assertEqual(ordered('label:' + ref), [disguised])
+        self.assertEqual(ordered('LABEL:Build'), [exact])
+        self.assertEqual(ordered(' label:BUILD'), [tied])
+        self.assertEqual(search('label:Build')['results'][0]['purposeMatches'], 1)
+        self.assertFalse(search('label:Build')['emptySpaces'])
+        for text in ('label:', 'label:build', 'label:Build ', 'label: Build', 'label:Terminal', 'label:Build tools'):
+            self.assertFalse(ordered(text))
+            self.assertFalse(search(text)['emptySpaces'])
+        decoy = launch('label:Build')
+        self.assertEqual(ordered('label:Build'), [exact])
+        self.assertEqual(ordered('name:label:Build'), [decoy])
         self.assertEqual(search('build')['emptySpaces'], [
             dict(space=vacant, spaceName='Build'), dict(space=spare, spaceName='Build cache')])
         self.assertEqual(search(vacant)['emptySpaces'], [dict(space=vacant, spaceName='Build')])
@@ -1936,6 +1947,10 @@ class Projects(LocalDesk):
         self.cli('park', dest['tab'], '2', 'unlimited')
         self.assertTrue(json.loads(self.cli('search', ref))['results'][0]['parked'])
         sealed = self.status(right)['grants']
+        labels = json.loads(self.cli('search', 'label:Builder'))['results']
+        self.assertEqual([(r['target']['pane'], r['purposeMatches'], r['parked']) for r in labels],
+                         [(right, 2, True), (other, 2, False)])
+        self.assertFalse(json.loads(self.cli('search', 'label:Terminal'))['results'])
         wrong = ('--target', json.dumps(self.status(other)['target']))
         self.cli('evidence', ref, *wrong, failure='Stale terminal target')
         self.cli('history', ref, before['frame'], '0', '1', *wrong, failure='Stale terminal target')

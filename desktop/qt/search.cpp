@@ -119,7 +119,7 @@ public:
         }
     }
 
-    enum class MatchBy { Text, Names, Id, Task };
+    enum class MatchBy { Text, Names, Id, Task, Purpose };
 
     void filter(const SearchFilter &scope, MatchBy by)
     {
@@ -146,6 +146,8 @@ public:
             matchProcesses(query);
         } else if (by == MatchBy::Task) {
             if (!task.isEmpty() && task.startsWith(query, Qt::CaseInsensitive)) score = 0;
+        } else if (by == MatchBy::Purpose) {
+            if (!query.isEmpty() && record["purpose"] == query) score = 0;
         } else if (by == MatchBy::Id) {
             if (ids.contains(query, Qt::CaseInsensitive)) score = 0;
         } else if (query.isEmpty())
@@ -242,6 +244,9 @@ public:
             if (scope.query.startsWith("task:", Qt::CaseInsensitive)) {
                 by = MatchBy::Task;
                 scope.query.remove(0, 5);
+            } else if (scope.query.startsWith("label:", Qt::CaseInsensitive)) {
+                by = MatchBy::Purpose;
+                scope.query.remove(0, 6);
             } else if (scope.query.startsWith("name:", Qt::CaseInsensitive)) {
                 by = MatchBy::Names;
                 scope.query.remove(0, 5);
@@ -744,7 +749,7 @@ private:
     void loadInventory(const QStringList &recent, const WindowNames &names, const QString &selectedSpace)
     {
         loaded = false;
-        prefixMatches = 0;
+        ambiguity.clear();
         if (refresh->hasFocus() || scan->hasFocus() || checkBlocks->hasFocus() || output->hasFocus() ||
             kind->hasFocus() || space->hasFocus() || state->hasFocus()) query->setFocus();
         refresh->setEnabled(false);
@@ -1034,8 +1039,13 @@ private:
     void projectRows()
     {
         auto selection = scope();
-        selection.query = selection.query.trimmed();
         const bool processes = selection.kind == SearchFilter::Processes;
+        const auto trimmed = selection.query.trimmed();
+        const bool purpose = !processes && trimmed.startsWith("label:", Qt::CaseInsensitive);
+        if (purpose) {
+            // Keep the exact payload, including any trailing whitespace.
+            selection.query.remove(0, selection.query.indexOf(':') - 5);
+        } else selection.query = trimmed;
         const bool grouped = selection.kind == SearchFilter::Tabs;
         rows->headerItem()->setText(0, grouped ? "Name" : "Purpose");
         rows->headerItem()->setText(3, grouped ? "Matching panes" : "Pane");
@@ -1044,6 +1054,8 @@ private:
         rows->setColumnHidden(6, !processes);
         rows->setColumnHidden(7, !checkingBlocks());
         rows->setAccessibleName(grouped ? "Tabs across spaces" : "Task destinations");
+        query->setToolTip(processes ? "Match an executable or PID, not a task address." :
+                          "label: exact case-sensitive purpose · task: task ID prefix · name: names and paths only");
         query->setPlaceholderText(processes ? "Executable name or exact PID" : grouped ? "Tab, pane, space, project path or ID" :
                                   "Purpose, tab name, reported title, space, project path or ID");
         scan->setVisible(processes);
@@ -1053,13 +1065,29 @@ private:
         const bool restore = returning && (!processes || (requested && scan->isEnabled())) && (!checkingBlocks() || sampledBlocks);
         // A space filter, a tab group or a removed pane can hide a second
         // match. Count before filtering, never against the displayed rows.
-        prefixMatches = 0;
-        if (!processes && selection.query.size() < 37 && selection.query.startsWith("task:", Qt::CaseInsensitive)) {
+        ambiguity.clear();
+        if (purpose) {
+            const auto label = selection.query.mid(6);
+            for (const auto *entry : std::as_const(tasks)) {
+                if (entry->record["purpose"] != label) continue;
+                const auto count = entry->record["purposeMatches"].toInt();
+                if (count > 1)
+                    ambiguity = QString("Ambiguous purpose · %1 matches across the desk, including filtered or removed panes. "
+                                        "Select a result or enter a task ID.").arg(count);
+                else if (!count)
+                    ambiguity = "Purpose count unavailable. Select a result or enter a task ID.";
+                break;
+            }
+        } else if (!processes && selection.query.size() < 37 && selection.query.startsWith("task:", Qt::CaseInsensitive)) {
             const auto prefix = QStringView(selection.query).sliced(5);
+            int matches = 0;
             for (const auto &value : snapshot["layout"].toObject()["tasks"].toArray())
-                if (value.toObject()["task"].toString().startsWith(prefix, Qt::CaseInsensitive)) ++prefixMatches;
+                if (value.toObject()["task"].toString().startsWith(prefix, Qt::CaseInsensitive)) ++matches;
+            if (matches > 1)
+                ambiguity = QString("Ambiguous task prefix · %1 matches across the desk, including filtered or removed panes. "
+                                    "Type more digits or select a result.").arg(matches);
         }
-        rows->apply(std::move(selection), restore ? &returning->selected : nullptr, prefixMatches <= 1);
+        rows->apply(std::move(selection), restore ? &returning->selected : nullptr, ambiguity.isEmpty());
         selectRow();
         if (restore) {
             returning->top.restore(rows);
@@ -1163,7 +1191,7 @@ private:
             for (const auto *entry : item->members)
                 pane->addItem("Pane · " + entry->paneLabel(), entry->record["task"].toString());
             if (returning) pane->setCurrentIndex(pane->findData(returning->selected.task));
-            else pane->setCurrentIndex(prefixMatches > 1 ? -1 : 0);
+            else pane->setCurrentIndex(ambiguity.isEmpty() ? 0 : -1);
         }
         if (!pane->count() && pane->hasFocus()) query->setFocus();
         pane->setVisible(pane->count() > 1);
@@ -1198,8 +1226,7 @@ private:
                 : item && !item->isHidden() ? "Select a destination to preview it."
                 : kind->currentIndex() == SearchFilter::Processes ? "No process selected."
                 : checkingBlocks() && !sampledBlocks ? "No report sample. Previous results are not reused."
-                : prefixMatches > 1 ? QString("Ambiguous task prefix · %1 matches across the desk, including filtered or removed panes. "
-                                              "Type more digits or select a result.").arg(prefixMatches)
+                : !ambiguity.isEmpty() ? ambiguity
                 : kind->currentIndex() == SearchFilter::Tabs ? "No matching local tabs." : "No matching local tasks or spaces.");
             diagram->clear();
             if (!item && loaded) missingTask();
@@ -1281,7 +1308,7 @@ private:
     QLabel *blockCoverage = new QLabel;
     QObject *blockLookup = nullptr;
     bool sampledBlocks = false;
-    int prefixMatches = 0;
+    QString ambiguity;
     bool requested = false, hasNames = false;
     std::optional<SearchFilter::QueryRange> blurredRange;
     std::optional<SearchFilter::Position> returning;

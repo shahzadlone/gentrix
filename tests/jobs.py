@@ -351,6 +351,8 @@ exit 23
         self.cli('address', 'label:private-task', failure='Ambiguous')
         choices = json.loads(self.cli('address', '--explain', 'label:private-task'))
         self.assertEqual(choices['status'], 'ambiguous')
+        result, = json.loads(self.cli('search', 'label:private-task'))['results']
+        self.assertEqual((result['target']['pane'], result['ended'], result['purposeMatches']), (sibling, True, 2))
         self.assertEqual(choices['candidates'], [{k:r[k] for k in ('task', 'target', 'space', 'tab', 'tabRevision', 'state')}
                                                   for r in rows])
         keys = ('frame', 'historyRows', 'historyGap', 'alternate', 'encodedBytes')

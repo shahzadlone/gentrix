@@ -124,7 +124,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix pressure --alerts [--after REV] --instance BOOT KEEPER  (wait only for warning changes)\n\
   gentrix retention PANE [--actions] [--target JSON] | cache [--instance BOOT KEEPER]\n\
   gentrix release-cache PANE CACHED_FRAME EVICTIONS --target JSON  (encoded viewport only)\n\
-  gentrix search [QUERY] | processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
+  gentrix search [QUERY|task:PREFIX|label:TEXT|name:TEXT] [--instance BOOT KEEPER]\n\
+  gentrix processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix search-blocked SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix search-output [--space ID] [--state open|parked|ended] [--recent 1..64] [--layout REV] [--instance BOOT KEEPER]\n\
       literal case-sensitive text on stdin, no newline; returns positions without text\n\

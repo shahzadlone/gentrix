@@ -15543,6 +15543,18 @@ private slots:
         QCOMPARE(kind->currentText(), "All tabs");
         QCOMPARE(state->currentText(), "Open");
         QCOMPARE(visible(), 2);
+        query->setText("label:Desk");
+        QVERIFY(jump->isEnabled() && visible() == 1 && preview->toPlainText().contains(panes[1]));
+        QTest::keyPress(query, Qt::Key_Return);
+        query->setText("label:Twin");
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(dialog->isVisible() && visible() == 1 && !rows->currentItem() && !jump->isEnabled());
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(pane->isVisible() && pane->count() == 2 && pane->currentIndex() == -1 && !jump->isEnabled());
+        pane->setCurrentIndex(1);
+        QVERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[3]));
+        query->setFocus();
+        query->clear();
         space->setCurrentText("Vacant");
         QVERIFY(!jump->isEnabled() && !visible() && preview->toPlainText().contains("No matching local tabs"));
         space->setCurrentText("Other");
@@ -17999,6 +18011,22 @@ private slots:
         auto *pane = dialog->findChild<QComboBox *>("matchingPanes");
         auto *preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
         QTRY_VERIFY(kind->isEnabled());
+        for (const auto *bad : {"label:", "label:Terminal", "label:Group", "label:twin", "label:Twin ", "label: Twin"}) {
+            field->setText(bad);
+            QVERIFY(rows->topLevelItem(0)->isHidden() && !go->isEnabled() && !copy->isEnabled());
+        }
+        space->setCurrentText("Home");
+        field->setText(" LABEL:Twin");
+        QVERIFY(!rows->topLevelItem(0)->isHidden() && rows->topLevelItem(1)->isHidden());
+        QVERIFY(!rows->currentItem() && !go->isEnabled() && !copy->isEnabled());
+        QVERIFY(preview->toPlainText().contains("Ambiguous purpose · 18 matches"));
+        QTest::keyClick(field, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        const auto labelCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!labelCapture.isEmpty()) QVERIFY(dialog->grab().save(labelCapture + ".label-search.png", "PNG"));
+        QTest::keyClick(field, Qt::Key_Down);
+        QVERIFY(rows->hasFocus() && go->isEnabled() && copy->isEnabled());
+        field->setFocus();
         space->setCurrentText("Group");
         const auto key = "TASK:" + panes[2].toUpper();
         field->setText(key);

@@ -14,6 +14,8 @@ struct Destination<'a> {
     score: u8,
     task: TaskId,
     purpose: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    purpose_matches: Option<usize>,
     space: SpaceId,
     space_name: &'a str,
     tab: TabId,
@@ -75,7 +77,18 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
     else {
         return Err(invalid());
     };
-    let query = query.trim().to_lowercase();
+    // Fold the selector, not the exact purpose. Trailing whitespace is
+    // part of a label query and cannot match a valid launch purpose.
+    let label = query
+        .trim_start()
+        .split_once(':')
+        .filter(|(key, _)| key.eq_ignore_ascii_case("label"))
+        .map(|(_, value)| value);
+    let query = if label.is_some() {
+        String::new()
+    } else {
+        query.trim().to_lowercase()
+    };
     // Copied addresses never fall through to names. Even the all-zero ID
     // is a failed lookup, not a reason to select a similarly named task.
     let address = query.strip_prefix("task:");
@@ -83,7 +96,14 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
         .then(|| u128::from_str_radix(&query, 16).unwrap());
     let name = query.strip_prefix("name:");
     let query = name.unwrap_or(&query);
-    let purposes: HashMap<_, _> = purposes.into_iter().collect();
+    // A removed pane has no destination row but still participates in
+    // address resolution. Count it in this cut, without listing its label.
+    let mut counts = HashMap::new();
+    let mut by_task = HashMap::with_capacity(purposes.len());
+    for (task, purpose) in &purposes {
+        *counts.entry(purpose.as_str()).or_insert(0usize) += 1;
+        by_task.insert(*task, purpose.as_str());
+    }
     let bindings: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b)).collect();
     // A catalog outage can hide root names, but not live task identities.
     let projects = if layout.tasks.iter().any(|b| b.project.is_some()) {
@@ -115,10 +135,15 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
         };
         for target in tab.targets() {
             let binding = bindings.get(&target.run).ok_or_else(invalid)?;
+            let purpose = by_task.get(&binding.task).copied();
+            if label.is_some() && purpose != label {
+                continue;
+            }
             let mut candidate = Destination {
                 score: 0,
                 task: binding.task,
-                purpose: purposes.get(&binding.task).map(String::as_str),
+                purpose,
+                purpose_matches: purpose.map(|value| counts[value]),
                 space,
                 space_name,
                 tab: tab.id,
@@ -177,7 +202,7 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
         .chain(layout.spaces.iter().map(|s| (s.id, s.name.as_str())));
     let mut empty_spaces = Vec::new();
     for (space, space_name) in spaces {
-        if address.is_some() || occupied.contains(&space) {
+        if label.is_some() || address.is_some() || occupied.contains(&space) {
             continue;
         }
         let score = match exact {
