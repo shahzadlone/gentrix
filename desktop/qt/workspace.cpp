@@ -191,6 +191,7 @@ public:
         copy->setShortcut(QKeySequence::Copy);
         copy->setShortcutContext(Qt::WidgetShortcut);
         button->addAction(copy);
+        button->addAction("Copy tab ID", button, &TabButton::copyId);
         zoom = new QAction(button);
         zoom->setShortcut(QKeySequence(Qt::Key_Z));
         zoom->setShortcutContext(Qt::WidgetShortcut);

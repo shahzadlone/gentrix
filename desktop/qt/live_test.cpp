@@ -2194,8 +2194,36 @@ private slots:
         QTRY_VERIFY(park->isEnabled() && shell->hasFocus() && shell->testAttribute(Qt::WA_InputMethodEnabled));
         QTest::keyClicks(shell, "pass");
         auto pin = [](QPushButton *tab) { return tab->findChild<QAction *>("pinTab"); };
+        const auto copyTab = [&] {
+            QApplication::clipboard()->setText("previous clipboard");
+            const auto point = c->rect().center();
+            QTest::mouseClick(c, Qt::RightButton, {}, point);
+            QTimer::singleShot(0, c, [&] {
+                auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                if (!menu) return;
+                for (auto *action : menu->actions()) {
+                    if (action->text() != "Copy tab ID") continue;
+                    menu->setActiveAction(action);
+                    const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                    if (!capture.isEmpty() && at(0) == c) menu->grab().save(capture + ".copy-tab.png", "PNG");
+                    QTest::keyClick(menu, Qt::Key_Return);
+                    return;
+                }
+                menu->close();
+            });
+            QContextMenuEvent context(QContextMenuEvent::Mouse, point, c->mapToGlobal(point));
+            QApplication::sendEvent(c, &context);
+            QCOMPARE(QApplication::clipboard()->text(), tabId(c));
+            QVERIFY(!QApplication::activePopupWidget());
+            QCOMPARE(desk->focusWidget(), shell);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QVERIFY(shell->hasFocus() && a->isChecked() && !c->isChecked());
+        };
+        copyTab();
         pin(c)->trigger();
         QCOMPARE(at(0), c);
+        copyTab();
         QVERIFY(shell->hasFocus() && a->isChecked() && park->isEnabled());
         QVERIFY(!c->findChild<QAction *>("reviewTabPark")->isEnabled());
         QTest::mouseClick(c, Qt::MiddleButton);
@@ -2466,6 +2494,17 @@ private slots:
         };
         QVERIFY(chosen->text().contains("Alt+3"));
         QVERIFY(list->item(4)->text().contains("Alt+0"));
+        QApplication::clipboard()->setText("unchanged");
+        QTest::keyPress(list, Qt::Key_Return);
+        QTest::keyClick(list, Qt::Key_C, Qt::ControlModifier);
+        QTest::keyRelease(list, Qt::Key_Return);
+        QCOMPARE(QApplication::clipboard()->text(), id);
+        QVERIFY(list->hasFocus() && first->isChecked());
+        QApplication::clipboard()->setText("kept");
+        list->clearSelection();
+        QTest::keyClick(list, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), "kept");
+        chosen->setSelected(true);
         QTest::keyPress(list, Qt::Key_Return);
         QVERIFY(list->hasFocus() && first->isChecked());
         list->setCurrentItem(neighbor);
@@ -2475,6 +2514,8 @@ private slots:
         QTest::keyPress(list, Qt::Key_Space);
         QInputMethodEvent compose("候", {}), end;
         QApplication::sendEvent(list, &compose);
+        QTest::keyClick(list, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), "kept");
         QApplication::sendEvent(list, &end);
         QTest::keyRelease(list, Qt::Key_Space);
         QVERIFY(list->hasFocus() && first->isChecked());
@@ -2502,6 +2543,8 @@ private slots:
         QVERIFY(list->hasFocus() && first->isChecked());
         QVERIFY(!chosen->text().contains("Alt+2"));
         QVERIFY(list->item(3)->text().contains("Alt+3") && list->item(3)->text().contains("Alt+0"));
+        QTest::keyClick(list, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), "kept");
         QVERIFY(list->hasFocus() && first->isChecked());
         QTest::keyClick(list, Qt::Key_Return);
         QVERIFY(list && list->hasFocus() && first->isChecked());

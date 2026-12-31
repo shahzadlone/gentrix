@@ -4,6 +4,8 @@
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QAction>
+#include <QApplication>
+#include <QClipboard>
 #include <QPushButton>
 #include <QStyleOptionButton>
 #include <QStylePainter>
@@ -15,6 +17,12 @@ class TabActivation {
 public:
     void cancel() { pending.clear(); }
     void revoke(QAbstractButton *button) { if (pending == button) cancel(); }
+
+    bool available(QWidget *owner, QAbstractButton *choice) const
+    {
+        return choice && choice->isEnabled() && owner->hasFocus() && owner->isVisible() &&
+               owner->window()->isActiveWindow() && !composing;
+    }
 
     bool filter(QWidget *owner, QAbstractButton *choice, QEvent *event)
     {
@@ -46,9 +54,7 @@ public:
             return false;
         event->accept();
         if (key.isAutoRepeat()) return true;
-        const bool valid = choice && choice->isEnabled() && owner->hasFocus() && owner->isVisible() &&
-                           owner->window()->isActiveWindow() && !composing &&
-                           !(key.modifiers() & ~Qt::KeypadModifier) && !layoutCommit(key);
+        const bool valid = available(owner, choice) && !(key.modifiers() & ~Qt::KeypadModifier) && !layoutCommit(key);
         if (press) {
             if (valid) {
                 pending = choice;
@@ -88,6 +94,8 @@ public:
         pin->setText(pinned ? "Unpin tab in this window" : "Pin tab in this window");
         update();
     }
+
+    void copyId() const { QApplication::clipboard()->setText(id); }
 
     const QString id;
     QAction *pin = new QAction(this);

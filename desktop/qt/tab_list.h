@@ -18,7 +18,7 @@ public:
     {
         setObjectName("moreTabsList");
         setAccessibleName("More tabs");
-        setAccessibleDescription(strip->accessibleDescription() + ". Release Enter or Space to open the highlighted tab. Escape returns.");
+        setAccessibleDescription(strip->accessibleDescription() + ". Ctrl+C copies the tab ID. Release Enter or Space to open the highlighted tab. Escape returns.");
         deskStyle(this, "QListWidget { border: 1px solid palette(link); background: palette(window); }"
                       "QListWidget::item { padding: 6px; } QListWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }"
                       "QListWidget::item:disabled { color: palette(shadow); }");
@@ -97,12 +97,22 @@ public:
 protected:
     bool event(QEvent *event) override
     {
-        QPushButton *choice = nullptr;
+        TabButton *choice = nullptr;
         if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
             auto *item = currentItem();
             if (item && item->isSelected() && !item->isHidden()) choice = target(item);
         }
-        return activation.filter(this, choice, event) || QListWidget::event(event);
+        if (activation.filter(this, choice, event)) return true;
+        if (event->type() == QEvent::KeyPress) {
+            const auto &key = *static_cast<QKeyEvent *>(event);
+            if (key.matches(QKeySequence::Copy)) {
+                cancel();
+                if (activation.available(this, choice) && !key.isAutoRepeat() && !layoutCommit(key))
+                    choice->copyId();
+                return true;
+            }
+        }
+        return QListWidget::event(event);
     }
 
     bool viewportEvent(QEvent *event) override
@@ -167,7 +177,7 @@ private:
         pointer.clear();
     }
 
-    QPushButton *target(QListWidgetItem *item) const
+    TabButton *target(QListWidgetItem *item) const
     {
         return item ? targets.at(row(item)).data() : nullptr;
     }
