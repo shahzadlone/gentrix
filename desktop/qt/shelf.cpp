@@ -3,6 +3,7 @@
 #include "fetch.h"
 #include "search.h"
 #include "list_activation.h"
+#include "layout_watch.h"
 #include "shelf.h"
 
 #include <QComboBox>
@@ -19,6 +20,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QQueue>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QSysInfo>
 #include <QTimer>
@@ -36,7 +38,7 @@ namespace {
 struct Parked final : QTreeWidgetItem {
     using QTreeWidgetItem::QTreeWidgetItem;
     QJsonObject tab;
-    QString path, terms;
+    QString path, terms, notice;
     QStringList panes, programs, addresses;
     quint64 deadline = 0;
     bool here = false, verified = true, due = false;
@@ -54,7 +56,8 @@ public:
     Shelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
           const std::function<QIcon(const QJsonObject &)> &map,
           std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end)
-        : QDialog(parent), map(map), editable(access == ShelfAccess::Edit)
+        : QDialog(parent), map(map), owner(layout["instance"].toObject()),
+          revision(layout["revision"].toString().toULongLong()), editable(access == ShelfAccess::Edit)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("shelfDialog");
@@ -134,7 +137,6 @@ public:
             scope->hide();
             rows->setAccessibleName("Whole parked tab selected in Search");
             selectedPane = target.pane();
-            checkHold(layout["instance"].toObject());
         }
         connect(scope, &QComboBox::currentIndexChanged, this, &Shelf::filter);
         connect(query, &QLineEdit::textChanged, this, &Shelf::filter);
@@ -154,6 +156,7 @@ public:
         if (selectedPane.isEmpty()) query->setFocus();
         else cancel->setFocus();
         open();
+        checkHolds();
         // Limit concurrent process observations, even for a large split tree.
         next();
         next();
@@ -193,23 +196,62 @@ private:
         describe();
     }
 
-    // A search result is an older observation. Even a recover followed by
-    // a second park can leave the same programs in the same positions.
-    void checkHold(const QJsonObject &owner)
+    void disconnected()
     {
-        holdNotice = "Checking the original hold…";
-        fetch(this, {"tabs", "--instance", owner["boot"].toString(), owner["keeper"].toString()}, [this, owner](const QJsonObject &data) {
+        activation.cancel();
+        holdNotice = "Could not verify holds. Refresh the desk and reopen Parked.";
+        describe();
+    }
+
+    // The desk defers reconciliation under a modal review. Observe the same
+    // keeper independently, without replacing rows or importing a later hold.
+    void checkHolds()
+    {
+        fetch(this, {"tabs", "--instance", owner["boot"].toString(), owner["keeper"].toString()}, [this](const QJsonObject &data) {
+            if (!isVisible()) return;
             const auto layout = data["layout"].toObject();
-            const auto *row = static_cast<Parked *>(rows->topLevelItem(0));
-            if (layout["instance"] != owner || !layout["tabs"].isArray())
-                holdNotice = "Could not verify this hold. Close Search and refresh the desk.";
-            else if (!layout["tabs"].toArray().contains(row->tab))
-                holdNotice = "This hold changed. Close Search and refresh the desk. No other hold was selected.";
-            else if (editable && !data["storageFault"].toString().isEmpty())
-                holdNotice = "Storage blocked. Inspect only.";
-            else
-                holdNotice.clear();
-            describe();
+            bool ok;
+            const auto next = layout["revision"].toString().toULongLong(&ok);
+            if (layout["instance"] != owner || !layout["tabs"].isArray() || !ok || next < revision)
+                return disconnected();
+            revision = next;
+            QHash<QString, QJsonObject> current;
+            for (const auto &value : layout["tabs"].toArray()) {
+                const auto tab = value.toObject();
+                if (tab["hold"].isObject()) current.insert(tab["id"].toString(), tab);
+            }
+            const auto unavailable = data["unavailable"].toArray();
+            QSet<QString> lost;
+            for (const auto &value : unavailable)
+                lost.insert("run:" + value.toObject()["target"].toObject()["run"].toString());
+            const auto previous = holdNotice;
+            holdNotice = editable && !data["storageFault"].toString().isEmpty() ? "Storage blocked. Inspect only." : QString();
+            bool redraw = previous != holdNotice;
+            bool watching = false;
+            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+                auto *row = static_cast<Parked *>(rows->topLevelItem(i));
+                if (!row->notice.isEmpty()) continue;
+                if (current.value(row->tab["id"].toString()) != row->tab) {
+                    row->notice = selectedPane.isEmpty() ? "This hold changed. Refresh the desk and reopen Parked." :
+                        "This hold changed. Close Search and refresh the desk. No other hold was selected.";
+                    row->setText(4, "Hold changed");
+                } else if (!lost.isEmpty() && std::any_of(row->addresses.cbegin(), row->addresses.cend(),
+                           [&lost](const QString &address) { return lost.contains(address); })) {
+                    row->notice = "Terminal no longer available. Refresh the desk before deciding.";
+                    row->setText(4, "Unavailable");
+                } else {
+                    watching = true;
+                    continue;
+                }
+                redraw |= row == selected();
+            }
+            if (redraw) changed();
+            if (watching)
+                watcher.arm(owner["keeper"].toString(), revision, unavailable.size(), [this](bool changed) {
+                    if (!isVisible()) return;
+                    if (changed) checkHolds();
+                    else disconnected();
+                });
         });
     }
 
@@ -280,21 +322,23 @@ private:
     {
         const auto now = bootMillis();
         const int previous = due;
+        bool ticking = false;
         for (auto *row : std::as_const(timed)) {
-            if (row->due)
-                continue;
+            if (row->due || !row->notice.isEmpty()) continue;
             if (!now) {
                 row->setText(4, "Time unavailable");
+                ticking = true;
             } else if (row->deadline <= *now) {
                 row->setText(4, "Needs review");
                 row->due = true;
                 ++due;
             } else {
+                ticking = true;
                 const auto seconds = (row->deadline - *now + 999) / 1000;
                 row->setText(4, QString("%1:%2 left").arg(seconds / 60).arg(seconds % 60, 2, 10, QChar('0')));
             }
         }
-        if (due == timed.size())
+        if (!ticking)
             countdown->stop();
         if (previous != due) {
             scope->setItemText(2, QString("Needs review · all spaces (%1)").arg(due));
@@ -452,10 +496,15 @@ private:
         return row && row->isSelected() && !row->isHidden() ? row : nullptr;
     }
 
+    bool available(const Parked *row) const
+    {
+        return editable && holdNotice.isEmpty() && row && row->notice.isEmpty() && !row->pending && row->verified;
+    }
+
     void describe()
     {
         auto *row = selected();
-        const bool ready = editable && holdNotice.isEmpty() && row && !row->pending && row->verified;
+        const bool ready = available(row);
         restore->setEnabled(ready);
         review->setEnabled(ready);
         if (!row) {
@@ -466,8 +515,9 @@ private:
         }
         diagram->setPixmap(map(row->tab).pixmap(144, 88));
         auto text = row->path + '\n';
+        if (!row->notice.isEmpty()) text += row->notice + '\n';
+        else if (!holdNotice.isEmpty()) text += holdNotice + '\n';
         if (!selectedPane.isEmpty()) {
-            if (!holdNotice.isEmpty()) text += holdNotice + '\n';
             text += "Whole tab · Hold " + row->tab["hold"].toObject()["operation"].toString() +
                     "\nSelected pane: " + selectedPane + '\n';
         } else {
@@ -484,7 +534,7 @@ private:
     void choose(const std::function<void(QJsonObject)> &action)
     {
         const auto *row = selected();
-        if (!editable || !holdNotice.isEmpty() || !row || row->pending || !row->verified)
+        if (!available(row))
             return;
         const auto tab = row->tab;
         auto *search = qobject_cast<QDialog *>(parentWidget());
@@ -492,7 +542,10 @@ private:
     }
 
     std::function<QIcon(const QJsonObject &)> map;
-    QString selectedPane, holdNotice;
+    const QJsonObject owner;
+    quint64 revision;
+    LayoutWatch watcher;
+    QString selectedPane, holdNotice = "Checking the original hold…";
     QLineEdit *query = new QLineEdit;
     QComboBox *scope = new QComboBox;
     QTreeWidget *rows = new QTreeWidget;

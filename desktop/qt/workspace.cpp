@@ -3,7 +3,7 @@
 #include "activity.h"
 #include "arrange.h"
 #include "divider_review.h"
-#include "gentrix.h"
+#include "layout_watch.h"
 #include "guide.h"
 #include "health.h"
 #include "keys.h"
@@ -60,7 +60,6 @@
 #include <QScrollArea>
 #include <QSet>
 #include <QShortcut>
-#include <QSocketNotifier>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QSysInfo>
@@ -73,7 +72,6 @@
 #include <algorithm>
 #include <array>
 #include <utility>
-#include <unistd.h>
 
 namespace {
 
@@ -2053,11 +2051,6 @@ public:
         run(startup);
     }
 
-    ~Workspace() override
-    {
-        stopWatching();
-    }
-
 private:
     void useBuiltins(bool enabled)
     {
@@ -2677,16 +2670,6 @@ private:
         run({"tabs"}, {}, 0, {}, true);
     }
 
-    void stopWatching()
-    {
-        if (!watcher)
-            return;
-        watcher->setEnabled(false);
-        ::close(int(watcher->socket()));
-        watcher->deleteLater();
-        watcher = nullptr;
-    }
-
     void pauseUpdates()
     {
         layoutOffline = true;
@@ -2697,20 +2680,7 @@ private:
 
     void watch()
     {
-        if (watcher)
-            return;
-        const auto id = keeper.toLatin1();
-        const int fd = gx_watch_layout(reinterpret_cast<const uint8_t *>(id.constData()), id.size(), revision,
-                                       snapshot["unavailable"].toArray().size());
-        if (fd < 0) {
-            pauseUpdates();
-            return;
-        }
-        watcher = new QSocketNotifier(fd, QSocketNotifier::Read, this);
-        connect(watcher, &QSocketNotifier::activated, this, [this, fd, armed = revision] {
-            char token;
-            const bool changed = ::read(fd, &token, 1) == 1 && token == 1;
-            stopWatching();
+        watcher.arm(keeper, revision, snapshot["unavailable"].toArray().size(), [this, armed = revision](bool changed) {
             if (!changed)
                 pauseUpdates();
             else if (armed != revision)
@@ -4148,7 +4118,7 @@ private:
     quint64 visit = 0, styleRevision = 0;
     QString keeper;
     quint64 revision = 0;
-    QSocketNotifier *watcher = nullptr;
+    LayoutWatch watcher;
     QTimer refresh;
     bool detailed = false, hasHolds = false;
 };

@@ -12253,6 +12253,70 @@ private slots:
         QTRY_VERIFY(QFile::exists("recovered"));
     }
 
+    void shelfPeers()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1260, 820);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+        QTRY_VERIFY(shelf && shelf->isVisible() && shelf->isEnabled());
+        shelf->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "shelfDialog");
+        auto *rows = dialog->findChild<QTreeWidget *>("shelfResults");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("shelfPreview");
+        auto *query = dialog->findChild<QLineEdit *>("shelfQuery");
+        auto *recover = dialog->findChild<QPushButton *>("shelfRecover");
+        auto *end = dialog->findChild<QPushButton *>("shelfEnd");
+        QCOMPARE(rows->topLevelItemCount(), 3);
+        auto *first = rows->topLevelItem(0), *second = rows->topLevelItem(1), *third = rows->topLevelItem(2);
+        QTRY_VERIFY(recover->isEnabled() && end->isEnabled() && preview->toPlainText().contains(panes[1]));
+        QCOMPARE(rows->currentItem(), first);
+        QTest::mousePress(recover, Qt::LeftButton);
+        puts("shelf-held");
+        fflush(stdout);
+        QTRY_COMPARE_WITH_TIMEOUT(first->text(4), "Hold changed", 3000);
+        QVERIFY(!recover->isEnabled() && !end->isEnabled());
+        QTest::mouseRelease(recover, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QCOMPARE(rows->currentItem(), first);
+        QVERIFY(preview->toPlainText().contains("This hold changed") && preview->toPlainText().contains(panes[1]));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".shelf-changed.png", "PNG"));
+        query->setText("hold:" + panes[2]);
+        query->setFocus();
+        QTest::keyClick(query, Qt::Key_Down);
+        QCOMPARE(rows->currentItem(), second);
+        QTRY_VERIFY(recover->isEnabled() && end->isEnabled());
+        preview->setFocus();
+        preview->selectAll();
+        const auto selected = preview->textCursor().selectedText();
+        QVERIFY(selected.contains(panes[2]) && third->isHidden());
+        puts("shelf-reading");
+        fflush(stdout);
+        QTRY_COMPARE_WITH_TIMEOUT(third->text(4), "Hold changed", 3000);
+        QCOMPARE(preview->textCursor().selectedText(), selected);
+        QVERIFY(preview->hasFocus() && recover->isEnabled() && end->isEnabled());
+        QCOMPARE(rows->currentItem(), second);
+        QCOMPARE(rows->topLevelItemCount(), 3);
+        end->setFocus();
+        QTest::keyPress(end, Qt::Key_Space);
+        puts("shelf-disconnect");
+        fflush(stdout);
+        QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains("Could not verify holds"), 3000);
+        QTest::keyRelease(end, Qt::Key_Space);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(!recover->isEnabled() && !end->isEnabled());
+        QCOMPARE(rows->currentItem(), second);
+        QCOMPARE(query->text(), "hold:" + panes[2]);
+        QVERIFY(preview->toPlainText().contains(panes[2]));
+        QTest::keyClick(rows, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QVERIFY(!QApplication::activeModalWidget());
+    }
+
     void shelfRecovery()
     {
         auto desk = makeDesk({}, false);
@@ -23488,6 +23552,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "holdReceipt"});
     if (test.panes.size() == 8 && test.panes.first() == "--hold-route")
         return QTest::qExec(&test, QStringList{app.applicationName(), "searchHold"});
+    if (test.panes.size() == 3 && test.panes.first() == "--shelf-peers")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "shelfPeers"});
     if (test.panes.size() == 4 && test.panes.first() == "--shelf") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "shelfRecovery"});

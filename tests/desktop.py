@@ -3814,6 +3814,36 @@ with open('typed', 'wb', buffering=0) as out:
     def test_search_hold_refuses_recovery_followed_by_a_new_hold_of_the_same_jobs(self):
         self.search_hold('stale')
 
+    def test_open_shelf_retires_only_changed_holds_and_stops_on_disconnect(self):
+        panes = [self.cli('open', '--', '/bin/cat') for _ in range(3)]
+        for pane in panes:
+            self.cli('park', json.loads(self.cli('address', pane))['tab'], '1', '600')
+        first, second, third = json.loads(self.cli('parked'))['layout']['tabs']
+        first_hold, second_hold = [tab['hold']['operation'] for tab in (first, second)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--shelf-peers', first_hold, second_hold],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'shelf-held')
+        self.cli('recover', first['id'], '2', first_hold)
+        self.cli('park', first['id'], '3', 'unlimited')
+        runtime.until(ui.stdout.fileno(), b'shelf-reading')
+        self.cli('recover', third['id'], '2', third['hold']['operation'])
+        runtime.until(ui.stdout.fileno(), b'shelf-disconnect')
+        before = json.loads(self.cli('parked'))['layout']['tabs']
+        runtime.stop(self.node)
+        tail, _ = ui.communicate(timeout=10)
+        self.assertEqual(ui.returncode, 0, tail)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('parked'))['layout']['tabs'], before)
+        replacement, kept = before
+        self.assertNotEqual(replacement['hold']['operation'], first_hold)
+        self.assertEqual(kept, second)
+        for pane in panes:
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
+
     def test_search_parked_across_spaces_and_recover_by_task(self):
         program = self.root / 'gx-shelf-unarmed'
         program.write_bytes(Path('/bin/cat').read_bytes())

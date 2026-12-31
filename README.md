@@ -817,6 +817,8 @@ The footer shows the confirmed operation ID. With **Expressive** motion the acti
 
 **Parked** shows this space’s holds. Choose **All parked** to search across local spaces. When a deadline passes the button shows the number due across all spaces. **Needs review** filters to those tabs. A deadline does not end work or change your selection. Read-only windows and desks with blocked storage can inspect the shelf without recovering or ending tabs.
 
+While Parked is open, a hold recovered or replaced elsewhere stays visible as **Hold changed**. You can still inspect the original tab, but cannot recover or end it from that row. Other holds stay available. If the connection is lost, refresh the desk and reopen Parked before acting.
+
 From **Search** or **All tabs**, select a parked result and choose **Review in Parked…**. This checks the original hold and shows only that whole tab. Cancel returns to the same search. **Recover** restores the whole tab and reveals the pane you chose, even if minimized. If another window already recovered and parked it again, close Search and refresh the desk before reviewing the new hold. In Parked, use `name:` to search space and program names that look like IDs.
 
 After a successful jump, **Back** returns to your previous draft. **Forward** restores the recovered pane and search, with a Parked filter changed to Open. If you keep typing at the original terminal while recovery is in flight, the tab can still recover, but the desk won’t switch to it or add a return point.
