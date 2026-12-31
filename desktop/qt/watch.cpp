@@ -3,6 +3,7 @@
 #include "fetch.h"
 #include "list_activation.h"
 #include "shelf.h"
+#include "tree_place.h"
 
 #include <QKeyEvent>
 #include <QApplication>
@@ -40,11 +41,23 @@ public:
         status->setTextFormat(Qt::PlainText);
         status->setWordWrap(true);
         box->addWidget(status);
+        auto *search = new QHBoxLayout;
+        query->setObjectName("watchQuery");
+        query->setPlaceholderText("Filter loaded events by name, sequence, tab, operation or review");
+        query->setAccessibleName(query->placeholderText());
+        query->setClearButtonEnabled(true);
+        query->installEventFilter(this);
+        search->addWidget(query, 1);
+        counts->setObjectName("watchCount");
+        search->addWidget(counts);
+        box->addLayout(search);
         rows->setObjectName("watchRows");
         rows->setAccessibleName("Events in keeper sequence order");
         rows->setHeaderLabels({"Sequence", "Event", "Tab", "Operation or review"});
         rows->setRootIsDecorated(false);
         rows->setUniformRowHeights(true);
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         box->addWidget(rows, 3);
         details->setObjectName("watchDetails");
@@ -71,14 +84,12 @@ public:
         rows->installEventFilter(this);
         auto describe = [this] {
             activation.cancel();
-            if (offer) {
-                offer->close();
-                offer = nullptr;
-            }
+            dismissOffer();
             delete std::exchange(checking, nullptr);
             result->clear();
             result->hide();
             const auto *item = selected();
+            if (item) details->setPlaceholderText(hint);
             lookup->setEnabled(item && !item->data(0, Lookup).toString().isEmpty());
             details->setPlainText(item ? item->data(0, Description).toString() : QString());
             const auto hold = item ? item->data(0, Hold).toString() : QString();
@@ -88,6 +99,8 @@ public:
             check->setVisible(!hold.isEmpty());
         };
         describe();
+        updateCount();
+        connect(query, &QLineEdit::textChanged, this, &Watch::filter);
         connect(rows, &QTreeWidget::currentItemChanged, this, describe);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, describe);
         rows->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -146,17 +159,96 @@ public:
     }
 
 private:
-    enum { Description = Qt::UserRole, Record, Lookup, Hold, HoldRevision };
+    enum { Sequence = Qt::UserRole, Description, Record, Lookup, Hold, HoldRevision };
     static constexpr auto hint = "Select an event. Press F1 or right-click → Explain for the exact record.";
     QString sequence() const { return cursor.section(':', 1, 1); }
     QStringList pin() const { return {"--instance", instance["boot"].toString(), instance["keeper"].toString()}; }
 
+    void dismissOffer()
+    {
+        if (offer) {
+            offer->close();
+            offer = nullptr;
+        }
+    }
+
+    void updateCount()
+    {
+        counts->setText(QString("%1 of %2 loaded").arg(shown).arg(rows->topLevelItemCount()));
+    }
+
+    bool matches(const QTreeWidgetItem *item) const
+    {
+        if (term.isEmpty()) return true;
+        for (int i = 0; i < rows->columnCount(); ++i)
+            if (item->text(i).contains(term, Qt::CaseInsensitive)) return true;
+        return false;
+    }
+
+    void filter()
+    {
+        activation.cancel();
+        dismissOffer();
+        term = query->text().trimmed();
+        const auto place = TreePlace::capture(rows);
+        if (auto *item = rows->currentItem(); item && !matches(item))
+            rows->setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
+        shown = 0;
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *item = rows->topLevelItem(i);
+            const bool keep = matches(item);
+            item->setHidden(!keep);
+            if (keep) ++shown;
+        }
+        updateCount();
+        place.restore(rows);
+    }
+
+    QTreeWidgetItem *firstMatch() const
+    {
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *item = rows->topLevelItem(i);
+            if (!item->isHidden()) return item;
+        }
+        return nullptr;
+    }
+
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (object != rows || (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride))
+        if (event->type() == QEvent::InputMethod || event->type() == QEvent::FocusOut || event->type() == QEvent::Hide)
+            activation.filter(object, event);
+        if (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride)
             return false;
         const auto &key = *static_cast<QKeyEvent *>(event);
-        if (key.key() != Qt::Key_F1 || key.modifiers() || layoutCommit(key)) return false;
+        if (key.modifiers() || layoutCommit(key)) return false;
+        if (activation.composing()) {
+            // An unhandled Escape from the input method must not reach QDialog.
+            if (key.key() != Qt::Key_Escape) return false;
+            event->accept();
+            return true;
+        }
+        if (event->type() == QEvent::KeyPress) {
+            if (object == query && key.key() == Qt::Key_Down) {
+                auto *next = rows->currentItem();
+                if (!next || next->isHidden()) next = firstMatch();
+                if (next) {
+                    rows->setCurrentItem(next, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                    rows->scrollToItem(next);
+                    rows->setFocus();
+                }
+                return true;
+            }
+            if (object == rows && key.key() == Qt::Key_Up && firstMatch() == rows->currentItem()) {
+                query->setFocus();
+                return true;
+            }
+            if (key.key() == Qt::Key_Escape && !query->text().isEmpty()) {
+                query->clear();
+                query->setFocus();
+                return true;
+            }
+        }
+        if (object != rows || key.key() != Qt::Key_F1) return false;
         event->accept();
         if (event->type() == QEvent::KeyPress && !key.isAutoRepeat()) showRecord();
         return true;
@@ -165,7 +257,7 @@ private:
     const QTreeWidgetItem *selected() const
     {
         const auto *item = rows->currentItem();
-        return item && item->isSelected() ? item : nullptr;
+        return item && !item->isHidden() && item->isSelected() ? item : nullptr;
     }
 
     void showRecord()
@@ -237,6 +329,8 @@ private:
             baseline = QString("New snapshot at %1 · %2 tabs · %3 programs · Prior interval unavailable. ")
                 .arg(sequence()).arg(layout["tabs"].toArray().size()).arg(snapshot["programs"].toArray().size());
             rows->clear();
+            shown = 0;
+            updateCount();
             details->clear();
             details->setPlaceholderText(hint);
             trimmed = false;
@@ -286,20 +380,28 @@ private:
             for (int i = 0; i < events.size(); ++i)
                 if (events[i].toObject()["sequence"] != explanations[i].toObject()["sequence"])
                     return stop("gap");
+            // Filtering changes only the loaded view. Trim the entire feed,
+            // including hidden events, and preserve the reader's top sequence.
+            const auto place = rows->topLevelItemCount() + events.size() > limit
+                ? TreePlace::capture(rows) : TreePlace{};
             for (int i = 0; i < events.size(); ++i)
                 append(events[i].toObject(), explanations[i].toObject());
+            updateCount();
+            place.restore(rows);
             cursor = next;
             status->setText(baseline + "Watching after " + sequence() +
-                            (trimmed ? " · Latest 256 shown. Earlier rows left this window." : " · Up to 256 rows."));
+                            (trimmed ? " · Latest 256 loaded. Earlier rows left this window." : " · Up to 256 rows."));
             QTimer::singleShot(0, subscription, [this] { read(); });
         }, {}, FetchLifetime::Subscription);
     }
 
     void append(const QJsonObject &event, const QJsonObject &explanation)
     {
-        if (rows->topLevelItemCount() == 256) {
+        if (rows->topLevelItemCount() == limit) {
             trimmed = true;
+            if (!rows->topLevelItem(0)->isHidden()) --shown;
             if (rows->currentItem() == rows->topLevelItem(0)) {
+                if (lookup->hasFocus() || address->hasFocus() || check->hasFocus()) rows->setFocus();
                 const auto sequence = rows->currentItem()->text(0);
                 rows->setCurrentItem(nullptr);
                 const auto message = "Event " + sequence + " left the latest 256. Select another event.";
@@ -314,6 +416,7 @@ private:
         const auto tab = event["tab"].toString("Desk");
         auto *item = new QTreeWidgetItem;
         item->setText(0, event["sequence"].toString());
+        item->setData(0, Sequence, event["sequence"].toString());
         item->setText(1, explanation["title"].toString());
         item->setText(2, tab);
         item->setText(3, operation);
@@ -332,8 +435,15 @@ private:
         }
         item->setData(0, Lookup, lookup);
         rows->addTopLevelItem(item);
+        if (matches(item)) ++shown;
+        else item->setHidden(true);
     }
 
+    static constexpr int limit = 256;
+    int shown = 0;
+    QString term;
+    QLineEdit *query = new QLineEdit;
+    QLabel *counts = new QLabel;
     const QJsonObject instance;
     QString cursor, baseline;
     QObject *subscription = nullptr;

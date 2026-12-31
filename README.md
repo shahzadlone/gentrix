@@ -285,6 +285,8 @@ Both tabs change together or neither does. The same task, terminal, working dire
 
 Select a row for its target, limits and undo boundary. Press **F1** in the list or right-click → **Explain** for the exact record. **Copy inspect command** copies a separate receipt lookup, never runs it. Changing the selection or losing the event from the list cancels a held action. If **New snapshot** fails, the gap, previous events and cursor remain visible for another attempt.
 
+Filter the loaded events by sequence, event name, tab, operation or review. Down enters the results, Up from the first returns to the filter, and Escape clears it. Filtering doesn't pause the subscription or change its cursor. Hidden events still count toward the 256-event limit. As older rows leave, Watch keeps the same reading position while that event remains available. New matches don't select themselves.
+
 For scripts append `--explain` to `gentrix events --after CURSOR [--wait MS]` to receive the same explanations keyed by sequence. Add `--instance BOOT KEEPER` to pin the original desk. Neither observations nor copied commands carry input grants.
 
 `gentrix describe` lists the methods negotiated with the running node, their CLI forms, effects, results and storage restrictions. Discovery grants no control. `gentrix events` returns a live layout and program snapshot with a `resume` cursor. Use `gentrix events --tab TAB` for one tab. Continue with `gentrix events --after CURSOR --wait 5000` (0–5,000 ms; default 0). Each response returns the next `resume`, even when no matching activity arrived.

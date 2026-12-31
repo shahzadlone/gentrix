@@ -2915,6 +2915,8 @@ with open('typed', 'wb', buffering=0) as record:
                 self.assertEqual(rpc(resize=dict(view=view, generation=generation, size=size))['status']['size'], size)
         burst(256)
         release('catch-up')
+        phase('watch-scrolled')
+        burst(38)
         phase('watch-compact')
         burst(257)
         release('compacted')
