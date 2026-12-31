@@ -286,6 +286,39 @@ os.write(1, b'\r\nnew-cut')
         self.assertEqual(json.loads(self.cli('list')), [])
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
+    def test_interrupted_task_checks_only_its_own_copies_even_with_a_broken_collection(self):
+        task = self.scope[0][5:]
+        first = self.save()
+        cut = self.archive('read', first)['text']
+        row = cut['screen'].split('\n').index('private-screen')
+        point = dict(frame=cut['cut']['frame'], start=[0, row], end=[14, row], top=0, left=0)
+        self.cli('recovery-focus', 'save', 'none', *self.scope, '--position', json.dumps(point))
+        self.cli('send', self.pane, data=b'new-cut\n')
+        self.cli('wait-output', self.pane, '3', '--screen', 'new-cut')
+        later = self.save()
+        other = self.cli('open', '--', '/bin/sh', '-c', 'echo other-task-private; exec cat')
+        self.cli('wait-output', other, '3', '--screen', 'other-task-private')
+        address = json.loads(self.cli('address', other))
+        self.scope = ('task:' + address['task'], '--target', json.dumps(address['target']))
+        for folder, item in [('other', self.save()), ('later', later), ('original', first)]:
+            path = self.root / folder
+            path.mkdir(mode=0o700)
+            self.export(item, path)
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        (self.area / 'vault').write_bytes(b'torn')
+        damaged = self.files()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--saved-output', 'run-copy', self.pane, task],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(self.files(), damaged)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
     def test_keyboard_salvage_and_independent_check_with_unreadable_collection(self):
         first = self.save()
         self.save()

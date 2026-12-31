@@ -23045,7 +23045,7 @@ private slots:
         const auto mode = panes[1], pane = panes[2], task = panes[3];
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         const bool observer = mode == "observer";
-        const bool fromTree = observer || mode == "position" || mode == "rectangle";
+        const bool fromTree = observer || mode == "position" || mode == "rectangle" || mode == "run-copy";
         auto desk = makeDesk({}, observer);
         desk->resize(1210, 745);
         desk->show();
@@ -23126,7 +23126,7 @@ private slots:
         auto *collection = modal();
         auto *rows = collection->findChild<QTreeWidget *>("outputRows");
         auto *read = button(collection, "readOutput");
-        if (mode == "broken-vault") {
+        if (mode == "broken-vault" || mode == "run-copy") {
             QTRY_VERIFY(collection->findChild<QPushButton *>("refreshOutput")->isEnabled());
             QCOMPARE(rows->topLevelItemCount(), 0);
             QVERIFY(!read->isEnabled());
@@ -23135,7 +23135,44 @@ private slots:
         }
         QVERIFY(!collection->findChild<QPlainTextEdit *>("snapshotScreen"));
         auto *checkCopy = button(collection, "checkOutputCopy");
-        QCOMPARE(bool(checkCopy), !fromTree);
+        QVERIFY(checkCopy && checkCopy->isVisible() && checkCopy->isEnabled());
+        if (mode == "run-copy") {
+            QTest::keyClick(checkCopy, Qt::Key_Space);
+            auto *check = modal();
+            QVERIFY(check && check->objectName() == "verifySnapshotCopy");
+            QVERIFY(check->findChild<QLabel *>("copyWarning")->text().contains(task));
+            auto *path = check->findChild<QLineEdit *>("copyFile");
+            auto *status = check->findChild<QLabel *>("copyStatus");
+            auto *inspect = button(check, "checkCopy"), *show = button(check, "readCopy");
+            for (const auto &folder : QStringList{"other", "later", "original"}) {
+                path->setText(QDir::home().filePath(folder + "/gentrix-saved-text.json"));
+                QVERIFY(!show->isEnabled());
+                QTest::keyClick(path, Qt::Key_Return);
+                QTRY_VERIFY(inspect->isEnabled());
+                if (folder == "other") {
+                    QVERIFY(!show->isEnabled() && status->text().contains("different task or run"));
+                    QVERIFY(!status->text().contains("Snapshot:") && !status->text().contains("Run:"));
+                    continue;
+                }
+                const bool exact = folder == "original";
+                QVERIFY(show->isEnabled() && status->text().contains(task) && status->text().contains("Earlier history lost"));
+                QVERIFY(status->text().contains(exact ? "Same frame" : "Different frame"));
+                QVERIFY(!status->text().contains("private-screen"));
+                if (exact && !capture.isEmpty()) QVERIFY(check->grab().save(capture + ".run-copy.png", "PNG"));
+                QTest::keyClick(show, Qt::Key_Space);
+                auto *copy = modal();
+                QVERIFY(copy && copy->objectName() == "outputSnapshot");
+                auto *screen = copy->findChild<QPlainTextEdit *>("snapshotScreen");
+                QTRY_VERIFY(screen->toPlainText().contains("private-screen"));
+                QCOMPARE(screen->toPlainText().contains("new-cut"), !exact);
+                QCOMPARE(screen->textCursor().selectedText(), exact ? QString("private-screen") : QString());
+                QVERIFY(screen->isReadOnly() && !button(copy, "snapshotApply")->isVisible() && !button(copy, "snapshotCopy")->isVisible());
+                QTest::keyClick(copy, Qt::Key_Escape);
+                QTRY_COMPARE(modal(), check);
+            }
+            QCOMPARE(QApplication::clipboard()->text(), "untouched");
+            return;
+        }
         const auto file = QDir::home().filePath("gentrix-saved-text.json");
         if (mode == "read-copy" || mode == "broken-vault") {
             if (mode == "read-copy") QVERIFY(rows->currentItem()->text(3) != task);

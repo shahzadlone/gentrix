@@ -258,17 +258,41 @@ private:
     QPushButton *apply = new QPushButton, *closeButton = new QPushButton("Close");
 };
 
+// The collection and an independent copy must enforce the same return
+// ticket, even when the collection itself cannot be opened.
+struct SavedScope {
+    QString task;
+    QJsonObject target;
+    OutputAnchor anchor;
+
+    bool matches(const QJsonObject &cut) const
+    {
+        return task.isEmpty() || (cut["task"] == task && cut["target"] == target);
+    }
+
+    QString frame(const QJsonObject &cut) const
+    {
+        const auto id = cut["frame"].toString();
+        if (anchor.frame.isEmpty()) return id;
+        if (id != anchor.frame) return id + " · Different frame";
+        return id + (anchor.firstRow() < -cut["savedRows"].toInt() ? " · Row omitted" : " · Same frame");
+    }
+};
+
 class CheckCopy final : public QDialog {
 public:
-    explicit CheckCopy(QWidget *parent) : QDialog(parent)
+    CheckCopy(QWidget *parent, const SavedScope &selection) : QDialog(parent), scope(selection)
     {
         setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
         setObjectName("verifySnapshotCopy");
         setWindowTitle("Check encrypted copy · Read only");
         resize(660, 300);
         auto *box = new QVBoxLayout(this);
         auto *warning = note("copyWarning");
         warning->setText("Choose a private copy you trust. Checking requires the original login keyring. It does not change Saved text or verify that this is the latest copy.");
+        if (!scope.task.isEmpty())
+            warning->setText("Only the original run of task:" + scope.task + " can be opened here.\n" + warning->text());
         box->addWidget(warning);
         auto *source = new QHBoxLayout;
         path->setObjectName("copyFile");
@@ -314,14 +338,21 @@ public:
                     status->setText("Copy not verified. Check the owner-only file, format and original keyring. No text loaded.");
                     return;
                 }
+                if (!scope.matches(cut)) {
+                    status->setText("This copy belongs to a different task or run. No text loaded.");
+                    return;
+                }
                 verified = data;
-                status->setText("Readable copy · Saved " + when(data) + " · Frame " + cut["frame"].toString() +
+                status->setText("Readable copy · Saved " + when(data) + " · Frame " + scope.frame(cut) +
                     "\nSnapshot: " + data["id"].toString() + "\ntask:" + cut["task"].toString() +
-                    "\nRun: " + cut["target"].toObject()["run"].toString() + "\nOpen only in private. This may contain secrets or drafts.");
+                    "\nRun: " + cut["target"].toObject()["run"].toString() +
+                    QString("\n%1 history rows · %2 older rows omitted").arg(cut["savedRows"].toInt()).arg(cut["omittedRows"].toInt()) +
+                    (cut["historyGap"].toBool() ? " · Earlier history lost" : "") +
+                    "\nOpen only in private. This may contain secrets or drafts.");
                 read->setEnabled(true);
             });
         });
-        activation.bind(read, [this] { new Snapshot(this, verified, Snapshot::Copy, {}, path->text()); });
+        activation.bind(read, [this] { new Snapshot(this, verified, Snapshot::Copy, scope.anchor, path->text()); });
         invalidate();
         open();
         path->setFocus();
@@ -338,6 +369,7 @@ private:
     }
     ButtonActivation activation{this};
     quint64 generation = 0;
+    const SavedScope scope;
     QJsonObject verified;
     QLineEdit *path = new QLineEdit;
     QLabel *status = note("copyStatus");
@@ -346,8 +378,7 @@ private:
 
 class Collection final : public QDialog {
 public:
-    Collection(QWidget *parent, const QString &task = {}, const QJsonObject &target = {}, const OutputAnchor &anchor = {})
-        : QDialog(parent), task(task), target(target), anchor(anchor)
+    explicit Collection(QWidget *parent, SavedScope selection = {}) : QDialog(parent), scope(std::move(selection))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -356,15 +387,15 @@ public:
         resize(790, 440);
         auto *box = new QVBoxLayout(this);
         auto *about = note("outputScope");
-        about->setText(task.isEmpty() ? "Up to 8 encrypted snapshots. No automatic saving or eviction. Open a snapshot to read or review discard."
-                                      : "Read only · Original run of task:" + task + "\nOnly separately saved text is shown. The layout does not contain output.");
+        about->setText(scope.task.isEmpty() ? "Up to 8 encrypted snapshots. No automatic saving or eviction. Open a snapshot to read or review discard."
+                                            : "Read only · Original run of task:" + scope.task + "\nOnly separately saved text is shown. The layout does not contain output.");
         box->addWidget(about);
         rows->setObjectName("outputRows");
         rows->setAccessibleName("Saved text snapshots");
         rows->setStyleSheet("QTreeWidget::item { padding: 5px 8px; }");
         rows->setRootIsDecorated(false);
-        if (!anchor.frame.isEmpty())
-            about->setText(about->text() + "\nReturn point: frame " + anchor.frame + ". Only the same frame can restore a position.");
+        if (!scope.anchor.frame.isEmpty())
+            about->setText(about->text() + "\nReturn point: frame " + scope.anchor.frame + ". Only the same frame can restore a position.");
         rows->setHeaderLabels({"Saved (UTC)", "Frame", "History rows", "Task"});
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         box->addWidget(rows, 1);
@@ -373,13 +404,11 @@ public:
         refresh->setObjectName("refreshOutput");
         refresh->setAutoDefault(false);
         actions->addWidget(refresh);
-        if (task.isEmpty()) {
-            auto *check = new QPushButton("Check encrypted copy…");
-            check->setObjectName("checkOutputCopy");
-            check->setAutoDefault(false);
-            actions->addWidget(check);
-            activation.bind(check, [this] { new CheckCopy(this); });
-        }
+        auto *check = new QPushButton("Check encrypted copy…");
+        check->setObjectName("checkOutputCopy");
+        check->setAutoDefault(false);
+        actions->addWidget(check);
+        activation.bind(check, [this] { new CheckCopy(this, scope); });
         actions->addStretch();
         view->setObjectName("readOutput");
         view->setAutoDefault(false);
@@ -398,8 +427,8 @@ public:
             auto *row = rows->currentItem();
             if (!row || !row->isSelected()) return;
             const auto entry = row->data(0, Qt::UserRole).toJsonObject();
-            const auto mode = !this->task.isEmpty() ? Snapshot::ReadOnly : complete ? Snapshot::Manage : Snapshot::Salvage;
-            auto *snapshot = new Snapshot(this, entry, mode, this->anchor);
+            const auto mode = !scope.task.isEmpty() ? Snapshot::ReadOnly : complete ? Snapshot::Manage : Snapshot::Salvage;
+            auto *snapshot = new Snapshot(this, entry, mode, scope.anchor);
             connect(snapshot, &QDialog::accepted, this, &Collection::load);
         });
         open();
@@ -423,12 +452,8 @@ private:
             for (const auto &value : data["entries"].toArray()) {
                 const auto entry = value.toObject();
                 const auto cut = entry["cut"].toObject();
-                if (!task.isEmpty() && (cut["target"] != target || cut["task"] != task))
-                    continue;
-                auto frame = cut["frame"].toString();
-                if (!anchor.frame.isEmpty() && anchor.frame == frame)
-                    frame += anchor.firstRow() < -cut["savedRows"].toInt() ? " · Row omitted" : " · Same frame";
-                auto *row = new QTreeWidgetItem(rows, {when(entry), frame,
+                if (!scope.matches(cut)) continue;
+                auto *row = new QTreeWidgetItem(rows, {when(entry), scope.frame(cut),
                     QString::number(cut["savedRows"].toInt()), cut["task"].toString()});
                 row->setData(0, Qt::UserRole, entry);
             }
@@ -436,13 +461,11 @@ private:
             rows->setCurrentItem(rows->topLevelItem(0));
             status->setText(!complete ? "Some records are unavailable. Preserve the files. Intact snapshots can be read, not changed." :
                 rows->topLevelItemCount() ? "Open only in private. Snapshots may contain secrets or drafts." :
-                task.isEmpty() ? "No saved terminal text on this device." : "No saved text found for this exact run.");
+                scope.task.isEmpty() ? "No saved terminal text on this device." : "No saved text found for this exact run.");
         });
     }
     ButtonActivation activation{this};
-    const QString task;
-    const QJsonObject target;
-    const OutputAnchor anchor;
+    const SavedScope scope;
     bool complete = false;
     QLabel *status = note("outputStatus");
     QTreeWidget *rows = new QTreeWidget;
@@ -462,5 +485,5 @@ void manageSavedOutput(QWidget *parent)
 
 void inspectSavedOutput(QWidget *parent, const QString &task, const QJsonObject &target, const OutputAnchor &anchor)
 {
-    new Collection(parent, task, target, anchor);
+    new Collection(parent, {task, target, anchor});
 }
