@@ -15,6 +15,7 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QShortcut>
 #include <QTabWidget>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -384,7 +385,7 @@ public:
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("savedOutput");
         setWindowTitle("Saved text · This device");
-        resize(790, 440);
+        resize(870, 440);
         auto *box = new QVBoxLayout(this);
         auto *about = note("outputScope");
         about->setText(scope.task.isEmpty() ? "Up to 8 encrypted snapshots. No automatic saving or eviction. Open a snapshot to read or review discard."
@@ -396,7 +397,8 @@ public:
         rows->setRootIsDecorated(false);
         if (!scope.anchor.frame.isEmpty())
             about->setText(about->text() + "\nReturn point: frame " + scope.anchor.frame + ". Only the same frame can restore a position.");
-        rows->setHeaderLabels({"Saved (UTC)", "Frame", "History rows", "Task"});
+        rows->setHeaderLabels({"Saved (UTC)", "Frame", "History rows", "Task", "Snapshot ID"});
+        rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         box->addWidget(rows, 1);
         box->addWidget(status);
@@ -418,7 +420,10 @@ public:
         actions->addWidget(close);
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(refresh, &QPushButton::clicked, this, &Collection::load);
+        refresh->setToolTip("Check Saved text again · F5");
+        auto *reload = new QShortcut(QKeySequence(Qt::Key_F5), this, refresh, &QPushButton::click);
+        reload->setAutoRepeat(false);
+        connect(refresh, &QPushButton::clicked, this, [this] { load(false); });
         connect(rows, &QTreeWidget::itemSelectionChanged, this, [this] {
             activation.cancel();
             view->setEnabled(rows->currentItem() && rows->currentItem()->isSelected());
@@ -429,37 +434,45 @@ public:
             const auto entry = row->data(0, Qt::UserRole).toJsonObject();
             const auto mode = !scope.task.isEmpty() ? Snapshot::ReadOnly : complete ? Snapshot::Manage : Snapshot::Salvage;
             auto *snapshot = new Snapshot(this, entry, mode, scope.anchor);
-            connect(snapshot, &QDialog::accepted, this, &Collection::load);
+            connect(snapshot, &QDialog::accepted, this, [this] { load(false); });
         });
         open();
         rows->setFocus();
-        load();
+        load(true);
     }
 private:
-    void load()
+    void load(bool initial)
     {
+        // A frame can be saved more than once. Only the same slot revision,
+        // timestamp and complete cut can retain the private read action.
+        const auto *selected = rows->currentItem();
+        const auto previous = selected && selected->isSelected() ? selected->data(0, Qt::UserRole).toJsonObject() : QJsonObject{};
+        activation.cancel();
         refresh->setEnabled(false);
         rows->clear();
         view->setEnabled(false);
         status->setText("Checking this device’s saved text. The keyring may ask you to unlock it…");
-        fetch(this, {"archive", "list"}, [this](const QJsonObject &data) {
+        fetch(this, {"archive", "list"}, [this, initial, previous](const QJsonObject &data) {
             refresh->setEnabled(true);
             if (!data["entries"].isArray() || !data["unavailable"].isDouble()) {
                 status->setText(failure(data));
                 return;
             }
             complete = data["unavailable"].toInt() == 0;
+            QTreeWidgetItem *match = nullptr;
             for (const auto &value : data["entries"].toArray()) {
                 const auto entry = value.toObject();
                 const auto cut = entry["cut"].toObject();
                 if (!scope.matches(cut)) continue;
                 auto *row = new QTreeWidgetItem(rows, {when(entry), scope.frame(cut),
-                    QString::number(cut["savedRows"].toInt()), cut["task"].toString()});
+                    QString::number(cut["savedRows"].toInt()), cut["task"].toString(), entry["id"].toString()});
                 row->setData(0, Qt::UserRole, entry);
+                if (entry == previous) match = row;
             }
             rows->sortItems(0, Qt::DescendingOrder);
-            rows->setCurrentItem(rows->topLevelItem(0));
+            rows->setCurrentItem(initial ? rows->topLevelItem(0) : match);
             status->setText(!complete ? "Some records are unavailable. Preserve the files. Intact snapshots can be read, not changed." :
+                !previous.isEmpty() && !match && rows->topLevelItemCount() ? "Selected snapshot no longer listed. Select another snapshot to read it." :
                 rows->topLevelItemCount() ? "Open only in private. Snapshots may contain secrets or drafts." :
                 scope.task.isEmpty() ? "No saved terminal text on this device." : "No saved text found for this exact run.");
         });

@@ -326,6 +326,10 @@ os.write(1, b'\r\nnew-cut')
         stop(self.keeper)
         self.keeper = self.service('gentrix-keeper')
         self.node = self.service('gentrix-node')
+        original = self.files()
+        sp.run([self.bin / 'gentrix-qt-test', '--saved-output', 'twins', self.pane, self.scope[0][5:]],
+               cwd=self.root, env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=24, check=True)
+        self.assertEqual(self.files(), original)
         for name, mode in [('text-2', 'salvage'), ('vault', 'broken-vault')]:
             (self.area / name).write_bytes(b'torn')
             damaged = self.files()

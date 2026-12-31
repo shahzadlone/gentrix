@@ -23335,6 +23335,30 @@ private slots:
             QTRY_COMPARE(rows->topLevelItemCount(), fromTree || mode == "read-copy" || mode == "salvage" ? 1 : 2);
         }
         QVERIFY(!collection->findChild<QPlainTextEdit *>("snapshotScreen"));
+        if (mode == "twins") {
+            auto *refresh = button(collection, "refreshOutput");
+            QCOMPARE(rows->topLevelItem(0)->text(1), rows->topLevelItem(1)->text(1));
+            QCOMPARE(rows->topLevelItem(0)->text(3), rows->topLevelItem(1)->text(3));
+            const auto id = rows->topLevelItem(1)->text(4);
+            QVERIFY(!id.isEmpty() && id != rows->topLevelItem(0)->text(4));
+            rows->setCurrentItem(rows->topLevelItem(1));
+            QTest::mousePress(read, Qt::LeftButton);
+            refresh->click();
+            QVERIFY(!read->isEnabled() && !refresh->isEnabled());
+            QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 8000);
+            QTest::mouseRelease(read, Qt::LeftButton);
+            QVERIFY(modal() == collection && rows->currentItem() && read->isEnabled());
+            QCOMPARE(rows->currentItem()->text(4), id);
+            rows->clearSelection();
+            rows->setFocus();
+            QTest::keyClick(rows, Qt::Key_F5);
+            QVERIFY(!refresh->isEnabled());
+            QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 8000);
+            QVERIFY(rows->selectedItems().isEmpty() && !read->isEnabled());
+            QVERIFY(!collection->findChild<QPlainTextEdit *>("snapshotScreen"));
+            QCOMPARE(QApplication::clipboard()->text(), "untouched");
+            return;
+        }
         auto *checkCopy = button(collection, "checkOutputCopy");
         QVERIFY(checkCopy && checkCopy->isVisible() && checkCopy->isEnabled());
         if (mode == "run-copy") {
@@ -23489,7 +23513,10 @@ private slots:
                 QTest::keyClick(apply, Qt::Key_Space);
                 QTRY_COMPARE(modal(), collection);
                 QTRY_COMPARE(rows->topLevelItemCount(), 1);
-                QVERIFY(rows->currentItem()->text(3) != task);
+                QVERIFY(rows->topLevelItem(0)->text(3) != task);
+                QVERIFY(rows->selectedItems().isEmpty() && !read->isEnabled());
+                QVERIFY(collection->findChild<QLabel *>("outputStatus")->text().contains("no longer listed"));
+                if (!capture.isEmpty()) QVERIFY(collection->grab().save(capture + ".output-after-discard.png", "PNG"));
             }
         }
     }
