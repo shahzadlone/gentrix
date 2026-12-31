@@ -2871,6 +2871,7 @@ private:
         const auto ticket = locate(snapshot["layout"].toObject(), active()->current);
         if (ticket.task.isEmpty())
             return;
+        actions->revoke();
         recent.removeIf([&](const Ticket &other) { return other.task == ticket.task; });
         recent.prepend(ticket);
         if (recent.size() > 64)
@@ -2985,6 +2986,7 @@ private:
 
     void controls()
     {
+        actions->revoke();
         if (busy) cancelSwipe();
         if (launcher)
             launcher->setEnabled(!busy);

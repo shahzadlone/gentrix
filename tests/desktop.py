@@ -1887,6 +1887,18 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(json.loads(self.cli('address', incoming['target']['pane']))['space'], first)
         self.assertEqual(incoming['grants']['writer']['generation'], '0')
 
+    def test_workspace_actions_revoke_old_offers_and_keep_focus_across_overflow(self):
+        panes = [self.cli('open', '--purpose', 'Twin', '--', '/bin/cat') for _ in range(2)]
+        before = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--overflow-offers', *panes], env=env,
+               cwd=self.root, timeout=25, check=True)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual([self.cli('capture', p) for p in panes], ['draft-safe', ''])
+        self.assertEqual(self.status(panes[0])['grants']['writer']['generation'], '1')
+
     def test_private_rail_resize_fold_and_narrow_actions(self):
         pane = self.cli('open', '--', '/bin/cat')
         before = self.status(pane)

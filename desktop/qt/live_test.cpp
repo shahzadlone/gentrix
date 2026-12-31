@@ -1633,6 +1633,104 @@ private slots:
         QVERIFY(right->testAttribute(Qt::WA_InputMethodEnabled));
     }
 
+    void overflowOffers()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1750, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *row = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(row->count(), 2);
+        auto *first = qobject_cast<QPushButton *>(row->itemAt(0)->widget());
+        auto *second = qobject_cast<QPushButton *>(row->itemAt(1)->widget());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *more = desk->findChild<QToolButton *>("workspaceActions");
+        auto *actions = more->parentWidget();
+        auto *activity = desk->findChild<QPushButton *>("openActivity");
+        auto *changes = desk->findChild<QPushButton *>("changes");
+        auto *park = desk->findChild<QPushButton *>("parkTab");
+        auto *menu = more->menu();
+        QTRY_VERIFY(first->isChecked() && origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "draft");
+        QTRY_VERIFY(origin->toPlainText().contains("draft"));
+        auto narrow = [&] { actions->setFixedWidth(more->sizeHint().width()); };
+        auto wide = [&] { actions->setFixedWidth(actions->sizeHint().width()); };
+        auto offer = [&](QPushButton *button) -> QAction * {
+            menu->popup(more->mapToGlobal(more->rect().bottomLeft()));
+            for (auto *choice : menu->actions()) {
+                if (choice->text() != button->text()) continue;
+                if (choice->isEnabled()) menu->setActiveAction(choice);
+                return choice;
+            }
+            return nullptr;
+        };
+        wide();
+        QTRY_VERIFY(activity->isVisible());
+        activity->setFocus();
+        QTest::keyPress(activity, Qt::Key_Space);
+        QVERIFY(activity->isDown());
+        narrow();
+        QTRY_VERIFY(more->hasFocus() && !activity->isVisible());
+        QTest::keyRelease(more, Qt::Key_Space);
+        QVERIFY(!QApplication::activeModalWidget() && !menu->isVisible());
+        wide();
+        QTRY_VERIFY(activity->hasFocus() && !more->isVisible());
+        QVERIFY(!activity->isDown());
+        narrow();
+        QTRY_VERIFY(more->hasFocus());
+        auto *old = offer(park);
+        QVERIFY(old && old->isEnabled() && menu->isVisible());
+        QCOMPARE(old->toolTip(), park->toolTip());
+        const auto point = menu->actionGeometry(old).center();
+        QTest::mousePress(menu, Qt::LeftButton, {}, point);
+        wide();
+        QTRY_VERIFY(!menu->isVisible() && !more->isVisible());
+        QTest::mouseRelease(menu, Qt::LeftButton, {}, point);
+        old->trigger();
+        QVERIFY(first->isChecked() && !QApplication::activeModalWidget());
+        narrow();
+        QTRY_VERIFY(more->isVisible());
+        old = offer(park);
+        QVERIFY(old && old->isEnabled());
+        second->click();
+        QTRY_VERIFY(second->isChecked() && !menu->isVisible());
+        first->click();
+        old->trigger();
+        QVERIFY(first->isChecked() && !QApplication::activeModalWidget());
+        auto *pin = first->findChild<QAction *>("pinTab");
+        old = offer(park);
+        QVERIFY(old && old->isEnabled());
+        pin->trigger();
+        QTRY_VERIFY(!menu->isVisible() && !park->isEnabled());
+        pin->trigger();
+        old->trigger();
+        QVERIFY(park->isEnabled() && !QApplication::activeModalWidget());
+        auto *choice = offer(changes);
+        QVERIFY(choice && choice->isCheckable() && !choice->isChecked());
+        QTest::keyClick(menu, Qt::Key_Return);
+        QTRY_VERIFY(changes->isChecked() && !menu->isVisible());
+        auto *panel = desk->findChild<QWidget *>("changesPanel");
+        QTRY_VERIFY(panel && panel->isVisible());
+        choice = offer(changes);
+        QVERIFY(choice && choice->isChecked());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(menu->grab().save(capture + ".workspace-actions.png", "PNG"));
+        QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(choice).center());
+        QTRY_VERIFY(!panel->isVisible() && !changes->isChecked());
+        QVERIFY(offer(activity));
+        QTest::keyClick(menu, Qt::Key_Return);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        QCOMPARE(QApplication::activeModalWidget()->objectName(), "taskActivity");
+        QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        origin->setFocus();
+        wide();
+        QTRY_VERIFY(origin->hasFocus() && !more->isVisible());
+        QTest::keyClicks(origin, "-safe");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-safe"));
+    }
+
     void privateRail()
     {
         auto desk = makeDesk({}, false);
@@ -23821,6 +23919,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "heldSpaceVisit"});
     if (test.panes.size() == 3 && test.panes.first() == "--space-visits")
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceVisits"});
+    if (test.panes.size() == 3 && test.panes.first() == "--overflow-offers")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "overflowOffers"});
     if (test.panes.size() == 2 && test.panes.first() == "--rail")
         return QTest::qExec(&test, QStringList{app.applicationName(), "privateRail"});
     if (test.panes.size() == 4 && test.panes.first() == "--titles") {
