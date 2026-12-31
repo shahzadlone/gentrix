@@ -638,6 +638,8 @@ Press F5 in the filter or list to refresh metadata in Gents sessions, Request hi
 
 In Request history and Pending queue, **Selected request** identifies the target of the controls even when you scroll away. Use **Show selected** to return to its row without reading a message. The read-only field includes the request ID, creation time and document ID.
 
+During a refresh or after a failed check, the previous metadata stays available for browsing and filtering. Private reads, marks, task links and moves wait for a successful refresh. In a queue with move controls, select a message again in the new order before acting.
+
 In **Request history**, **Updates** counts unread requests in the whole snapshot, including rows hidden by your search. **Next unread** wraps through visible matches without opening them. Only **Mark read** and **Mark unread** change a mark. Other windows pick up local changes without refreshing Gents or moving your selection. Use **Refresh** to check for new requests and completions. If local marks are unavailable, the count is unknown; messages remain accessible.
 
 **Pending queue** (`gentrix gents queue SCOPE_JSON [--instance BOOT KEEPER]`) shows pending user messages in the order Gents reports, not sorted by time. Contiguous group numbers are local to this snapshot and indicate compatibility, not permission to edit. The issuer’s pending command includes text; Gentrix discards it and returns only IDs, creation times and groups. More than 64 entries, an inconsistent order or an unverified owner returns no queue. Refresh preserves an exact physical selection, never its position.

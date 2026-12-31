@@ -642,7 +642,7 @@ private:
     const QTreeWidgetItem *neighbor(int step) const
     {
         auto *row = find->selected();
-        if (snapshot.isEmpty() || !row || find->filtered())
+        if (!verified || snapshot.isEmpty() || !row || find->filtered())
             return nullptr;
         const auto index = rows->indexOfTopLevelItem(row);
         const auto entries = snapshot["entries"].toArray();
@@ -654,9 +654,9 @@ private:
     void controls()
     {
         activation.cancel();
-        find->setEnabled(rows->isEnabled() && refresh->isEnabled() && rows->topLevelItemCount());
+        find->setEnabled(rows->isEnabled() && rows->topLevelItemCount());
         const auto *row = find->selected();
-        message->setEnabled(rows->isEnabled() && row);
+        message->setEnabled(verified && rows->isEnabled() && row);
         reveal->setEnabled(message->isEnabled());
         const auto key = row ? row->data(0, Qt::UserRole) : QVariant{};
         if (key != shown) {
@@ -667,7 +667,10 @@ private:
                 target->setCursorPosition(0);
             }
         }
-        if (marks) marks->select();
+        if (marks) {
+            marks->setEnabled(verified);
+            marks->select();
+        }
         if (link) link->setEnabled(message->isEnabled());
         if (reply) reply->setEnabled(message->isEnabled());
         if (usage) usage->setEnabled(message->isEnabled());
@@ -848,25 +851,39 @@ private:
 
     void load()
     {
-        // Never arm a move from a previous selection, even if the same
-        // physical message survived a refresh.
-        const auto *item = earlier ? nullptr : find->selected();
-        const auto original = item ? item->data(0, Qt::UserRole) : QVariant{};
-        const auto place = TreePlace::capture(rows);
-        clearSnapshot();
+        verified = false;
         refresh->setEnabled(false);
-        rows->setFocus();
-        status->setText(queued ? "Checking the exact pending order…" : "Checking session identity and request metadata…");
-        fetch(this, args, [this, original, place](const QJsonObject &data) {
+        controls();
+        if (!rows->topLevelItemCount()) rows->setFocus();
+        status->setText(rows->topLevelItemCount() ? "Refreshing · Previous request list for reading only." :
+                        queued ? "Checking the exact pending order…" : "Checking session identity and request metadata…");
+        fetch(this, args, [this](const QJsonObject &data) {
             refresh->setEnabled(true);
             const auto records = data[queued ? "entries" : "requests"];
+            const auto requests = records.toArray();
+            const auto missingIdentity = [this](const QJsonValue &value) {
+                const auto request = value.toObject();
+                const auto document = queued ? request : request["update"].toObject();
+                return request["createdAt"].toString().isEmpty() || request["requestId"].toString().isEmpty() ||
+                       document["documentId"].toString().isEmpty();
+            };
             if (data["scope"] != scope || !records.isArray() ||
-                (!queued && (!data["sessionCount"].isString() || !data["limited"].isBool()))) {
-                status->setText(repair(data["refused"].toString()));
+                (!queued && (!data["sessionCount"].isString() || !data["limited"].isBool())) ||
+                std::any_of(requests.cbegin(), requests.cend(), missingIdentity)) {
+                status->setText(repair(data["refused"].toString()) + (rows->topLevelItemCount() ?
+                    " Previous request list for reading only. Refresh before acting." : ""));
                 return;
             }
+            // A mutable queue always needs a fresh choice in the new order.
+            // Otherwise preserve the latest physical selection, not its index.
+            const auto *item = earlier ? nullptr : find->selected();
+            const auto original = item ? item->data(0, Qt::UserRole) : QVariant{};
+            const auto place = TreePlace::capture(rows);
+            QSignalBlocker block(rows);
+            snapshot = {};
+            if (marks) marks->clear();
+            rows->clear();
             QTreeWidgetItem *match = nullptr;
-            const auto requests = records.toArray();
             int previousGroup = -1;
             bool compatible = false;
             for (const auto &value : requests) {
@@ -880,11 +897,6 @@ private:
                           << request["documentId"].toString() << request["requestId"].toString();
                 } else {
                     const auto update = request["update"].toObject();
-                    if (update["documentId"].toString().isEmpty()) {
-                        clearSnapshot();
-                        status->setText(repair({}));
-                        return;
-                    }
                     cells << request["lifecycle"].toString() << request["admission"].toString() << request["origin"].toString("unknown")
                           << request["requestId"].toString() << request["claimedAt"].toString("unknown") << request["retries"].toString("unknown")
                           << QString() << update["terminalizedAt"].toString("—") << update["documentId"].toString();
@@ -908,6 +920,8 @@ private:
             find->apply();
             if (match && match->isHidden()) match = nullptr;
             rows->setCurrentItem(match);
+            block.unblock();
+            verified = true;
             controls();
             QString summary;
             if (queued) {
@@ -934,7 +948,7 @@ private:
     GentsFind *find;
     RequestMarks *marks = nullptr;
     QJsonObject snapshot;
-    bool writing = false;
+    bool verified = false, writing = false;
     QPushButton *earlier = nullptr, *later = nullptr;
     QPushButton *link = nullptr;
     QLabel *outcome = nullptr;

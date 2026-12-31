@@ -6696,11 +6696,36 @@ private slots:
                 QTRY_VERIFY(QDateTime::currentSecsSinceEpoch() > last.toSecsSinceEpoch());
                 issue({"submit", "--session-id", scope["sessionId"].toString(), "--no-wait", "--content", "new question"});
             }
+            const auto home = qEnvironmentVariable("GENTRIX_GENTS_HOME");
+            const auto permissions = QFile::permissions(home);
+            QVERIFY(QFile::setPermissions(home, permissions | QFile::ExeGroup));
+            refresh->click();
+            QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+            auto *note = dialog->findChild<QLabel *>("gentsRequestStatus");
+            QVERIFY(note->text().contains("not private") && note->text().contains("reading only"));
+            QCOMPARE(target->text(), evidence);
+            QVERIFY(!read->isEnabled() && !reveal->isEnabled() && find->isEnabled() && tree->isEnabled());
+            tree->setCurrentItem(tree->topLevelItem(3));
+            QVERIFY(!read->isEnabled() && target->text().contains(tree->currentItem()->text(4)));
+            if (!pending) {
+                for (const auto *name : {"gentsMarkRead", "gentsMarkUnread", "gentsNextUnread", "gentsReadReply", "gentsReadTools", "gentsReadUsage"})
+                    QVERIFY(!dialog->findChild<QPushButton *>(name)->isEnabled());
+            }
+            QVERIFY(QFile::setPermissions(home, permissions));
             QTest::keyClick(pending ? static_cast<QWidget *>(tree) : static_cast<QWidget *>(find), Qt::Key_F5);
-            QVERIFY(!read->isEnabled() && !reveal->isEnabled() && target->text().isEmpty());
+            QVERIFY(!read->isEnabled() && !reveal->isEnabled() && !refresh->isEnabled());
+            auto *inflight = holdClient(qApp, "gents");
+            QVERIFY(inflight && inflight->arguments().value(1) == (pending ? "queue" : "updates") && inflight->waitForReadyRead(7000));
+            tree->setCurrentItem(tree->topLevelItem(1));
+            QCOMPARE(target->text(), evidence);
+            target->selectAll();
             auto font = tree->font();
             font.setPixelSize(19);
             tree->setFont(font);
+            tree->scrollToItem(tree->topLevelItem(12), QAbstractItemView::PositionAtTop);
+            bar->setValue(bar->value() + 5);
+            QCOMPARE(top()->text(4), reading);
+            QCOMPARE(tree->visualItemRect(top()).top(), -5);
             QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
             QCOMPARE(tree->topLevelItemCount(), pending ? 28 : 29);
             QCOMPARE(find->text(), pending ? "" : "PENDING");
@@ -6712,6 +6737,7 @@ private slots:
             QCOMPARE(tree->visualItemRect(top()).top(), -5);
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
             QCOMPARE(target->text(), evidence);
+            QCOMPARE(target->selectedText(), evidence);
             QVERIFY(!tree->viewport()->rect().intersects(tree->visualItemRect(tree->currentItem())));
             QVERIFY(reveal->isVisible() && reveal->isEnabled() && dialog->rect().contains(reveal->geometry()));
             if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + (pending ? ".pending-place.png" : ".history-place.png"), "PNG"));
@@ -6879,6 +6905,16 @@ private slots:
         QCOMPARE(rows->currentItem()->text(1), "2");
         QTest::keyClick(rows, Qt::Key_Escape);
         QVERIFY(filter->text().isEmpty() && !earlier->isEnabled() && !later->isEnabled() && !message->isEnabled());
+        rows->setCurrentItem(rows->topLevelItem(0));
+        QVERIFY(later->isEnabled());
+        QTest::keyPress(later, Qt::Key_Space);
+        refresh->click();
+        QVERIFY(rows->isEnabled() && !earlier->isEnabled() && !later->isEnabled() && !message->isEnabled());
+        rows->setCurrentItem(rows->topLevelItem(1));
+        QVERIFY(!earlier->isEnabled() && !later->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QTest::keyRelease(later, Qt::Key_Space);
+        QVERIFY(modal() == queue && !rows->currentItem() && !message->isEnabled() && !earlier->isEnabled() && !later->isEnabled());
         const bool unknown = panes[3] == "unknown";
         QString previous, operation;
         for (const auto pass : {0, 1, 2}) {
@@ -7245,8 +7281,8 @@ private slots:
             QVERIFY(read->isEnabled() && physical->currentItem()->text(4) == request);
             filter->setText(request);
             refresh->click();
-            QCOMPARE(physical->topLevelItemCount(), 0);
-            QVERIFY(!read->isEnabled());
+            QCOMPARE(physical->currentItem()->text(4), request);
+            QVERIFY(!read->isEnabled() && !requests->findChild<QPushButton *>("gentsLink")->isEnabled());
             QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
             QVERIFY(physical->currentItem());
             QCOMPARE(physical->currentItem()->text(4), request);
