@@ -9,6 +9,7 @@
 #include "list_editor.h"
 #include "shortcuts.h"
 #include "tab_display.h"
+#include "tree_place.h"
 #include "visible_message.h"
 #include "workspace_settings.h"
 
@@ -158,6 +159,7 @@ QTreeWidget *table(const QString &id, const QString &name, const QStringList &co
     tree->setRootIsDecorated(false);
     tree->setUniformRowHeights(true);
     tree->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    tree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     tree->header()->setStretchLastSection(false);
     tree->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     tree->header()->setResizeContentsPrecision(-1);
@@ -181,6 +183,36 @@ using namespace ProfileUi;
 
 constexpr int maxBytes = ProfileDraft::maxBytes;
 
+// A setting path, a portable chord or a scoped list action identifies a
+// row. Physical labels, effective values and origins can all change.
+struct SettingsPlace {
+    TreePlace top;
+    QVariant selected;
+
+    explicit SettingsPlace(QTreeWidget *tree) : top(TreePlace::capture(tree))
+    {
+        const auto *row = tree->currentItem();
+        if (row && row->isSelected() && !row->isHidden()) selected = row->data(0, Qt::UserRole);
+    }
+
+    QTreeWidgetItem *restore(QTreeWidget *tree) const
+    {
+        QTreeWidgetItem *match = nullptr;
+        if (selected.isValid()) {
+            for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+                auto *row = tree->topLevelItem(i);
+                if (!row->isHidden() && row->data(0, Qt::UserRole) == selected) {
+                    match = row;
+                    break;
+                }
+            }
+        }
+        tree->setCurrentItem(match);
+        top.restore(tree);
+        return match;
+    }
+};
+
 void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &origins,
              const QString &prefix = {})
 {
@@ -189,8 +221,10 @@ void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &or
         const auto value = it.value();
         if (value.isObject() && !value.toObject().isEmpty())
             addKeys(tree, value.toObject(), origins, key + '.');
-        else
-            new QTreeWidgetItem(tree, {key, displayValue(value), origins.value(key).toString()});
+        else {
+            auto *row = new QTreeWidgetItem(tree, {key, displayValue(value), origins.value(key).toString()});
+            row->setData(0, Qt::UserRole, key);
+        }
     }
 }
 
@@ -359,10 +393,9 @@ public:
         details->setWidget(shortcutInfo);
         keyBox->addWidget(details);
         resetKey->setToolTip("Remove just the selected profile chord from the draft and review the resulting shortcuts.");
-        connect(resetKey, &QPushButton::pressed, this, [this] { pressedChord = selectedChord(); });
-        connect(resetKey, &QPushButton::clicked, this, [this] {
-            const auto chord = std::exchange(pressedChord, QString());
-            if (chord.isEmpty() || chord != selectedChord()) return;
+        approval.bind(resetKey, [this] {
+            const auto chord = selectedChord();
+            if (chord.isEmpty()) return;
             const auto bytes = draftBytes();
             if (!bytes) return;
             const QJsonArray rows{QJsonObject{{"chord", chord}, {"action", "remove"}}};
@@ -371,9 +404,10 @@ public:
             }).toJson(QJsonDocument::Compact));
         });
         tabs->addTab(keyboard, "Shortcuts");
-        connect(shortcutSearch, &QLineEdit::textChanged, this, &Profile::filterShortcuts);
+        connect(tabs, &QTabWidget::currentChanged, this, [this] { approval.cancel(); });
+        connect(shortcutSearch, &QLineEdit::textChanged, this, [this] { filterShortcuts(); });
         connect(shortcuts, &QTreeWidget::currentItemChanged, this, [this, details](QTreeWidgetItem *row) {
-            shortcutInfo->setText(row ? row->data(0, Qt::UserRole).toString() : "No matching shortcuts");
+            shortcutInfo->setText(row ? row->data(0, Qt::UserRole + 3).toString() : "Select a shortcut for details.");
             details->verticalScrollBar()->setValue(0);
         });
         connect(shortcuts, &QTreeWidget::currentItemChanged, this, &Profile::updateResetKey);
@@ -424,7 +458,7 @@ public:
             else
                 review();
         });
-        connect(rollback, &QPushButton::clicked, this, [this] {
+        approval.bind(rollback, [this] {
             if (isRollback()) {
                 discardPlan();
                 status->setText("Rollback cancelled · Draft retained.");
@@ -465,7 +499,7 @@ private:
 
     void updateResetKey()
     {
-        pressedChord.clear();
+        approval.cancel();
         resetKey->setEnabled(!selectedChord().isEmpty());
     }
 
@@ -511,10 +545,11 @@ private:
             row->setHidden(!match);
             matches += match;
         }
+        if (keys->currentItem() && keys->currentItem()->isHidden()) keys->setCurrentItem(nullptr);
         count->setText(matches ? QString("%1 keys").arg(matches) : "No matches");
     }
 
-    void filterShortcuts()
+    void filterShortcuts(const SettingsPlace *previousPlace = nullptr)
     {
         const auto text = shortcutSearch->text().trimmed();
         QTreeWidgetItem *first = nullptr;
@@ -525,10 +560,12 @@ private:
             if (!first && match)
                 first = row;
         }
-        shortcuts->setCurrentItem(first);
+        if (!previousPlace) shortcuts->setCurrentItem(first);
+        else if (!previousPlace->restore(shortcuts))
+            shortcutInfo->setText(previousPlace->selected.isValid() ? "Previous binding no longer listed. Select another shortcut."
+                                                                     : "Select a shortcut for details.");
         updateResetKey();
-        if (!first)
-            shortcutInfo->setText("No matching shortcuts");
+        if (!first) shortcutInfo->setText("No matching shortcuts");
     }
 
     void focusTarget()
@@ -555,6 +592,8 @@ private:
 
     void presentShortcuts(const QJsonObject &keyboard, const QJsonObject &origins, bool preview)
     {
+        const SettingsPlace place(shortcuts);
+        const bool initial = !shortcuts->topLevelItemCount();
         shortcuts->clear();
         const auto leader = keyboard["leader"].toString();
         const auto timeout = QString::number(keyboard["timeoutMs"].toInt() / 1000.0);
@@ -593,7 +632,8 @@ private:
                 desk ? "Terminal and workspace controls, including empty spaces, outside text fields, dialogs, Review and composition" :
                 inspector ? "Terminal and Files/Changes controls, outside text fields, Review and composition" :
                 "Focused terminal only, outside Review and composition") + "\n" + notes.join(' ');
-            row->setData(0, Qt::UserRole, detail.trimmed());
+            row->setData(0, Qt::UserRole, "binding:" + source);
+            row->setData(0, Qt::UserRole + 3, detail.trimmed());
             row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
             if (origin == "profile") row->setData(0, Qt::UserRole + 2, source);
         }
@@ -611,13 +651,14 @@ private:
                     (origin == "desktop" ? " · Default" : "") +
                     (chord == "off" ? " · Off leaves the key to query editing." : " · Does not bind terminal input.");
                 auto *row = new QTreeWidgetItem(shortcuts, columns);
-                row->setData(0, Qt::UserRole, detail);
+                row->setData(0, Qt::UserRole, key);
+                row->setData(0, Qt::UserRole + 3, detail);
                 row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
             }
         }
         tabs->setTabText(2, (preview ? QString("Proposed shortcuts") : QString("Shortcuts")) +
                          (issues ? QString(" · %1 to check").arg(issues) : QString()));
-        filterShortcuts();
+        filterShortcuts(initial ? nullptr : &place);
     }
 
     void present(const QJsonObject &data)
@@ -636,9 +677,11 @@ private:
         readiness->setPlainText(report.join('\n'));
         const auto origins = data["origins"].toObject();
         presentShortcuts(data["keyboard"].toObject(), origins, preview);
+        const SettingsPlace place(keys);
         keys->clear();
         addKeys(keys, data["intent"].toObject(), origins);
         filterKeys();
+        place.restore(keys);
         tabs->setTabText(0, preview ? "Proposed settings" : message.isEmpty() ? "Current settings" : "Last approved");
         tabs->setTabVisible(1, preview);
         changes->clear();
@@ -881,7 +924,6 @@ private:
     QPushButton *editKeys = button("profileEditKeys", "Edit or import…");
     QPushButton *resetKey = button("profileResetKey", "Reset selected key…");
     std::optional<quint64> shortcutRevision;
-    QString pressedChord;
     QPushButton *editLists = button("editListKeys", "List navigation…");
     QPushButton *workspace = button("editWorkspace", "Workspace…");
     QPushButton *editTabs = button("editTabDisplay", "Tabs…");
