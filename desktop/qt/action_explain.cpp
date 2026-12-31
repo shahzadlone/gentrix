@@ -92,6 +92,12 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
     if (id == "refresh")
         return {"This desk and its profile", {"tab.inspect"}, "No shared layout edit. A refresh may reconnect views.",
                 "No automatic rollback. Refresh does not replay requests."};
+    if (id == "task.next" || id == "task.previous") {
+        if (t.task.isEmpty()) return {"No other open task from this location", {}, none, close};
+        return {space + " · " + tab + " · " + pane, {"tab.inspect", "task.resolve"},
+                "This window only. Rechecks shared layout order across local spaces. No input request, launch or shared edit.",
+                "Use Back to return to the original pane.", "task.resolve"};
+    }
     if (id == "task.last" || id.startsWith("navigation.")) {
         if (!inactive.isEmpty()) {
             const auto state = inactive.begin().key();

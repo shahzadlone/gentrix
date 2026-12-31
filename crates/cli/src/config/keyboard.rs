@@ -126,12 +126,13 @@ fn implemented(action: &str) -> bool {
                 | "restoreAll"
                 | "emphasize"
                 | "undoSizes"
-        )) | Some(("pane" | "tab", "next" | "previous"))
+        )) | Some(("pane" | "tab" | "task", "next" | "previous"))
     ) || action
         .strip_prefix("tab.")
         .is_some_and(|s| matches!(s.as_bytes(), [b'1'..=b'9']))
 }
 
+pub(super) const TASK_CYCLE: &str = "Cycles open tasks across local spaces in shared layout order, including individual splits. Not a workspace or conversation switch.";
 pub(super) const REMOVE_REVIEW: &str = "Opens irreversible removal review for a finished split only. Never stops a job or closes the tab.";
 pub(super) const PARK_REVIEW: &str =
     "Opens Park review for the whole tab. Does not stop programs or close a single pane.";
@@ -142,6 +143,8 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
         notes.push("Starts a new terminal in the current space, without a picker.");
     } else if action == "attention.next" {
         notes.push("Checks local Gents question metadata and selects the oldest active question. No text is read.");
+    } else if matches!(action, "task.next" | "task.previous") {
+        notes.push(TASK_CYCLE);
     } else if action == "tab.close" {
         notes.push(PARK_REVIEW);
     } else if action == "pane.close" {

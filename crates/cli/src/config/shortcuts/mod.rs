@@ -62,18 +62,19 @@ impl Rows {
         if action.is_empty() && note.is_empty() {
             note.push_str("Unsupported rule · choose a replacement or skip");
         }
-        // Imported kill/close commands require opt-in to our review semantics.
-        let close = matches!(action, "tab.close" | "pane.close");
-        let held = held || close;
-        if close {
+        // Never opt into different lifecycle or navigation scopes by default.
+        let review = match action {
+            "tab.close" => Some(keyboard::PARK_REVIEW),
+            "pane.close" => Some(keyboard::REMOVE_REVIEW),
+            "task.next" | "task.previous" => Some(keyboard::TASK_CYCLE),
+            _ => None,
+        };
+        let held = held || review.is_some();
+        if let Some(reason) = review {
             if !note.is_empty() {
                 note.push_str(" · ");
             }
-            note.push_str(if action == "tab.close" {
-                keyboard::PARK_REVIEW
-            } else {
-                keyboard::REMOVE_REVIEW
-            });
+            note.push_str(reason);
         }
         self.0.push(Row {
             location: location.into(),

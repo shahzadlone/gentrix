@@ -3454,6 +3454,40 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
         self.assertEqual(len(json.loads(self.cli('tabs'))['layout']['tabs']), 4)
 
+    def test_task_cycle_skips_holds_and_ended_tabs_and_never_follows_a_replaced_choice(self):
+        from layout import Layout
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+j"="task.next"\n"leader k"="task.previous"\n')
+        origin = self.cli('open', '--purpose', 'Twin', '--', '/bin/cat')
+        space = self.cli('space-new', 'Other')
+        parked = self.cli('open', '--space', space, '--purpose', 'Twin', '--', '/bin/cat')
+        self.cli('park', json.loads(self.cli('address', parked))['tab'], '1', 'unlimited')
+        done = self.cli('open', '--space', space, '--purpose', 'Twin', '--', '/bin/true')
+        self.cli('wait', done, '3')
+        ended = json.loads(self.cli('address', done))['tab']
+        self.cli('park', ended, '1', 'unlimited')
+        reviewed = next(t for t in json.loads(self.cli('tabs'))['layout']['tabs'] if t['id'] == ended)
+        fd, proc, _ = Layout.review(self, reviewed, reviewed['hold']['operation'])
+        os.write(fd, f'end {ended}\n'.encode())
+        proc.communicate(timeout=5)
+        self.assertEqual(proc.returncode, 0)
+        left = self.cli('open', '--space', space, '--purpose', 'Twin', '--', '/bin/cat')
+        right = self.cli('split', left, 'right', '1', '--purpose', 'Twin', '--', '/bin/cat')
+        tail = self.cli('open', '--space', space, '--purpose', 'Twin', '--', '/bin/cat')
+        tab = json.loads(self.cli('address', right))['tab']
+        grants = {p: self.status(p)['grants'] for p in (left, right, tail, parked)}
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--cycle-tasks', origin, left, right, tail, tab],
+               cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept-safe')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertEqual({p: self.status(p)['grants'] for p in grants}, grants)
+        self.assertTrue(all(not self.cli('capture', p) for p in grants))
+        self.assertEqual(len(json.loads(self.cli('tabs'))['layout']['tabs']), 5)
+
     def test_search_and_return_to_existing_split(self):
         origin = self.cli('open', '--purpose', 'Original', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Other')

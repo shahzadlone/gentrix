@@ -184,6 +184,10 @@ If Gentrix and tmux both use `Ctrl+B`, press and release `Ctrl+B` twice, then `D
 
 The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pane.equalize`, `resize` and `split` in all four directions, `tab.next/previous`, `tab.1` through `tab.9`, `settings.open` and `navigation.back`. Directional focus does not wrap. Reverse direction across an unchanged split to return to the pane you just left, even if another neighbor is closer to the center. Only mapped resize repeats. Unavailable actions are reported, not run as shell commands. Profile bindings do not run in dialogs, during composition or while reviewing terminal output.
 
+**Next open task** (`task.next`) and **Previous open task** (`task.previous`) in Search → Actions wrap across local spaces. They follow shared tab order (`gentrix tabs`), root then splits, skipping parked and ended tabs. Pins, recent visits and tab names don’t change that order. **Explain** shows the exact destination. A layout change cancels the jump. **Back** returns to the original pane. Neither command requests input control.
+
+These actions have no default shortcut. Bind them in Settings for use from a terminal. Imported task-cycle shortcuts start unchecked: a T3 thread or Herdr workspace is not the same as a Gentrix task.
+
 **All tabs** or **Alt+O** (`tab.all`) opens Search with one row per open tab across local spaces. Narrow by space, project path, title or ID. When several panes in one tab match, choose a pane below the list. Check the map and exact address before **Jump**. Select **Parked** or **Ended** to inspect those tabs without restarting or recovering anything. **Back** returns to the original location.
 
 **More tabs** (`tab.list`) opens only the current space’s tab list even when every tab fits. Escape returns to the originating pane if it is still visible.

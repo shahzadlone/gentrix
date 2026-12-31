@@ -7752,6 +7752,14 @@ private slots:
             QTest::keyClick(dialog, Qt::Key_Escape);
             QTRY_COMPARE(modal(), palette);
         };
+        for (const auto *command : {"task.next", "task.previous"}) {
+            field->setText(command);
+            QVERIFY(!go->isEnabled() && explain->isEnabled());
+            QTest::keyClick(field, Qt::Key_F1);
+            inspect("No other open task");
+            QVERIFY(!copy->isEnabled() && !details->toPlainText().contains(panes[1]));
+            close();
+        }
         for (const auto &title : {QString("Recovery focus"), QString("Recovery folder"), QString("Save terminal text")}) {
             field->setText(title);
             QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == title + "…");
@@ -15911,6 +15919,94 @@ private slots:
         QTest::keyClick(query, Qt::Key_Return);
         QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->findChild<QPlainTextEdit *>("retainedOutput"));
         QVERIFY(origin->isVisible() && !right->isVisible());
+    }
+
+    void cycleTasks()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 735);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        auto *refresh = desk->findChild<QPushButton *>("refreshDesk");
+        const auto terminal = [&](int i) -> QPlainTextEdit * {
+            auto *pane = desk->findChild<QWidget *>(panes[i]);
+            return pane ? pane->findChild<QPlainTextEdit *>() : nullptr;
+        };
+        QTRY_VERIFY(terminal(1) && terminal(1)->hasFocus() && terminal(1)->testAttribute(Qt::WA_InputMethodEnabled));
+        auto *origin = terminal(1);
+        QTest::keyClicks(origin, "draft");
+        QTRY_VERIFY(origin->toPlainText().contains("draft"));
+        const auto next = [](QWidget *pane) { QTest::keyClick(pane, Qt::Key_J, Qt::AltModifier); };
+        const auto previous = [](QWidget *pane) {
+            QTest::keyClick(pane, Qt::Key_Space, Qt::ControlModifier);
+            QTest::keyClick(pane, Qt::Key_K);
+        };
+        // A newer guest keystroke wins before the pinned read returns.
+        next(origin);
+        QVERIFY(!refresh->isEnabled());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(refresh->isEnabled() && origin->toPlainText().contains("draft-kept"));
+        QVERIFY(origin->hasFocus() && !back->isEnabled() && !terminal(2));
+        previous(origin);
+        QTRY_VERIFY(terminal(4) && terminal(4)->hasFocus());
+        QVERIFY(!terminal(4)->testAttribute(Qt::WA_InputMethodEnabled));
+        next(terminal(4));
+        QTRY_VERIFY(origin->hasFocus());
+        next(origin);
+        QTRY_VERIFY(terminal(2) && terminal(2)->hasFocus());
+        auto *left = terminal(2), *right = terminal(3);
+        next(left);
+        QTRY_VERIFY(right->hasFocus());
+        previous(right);
+        QTRY_VERIFY(left->hasFocus());
+        back->click();
+        QTRY_VERIFY(right->hasFocus() && forward->isEnabled());
+        forward->click();
+        QTRY_VERIFY(left->hasFocus());
+        previous(left);
+        QTRY_VERIFY(origin->hasFocus());
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+        modal()->findChild<QPushButton *>("searchActions")->click();
+        auto *palette = modal();
+        auto *field = palette->findChild<QLineEdit *>("paletteQuery");
+        field->setText("task.next");
+        QTRY_VERIFY(palette->findChild<QPushButton *>("paletteOpen")->isEnabled());
+        QVERIFY(palette->findChild<QLabel *>("palettePreview")->text().contains(panes[2]));
+        QTest::keyClick(field, Qt::Key_F1);
+        QTRY_VERIFY(modal() && modal()->objectName() == "actionExplanation");
+        auto *details = modal()->findChild<QPlainTextEdit *>("explainDetails");
+        QTRY_VERIFY(details->toPlainText().contains(panes[2]) && details->toPlainText().contains(panes[5]));
+        QVERIFY(!details->toPlainText().contains(panes[3]));
+        modal()->findChild<QPushButton *>("explainCopy")->click();
+        const auto command = QApplication::clipboard()->text();
+        QVERIFY(command.startsWith("gentrix address task:") && command.contains("--target") && command.contains(panes[2]));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".cycle-task.png", "PNG"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), palette);
+        // Remove both splits while the action is offered. The tail now has
+        // the same name and rank; it must not inherit that activation.
+        QProcess park;
+        park.start(QCoreApplication::applicationDirPath() + "/gentrix", {"park", panes[5], "2", "unlimited"});
+        QVERIFY(park.waitForFinished(4000) && !park.exitCode());
+        field->setFocus();
+        QTest::keyClick(field, Qt::Key_Return);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QTRY_VERIFY(notice->isVisible() && notice->text().contains("Task order changed"));
+        QVERIFY(!modal() && origin->hasFocus());
+        QTest::keyClicks(origin, "-safe");
+        QTRY_VERIFY(refresh->isEnabled() && origin->toPlainText().contains("draft-kept-safe"));
+        next(origin);
+        QTRY_VERIFY(terminal(4)->hasFocus());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
     }
 
     void taskNavigation()
@@ -25095,6 +25191,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "refreshSearch"});
     if (test.panes.size() == 5 && test.panes.first() == "--all-tabs")
         return QTest::qExec(&test, QStringList{app.applicationName(), "allTabs"});
+    if (test.panes.size() == 6 && test.panes.first() == "--cycle-tasks")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "cycleTasks"});
     if (test.panes.size() == 5 && test.panes.first() == "--search") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "taskNavigation"});

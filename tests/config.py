@@ -241,6 +241,8 @@ class Config(unittest.TestCase):
 "leader n"="tab.picker"
 "leader o"="tab.all"
 "alt+o"="tab.list"
+"alt+j"="task.next"
+"leader k"="task.previous"
 "leader shift+b"="tab.next"
 "alt+right"="navigation.forward"
 "leader r"="tab.rename"
@@ -274,6 +276,10 @@ class Config(unittest.TestCase):
         self.assertEqual(winners[False, 'alt+o']['shadows'], 'tab.all')
         self.assertEqual(winners[False, 'alt+o']['action'], 'tab.list')
         self.assertTrue(winners[True, 'o']['available'])
+        for binding in (winners[False, 'alt+j'], winners[True, 'k']):
+            self.assertTrue(binding['available'])
+            self.assertEqual(binding['contexts'], ['terminal'])
+            self.assertIn('across local spaces', ' '.join(binding['warnings']))
         self.assertTrue(winners[True, 'r']['available'])
         self.assertTrue(winners[True, 'x']['available'])
         self.assertIn('Park review', ' '.join(winners[True, 'x']['warnings']))
@@ -651,6 +657,15 @@ end
         self.assertNotIn('sensitive-token', str(t3))
         self.assertFalse(t3[2]['selected'])
         self.assertIn('protected', t3[2]['note'])
+        for fmt, text, action in [
+            ('t3', '[{"key":"alt+j","command":"thread.next"}]', 'task.next'),
+            ('herdr', '{"global":{"alt+k":"space.prev"}}', 'task.previous'),
+            ('herdr', '[keys]\nnext_workspace="alt+j"', 'task.next'),
+        ]:
+            row, = read(fmt, text)
+            self.assertEqual(row['action'], action)
+            self.assertTrue(row['held'] and not row['selected'])
+            self.assertIn('across local spaces', row['note'])
         history = read('t3', '[{"key":"alt+right","command":"navigation.forward"},{"key":"alt+left","command":"navigation.back"}]')
         self.assertEqual({r['chord']: r['action'] for r in history if r['selected']},
                          {'alt+right':'navigation.forward', 'alt+left':'navigation.back'})
