@@ -1,4 +1,6 @@
 #include "colors.h"
+#include "list_activation.h"
+#include "visible_message.h"
 #include "spaces.h"
 
 #include <QApplication>
@@ -118,7 +120,8 @@ protected:
             collect();
             active = nullptr;
             const bool complete = normal && !oversized;
-            receive({complete && !code, output, complete ? QString::fromUtf8(errors).trimmed() : QString()});
+            receive({complete && !code, complete ? output : QByteArray{},
+                     complete ? QString::fromUtf8(errors).trimmed() : QString()});
         };
         connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
         connect(proc, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus result) {
@@ -140,27 +143,36 @@ protected:
     {
         // Closing a pending lookup is not permission for a late receipt
         // to navigate over a newer dialog.
-        if (!isVisible() || QApplication::activeModalWidget() != this) return;
+        if (!isVisible()) return;
+        if (QApplication::activeModalWidget() != this) {
+            status->setText("Confirmed · Refresh the desk to see space " + id);
+            cancel->setText("Close");
+            return;
+        }
         auto done = std::move(callback);
-        accept();
-        if (!QApplication::activeModalWidget()) done(id);
+        if (acceptLayer(this)) done(id);
     }
 
     void mutate(const QStringList &args, QWidget *input, std::function<QString(const QByteArray &)> receipt,
-                const QString &operation = {})
+                const QString &operation = {}, std::function<void(const QJsonObject &)> replan = {})
     {
         input->setEnabled(false);
         confirm->setEnabled(false);
         cancel->setEnabled(false);
         pending = true;
         status->setText("Waiting for the local keeper…");
-        run(args, [this, input, receipt = std::move(receipt), operation](const Reply &reply) {
+        run(args, [this, input, receipt = std::move(receipt), operation, replan = std::move(replan)](const Reply &reply) {
             pending = false;
             cancel->setEnabled(true);
             const auto id = reply.success ? receipt(reply.output) : QString();
             if (!id.isEmpty()) return complete(id);
             const auto reason = reply.error.section('\n', -1);
-            if (!reply.success && QJsonDocument::fromJson(reply.output).object()["refused"] == "stale") {
+            const auto refusal = QJsonDocument::fromJson(reply.output).object();
+            if (!reply.success && replan && refusal["refused"] == "startup_changed") {
+                replan(refusal["plan"].toObject());
+                return;
+            }
+            if (!reply.success && refusal["refused"] == "stale") {
                 status->setText("The local keeper changed. Nothing submitted. Open a new window to review this desk.");
             } else if (!reply.success && reply.output.isEmpty() &&
                 (reason == "gentrix: Conflict" || reason == "gentrix: Invalid" || reason == "gentrix: Stale"
@@ -170,7 +182,7 @@ protected:
                         : reason.endsWith("Invalid") ? "Invalid space name. Choose another name."
                         : "Cannot create this space · " + reason);
                     name->setEnabled(true);
-                    name->setFocus();
+                    if (QApplication::activeModalWidget() == this) name->setFocus();
                     return;
                 }
                 status->setText("Move refused. Refresh the layout and review again.\n" + reason);
@@ -183,13 +195,11 @@ protected:
                     const auto recorded = lookup.success ? receipt(lookup.output) : QString();
                     if (!recorded.isEmpty()) return complete(recorded);
                     status->setText("Move not confirmed. Check Operations for " + operation + ". No retry sent.");
-                    cancel->setFocus();
+                    if (QApplication::activeModalWidget() == this) cancel->setFocus();
                 });
                 return;
             } else {
-                if (reason == "gentrix: New space settings changed; review again")
-                    status->setText("Startup settings changed. Close and review New space again. Nothing was created.");
-                else if (reason.startsWith("gentrix: Space ") && reason.contains("Shell not started"))
+                if (reason.startsWith("gentrix: Space ") && reason.contains("Shell not started"))
                     status->setText(reason);
                 else if (reason.startsWith("gentrix: Space ") && reason.contains("Shell not confirmed"))
                     status->setText(reason + "\nCheck Operations before requesting another shell.");
@@ -197,7 +207,7 @@ protected:
                     status->setText("Result unknown. Check local spaces and Operations before trying again.\n" + reply.error);
             }
             cancel->setText("Close");
-            cancel->setFocus();
+            if (QApplication::activeModalWidget() == this) cancel->setFocus();
         });
     }
 
@@ -207,6 +217,7 @@ protected:
             QDialog::reject();
     }
 
+    ButtonActivation approval{this};
     const QJsonObject instance;
     QVBoxLayout *fields = new QVBoxLayout;
     QLabel *status = note({});
@@ -227,26 +238,51 @@ public:
         : SpaceDialog(parent, "newSpace", "Create space", instance,
                       [this, submit = std::move(submit)](const QString &id) { submit(id, allocation); })
     {
+        resize(480, 320);
         auto *name = new QLineEdit;
         name->setObjectName("spaceName");
         name->setAccessibleName("Space name");
         fields->addWidget(note("Space name"));
         fields->addWidget(name);
-        auto *policy = note("Checking new-space settings…");
+        auto *policy = new QPlainTextEdit("Checking new-space settings…");
         policy->setObjectName("spaceStartup");
-        fields->addWidget(policy);
+        policy->setAccessibleName("Startup plan");
+        policy->setReadOnly(true);
+        policy->setTabChangesFocus(true);
+        policy->setMinimumHeight(3 * policy->fontMetrics().lineSpacing() + 24);
+        fields->addWidget(policy, 1);
         const auto validate = [this, name] {
             static const QRegularExpression controls("\\p{Cc}");
             const auto text = name->text();
             const bool valid = !text.isEmpty() && text == text.trimmed() && text.toUtf8().size() <= 96
                 && !text.contains(controls);
-            confirm->setDown(false);
+            approval.cancel();
             confirm->setEnabled(valid && !review.isEmpty());
             status->setText(valid || text.isEmpty() ? QString()
                 : "Enter a name of up to 96 UTF-8 bytes without controls or surrounding spaces.");
         };
         connect(name, &QLineEdit::textChanged, this, validate);
-        connect(confirm, &QPushButton::clicked, this, [this, name, instance] {
+        const auto showPlan = [this, instance, policy, validate](const QJsonObject &data) {
+            review.clear();
+            mode = data["mode"].toString();
+            QString description;
+            if (mode == "shell" && !data["program"].toString().isEmpty() && !data["cwd"].toString().isEmpty())
+                description = "Opens one Plain shell on Host.\nProgram: " + visibleMessage(data["program"].toString())
+                            + "\nDirectory: " + visibleMessage(data["cwd"].toString());
+            else if (mode == "empty")
+                description = "Creates an empty space on this machine.";
+            else if (mode == "unavailable")
+                description = data["tool"].toString() + " · " + data["environment"].toString()
+                            + " unavailable. Creates an empty space without a substitute.";
+            else if (mode == "rejected")
+                description = "Profile rejected. Creates an empty space without launching a tool.";
+            if (!instance.isEmpty() && data["instance"] == instance && !description.isEmpty())
+                review = data["review"].toString();
+            policy->setPlainText(review.isEmpty()
+                ? QString("Cannot verify startup on this machine. Refresh the desk and try again.") : description);
+            validate();
+        };
+        approval.bind(confirm, [this, name, instance, showPlan] {
             mutate({"space-new", "--review", review, "--remember", name->text()}, name, [this, instance](const QByteArray &out) {
                 static const QRegularExpression id("\\A(?!0{32})[0-9a-f]{32}\\z");
                 const auto data = QJsonDocument::fromJson(out).object();
@@ -264,30 +300,17 @@ public:
                     return QString();
                 }
                 return space;
+            }, {}, [this, name, showPlan](const QJsonObject &replacement) {
+                showPlan(replacement);
+                name->setEnabled(true);
+                status->setText("Startup settings changed. Nothing was created. Check the new plan before confirming.");
+                if (QApplication::activeModalWidget() == this) name->setFocus();
             });
         });
         name->setFocus();
         open();
-        run({"space-plan"}, [this, instance, policy, validate](const Reply &reply) {
-            const auto data = QJsonDocument::fromJson(reply.output).object();
-            mode = data["mode"].toString();
-            policy->setText("Cannot verify startup on this machine. Refresh the desk and try again.");
-            if (!reply.success || instance.isEmpty() || data["instance"] != instance)
-                return;
-            if (mode == "shell")
-                policy->setText("Opens one Plain shell on Host.\nProgram: " + data["program"].toString()
-                                + "\nDirectory: " + data["cwd"].toString());
-            else if (mode == "empty")
-                policy->setText("Creates an empty space on this machine.");
-            else if (mode == "unavailable")
-                policy->setText(data["tool"].toString() + " · " + data["environment"].toString()
-                                + " unavailable. Creates an empty space without a substitute.");
-            else if (mode == "rejected")
-                policy->setText("Profile rejected. Creates an empty space without launching a tool.");
-            else
-                return;
-            review = data["review"].toString();
-            validate();
+        run({"space-plan"}, [showPlan](const Reply &reply) {
+            showPlan(reply.success ? QJsonDocument::fromJson(reply.output).object() : QJsonObject{});
         });
     }
 
@@ -361,7 +384,7 @@ public:
         fields->addWidget(note("All panes move together. Processes keep running, drafts stay with their terminals "
                                "and working directories do not change. No machine migration."));
         connect(destination, &QComboBox::currentIndexChanged, this, &MoveDialog::review);
-        connect(confirm, &QPushButton::clicked, this, [this, submitted = std::move(submitted)] {
+        approval.bind(confirm, [this, submitted = std::move(submitted)] {
             const auto target = destination->currentData().toString();
             const bool group = members.size() > 1;
             const auto operation = QUuid::createUuid().toString(QUuid::Id128);
@@ -399,7 +422,7 @@ public:
 private:
     void review()
     {
-        confirm->setDown(false);
+        approval.cancel();
         confirm->setEnabled(false);
         preview->clear();
         const auto target = destination->currentData().toString();

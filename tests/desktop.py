@@ -3605,6 +3605,9 @@ with open('typed', 'wb', buffering=0) as out:
     def test_move_reply_lost_checks_the_operation_and_keeps_the_same_writer(self):
         self.lost_move('lost')
 
+    def test_covered_move_receipt_reports_confirmation_without_dismissing_the_newer_field(self):
+        self.lost_move('covered')
+
     def test_move_and_lookup_replies_lost_allow_only_later_inspection(self):
         self.lost_move('unknown')
 

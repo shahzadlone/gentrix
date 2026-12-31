@@ -70,6 +70,9 @@ pub(super) fn reviewed_create(
 ) -> io::Result<()> {
     let (plan, launch) = startup(client.instance())?;
     if plan["review"] != review {
+        // Only this pre-creation refusal can return a replacement proposal.
+        // A partial creation or an uncertain reply must not enable a retry.
+        println!("{}", json!({"refused":"startup_changed", "plan":plan}));
         return Err(io::Error::other("New space settings changed; review again"));
     }
     // Only a fresh creation can start a tool. Never follow an explicitly

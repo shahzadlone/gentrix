@@ -780,6 +780,8 @@ New spaces start empty by default. Inside the space, open a plain shell at Home,
 
 In **Settings → Workspace**, choose **Show launcher** to turn off automatic startup without losing the preferred tool. Choose **Plain shell** to request one shell when you create a space. Review the program and directory in **New space**. Changing the setting does not start anything or replace an existing tab.
 
+If startup changes before creation, **New space** keeps your name and shows the new plan. Check it before confirming again. No space or shell was created. The CLI returns a nonzero exit with `{"refused":"startup_changed","plan":…}` in this case only. A lost reply or an unconfirmed shell is not an invitation to retry.
+
 - **Terminal default** is separate. If the profile specifies a Bay, you must explicitly choose Host to use a local shell. Unavailable tools and rejected profiles never authorize a substitute. On a blocked first start, repair Settings and choose a launch action yourself.
 - To stage the same change without saving, run `gentrix config workspace new_spaces=shell < draft.toml`. Use `new_spaces=launcher` to disable it. Add `environment=Host` only to change the terminal default. Omit both choices to inspect the current draft. Review the returned `source` with `config plan -` before applying.
 

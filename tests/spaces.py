@@ -50,9 +50,14 @@ class Spaces(LocalDesk):
         profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
         shell = plan()
         self.assertEqual((shell['mode'], shell['program'], shell['cwd']), ('shell', '/bin/sh', str(self.root)))
-        self.cli('space-new', '--review', empty['review'], 'Stale', failure='settings changed')
+        def changed(prior):
+            result = self.cli('space-new', '--review', prior['review'], '--remember', 'Stale', failure='settings changed')
+            self.assertEqual(json.loads(result), dict(refused='startup_changed', plan=plan()))
+            self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+            self.assertEqual(json.loads(self.cli('list')), [])
+        changed(empty)
         self.env['SHELL'] = '/bin/bash'
-        self.cli('space-new', '--review', shell['review'], 'Stale', failure='settings changed')
+        changed(shell)
         self.env['SHELL'] = '/bin/sh'
         self.assertNotIn('spaces', self.layout())
         args = ('space-new', '--review', shell['review'], 'Reviewed')
@@ -71,7 +76,7 @@ class Spaces(LocalDesk):
         self.assertEqual(json.loads(self.cli('parked'))['layout']['tabs'][0]['id'], tab['id'])
         self.env['SHELL'] = '/missing-shell'
         broken = ('space-new', '--review', plan()['review'], 'Partial')
-        self.cli(*broken, failure='Shell not confirmed')
+        self.assertEqual(self.cli(*broken, failure='Shell not confirmed'), '')
         self.cli(*broken, failure='Conflict')
         self.assertEqual([s['name'] for s in self.layout()['spaces']], ['Reviewed', 'Manual', 'Partial'])
         self.assertEqual(len(json.loads(self.cli('list'))), 1)

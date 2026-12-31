@@ -2847,7 +2847,7 @@ private slots:
         QTest::keyClicks(dialog->findChild<QLineEdit *>("spaceName"), "Build");
         auto *confirm = dialog->findChild<QPushButton *>("newSpaceConfirm");
         QTRY_VERIFY(confirm->isEnabled());
-        QVERIFY(dialog->findChild<QLabel *>("spaceStartup")->text().contains("Plain shell on Host"));
+        QVERIFY(dialog->findChild<QPlainTextEdit *>("spaceStartup")->toPlainText().contains("Plain shell on Host"));
         QTest::mouseClick(confirm, Qt::LeftButton);
         QTRY_COMPARE(desk->findChild<QListWidget *>("spaceList")->currentRow(), 1);
         desk->activateWindow();
@@ -19674,20 +19674,58 @@ private slots:
             auto *dialog = QApplication::activeModalWidget();
             QTest::keyClicks(dialog->findChild<QLineEdit *>("spaceName"), name);
             QTRY_VERIFY(dialog->findChild<QPushButton *>("newSpaceConfirm")->isEnabled());
-            QVERIFY(dialog->findChild<QLabel *>("spaceStartup")->text().contains(summary));
+            QVERIFY(dialog->findChild<QPlainTextEdit *>("spaceStartup")->toPlainText().contains(summary));
         };
         open("Not created", "Plain shell on Host");
         auto *dialog = QApplication::activeModalWidget();
         writePolicy("Bay");
         QTest::mouseClick(dialog->findChild<QPushButton *>("newSpaceConfirm"), Qt::LeftButton);
         QTRY_VERIFY(dialog->findChild<QLabel *>("newSpaceStatus")->text().contains("settings changed"));
+        QVERIFY(dialog->findChild<QPlainTextEdit *>("spaceStartup")->toPlainText().contains("Bay unavailable"));
+        QCOMPARE(dialog->findChild<QLineEdit *>("spaceName")->text(), "Not created");
+        QVERIFY(dialog->findChild<QPushButton *>("newSpaceConfirm")->isEnabled());
         QTest::keyClick(dialog, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QCOMPARE(rail->count(), 1);
-        writePolicy("Host");
-        open("Build", "Program: /bin/sh");
+        open("Build", "Bay unavailable");
         dialog = QApplication::activeModalWidget();
+        auto *confirm = dialog->findChild<QPushButton *>("newSpaceConfirm");
+        writePolicy("Host");
+        const auto shellPath = qgetenv("SHELL");
+        const auto longPath = "/" + QByteArray(720, 'x') + "/shell";
+        qputenv("SHELL", longPath);
+        QTest::mouseClick(confirm, Qt::LeftButton);
+        auto *policy = dialog->findChild<QPlainTextEdit *>("spaceStartup");
+        auto *status = dialog->findChild<QLabel *>("newSpaceStatus");
+        QTRY_VERIFY(status->text().contains("settings changed") && policy->toPlainText().contains(longPath));
+        qputenv("SHELL", shellPath);
+        policy->setFocus();
+        // A read-only view scrolls without moving its text cursor.
+        auto *bar = policy->verticalScrollBar();
+        QTRY_VERIFY(bar->maximum() > 0);
+        while (bar->value() < bar->maximum()) {
+            const auto before = bar->value();
+            QTest::keyClick(policy, Qt::Key_PageDown);
+            QVERIFY(bar->value() > before);
+        }
+        const auto last = policy->document()->lastBlock();
+        QVERIFY(last.text().startsWith("Directory: "));
+        QVERIFY(policy->viewport()->rect().contains(policy->cursorRect(QTextCursor(last))));
+        QTest::mouseClick(confirm, Qt::LeftButton);
+        QTRY_VERIFY(confirm->isEnabled() && policy->toPlainText().contains("Program: /bin/sh"));
+        QVERIFY(status->text().contains("settings changed"));
+        auto *name = dialog->findChild<QLineEdit *>("spaceName");
+        QCOMPARE(name->text(), "Build");
+        QVERIFY(name->isEnabled() && confirm->isEnabled());
+        QTRY_VERIFY(name->height() >= name->sizeHint().height());
+        QTRY_VERIFY(status->height() >= status->heightForWidth(status->width()));
+        QTRY_COMPARE(policy->verticalScrollBar()->maximum(), 0);
+        QCOMPARE(rail->count(), 1);
+        coverConfirmation(dialog, confirm);
+        QVERIFY(name->isEnabled() && !holdClient(qApp, "space-new"));
+        dialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".startup.png", "PNG"));
@@ -19992,6 +20030,19 @@ private slots:
                 QCOMPARE(external.exitCode(), 0);
             }
         });
+        if (mode == "covered") {
+            QDialog peer(desk.get());
+            QLineEdit field(&peer);
+            peer.open();
+            QTRY_VERIFY(status->text().contains("Confirmed") && status->text().contains(args[4]));
+            QCOMPARE(QApplication::activeModalWidget(), &peer);
+            QTRY_VERIFY(field.hasFocus());
+            QTest::keyClicks(QApplication::focusWidget(), "still here");
+            QCOMPARE(field.text(), "still here");
+            QVERIFY(!confirm->isEnabled() && rail->currentRow() == 0);
+            peer.reject();
+            QTest::keyClick(dialog, Qt::Key_Escape);
+        }
         QTRY_VERIFY(inspected);
         if (mode == "unknown") {
             QTRY_VERIFY(status->text().contains("Move not confirmed") && status->text().contains(operation));
@@ -20084,13 +20135,15 @@ private slots:
         QVERIFY(name && save && !save->isEnabled());
         QTest::keyClicks(name, "Home");
         QTRY_VERIFY(save->isEnabled());
-        QVERIFY(dialog->findChild<QLabel *>("spaceStartup")->text().contains("empty space"));
+        QVERIFY(dialog->findChild<QPlainTextEdit *>("spaceStartup")->toPlainText().contains("empty space"));
         QTest::mouseClick(save, Qt::LeftButton);
         QTRY_VERIFY(name->isEnabled());
         QCOMPARE(name->text(), "Home");
         name->selectAll();
         QTest::mousePress(save, Qt::LeftButton);
+        QTest::mouseMove(save, QPoint(-8, -8));
         QTest::keyClicks(name, "Studio");
+        QTest::mouseMove(save, save->rect().center());
         QTest::mouseRelease(save, Qt::LeftButton);
         QVERIFY(save->isEnabled() && name->isEnabled());
         QTest::mouseClick(save, Qt::LeftButton);
@@ -20144,12 +20197,17 @@ private slots:
         approve = dialog->findChild<QPushButton *>("moveConfirm");
         auto *destination = dialog->findChild<QComboBox *>("moveDestination");
         QTRY_VERIFY(approve->isEnabled());
+        coverConfirmation(dialog, approve);
+        dialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
         QTest::mousePress(approve, Qt::LeftButton);
+        QTest::mouseMove(approve, QPoint(-8, -8));
         destination->setCurrentIndex(1);
         QTRY_VERIFY(approve->isEnabled());
         QVERIFY(dialog->findChild<QPlainTextEdit *>("moveReview")->toPlainText().contains("To: Other"));
         destination->setCurrentIndex(0);
         QTRY_VERIFY(approve->isEnabled());
+        QTest::mouseMove(approve, approve->rect().center());
         QTest::mouseRelease(approve, Qt::LeftButton);
         QVERIFY(approve->isEnabled() && destination->isEnabled());
         QVERIFY(dialog->findChild<QPlainTextEdit *>("moveReview")->toPlainText().contains("To: Studio"));
@@ -20407,7 +20465,7 @@ private slots:
             QTest::keyClicks(dialog->findChild<QLineEdit *>("spaceName"), "Private studio");
             auto *confirm = dialog->findChild<QPushButton *>("newSpaceConfirm");
             QTRY_VERIFY(confirm->isEnabled());
-            QVERIFY(dialog->findChild<QLabel *>("spaceStartup")->text().contains("Plain shell on Host"));
+            QVERIFY(dialog->findChild<QPlainTextEdit *>("spaceStartup")->toPlainText().contains("Plain shell on Host"));
             QTest::mouseClick(confirm, Qt::LeftButton);
         } else if (project) {
             auto *list = dialog->findChild<QTreeWidget *>("projectList");
