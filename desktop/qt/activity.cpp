@@ -3,6 +3,7 @@
 #include "park.h"
 #include "recovery.h"
 #include "watch.h"
+#include "task_wait.h"
 
 #include "desk.h"
 #include "fetch.h"
@@ -265,6 +266,18 @@ public:
         activation.bind(linked, [this] {
             const auto &ticket = current()->ticket;
             inspectGentsLink(this, this->instance, ticket.task, ticket.target);
+        });
+        wait->setObjectName("activityWait");
+        wait->setToolTip("Check leader exit, drained output, pane removal or original tab End without taking control");
+        wait->setAutoDefault(false);
+        wait->setVisible(!recovery);
+        heading->addWidget(wait);
+        activation.bind(wait, [this] {
+            const auto *item = current();
+            if (!item || recovery || item->group == Unavailable) return;
+            const auto ticket = item->ticket;
+            auto *desk = parentWidget();
+            if (acceptLayer(this)) new TaskWait(desk, ticket);
         });
         watch->setObjectName("activityWatchOpen");
         watch->setToolTip("Watch all tabs in a separate read-only window from this snapshot");
@@ -534,6 +547,7 @@ private:
         copy->setEnabled(item);
         const bool lost = item && item->group == Unavailable;
         reports->setEnabled(loaded && item && !lost);
+        wait->setEnabled(!recovery && item && !lost);
         // Saved references survive the terminal owner. They do not attest
         // to the identity of a program that wrote to this terminal.
         linked->setEnabled(item);
@@ -566,6 +580,7 @@ private:
     QString resume;
     QPushButton *reports = new QPushButton("Program reports…");
     QPushButton *linked = new QPushButton("Linked history…");
+    QPushButton *wait = new QPushButton("Wait…");
     QPushButton *watch = new QPushButton("Watch…");
     QPushButton *refresh = new QPushButton("Refresh");
     QPushButton *copy = new QPushButton("Copy task address");

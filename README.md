@@ -317,6 +317,8 @@ Use `gentrix wait --observe task:ID SECONDS [--exit]`, `gentrix wait-close --obs
 
 The `until` field identifies `exit` (leader), `drain` (leader and output), `pane` (removal or End) or `tab` (End only). Process observations include the exact target, `exit` and `eof`, not the PID or control grants. Close observations identify the keeper, tab at the last observation, target for a pane and closing operation if observed. Append `--target JSON` to pin a task, then `--instance BOOT KEEPER` to pin any wait.
 
+In **Activity**, select a task and choose **Wait…**. In the separate read-only window choose leader exit, exit and drained output, pane removal or original tab End. **Check now** reads once. Set a time limit in seconds for **Start wait**. The pane follows moves; original tab End does not. **Cancel wait** and closing the window leave the job alone. **Copy command** copies the same pinned observation for a terminal without running it.
+
 **Wait for output** without taking a writer or changing the view:
 
 ```sh

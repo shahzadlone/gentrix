@@ -15883,6 +15883,132 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("keys-returned"));
     }
 
+    void activityWait()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 730);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *activity = desk->findChild<QPushButton *>("openActivity");
+        QTRY_VERIFY(activity->isEnabled() && desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo before");
+        QTRY_VERIFY(origin->toPlainText().contains("echo before"));
+        if (activity->isVisible()) {
+            QTest::mouseClick(activity, Qt::LeftButton);
+        } else {
+            auto *more = desk->findChild<QToolButton *>("workspaceActions");
+            QVERIFY(more && more->isVisible());
+            auto *menu = more->menu();
+            menu->popup(more->mapToGlobal(more->rect().bottomLeft()));
+            for (auto *action : menu->actions())
+                if (action->text() == activity->text()) menu->setActiveAction(action);
+            QVERIFY(menu->activeAction() && menu->activeAction()->text() == activity->text());
+            QTest::keyClick(menu, Qt::Key_Return);
+        }
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *query = dialog->findChild<QLineEdit *>("activityQuery");
+        auto *open = dialog->findChild<QPushButton *>("activityWait");
+        QVERIFY(query && open);
+        query->setText(panes[2]);
+        QTRY_VERIFY(open->isEnabled() && open->isVisible());
+        QTest::mousePress(open, Qt::LeftButton);
+        query->setText(panes[1]);
+        query->setText(panes[2]);
+        QTest::mouseRelease(open, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(!desk->findChild<QDialog *>("taskWait"));
+        open->setFocus();
+        QTest::keyClick(open, Qt::Key_Space);
+        QPointer<QDialog> wait = desk->findChild<QDialog *>("taskWait");
+        QVERIFY(wait && !wait->isModal() && !QApplication::activeModalWidget());
+        auto *condition = wait->findChild<QComboBox *>("waitCondition");
+        auto *limit = wait->findChild<QSpinBox *>("waitSeconds");
+        auto *start = wait->findChild<QPushButton *>("waitStart");
+        auto *cancel = wait->findChild<QPushButton *>("waitCancel");
+        auto *result = wait->findChild<QLabel *>("waitResult");
+        auto *copy = wait->findChild<QPushButton *>("waitCopy");
+        auto *address = wait->findChild<QPlainTextEdit *>("waitAddress");
+        QVERIFY(condition && limit && start && cancel && result && copy && address);
+        QVERIFY(address->toPlainText().contains(panes[2]) && address->toPlainText().contains(panes[3]));
+        QTRY_VERIFY(condition->hasFocus());
+        auto client = []() -> QProcess * {
+            for (auto *proc : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly))
+                if (proc->arguments().value(1) == "--observe" && proc->state() != QProcess::NotRunning) return proc;
+            return nullptr;
+        };
+        QTest::mousePress(start, Qt::LeftButton);
+        condition->setCurrentIndex(1);
+        condition->setCurrentIndex(0);
+        QTest::mouseRelease(start, Qt::LeftButton);
+        QVERIFY(!client() && start->isEnabled());
+        copy->click();
+        QFile command("wait-command");
+        QVERIFY(command.open(QFile::WriteOnly));
+        command.write(QApplication::clipboard()->text().toUtf8());
+        command.close();
+        start->setFocus();
+        QTest::keyClick(start, Qt::Key_Space);
+        QTRY_VERIFY(result->text().contains("signal 15") && result->text().contains("Output still open"));
+        condition->setCurrentIndex(1);
+        start->click();
+        QTRY_VERIFY(result->text().contains("Not observed") && result->text().contains("signal 15"));
+        limit->setValue(1);
+        start->click();
+        QTRY_VERIFY_WITH_TIMEOUT(result->text().contains("Time limit reached") && result->text().contains("Output still open"), 2500);
+        if (!capture.isEmpty()) QVERIFY(wait->grab().save(capture + ".wait-timeout.png", "PNG"));
+        limit->setValue(30);
+        start->click();
+        QVERIFY(!condition->isEnabled() && !limit->isEnabled() && !start->isEnabled() && cancel->isEnabled());
+        auto *reader = client();
+        QVERIFY(reader && reader->waitForStarted());
+        QSignalSpy stopped(reader, &QProcess::finished);
+        QTest::mouseClick(cancel, Qt::LeftButton);
+        QVERIFY(start->isEnabled() && result->text().contains("cancelled"));
+        start->click();
+        QTRY_COMPARE(stopped.count(), 1);
+        QVERIFY(cancel->isEnabled() && result->text().contains("Checking"));
+        desk->activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), desk.get());
+        origin->setFocus();
+        QTest::keyClicks(origin, "-after > wait-proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("wait-proof"));
+        puts("wait-drain");
+        fflush(stdout);
+        QTRY_VERIFY_WITH_TIMEOUT(result->text().contains("Output drained"), 3000);
+        QVERIFY(origin->hasFocus() && result->text().contains("signal 15"));
+        wait->activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), wait.data());
+        condition->setCurrentIndex(2);
+        limit->setValue(0);
+        start->click();
+        QTRY_VERIFY(result->text().contains("Not observed") && result->text().contains(panes[3]));
+        limit->setValue(30);
+        start->click();
+        QVERIFY(cancel->isEnabled());
+        puts("wait-close-ready");
+        fflush(stdout);
+        QTRY_VERIFY_WITH_TIMEOUT(result->text().contains("Pane removed or its tab ended"), 3000);
+        QVERIFY(result->text().contains(panes[3]) && result->text().contains(QString(32, '1')));
+        condition->setCurrentIndex(3);
+        limit->setValue(0);
+        start->click();
+        QTRY_VERIFY(result->text().contains("Original tab ended") && result->text().contains(QString(32, '1')));
+        if (!capture.isEmpty()) QVERIFY(wait->grab().save(capture + ".wait-end.png", "PNG"));
+        puts("wait-restart");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("next-keeper"));
+        start->click();
+        QTRY_VERIFY(result->text().contains("Keeper changed"));
+        wait->close();
+        QTRY_VERIFY(!wait && !client());
+    }
+
     void watchActivityEvents()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -23548,6 +23674,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "splitShares"});
     if (test.panes.size() == 2 && test.panes.first() == "--lists")
         return QTest::qExec(&test, QStringList{app.applicationName(), "scopedListNavigation"});
+    if (test.panes.size() == 4 && test.panes.first() == "--activity-wait")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "activityWait"});
     if (test.panes.size() == 2 && test.panes.first() == "--watch-activity")
         return QTest::qExec(&test, QStringList{app.applicationName(), "watchActivityEvents"});
     if (test.panes.size() == 4 && test.panes.first() == "--linked-activity")

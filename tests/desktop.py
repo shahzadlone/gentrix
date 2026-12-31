@@ -2894,6 +2894,57 @@ with open('typed', 'wb', buffering=0) as record:
                               palette_next='alt+down', palette_previous='alt+up', activity_next='ctrl+k'))
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
 
+    def test_activity_wait_pins_the_job_and_separates_exit_drain_close_and_cancel(self):
+        import shlex
+        from layout import Layout
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        space = self.cli('space-new', 'Build')
+        os.mkfifo(self.root / 'gate')
+        gate = os.open(self.root / 'gate', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, gate)
+        pane = self.cli('open', '--space', space, '--', '/usr/bin/python3', '-c', '''
+import os, signal, select
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+with open('gate') as f:
+    if os.fork(): os.kill(os.getpid(), signal.SIGTERM)
+    select.select([f], [], [], 30)
+    print('last bytes')
+''')
+        leader = json.loads(self.cli('wait', pane, '3', '--exit'))
+        self.assertEqual((leader['exit'], leader['eof']), (-15, False))
+        tab = json.loads(self.cli('address', pane))['tab']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--activity-wait', origin, pane, tab],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'wait-drain')
+        self.assertEqual(self.status(pane), leader)
+        self.assertEqual((self.root / 'wait-proof').read_text(), 'before-after\n')
+        name, *args = shlex.split((self.root / 'wait-command').read_text())
+        self.assertEqual(name, 'gentrix')
+        self.assertEqual(json.loads(self.cli(*args)), dict(until='exit', observed=True, target=leader['target'], exit=-15, eof=False))
+        os.write(gate, b'drain')
+        runtime.until(ui.stdout.fileno(), b'wait-close-ready')
+        self.assertEqual(self.cli('capture', pane), 'last bytes')
+        self.cli('park', tab, '1', 'unlimited')
+        held, = json.loads(self.cli('parked'))['layout']['tabs']
+        fd, end, _ = Layout.review(self, held, held['hold']['operation'], options=['--operation', runtime.OP])
+        os.write(fd, f'end {tab}\n'.encode())
+        self.assertEqual(end.wait(timeout=3), 0)
+        runtime.until(ui.stdout.fileno(), b'wait-restart')
+        self.assertEqual(self.status(pane)['grants'], leader['grants'])
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        (self.root / 'next-keeper').touch()
+        tail, _ = ui.communicate(timeout=10)
+        self.assertEqual(ui.returncode, 0, tail)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_activity_watch_explains_without_control_and_stops_on_a_lost_interval(self):
         from events import Events
         shell = self.cli('open', '--', '/bin/sh', '-i')
