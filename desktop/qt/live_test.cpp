@@ -5939,7 +5939,9 @@ private slots:
                 cover.reject();
             } else {
                 QTest::keyClick(filter, Qt::Key_F5);
-                QVERIFY(!read->isEnabled() && !rows->isEnabled());
+                QVERIFY(!read->isEnabled() && !links->isEnabled() && !refresh->isEnabled());
+                QVERIFY(rows->isEnabled() && filter->isEnabled() && !oldest->isEnabled());
+                QCOMPARE(route->toPlainText(), address);
             }
             QTRY_COMPARE(retired.count(), 1);
             QTRY_VERIFY_WITH_TIMEOUT(read->isEnabled() && links->isEnabled() && snooze->isEnabled(), 9000);
@@ -5953,6 +5955,33 @@ private slots:
             QVERIFY(!dialog->findChild<QPlainTextEdit *>("gentsQuestionBody") && !dialog->findChild<QWidget *>("gentsOrigin"));
             if (pass == 0 && !capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".inbox-return.png", "PNG"));
         }
+        // Make a later choice while the real Inbox reply is waiting for
+        // delivery. A held read must not open either question on release.
+        rows->setFocus();
+        QTest::keyPress(read, Qt::Key_Space);
+        QTest::keyClick(rows, Qt::Key_F5);
+        auto *inflight = holdClient(qApp, "gents");
+        QVERIFY(inflight && inflight->arguments().value(1) == "inbox" && inflight->waitForReadyRead(7000));
+        QTest::keyClick(rows, Qt::Key_Home);
+        QVERIFY(route->toPlainText().contains(panes[4]) && !read->isEnabled() && !links->isEnabled());
+        QVERIFY(!snooze->isEnabled() && !restore->isEnabled() && !oldest->isEnabled());
+        filter->setText("focus");
+        filter->setFocus();
+        filter->setSelection(4, -3);
+        route->selectAll();
+        const auto reading = route->textCursor().selectedText();
+        QVERIFY(!reading.isEmpty() && status->text().contains("reading only"));
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".inbox-refresh.png", "PNG"));
+        QTRY_VERIFY_WITH_TIMEOUT(snooze->isEnabled(), 9000);
+        QTest::keyRelease(read, Qt::Key_Space);
+        QVERIFY(modal() == dialog && read->isEnabled() && links->isEnabled());
+        QVERIFY(filter->hasFocus() && filter->selectedText() == "ocu" && filter->cursorPosition() == 1);
+        QCOMPARE(route->textCursor().selectedText(), reading);
+        QCOMPARE(rows->currentItem()->text(0), "focus");
+        QCOMPARE(matches->text(), "Showing 1 of 2");
+        QTest::keyClick(filter, Qt::Key_Escape);
+        QTest::keyClick(rows, Qt::Key_End);
+        QCOMPARE(route->toPlainText(), address);
         QTest::mousePress(snooze, Qt::LeftButton);
         QTest::keyClick(rows, Qt::Key_Home);
         QVERIFY(snooze->isEnabled());
@@ -6100,9 +6129,12 @@ private slots:
         QProcess issuer;
         issuer.start(panes[2], {"automation", "mailbox", "dismiss", panes[4], "--graphql", panes[3], "--output", "json"});
         QVERIFY(issuer.waitForFinished(8000) && issuer.exitCode() == 0);
+        route->selectAll();
         refresh->click();
-        QVERIFY(!read->isEnabled() && route->toPlainText().isEmpty());
+        QVERIFY(!read->isEnabled() && !oldest->isEnabled() && !links->isEnabled());
+        QCOMPARE(route->textCursor().selectedText(), marked);
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QCOMPARE(route->textCursor().selectedText(), marked);
         QCOMPARE(rows->topLevelItemCount(), 1);
         QVERIFY(rows->currentItem() && rows->currentItem()->text(0) == "second" && read->isEnabled());
         QCOMPARE(route->toPlainText(), address);
@@ -6160,7 +6192,13 @@ private slots:
         QTest::keyClick(rows, Qt::Key_Return);
         QCOMPARE(modal(), list);
         refresh->click();
-        QVERIFY(!read->isEnabled() && !rows->isEnabled());
+        QVERIFY(!read->isEnabled() && rows->isEnabled());
+        rows->clearSelection();
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QVERIFY(!read->isEnabled() && !rows->currentItem());
+        rows->setCurrentItem(rows->topLevelItem(0));
+        refresh->click();
+        QVERIFY(!read->isEnabled());
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
         QVERIFY(read->isEnabled() && rows->currentItem());
         QCOMPARE(rows->currentItem()->text(0), doc);

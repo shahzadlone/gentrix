@@ -1390,7 +1390,7 @@ private:
         const auto selection = selected();
         const bool verified = !lookup && !selection.isEmpty() && !rows->currentItem()->data(0, UnverifiedQuestion).toBool();
         activation.cancel();
-        read->setEnabled(rows->isEnabled() && verified);
+        read->setEnabled(refresh->isEnabled() && verified);
         originTasks->setEnabled(read->isEnabled());
         if (!route)
             return;
@@ -1401,11 +1401,15 @@ private:
         route->setPlainText(item.isEmpty() ? QString() : rows->currentItem()->data(0, Qt::UserRole + 1).toString());
     }
 
-    void busy(bool active)
+    void busy(bool active, bool reading = false)
     {
-        rows->setEnabled(!active);
+        // Browsing an older snapshot is safe during a read. An attention
+        // edit still owns the selection until its result comes back.
+        const bool browse = !active || (reading && rows->topLevelItemCount());
         refresh->setEnabled(!active);
-        if (find) find->setEnabled(!active && rows->topLevelItemCount());
+        if (attention) attention->setEnabled(!active);
+        rows->setEnabled(browse);
+        if (find) find->setEnabled(browse && rows->topLevelItemCount());
         controls();
     }
 
@@ -1435,14 +1439,11 @@ private:
         delete std::exchange(lookup, nullptr);
         if (!opening && attention) attention->cancelSeek();
         const bool seeking = attention && attention->seekingOldest();
-        const auto original = selected();
-        const auto place = TreePlace::capture(rows);
-        busy(true);
-        displayed = {};
-        if (route) route->clear();
-        status->setText(inbox ? "Checking open questions across local Gents sessions…" : "Checking the session and open question metadata…");
+        busy(true, true);
+        status->setText(rows->topLevelItemCount() ? "Refreshing · Previous question list for reading only." :
+                        inbox ? "Checking open questions across local Gents sessions…" : "Checking the session and open question metadata…");
         const auto args = inbox ? QStringList{"gents", "inbox"} : QStringList{"gents", "questions", encoded(scope)};
-        fetch(this, args + guard, [this, original, opening, place, seeking](const QJsonObject &data) {
+        fetch(this, args + guard, [this, opening, seeking](const QJsonObject &data) {
             if ((!inbox && data["scope"] != scope) || !data["questions"].isArray())
                 return failed(data);
             if (inbox) {
@@ -1465,6 +1466,11 @@ private:
                     owner["sessionId"].toString().isEmpty() || (inbox && (owner["installation"] != installation || owner["nodeDid"] != node)))
                     return failed(data);
             }
+            // Capture the latest choice. Block the intermediate empty model
+            // so a surviving route keeps its own cursor and scroll position.
+            const auto original = selected();
+            const auto place = TreePlace::capture(rows);
+            QSignalBlocker block(rows);
             rows->clear();
             QTreeWidgetItem *match = nullptr;
             for (const auto &value : questions) {
@@ -1476,6 +1482,7 @@ private:
             }
             if (find) find->apply();
             rows->setCurrentItem(match);
+            block.unblock();
             if (attention)
                 attention->reload();
             busy(false);
