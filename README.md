@@ -768,6 +768,12 @@ Select a candidate and choose **Review as project…**. The original folder, mar
 
 Use `gentrix project-review PATH`, then `gentrix project-add PATH REVIEW` with the exact `review` value. `gentrix projects` lists saved IDs, full paths and availability. **Open shell** or `gentrix project-open PROJECT SPACE` is a separate launch. It checks the saved directory identity and opens the shell there, not at a replacement directory or at home. A missing root stays listed. Directory adoption requires a filesystem that reports creation time.
 
+If you moved a folder, select its **missing** or **changed** entry in **Projects → Repair path…**. Enter the new path to the original directory, choose **Review**, check both paths and select **Update path**. Gentrix checks device, inode and creation time. A copy, a symlink to the new path or another saved project’s path cannot replace the original. If the old path has been reused, the replacement is left alone.
+
+The project ID stays the same. Future project shells use the updated path in every local window. Repair does not move files, run setup, restart processes or change terminal control. Refresh other windows before using the new location. Recheck route matches and create a new draft at the new path rather than redirecting a kept draft.
+
+With a running desk, use `gentrix project-repair review PROJECT PATH --instance BOOT KEEPER`. Check `request.project.root` and `request.root`, then pass the exact `request` object on stdin to `gentrix project-repair apply REVIEW --instance BOOT KEEPER` using the returned `review` value. If the reply is lost, use `gentrix inspect OPERATION` with `request.operation`. A receipt records that update, not the current location; check `gentrix projects` before taking another action.
+
 Select an available root and choose **Inspect checkout…** (`gentrix checkout PROJECT_ID [--instance BOOT KEEPER]`) to read the branch or detached HEAD, base commit and Git directories. A new branch with no commit is marked unborn. Linked worktrees have separate metadata but share a repository. This reads only the selected root, never a parent checkout. It does not check for edits, run setup, fetch missing objects or create a worktree. Listing and saving projects do not run Git.
 
 Inspection uses `/usr/bin/git` (2.46 or newer) and `/usr/bin/timeout`. Use a main checkout or a registered linked worktree with owner-controlled Git directories. A symlinked `.git`, unsupported separate Git directory, missing object or inconsistent registration cannot be used as a verified base.

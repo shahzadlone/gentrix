@@ -42,6 +42,65 @@ pub fn add(client: &mut Client, path: &str, review: &str, options: &[String]) ->
     Ok(())
 }
 
+pub(super) fn repair(client: &mut Client, args: &[String]) -> io::Result<()> {
+    use sha2::{Digest, Sha256};
+    if !client.supports("project.relocate") {
+        return Err(io::Error::other("Unsupported"));
+    }
+    let token = |change: &ProjectRelocation| {
+        format!("{:x}", Sha256::digest(project::relocation_binding(change)))
+    };
+    let instance = client.instance();
+    match args {
+        [verb, id, path] if verb == "review" => {
+            let project = id.parse().map_err(io::Error::other)?;
+            let operation = Client::operation_id()?;
+            let root = source(path)?;
+            let action = Action::ReviewRelocation {
+                operation,
+                project,
+                root: root.clone(),
+            };
+            let Outcome::RelocationReview(change) = tabs::checked(client, action)? else {
+                return Err(invalid());
+            };
+            if change.operation != operation
+                || change.instance != instance
+                || change.project.id != project
+                || change.root != root
+                || !project::valid_relocation(&change)
+            {
+                return Err(invalid());
+            }
+            print_private(&serde_json::json!({"request":change, "review":token(&change)}))
+        }
+        [verb, review] if verb == "apply" => {
+            let change: Box<ProjectRelocation> = project_file::text_request()
+                .map_err(|reason| io::Error::other(format!("{reason:?}")))?;
+            if change.instance != instance
+                || !project::valid_relocation(&change)
+                || token(&change) != *review
+            {
+                return Err(io::Error::other("Stale"));
+            }
+            let operation = change.operation;
+            eprintln!(
+                "operation {operation} · If unknown, inspect this ID before taking any further action."
+            );
+            let Outcome::ProjectRelocated(receipt) =
+                tabs::checked(client, Action::RelocateProject(change))?
+            else {
+                return Err(io::Error::other("Unknown"));
+            };
+            if receipt.operation != operation || token(&receipt) != *review {
+                return Err(io::Error::other("Unknown"));
+            }
+            print_private(&receipt)
+        }
+        _ => Err(invalid()),
+    }
+}
+
 pub(super) fn catalog(client: &mut Client) -> io::Result<Vec<Project>> {
     let Outcome::Projects(projects) = tabs::checked(client, Action::Projects {})? else {
         return Err(invalid());

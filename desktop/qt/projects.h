@@ -95,4 +95,4 @@ struct ProjectVisit {
 };
 
 void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &instance,
-                  ProjectVisit visit, bool writable, std::function<void(QString)> openShell);
+                  ProjectVisit visit, bool writable, std::function<void(QString, QString)> openShell);

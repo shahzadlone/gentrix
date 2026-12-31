@@ -17,6 +17,17 @@ pub struct Project {
     pub identity: DirectoryIdentity,
 }
 
+/// The last catalog decision fences a move away and back to the same path.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectRelocation {
+    pub instance: Instance,
+    pub operation: OperationId,
+    pub previous: OperationId,
+    pub project: Project,
+    pub root: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ProjectReview {

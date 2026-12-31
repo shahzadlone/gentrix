@@ -25,6 +25,7 @@ pub(super) struct Storage {
     pub roots: Roots,
     pub head: Option<Revision>,
     pub projects: Vec<Project>,
+    pub project_heads: HashMap<ProjectId, OperationId>,
     pub links: history_link::Index,
     pub exits: exits::Ledger,
     pub rescues: journal::Rescues,
@@ -240,6 +241,7 @@ pub(super) fn open_at(
     let mut node_only = HashSet::new();
     let mut file_projects = HashSet::new();
     let mut projects = Vec::new();
+    let mut project_heads = HashMap::new();
     let mut rescues = journal::Rescues::new();
     let mut pending = Vec::new();
     let prior = checkpoint
@@ -293,7 +295,14 @@ pub(super) fn open_at(
                 }
                 Outcome::Adopted(p) => {
                     projects::check(&projects, &p).map_err(|_| damaged())?;
+                    project_heads.insert(p.id, operation);
                     projects.push(p);
+                }
+                Outcome::ProjectRelocated(change) => {
+                    let index = projects::move_index(&projects, &project_heads, &change)
+                        .map_err(|_| damaged())?;
+                    project_heads.insert(change.project.id, operation);
+                    projects[index].root = change.root;
                 }
                 Outcome::Refused(_) | Outcome::GentsReordered(_) | Outcome::FileCreated(_) => {
                     return Ok(());
@@ -313,7 +322,7 @@ pub(super) fn open_at(
                 }
                 _ => needs_checkpoint = true,
             }
-        } else if intent.adoption.is_some() || intent.history_link {
+        } else if intent.adoption.is_some() || intent.history_link || intent.relocation {
             return Err(damaged());
         } else {
             if Some(intent.instance) == prior
@@ -371,6 +380,7 @@ pub(super) fn open_at(
         },
         head: checkpoint.map(|c| c.serial),
         projects,
+        project_heads,
         rescues,
         pending,
         openings,

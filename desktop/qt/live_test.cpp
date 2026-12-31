@@ -21002,6 +21002,78 @@ private slots:
         QVERIFY(origin->isVisible() && origin->toPlainText().contains("private draft"));
     }
 
+    void repairProject()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1270, 725);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *projects = desk->findChild<QPushButton *>("projects");
+        QTRY_VERIFY(projects->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        projects->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        auto *list = dialog->findChild<QTreeWidget *>("projectList");
+        auto *repair = dialog->findChild<QPushButton *>("projectRepair");
+        auto *launch = dialog->findChild<QPushButton *>("projectOpen");
+        auto *path = dialog->findChild<QLineEdit *>("projectPath");
+        auto *review = dialog->findChild<QPushButton *>("projectReview");
+        auto *save = dialog->findChild<QPushButton *>("projectSave");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("projectPreview");
+        auto *state = dialog->findChild<QLabel *>("projectsStatus");
+        for (int pass : {0, 1, 2}) {
+            const auto from = panes[pass == 2 ? 3 : 2], to = panes[pass == 2 ? 2 : 3];
+            QTRY_VERIFY(list->topLevelItemCount() == 1 && list->topLevelItem(0)->text(2) == "missing");
+            list->setCurrentItem(list->topLevelItem(0));
+            QTRY_VERIFY(repair->isVisible() && repair->isEnabled() && !launch->isEnabled());
+            QTest::keyClick(repair, Qt::Key_Space);
+            QVERIFY(path->isVisible() && !save->isEnabled() && !dialog->findChild<QPushButton *>("projectDiscover")->isVisible());
+            path->setText(to);
+            review->click();
+            QTRY_VERIFY(save->isEnabled());
+            QVERIFY(preview->toPlainText().contains(from) && preview->toPlainText().contains(to)
+                    && preview->toPlainText().contains(panes[4]));
+            if (!pass) {
+                QTest::keyPress(save, Qt::Key_Space);
+                path->setText(from);
+                path->setText(to);
+                QTest::keyRelease(save, Qt::Key_Space);
+                QVERIFY(!save->isEnabled() && !holdClient(qApp, "project-repair"));
+                QTest::keyClick(dialog, Qt::Key_Escape);
+                continue;
+            }
+            if (pass == 1) {
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".repair.png", "PNG"));
+                save->click();
+                QTRY_VERIFY(launch->isEnabled() && list->currentItem());
+                QCOMPARE(list->currentItem()->text(1), to);
+                QCOMPARE(list->currentItem()->text(3), panes[4]);
+                QVERIFY(!repair->isVisible());
+                QVERIFY(QDir().rename(to, from));
+                dialog->findChild<QPushButton *>("projectsRefresh")->click();
+                continue;
+            }
+            save->click();
+            auto *child = holdClient(qApp, "project-repair");
+            QVERIFY(child && child->arguments().value(1) == "apply");
+            child->closeReadChannel(QProcess::StandardOutput);
+            QTRY_VERIFY(state->text().contains("Result unknown") && state->text().contains("gentrix inspect "));
+            QVERIFY(!save->isEnabled() && !review->isEnabled() && !path->isEnabled());
+            QTest::keyClick(dialog, Qt::Key_Escape);
+        }
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void discoverProjects()
     {
         auto desk = makeDesk({}, false);
@@ -25285,6 +25357,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "refreshProjects"});
     if (test.panes.size() == 4 && test.panes.first() == "--worktrees")
         return QTest::qExec(&test, QStringList{app.applicationName(), "registeredWorktrees"});
+    if (test.panes.size() == 5 && test.panes.first() == "--repair-project")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "repairProject"});
     if (test.panes.size() == 3 && test.panes.first() == "--discover-projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "discoverProjects"});
     if (test.panes.size() == 2 && test.panes.first() == "--projects")

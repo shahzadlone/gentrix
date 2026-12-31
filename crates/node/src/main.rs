@@ -37,6 +37,8 @@ struct Intent {
     gents_reorder: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     history_link: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    relocation: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file_create: Option<ProjectId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -56,6 +58,7 @@ impl Intent {
             transfer: false,
             gents_reorder: false,
             history_link: false,
+            relocation: false,
             file_create: None,
             adoption: None,
             rescue: None,
@@ -69,6 +72,7 @@ impl Intent {
             intent.transfer,
             intent.gents_reorder,
             intent.history_link,
+            intent.relocation,
             intent.file_create.is_some(),
             intent.adoption.is_some(),
             intent.rescue.is_some(),
@@ -83,6 +87,7 @@ impl Intent {
     fn for_keeper(&self) -> bool {
         !self.gents_reorder
             && !self.history_link
+            && !self.relocation
             && self.adoption.is_none()
             && self.file_create.is_none()
     }
@@ -114,6 +119,8 @@ enum Transaction {
     Pending,
     Adopt(OperationId, [u8; 32], Result<Project, Refusal>),
     Review(Box<ProjectReview>, DirectoryIdentity),
+    ReviewRelocation(OperationId, ProjectId, String),
+    Relocate(Box<ProjectRelocation>, Result<(), Refusal>),
     Projects,
     Inspect(OperationId),
     Saved,
@@ -148,6 +155,7 @@ fn lookup(
             || intent.transfer != expected.transfer
             || intent.gents_reorder != expected.gents_reorder
             || intent.history_link != expected.history_link
+            || intent.relocation != expected.relocation
             || intent.file_create != expected.file_create
             || intent.adoption != expected.adoption
         {
@@ -217,6 +225,19 @@ fn validate_receipt(result: &Outcome, intent: &Intent, operation: OperationId) -
                 if history_link::valid(link, operation, intent)
                     && gentrix_local::recovery_folder::valid(&link.entry)
                     && gentrix_local::recovery_folder::binding(link) == intent.digest =>
+            {
+                Ok(())
+            }
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        };
+    }
+    if intent.relocation {
+        return match result {
+            Outcome::ProjectRelocated(change)
+                if change.instance == intent.instance
+                    && change.operation == operation
+                    && gentrix_local::project::valid_relocation(change)
+                    && gentrix_local::project::relocation_binding(change) == intent.digest =>
             {
                 Ok(())
             }
@@ -377,6 +398,13 @@ fn transact(
         )))),
         Transaction::Pending => Ok(Decision::Known(Outcome::Pending(storage.pending.clone()))),
         Transaction::Projects => Ok(Decision::Known(Outcome::Projects(storage.projects.clone()))),
+        Transaction::ReviewRelocation(operation, project, root) => Ok(Decision::Known(
+            projects::review_move(storage, instance, operation, project, root)
+                .unwrap_or_else(Outcome::Refused),
+        )),
+        Transaction::Relocate(change, observed) => {
+            projects::relocate(storage, instance, change, observed)
+        }
         Transaction::Review(mut review, identity) => {
             review.existing = projects::existing(&storage.projects, &review.root, identity);
             Ok(Decision::Known(Outcome::ProjectReview(review)))
@@ -699,6 +727,22 @@ impl Writer {
             Action::ReviewProject { path } => {
                 let (review, identity) = gentrix_local::project::review(path)?;
                 return catalog_only(Transaction::Review(Box::new(review), identity));
+            }
+            Action::ReviewRelocation {
+                operation,
+                project,
+                root,
+            } => {
+                let outcome =
+                    catalog_only(Transaction::ReviewRelocation(operation, project, root))?;
+                if let Outcome::RelocationReview(change) = &outcome {
+                    projects::observe_move(change)?;
+                }
+                return Ok(outcome);
+            }
+            Action::RelocateProject(change) => {
+                let observed = projects::observe_move(&change);
+                return catalog_only(Transaction::Relocate(change, observed));
             }
             Action::AdoptProject { .. } => {
                 let hash = digest(&action);
@@ -1049,6 +1093,8 @@ fn main() -> io::Result<()> {
                         ..
                     }
                     | Action::CreateFile { .. }
+                    | Action::ReviewRelocation { .. }
+                    | Action::RelocateProject(_)
                     | Action::ReviewStop { .. }
                     | Action::ReviewEmergency(_)
                     | Action::EmergencyStop { .. }

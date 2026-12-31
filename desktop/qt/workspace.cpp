@@ -1898,9 +1898,9 @@ public:
             };
             const auto ticket = route.origin;
             openProjects(projects->window(), currentSpace, name, layout["instance"].toObject(), std::move(route),
-                !this->readOnly && !storageBlocked, [this, space = currentSpace, layout, ticket](const QString &project) {
+                !this->readOnly && !storageBlocked, [this, space = currentSpace, layout, ticket](const QString &project, const QString &root) {
                     if (currentLaunch(layout, space, ticket))
-                        allocate({"--project", project});
+                        allocate({"--project", project, root});
                     else {
                         notice->setText("The original desk changed. Review the project again. Nothing started.");
                         notice->show();

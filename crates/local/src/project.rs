@@ -132,6 +132,20 @@ pub fn state(project: &Project) -> &'static str {
     }
 }
 
+pub fn relocation_binding(request: &ProjectRelocation) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"gentrix.v1.project.relocate\0");
+    serde_json::to_writer(&mut hash, request).unwrap();
+    hash.finalize().into()
+}
+
+pub fn valid_relocation(request: &ProjectRelocation) -> bool {
+    request.operation != request.previous
+        && request.root != request.project.root
+        && valid_record(&request.project)
+        && valid_directory(&request.root, request.project.identity)
+}
+
 pub fn fingerprint(project: &Project) -> [u8; 32] {
     Sha256::digest(serde_json::to_vec(project).unwrap()).into()
 }

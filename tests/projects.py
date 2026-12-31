@@ -1327,6 +1327,141 @@ class Projects(LocalDesk):
         self.assertEqual(self.cli('capture', origin), 'draft-kept')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def repair_review(self, project, root, failure=None):
+        owner = self.layout()['instance']
+        result = self.cli('project-repair', 'review', project, root, '--instance', owner['boot'], owner['keeper'], failure=failure)
+        if not failure:
+            return json.loads(result)
+
+    def repair_apply(self, plan, failure=None):
+        request = plan['request']
+        owner = request['instance']
+        result = self.cli('project-repair', 'apply', plan['review'], '--instance', owner['boot'], owner['keeper'],
+                          data=json.dumps(request).encode(), failure=failure)
+        if not failure:
+            return json.loads(result)
+
+    def test_repair_preserves_running_shell_but_not_old_launch_draft_or_route_approval(self):
+        root = self.root / 'before'
+        root.mkdir()
+        project = self.add(root)
+        source = EXAMPLE.read_bytes().replace(b'"studio"', b'"local"')
+        profile = json.loads(self.cli('config', 'plan', '-', data=source))
+        self.cli('config', 'apply', '-', profile['plan'], data=source)
+        match = json.loads(self.cli('route', 'review', 'atlas', project))
+        self.cli('route', 'bind', 'atlas', project, match['review'])
+        pane = self.cli('project-open', project, self.layout()['space'], '--operation', OP)
+        before = self.layout()
+        job = self.status(pane)
+        draft = dict(folder=None, name='private', text='old approval')
+        write = self.create_request(project, draft)
+        self.assertEqual(write['root'], str(root))
+        moved = root.rename(self.root / 'after $ move')
+        root.mkdir()
+        (root / 'unrelated').write_text('untouched')
+        plan = self.repair_review(project, moved)
+        request = plan['request']
+        self.assertEqual((request['project']['id'], request['project']['root'], request['root']),
+                         (project, str(root), str(moved)))
+        self.assertEqual(self.projects()[0]['state'], 'changed')
+        self.cli('inspect', request['operation'], failure='Missing')
+        for change in [dict(root=str(root)), dict(operation=OP), dict(previous=OP)]:
+            self.repair_apply(dict(plan, request=dict(request, **change)), 'Stale')
+        self.assertEqual(self.repair_apply(plan), request)
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(self.status(pane)['grants'], job['grants'])
+        self.assertEqual(self.status(pane)['pid'], job['pid'])
+        self.assertEqual(json.loads(self.cli('inspect', OP))['opened'], job['target'])
+        self.assertEqual(json.loads(self.cli('address', pane))['project'], project)
+        self.assertEqual(json.loads(self.cli('route'))['routes'][0]['state'], 'review required')
+        self.create_request(project, draft, write, 'Stale')
+        self.assertEqual(self.create_request(project, draft)['root'], str(moved))
+        self.assertEqual(list(moved.iterdir()), [])
+        self.assertEqual((root / 'unrelated').read_text(), 'untouched')
+        owner = before['instance']
+        start = ('allocate', owner['boot'], owner['keeper'], before['space'], before['revision'], '--project', project)
+        self.cli(*start, root, failure='Stale')
+        self.assertFalse(json.loads(self.cli('reminders'))['reminders'])
+        self.assertEqual(self.layout(), before)
+        second = json.loads(self.cli(*start, moved))['target']['pane']
+        self.assertEqual(os.readlink(f"/proc/{self.status(second)['pid']}/cwd"), str(moved))
+        self.restart()
+        self.assertEqual(self.status(pane)['pid'], job['pid'])
+        self.assertEqual(self.projects(), [dict(id=project, root=str(moved), name=moved.name, state='available')])
+        self.restart(cold=True)
+        self.assertEqual(json.loads(self.cli('inspect', request['operation']))['project_relocated'], request)
+        self.repair_apply(plan, 'Stale')
+        self.assertEqual(self.projects()[0]['root'], str(moved))
+        self.assertFalse(json.loads(self.cli('list')))
+
+    def test_repair_refuses_alias_replacement_conflicting_name_and_old_review_after_rename_back(self):
+        root, alias, occupied = (self.root / n for n in ('original', 'link', 'taken'))
+        root.mkdir()
+        occupied.mkdir()
+        project = self.add(root)
+        self.add(occupied)
+        self.repair_review(project, occupied, 'Conflict')
+        self.repair_review(project, self.root, 'Conflict')
+        occupied.rename(self.root / 'other')
+        root.rename(occupied)
+        self.repair_review(project, occupied, 'Conflict')
+        moved = occupied.rename(self.root / 'renamed')
+        alias.symlink_to(moved)
+        self.repair_review(project, alias, 'Stale')
+        self.repair_review(project, self.root, 'Stale')
+        stale = self.repair_review(project, moved)
+        temporary = moved.rename(self.root / 'temporary')
+        moved.mkdir()
+        self.repair_apply(stale, 'Stale')
+        moved.rmdir()
+        moved.symlink_to(temporary)
+        self.repair_apply(stale, 'Stale')
+        moved.unlink()
+        temporary.rename(moved)
+        plans = [self.repair_review(project, moved) for _ in range(2)]
+        def race(plan):
+            owner = plan['request']['instance']
+            return sp.run([BIN / 'gentrix', 'project-repair', 'apply', plan['review'], '--instance', owner['boot'], owner['keeper']],
+                          cwd=self.root, env=self.env, input=json.dumps(plan['request']), capture_output=True, text=True, timeout=10)
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(race, plans))
+        self.assertEqual(sum(r.returncode == 0 for r in results), 1)
+        self.assertIn('Stale', next(r.stderr for r in results if r.returncode))
+        winner = plans[next(i for i, r in enumerate(results) if not r.returncode)]
+        moved.rename(root)
+        self.assertEqual(self.repair_apply(winner), winner['request'])
+        back = self.repair_review(project, root)
+        self.assertEqual(back['request']['previous'], winner['request']['operation'])
+        self.repair_apply(back)
+        self.restart()
+        root.rename(moved)
+        self.repair_apply(stale, 'Stale')
+        self.assertEqual(self.repair_apply(winner), winner['request'])
+        self.assertEqual(self.projects()[0]['root'], str(root))
+        self.cli('inspect', stale['request']['operation'], failure='Missing')
+        self.restart(cold=True)
+        self.assertEqual(self.projects()[0]['state'], 'missing')
+        self.assertEqual(self.repair_review(project, moved)['request']['previous'], back['request']['operation'])
+        self.assertFalse(json.loads(self.cli('list')))
+
+    def test_repair_dialog_revokes_old_choices_and_lost_replies_without_launching(self):
+        root = self.root / 'old checkout'
+        root.mkdir()
+        project = self.add(root)
+        moved = root.rename(self.root / 'moved checkout')
+        origin = self.cli('open', '--', '/bin/cat')
+        before = self.layout()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--repair-project', origin, root, moved, project],
+               env=env, cwd=self.root, timeout=30, check=True)
+        self.assertEqual(self.projects(), [dict(id=project, root=str(root), name=root.name, state='available')])
+        self.assertEqual(list(root.iterdir()), [])
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
     def test_review_adopt_alias_duplicate_names_and_durable_catalog(self):
         initial = self.layout()
         first = self.root / 'one/work'

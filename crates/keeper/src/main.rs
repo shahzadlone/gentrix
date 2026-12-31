@@ -328,6 +328,8 @@ impl Keeper {
             | Action::GentsTools(_)
             | Action::Projects {}
             | Action::ReviewProject { .. }
+            | Action::ReviewRelocation { .. }
+            | Action::RelocateProject(_)
             | Action::CreateFile { .. }
             | Action::AdoptProject { .. } => return Err(Refusal::Unsupported),
             Action::ViewportCache {} => return Ok(Outcome::ViewportCache(viewport::usage())),

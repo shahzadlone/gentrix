@@ -666,6 +666,12 @@ pub enum Action {
         review: String,
     },
     Projects {},
+    ReviewRelocation {
+        operation: OperationId,
+        project: ProjectId,
+        root: String,
+    },
+    RelocateProject(Box<ProjectRelocation>),
     OpenProject {
         launch: Launch,
         space: SpaceId,
@@ -878,11 +884,15 @@ pub enum Outcome {
         operation: OperationId,
         instance: Instance,
         project: ProjectId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        root: Option<String>,
         review: String,
     },
     FileCreated(Box<FileCreated>),
     Adopted(Project),
     Projects(Vec<Project>),
+    RelocationReview(Box<ProjectRelocation>),
+    ProjectRelocated(Box<ProjectRelocation>),
     CreatedSpace(CreatedSpace),
     Tabs {
         layout: Layout,

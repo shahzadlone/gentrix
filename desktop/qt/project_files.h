@@ -449,7 +449,7 @@ private:
             if (key.isEmpty()) {
                 rawRoot = data["root"].toString();
                 root = visibleMessage(rawRoot);
-                if (drafts) drafts->bind(this, guard, id, root);
+                if (drafts) drafts->bind(this, guard, id, rawRoot);
                 describeRoot();
             }
             const bool advance = more && tree->currentItem() == pending;

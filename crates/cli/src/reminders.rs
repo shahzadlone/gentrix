@@ -476,7 +476,7 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
             directory.verify(&layout, space, &shell(), token)?;
             (directory.placement, None, Some(directory))
         }
-        [flag, id] if flag == "--project" => {
+        [flag, id] | [flag, id, _] if flag == "--project" => {
             (None, Some(id.parse().map_err(io::Error::other)?), None)
         }
         [pane, side, expected] => {
@@ -494,6 +494,14 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
         .map(|id| projects::resolve(client, id))
         .transpose()?;
     if let Some(root) = &binding {
+        if let [flag, _, expected] = rest
+            && flag == "--project"
+            && *expected != root.root
+        {
+            return Err(io::Error::other(
+                "Stale: project moved. Review the new path before starting a shell.",
+            ));
+        }
         launch.cwd.clone_from(&root.root);
     }
     dispatch(

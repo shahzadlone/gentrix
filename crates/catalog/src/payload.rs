@@ -4,7 +4,7 @@ use std::fmt;
 use std::io::{self, Error, ErrorKind};
 
 pub(super) fn validate(text: &str) -> io::Result<()> {
-    validate_object(text, 16 * 1024)
+    validate_object(text, super::MAX_PAYLOAD)
 }
 
 pub(super) fn validate_object(text: &str, max: usize) -> io::Result<()> {

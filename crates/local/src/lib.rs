@@ -409,6 +409,7 @@ fn node_only(name: &str) -> bool {
             | "storage.footprint"
             | "storage.stage"
             | "files.create"
+            | "project.relocate"
             | "gents.runtime"
             | "gents.read"
             | "gents.link"
@@ -461,6 +462,7 @@ fn method(action: &Action) -> &'static str {
         Action::Allocation { .. } => "operation.finish",
         Action::Projects {} | Action::ReviewProject { .. } => "project.inspect",
         Action::AdoptProject { .. } => "project.adopt",
+        Action::ReviewRelocation { .. } | Action::RelocateProject(_) => "project.relocate",
         Action::CreateFile { .. } => "files.create",
         Action::OpenProject { .. } | Action::SplitProject { .. } => "project.open",
         Action::OpenIn { .. } => "space.open",
@@ -858,6 +860,11 @@ impl Channel {
                 _ => (),
             }
         }
+        if let Outcome::FileCreateReview { root, .. } = &mut outcome
+            && !self.methods.iter().any(|m| m == "project.relocate")
+        {
+            *root = None;
+        }
         if !self.methods.iter().any(|m| m == "project.inspect") {
             // Prior clients can navigate by task without knowing its optional
             // launch provenance. Do not disclose catalog paths via inspect.
@@ -1023,6 +1030,9 @@ impl Channel {
             Outcome::SavedFolder(_) => !supports("layout.folder") || !self.review_client()?,
             Outcome::GentsReordered(_) => !supports("gents.reorder") || !self.review_client()?,
             Outcome::FileCreated(_) => !supports("files.create") || !self.review_client()?,
+            Outcome::ProjectRelocated(_) | Outcome::RelocationReview(_) => {
+                !supports("project.relocate") || !self.review_client()?
+            }
             Outcome::TransferredPane(_) => !supports("pane.transfer"),
             Outcome::MovedTabs(_) => !supports("tab.move_many"),
             Outcome::ParkedTabs(_) => !supports("tab.park_many"),

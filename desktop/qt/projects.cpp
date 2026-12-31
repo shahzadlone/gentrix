@@ -118,7 +118,7 @@ public:
 class ProjectsDialog final : public QDialog {
 public:
     ProjectsDialog(QWidget *parent, const QString &space, const QString &spaceName,
-                   const QJsonObject &instance, ProjectVisit visit, bool writable, std::function<void(QString)> openShell)
+                   const QJsonObject &instance, ProjectVisit visit, bool writable, std::function<void(QString, QString)> openShell)
         : QDialog(parent), space(space), writable(writable),
           guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}
     {
@@ -186,6 +186,7 @@ public:
         auto *row = new QHBoxLayout;
         row->addWidget(add);
         row->addWidget(refresh);
+        row->addWidget(repair);
         row->addWidget(checkout);
         row->addWidget(worktrees);
         row->addStretch();
@@ -204,6 +205,15 @@ public:
         activation.bind(checkout, [this] { inspectCheckout(); });
         activation.bind(worktrees, [this] { listWorktrees(); });
         connect(list, &QTreeWidget::itemSelectionChanged, this, &ProjectsDialog::selectionChanged);
+        activation.bind(repair, [this] {
+            repairId = selectedId();
+            if (!validId(repairId)) return;
+            oldRoot = list->currentItem()->text(1);
+            setAdding(true);
+            path->clear();
+            invalidateReview();
+            path->setFocus();
+        });
         activation.bind(add, [this] {
             setAdding(true);
             path->clear();
@@ -227,7 +237,9 @@ public:
         connect(list, &QTreeWidget::currentItemChanged, this, &ProjectsDialog::selectionChanged);
         activation.bind(launch, [this, openShell = std::move(openShell)] {
             const auto project = selectedId();
-            if (validId(project) && acceptLayer(this)) openShell(project);
+            if (!validId(project)) return;
+            const auto root = list->currentItem()->text(1);
+            if (acceptLayer(this)) openShell(project, root);
         });
         setAdding(false);
         cancel->setFocus();
@@ -703,7 +715,16 @@ private:
     void setAdding(bool adding)
     {
         activation.cancel();
-        setWindowTitle(adding ? "Add project" : "Projects");
+        if (!adding) {
+            repairId.clear();
+            oldRoot.clear();
+            relocation = {};
+        }
+        const bool moving = !repairId.isEmpty();
+        setWindowTitle(moving ? "Repair project path" : adding ? "Add project" : "Projects");
+        save->setText(moving ? "Update path" : "Save project");
+        repair->hide();
+        discover->setVisible(!moving);
         launch->setEnabled(false);
         save->setEnabled(false);
         pages->setCurrentIndex(adding ? 1 : 0);
@@ -743,6 +764,9 @@ private:
         const auto project = selectedId();
         const bool selected = !project.isEmpty();
         const bool available = selected && list->currentItem()->text(2) == "available";
+        const bool moved = selected && !available && list->currentItem()->text(2) != "unavailable";
+        repair->setVisible(writable && moved && pages->currentWidget() != form);
+        repair->setEnabled(writable && moved);
         launch->setEnabled(writable && validId(space) && available);
         launch->setAccessibleDescription({});
         launch->setToolTip({});
@@ -753,9 +777,10 @@ private:
         else if (!selected)
             status->setText(list->topLevelItemCount() ? "Select a project to open a shell."
                                                       : "No projects yet. Add an existing directory.");
+        else if (moved)
+            status->setText("Root is " + list->currentItem()->text(2) + ". If the original directory moved, choose Repair path. A copy cannot replace it.");
         else if (!available)
-            status->setText("Root is " + list->currentItem()->text(2) + ". Restore the original directory and refresh. "
-                            "No other directory will be used.");
+            status->setText("Root unavailable. Check access to the original directory and refresh.");
         else {
             // The catalog and pane list scroll independently. The visible
             // pane preview need not be the destination of Open shell.
@@ -797,7 +822,7 @@ private:
         if (!originals->freeze()) return load(selectedId());
         activation.cancel();
         catalogAvailable = false;
-        for (auto *button : {refresh, add, launch, checkout, worktrees}) button->setEnabled(false);
+        for (auto *button : {refresh, add, launch, checkout, worktrees, repair}) button->setEnabled(false);
         launch->setAccessibleDescription({});
         launch->setToolTip({});
         status->setText("Refreshing projects and original panes · Showing the previous list…");
@@ -833,6 +858,7 @@ private:
         catalogAvailable = false;
         originals->reset();
         list->clear();
+        repair->hide();
         launch->setEnabled(false);
         checkout->setEnabled(false);
         worktrees->setEnabled(false);
@@ -866,11 +892,17 @@ private:
             std::exchange(active, nullptr)->kill();
         reviewedPath.clear();
         digest.clear();
+        relocation = {};
         preview->clear();
         save->setEnabled(false);
         review->setEnabled(!path->text().isEmpty() && !path->text().contains(QChar::Null));
-        discover->setEnabled(writable && review->isEnabled());
-        status->setText("Review the directory before saving.");
+        discover->setEnabled(writable && repairId.isEmpty() && review->isEnabled());
+        if (repairId.isEmpty()) {
+            status->setText("Review the directory before saving.");
+        } else {
+            preview->setPlainText("Project: " + repairId + "\nSaved path: " + visibleMessage(oldRoot));
+            status->setText("Enter the original directory’s new path, not a link or a copy.");
+        }
     }
 
     void reviewPath()
@@ -879,6 +911,32 @@ private:
         review->setEnabled(false);
         status->setText("Checking the directory…");
         const auto source = absoluteInput();
+        if (!repairId.isEmpty()) {
+            run({"project-repair", "review", repairId, source}, [this, source](const Reply &reply) {
+                review->setEnabled(true);
+                const auto data = QJsonDocument::fromJson(reply.output).object();
+                const auto request = data["request"].toObject(), project = request["project"].toObject();
+                const auto owner = request["instance"].toObject();
+                const auto root = request["root"].toString(), token = data["review"].toString();
+                static const QRegularExpression hash("\\A[0-9a-f]{64}\\z");
+                if (!reply.success || project["id"] != repairId || project["root"] != oldRoot || root == oldRoot
+                    || !root.startsWith('/') || components(root) != components(source) || root != QDir::cleanPath(root)
+                    || owner["boot"] != guard[1] || owner["keeper"] != guard[2] || !validId(request["operation"].toString())
+                    || !validId(request["previous"].toString()) || !hash.match(token).hasMatch()) {
+                    status->setText("Cannot verify this move. Check the original directory and refresh Projects.\n" + reply.detail);
+                    return;
+                }
+                relocation = request;
+                digest = token;
+                preview->setPlainText("Project: " + repairId + "\nSaved path: " + visibleMessage(oldRoot)
+                    + "\nNew path: " + visibleMessage(root) + "\n\nSame directory verified by device, inode and creation time."
+                      "\nThis updates the catalog for all local windows. Future project shells use the new path."
+                      "\nRunning jobs and files stay where they are. Old drafts and route matches are not redirected.");
+                status->setText("Review both paths before updating the catalog.");
+                save->setEnabled(true);
+            });
+            return;
+        }
         run({"project-review", source}, [this, source](const Reply &reply) {
             review->setEnabled(true);
             presentReview(source, reply.success ? QJsonDocument::fromJson(reply.output).object() : QJsonObject(), reply.detail);
@@ -914,6 +972,29 @@ private:
         pages->setEnabled(false);
         for (auto *action : {add, refresh, cancel, launch, save})
             action->setEnabled(false);
+        if (!repairId.isEmpty()) {
+            status->setText("Updating the project path…");
+            run({"project-repair", "apply", digest}, [this](const Reply &reply) {
+                pending = false;
+                cancel->setEnabled(true);
+                cancel->setFocus();
+                if (reply.success && QJsonDocument::fromJson(reply.output).object() == relocation) {
+                    const auto id = repairId;
+                    pages->setEnabled(true);
+                    setAdding(false);
+                    load(id, "Path updated · Project ID: " + id + "\n");
+                } else if (!reply.refusal.isEmpty()) {
+                    pages->setEnabled(true);
+                    invalidateReview();
+                    status->setText("Path update refused. Check both paths and review again.\n" + reply.detail);
+                } else {
+                    cancel->setText("Close");
+                    status->setText("Result unknown. Do not repeat the update. Check the original operation:\ngentrix inspect "
+                        + relocation["operation"].toString() + " " + guard.join(' '));
+                }
+            }, QJsonDocument(relocation).toJson(QJsonDocument::Compact));
+            return;
+        }
         status->setText("Saving the project…");
         run({"project-add", reviewedPath, digest}, [this](const Reply &reply) {
             pending = false;
@@ -940,7 +1021,7 @@ private:
         });
     }
 
-    void run(const QStringList &args, std::function<void(const Reply &)> receive)
+    void run(const QStringList &args, std::function<void(const Reply &)> receive, const QByteArray &input = {})
     {
         // The application owns cancelled readers so closing the dialog never waits on a child.
         auto *proc = new QProcess(QCoreApplication::instance());
@@ -949,7 +1030,7 @@ private:
         errors.clear();
         incomplete = false;
         proc->setWorkingDirectory(QDir::homePath());
-        proc->setStandardInputFile(QProcess::nullDevice());
+        if (input.isEmpty()) proc->setStandardInputFile(QProcess::nullDevice());
         connect(this, &QObject::destroyed, proc, &QProcess::kill);
         const auto collect = [this, proc] {
             if (active != proc)
@@ -992,6 +1073,10 @@ private:
         });
         QTimer::singleShot(10000, proc, &QProcess::kill);
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args + guard);
+        if (!input.isEmpty()) {
+            proc->write(input);
+            proc->closeWriteChannel();
+        }
     }
 
     const QString space;
@@ -1006,6 +1091,7 @@ private:
     QLabel *status = note({});
     QPushButton *refresh = button("projectsRefresh", "Refresh");
     QPushButton *add = button("projectAdd", "Add project");
+    QPushButton *repair = button("projectRepair", "Repair path…");
     QPushButton *discover = button("projectDiscover", "Find checkouts…");
     QPushButton *review = button("projectReview", "Review");
     QPushButton *save = button("projectSave", "Save project");
@@ -1015,6 +1101,8 @@ private:
     ButtonActivation activation{this};
     QPushButton *cancel = button("projectsClose", "Close");
     QString reviewedPath, digest;
+    QString repairId, oldRoot;
+    QJsonObject relocation;
     QProcess *active = nullptr;
     QByteArray output, errors;
     bool incomplete = false;
@@ -1336,7 +1424,7 @@ void ProjectInspector::refresh()
 }
 
 void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &instance,
-                  ProjectVisit visit, bool writable, std::function<void(QString)> openShell)
+                  ProjectVisit visit, bool writable, std::function<void(QString, QString)> openShell)
 {
     new ProjectsDialog(parent, space, spaceName, instance, std::move(visit), writable, std::move(openShell));
 }

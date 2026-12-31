@@ -110,6 +110,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['gents.reorder']['blocked'])
         self.assertTrue(methods['gents.origin']['blocked'])
         self.assertTrue(methods['files.create']['blocked'])
+        self.assertTrue(methods['project.relocate']['blocked'])
         self.assertFalse(methods['gents.queue']['blocked'])
         self.assertFalse(methods['gents.updates']['blocked'])
         self.assertFalse(methods['gents.runtime']['blocked'])
@@ -1128,6 +1129,27 @@ os.read(0, 1)
         for client in [self.connect(['run.inspect']), rpc]:
             self.assertEqual(client(inspect=dict(operation=op)), {'refused': 'unsupported'})
         self.assertEqual((root / 'one').read_text(), 'private')
+
+    def test_project_repair_requires_negotiation_and_does_not_leak_paths_via_inspect(self):
+        root = self.root / 'saved'
+        root.mkdir()
+        project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+        moved = root.rename(self.root / 'moved')
+        owner = self.events()['snapshot']['layout']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        args = dict(operation=OP, project=project, root=str(moved))
+        with self.assertRaises(EOFError):
+            self.connect(['project.inspect'])(review_relocation=args)
+        rpc = self.connect(['project.relocate', 'run.inspect'])
+        self.assertEqual(rpc(review_relocation=args), {'refused': 'denied'})
+        plan = json.loads(self.cli('project-repair', 'review', project, moved, *guard))
+        self.assertEqual(rpc(relocate_project=plan['request']), {'refused': 'denied'})
+        op = plan['request']['operation']
+        self.cli('inspect', op, failure='Missing')
+        self.cli('project-repair', 'apply', plan['review'], *guard, data=json.dumps(plan['request']).encode())
+        for client in [self.connect(['run.inspect', 'project.inspect']), rpc]:
+            self.assertEqual(client(inspect=dict(operation=op)), {'refused': 'unsupported'})
+        self.assertEqual(json.loads(self.cli('inspect', op))['project_relocated'], plan['request'])
 
     def test_project_launch_requires_exact_catalog_record_and_preserves_old_clients(self):
         root = self.root / 'adopted'

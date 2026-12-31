@@ -8,6 +8,7 @@ struct Review {
     instance: Instance,
     operation: OperationId,
     project: ProjectId,
+    root: String,
     path: String,
     bytes: Revision,
     review: String,
@@ -89,12 +90,22 @@ pub(super) fn run(client: &mut Client, id: &str, mode: Mode<'_>) -> io::Result<(
             instance: owner,
             operation: op,
             project: scope,
+            root,
             review,
         } if binding.is_none() && owner == instance && op == operation && scope == project => {
+            let root = match root {
+                Some(root) => root,
+                // Older nodes have immutable project paths.
+                None if !client.supports("project.relocate") => {
+                    projects::resolve(client, project)?.root
+                }
+                None => return Err(invalid()),
+            };
             print_private(&Review {
                 instance,
                 operation,
                 project,
+                root,
                 path: STANDARD.encode(relative),
                 bytes,
                 review,

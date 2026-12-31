@@ -37,7 +37,7 @@ public:
         destination->setReadOnly(true);
         destination->setTabChangesFocus(true);
         destination->setFixedHeight(4 * destination->fontMetrics().lineSpacing() + 12);
-        destination->setPlainText("Local · " + QSysInfo::machineHostName() + "\nProject: " + root +
+        destination->setPlainText("Local · " + QSysInfo::machineHostName() + "\nProject: " + visibleMessage(root) +
                                   "\nFolder: " + (directory.isEmpty() ? "Project root" : directory));
         box->addWidget(destination);
         auto *label = new QLabel("File &name");
@@ -280,7 +280,11 @@ private:
         fetch(check, QStringList{"files-create-review", id} + guard, [this](const QJsonObject &data) {
             std::exchange(check, nullptr)->deleteLater();
             static const QRegularExpression identity("\\A(?!0{32})[0-9a-f]{32}\\z"), digest("\\A[0-9a-f]{64}\\z");
-            if (data.size() != 6 || !sameDesk(data) || data["path"] != path || data["bytes"] != QString::number(bytes) ||
+            if (data.contains("root") && data["root"] != root) {
+                refused({{"refused", "stale"}});
+                return;
+            }
+            if (data.size() != 7 || data["root"] != root || !sameDesk(data) || data["path"] != path || data["bytes"] != QString::number(bytes) ||
                 !identity.match(data["operation"].toString()).hasMatch() || !digest.match(data["review"].toString()).hasMatch()) {
                 refused(data);
                 return;

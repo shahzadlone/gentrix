@@ -113,6 +113,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix map bind ENTRY REV terminal TASK TARGET_JSON REVIEW | map bind ENTRY REV gents SPACE SCOPE_JSON REVIEW\n\
   gentrix map resolve ENTRY REV  (review, bind and resolve accept --instance BOOT KEEPER)\n\
   gentrix project-add PATH REVIEW [--operation ID] [--instance BOOT KEEPER]\n\
+  gentrix project-repair review PROJECT PATH --instance BOOT KEEPER\n\
+  gentrix project-repair apply REVIEW --instance BOOT KEEPER  (request JSON on stdin; same moved directory only)\n\
   gentrix project-open PROJECT_ID SPACE_ID [--operation ID] [DISPLAY]\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   gentrix managed HIGH_MIB MAX_MIB SWAP_MIB [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] -- /absolute/program [ARGS...]\n\
@@ -198,7 +200,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix reminders [count | dismiss OPERATION BOOT KEEPER]\n\
   gentrix finish-review OPERATION [--cwd PATH] | finish OPERATION REVIEW [--cwd PATH]  (original unreserved shell request only)\n\
   gentrix directory-review SPACE [PANE SIDE TAB_REV] FOLDER [--instance BOOT KEEPER]\n\
-  gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [--project ID | FOLDER --review TOKEN | PANE SIDE TAB_REV [FOLDER --review TOKEN]]\n\
+  gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [--project ID [ROOT] | FOLDER --review TOKEN | PANE SIDE TAB_REV [FOLDER --review TOKEN]]\n\
       FOLDER = --cwd PATH or --from task:ID --target JSON (for splits: the exact non-project anchor)\n\
   gentrix browse [QUERY] [--instance BOOT KEEPER]  (read-only task browser; Ctrl+] returns from preview)\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
@@ -494,6 +496,7 @@ fn run() -> io::Result<()> {
             | "checkout"
             | "project-review"
             | "project-discover"
+            | "project-repair"
             | "project-add"
             | "processes"
             | "resources"
@@ -946,6 +949,7 @@ fn run() -> io::Result<()> {
         ("worktree-review", [id, pin]) => checkout::worktrees::run(&mut client, id, Some(pin))?,
         ("route", args) => config::routes::run(&mut client, args)?,
         ("project-review", [path]) => projects::review(&mut client, path)?,
+        ("project-repair", args) if expected.is_some() => projects::repair(&mut client, args)?,
         ("project-discover", [path, options @ ..]) => {
             projects::discover::run(&mut client, path, options)?
         }

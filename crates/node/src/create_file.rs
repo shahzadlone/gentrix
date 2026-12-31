@@ -80,6 +80,7 @@ pub(super) fn run(
                 instance,
                 operation,
                 project,
+                root: Some(saved.root),
                 review,
             }),
             Decision::Known(known) => Ok(known),

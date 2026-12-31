@@ -894,6 +894,93 @@ fn reorder_decisions_survive_without_a_checkpoint_or_the_original_keeper() {
 }
 
 #[test]
+fn relocation_requires_a_complete_bound_receipt_and_an_unbroken_project_history() {
+    let instance = parked().1.instance;
+    for case in [
+        "pending",
+        "mixed",
+        "unbound",
+        "wrong key",
+        "wrong prior",
+        "wrong root",
+        "duplicate root",
+    ] {
+        let dir = Temp::new();
+        let mut storage = dir.open(instance);
+        let (review, identity) =
+            gentrix_local::project::review(dir.0.to_string_lossy().into_owned()).unwrap();
+        let project = Project {
+            id: ProjectId::new(23).unwrap(),
+            root: review.root,
+            identity,
+        };
+        assert!(matches!(
+            known(
+                &mut storage,
+                instance,
+                Transaction::Adopt(op(1), [1; 32], Ok(project.clone()))
+            ),
+            Outcome::Adopted(_)
+        ));
+        let mut change = Box::new(ProjectRelocation {
+            instance,
+            operation: op(3),
+            previous: op(1),
+            project,
+            root: "/moved".into(),
+        });
+        match case {
+            "wrong key" => change.operation = op(4),
+            "wrong prior" => change.previous = op(2),
+            "wrong root" => change.project.root = "/substituted".into(),
+            "duplicate root" => {
+                let other = Project {
+                    id: ProjectId::new(24).unwrap(),
+                    root: change.root.clone(),
+                    identity: DirectoryIdentity {
+                        inode: Revision(identity.inode.0 + 1),
+                        ..identity
+                    },
+                };
+                assert!(matches!(
+                    known(
+                        &mut storage,
+                        instance,
+                        Transaction::Adopt(op(2), [2; 32], Ok(other))
+                    ),
+                    Outcome::Adopted(_)
+                ));
+            }
+            _ => (),
+        }
+        let intent = serde_json::to_string(&Intent {
+            relocation: true,
+            transfer: case == "mixed",
+            ..Intent::new(
+                instance,
+                gentrix_local::project::relocation_binding(&change),
+            )
+        })
+        .unwrap();
+        if case == "unbound" {
+            change.root = "/different".into();
+        }
+        let key = op(3).to_string();
+        if case == "pending" {
+            assert!(storage.db.reserve(&key, &intent).unwrap());
+        } else {
+            let receipt = serde_json::to_string(&Outcome::ProjectRelocated(change)).unwrap();
+            assert!(storage.db.decide(&key, &intent, &receipt).unwrap());
+        }
+        drop(storage);
+        assert!(
+            matches!(admission::open_at(dir.0.clone(), instance, vec![]), Err(e) if e.kind() == io::ErrorKind::InvalidData),
+            "{case}"
+        );
+    }
+}
+
+#[test]
 fn reopen_rejects_mixed_intents_and_unbound_or_ambiguous_native_receipts() {
     let (layout, request) = parked();
     let instance = request.instance;
