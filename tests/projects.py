@@ -1856,6 +1856,30 @@ class Projects(LocalDesk):
         self.assertTrue(held['results'][0]['parked'])
         self.assertFalse(search('absent')['emptySpaces'])
 
+    def test_search_words_rank_after_whole_phrases_and_stay_on_one_destination(self):
+        group = self.cli('space-new', 'Northern staging')
+        vacant = self.cli('space-new', 'Eastern release bench')
+        def launch(label, *opts):
+            return self.cli('open', '--purpose', label, *opts, '--', '/bin/cat')
+        scattered = launch('Release candidate', '--space', group)
+        other = launch('Staging local release')
+        substring = launch('Test release staging now')
+        prefix = launch('Release staging two')
+        exact = launch('Release staging')
+        def results(query):
+            return json.loads(self.cli('search', query))
+        def ordered(query):
+            return [r['target']['pane'] for r in results(query)['results']]
+        self.assertEqual(ordered('RELEASE staging'), [exact, prefix, substring, scattered, other])
+        self.assertEqual(ordered('name:sTaG\t  didATE'), [scattered])
+        self.assertEqual(ordered('cand release nor'), [scattered])
+        self.assertEqual(ordered('label:Release staging'), [exact])
+        self.assertEqual(results('BENCH  EAST')['emptySpaces'], [dict(space=vacant, spaceName='Eastern release bench')])
+        for bad in ('stagdidate', 'releasestaging', 'candidate local-test', 'label:candidate release',
+                    'task:release staging', scattered[:18] + ' release', ' '.join(['release'] * 33)):
+            self.assertEqual(ordered(bad), [], bad)
+        self.assertEqual(ordered(' '.join(['release'] * 31 + ['candidate'])), [scattered])
+
     def test_complete_ids_never_select_purposes_paths_or_empty_space_names(self):
         missing = 'abcdef01' * 4
         root = self.root / ('work-' + missing)

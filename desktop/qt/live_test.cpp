@@ -15544,6 +15544,10 @@ private slots:
         QCOMPARE(kind->currentText(), "All tabs");
         QCOMPARE(state->currentText(), "Open");
         QCOMPARE(visible(), 2);
+        query->setText("name:OtHer  win");
+        QVERIFY(visible() == 1 && pane->count() == 2);
+        query->setText("name:Other Desk");
+        QVERIFY(!visible() && !jump->isEnabled());
         query->setText("label:Desk");
         QVERIFY(jump->isEnabled() && visible() == 1 && preview->toPlainText().contains(panes[1]));
         QTest::keyPress(query, Qt::Key_Return);
@@ -15718,6 +15722,20 @@ private slots:
         QTRY_COMPARE(results->topLevelItemCount(), 4);
         auto *last = desk->findChild<QPushButton *>("lastTask");
         QVERIFY(last && !last->isEnabled());
+        query->setText("oth  AME");
+        QVERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[1]));
+        QVERIFY(!results->topLevelItem(1)->isHidden() && results->topLevelItem(2)->isHidden());
+        QTest::keyPress(query, Qt::Key_Return);
+        query->setText("name:BENch  sam");
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(dialog->isVisible() && jump->isEnabled() && !back->isEnabled());
+        QCOMPARE(results->topLevelItem(0)->text(4), "Empty");
+        QVERIFY(results->topLevelItem(1)->isHidden());
+        for (const auto *bad : {"sameother", "other original", "label:Other Same", "task:other same"}) {
+            query->setText(bad);
+            QVERIFY(!jump->isEnabled() && !results->currentItem());
+        }
+        query->clear();
         QTest::keyClicks(query, "Same");
         QCOMPARE(results->topLevelItem(0)->text(0), "Same");
         QCOMPARE(results->topLevelItem(1)->text(0), "Same");

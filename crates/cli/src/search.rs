@@ -27,7 +27,14 @@ struct Destination<'a> {
 }
 
 // Equal scores retain layout order; the CLI has no window's private focus history.
-fn rank(query: &str, ids: &[String], purpose: &str, space: &str, root: &str) -> Option<u8> {
+fn rank(
+    query: &str,
+    words: &[&str],
+    ids: &[String],
+    purpose: &str,
+    space: &str,
+    root: &str,
+) -> Option<u8> {
     if query.is_empty() || ids.iter().any(|id| id == query) {
         return Some(0);
     }
@@ -44,8 +51,16 @@ fn rank(query: &str, ids: &[String], purpose: &str, space: &str, root: &str) -> 
     if fields.iter().any(|s| s.starts_with(query)) || ids.iter().any(|id| id.starts_with(query)) {
         return Some(3);
     }
-    (fields.iter().any(|s| s.contains(query)) || ids.iter().any(|id| id.contains(query)))
-        .then_some(4)
+    if fields.iter().any(|s| s.contains(query)) || ids.iter().any(|id| id.contains(query)) {
+        return Some(4);
+    }
+    // Match all fragments on this destination. Never assemble an address
+    // out of different IDs or splice a token across field boundaries.
+    ((2..=32).contains(&words.len())
+        && words
+            .iter()
+            .all(|word| fields.iter().any(|s| s.contains(word))))
+    .then_some(5)
 }
 
 #[derive(Serialize)]
@@ -139,6 +154,11 @@ fn with_matches<T>(
         .then(|| u128::from_str_radix(&query, 16).unwrap());
     let name = query.strip_prefix("name:");
     let query = name.unwrap_or(&query);
+    let words = if query.contains(char::is_whitespace) && address.is_none() {
+        query.split_whitespace().take(33).collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
     // A removed pane has no destination row but still participates in
     // address resolution. Count it in this cut, without listing its label.
     let mut counts = HashMap::new();
@@ -231,6 +251,7 @@ fn with_matches<T>(
             });
             if let Some(score) = rank(
                 query,
+                &words,
                 ids.as_ref().map_or(&[], |ids| ids.as_slice()),
                 candidate.purpose.unwrap_or("Terminal"),
                 space_name,
@@ -250,8 +271,10 @@ fn with_matches<T>(
         }
         let score = match exact {
             Some(id) => (SpaceId::new(id) == Some(space)).then_some(0),
-            None if name.is_some() || query.is_empty() => rank(query, &[], "", space_name, ""),
-            None => rank(query, &[space.to_string()], "", space_name, ""),
+            None if name.is_some() || query.is_empty() => {
+                rank(query, &words, &[], "", space_name, "")
+            }
+            None => rank(query, &words, &[space.to_string()], "", space_name, ""),
         };
         if let Some(score) = score {
             empty_spaces.push(EmptySpace {

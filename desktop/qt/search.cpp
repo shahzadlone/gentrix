@@ -121,9 +121,10 @@ public:
 
     enum class MatchBy { Text, Names, Id, Task, Purpose };
 
-    void filter(const SearchFilter &scope, MatchBy by)
+    void filter(const SearchFilter &scope, MatchBy by, const QStringList &words)
     {
-        score = 5;
+        constexpr int missing = 6;
+        score = missing;
         const auto task = record["task"].toString();
         if (!members.isEmpty()) {
             members.clear();
@@ -166,8 +167,23 @@ public:
                         score = qMin(score, at == 0 ? 3 : 4);
                 }
             }
+            // Never pool fields across siblings, even in All tabs. A word
+            // has to occur intact in a name or path, not in pieces of IDs.
+            if (score == missing && words.size() >= 2 && words.size() <= 32) {
+                score = 5;
+                for (const auto &word : words) {
+                    bool found = false;
+                    for (const auto &field : std::as_const(fields)) {
+                        if (field.contains(word, Qt::CaseInsensitive)) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) { score = missing; break; }
+                }
+            }
         }
-        setHidden(score == 5);
+        setHidden(score == missing);
     }
 
     bool operator<(const QTreeWidgetItem &item) const override
@@ -254,11 +270,14 @@ public:
                 by = MatchBy::Id;
             }
         }
+        QStringList words;
+        if (scope.kind != SearchFilter::Processes && (by == MatchBy::Text || by == MatchBy::Names))
+            words = scope.query.simplified().split(' ', Qt::SkipEmptyParts);
         const QSignalBlocker blocker(this);
         Destination *match = nullptr;
         for (int i = 0; i < topLevelItemCount(); ++i) {
             auto *entry = static_cast<Destination *>(topLevelItem(i));
-            entry->filter(scope, by);
+            entry->filter(scope, by, words);
             const auto &r = entry->record;
             if (origin && !entry->isHidden() && r["space"] == origin->space && r["tab"].toString() == origin->tab &&
                 r["task"].toString() == origin->task && r["target"].toObject() == origin->target)
@@ -1055,7 +1074,7 @@ private:
         rows->setColumnHidden(7, !checkingBlocks());
         rows->setAccessibleName(grouped ? "Tabs across spaces" : "Task destinations");
         query->setToolTip(processes ? "Match an executable or PID, not a task address." :
-                          "label: exact case-sensitive purpose · task: task ID prefix · name: names and paths only");
+                          "Match words in any order · label: exact case-sensitive purpose · task: task ID prefix · name: names and paths only");
         query->setPlaceholderText(processes ? "Executable name or exact PID" : grouped ? "Tab, pane, space, project path or ID" :
                                   "Purpose, tab name, reported title, space, project path or ID");
         scan->setVisible(processes);
