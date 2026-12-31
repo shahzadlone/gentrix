@@ -3157,6 +3157,39 @@ input()
         self.assertEqual(before, (self.status(parked)['grants'], self.status(target)['grants']))
         self.assertEqual((self.root / 'output-proof').read_text(), 'kept-draft\n')
 
+    def test_search_blocked_elsewhere_keeps_the_selected_space_and_exact_pane_not_an_old_claim(self):
+        origin = self.cli('open', '--purpose', 'Twin', '--', '/bin/sh', '-i')
+        group = self.cli('space-new', 'Group')
+        fake = self.cli('open', '--space', group, '--purpose', 'Twin', '--', '/bin/sh', '-c',
+                        r"printf '\033]2;blocked\007permission needed'; exec /bin/cat")
+        self.cli('wait-output', fake, '3', '--screen', 'permission needed')
+        remote = self.cli('split', fake, 'right', '1', '--purpose', 'Twin', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'\x1b]7501;state=blocked:id=private-id:msg=UHJpdmF0ZQ==\x07\x1b]7501;state=working\x07ready')
+assert os.read(0, 1) == b'x'
+os.write(1, b'\x1b]7501;state=clear\x07cleared')
+os.read(0, 1)
+''')
+        self.cli('wait-output', remote, '3', '--screen', 'ready')
+        held = self.cli('open', '--space', group, '--purpose', 'Twin', '--', '/bin/sh', '-c',
+                        r"printf '\033]7501;state=blocked:kind=question\007waiting'; exec /bin/cat")
+        self.cli('wait-output', held, '3', '--screen', 'waiting')
+        self.cli('park', json.loads(self.cli('address', held))['tab'], '1', 'unlimited')
+        before = [self.status(p)['grants'] for p in (fake, remote, held)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--blocked-search', origin, remote, fake, held],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'proof').read_text(), 'kept-draft\n')
+        self.assertTrue(json.loads(self.cli('address', held))['parked'])
+        self.assertEqual(self.cli('capture', fake), 'permission needed')
+        self.assertEqual(self.cli('capture', remote), 'readycleared')
+        self.assertEqual([self.status(p)['grants'] for p in (fake, held)], [before[0], before[2]])
+        self.assertIsNone(self.status(remote)['grants']['writer']['owner'])
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
     def test_process_filters_do_not_use_titles_or_take_input(self):
         origin = self.cli('open', '--purpose', 'cat', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Group')

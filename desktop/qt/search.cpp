@@ -133,7 +133,8 @@ public:
             setText(5, windowName());
         }
         grouping = scope.kind == SearchFilter::Tabs;
-        if ((!scope.space.isEmpty() && record["space"] != scope.space) ||
+        const bool outside = scope.kind == SearchFilter::SpaceOrBlocked;
+        if ((outside ? inclusion.isUndefined() : !scope.space.isEmpty() && record["space"] != scope.space) ||
             (!scope.state.isEmpty() && text(4) != scope.state) ||
             (scope.kind == SearchFilter::Empty && !task.isEmpty()) ||
             ((scope.kind == SearchFilter::Tasks || grouping) && task.isEmpty())) {
@@ -178,6 +179,8 @@ public:
 
     const QJsonObject record;
     QString fixed, reported, processPreview;
+    // Undefined: not in this sample. Null: included by space, never probed.
+    QJsonValue inclusion{QJsonValue::Undefined};
     QList<Destination *> members;
 
 private:
@@ -223,11 +226,12 @@ public:
         setObjectName("searchResults");
         setAccessibleName("Task destinations");
         setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-        setHeaderLabels({"Purpose", "Space", "Tab", "Pane", "State", "Window name", "Process"});
+        setHeaderLabels({"Purpose", "Space", "Tab", "Pane", "State", "Window name", "Process", "Included for"});
         setRootIsDecorated(false);
         setUniformRowHeights(true);
         header()->setSectionResizeMode(QHeaderView::Stretch);
         setColumnHidden(6, true);
+        setColumnHidden(7, true);
     }
 
     void apply(SearchFilter scope, const Ticket *origin = nullptr)
@@ -492,7 +496,8 @@ private:
 
 class Search final : public QDialog {
 public:
-    Search(QWidget *parent, const QJsonObject &instance, const SearchFilter &filter, const QStringList &recent, WindowNames names,
+    Search(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
+           const QStringList &recent, WindowNames names,
            const QJsonObject &keys, std::function<void(QDialog *)> commands, PreviewMap map, PreviewMap savedMap,
            ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump, const QJsonObject &linked = {})
         : QDialog(parent), owner(instance), map(std::move(map)), savedMap(std::move(savedMap)), linked(linked)
@@ -543,7 +548,7 @@ public:
         auto *filters = new QHBoxLayout;
         kind->setObjectName("searchKind");
         kind->setAccessibleName("Destination type");
-        kind->addItems({"All destinations", "Tasks", "Empty spaces", "Processes", "All tabs"});
+        kind->addItems({"All destinations", "Tasks", "Empty spaces", "Processes", "All tabs", "Space or blocked elsewhere"});
         kind->setCurrentIndex(filter.kind);
         space->setObjectName("searchSpace");
         space->setAccessibleName("Space");
@@ -556,6 +561,16 @@ public:
             state->addItem(label, label);
         if (!filter.state.isEmpty())
             state->setCurrentIndex(state->findData(filter.state));
+        connect(kind, &QComboBox::currentIndexChanged, this, [this, activeSpace] {
+            const QSignalBlocker initializing(space);
+            space->setItemText(0, checkingBlocks() ? "Choose a space" : "All spaces");
+            if (checkingBlocks() && !space->currentIndex())
+                space->setCurrentIndex(qMax(0, space->findData(activeSpace)));
+            discardBlocks();
+        });
+        connect(space, &QComboBox::currentIndexChanged, this, [this] {
+            if (checkingBlocks()) discardBlocks();
+        });
         for (auto *choice : {kind, space, state}) {
             filters->addWidget(choice, 1);
             choice->setEnabled(false);
@@ -565,11 +580,20 @@ public:
         scan->setAutoDefault(false);
         scan->hide();
         filters->addWidget(scan);
+        checkBlocks->setObjectName("searchBlocks");
+        checkBlocks->setAutoDefault(false);
+        checkBlocks->hide();
+        filters->addWidget(checkBlocks);
+        activation.bind(checkBlocks, [this] { readBlocks(); });
         box->addLayout(filters);
         coverage->setObjectName("searchCoverage");
         coverage->setWordWrap(true);
         coverage->hide();
         box->addWidget(coverage);
+        blockCoverage->setObjectName("blockCoverage");
+        blockCoverage->setWordWrap(true);
+        blockCoverage->hide();
+        box->addWidget(blockCoverage);
         connect(scan, &QPushButton::clicked, this, &Search::readProcesses);
         connect(kind, &QComboBox::currentIndexChanged, this, [this] {
             if (loaded && kind->currentIndex() == SearchFilter::Processes && !requested)
@@ -711,17 +735,20 @@ public:
 private:
     void allowOutput()
     {
-        output->setEnabled(loaded && kind->currentIndex() != SearchFilter::Empty && state->currentData() != "Empty");
+        // Output search accepts one space, not a sampled union. Never let
+        // it silently widen or narrow the user's intended read scope.
+        output->setEnabled(loaded && !checkingBlocks() && kind->currentIndex() != SearchFilter::Empty && state->currentData() != "Empty");
     }
 
     void loadInventory(const QStringList &recent, const WindowNames &names, const QString &selectedSpace)
     {
         loaded = false;
-        if (refresh->hasFocus() || scan->hasFocus() || output->hasFocus() ||
+        if (refresh->hasFocus() || scan->hasFocus() || checkBlocks->hasFocus() || output->hasFocus() ||
             kind->hasFocus() || space->hasFocus() || state->hasFocus()) query->setFocus();
         refresh->setEnabled(false);
         for (auto *choice : {kind, space, state}) choice->setEnabled(false);
         allowOutput();
+        discardBlocks();
         delete processLookup;
         processLookup = nullptr;
         requested = false;
@@ -753,7 +780,7 @@ private:
             {
                 const QSignalBlocker initializing(space);
                 space->clear();
-                space->addItem("All spaces");
+                space->addItem(checkingBlocks() ? "Choose a space" : "All spaces");
                 space->addItem("Home", layout["space"].toString());
                 for (const auto &v : layout["spaces"].toArray()) {
                     const auto place = v.toObject();
@@ -791,6 +818,7 @@ private:
             loaded = true;
             for (auto *choice : {kind, space, state}) choice->setEnabled(true);
             scan->setEnabled(true);
+            discardBlocks();
             allowOutput();
             projectRows();
         });
@@ -863,6 +891,99 @@ private:
         return point;
     }
 
+    bool checkingBlocks() const { return kind->currentIndex() == SearchFilter::SpaceOrBlocked; }
+
+    void discardBlocks()
+    {
+        delete blockLookup;
+        blockLookup = nullptr;
+        if (sampledBlocks) {
+            for (auto *entry : std::as_const(tasks)) {
+                entry->inclusion = QJsonValue::Undefined;
+                entry->setText(7, {});
+            }
+            sampledBlocks = false;
+        }
+        checkBlocks->setEnabled(loaded && checkingBlocks() && space->currentIndex() > 0);
+        checkBlocks->setText("Check reports");
+        blockCoverage->setText("Choose a space and check for programs reporting blocked elsewhere. Counts only · No report text or approvals.");
+    }
+
+    bool applyBlocks(const QJsonObject &data)
+    {
+        const auto here = space->currentData().toString();
+        const int eligible = data["eligible"].toInt(-1), scanned = data["scanned"].toInt(-1);
+        const int lost = data["evicted"].toInt(-1), unavailable = data["unavailable"].toInt(-1);
+        const bool limited = data["limited"].toBool();
+        if (data["instance"] != owner || data["revision"] != revision || data["space"] != here || !data["results"].isArray() ||
+            !data["limited"].isBool() || eligible < 0 || eligible > tasks.size() || scanned < 0 || scanned > eligible ||
+            lost < 0 || lost > scanned || unavailable < 0 || unavailable > eligible - scanned ||
+            limited != (unavailable < eligible - scanned)) return false;
+        // Check the entire union against the inventory before exposing any
+        // row. No fall-through to a neighbouring split, name or task ID.
+        QHash<Destination *, QJsonValue> matches;
+        int local = 0, outside = 0, evictions = 0;
+        for (const auto &value : data["results"].toArray()) {
+            const auto result = value.toObject();
+            auto *entry = tasks.value(result["task"].toString());
+            if (!entry || matches.contains(entry) || entry->record["target"] != result["target"] ||
+                entry->record["tab"] != result["tab"] || entry->record["space"] != result["space"]) return false;
+            const auto claim = result["blocked"];
+            if (result["space"] == here) {
+                if (!claim.isNull()) return false;
+                ++local;
+            } else {
+                const auto block = claim.toObject();
+                const int count = block["count"].toInt();
+                if (entry->record["ended"].toBool() || count < 1 || count > 64 || block["newestAgeMs"].toInteger(-1) < 0 ||
+                    !block["evicted"].isBool() || block["frame"].toString().isEmpty()) return false;
+                ++outside;
+                if (block["evicted"].toBool()) ++evictions;
+            }
+            matches.insert(entry, claim);
+        }
+        int expected = 0;
+        for (const auto *entry : std::as_const(tasks)) {
+            if (entry->record["space"] == here) --local;
+            else if (!entry->record["ended"].toBool()) ++expected;
+        }
+        if (local || expected != eligible || outside > scanned || evictions > lost) return false;
+        for (auto it = matches.cbegin(); it != matches.cend(); ++it) {
+            it.key()->inclusion = it.value();
+            it.key()->setText(7, it.value().isNull() ? "In space" : "Reported block");
+        }
+        QString coverage = QString("Elsewhere before filters: %1 reporting blocked · %2/%3 checked").arg(outside).arg(scanned).arg(eligible);
+        if (unavailable) coverage += QString(" · %1 unavailable").arg(unavailable);
+        if (lost) coverage += QString(" · %1 with lost records").arg(lost);
+        if (limited) coverage += " · Scan limit reached";
+        blockCoverage->setText(coverage + " · Unverified snapshot, not approval requests.");
+        return true;
+    }
+
+    void readBlocks()
+    {
+        if (sampledBlocks) returning = position();
+        discardBlocks();
+        checkBlocks->setEnabled(false);
+        blockCoverage->setText("Checking program report counts outside the selected space…");
+        projectRows();
+        blockLookup = new QObject(this);
+        fetch(blockLookup, {"search-blocked", space->currentData().toString(), "--layout", revision,
+                            "--instance", owner["boot"].toString(), owner["keeper"].toString()}, [this](const QJsonObject &data) {
+            blockLookup->deleteLater();
+            blockLookup = nullptr;
+            checkBlocks->setEnabled(true);
+            if (!applyBlocks(data)) {
+                blockCoverage->setText(data["refused"] == "unsupported" ? "This keeper cannot check counts without report text." :
+                    "No verified sample. Refresh the desk list, then check reports again.");
+                return;
+            }
+            sampledBlocks = true;
+            checkBlocks->setText("Recheck reports");
+            projectRows();
+        });
+    }
+
     void readProcesses()
     {
         if (rows->currentItem())
@@ -917,14 +1038,17 @@ private:
         rows->headerItem()->setText(0, grouped ? "Name" : "Purpose");
         rows->headerItem()->setText(3, grouped ? "Matching panes" : "Pane");
         rows->headerItem()->setText(5, grouped ? "Project" : "Window name");
-        rows->setColumnHidden(5, processes || (!grouped && !hasNames));
+        rows->setColumnHidden(5, processes || checkingBlocks() || (!grouped && !hasNames));
         rows->setColumnHidden(6, !processes);
+        rows->setColumnHidden(7, !checkingBlocks());
         rows->setAccessibleName(grouped ? "Tabs across spaces" : "Task destinations");
         query->setPlaceholderText(processes ? "Executable name or exact PID" : grouped ? "Tab, pane, space, project path or ID" :
                                   "Purpose, tab name, reported title, space, project path or ID");
         scan->setVisible(processes);
         coverage->setVisible(processes);
-        const bool restore = returning && (!processes || (requested && scan->isEnabled()));
+        checkBlocks->setVisible(checkingBlocks());
+        blockCoverage->setVisible(checkingBlocks());
+        const bool restore = returning && (!processes || (requested && scan->isEnabled())) && (!checkingBlocks() || sampledBlocks);
         rows->apply(std::move(selection), restore ? &returning->selected : nullptr);
         selectRow();
         if (restore) {
@@ -941,7 +1065,7 @@ private:
     {
         static const QRegularExpression address("^task:([0-9a-f]{32})$");
         const auto match = address.match(query->text().trimmed().toLower());
-        if (!match.hasMatch() || kind->currentIndex() == SearchFilter::Processes) return;
+        if (!match.hasMatch() || kind->currentIndex() == SearchFilter::Processes || checkingBlocks()) return;
         const auto task = match.captured(1);
         if (task == QString(32, '0')) {
             preview->setPlainText("Invalid task address.");
@@ -1060,6 +1184,7 @@ private:
             current = {};
             preview->setPlainText(item && !item->isHidden() ? "Select a destination to preview it."
                 : kind->currentIndex() == SearchFilter::Processes ? "No process selected."
+                : checkingBlocks() && !sampledBlocks ? "No report sample. Previous results are not reused."
                 : kind->currentIndex() == SearchFilter::Tabs ? "No matching local tabs." : "No matching local tasks or spaces.");
             diagram->clear();
             if (!item && loaded) missingTask();
@@ -1099,6 +1224,13 @@ private:
             + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
         if (kind->currentIndex() == SearchFilter::Processes)
             text += entry->processPreview;
+        if (checkingBlocks()) {
+            const auto claim = entry->inclusion.toObject();
+            text += entry->inclusion.isNull() ? "\nIn selected space · Reports not checked." :
+                QString("\nUnverified · Blocked reports: %1 · Newest %2 ms old at check · Frame %3%4")
+                    .arg(claim["count"].toInt()).arg(claim["newestAgeMs"].toInteger()).arg(claim["frame"].toString(),
+                         claim["evicted"].toBool() ? " · Older records lost" : "");
+        }
         if (!entry->fixed.isEmpty())
             text += "\nTab name in this window: " + entry->fixed;
         if (!entry->reported.isEmpty())
@@ -1130,6 +1262,10 @@ private:
     QPushButton *scan = new QPushButton("Read processes");
     QLabel *coverage = new QLabel;
     QObject *processLookup = nullptr;
+    QPushButton *checkBlocks = new QPushButton("Check reports");
+    QLabel *blockCoverage = new QLabel;
+    QObject *blockLookup = nullptr;
+    bool sampledBlocks = false;
     bool requested = false, hasNames = false;
     std::optional<SearchFilter::QueryRange> blurredRange;
     std::optional<SearchFilter::Position> returning;
@@ -1197,11 +1333,12 @@ QWidget *practiceSearch(const QString &query, const QJsonArray &records, const T
     return panel;
 }
 
-void searchTasks(QWidget *parent, const QJsonObject &instance, const SearchFilter &filter, const QStringList &recent,
+void searchTasks(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
+                 const QStringList &recent,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
                  PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump)
 {
-    new Search(parent, instance, filter, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap),
+    new Search(parent, instance, activeSpace, filter, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap),
                std::move(parked), std::move(jump));
 }
 
@@ -1209,7 +1346,7 @@ void searchLinkedTask(QDialog *parent, const QJsonObject &instance, const QJsonO
                       const QJsonObject &keys, PreviewMap map, PreviewMap savedMap, std::function<void(Ticket)> jump)
 {
     const SearchFilter filter{"task:" + link["task"].toString(), {}, {}, SearchFilter::Tasks};
-    new Search(parent, instance, filter, {}, std::move(names), keys, {}, std::move(map), std::move(savedMap), {},
+    new Search(parent, instance, {}, filter, {}, std::move(names), keys, {}, std::move(map), std::move(savedMap), {},
                [jump = std::move(jump)](Ticket ticket, const SearchFilter &) { jump(std::move(ticket)); }, link);
 }
 
