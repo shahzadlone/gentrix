@@ -34,17 +34,7 @@ struct Coverage {
 
 pub(crate) fn blocked(client: &mut Client, space: &str, args: &[String]) -> io::Result<()> {
     let space = space.parse().map_err(io::Error::other)?;
-    let revision = match args {
-        [] => None,
-        [flag, value] if flag == "--layout" => {
-            let n = value.parse::<u64>().map_err(|_| invalid())?;
-            if n.to_string() != *value {
-                return Err(invalid());
-            }
-            Some(Revision(n))
-        }
-        _ => return Err(invalid()),
-    };
+    let revision = spaces::layout_pin(args)?;
     if !client.supports("program.blocked") {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));
     }

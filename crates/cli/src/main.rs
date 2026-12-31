@@ -84,6 +84,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix recovery-review task:ID SERIAL --target JSON --instance BOOT KEEPER\n\
   gentrix recovery-shell task:ID SERIAL OPERATION REVIEW --target JSON --instance BOOT KEEPER\n\
   gentrix spaces | space-new [--operation ID] NAME  (both accept --instance BOOT KEEPER)\n\
+  gentrix spaces --explain SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (both accept --instance BOOT KEEPER)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
   gentrix files PROJECT_ID [--instance BOOT KEEPER]  (directory request on stdin; {} for root)\n\
@@ -865,6 +866,9 @@ fn run() -> io::Result<()> {
             config::Presentation::Public,
         )?,
         ("spaces", []) => spaces::list(&mut client)?,
+        ("spaces", [flag, space, rest @ ..]) if flag == "--explain" => {
+            spaces::explain(&mut client, space, rest)?
+        }
         ("space-plan", []) => spaces::plan(&client)?,
         ("space-new", [flag, review, name]) if flag == "--review" => {
             spaces::reviewed_create(&mut client, review, name, false)?

@@ -1751,6 +1751,8 @@ while True: signal.pause()
         address = json.loads(self.cli('address', right))
         sample = json.loads(self.cli('describe', '--examples', 'task:' + address['task'], '--target', json.dumps(address['target'])))
         self.assertEqual(sample['scope']['inactive'], {'ended': self.tabs()[0]['end']})
+        counts = json.loads(self.cli('spaces', '--explain', address['space'], '--layout', sample['scope']['layoutRevision']))
+        self.assertEqual((counts['open'], counts['parked'], counts['ended']), (0, 0, 1))
         samples = json.loads(self.cli('resources'))['tasks']
         self.assertCountEqual([(t['state'], t['exit']) for t in samples], [('ended', -15), ('ended', 23)])
         self.assertFalse(sample['scope']['active'])

@@ -124,7 +124,11 @@ struct Example {
 // Do not expand a server-supplied usage string. Only emit observation or
 // preview commands with typed hexadecimal IDs, counters and canonical Target
 // JSON. No executable, path, purpose, input, or free text enters shell syntax.
-fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> Option<Example> {
+fn example(method: &str, owner: &str, context: &Scope, pin: &str) -> Option<Example> {
+    let scope = match context {
+        Scope::Task(task) => Some(task),
+        Scope::Space { .. } | Scope::Host => None,
+    };
     let (args, boundary) = match method {
         "describe" => (
             format!("describe {owner}"),
@@ -142,6 +146,23 @@ fn example(method: &str, owner: &str, scope: Option<&TaskScope>, pin: &str) -> O
             format!("gents list {owner}"),
             "Contacts the configured local Gents runtime. Private session metadata, not messages. No session selected.",
         ),
+        "space.list" => {
+            let Scope::Space {
+                space,
+                layout_revision,
+                ..
+            } = context
+            else {
+                return None;
+            };
+            (
+                format!(
+                    "spaces --explain {space} --layout {} {owner}",
+                    layout_revision.0
+                ),
+                "Only this space at this layout revision. Counts open, parked and ended tabs, not jobs. No names or member IDs.",
+            )
+        }
         "storage.status" => (
             format!("health --redacted {owner}"),
             "Count-only report. No upload.",
@@ -302,18 +323,14 @@ pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
     }
     let scope = scope(client, rest)?;
     let owner = format!("--instance {} {}", info.instance.boot, info.instance.keeper);
-    let task = match &scope {
-        Scope::Task(s) => Some(s),
-        Scope::Host | Scope::Space { .. } => None,
-    };
-    let pin = match task {
-        Some(s) => format!("--target '{}'", serde_json::to_string(&s.target)?),
-        None => String::new(),
+    let pin = match &scope {
+        Scope::Task(s) => format!("--target '{}'", serde_json::to_string(&s.target)?),
+        Scope::Host | Scope::Space { .. } => String::new(),
     };
     let mut examples = BTreeMap::new();
     for m in &info.methods {
         if !m.blocked
-            && let Some(sample) = example(&m.capability, &owner, task, &pin)
+            && let Some(sample) = example(&m.capability, &owner, &scope, &pin)
         {
             examples.insert(&m.capability, sample);
         }

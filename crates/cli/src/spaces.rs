@@ -138,6 +138,55 @@ pub fn list(client: &mut Client) -> io::Result<()> {
     Ok(())
 }
 
+pub(super) fn layout_pin(args: &[String]) -> io::Result<Option<Revision>> {
+    match args {
+        [] => Ok(None),
+        [flag, value] if flag == "--layout" => {
+            let n = value.parse::<u64>().map_err(|_| invalid())?;
+            if n.to_string() != *value {
+                return Err(invalid());
+            }
+            Ok(Some(Revision(n)))
+        }
+        _ => Err(invalid()),
+    }
+}
+
+pub(super) fn explain(client: &mut Client, space: &str, args: &[String]) -> io::Result<()> {
+    let space = space.parse().map_err(io::Error::other)?;
+    let revision = layout_pin(args)?;
+    if !client.supports("space.list") {
+        return print_outcome(Outcome::Refused(Refusal::Unsupported));
+    }
+    let (layout, _) = tabs::tabs(client)?;
+    if layout.instance != client.instance() || revision.is_some_and(|r| r != layout.revision) {
+        return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    if !gentrix_core::layout::has_space(&layout, space) {
+        return print_outcome(Outcome::Refused(Refusal::Missing));
+    }
+    let (mut open, mut parked, mut ended) = (0usize, 0usize, 0usize);
+    for tab in &layout.tabs {
+        if tab.space.unwrap_or(layout.space) != space {
+            continue;
+        }
+        // Ended tabs retain their hold. A split is still only one tab.
+        if tab.end.is_some() {
+            ended += 1;
+        } else if tab.hold.is_some() {
+            parked += 1;
+        } else {
+            open += 1;
+        }
+    }
+    println!(
+        "{}",
+        json!({"instance":layout.instance, "revision":layout.revision, "space":space,
+        "open":open, "parked":parked, "ended":ended})
+    );
+    Ok(())
+}
+
 pub(super) fn version(id: &str, revision: &str) -> io::Result<TabVersion> {
     Ok(TabVersion {
         tab: id.parse().map_err(io::Error::other)?,

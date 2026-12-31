@@ -227,11 +227,17 @@ class Events(LocalDesk):
         args = ('describe', '--examples')
         selector = 'space:' + named
 
-        def check(space, empty, *instance):
+        def check(space, empty, *instance, parked=0):
             layout = json.loads(self.cli('tabs'))['layout']
             sample = json.loads(self.cli(*args, 'space:' + space, *instance))
             expected = dict(space=space, layoutRevision=layout['revision'], empty=empty)
+            example = sample['examples'].pop('space.list')
             self.assertEqual(sample, dict(desk, scope=expected))
+            scoped = shlex.split(example['command'])
+            self.assertEqual(scoped, ['gentrix', 'spaces', '--explain', space, '--layout', layout['revision'], *guard])
+            counts = dict(instance=owner, revision=layout['revision'], space=space, open=int(not empty), parked=parked, ended=0)
+            self.assertEqual(json.loads(self.cli(*scoped[1:])), counts)
+            self.assertEqual(json.loads(self.cli('spaces', '--explain', space)), counts)
             for example in sample['examples'].values():
                 program, command, *options = shlex.split(example['command'])
                 self.assertEqual(program, 'gentrix')
@@ -244,9 +250,17 @@ class Events(LocalDesk):
                 flags = {'health': ('--redacted',), 'storage': ('--explain',)}
                 self.assertEqual(tuple(options), (*flags.get(command, ()), *guard))
 
+            return scoped[1:]
+
         check(home, False)
-        check(named, True, *guard)
+        read = check(named, True, *guard)
+        self.cli(*read[:-1], '7' * 32, failure='Stale')
+        self.cli('spaces', '--explain', '7' * 32, failure='Missing')
+        for value in ('01', '+1', '-1', str(2**64)):
+            self.cli('spaces', '--explain', named, '--layout', value, failure='Gentrix · local runtime')
         pane = self.cli('open', '--space', named, '--purpose', "secret ' ; echo unexpected", '--', '/bin/cat')
+        self.assertEqual(json.loads(self.cli(*read, failure='Stale')), {'refused': 'stale'})
+        self.cli('split', pane, 'right', '1', '--', '/bin/cat')
         address = json.loads(self.cli('address', pane))
         before = self.events()
         journal = self.cli('journal')
@@ -264,9 +278,12 @@ class Events(LocalDesk):
         self.assertEqual(self.events()['snapshot']['layout'], before['snapshot']['layout'])
         self.assertEqual(self.status(pane), status)
         self.assertEqual(self.cli('journal'), journal)
-        self.cli('park', address['tab'], '1', 'unlimited')
-        check(named, True)
+        self.cli('park', address['tab'], '2', 'unlimited')
+        read = check(named, True, parked=1)
         check(home, False, *guard)
+        (self.root / 'state/gentrix/layouts').chmod(0o750)
+        self.cli('open', failure='StorageBlocked')
+        self.assertEqual(json.loads(self.cli(*read))['parked'], 1)
         stop(self.node)
         self.cli(*args, selector, failure='cannot connect')
 

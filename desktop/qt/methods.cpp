@@ -206,8 +206,11 @@ private:
         text += "\nObserved context · Not a window or input grant\nBoot " + instance["boot"].toString();
         if (!ticket.space.isEmpty())
             text += "\nSpace " + ticket.space + " · Layout revision " + scope["layoutRevision"].toString();
-        if (!ticket.space.isEmpty() && ticket.task.isEmpty())
-            text += "\nNo open tabs in this space. Examples are host-wide, not limited to this space.";
+        if (!ticket.space.isEmpty() && ticket.task.isEmpty()) {
+            text += "\nNo open tabs in this space.";
+            if (!example.isEmpty() && name != "space.list")
+                text += " This example is host-wide, not limited to this space.";
+        }
         if (!ticket.task.isEmpty()) {
             text += "\nTab " + ticket.tab + " · Revision " + ticket.revision + "\ntask:" + ticket.task
                 + "\nPane " + ticket.pane() + " · Occupant " + ticket.target["occupant"].toString()

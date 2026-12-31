@@ -7894,6 +7894,15 @@ private slots:
             QCOMPARE(location["space"].toString(), panes[2]);
             QVERIFY(location["empty"].toBool() && !location.contains("target"));
             if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".methods-empty.png", "PNG"));
+            query->setText("space.list");
+            QVERIFY(copy->isEnabled() && details->toPlainText().contains("Only this space"));
+            QVERIFY(!details->toPlainText().contains("host-wide"));
+            copy->click();
+            const auto sample = QApplication::clipboard()->text();
+            const auto owner = QJsonDocument::fromJson(observed.toUtf8()).object()["instance"].toObject();
+            QCOMPARE(sample, "gentrix spaces --explain " + panes[2] + " --layout " + location["layoutRevision"].toString()
+                     + " --instance " + owner["boot"].toString() + " " + owner["keeper"].toString());
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".methods-space.png", "PNG"));
             QProcess open;
             open.start(QCoreApplication::applicationDirPath() + "/gentrix", {"open", "--space", panes[2], "--", "/bin/cat"});
             QTRY_COMPARE(open.state(), QProcess::NotRunning);
@@ -7901,7 +7910,7 @@ private slots:
             QTest::keyClick(query, Qt::Key_F5);
             QTRY_VERIFY(authority->text().contains("unavailable"));
             QVERIFY(!copy->isEnabled() && !scope->isEnabled() && details->toPlainText().isEmpty());
-            QCOMPARE(QApplication::clipboard()->text(), observed);
+            QCOMPARE(QApplication::clipboard()->text(), sample);
             return;
         }
         QApplication::clipboard()->setText("unchanged");

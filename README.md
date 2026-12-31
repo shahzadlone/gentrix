@@ -307,7 +307,7 @@ In **Search → Actions**, select a command or setting and press **F1**, or righ
 
 **Search → Actions → Show operation** filters the negotiated methods by capability or syntax. Inspect the protocol, limits, storage status, effect, result and exact selected pane. **Copy scope JSON** copies context only, not a request. **Copy example** is available for pinned reads and previews, never an input, launch or layout change. Running a read can still disclose sensitive output.
 
-**Refresh** or **F5** keeps the selected method and reading position when available. Changing the selection or filter cancels a held copy. Refresh rejects a moved or changed tab. From an empty space, the scope identifies that space but examples apply to the whole host. If a tab appears there, reopen Show operation to choose a fresh scope.
+**Refresh** or **F5** keeps the selected method and reading position when available. Changing the selection or filter cancels a held copy. Refresh rejects a moved or changed tab. From an empty space, choose `space.list` for a check limited to that space. Other examples apply to the whole host. If a tab appears there, reopen Show operation to choose a fresh scope.
 
 For the focused pane, search Actions for **Recovery focus**, **Recovery folder** or **Save terminal text**. Press **F1** to check the task, privacy and undo limits without reading its folder or terminal text. Each opens a separate review. In **Show operation**, the `layout.folder` and `gents.link` examples read the saved references, not the live directory or conversation. The commands contain identifiers only; running them can reveal private paths or session IDs.
 
@@ -838,6 +838,8 @@ Drag a tab to another space in the rail. Pause until **Release to review**, then
 For more than one tab choose **Select tabs…** on a tab’s menu, or press **F6** then **Shift+M**. Shift selects a range, Ctrl-click toggles individual tabs and Ctrl+A selects all. **Review move…** lists the selected tabs in this window’s order. Confirm to move the whole selection together or none. The current tab stays active if selected; otherwise the first selected tab opens.
 
 For scripts, `gentrix spaces` lists IDs, names and tab membership. `gentrix space-new NAME` creates an empty space and prints its ID. `gentrix open --space ID` opens there; omitting `--space` uses Home. Run `gentrix move-review TAB REV DEST` and pass its `tab`, `revision`, `source`, `destination` and `layout` to `gentrix move TAB REV SOURCE DEST LAYOUT_REV`. A lost reply is not a reason to move again: inspect the printed operation ID.
+
+`gentrix spaces --explain SPACE` counts open, parked and ended tabs separately without listing names, member IDs or terminal text. A split counts once. An empty launcher means no **open** tabs, not necessarily no jobs. Add `--layout REV` to reject any layout change since your observation, even in another space.
 
 Append `--instance BOOT KEEPER` to `spaces`, `space-plan`, `space-new`, `move-review`, `move` and `move-tabs-review` to require the same local keeper throughout. Use the `instance` from the original listing, even if you open another window. A pinned command never starts replacement services.
 
