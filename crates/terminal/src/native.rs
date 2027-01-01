@@ -1,3 +1,4 @@
+mod png;
 mod reports;
 
 use super::{Cursor, MAX_CAPTURE_BYTES, Modes};
@@ -485,6 +486,7 @@ pub(super) struct Terminal {
 
 impl Terminal {
     pub(super) fn new(cols: u16, rows: u16) -> io::Result<Self> {
+        png::init()?;
         let mut handle = ptr::null_mut();
         let mut origin = ptr::null_mut();
         // SAFETY: the bridge transfers both handles on success and frees the

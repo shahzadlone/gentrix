@@ -1480,6 +1480,11 @@ os.write(1, b'\x1b[?1002l\r\ndone')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
     def test_inline_images_hold_in_review_resume_and_clear_without_regrant(self):
+        from base64 import b64encode
+        from viewport import png_image
+        upper = b'\0' + bytes.fromhex('f34f6aff' * 2 + '41d69dff' * 2)
+        lower = b'\0' + bytes.fromhex('367ef2ff' * 2 + 'ffffff00' * 2)
+        original = b64encode(png_image(4, 4, upper * 2 + lower * 2))
         os.mkfifo(self.root / 'advance')
         pane = self.cli('open', '--grid', '30x6', '--cell-pixels', '8x16', '--', '/usr/bin/python3', '-c', r'''
 from base64 import b64encode
@@ -1491,7 +1496,8 @@ def grid(title, a, b, c):
     rgba = (a*2 + b*2)*2 + (c*2 + clear*2)*2
     os.write(1, b'\x1b[2;5H\x1b_Ga=T,f=32,s=4,v=4,i=7,p=1,c=16,r=4,C=1,q=2;' +
              b64encode(rgba) + b'\x1b\\\x1b[H' + title)
-grid(b'Original color grid', red, green, blue)
+os.write(1, b'\x1b[2;5H\x1b_Ga=T,f=100,i=7,p=1,c=16,r=4,C=1,q=2;' + ORIGINAL +
+         b'\x1b\\\x1b[HOriginal color grid')
 assert os.read(gate, 1) == b'a'
 grid(b'Replaced color grid', green, blue, red)
 with open('typed', 'wb') as log:
@@ -1501,7 +1507,7 @@ os.write(1, b''.join(b'\x1b[2;5H\x1b_Ga=p,i=7,p=%d,c=1,r=1,C=1,q=2;\x1b\\' % n f
 assert os.read(gate, 1) == b'b'
 os.write(1, b'\x1b_Ga=d,d=I,i=7,q=2;\x1b\\\x1b[HCleared color grid\x1b[K')
 os.read(0, 1)
-''')
+'''.replace('ORIGINAL', repr(original)))
         initial = self.status(pane)
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):

@@ -96,9 +96,13 @@ static GhosttyResult configure(GhosttyTerminal vt, GhosttyTerminalWritePtyFn rep
     return ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)reply);
 }
 
+int gentrix_vt_init(GhosttySysDecodePngFn decode) {
+    if (strcmp(ghostty_version(), GHOSTTY_VT_VERSION)) return GHOSTTY_UNSUPPORTED;
+    return ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, (const void *)decode);
+}
+
 int gentrix_vt_new(uint16_t cols, uint16_t rows, GhosttyTerminalWritePtyFn reply,
                    GhosttyTerminal *out, GhosttyTrackedGridRef *origin) {
-    if (strcmp(ghostty_version(), GHOSTTY_VT_VERSION)) return GHOSTTY_UNSUPPORTED;
     GhosttyTerminal vt;
     TRY(ghostty_terminal_new(NULL, &vt, cols, rows));
     GhosttyResult result = configure(vt, reply);

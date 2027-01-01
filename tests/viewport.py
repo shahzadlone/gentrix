@@ -6,8 +6,19 @@ import select
 import socket
 import struct
 import unittest
+import zlib
 
 from runtime import LocalDesk, stop, until
+
+
+def png_chunk(name, data):
+    return struct.pack('>I', len(data)) + name + data + struct.pack('>I', zlib.crc32(name + data))
+
+
+def png_image(width, height, rows, *, depth=8, color=6, extra=b''):
+    header = struct.pack('>IIBBBBB', width, height, depth, color, 0, 0, 0)
+    return (b'\x89PNG\r\n\x1a\n' + png_chunk(b'IHDR', header) + extra +
+            png_chunk(b'IDAT', zlib.compress(rows)) + png_chunk(b'IEND', b''))
 
 
 def mouse(epoch, action, button, col, row, mods=0, x=0, y=0):
@@ -266,6 +277,50 @@ os.read(0, 1)
         self.assertNotIn('images', deleted)
         self.assertEqual(pixels, [])
         self.assertNotIn('images', view()[0])
+
+    def test_static_png_is_direct_only_bounded_and_decoded_before_attachment(self):
+        def show(image, medium=b'd'):
+            return b'\x1b_Ga=T,t=' + medium + b',f=100,i=7,p=1,c=4,r=1,C=1,q=2;' + b64encode(image) + b'\x1b\\'
+
+        rgb = png_image(2, 1, b'\0\x12\x34\x56\x78\x9a\xbc', color=2)
+        gray = png_image(3, 1, bytes.fromhex('00 1abc 20ff 3abc 40ff 5abc 60ff'), color=4, depth=16)
+        palette = png_chunk(b'PLTE', bytes.fromhex('ff3400 7755ff')) + png_chunk(b'tRNS', b'\x80\0')
+        indexed = png_image(2, 1, b'\0\x40', depth=1, color=3, extra=palette)
+        encoded = b64encode(indexed)
+        first = b'\x1b_Ga=T,f=100,i=7,p=1,c=4,r=1,C=1,q=2,m=1;' + encoded[:44] + b'\x1b\\'
+        last = b'\x1b_Gm=0,q=2;' + encoded[44:] + b'\x1b\\'
+        animation = png_chunk(b'acTL', struct.pack('>II', 1, 0))
+        animation += png_chunk(b'fcTL', struct.pack('>IIIIIHHBB', 0, 1, 1, 0, 0, 1, 1, 0, 0))
+        corrupt = bytearray(rgb)
+        corrupt[-13] ^= 1  # IDAT CRC
+        refused = [show(image) for image in (
+            b'bad header', corrupt, rgb[:-12], png_image(1, 1, bytes(5), extra=animation),
+            png_image(4097, 1, bytes(4097 * 4 + 1)), png_image(1024, 513, bytes(4097 * 513)))]
+        path = self.root / 'private.png'
+        path.write_bytes(rgb)
+        refused.extend(show(os.fsencode(path), medium) for medium in (b'f', b't', b's'))
+        limit = png_image(4096, 128, bytes((4096 * 4 + 1) * 128))
+        target, advance = self._image_guest(*refused, first, last, show(gray), show(rgb), show(limit))
+        view = self.connect_view(target, images=True)
+        for _ in (*refused, first):
+            advance()
+            cut, rows, pixels = view()
+            self.assertNotIn('images', cut)
+            self.assertEqual(pixels, [])
+            self.assertEqual(rows[0][0], 'ready')
+        self.assertEqual(path.read_bytes(), rgb)
+        for width, height, expected in [(2, 1, bytes.fromhex('ff340080 7755ff00')),
+                                        (3, 1, bytes.fromhex('1a1a1a20 3a3a3a40 5a5a5a60')),
+                                        (2, 1, bytes.fromhex('123456ff 789abcff')),
+                                        (4096, 128, bytes(2 << 20))]:
+            advance()
+            cut, rows, pixels = view()
+            self.assertEqual(cut['images']['draw']['sources'], [dict(width=width, height=height, channels=4)])
+            self.assertEqual(pixels, [expected])
+            late = self.connect_view(target, images=True)()
+            self.assertEqual(late[0]['images'], cut['images'])
+            self.assertEqual(late[2], pixels)
+            self.assertEqual(rows[0][0], 'ready')
 
     def test_images_omit_whole_scene_above_placement_limit_not_text(self):
         rgb = b'\x10\x80\xf0'
