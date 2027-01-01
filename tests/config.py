@@ -650,6 +650,30 @@ class Config(unittest.TestCase):
         self.stage_import(FIRST.decode(), full + 'x', failure='256 KiB')
         self.assertFalse(self.path.exists())
 
+    def test_review_separates_origin_changes_from_portable_values_in_both_directions(self):
+        layout = b'[layout.build]\naxis="columns"\nweights=[62,38]\npanes=["work","terminal"]\n'
+        original = b'schema=1\n' + layout
+        baseline = self.apply(original)
+        pinned = (b'schema=1\n[navigation]\npark_seconds=600\n[bindings]\n"ctrl+space"="leader"\n'
+                  + layout + b'compact="tabs"\n')
+        plan = self.config('plan', '-', data=pinned)
+        self.assertEqual(plan['fingerprint'], baseline['fingerprint'])
+        self.assertEqual(plan['changes'], [])
+        keys = ['bindings.ctrl+space', 'layout.build.compact', 'navigation.park_seconds']
+        self.assertEqual(plan['originChanges'], [dict(key=k, before='daily-1', after='profile') for k in keys])
+        self.assertEqual(self.path.read_bytes(), original)
+        self.config('apply', '-', plan['plan'], data=pinned)
+        undo = self.config('plan', '--previous')
+        self.assertEqual(undo['changes'], [])
+        self.assertEqual(undo['originChanges'], [dict(key=k, before='profile', after='daily-1') for k in keys])
+        self.assertEqual(self.config('plan', '-', data=pinned + b'# comment\n')['originChanges'], [])
+        self.config('rollback', undo['plan'])
+        self.assertEqual(self.path.read_bytes(), original)
+        merged = self.config('import', 'plan', '-', 'navigation', data=b'schema=1\n[navigation]\npark_seconds=71\ntab_edge="left"\n')
+        self.assertEqual(merged['originChanges'], [dict(key='navigation.park_seconds', before='daily-1', after='profile')])
+        self.assertEqual(merged['changes'], [dict(key='navigation.park_seconds', before=600, after=71),
+                                             dict(key='navigation.tab_edge', before=None, after='left')])
+
     def test_exact_bytes_preview_races_and_rollback(self):
         self.config('init')
         self.config('init', failure='already exists')

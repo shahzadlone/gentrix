@@ -236,6 +236,13 @@ fn diff<'a>(
 }
 
 #[derive(Serialize)]
+struct OriginChange<'a> {
+    key: &'a str,
+    before: &'a str,
+    after: &'a str,
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Report<'a> {
     path: &'a Path,
@@ -250,6 +257,7 @@ struct Report<'a> {
     can_rollback: bool,
     plan: Option<String>,
     changes: Vec<Change<'a>>,
+    origin_changes: Vec<OriginChange<'a>>,
 }
 
 fn digest(value: &impl Serialize) -> io::Result<String> {
@@ -258,7 +266,17 @@ fn digest(value: &impl Serialize) -> io::Result<String> {
 
 fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> io::Result<()> {
     let mut changes = Vec::new();
+    let mut origin_changes = Vec::new();
     let plan = review.map(|(prior, rollback)| {
+        // New and removed settings already have an absent side in the value
+        // diff. Existing settings can change origin even with identical intent.
+        for (key, before) in &prior.origins {
+            if let Some(after) = active.value.origins.get(key)
+                && before != after
+            {
+                origin_changes.push(OriginChange { key, before, after });
+            }
+        }
         diff(
             "",
             Some(&prior.intent),
@@ -284,6 +302,7 @@ fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> 
         can_rollback,
         plan,
         changes,
+        origin_changes,
     };
     println!("{}", serde_json::to_string(&report)?);
     Ok(())

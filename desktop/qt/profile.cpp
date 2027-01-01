@@ -493,7 +493,22 @@ public:
         list->addWidget(keys, 1);
         installListKeys(search, keys, {}, ListEntry::FirstIfEmpty);
         tabs->addTab(effective, "Current settings");
-        tabs->addTab(changes, "Changes");
+        auto *reviewPage = new QWidget;
+        auto *reviewBox = new QVBoxLayout(reviewPage);
+        reviewBox->setContentsMargins(0, 6, 0, 0);
+        changeSearch->setObjectName("changeSearch");
+        changeSearch->setAccessibleName("Search changes by key, kind, before or after");
+        changeSearch->setPlaceholderText("Search changes by key, kind or value");
+        changeSearch->setClearButtonEnabled(true);
+        reviewBox->addWidget(changeSearch);
+        reviewBox->addWidget(changeCount);
+        reviewBox->addWidget(changes, 1);
+        installListKeys(changeSearch, changes, {}, ListEntry::FirstIfEmpty);
+        connect(changeSearch, &QLineEdit::textChanged, this, [this] {
+            approval.cancel();
+            filterChanges();
+        });
+        tabs->addTab(reviewPage, "Changes");
         tabs->setTabVisible(1, false);
         auto *keyboard = new QWidget;
         auto *keyBox = new QVBoxLayout(keyboard);
@@ -709,21 +724,38 @@ private:
         sourceTitle->setText(isRollback() ? "Previous profile · Read only" : "TOML draft · UTF-8 · 256 KiB max");
     }
 
-    void filterKeys()
+    static int filterRows(QLineEdit *field, FilteredTree *rows, const QString &label)
     {
-        const auto query = search->text().trimmed();
+        const auto query = field->text().trimmed();
         int matches = 0;
-        for (int i = 0; i < keys->topLevelItemCount(); ++i) {
-            auto *row = keys->topLevelItem(i);
-            bool match = false;
-            for (int column = 0; column < keys->columnCount() && !match; ++column)
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *row = rows->topLevelItem(i);
+            bool match = query.isEmpty();
+            for (int column = 0; column < rows->columnCount() && !match; ++column)
                 match = row->text(column).contains(query, Qt::CaseInsensitive);
             row->setHidden(!match);
             matches += match;
         }
-        filtered(search, keys, matches, "settings");
-        if (keys->currentItem() && keys->currentItem()->isHidden()) keys->setCurrentItem(nullptr);
+        filtered(field, rows, matches, label);
+        if (rows->currentItem() && rows->currentItem()->isHidden()) rows->setCurrentItem(nullptr);
+        return matches;
+    }
+
+    void filterKeys()
+    {
+        const int matches = filterRows(search, keys, "settings");
         count->setText(matches ? QString("%1 keys").arg(matches) : "No matches");
+    }
+
+    void filterChanges()
+    {
+        const int matches = filterRows(changeSearch, changes, "changes");
+        const int total = changes->topLevelItemCount();
+        if (matches != total) {
+            changeCount->setText(QString("%1 of %2 · Apply replaces the whole file").arg(matches).arg(total));
+            changeSearch->setAccessibleDescription(changeCount->text());
+        }
+        changeCount->setVisible(matches != total);
     }
 
     void filterShortcuts(const SettingsPlace *previousPlace = nullptr)
@@ -787,11 +819,20 @@ private:
         if (preview) {
             for (const auto &item : data["changes"].toArray()) {
                 const auto change = item.toObject();
-                new QTreeWidgetItem(changes, {change["key"].toString(), displayValue(change["before"]),
+                new QTreeWidgetItem(changes, {change["key"].toString(), "Value", displayValue(change["before"]),
                                                displayValue(change["after"])});
             }
+            for (const auto &item : data["originChanges"].toArray()) {
+                const auto change = item.toObject();
+                new QTreeWidgetItem(changes, {change["key"].toString(), "Origin", change["before"].toString(),
+                                               change["after"].toString()});
+            }
+            // A prior filter must never conceal part of a new review.
+            const QSignalBlocker block(changeSearch);
+            changeSearch->clear();
+            filterChanges();
             tabs->setTabText(1, QString("Changes · %1").arg(changes->topLevelItemCount()));
-            if (revealChanges) tabs->setCurrentWidget(changes);
+            if (revealChanges) tabs->setCurrentIndex(1);
         }
         controls();
     }
@@ -950,7 +991,7 @@ private:
                 !data["keyboard"].toObject()["rules"].isArray() ||
                 data["base"].toString().isEmpty() || data["fingerprint"].toString().isEmpty() ||
                 (planning && (data["plan"].toString().isEmpty() ||
-                !data["changes"].isArray() || (!restore && input != bytes)))) {
+                !data["changes"].isArray() || !data["originChanges"].isArray() || (!restore && input != bytes)))) {
                 fail("Incomplete profile response. Reopen Settings to check the profile.");
                 return;
             }
@@ -977,9 +1018,9 @@ private:
                     previous->setPlainText(text);
                     editors->setCurrentWidget(previous);
                 }
-                status->setText(data["changes"].toArray().isEmpty()
-                    ? "No effective changes · Applying still replaces the whole file."
-                    : "Review the changes and local readiness. Nothing applied yet.");
+                status->setText(!data["changes"].toArray().isEmpty() ? "Review the changes and local readiness. Nothing applied yet." :
+                    !data["originChanges"].toArray().isEmpty() ? "Origins changed · Same effective values. Applying replaces the whole file." :
+                    "No effective changes · Applying still replaces the whole file.");
             } else {
                 status->setText(saving ? "Profile applied · Running terminals unchanged." : data["warning"].toString().isEmpty()
                                 ? "Current profile · No changes staged." : "See Local readiness for the file error.");
@@ -1034,7 +1075,9 @@ private:
     QLabel *shortcutInfo = label("shortcutInfo");
     FilteredTree *shortcuts = table("profileShortcuts", "Linux desktop shortcuts",
                                    {"Physical sequence", "Action", "Status", "Origin"});
-    QTreeWidget *changes = table("profileChanges", "Reviewed changes", {"Key", "Before", "After"});
+    QLineEdit *changeSearch = new QLineEdit;
+    QLabel *changeCount = label("changeCount");
+    FilteredTree *changes = table("profileChanges", "Reviewed changes", {"Key", "Kind", "Before", "After"});
     QPushButton *inspect = button("profileWindow", "This window…");
     QJsonObject current, displayed;
     QByteArray reviewed;
