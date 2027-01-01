@@ -97,7 +97,7 @@ struct ProjectReading {
 
 struct ProjectVisit {
     Ticket origin;
-    QHash<QString, QString> names;
+    WindowNames names;
     PreviewMap map;
     std::optional<ProjectReading> returning;
     std::function<void(ProjectReading)> jump;

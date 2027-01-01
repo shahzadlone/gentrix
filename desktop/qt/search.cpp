@@ -82,9 +82,11 @@ public:
             ids.append(QStringList{task, tab, pane, target["run"].toString(), record["project"].toString()});
         fields = {purpose, space, record["root"].toString(), "Local", QSysInfo::machineHostName()};
         fixed = names.tabs.value(tab);
-        const auto report = names.panes.constFind(pane);
-        if (report != names.panes.cend() && report->target == target)
+        if (const auto *report = names.report(target)) {
             reported = report->title;
+            alias = report->alias;
+            if (!alias.isEmpty()) fields.append(alias);
+        }
         if (!fixed.isEmpty()) fields.append(fixed);
         if (!reported.isEmpty()) fields.append(reported);
         setText(5, windowName());
@@ -120,6 +122,7 @@ public:
 
     QString windowName() const
     {
+        if (!alias.isEmpty()) return "Pane · " + alias + (fixed.isEmpty() ? QString() : " · Tab · " + fixed);
         if (!fixed.isEmpty()) return "Tab · " + fixed;
         return reported.isEmpty() ? QString() : "App · " + reported;
     }
@@ -144,7 +147,10 @@ public:
         auto info = position() + " · Local · " + text(1) + " · " + text(4) + " · Space " + record["space"].toString();
         if (record["task"].isString()) {
             info += " · Tab " + record["tab"].toString();
-            if (members.isEmpty()) info += " · " + address();
+            if (members.isEmpty()) {
+                info += " · " + address();
+                if (!alias.isEmpty()) info += " · Pane alias: " + alias;
+            }
             else info += QString(" · Matching panes: %1").arg(members.size());
         }
         return info;
@@ -154,7 +160,7 @@ public:
 
     QString paneLabel() const
     {
-        return fields.first() + (reported.isEmpty() ? QString() : " · " + reported) +
+        return fields.first() + (alias.isEmpty() ? QString() : " · " + alias) + (reported.isEmpty() ? QString() : " · " + reported) +
                " · " + record["target"].toObject()["pane"].toString().left(10);
     }
 
@@ -163,7 +169,8 @@ public:
     void showTab()
     {
         setData(0, Qt::UserRole, "tab:" + record["tab"].toString());
-        setText(0, !fixed.isEmpty() ? fixed : members.size() == 1 && !reported.isEmpty() ? reported : fields.first());
+        const auto title = alias.isEmpty() ? reported : alias;
+        setText(0, !fixed.isEmpty() ? fixed : members.size() == 1 && !title.isEmpty() ? title : fields.first());
         setText(3, QString::number(members.size()));
         setText(5, fields[2].isEmpty() ? record["project"].toString() : fields[2]);
         for (const auto *other : std::as_const(members)) {
@@ -213,7 +220,8 @@ public:
             if (at >= 0) score = query.isEmpty() ? 0 : at ? 3 : branch.size() == query.size() ? 1 : 2;
         } else if (query.isEmpty())
             score = 0;
-        else if (!fields[0].compare(query, Qt::CaseInsensitive) || !fixed.compare(query, Qt::CaseInsensitive))
+        else if (!fields[0].compare(query, Qt::CaseInsensitive) || !fixed.compare(query, Qt::CaseInsensitive) ||
+                 !alias.compare(query, Qt::CaseInsensitive))
             score = 1;
         else if (!fields[1].compare(query, Qt::CaseInsensitive) || !fields[2].compare(query, Qt::CaseInsensitive) ||
                  !reported.compare(query, Qt::CaseInsensitive))
@@ -256,7 +264,7 @@ public:
     }
 
     const QJsonObject record;
-    QString fixed, reported, processPreview;
+    QString fixed, reported, alias, processPreview;
     // Undefined: excluded. Null: included by space. Object: blocked claim. String: branch hint.
     QJsonValue inclusion{QJsonValue::Undefined};
     QList<Destination *> members;
@@ -1588,6 +1596,8 @@ private:
         }
         if (!entry->fixed.isEmpty())
             text += "\nTab name in this window: " + entry->fixed;
+        if (!entry->alias.isEmpty())
+            text += "\nPane alias in this window: " + entry->alias;
         if (!entry->reported.isEmpty())
             text += "\nLast reported by this pane when Search opened: " + entry->reported;
         if (r["project"].isString())

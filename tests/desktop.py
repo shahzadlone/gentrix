@@ -1589,7 +1589,7 @@ os.write(1, b'\r\nkeys-received')
     def test_reported_title_and_fixed_name_never_retarget_a_tab(self):
         config = self.root / '.config/gentrix/gentrix.toml'
         config.parent.mkdir(parents=True)
-        config.write_text('schema=1\n[bindings]\n"leader r"="tab.rename"\n')
+        config.write_text('schema=1\n[bindings]\n"leader r"="tab.rename"\n"leader y"="pane.alias"\n')
         os.mkfifo(self.root / 'title-change')
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty
@@ -1616,7 +1616,7 @@ with open('typed', 'wb', buffering=0) as log:
                cwd=self.root, env=env, timeout=35, check=True)
         self.assertEqual((self.root / 'typed').read_bytes(), b'abcd')
         self.assertEqual(self.cli('capture', second), 'target-draft')
-        for query in ('Trail &X', 'other', 'final'):
+        for query in ('Trail &X', 'Night &Watch', 'other', 'final'):
             self.assertEqual(json.loads(self.cli('search', query))['results'], [])
         after = json.loads(self.cli('tabs'))
         self.assertGreaterEqual(int(after.pop('nowMs')), int(before.pop('nowMs')))

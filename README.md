@@ -578,7 +578,7 @@ With `viewport.follow`, the desktop and rescue terminal wait for the next commit
 
 Sustained pressure on the host or the keeper’s own group or ancestors releases reusable rows and images early. Until relief is confirmed, reads still work but can need full repaints and count as cache bypasses. A warning confined to a separate workload group does not turn off the keeper’s cache.
 
-**Search** (`Ctrl+Shift+P`) previews local tasks by purpose, space, project path or ID. It also searches this window’s fixed tab names and the last titles reported by panes already viewed here. These names are frozen when Search opens, even if a program changes its title. They stay out of CLI results. A tab name matches all its panes; a program title matches only that pane.
+**Search** (`Ctrl+Shift+P`) previews local tasks by purpose, space, project path or ID. It also searches this window’s fixed tab names, pane aliases and the last titles reported by panes already viewed here. These names are frozen when Search opens, even if a program changes its title. They stay out of CLI results. A tab name matches all its panes; an alias or program title matches only that pane.
 
 In **Search** or **All tabs**, choose **Refresh** or press F5 in the query or results to check the original desk again. The query, filters and reading position stay in this window. If the selected pane moved to another tab or space, disappeared or stopped matching, select a result again. A refresh cancels held actions and discards process samples. It never reads processes or terminal output. If the desk is unavailable, retry with **Refresh**; the old results cannot be opened.
 
@@ -1281,7 +1281,9 @@ To let another window type, finish or clear any draft inside the program first. 
 
 Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach just to named panes, use `gentrix-qt PANE...`. Use `--read-only` to observe without opening a job. `F6` focuses the strip. Arrows explore, `Ctrl`+Left/Right reorders this window, Enter selects. `Ctrl+Shift+S` enters text selection, `Ctrl+Shift+C` copies, Escape returns to input. `Ctrl+Shift+W` closes the window, not the jobs.
 
-Workspace tabs follow the last focused pane’s reported title (`App · …`) when available. It is untrusted program text, not an address. Missing, unsafe or oversized titles fall back to **Terminal**. Right-click **Rename tab…**, press `F6` then `F2`, or bind `tab.rename` to set a fixed name of up to 50 characters in this window. Clear the field and save to follow the live title again. Names can repeat. The outer window title stays address-based. Neither name is written to the shared layout.
+Workspace tabs follow the last focused pane’s reported title (`App · …`) when available. It is untrusted program text, not an address. Missing, unsafe or oversized titles fall back to **Terminal**. Right-click **Rename tab…**, press `F6` then `F2`, or bind `tab.rename` to set a fixed name of up to 50 characters in this window. Clear it to follow the active pane again. Names can repeat. The outer window title stays address-based.
+
+To distinguish individual splits, focus one and choose **Name pane in this window…** from the tab menu or Actions (`pane.alias`). The alias follows the pane when it moves. **Search** and **Projects** match it even under a fixed tab name. On the strip, a fixed tab name wins, then the active pane’s alias, then the program title. Clear the alias and save to remove it. Aliases use the same 50-character limit as tab names. Neither changes the shared purpose, `label:` lookup or layout. Closing the window forgets both.
 
 **Tab icon** in Rename tab adds a shape beside the live map, even with **Maps only**. Changing just the icon keeps the current naming rule. **More tabs** and screen readers identify the shape. It follows the tab in this window, not its position or another tab with the same name. Choose **No icon** to remove it.
 

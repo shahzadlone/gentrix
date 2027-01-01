@@ -236,6 +236,7 @@ class Config(unittest.TestCase):
 "alt+shift+left"="pane.zoom"
 "leader d"="pane.share"
 "leader j"="tab.panes"
+"leader y"="pane.alias"
 "ctrl+alt+e"="pane.next"
 "alt+tab"="tab.next"
 "leader c"="tab.new"
@@ -268,6 +269,8 @@ class Config(unittest.TestCase):
         self.assertEqual(winners[True, 'd']['contexts'], ['terminal'])
         self.assertTrue(winners[True, 'j']['available'])
         self.assertEqual(winners[True, 'j']['contexts'], ['terminal'])
+        self.assertTrue(winners[True, 'y']['available'])
+        self.assertEqual(winners[True, 'y']['contexts'], ['terminal'])
         self.assertEqual(winners[True, 'shift+b']['shadows'], 'navigation.forward')
         self.assertEqual(winners[False, 'alt+right']['action'], 'navigation.forward')
         self.assertTrue(winners[False, 'alt+right']['available'])

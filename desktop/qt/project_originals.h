@@ -65,7 +65,7 @@ public:
         box->addWidget(coverage);
         panes->setObjectName("projectPanes");
         panes->setAccessibleName("Original terminal panes. Enter to visit the selected pane.");
-        panes->setHeaderLabels({"Purpose", "Project", "Space", "Tab", "Pane", "Layout"});
+        panes->setHeaderLabels({"Purpose / alias", "Project", "Space", "Tab", "Pane", "Layout"});
         panes->setRootIsDecorated(false);
         panes->setUniformRowHeights(true);
         panes->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -229,8 +229,11 @@ public:
             const auto pane = r["target"].toObject()["pane"].toString();
             const auto state = r["ended"].toBool() ? "Ended" : r["parked"].toBool() ? "Parked" : "Open";
             const auto name = project == None ? "No project" : root.isEmpty() ? "Root unavailable" : root == "/" ? root : root.section('/', -1);
-            auto *row = new QTreeWidgetItem(panes, {r["purpose"].toString("Terminal"), name, r["spaceName"].toString(),
-                visit.names.value(tab, tab.left(10)), pane.left(10), state});
+            const auto *report = visit.names.report(r["target"].toObject());
+            auto purpose = r["purpose"].toString("Terminal");
+            if (report && !report->alias.isEmpty()) purpose += " · " + report->alias;
+            auto *row = new QTreeWidgetItem(panes, {purpose, name, r["spaceName"].toString(),
+                visit.names.tabs.value(tab, tab.left(10)), pane.left(10), state});
             row->setData(0, Qt::UserRole, r);
             if (r["task"] == chosen.task && r["target"] == chosen.target &&
                 (!preserve || (r["space"] == chosen.space && tab == chosen.tab && tabs.value(tab).value("revision") == chosen.revision))) {
@@ -255,7 +258,7 @@ public:
 
 private:
     static inline const QString None = QStringLiteral("unbound");
-    static inline const QString filterHint = QStringLiteral("Filter by folder, space, purpose, tab name, state or ID");
+    static inline const QString filterHint = QStringLiteral("Filter by folder, space, purpose, alias, tab name, state or ID");
 
     void restoreOriginal(bool checked)
     {
@@ -360,7 +363,7 @@ private:
                 branchState->setText(QString("HEAD at check · %1 named · %2 unavailable · %3 unchecked · Refresh clears branch names")
                                      .arg(names.size()).arg(unavailable).arg(unchecked));
             }
-            search->setPlaceholderText(names.isEmpty() ? filterHint : "Filter by branch, folder, space, purpose, tab name, state or ID");
+            search->setPlaceholderText(names.isEmpty() ? filterHint : "Filter by branch, folder, space, purpose, alias, tab name, state or ID");
             // Never promote a newly visible match to the user's selection.
             if (valid && visit.returning) return restoreOriginal(true);
             filter(true);
@@ -502,6 +505,8 @@ private:
         diagram->setPixmap(visit.map(tab, current.pane()).pixmap(144, 88));
         const auto project = r["project"].isString() ? r["root"].toString("Root unavailable") + " · " + r["project"].toString() : QString("No project");
         QString text = project + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
+        if (const auto *report = visit.names.report(current.target); report && !report->alias.isEmpty())
+            text += "\nPane alias in this window: " + report->alias;
         const auto branch = names.value(r["project"].toString());
         if (!branch.isEmpty()) text += "\nBranch at check: " + branch;
         if (r["parked"].toBool()) text.prepend("Recover this tab from Parked first.\n");

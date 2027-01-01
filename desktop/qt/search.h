@@ -29,10 +29,16 @@ bool destinationId(const QString &query);
 struct WindowNames {
     struct Report {
         QJsonObject target;
-        QString title;
+        QString title, alias;
     };
     QHash<QString, QString> tabs;
     QHash<QString, Report> panes;
+
+    const Report *report(const QJsonObject &target) const
+    {
+        const auto it = panes.constFind(target["pane"].toString());
+        return it != panes.cend() && it->target == target ? &it.value() : nullptr;
+    }
 };
 
 struct SearchFilter {

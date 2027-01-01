@@ -122,6 +122,7 @@ fn implemented(action: &str) -> bool {
                 | "close"
                 | "float"
                 | "moveFloat"
+                | "alias"
                 | "minimize"
                 | "minimizeAll"
                 | "restoreAll"

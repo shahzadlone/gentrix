@@ -754,6 +754,40 @@ private slots:
         QCOMPARE(request["preview"].toObject(), expected);
     }
 
+    static void namePane(QWidget *desk, QWidget *tab, QPlainTextEdit *screen, const QString &pane, const QString &original,
+                         const QString &replacement, bool binding = false)
+    {
+        if (binding) {
+            screen->setFocus();
+            QTest::keyClick(screen, Qt::Key_Space, Qt::ControlModifier);
+            QTest::keyClick(screen, Qt::Key_Y);
+        } else {
+            auto *action = tab->findChild<QAction *>("namePane");
+            QVERIFY(action && action->isEnabled());
+            action->trigger();
+        }
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && !dialog->findChild<QComboBox *>("tabIcon"));
+        auto *field = dialog->findChild<QLineEdit *>("paneAlias");
+        QVERIFY(field && field->accessibleDescription().contains(pane) && field->accessibleDescription().contains("task:"));
+        QTRY_VERIFY(field->hasFocus());
+        QCOMPARE(field->text(), original);
+        auto *save = dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save);
+        field->setText("hidden\u202eother");
+        QVERIFY(!save->isEnabled());
+        field->setText(replacement);
+        QTest::keyPress(field, Qt::Key_Return);
+        field->setText("another name");
+        field->setText(replacement);
+        QTest::keyRelease(field, Qt::Key_Return);
+        QVERIFY(save->isEnabled() && dialog->isVisible());
+        QTest::keyClick(field, Qt::Key_Return);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        screen->setFocus();
+    }
+
     void transferPane()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -780,6 +814,8 @@ private slots:
         QTest::keyClicks(untouched, "original");
         QTRY_COMPARE(untouched->document()->firstBlock().text(), "original");
         input->setFocus();
+        namePane(desk.get(), source, input, panes[1], {}, "Private transfer");
+        QVERIFY(source->accessibleName().startsWith("Private transfer"));
         QTest::keyClicks(input, "moved");
         QTRY_COMPARE(input->document()->firstBlock().text(), "moved");
         QTest::keyClick(input, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
@@ -867,6 +903,8 @@ private slots:
         QTRY_VERIFY(to->isAncestorOf(input) && input->hasFocus() && dest->isChecked());
         QTRY_VERIFY(privateDest->isAncestorOf(privateLeaf));
         QVERIFY(privateDest->findChild<QWidget *>("minimizedPanes") && !privateLeaf->isVisibleTo(privateDest));
+        QVERIFY(dest->accessibleName().startsWith("Private transfer") && !source->accessibleName().contains("Private transfer"));
+        QVERIFY(!observer->findChild<QWidget *>("tabs")->findChildren<QPushButton *>().last()->accessibleName().contains("Private transfer"));
         QCOMPARE(leaf->parentWidget()->objectName(), "paneFloat");
         QCOMPARE(leaf->parentWidget()->geometry(), bounds);
         QCOMPARE(input->textCursor().selectedText(), "d");
@@ -897,6 +935,7 @@ private slots:
         auto *fresh = qobject_cast<QPushButton *>(QApplication::focusWidget());
         QVERIFY(fresh && fresh != dest && fresh != source && fresh->isChecked());
         QVERIFY(tabId(fresh) != another);
+        QVERIFY(fresh->accessibleName().startsWith("Private transfer") && !dest->accessibleName().contains("Private transfer"));
         auto *pin = fresh->findChild<QAction *>("pinTab");
         pin->trigger();
         QVERIFY(!move->isEnabled());
@@ -928,6 +967,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(input->hasFocus() && from->isAncestorOf(input));
         QCOMPARE(strip->findChildren<QPushButton *>().size(), 2);
+        QVERIFY(source->accessibleName().startsWith("Private transfer"));
         QTest::keyClicks(input, "-home");
         QTRY_COMPARE(input->document()->firstBlock().text(), "moved-first-new-home");
         QCOMPARE(untouched->document()->firstBlock().text(), "original");
@@ -2453,7 +2493,7 @@ private slots:
                 coverConfirmation(dialog, save);
                 dialog->activateWindow();
                 QVERIFY(QTest::qWaitForWindowActive(dialog));
-                QVERIFY(first->text().contains("run &&X"));
+                QVERIFY(first->text().startsWith("Night &&Watch"));
                 field->setFocus();
                 const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
                 if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".tab-rename.png", "PNG"));
@@ -2471,8 +2511,16 @@ private slots:
             desk->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         };
+        namePane(desk.get(), first, a, panes[0], {}, "  Night &Watch  ", true);
+        QCOMPARE(first->accessibleName(), "Night &Watch · " + id.left(6));
+        QVERIFY(first->accessibleDescription().contains("Pane alias") && first->shortcut().isEmpty());
+        b->setFocus();
+        QVERIFY(first->text().contains("App · other"));
+        a->setFocus();
+        QVERIFY(first->text().startsWith("Night &&Watch"));
         rename(a, "run &X", "  Trail &X  ", false);
         QVERIFY(first->accessibleDescription().contains("Diamond icon"));
+        QVERIFY(first->accessibleDescription().contains("Pane alias: Night &Watch"));
         QVERIFY(first->text().startsWith("Trail &&X") && first->shortcut().isEmpty());
         a->setFocus();
         QTest::keyClicks(a, "a");
@@ -2500,6 +2548,8 @@ private slots:
         QVERIFY(dialog);
         auto *preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
         QTRY_VERIFY(preview->toPlainText().contains("No matching"));
+        dialog->findChild<QLineEdit *>("searchQuery")->setText("Night &Watch");
+        QVERIFY(preview->toPlainText().contains("No matching"));
         dialog->findChild<QLineEdit *>("searchQuery")->setText("NEW name");
         QVERIFY(preview->toPlainText().contains(panes[0]) && !preview->toPlainText().contains("Trail &X"));
         QTest::keyClick(dialog, Qt::Key_Escape);
@@ -2546,6 +2596,17 @@ private slots:
         for (int i = 0; i < 3; ++i)
             QVERIFY(!results->topLevelItem(i)->isHidden() && results->topLevelItem(i)->text(5).contains("Trail &X"));
         auto *query = dialog->findChild<QLineEdit *>("searchQuery");
+        query->setText("label:Night &Watch");
+        QVERIFY(!dialog->findChild<QPushButton *>("searchJump")->isEnabled());
+        query->setText("name:night &watch");
+        QVERIFY(preview->toPlainText().contains("Pane alias in this window: Night &Watch"));
+        QVERIFY(preview->toPlainText().contains(panes[0]) && preview->toPlainText().contains("opened: new name"));
+        QVERIFY(results->topLevelItem(1)->isHidden() && results->topLevelItem(2)->isHidden());
+        auto *kind = dialog->findChild<QComboBox *>("searchKind");
+        kind->setCurrentText("All tabs");
+        QVERIFY(preview->toPlainText().contains(panes[0]) && results->topLevelItem(0)->text(3) == "1");
+        kind->setCurrentText("Tasks");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".pane-alias.png", "PNG"));
         query->setText("OTHER");
         QVERIFY(preview->toPlainText().contains(panes[1]) && preview->toPlainText().contains("opened: other"));
         QVERIFY(preview->toPlainText().contains("window: Trail &X"));
@@ -2575,6 +2636,35 @@ private slots:
         QVERIFY(first->accessibleDescription().contains("Diamond icon"));
         QVERIFY(first->text().startsWith("Trail &&X"));
         rename(a, "Trail &X", "  ", false);
+        QTRY_VERIFY(first->text().startsWith("Night &&Watch"));
+        desk->findChild<QPushButton *>("projects")->click();
+        auto *projects = QApplication::activeModalWidget();
+        QVERIFY(projects && projects->objectName() == "projectsDialog");
+        auto *filter = projects->findChild<QLineEdit *>("projectFilter");
+        auto *originals = projects->findChild<QTreeWidget *>("projectPanes");
+        QTRY_COMPARE(originals->topLevelItemCount(), 3);
+        filter->setText("night &watch");
+        auto *original = originals->currentItem();
+        QVERIFY(original && !original->isHidden() && original->text(4) == panes[0].left(10));
+        for (int i = 0; i < 3; ++i)
+            QCOMPARE(originals->topLevelItem(i)->isHidden(), originals->topLevelItem(i) != original);
+        QVERIFY(projects->findChild<QPlainTextEdit *>("projectOriginal")->toPlainText().contains("Pane alias in this window: Night &Watch"));
+        QTest::keyClick(filter, Qt::Key_Escape);
+        QVERIFY(filter->text().isEmpty() && projects->isVisible());
+        QTest::keyClick(projects, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        namePane(desk.get(), first, a, panes[0], "Night &Watch", panes[2]);
+        dialog = search(desk.get(), panes[2]);
+        preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        QTRY_VERIFY(preview->toPlainText().contains("Pane: " + panes[2]));
+        dialog->findChild<QLineEdit *>("searchQuery")->setText("name:" + panes[2]);
+        QVERIFY(preview->toPlainText().contains("Pane: " + panes[0]));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        namePane(desk.get(), first, a, panes[0], panes[2], {});
         QTRY_VERIFY(first->text().contains("App · new name"));
         QVERIFY(first->accessibleDescription().contains("Diamond icon"));
         first->setFocus();

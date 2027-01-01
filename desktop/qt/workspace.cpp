@@ -89,41 +89,28 @@ bool targetFirst(const QString &side)
     return side == "left" || side == "above";
 }
 
-class TabNameDialog final : public QDialog {
+class WindowNameDialog final : public QDialog {
 public:
-    TabNameDialog(QWidget *parent, const QString &id, const QString &fixed, const QString &live, TabMark mark)
-        : QDialog(parent), originalMark(mark), initialLive(fixed.isEmpty() ? live : QString())
+    WindowNameDialog(QWidget *parent, const QString &address, const QString &fixed, const QString &live = {},
+                     std::optional<TabMark> mark = {})
+        : QDialog(parent), originalMark(mark.value_or(TabMark::None)), initialLive(fixed.isEmpty() ? live : QString())
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
-        setWindowTitle("Rename tab");
+        const bool alias = !mark.has_value();
+        setWindowTitle(alias ? "Name pane in this window" : "Rename tab");
         auto *box = new QVBoxLayout(this);
-        auto *target = new QLabel("Local · Tab " + id);
+        auto *target = new QLabel("Local · " + address);
+        target->setTextFormat(Qt::PlainText);
         box->addWidget(target);
-        field->setObjectName("tabName");
-        field->setAccessibleName("Fixed tab name in this window");
-        field->setPlaceholderText("Use live title");
+        field->setObjectName(alias ? "paneAlias" : "tabName");
+        field->setAccessibleName(alias ? "Pane alias in this window" : "Fixed tab name in this window");
+        field->setPlaceholderText(alias ? "No alias" : "Use pane alias or live title");
         field->setClearButtonEnabled(true);
         field->setText(fixed.isEmpty() ? live : fixed);
         field->selectAll();
         box->addWidget(field);
-        auto *row = new QHBoxLayout;
-        auto *label = new QLabel("Tab &icon");
-        label->setBuddy(icons);
-        row->addWidget(label);
-        icons->setObjectName("tabIcon");
-        icons->setAccessibleDescription("Shown beside the split map in this window only.");
-        for (const auto shape : {TabMark::None, TabMark::Circle, TabMark::Diamond, TabMark::Square, TabMark::Triangle}) {
-            QPixmap image(16, 16);
-            image.fill(Qt::transparent);
-            QPainter painter(&image);
-            drawTabMark(painter, shape, {8, 8}, parent->palette().buttonText().color());
-            painter.end();
-            icons->addItem(QIcon(image), tabMarkName(shape), QVariant::fromValue(shape));
-        }
-        icons->setCurrentIndex(icons->findData(QVariant::fromValue(mark)));
-        row->addWidget(icons, 1);
-        box->addLayout(row);
+        if (mark) addIconPicker(box);
         auto *hint = new QLabel;
         hint->setWordWrap(true);
         hint->setMinimumWidth(360);
@@ -135,21 +122,22 @@ public:
             button->installEventFilter(this);
         }
         field->installEventFilter(this);
-        const auto check = [this, hint, target] {
+        const auto check = [this, hint, target, alias] {
             activation.cancel();
             const auto name = this->name();
             const bool valid = validName(name);
             save->setEnabled(valid);
             const QString message = !valid ? "Use up to 50 characters with a visible name and no control or direction marks." :
-                name.isEmpty() ? "Follow the focused pane’s program title in this window." :
-                                 "Fixed in this window only · Clear the name to follow the live title.";
+                alias ? "Search and Projects can find this pane in this window only. A fixed tab name wins on the strip. Clear to remove the alias." :
+                name.isEmpty() ? "Follow the focused pane’s alias or program title in this window." :
+                                 "Fixed in this window only · Clear to follow the pane alias or live title.";
             if (hint->text() == message) return;
             hint->setText(message);
             field->setAccessibleDescription(target->text() + ". " + message);
             if (isVisible()) announce(field, message);
         };
         connect(field, &QLineEdit::textChanged, this, check);
-        connect(icons, &QComboBox::currentIndexChanged, this, check);
+        if (icons) connect(icons, &QComboBox::currentIndexChanged, this, check);
         check();
         activation.bind(save, [this] { accept(); });
         activation.bind(cancel, [this] { reject(); });
@@ -160,11 +148,33 @@ public:
     {
         // Changing just the icon must not freeze a title, even if the
         // program changed it while this dialog was open.
-        if (icon() != originalMark && field->text() == initialLive) return {};
+        if (icons && icon() != originalMark && field->text() == initialLive) return {};
         return field->text().trimmed();
     }
 
 private:
+    void addIconPicker(QVBoxLayout *box)
+    {
+        icons = new QComboBox;
+        auto *row = new QHBoxLayout;
+        auto *label = new QLabel("Tab &icon");
+        label->setBuddy(icons);
+        row->addWidget(label);
+        icons->setObjectName("tabIcon");
+        icons->setAccessibleDescription("Shown beside the split map in this window only.");
+        for (const auto shape : {TabMark::None, TabMark::Circle, TabMark::Diamond, TabMark::Square, TabMark::Triangle}) {
+            QPixmap image(16, 16);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            drawTabMark(painter, shape, {8, 8}, parentWidget()->palette().buttonText().color());
+            painter.end();
+            icons->addItem(QIcon(image), tabMarkName(shape), QVariant::fromValue(shape));
+        }
+        icons->setCurrentIndex(icons->findData(QVariant::fromValue(originalMark)));
+        row->addWidget(icons, 1);
+        box->addLayout(row);
+    }
+
     static bool validName(QStringView name)
     {
         if (name.isEmpty()) return true;
@@ -201,7 +211,7 @@ private:
     const TabMark originalMark;
     const QString initialLive;
     QLineEdit *field = new QLineEdit;
-    QComboBox *icons = new QComboBox;
+    QComboBox *icons = nullptr;
     QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
     QPushButton *save = buttons->button(QDialogButtonBox::Save), *cancel = buttons->button(QDialogButtonBox::Cancel);
     FormActivation activation{this, save};
@@ -214,6 +224,17 @@ class Page;
 // The placement changes; the PTY view, history, selection, keyboard state
 // and any existing grants stay with the same widget for its entire life.
 struct PaneLink final : QObject {
+    explicit PaneLink(const QJsonObject &target) : target(target) {}
+
+    void collectName(WindowNames &names, bool includeReported) const
+    {
+        const auto title = includeReported ? leaf->focusProxy()->windowTitle() : QString{};
+        if (!alias.isEmpty() || !title.isEmpty())
+            names.panes.insert(leaf->objectName(), {target, title, alias});
+    }
+
+    const QJsonObject target;
+    QString alias;
     Page *page = nullptr;
     QWidget *leaf = nullptr;
     QToolButton *grip = nullptr;
@@ -276,6 +297,21 @@ public:
         name->setAutoRepeat(false);
         button->addAction(name);
         connect(name, &QAction::triggered, this, &Page::renameTab);
+        aliasPane = new QAction("Name pane in this window…", button);
+        aliasPane->setObjectName("namePane");
+        button->addAction(aliasPane);
+        connect(aliasPane, &QAction::triggered, this, [this] {
+            auto *link = links.value(current);
+            const auto task = tasks.value(current);
+            if (!link || task.isEmpty() || fence.composing || rebuilding || QApplication::activeModalWidget()) return;
+            auto *dialog = new WindowNameDialog(button, "task:" + task + "\nPane " + current, link->alias);
+            connect(dialog, &QDialog::accepted, link, [this, dialog, link, pane = current, task] {
+                if (link->page != this || current != pane || tasks.value(pane) != task || rebuilding) return;
+                link->alias = dialog->name();
+                updateTitle();
+            });
+            dialog->open();
+        });
         const auto visibility = [this](const QString &name, const QString &text, QKeySequence key, auto run) {
             auto *action = new QAction(text, button);
             action->setObjectName(name);
@@ -408,7 +444,7 @@ public:
     {
         if (fence.composing || rebuilding || !button)
             return;
-        auto *dialog = new TabNameDialog(button, id, fixedName, reportedName(), mark);
+        auto *dialog = new WindowNameDialog(button, "Tab " + id, fixedName, reportedName(), mark);
         connect(dialog, &QDialog::accepted, this, [this, dialog] {
             mark = dialog->icon();
             fixedName = dialog->name();
@@ -421,19 +457,7 @@ public:
     {
         if (!fixedName.isEmpty())
             names.tabs.insert(id, fixedName);
-        if (!includeReported)
-            return;
-        auto collect = [&](const QJsonValue &target) {
-            const auto pane = paneId(target);
-            if (auto *leaf = leaves.value(pane)) {
-                const auto title = leaf->focusProxy()->windowTitle();
-                if (!title.isEmpty())
-                    names.panes.insert(pane, {target.toObject(), title});
-            }
-        };
-        collect(tree["root"]);
-        for (const auto &branch : tree["splits"].toArray())
-            collect(branch.toObject()["target"]);
+        for (const auto *link : links) link->collectName(names, includeReported);
     }
 
     QJsonValue placementSnapshot(const QJsonObject &target) const
@@ -1193,6 +1217,7 @@ public:
     auto paneCommands() const
     {
         return std::array{
+            PaneCommand{"pane.alias", aliasPane, "Name just this pane for Search and Projects. The shared task address and purpose stay unchanged."},
             PaneCommand{"pane.float", floatPane, "Toggle this pane between floating and tiled in this window."},
             PaneCommand{"pane.moveFloat", moveFloat, "Move with arrows or resize with Shift+arrows. Enter returns to the pane."},
             PaneCommand{"pane.zoom", zoom, "Toggle the active pane between its normal size and the full canvas."},
@@ -1473,7 +1498,7 @@ private:
         const auto pane = paneId(target);
         auto *link = moving.take(pane);
         if (!link) {
-            link = new PaneLink;
+            link = new PaneLink(target);
             const bool defer = cold && (readOnly || !claim);
             const auto access = defer ? (readOnly ? Access::ColdObserve : Access::ColdRequest)
                                 : readOnly ? Access::Observe : claim ? Access::Write : Access::Request;
@@ -1526,7 +1551,7 @@ private:
             }
             connect(leaf->focusProxy(), &QWidget::windowTitleChanged, link, [link, pane] {
                 auto *page = link->page;
-                if (page && page->button && pane == page->current && page->fixedName.isEmpty() && !page->titlePending) {
+                if (page && page->button && pane == page->current && page->fixedName.isEmpty() && link->alias.isEmpty() && !page->titlePending) {
                     page->titlePending = true;
                     QTimer::singleShot(120, page, [page] {
                         page->titlePending = false;
@@ -1565,7 +1590,10 @@ private:
 
     void updateTitle()
     {
-        const auto name = fixedName.isEmpty() ? reportedName() : fixedName;
+        const auto *link = links.value(current);
+        const auto alias = link ? link->alias : QString{};
+        const bool live = fixedName.isEmpty() && alias.isEmpty();
+        const auto name = live ? reportedName() : fixedName.isEmpty() ? alias : fixedName;
         QString state;
         if (detailed)
             state += leaves.size() == 1 ? QString(" · 1 pane") : QString(" · %1 panes").arg(leaves.size());
@@ -1575,11 +1603,12 @@ private:
             state += " · Zoomed";
         if (tray && tray->count())
             state += QString(" · %1 minimized").arg(tray->count());
-        button->setTitle(name, fixedName.isEmpty(), state, mark);
+        button->setTitle(name, live, state, mark);
         if (compact && position)
             position->setText(QString("Pane %1 of %2").arg(ordered.indexOf(leaves.value(current)) + 1).arg(ordered.size()));
         const auto task = tasks.value(current);
         copy->setEnabled(!task.isEmpty());
+        aliasPane->setEnabled(!task.isEmpty());
         minimizeOne->setEnabled(!collapsed());
         minimizeAll->setEnabled(!collapsed());
         restoreAll->setEnabled(tray && tray->count());
@@ -1605,7 +1634,8 @@ private:
         if (!collapsed())
             description += " · active pane " + current;
         if (!name.isEmpty())
-            description += fixedName.isEmpty() ? " · Reported title" : " · Fixed name";
+            description += live ? " · Reported title" : fixedName.isEmpty() ? " · Pane alias" : " · Fixed name";
+        if (!alias.isEmpty() && !fixedName.isEmpty()) description += " · Pane alias: " + alias;
         button->describe(tip, description);
     }
 
@@ -1651,7 +1681,7 @@ private:
     bool titlePending = false;
     QJsonObject tree;
     QHash<QString, QString> tasks;
-    QAction *copy = nullptr, *zoom = nullptr, *resizePair = nullptr;
+    QAction *copy = nullptr, *aliasPane = nullptr, *zoom = nullptr, *resizePair = nullptr;
     qsizetype outstanding = 0;
     bool failed = false;
     bool rebuilding = false;
@@ -2107,7 +2137,7 @@ public:
             const auto layout = snapshot["layout"].toObject();
             ProjectVisit route;
             if (active()) route.origin = locate(layout, active()->current);
-            route.names = windowNames(false).tabs;
+            route.names = windowNames(false);
             route.map = previewMap();
             if (projectReading && route.origin.target == projectReading->selected.target)
                 route.returning = projectReading;
@@ -2367,6 +2397,7 @@ private:
         WindowNames names;
         for (auto *page : std::as_const(byId)) page->collectNames(names, includeReported);
         for (auto *page : std::as_const(cached)) page->collectNames(names, includeReported);
+        for (const auto *link : moving) link->collectName(names, includeReported);
         return names;
     }
 
@@ -2664,7 +2695,7 @@ private:
                       fence.keys->shortcut("tab.panes"), bool(active()), true, [this, current, id = ticket.tab] {
             if (current()) previewTab(id);
         }});
-        items.append({"tab.rename", "Rename tab", "Edit this window’s label and icon. Clear the name to use the program title.",
+        items.append({"tab.rename", "Rename tab", "Edit this window’s label and icon. Clear the name to use the pane alias or program title.",
                       fence.keys->shortcut("tab.rename"), bool(active()), true, [this, current] {
             if (current() && active())
                 active()->renameTab();
