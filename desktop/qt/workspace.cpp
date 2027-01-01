@@ -1828,10 +1828,8 @@ public:
         last->setObjectName("lastTask");
         last->setToolTip("Return to the previous task in this window");
         column->addWidget(last);
-        connect(last, &QPushButton::clicked, this, [this] {
-            if (const auto *previous = previousTask())
-                travel({*previous, filter}, Direction::Recent);
-        });
+        for (auto *button : {back, forward, last})
+            historyPress.bind(button, [this, button] { followHistory(button); });
         interruptions->setObjectName("interruptedTasks");
         interruptions->setFocusPolicy(Qt::TabFocus);
         interruptions->setToolTip("Inspect all unavailable terminal owners across local spaces. No work is restarted.");
@@ -1871,8 +1869,6 @@ public:
             if (filter.kind == SearchFilter::Tabs) browseDesk(filter);
             else browseDesk({{}, {}, "Open", SearchFilter::Tabs});
         });
-        connect(back, &QPushButton::clicked, this, [this] { travel(past.last(), Direction::Back); });
-        connect(forward, &QPushButton::clicked, this, [this] { travel(future.last(), Direction::Forward); });
         column->addWidget(new QLabel("Spaces"));
         list = new SpaceList(pages->window()->findChild<DeskScene *>("deskScene"));
         list->setObjectName("spaceList");
@@ -2346,9 +2342,13 @@ private:
                              bool bindable = false) {
             if (!button)
                 return;
-            items.append({id, button->text(), detail, fence.keys->shortcut(id), button->isEnabled(), bindable, [current, button] {
-                if (current())
-                    button->click();
+            items.append({id, button->text(), detail, fence.keys->shortcut(id), button->isEnabled(), bindable,
+                          [this, current, button, offered = historyRevision] {
+                if (!current()) return;
+                // Both palette layers have accepted. The physical rail may
+                // still be waiting for its window to regain activation.
+                if (!historyButton(button)) button->click();
+                else if (offered == historyRevision) followHistory(button);
             }});
         };
         add(activity, "activity", "Filter local program exits and open output. No input control is requested.");
@@ -2806,8 +2806,27 @@ private:
             return active()->arrange(command);
         if (!button->isEnabled())
             return false;
-        button->click();
+        // An explicit shortcut doesn't require an expanded rail.
+        if (historyButton(button) && !button->isVisible()) followHistory(button);
+        else button->click();
         return true;
+    }
+
+    bool historyButton(QPushButton *button) const { return button == back || button == forward || button == last; }
+
+    void followHistory(QPushButton *button)
+    {
+        if (!button->isEnabled() || fence.composing || QApplication::activeModalWidget() || QApplication::activePopupWidget()) return;
+        if (button == back) travel(past.last(), Direction::Back);
+        else if (button == forward) travel(future.last(), Direction::Forward);
+        else if (const auto *previous = previousTask()) travel({*previous, filter}, Direction::Recent);
+    }
+
+    void historyChanged()
+    {
+        ++historyRevision;
+        historyPress.cancel();
+        cancelSwipe();
     }
 
     bool interacting(bool membershipOnly = false) const
@@ -2926,6 +2945,11 @@ private:
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        const auto type = event->type();
+        if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick ||
+            type == QEvent::InputMethod || type == QEvent::Wheel || type == QEvent::TouchBegin ||
+            (type == QEvent::KeyPress && !static_cast<QKeyEvent *>(event)->isAutoRepeat()) ||
+            (type == QEvent::LayoutDirectionChange && object == rail)) historyPress.cancel();
         if (event->type() == QEvent::Wheel && (object == back || object == forward) &&
             historyWheel(static_cast<QWheelEvent *>(event))) return true;
         if (swipeIdle.isActive()) {
@@ -3032,6 +3056,7 @@ private:
         if (ticket.task.isEmpty())
             return;
         actions->revoke();
+        historyChanged();
         recent.removeIf([&](const Ticket &other) { return other.task == ticket.task; });
         recent.prepend(ticket);
         if (recent.size() > 64)
@@ -3147,7 +3172,10 @@ private:
     void controls()
     {
         actions->revoke();
-        if (busy) cancelSwipe();
+        if (busy) {
+            historyPress.cancel();
+            cancelSwipe();
+        }
         if (launcher)
             launcher->setEnabled(!busy);
         reload->setEnabled(!busy);
@@ -3362,6 +3390,7 @@ private:
 
     void recordDeparture(Visit origin, Direction direction)
     {
+        historyChanged();
         if (direction != Direction::Back && direction != Direction::Forward)
             future.clear();
         auto &stack = direction == Direction::Back ? future : past;
@@ -3441,6 +3470,7 @@ private:
             if (!exists)
                 unavailable = "The original space is no longer available.";
         }
+        historyChanged();
         if (route.direction == Direction::Back)
             past.removeLast();
         if (route.direction == Direction::Forward)
@@ -3832,8 +3862,10 @@ private:
                 const auto &origin = route->from;
                 if (!origin.ticket.tab.isEmpty() || origin.ticket.space != destination)
                     recordDeparture(origin, Direction::Recover);
-                else
+                else {
+                    historyChanged();
                     future.clear(); // The recovery itself filled the empty origin.
+                }
                 filter = route->to.filter;
                 projectReading = route->to.projects;
                 if (filter.state == "Parked") filter.state = "Open";
@@ -4283,6 +4315,8 @@ private:
     QHash<QString, QString> lastTab;
     QHash<QString, QListWidgetItem *> rows;
     QStackedWidget *pages;
+    ButtonActivation historyPress{pages->window()};
+    quint64 historyRevision = 0;
     InputFence &fence;
     bool readOnly, busy = false, ready = false, storageBlocked = false, layoutOffline = false;
     Strip strip;

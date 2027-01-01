@@ -16371,6 +16371,36 @@ private slots:
         const auto end = [&](QWidget *target) {
             for (int i = 0; i < 3; ++i) wheel(target, Qt::ScrollEnd);
         };
+        auto *recent = desk->findChild<QPushButton *>("lastTask");
+        auto *toggle = desk->findChild<QToolButton *>("toggleRail");
+        const auto reenter = [](QPushButton *button) {
+            for (const auto &at : {QPoint(-8, -8), button->rect().center()}) {
+                QMouseEvent move(QEvent::MouseMove, at, button->mapToGlobal(at), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(button, &move);
+            }
+            QTest::mouseRelease(button, Qt::LeftButton);
+        };
+        for (auto *button : {back, recent}) {
+            QVERIFY(button->isEnabled() && button->isVisible());
+            for (auto type : {QEvent::UngrabMouse, QEvent::TouchCancel, QEvent::WindowDeactivate}) {
+                QTest::mousePress(button, Qt::LeftButton);
+                QEvent abort(type);
+                if (type == QEvent::WindowDeactivate) {
+                    QApplication::sendEvent(desk.get(), &abort);
+                    QEvent active(QEvent::WindowActivate);
+                    QApplication::sendEvent(desk.get(), &active);
+                } else QApplication::sendEvent(button, &abort);
+                reenter(button);
+                QVERIFY(back->isEnabled() && recent->isEnabled() && !forward->isEnabled());
+            }
+            QTest::mousePress(button, Qt::LeftButton);
+            toggle->click();
+            QVERIFY(!button->isVisible());
+            toggle->click();
+            reenter(button);
+            QVERIFY(back->isEnabled() && recent->isEnabled() && !forward->isEnabled());
+        }
+        last->setFocus();
         QSignalSpy previous(back, &QPushButton::clicked), next(forward, &QPushButton::clicked);
         auto *strip = desk->findChild<QScrollArea *>("tabStrip");
         auto *width = desk->findChild<QWidget *>("railWidth");
@@ -16475,6 +16505,66 @@ private slots:
             end(back);
             QTRY_VERIFY(rail->currentRow() == index && forward->isEnabled());
         }
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::mousePress(forward, Qt::LeftButton);
+        QDialog cover(desk.get());
+        cover.open();
+        QTRY_VERIFY(cover.isActiveWindow());
+        cover.reject();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        reenter(forward);
+        QVERIFY(forward->isEnabled() && !back->isEnabled());
+        // A folded rail rejects a stale press, not an explicit command.
+        toggle->click();
+        QVERIFY(!forward->isVisible());
+        origin->setFocus();
+        QTest::keyClick(origin, Qt::Key_Right, Qt::AltModifier);
+        QTRY_VERIFY(rail->currentRow() == 1 && forward->isEnabled() && back->isEnabled());
+        toggle->click();
+        for (auto *button : {back, recent}) {
+            QTest::mousePress(button, Qt::LeftButton);
+            // Like an accessibility activation, not a second mouse press.
+            rail->itemActivated(rail->item(2));
+            rail->itemActivated(rail->item(1));
+            reenter(button);
+            QVERIFY(back->isEnabled() && recent->isEnabled() && !forward->isEnabled());
+            QCOMPARE(rail->currentRow(), 1);
+        }
+        back->setFocus();
+        QTest::keyPress(back, Qt::Key_Space);
+        QVERIFY(back->isDown());
+        QTest::keyClick(back, Qt::Key_Shift);
+        QTest::keyRelease(back, Qt::Key_Space);
+        QVERIFY(back->isEnabled() && !forward->isEnabled());
+        QTest::keyClick(back, Qt::Key_Space);
+        QTRY_VERIFY(last->hasFocus() && forward->isEnabled());
+        QTest::mouseClick(forward, Qt::LeftButton);
+        QTRY_VERIFY(rail->currentRow() == 1 && back->isEnabled() && !forward->isEnabled());
+        const auto fromPalette = [&](bool replace) {
+            search->click();
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog);
+            dialog->findChild<QPushButton *>("searchActions")->click();
+            auto *query = QApplication::activeModalWidget()->findChild<QLineEdit *>("paletteQuery");
+            QTRY_VERIFY(query->hasFocus());
+            query->setText("navigation.back");
+            if (replace) {
+                rail->itemActivated(rail->item(0));
+                rail->itemActivated(rail->item(1));
+            }
+            QVERIFY(query->hasFocus());
+            QTest::keyClick(query, Qt::Key_Return);
+            QVERIFY(!QApplication::activeModalWidget());
+            QCOMPARE(back->isEnabled(), replace);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        };
+        fromPalette(true);
+        QVERIFY(back->isEnabled() && !forward->isEnabled() && rail->currentRow() == 1);
+        fromPalette(false);
+        QTRY_VERIFY(forward->isEnabled());
+        QCOMPARE(rail->currentRow(), 0);
         QTRY_VERIFY(origin->hasFocus());
         QTest::keyClicks(origin, "!");
         QTRY_VERIFY(origin->toPlainText().contains("history-done"));
@@ -17457,6 +17547,8 @@ private slots:
         QVERIFY(name && name->isVisible() && name->text().contains("Same bench"));
         QVERIFY(!notice->isVisible());
         const auto space = rail->currentItem()->data(Qt::UserRole).toString();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTest::mouseClick(back, Qt::LeftButton);
         QTRY_VERIFY(origin->isVisible());
         emptyPreview();

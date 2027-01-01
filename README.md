@@ -636,6 +636,8 @@ In Search, press Down to browse results and Up from the first row to return to t
 
 **Last task** (leader then `T`, action `task.last`) toggles between the two most recent tasks. Previewing a result does not count as a visit. **Back** and **Forward** keep private return points in this window. Returning to a parked, ended or removed pane opens its read-only output when available, never a new run. **Activity → Retained output** reaches the same view. Page through earlier rows or return to **Screen**. A gap means older output was discarded or could not be verified at the original frame.
 
+If you hold **Back**, **Forward** or **Last task** and the destination changes, release and press again. Folding the sidebar, opening a dialog or switching windows also cancels the press. Keyboard shortcuts still work with the sidebar folded.
+
 If a jump is still checking its destination, you can keep typing, open **Search** or **All tabs**, or switch windows. This cancels the pending visit without consuming a return point. It does not cancel a confirmed Park, Recover or move.
 
 From a terminal, use leader then `B` for Back or `Shift+B` for Forward (`navigation.back` and `navigation.forward`). On touchpads that report phased pixel scrolling, swipe right over the **Back / Forward** buttons to go back, left to go forward. Directions mirror in right-to-left layouts. The destination button presses in as you pass the threshold. Release to commit once, slide back or press Escape to cancel. Horizontal scrolling over tabs, output and editors stays with those controls.
