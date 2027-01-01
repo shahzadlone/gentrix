@@ -1078,6 +1078,7 @@ fn main() -> io::Result<()> {
                     | Action::GentsList {}
                     | Action::GentsShow(_)
                     | Action::GentsRequests { .. }
+                    | Action::GentsRequestCheck(_)
                     | Action::GentsInbox {}
                     | Action::GentsQuestions(_)
                     | Action::GentsQuestion(_)

@@ -314,6 +314,7 @@ impl Keeper {
             | Action::GentsLink { .. }
             | Action::GentsLinked { .. }
             | Action::GentsLinkCheck { .. }
+            | Action::GentsRequestCheck(_)
             | Action::GentsOrigin(_)
             | Action::SaveFolder { .. }
             | Action::SavedFolder { .. }

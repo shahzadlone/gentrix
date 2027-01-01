@@ -603,6 +603,7 @@ pub enum Action {
         request: Box<GentsReorder>,
         check: bool,
     },
+    GentsRequestCheck(Box<GentsMessageKey>),
     GentsMessage(Box<GentsMessageKey>),
     GentsReply(Box<GentsMessageKey>),
     GentsUsage(Box<GentsMessageKey>),
@@ -874,6 +875,10 @@ pub enum Outcome {
     GentsRuntime(Box<GentsRuntime>),
     Gents(Box<GentsView>),
     GentsHistory(Box<GentsHistory>),
+    GentsRequestStatus {
+        entry: Box<GentsMessageKey>,
+        status: Box<GentsProgress>,
+    },
     GentsLinked(Box<GentsLink>),
     GentsProgress {
         link: Box<GentsLink>,

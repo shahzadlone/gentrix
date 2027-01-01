@@ -29,6 +29,10 @@ enum Binding {
         space: SpaceId,
         scope: Box<GentsScope>,
     },
+    Request {
+        space: SpaceId,
+        entry: Box<GentsMessageKey>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -197,6 +201,7 @@ fn local(args: &[String]) -> io::Result<()> {
                         match b {
                             Binding::Terminal { .. } => "terminal",
                             Binding::Gents { .. } => "gents",
+                            Binding::Request { .. } => "request",
                         },
                     )
                 })
@@ -251,23 +256,57 @@ fn locate(client: &mut Client, task: TaskId, target: Target) -> io::Result<Locat
     Ok(location)
 }
 
-fn native(client: &mut Client, space: SpaceId, scope: &GentsScope) -> io::Result<Box<GentsView>> {
+fn workspace(client: &mut Client, space: SpaceId) -> io::Result<()> {
     let (layout, _) = tabs::tabs(client)?;
     if !spaces::names(&layout).any(|(id, _)| id == space) {
         return Err(io::Error::other(
             "Original workspace unavailable. Review a new binding.",
         ));
     }
+    Ok(())
+}
+
+fn native(client: &mut Client, space: SpaceId, scope: &GentsScope) -> io::Result<Box<GentsView>> {
+    workspace(client, space)?;
     match client.request(Action::GentsShow(Box::new(scope.clone())))? {
         Outcome::Gents(view)
             if view.exact && view.sessions.len() == 1 && view.sessions[0].scope == *scope =>
         {
+            workspace(client, space)?;
             Ok(view)
         }
         Outcome::GentsUnavailable(issue) => Err(io::Error::other(format!(
             "Gents: {issue:?}. Verify the original session or rebind."
         ))),
         _ => Err(io::Error::other("Could not verify this exact Gents scope.")),
+    }
+}
+
+fn physical(
+    client: &mut Client,
+    space: SpaceId,
+    key: &GentsMessageKey,
+) -> io::Result<Box<GentsProgress>> {
+    if key.document_id.as_ref().is_none_or(String::is_empty) {
+        return Err(invalid());
+    }
+    if !client.supports("gents.request_check") {
+        return Err(io::Error::other(
+            "This host cannot verify physical Gents bookmarks. No session substituted.",
+        ));
+    }
+    workspace(client, space)?;
+    match client.request(Action::GentsRequestCheck(Box::new(key.clone())))? {
+        Outcome::GentsRequestStatus { entry, status } if *entry == *key => {
+            workspace(client, space)?;
+            Ok(status)
+        }
+        Outcome::GentsUnavailable(issue) => Err(io::Error::other(format!(
+            "Gents: {issue:?}. Verify the original request or rebind."
+        ))),
+        _ => Err(io::Error::other(
+            "Could not verify this exact Gents request.",
+        )),
     }
 }
 
@@ -314,6 +353,10 @@ fn live(client: &mut Client, args: &[String]) -> io::Result<()> {
                 json!({"location":{"task":l.task,"space":l.space,"tab":l.tab,"tabRevision":l.tab_revision,"target":l.target}})
             }
             Some(Binding::Gents { space, scope }) => json!({"gents":native(client,*space,scope)?}),
+            Some(Binding::Request { space, entry }) => {
+                let status = physical(client, *space, entry)?;
+                json!({"request":{"space":space,"entry":entry},"status":status})
+            }
         };
         let (file, book) = Book::open()?;
         book.entry(id, rev)?;
@@ -341,6 +384,18 @@ fn live(client: &mut Client, args: &[String]) -> io::Result<()> {
                     project: l.project,
                 },
                 Some((l.tab, l.tab_revision)),
+            )
+        }
+        [kind, workspace, pin] if kind == "request" && pin == "--stdin" => {
+            let space = workspace.parse().map_err(io::Error::other)?;
+            let entry = gents::input(gents::KEY_LIMIT)?;
+            physical(client, space, &entry)?;
+            (
+                Binding::Request {
+                    space,
+                    entry: Box::new(entry),
+                },
+                None,
             )
         }
         [kind, workspace, pin] if kind == "gents" => {

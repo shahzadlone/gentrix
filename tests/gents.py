@@ -489,6 +489,75 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('list')), [])
         self.assertEqual(self.cli('journal'), after_edits)
 
+    def test_private_map_request_is_one_physical_document_not_a_session_or_task_link(self):
+        import bookmarks
+        self.configure(CLI)
+        pane = self.cli('open', '--', '/bin/cat')
+        space = json.loads(self.cli('address', pane))['space']
+        def send(session):
+            return self.query('utils', 'debug', 'request', 'submit', '--content', 'never-in-the-bookmark',
+                              '--no-wait', '--session-id', session)['request_id']
+        original, another = send('same'), send('same')
+        send('elsewhere')
+        scopes = {s['scope']['sessionId']: s['scope'] for s in json.loads(self.cli('gents', 'list'))['sessions']}
+        scope = scopes['same']
+        page = json.loads(self.cli('gents', 'updates', json.dumps(scope)))
+        pins = {r['requestId']: dict(scope=scope, requestId=r['requestId'], createdAt=r['createdAt'],
+                                    documentId=r['update']['documentId']) for r in page['requests']}
+        key = pins[original]
+        rev = bookmarks.imported(self)
+        entry = bookmarks.FIRST
+        before = self.status(pane), self.cli('journal')
+        def propose(pin, *token, workspace=space, **kw):
+            return json.loads(self.cli('map', 'bind' if token else 'review', entry, rev, 'request', workspace,
+                                       '--stdin', *token, data=json.dumps(pin).encode(), **kw))
+        def rejected(pin, *token, **kw):
+            self.assertEqual(set(propose(pin, *token, **kw)), {'refused'})
+        rejected(key, workspace='d' * 32, failure='workspace unavailable')
+        for bad in (scope, {k:v for k,v in key.items() if k != 'documentId'}, dict(key, documentId=None),
+                    dict(key, documentId=''), dict(key, extra='private')):
+            rejected(bad, failure='Gentrix')
+        for bad in (dict(key, documentId=pins[another]['documentId']), dict(key, createdAt=key['createdAt'] + 'x'),
+                    dict(key, scope=scopes['elsewhere'])):
+            rejected(bad, failure='Gents:')
+        review = propose(key)
+        expected = dict(request=dict(space=space, entry=key))
+        self.assertEqual(review['binding'], expected)
+        rejected(pins[another], review['review'], failure='changed')
+        self.cli('map', 'bind', entry, rev, 'gents', space, '--stdin', review['review'], data=json.dumps(scope).encode(), failure='changed')
+        self.assertEqual(json.loads(self.cli('map', 'list'))['bindings'], {})
+        saved = propose(key, review['review'])['revision']
+        self.cli('map', 'resolve', entry, rev, failure='changed')
+        listing = json.loads(self.cli('map', 'list'))
+        self.assertEqual(listing['bindings'], {entry: 'request'})
+        self.assertNotIn(key['documentId'], str(listing))
+        def resolve():
+            result = json.loads(self.cli('map', 'resolve', entry, saved))
+            self.assertEqual(set(result), {'request', 'status'})
+            self.assertEqual(result['request'], expected['request'])
+            self.assertNotIn('never-in-the-bookmark', str(result))
+            self.assertGreater(int(result['status']['observedUnixMs']), 0)
+            return result['status']
+        self.assertFalse(resolve()['terminal'])
+        self.query('utils', 'debug', 'request', 'interrupt', original, '--node-did', scope['nodeDid'], '--output', 'json')
+        send('same')
+        ended = resolve()
+        self.assertTrue(ended['terminal'])
+        self.assertEqual(ended['lifecycle'], 'interrupted')
+        self.assertEqual((self.status(pane), self.cli('journal')), before)
+        private = self.root / 'state/gentrix-desktop'
+        self.assertFalse((private / 'request-reads').exists())
+        self.assertNotIn(b'never-in-the-bookmark', (private / 'session-map').read_bytes())
+        runtime.stop(self.server)
+        self.cli('map', 'resolve', entry, saved, failure='RuntimeUnavailable')
+        self.runtime.rename(self.root / 'old-runtime')
+        self.start_installation()
+        send('same')
+        self.cli('map', 'resolve', entry, saved, failure='IdentityChanged')
+        self.assertEqual(json.loads(self.cli('map', 'inspect', entry, saved))['binding'], expected)
+        self.cli('map', 'forget', entry, saved)
+        self.assertEqual(json.loads(self.cli('map', 'list'))['bindings'], {})
+
     def test_two_private_map_bookmarks_and_no_latest_session_fallback(self):
         import bookmarks
         self.configure(CLI)
@@ -843,6 +912,15 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(observe(a, failure='Limit'), {'refused': 'limit'})
         recent = json.loads(self.cli('gents', 'updates', json.dumps(a), '--limit', '64'))
         self.assertTrue(recent['limited'])
+        import bookmarks
+        rev = bookmarks.imported(self)
+        pin = json.dumps(key).encode()
+        ref = [bookmarks.FIRST, rev, 'request', location['space'], '--stdin']
+        digest = json.loads(self.cli('map', 'review', *ref, data=pin))['review']
+        saved = json.loads(self.cli('map', 'bind', *ref, digest, data=pin))['revision']
+        result = json.loads(self.cli('map', 'resolve', bookmarks.FIRST, saved))
+        self.assertEqual(result['request'], dict(space=location['space'], entry=key))
+        self.assertEqual(result['status']['lifecycle'], 'pending')
         self.assertNotIn(first, [r['requestId'] for r in recent['requests']])
         older = json.loads(self.cli('gents', 'link-check', *args))
         self.assertEqual(older['link']['entry'], key)

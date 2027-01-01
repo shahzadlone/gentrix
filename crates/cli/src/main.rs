@@ -119,6 +119,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix map review ENTRY REV terminal TASK TARGET_JSON | map review ENTRY REV gents SPACE SCOPE_JSON\n\
   gentrix map bind ENTRY REV terminal TASK TARGET_JSON REVIEW | map bind ENTRY REV gents SPACE SCOPE_JSON REVIEW\n\
       use --stdin instead of TARGET_JSON or SCOPE_JSON for private input (up to 8192 bytes)\n\
+  gentrix map review ENTRY REV request SPACE --stdin | map bind ENTRY REV request SPACE --stdin REVIEW\n\
   gentrix map resolve ENTRY REV  (review, bind and resolve accept --instance BOOT KEEPER)\n\
   gentrix project-add PATH REVIEW [--operation ID] [--instance BOOT KEEPER]\n\
   gentrix project-repair review PROJECT PATH --instance BOOT KEEPER\n\

@@ -127,6 +127,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['project.relocate']['blocked'])
         self.assertFalse(methods['gents.queue']['blocked'])
         self.assertFalse(methods['gents.updates']['blocked'])
+        self.assertFalse(methods['gents.request_check']['blocked'])
         self.assertFalse(methods['gents.runtime']['blocked'])
         self.assertFalse(methods['gents.inbox']['blocked'])
         self.assertFalse(methods['gents.questions']['blocked'])
@@ -1339,6 +1340,12 @@ assert os.read(0, 1) == b'q'
             self.connect(['gents.requests', 'gents.read'])(**updates)
         self.assertEqual(self.connect(['gents.updates'])(**updates), {'refused': 'denied'})
         message = dict(gents_message=dict(scope=scope, requestId='id', createdAt='t'))
+        pin = dict(gents_request_check=dict(message['gents_message'], documentId='doc'))
+        with self.assertRaises(EOFError):
+            self.connect(['gents.updates', 'gents.link_check', 'gents.message'])(**pin)
+        self.assertEqual(self.connect(['gents.request_check'])(**pin), {'refused': 'denied'})
+        with self.assertRaises(EOFError):
+            self.connect(['gents.request_check'])(**message)
         with self.assertRaises(EOFError):
             self.connect(['gents.read', 'gents.requests'])(**message)
         self.assertEqual(self.connect(['gents.message'])(**message), {'refused': 'denied'})

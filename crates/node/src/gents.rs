@@ -97,7 +97,7 @@ pub(super) fn valid_entry(key: &GentsMessageKey) -> bool {
         && key.document_id.as_deref().is_some_and(identifier)
 }
 
-// The link only attests an existing document. Do not fetch its text or
+// A reference only attests an existing document. Do not fetch its text or
 // follow the newest request, even if the issuer has advanced since review.
 pub(super) fn verify_entry(
     client: &gentrix_local::Channel,
@@ -124,6 +124,13 @@ pub(super) fn verify_entry(
 
 pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcome {
     let run = || {
+        if let Action::GentsRequestCheck(entry) = action {
+            let status = verify_entry(client, &entry)?;
+            return Ok(Outcome::GentsRequestStatus {
+                entry,
+                status: Box::new(status),
+            });
+        }
         let scope = match &action {
             Action::GentsRuntime {} | Action::GentsList {} | Action::GentsInbox {} => None,
             Action::GentsShow(s) | Action::GentsQueue(s) | Action::GentsQuestions(s) => {
