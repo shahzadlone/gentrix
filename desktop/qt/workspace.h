@@ -26,5 +26,6 @@ struct Strip {
     std::function<void(TabButton *)> revised;
 };
 
+enum class DeskStart { Normal, SafeMode };
 void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,
-                   bool readOnly, Strip strip, const QString &directory);
+                   bool readOnly, Strip strip, const QString &directory, DeskStart start);

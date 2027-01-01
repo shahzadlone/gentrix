@@ -71,6 +71,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix build-gate [defer|allow REV] --instance BOOT KEEPER  (new Gentrix builds only; no queue)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
   gentrix desk [--local-font|--workspace-ui] [--remember] [--cwd PATH]  (initialize a clean local desk or review existing work)\n\
+  gentrix desk [--local-font|--workspace-ui] --no-launch  (start services and show work, never request an initial shell)\n\
   gentrix tabs --workspace-ui  (includes private font family and built-in recovery shortcuts)\n\
   gentrix tabs --local-font | config desktop --local-font  (includes private font family)\n\
   gentrix guide [set none|REV quiet|split|pair|changes|question|source|search|return|shortcuts|harness|remote|bay|done]  (device only)\n\
@@ -737,7 +738,8 @@ fn run() -> io::Result<()> {
         }
         _ => (rest, config::Presentation::Public),
     };
-    let desk = if command == "desk" {
+    let no_launch = command == "desk" && matches!(rest, [flag] if flag == "--no-launch");
+    let desk = if command == "desk" && !no_launch {
         let remember = rest.first().is_some_and(|arg| arg == "--remember");
         let folder = match &rest[usize::from(remember)..] {
             [] => None,
@@ -754,7 +756,8 @@ fn run() -> io::Result<()> {
     ) || (command == "space-new"
         && !matches!(rest, [flag, _, ..] if flag == "--review"))
         || (matches!(command.as_str(), "start" | "projects") && rest.is_empty())
-        || desk.is_some();
+        || desk.is_some()
+        || no_launch;
     let mut client = if start && expected.is_none() {
         Client::start()
     } else if command == "attach" && matches!(rest, [_, flag] if flag == "--read-only") {
@@ -769,6 +772,11 @@ fn run() -> io::Result<()> {
     }
     if let Some(request) = &observation {
         request.check(&mut client)?;
+    }
+    // Safe mode can bootstrap the services but must not initialize the
+    // desk. Use the same non-allocating projection as an existing client.
+    if no_launch {
+        return tabs::list(&mut client, tabs::Listing::Tabs, presentation);
     }
     if let Some((remember, path)) = desk {
         let directory = path

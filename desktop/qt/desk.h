@@ -9,6 +9,7 @@
 #include <memory>
 
 std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly, const QString &directory = {});
+std::unique_ptr<QWidget> makeSafeMode();
 void showDesk(std::unique_ptr<QWidget> desk);
 struct Ticket;
 void openObserver(const Ticket &selection);

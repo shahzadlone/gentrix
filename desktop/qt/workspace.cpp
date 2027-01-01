@@ -1975,9 +1975,10 @@ private:
 class Workspace final : public QObject {
 public:
     Workspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,
-              bool readOnly, Strip strip, const QString &directory)
+              bool readOnly, Strip strip, const QString &directory, DeskStart start)
         : QObject(pages), pages(pages), fence(fence), readOnly(readOnly), strip(std::move(strip))
     {
+        safeKeys = start == DeskStart::SafeMode || qEnvironmentVariable("GENTRIX_SAFE_KEYS") == "1";
         auto *layout = static_cast<QVBoxLayout *>(pages->parentWidget()->layout());
         fence.keys = new KeyTable(this, pages->window()->findChild<QLabel *>("keyboardHelp"),
                                   [this](const QString &command) { return dispatch(command); }, this->strip.legends);
@@ -2503,7 +2504,8 @@ public:
         notice->setText("Connecting to the local desk…");
         refresh.setSingleShot(true);
         connect(&refresh, &QTimer::timeout, this, &Workspace::reconcile);
-        auto startup = readOnly ? QStringList{"tabs", "--workspace-ui"} : QStringList{"desk", "--workspace-ui", "--remember"};
+        auto startup = readOnly ? QStringList{"tabs", "--workspace-ui"} :
+            QStringList{"desk", "--workspace-ui", start == DeskStart::SafeMode ? "--no-launch" : "--remember"};
         if (!readOnly && !directory.isEmpty())
             startup << "--cwd" << directory;
         run(startup);
@@ -4397,7 +4399,7 @@ private:
                     applyDesktop(data);
                 if (data["profileRejected"].toBool()) {
                     profileWarning->setText(data["tabStyle"].isString()
-                        ? "Profile rejected · Using the last approved appearance, maps and shortcuts."
+                        ? "Profile rejected · Using the last approved presentation."
                         : "Profile unavailable · No profile shortcuts loaded.");
                     profileWarning->show();
                     reloadProfile();
@@ -4888,7 +4890,7 @@ private:
     ActivityCut activityCut;
     QPushButton *interruptions = new QPushButton;
     QPushButton *search, *allTabs, *back, *forward, *last, *recovery, *earlier, *activity, *temporary;
-    bool safeKeys = qEnvironmentVariable("GENTRIX_SAFE_KEYS") == "1";
+    bool safeKeys;
     QJsonObject builtins, profileKeys;
     QJsonObject activeLook, activeTabs = resolvedTabs("mini_maps", {}, {});
     AgentRail *sections;
@@ -4953,7 +4955,7 @@ private:
 } // namespace
 
 void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,
-                   bool readOnly, Strip strip, const QString &directory)
+                   bool readOnly, Strip strip, const QString &directory, DeskStart start)
 {
-    new Workspace(pages, header, body, fence, readOnly, std::move(strip), directory);
+    new Workspace(pages, header, body, fence, readOnly, std::move(strip), directory, start);
 }

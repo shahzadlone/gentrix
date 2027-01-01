@@ -2,6 +2,8 @@
 #include "colors.h"
 #include "drop_marker.h"
 #include "focus_desk.h"
+#include "list_activation.h"
+#include "private_copy.h"
 #include "profile.h"
 #include "scene.h"
 #include "search.h"
@@ -1126,7 +1128,7 @@ private:
 };
 
 std::unique_ptr<Desk> buildDesk(const QStringList &panes, bool readOnly, const QByteArray &selection,
-                                bool temporary = false, const QString &directory = {})
+                                bool temporary = false, const QString &directory = {}, DeskStart start = DeskStart::Normal)
 {
     auto desk = std::make_unique<Desk>();
     desk->setWindowIcon(QIcon(":/weave.png"));
@@ -1176,7 +1178,7 @@ std::unique_ptr<Desk> buildDesk(const QStringList &panes, bool readOnly, const Q
             [tabs] { return tabs->ordered(); },
             [tabs] { return tabs->pointing(); },
             [tabs](TabButton *tab) { tabs->revised(tab); }
-        }, directory);
+        }, directory, start);
     } else {
         auto *warning = new QLabel;
         warning->setTextFormat(Qt::PlainText);
@@ -1208,7 +1210,70 @@ std::unique_ptr<Desk> buildDesk(const QStringList &panes, bool readOnly, const Q
         pages->currentWidget()->setFocus();
     return desk;
 }
+
+class SafeMode final : public QDialog {
+public:
+    SafeMode()
+    {
+        setObjectName("safeMode");
+        setWindowTitle("Gentrix · Safe mode");
+        setWindowIcon(QIcon(":/weave.png"));
+        setPalette(deskColors({}));
+        deskStyle(this, deskWindowStyle());
+        resize(550, 350);
+        auto *box = new QVBoxLayout(this);
+        box->setContentsMargins(20, 16, 20, 16);
+        box->setSpacing(10);
+        const auto note = [box](const QString &text) {
+            auto *label = new QLabel(text);
+            label->setWordWrap(true);
+            label->setTextFormat(Qt::PlainText);
+            box->addWidget(label);
+        };
+        const auto action = [](const QString &name, const QString &text) {
+            auto *button = new QPushButton(text);
+            button->setObjectName(name);
+            button->setAutoDefault(false);
+            return button;
+        };
+        note("Offline recovery · No services or shell started. Back up the file on disk before repairing it. Nothing is reset automatically.");
+        auto *tools = new QHBoxLayout;
+        auto *backup = action("safeBackup", "Back up file…");
+        auto *settings = action("safeSettings", "Open Settings…");
+        tools->addWidget(backup);
+        tools->addWidget(settings);
+        box->addLayout(tools);
+        box->addSpacing(8);
+        note("Open a writable desk with built-in shortcuts for this window. This starts local services and connects to existing work, but never launches a program on startup.");
+        note("For a new shell, choose Plain shell at Home in the launcher or New tab. A valid Host profile is required.");
+        auto *open = action("safeDesk", "Open desk with built-in shortcuts");
+        box->addWidget(open);
+        box->addStretch();
+        auto *close = action("safeClose", "Close");
+        box->addWidget(close, 0, Qt::AlignRight);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        activation.bind(backup, [this] { backupProfile(this); });
+        activation.bind(settings, [] {
+            auto editor = makeSettings();
+            editor->setWindowModality(Qt::ApplicationModal);
+            showDesk(std::move(editor));
+        });
+        activation.bind(open, [this] {
+            showDesk(buildDesk({}, false, {}, false, {}, DeskStart::SafeMode));
+            accept();
+        });
+        backup->setFocus();
+    }
+
+private:
+    ButtonActivation activation{this};
+};
 } // namespace
+
+std::unique_ptr<QWidget> makeSafeMode()
+{
+    return std::make_unique<SafeMode>();
+}
 
 std::unique_ptr<QWidget> makeDesk(const QStringList &panes, bool readOnly, const QString &directory)
 {

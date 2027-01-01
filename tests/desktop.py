@@ -56,6 +56,45 @@ class WindowProposal(IsolatedHome):
 
 
 class SettingsOnly(IsolatedHome):
+    def safe_mode(self, mode, source):
+        self.prepare(runtime.BIN / 'gentrix')
+        self.env['PS1'] = 'gx-ready> '
+        path = self.home / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        path.write_bytes(source)
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            self.env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.cli.with_name('gentrix-qt-test'), '--safe-mode', mode], cwd=self.home,
+               env=self.env, timeout=25, check=True)
+        self.assertEqual(path.read_bytes(), source)
+        self.assertEqual(list(path.parent.iterdir()), [path])
+        return path
+
+    def test_safe_mode_tools_and_cancel_remain_offline_even_for_malformed_bytes(self):
+        self.safe_mode('offline', b'\xff# private')
+        for tail in (['--settings'], ['--safe-mode'], ['--read-only'], ['--cwd', '.'], ['0' * 32]):
+            result = sp.run([self.cli.with_name('gentrix-qt'), '--safe-mode', *tail], cwd=self.home,
+                            env=self.env, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertFalse((self.home / 'gentrix-profile.backup').exists())
+        self.assertFalse((self.home / 'gentrix').exists())
+        self.assertFalse((self.home / '.local/state/gentrix').exists())
+
+    def test_safe_mode_first_desk_uses_builtin_keys_and_launches_only_after_explicit_choice(self):
+        self.safe_mode('host', b"schema=1\n[workspace]\nauto_start=true\n[bindings]\n'ctrl+b'='leader'\n'alt+t'='tab.list'\n")
+        shell, = json.loads(self.gx('list'))
+        self.assertTrue(Path(f"/proc/{shell['pid']}/exe").samefile('/bin/sh'))
+        self.assertEqual((self.home / 'here').read_text().strip(), str(self.home))
+        self.assertEqual(json.loads(self.gx('reminders'))['reminders'], [])
+
+    def test_safe_mode_blocks_bay_without_automatic_host_fallback(self):
+        self.safe_mode('bay', b'schema=1\n[workspace]\nenvironment="Bay"\nauto_start=true\n')
+        self.assertEqual(json.loads(self.gx('list')), [])
+
+    def test_safe_mode_rejected_profile_supplies_neither_command_nor_host_authority(self):
+        self.safe_mode('rejected', b'schema=99\n')
+        self.assertEqual(json.loads(self.gx('list')), [])
+
     def test_profile_retry_reads_outside_repairs_and_keeps_the_approved_draft_for_review(self):
         self.prepare(runtime.BIN / 'gentrix')
         self.env['XDG_CONFIG_HOME'] = str(self.home / 'settings directory')

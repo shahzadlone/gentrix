@@ -16673,6 +16673,106 @@ private slots:
         return window;
     }
 
+    void safeMode()
+    {
+        const auto mode = panes.last();
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto entry = makeSafeMode();
+        QPointer<QWidget> window(entry.get());
+        showDesk(std::move(entry));
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *backup = window->findChild<QPushButton *>("safeBackup");
+        auto *settings = window->findChild<QPushButton *>("safeSettings");
+        auto *open = window->findChild<QPushButton *>("safeDesk");
+        QVERIFY(backup->hasFocus() && settings->isVisible() && open->isVisible());
+        QVERIFY(!QFile::exists("gentrix"));
+        if (mode == "offline") {
+            if (!capture.isEmpty()) QVERIFY(window->grab().save(capture + ".safe-mode.png", "PNG"));
+            QTest::keyClick(open, Qt::Key_Return);
+            QVERIFY(window->isVisible());
+            QTest::mousePress(open, Qt::LeftButton);
+            backup->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "profileBackupCopy");
+            auto *copy = QApplication::activeModalWidget();
+            copy->findChild<QPushButton *>("exportReview")->click();
+            QTRY_VERIFY(copy->findChild<QPushButton *>("exportSave")->isEnabled());
+            QVERIFY(!copy->findChild<QPlainTextEdit *>("exportReport")->toPlainText().contains("# private"));
+            QTest::keyClick(copy, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            window->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(window));
+            QTest::mouseRelease(open, Qt::LeftButton);
+            QVERIFY(window->isVisible() && !QFile::exists("gentrix"));
+            QTest::keyClick(settings, Qt::Key_Space);
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "profileDialog");
+            auto *profile = QApplication::activeModalWidget();
+            QTRY_VERIFY(profile->findChild<QPlainTextEdit *>("profileReadiness")->toPlainText().contains("UTF-8"));
+            QVERIFY(!profile->findChild<QPushButton *>("profileApply")->isEnabled());
+            QTest::keyClick(profile, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            QVERIFY(window->isVisible() && !QFile::exists("gentrix"));
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!window);
+            return;
+        }
+        open->setFocus();
+        QTest::keyClick(open, Qt::Key_Space);
+        QTRY_VERIFY(!window);
+        QTRY_VERIFY(QApplication::activeWindow() && QApplication::activeWindow()->objectName() == "desk");
+        QPointer<QWidget> desk = QApplication::activeWindow();
+        QTRY_VERIFY(desk->findChild<QWidget *>("spaceLauncher"));
+        auto *pages = desk->findChild<QStackedWidget *>();
+        auto *shell = desk->findChild<QPushButton *>("launcherShell");
+        auto *repair = desk->findChild<QPushButton *>("launcherSettings");
+        auto *restore = desk->findChild<QPushButton *>("restoreProfileKeys");
+        auto *hint = desk->findChild<QLabel *>("keyboardHelp");
+        QTRY_VERIFY(restore->isVisible() && hint->toolTip().contains("Ctrl+Space"));
+        QCOMPARE(pages->count(), 0);
+        if (mode != "host") {
+            QVERIFY(!shell->isVisible() && !shell->isEnabled() && repair->isVisible());
+            QVERIFY(!desk->findChild<QPushButton *>("newTab")->isEnabled());
+            QCOMPARE(restore->isEnabled(), mode == "bay");
+            QTest::keyClick(repair, Qt::Key_T, Qt::AltModifier);
+            QVERIFY(!QApplication::activeModalWidget() && pages->count() == 0);
+        } else {
+            QTRY_VERIFY(shell->isVisible() && shell->isEnabled() && restore->isEnabled());
+            QVERIFY(hint->text().contains("Alt+T  New tab"));
+            if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".safe-launcher.png", "PNG"));
+            QFile profile(".config/gentrix/gentrix.toml");
+            QVERIFY(profile.open(QIODevice::ReadOnly));
+            const auto original = profile.readAll();
+            profile.close();
+            auto replace = [&](const QByteArray &bytes) {
+                QSaveFile file(profile.fileName());
+                QVERIFY(file.open(QIODevice::WriteOnly));
+                QCOMPARE(file.write(bytes), bytes.size());
+                QVERIFY(file.commit());
+            };
+            shell->setFocus();
+            QTest::keyPress(shell, Qt::Key_Space);
+            replace("schema=1\n[workspace]\nenvironment='Bay'\n");
+            QTRY_VERIFY(!shell->isVisible() && repair->isVisible());
+            replace(original);
+            QTRY_VERIFY(shell->isVisible() && shell->isEnabled());
+            QTest::keyRelease(shell, Qt::Key_Space);
+            QVERIFY(!holdClient(desk, "allocate"));
+            QCOMPARE(pages->count(), 0);
+            QVERIFY(restore->isVisible() && hint->toolTip().contains("Ctrl+Space"));
+            shell->setFocus();
+            QTest::keyClick(shell, Qt::Key_Space);
+            QTRY_COMPARE(pages->count(), 1);
+            auto *terminal = pages->currentWidget()->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(terminal && terminal->hasFocus() && terminal->toPlainText().contains("gx-ready>"));
+            QTest::keyClicks(terminal, "pwd -P > here");
+            QTest::keyClick(terminal, Qt::Key_Return);
+            QTRY_VERIFY(terminal->toPlainText().count("gx-ready>") >= 2);
+            QTest::mouseClick(restore, Qt::LeftButton);
+            QTRY_VERIFY(!restore->isVisible() && hint->toolTip().contains("Ctrl+B"));
+        }
+        desk->close();
+        QTRY_VERIFY(!desk);
+    }
+
     void retryProfile()
     {
         const auto file = qEnvironmentVariable("XDG_CONFIG_HOME") + "/gentrix/gentrix.toml";
@@ -36901,6 +37001,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "parkAndRecover"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--safe-mode")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "safeMode"});
     if (test.panes == QStringList{"--retry-profile"} && !qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "retryProfile"});
     if (test.panes == QStringList{"--offline-diagnostics"})

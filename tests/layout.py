@@ -316,6 +316,36 @@ class Layout(LocalDesk):
         self.assertIsNone(cold['directory']['review'])
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_no_launch_never_initializes_or_replays_work_and_preserves_normal_first_launch(self):
+        for args in (('--no-launch', '--remember'), ('--remember', '--no-launch'),
+                     ('--no-launch', '--cwd', '.'), ('--no-launch', '--no-launch')):
+            self.cli('desk', *args, failure='Gentrix · local runtime')
+        with ThreadPoolExecutor(3) as workers:
+            reports = list(workers.map(lambda flags: json.loads(self.cli('desk', *flags, '--no-launch')),
+                                       [[], ['--local-font'], ['--workspace-ui']]))
+        for report in reports:
+            self.assertEqual(report['layout']['tabs'], [])
+            self.assertNotIn('allocation', report)
+            self.assertNotIn('directory', report)
+        self.assertNotIn('builtinKeyboard', reports[0])
+        self.assertTrue(reports[2]['builtinKeyboard'])
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        tab, = json.loads(self.cli('desk'))['layout']['tabs']
+        live = json.loads(self.cli('list'))
+        self.assertEqual(json.loads(self.cli('desk', '--no-launch'))['layout']['tabs'], [tab])
+        self.assertEqual(json.loads(self.cli('list')), live)
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        cold = json.loads(self.cli('desk', '--workspace-ui', '--no-launch'))
+        self.assertEqual(cold['interrupted']['layout']['tabs'], [tab])
+        self.assertEqual(cold['layout']['tabs'], [])
+        self.assertNotIn('allocation', cold)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+
     def test_clean_desk_once_and_no_cold_relaunch(self):
         self.assertNotIn('interrupted', json.loads(self.cli('tabs')))
         self.assertEqual(json.loads(self.cli('list')), [])

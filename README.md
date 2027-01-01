@@ -88,6 +88,14 @@ Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. If supervising
 - This build uses one local domain. It retains up to 128 terminal records per keeper and 1,024 operation intents in the private catalog. No automatic job relaunch. See the [build sequence](design/build.md) for the remaining gates.
 - `gentrix journal` reports how many new operations each class can still admit. The counts overlap; do not add them. With 256 slots left only Recover and reviewed End can reserve; the last 128 are for Recover alone. These checks require the exact parked tab, revision and hold. `Exhausted` refuses new work without evicting any receipts. Even with no slots left you can inspect existing operations and keep using live terminals. A storage fault is different: durable decisions stay blocked until storage is repaired.
 
+### Recover from broken shortcuts
+
+Start `gentrix-qt --safe-mode` by itself. **Back up file…** and **Open Settings…** work offline, outside your custom shortcuts. Close the window to leave without starting a desk. Nothing automatically resets the file or saves a copy.
+
+**Open desk with built-in shortcuts** starts local services and opens a writable window on existing work. An empty desk stays empty, even on first use. To start a shell explicitly, choose **Plain shell at Home** in the launcher or **New tab**. A rejected profile or a Bay blocks Host launches; repair it in Settings first. No command is queued while blocked. Choose **Restore profile shortcuts** to return to the profile in this window.
+
+This differs from `GENTRIX_SAFE_KEYS=1 gentrix-qt`, which changes shortcuts but keeps normal first-launch behavior. For a non-launching CLI report, `gentrix desk --no-launch` starts services if necessary and lists the desk without requesting a shell. It cannot be combined with `--remember` or `--cwd`.
+
 ### Preserve a profile before repair
 
 Run `gentrix-qt --settings` and choose **Local readiness → Back up file…**. Review the resolved source, destination and byte count. **Save new file** writes `gentrix-profile.backup` without changing your profile or starting services. This works even for rejected TOML, an empty file or broken UTF-8. It copies the file **on disk**, not unsaved edits, built-in defaults or the last approved revision. Use **Export copy…** for a validated draft instead.
