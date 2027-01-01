@@ -10,7 +10,7 @@ import subprocess as sp
 import unittest
 
 from config import EXAMPLE
-from runtime import BIN, LocalDesk, OP, stop
+from runtime import BIN, LocalDesk, OP, stop, until
 
 
 class Projects(LocalDesk):
@@ -1308,6 +1308,46 @@ class Projects(LocalDesk):
         with (root / '.git/index').open('wb') as file:
             file.truncate((64 << 20) + 1)
         self.cli(*read, failure='Exhausted')
+
+    def test_foreground_tool_observation_rejects_a_same_name_successor_and_a_changed_desk(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        space = self.cli('space-new', 'Toolbox')
+        def gate(name):
+            os.mkfifo(self.root / name)
+            stream = open(self.root / name, 'r+b', buffering=0)
+            self.addCleanup(stream.close)
+            return stream
+        first, second = gate('first'), gate('second')
+        gate('background')
+        target = self.cli('open', '--space', space, '--purpose', 'Compiler', '--', '/bin/sh', '-i', '-c', r'''
+/bin/head -c 120 <background &
+printf '\033]0;private-caption\007'
+/bin/cat <first
+/bin/cat <second
+read keep
+''', 'private-argument')
+        first.write(b'first-ready\n')
+        self.cli('wait-output', target, '3', '--screen', 'first-ready')
+        original = json.loads(self.cli('jobs', target))
+        self.assertIn('head', [p['executable'] for p in original['processes']])
+        grants = self.status(target)['grants']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--project-tools', origin, target],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(stop, ui)
+        until(ui.stdout.fileno(), b'check-successor')
+        first.close()
+        second.write(b'second-ready\n')
+        self.cli('wait-output', target, '3', '--screen', 'second-ready')
+        successor = json.loads(self.cli('jobs', target))
+        self.assertNotEqual(original['status']['foreground'], successor['status']['foreground'])
+        (self.root / 'second-ready').touch()
+        result = ui.communicate(timeout=20)[0]
+        self.assertEqual(ui.returncode, 0, result.decode())
+        self.assertEqual(self.status(target)['grants'], grants)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
 
     def test_project_visits_restore_two_lists_filter_and_exact_pane_without_reopening_a_branch(self):
         origin = self.cli('open', '--', '/bin/cat')

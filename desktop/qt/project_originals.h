@@ -88,6 +88,12 @@ public:
         questionState->setWordWrap(true);
         questionState->setTextFormat(Qt::PlainText);
         attention->addWidget(questionState, 1);
+        tools->setObjectName("projectTools");
+        tools->setAutoDefault(false);
+        tools->setEnabled(false);
+        tools->setToolTip("Check local foreground executables across all original panes, including parked and hidden work. No arguments, environment or terminal text.");
+        activation.bind(tools, [this] { checkTools(); });
+        attention->addWidget(tools);
         choose->setObjectName("projectChooseGroups");
         choose->setAutoDefault(false);
         choose->setToolTip("Filter originals by several project IDs, including No project. This does not select a shell destination.");
@@ -117,7 +123,8 @@ public:
         box->addWidget(coverage);
         panes->setObjectName("projectPanes");
         panes->setAccessibleName("Original terminal panes. Enter to visit the selected pane.");
-        panes->setHeaderLabels({"Purpose / alias", "Project", "Space", "Tab", "Pane", "Layout", "Needs you"});
+        panes->setHeaderLabels({"Purpose / alias", "Project", "Space", "Tab", "Pane", "Layout", "Needs you", "Foreground at check"});
+        panes->hideColumn(7);
         panes->hideColumn(6);
         panes->setRootIsDecorated(false);
         panes->setUniformRowHeights(true);
@@ -125,7 +132,15 @@ public:
         panes->header()->setStretchLastSection(false);
         panes->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         panes->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        panes->header()->setSectionResizeMode(7, QHeaderView::Interactive);
+        panes->setColumnWidth(7, 160);
+        panes->header()->moveSection(7, 1);
         box->addWidget(panes, 3);
+        toolState->setObjectName("projectToolState");
+        toolState->setTextFormat(Qt::PlainText);
+        toolState->setWordWrap(true);
+        toolState->hide();
+        box->addWidget(toolState);
         auto *bottom = new QHBoxLayout;
         diagram->setObjectName("projectMap");
         diagram->setFixedSize(144, 88);
@@ -191,11 +206,13 @@ public:
             // A pane row contains mutable presentation fields. Keep only
             // the physical target, not the purpose or a stale inventory.
             if (top.key.isValid()) top.key = top.key.toJsonObject()["target"].toObject();
+            const auto query = search->text().trimmed();
+            const bool filtered = !query.isEmpty() && !DestinationAddress::parse(query);
             this->visit.jump({current, search->text(), scope, project, record["root"].toString(),
-                search->text().trimmed().isEmpty() || DestinationAddress::parse(search->text().trimmed()) ? QString() : names.value(project),
+                filtered ? names.value(project) : QString(),
                 blurredRange ? *blurredRange : SearchFilter::QueryRange::capture(search),
                 TreePlace::capture(this->catalog), std::move(top), needs->isChecked() ? byTask.value(current.task) : QSet<QString>{}, subset,
-                visibility->currentData().toString()});
+                visibility->currentData().toString(), filtered ? foreground.value(current.task) : QJsonObject{}});
         });
     }
 
@@ -226,6 +243,7 @@ public:
         ++generation;
         if (initialized) visit.returning.reset();
         loaded = stale = false;
+        forgetTools();
         forgetBranches();
         forgetQuestions();
         current = {};
@@ -266,6 +284,8 @@ public:
         visit.returning.reset();
         stale = true;
         choose->setEnabled(false);
+        cancelTools();
+        tools->setEnabled(false);
         cancelCheck();
         reviewQuestions->setEnabled(false);
         cancelQuestions();
@@ -294,6 +314,7 @@ public:
         const auto chosen = preserve ? current : visit.origin;
         const QSignalBlocker block(panes);
         if (preserve) {
+            forgetTools();
             forgetBranches();
             forgetQuestions();
             panes->clear();
@@ -356,6 +377,7 @@ public:
         initialized = loaded = true;
         stale = false;
         branches->setEnabled(catalog->topLevelItemCount() > 0);
+        tools->setEnabled(panes->topLevelItemCount() > 0);
         questions->setEnabled(!revision.isEmpty());
         search->setEnabled(true);
         if (visit.returning) {
@@ -395,7 +417,9 @@ private:
         }
         const bool waitBranch = selected && !checked && !point.branch.isEmpty() && names.isEmpty();
         const bool waitQuestions = selected && !point.questions.isEmpty() && !sampled;
-        if ((!point.branch.isEmpty() && point.branch != names.value(point.project)) ||
+        const bool waitTools = selected && !point.foreground.isEmpty() && panes->isColumnHidden(7);
+        if ((!point.foreground.isEmpty() && point.foreground != foreground.value(point.selected.task)) ||
+            (!point.branch.isEmpty() && point.branch != names.value(point.project)) ||
             (!point.questions.isEmpty() && !point.questions.intersects(byTask.value(point.selected.task)))) selected = nullptr;
         subset = point.groups;
         scope = selected ? point.scope : QString();
@@ -406,11 +430,87 @@ private:
         if (current.task.isEmpty()) {
             const QString why = waitQuestions ? "Choose Check questions to verify the previous match. No Inbox read yet." :
                 waitBranch ? "Choose Check branches to verify the previous match. No branch read yet." :
+                waitTools ? "Choose Check tools to verify the previous foreground match. No process read yet." :
                 "Previous pane or filter match changed. Select an original again.";
             detail->setPlainText(why);
             announce(coverage, why);
         }
-        if (!waitBranch && !waitQuestions) visit.returning.reset();
+        if (!waitBranch && !waitQuestions && !waitTools) visit.returning.reset();
+    }
+
+    void cancelTools()
+    {
+        if (!toolRead) return;
+        delete std::exchange(toolRead, nullptr);
+        tools->setEnabled(loaded && !stale);
+        toolState->setText(lastTools);
+        toolState->setVisible(!lastTools.isEmpty());
+    }
+
+    void forgetTools()
+    {
+        cancelTools();
+        tools->setEnabled(false);
+        foreground.clear();
+        lastTools.clear();
+        panes->hideColumn(7);
+        toolState->hide();
+    }
+
+    void checkTools()
+    {
+        if (!loaded || stale || toolRead) return;
+        activation.cancel();
+        tools->setEnabled(false);
+        toolState->setText(lastTools.isEmpty() ? "Checking local foreground tools…" : "Checking tools · Previous names still shown…");
+        toolState->show();
+        toolRead = new QObject(this);
+        fetch(toolRead, {"processes", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+              [this](const QJsonObject &data) {
+            toolRead->deleteLater();
+            toolRead = nullptr;
+            tools->setEnabled(true);
+            const auto top = TreePlace::capture(catalog), original = TreePlace::capture(panes);
+            const bool valid = data["instance"] == instance && data["revision"] == revision && data["results"].isArray();
+            QHash<QString, QJsonObject> groups;
+            if (valid) {
+                for (const auto &value : data["results"].toArray()) {
+                    const auto group = value.toObject();
+                    if (group["foreground"].isDouble()) groups.insert(group["task"].toString(), group);
+                }
+            }
+            foreground.clear();
+            for (int i = 0; i < panes->topLevelItemCount(); ++i) {
+                auto *row = panes->topLevelItem(i);
+                const auto r = row->data(0, Qt::UserRole).toJsonObject();
+                const auto id = r["task"].toString();
+                const auto group = groups.value(id);
+                QStringList names;
+                QJsonObject identity;
+                if (group["target"] == r["target"] && !r["ownerUnavailable"].toBool()) {
+                    for (const auto &value : group["processes"].toArray()) {
+                        const auto p = value.toObject();
+                        if (p["group"] != group["foreground"]) continue;
+                        const auto name = p["executable"].toString();
+                        if (!name.isEmpty()) names << name;
+                        identity.insert(QString::number(p["pid"].toInt()), QJsonArray{p["startedTicks"], p["group"], p["executable"]});
+                    }
+                }
+                if (!names.isEmpty()) foreground.insert(id, identity);
+                row->setText(7, names.isEmpty() && valid ? "Not observed" : names.join(", "));
+            }
+            panes->setColumnHidden(7, !valid);
+            lastTools = !valid ? QStringLiteral("No verified process list. Refresh Projects, then check tools again.") :
+                QString("Foreground names in %1 of %2 panes%3 · Sample only, not agent identity or control.")
+                    .arg(foreground.size()).arg(panes->topLevelItemCount())
+                    .arg(data["limited"].toBool() ? " · Scan limit reached" : data["incomplete"].toBool() ? " · Incomplete observation" : "");
+            toolState->setText(lastTools);
+            announce(toolState, lastTools);
+            if (valid && visit.returning) return restoreOriginal(false);
+            filter(true);
+            top.restore(catalog);
+            original.restore(panes);
+        });
     }
 
     void cancelCheck()
@@ -487,6 +587,7 @@ private:
     void hideEvent(QHideEvent *event) override
     {
         cancelCheck();
+        cancelTools();
         cancelQuestions();
         QWidget::hideEvent(event);
     }
@@ -708,6 +809,7 @@ private:
                 const auto tab = r["tab"].toString();
                 QStringList fields{row->text(0), row->text(1), row->text(2), visit.names.tabs.value(tab), row->text(5),
                                    r["root"].toString(), names.value(id), projectTerms.value(id)};
+                if (foreground.contains(r["task"].toString())) fields << row->text(7);
                 if (!namesOnly) {
                     const auto target = r["target"].toObject();
                     fields << r["task"].toString() << tab << r["space"].toString() << target["pane"].toString()
@@ -837,6 +939,7 @@ private:
                             .arg(byTask.value(current.task).size());
         const auto branch = names.value(r["project"].toString());
         if (!branch.isEmpty()) text += "\nBranch at check: " + branch;
+        if (!panes->isColumnHidden(7)) text += "\nForeground at check: " + row->text(7);
         if (r["ownerUnavailable"].toBool())
             text.prepend("Terminal owner unavailable. Check Activity → Recovery details for the original run.\n");
         else if (r["parked"].toBool()) text.prepend("Recover this tab from Parked first.\n");
@@ -859,6 +962,11 @@ private:
     QHash<QString, QString> projectStates;
     QString originProject;
     QComboBox *visibility = new QComboBox;
+    QPushButton *tools = new QPushButton("Check tools");
+    QLabel *toolState = new QLabel;
+    QString lastTools;
+    QObject *toolRead = nullptr;
+    QHash<QString, QJsonObject> foreground;
     QPushButton *branches = new QPushButton("Check branches");
     QLabel *branchState = new QLabel;
     QObject *check = nullptr;

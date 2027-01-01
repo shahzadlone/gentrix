@@ -342,6 +342,8 @@ struct ProcessSearch {
     observed: usize,
     incomplete: bool,
     limited: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unavailable: Vec<TaskId>,
     results: Vec<ProcessMatch>,
 }
 
@@ -386,6 +388,7 @@ pub(super) fn processes(client: &mut Client, query: &str) -> io::Result<()> {
         observed: 0,
         incomplete: false,
         limited: false,
+        unavailable: Vec::new(),
         results: Vec::new(),
     };
     'tabs: for tab in &layout.tabs {
@@ -397,9 +400,16 @@ pub(super) fn processes(client: &mut Client, query: &str) -> io::Result<()> {
                 report.limited = true;
                 break 'tabs;
             }
-            let Outcome::Processes(mut tree) = tabs::checked(client, Action::Processes { target })?
-            else {
-                return Err(invalid());
+            let task = *tasks.get(&target.run).ok_or_else(invalid)?;
+            let mut tree = match client.request(Action::Processes { target })? {
+                Outcome::Processes(tree) => tree,
+                Outcome::Refused(Refusal::Offline | Refusal::Unknown) => {
+                    report.incomplete = true;
+                    report.unavailable.push(task);
+                    continue;
+                }
+                Outcome::Refused(reason) => return Err(io::Error::other(format!("{reason:?}"))),
+                _ => return Err(invalid()),
             };
             if tree.status.target != target {
                 return Err(invalid());
@@ -439,7 +449,7 @@ pub(super) fn processes(client: &mut Client, query: &str) -> io::Result<()> {
             if !tree.processes.is_empty() {
                 report.results.push(ProcessMatch {
                     score,
-                    task: *tasks.get(&target.run).ok_or_else(invalid)?,
+                    task,
                     target,
                     tab: tab.id,
                     space: tab.space.unwrap_or(layout.space),

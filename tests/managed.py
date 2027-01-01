@@ -819,6 +819,10 @@ x = bytearray(40 * 1024 * 1024)
         self.kill_unit('owner', address['target'], [owner])
         event, = json.loads(self.cli('events', '--after', cursor, '--wait', '3000'))['events']
         self.assertIn('ownerLoss', event['activity']['program'])
+        scan = json.loads(self.cli('processes', 'cat'))
+        self.assertTrue(scan['incomplete'])
+        self.assertEqual(scan['unavailable'], [address['task']])
+        self.assertCountEqual([r['target']['pane'] for r in scan['results']], [origin, sibling])
         (self.root / 'loss-observed').touch()
         result = ui.communicate(timeout=20)[0]
         self.assertEqual(ui.returncode, 0, result.decode())

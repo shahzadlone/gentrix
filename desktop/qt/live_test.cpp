@@ -26191,6 +26191,115 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
     }
 
+    void projectTools()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        auto *projects = desk->findChild<QPushButton *>("projects");
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        QWidget *dialog;
+        QTreeWidget *rows;
+        QLineEdit *query;
+        QPlainTextEdit *preview;
+        QPushButton *check, *go, *refresh;
+        QLabel *state;
+        const auto open = [&] {
+            QTRY_VERIFY(projects->isEnabled());
+            projects->click();
+            dialog = modal();
+            QVERIFY(dialog && dialog->objectName() == "projectsDialog");
+            rows = dialog->findChild<QTreeWidget *>("projectPanes");
+            query = dialog->findChild<QLineEdit *>("projectFilter");
+            preview = dialog->findChild<QPlainTextEdit *>("projectOriginal");
+            check = dialog->findChild<QPushButton *>("projectTools");
+            go = dialog->findChild<QPushButton *>("projectVisit");
+            refresh = dialog->findChild<QPushButton *>("projectsRefresh");
+            state = dialog->findChild<QLabel *>("projectToolState");
+            QTRY_VERIFY(check->isEnabled());
+            QVERIFY(rows->isColumnHidden(7) && !holdClient(qApp, "processes"));
+        };
+        open();
+        if (QTest::currentTestFailed()) return;
+        query->setText("cat toolbox");
+        QVERIFY(!go->isEnabled());
+        check->click();
+        QVERIFY(holdClient(qApp, "processes"));
+        query->setFocus();
+        query->setSelection(3, -2);
+        QTRY_VERIFY(check->isEnabled() && !rows->isColumnHidden(7));
+        QVERIFY(query->hasFocus() && query->selectedText() == "at" && !go->isEnabled());
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(go->isEnabled() && preview->toPlainText().contains(panes[2]));
+        QCOMPARE(rows->currentItem()->text(7), "cat");
+        QVERIFY(preview->toPlainText().contains("Foreground at check: cat"));
+        for (const auto &text : {"head", "private-argument", "private-caption", "first-ready"}) {
+            query->setText(text);
+            QVERIFY(!go->isEnabled() && !rows->currentItem());
+        }
+        query->setText("cat toolbox");
+        QVERIFY(go->isEnabled());
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".project-tools.png", "PNG"));
+        check->click();
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled() && check->isEnabled());
+        QVERIFY(rows->isColumnHidden(7) && !go->isEnabled() && !state->isVisible());
+        check->click();
+        QTRY_VERIFY(check->isEnabled() && !rows->isColumnHidden(7));
+        query->setFocus();
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(go->isEnabled() && preview->toPlainText().contains(panes[2]));
+        go->click();
+        QTRY_VERIFY(!modal() && desk->findChild<QWidget *>(panes[2]));
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        open();
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(!go->isEnabled() && preview->toPlainText().contains("Check tools"));
+        QCOMPARE(query->text(), "cat toolbox");
+        check->click();
+        QTRY_VERIFY(go->isEnabled() && preview->toPlainText().contains(panes[2]));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        puts("check-successor");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("second-ready"));
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        open();
+        if (QTest::currentTestFailed()) return;
+        check->click();
+        QTRY_VERIFY(check->isEnabled());
+        QVERIFY(!go->isEnabled() && !rows->currentItem() && preview->toPlainText().contains("changed"));
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(go->isEnabled() && preview->toPlainText().contains("Foreground at check: cat"));
+        QProcess command;
+        command.start(QCoreApplication::applicationDirPath() + "/gentrix", {"space-new", "Later"});
+        QVERIFY(command.waitForFinished(3000) && !command.exitCode());
+        check->click();
+        QTRY_VERIFY(check->isEnabled() && state->text().contains("No verified"));
+        QVERIFY(!go->isEnabled() && rows->isColumnHidden(7));
+        query->clear();
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(back->isEnabled());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void projectVisibility()
     {
         auto desk = makeDesk({}, false);
@@ -32731,6 +32840,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectOriginals"});
     if (test.panes.size() == 8 && test.panes.first() == "--project-branches")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectBranches"});
+    if (test.panes.size() == 3 && test.panes.first() == "--project-tools")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "projectTools"});
     if (test.panes.size() == 6 && test.panes.first() == "--project-visibility")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectVisibility"});
     if (test.panes.size() == 5 && test.panes.first() == "--organize-project")

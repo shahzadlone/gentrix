@@ -95,6 +95,7 @@ struct ProjectReading {
     TreePlace catalog, panes;
     QSet<QString> questions, groups;
     QString visibility;
+    QJsonObject foreground;
 };
 
 struct ProjectVisit {
