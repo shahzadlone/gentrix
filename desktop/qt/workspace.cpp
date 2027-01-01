@@ -2211,6 +2211,7 @@ public:
                 travel(destination, Direction::Jump);
             };
             const auto ticket = route.origin;
+            route.linked = linkedPreview([this, space = currentSpace, ticket] { return currentTarget(space, ticket); });
             openProjects(projects->window(), currentSpace, name, layout, std::move(route),
                 !this->readOnly && !storageBlocked, referenceLog(), [this, space = currentSpace, layout, ticket](const QStringList &proposal) {
                     if (currentLaunch(layout, space, ticket))

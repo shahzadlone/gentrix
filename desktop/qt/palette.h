@@ -4,6 +4,7 @@
 #include "search.h"
 
 #include <QJsonObject>
+#include <QSet>
 #include <QStringList>
 #include <functional>
 
@@ -24,6 +25,8 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
 enum class InboxSelection { None, OldestActive };
 void showGentsInbox(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview,
                     InboxSelection selection = InboxSelection::None);
+void showTaskQuestions(QDialog *parent, const QJsonObject &instance, const LinkedPreview &preview,
+                       const QString &task, const QSet<QString> &keys);
 
 // 1-based, like the command names. Zero means this isn't a position.
 inline int taskPosition(const QString &id)

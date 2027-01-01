@@ -169,6 +169,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents mark-read|mark-unread REV --instance BOOT KEEPER  (scope and one request on stdin; this device only)\n\
   gentrix gents inbox [--instance BOOT KEEPER]  (all local open agent questions, no text)\n\
   gentrix gents inbox --tasks --layout REV --instance BOOT KEEPER  (active questions and exact local return points, no text)\n\
+  gentrix gents inbox --selected --instance BOOT KEEPER  (JSON array of 1..64 question keys on stdin; still-open revisions only)\n\
   gentrix gents attention [--instance BOOT KEEPER]  (inbox questions array on stdin; local snoozes only)\n\
   gentrix gents snooze SECONDS REV --instance BOOT KEEPER | gents restore-question REV --instance BOOT KEEPER\n\
       one inbox row on stdin; changes local attention, never the question\n\
@@ -778,6 +779,11 @@ fn run() -> io::Result<()> {
                 && expected.is_some() =>
         {
             attention::tasks(&mut client, Revision(rev.parse().map_err(|_| invalid())?))?;
+        }
+        ("gents", [verb, flag])
+            if verb == "inbox" && flag == "--selected" && expected.is_some() =>
+        {
+            attention::selected(&mut client)?;
         }
         ("gents", [verb]) if verb == "attention" => attention::project(&mut client)?,
         ("gents", args @ [verb, ..])

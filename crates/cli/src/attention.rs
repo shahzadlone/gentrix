@@ -42,13 +42,10 @@ impl Local {
         };
         if let Some(mut book) = local.file.read::<Book>()? {
             if book.v1.len() > LIMIT
-                || book.v1.iter().any(|(key, deadline)| {
-                    key.len() != 64
-                        || !key
-                            .bytes()
-                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-                        || deadline.0 == 0
-                })
+                || book
+                    .v1
+                    .iter()
+                    .any(|(key, deadline)| !valid_key(key) || deadline.0 == 0)
             {
                 return Err(io::Error::other(
                     "Damaged question snoozes; no changes made",
@@ -62,6 +59,13 @@ impl Local {
         }
         Ok(local)
     }
+}
+
+fn valid_key(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
 fn key(question: &GentsRoutedQuestion) -> io::Result<String> {
@@ -102,6 +106,36 @@ pub(super) fn project(client: &mut Client) -> io::Result<()> {
     }
     print_private(&serde_json::json!({"revision":local.version, "nowMs":now,
         "snoozed":snoozed, "active":questions.len()-snoozed.len()}))
+}
+
+// A fingerprint is only a filter. Re-read the issuer's ordinary metadata;
+// never recover a closed route from local evidence or expand an empty set.
+pub(super) fn selected(client: &mut Client) -> io::Result<()> {
+    let keys: Vec<String> = input(8192)?;
+    if keys.is_empty() || keys.len() > usize::from(GENTS_REQUEST_LIMIT) {
+        return Err(invalid());
+    }
+    let mut remaining = std::collections::HashSet::with_capacity(keys.len());
+    for value in keys {
+        if !valid_key(&value) || !remaining.insert(value) {
+            return Err(invalid());
+        }
+    }
+    let mut page = match client.request(Action::GentsInbox {})? {
+        Outcome::GentsInbox(page) => page,
+        outcome => return gents::other(outcome),
+    };
+    let mut matched = Vec::with_capacity(remaining.len().min(page.questions.len()));
+    for route in page.questions {
+        if remaining.remove(&key(&route)?) {
+            matched.push(route);
+            if remaining.is_empty() {
+                break;
+            }
+        }
+    }
+    page.questions = matched;
+    print_private(&page)
 }
 
 #[derive(Serialize)]

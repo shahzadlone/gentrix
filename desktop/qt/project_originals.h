@@ -1,6 +1,7 @@
 #pragma once
 
 #include "projects.h"
+#include "palette.h"
 #include "filtered_tree.h"
 #include "announce.h"
 #include "fetch.h"
@@ -114,9 +115,19 @@ public:
         go->setObjectName("projectVisit");
         go->setAutoDefault(false);
         go->setEnabled(false);
-        bottom->addWidget(go);
+        auto *visitActions = new QVBoxLayout;
+        visitActions->addWidget(go);
+        reviewQuestions->setObjectName("projectLinkedQuestions");
+        reviewQuestions->setAutoDefault(false);
+        reviewQuestions->setToolTip("Check only the question revisions counted for this pane. No question text opens.");
+        reviewQuestions->hide();
+        visitActions->addWidget(reviewQuestions);
+        paneChoice.bind(reviewQuestions, guide, [this, layer] {
+            showTaskQuestions(layer, this->instance, this->visit.linked, current.task, byTask.value(current.task));
+        });
+        bottom->addLayout(visitActions);
         box->addLayout(bottom);
-        for (QWidget *control : QList<QWidget *>{search, catalog, panes, all, unbound, go, detail, questions, needs})
+        for (QWidget *control : QList<QWidget *>{search, catalog, panes, all, unbound, go, detail, questions, needs, reviewQuestions})
             control->installEventFilter(this);
         connect(all, &QPushButton::clicked, this, [this] { group({}); });
         connect(unbound, &QPushButton::clicked, this, [this] { group(None); });
@@ -226,6 +237,7 @@ public:
         visit.returning.reset();
         stale = true;
         cancelCheck();
+        reviewQuestions->setEnabled(false);
         cancelQuestions();
         questions->setEnabled(false);
         needs->setEnabled(false);
@@ -364,6 +376,7 @@ private:
         delete std::exchange(questionRead, nullptr);
         questions->setEnabled(loaded && !stale);
         questionState->setText(lastCheck);
+        reviewQuestions->setEnabled(!stale && byTask.contains(current.task));
     }
 
     void forgetQuestions()
@@ -371,6 +384,7 @@ private:
         cancelQuestions();
         sampled = false;
         byTask.clear();
+        reviewQuestions->hide();
         needs->setChecked(false);
         needs->setEnabled(false);
         catalog->hideColumn(7);
@@ -384,6 +398,7 @@ private:
     {
         if (!loaded || stale || questionRead) return;
         questions->setEnabled(false);
+        reviewQuestions->setEnabled(false);
         questionState->setText(sampled ? "Checking Gents · Previous counts still shown…" : "Checking Gents and saved task links…");
         questionRead = new QObject(this);
         fetch(questionRead, {"gents", "inbox", "--tasks", "--layout", revision, "--instance",
@@ -655,6 +670,8 @@ private:
         activation.cancel();
         clearReveal();
         go->setEnabled(false);
+        reviewQuestions->setVisible(sampled);
+        reviewQuestions->setEnabled(false);
         diagram->clear();
         const auto *row = panes->currentItem();
         if (!row || !row->isSelected() || row->isHidden()) {
@@ -674,6 +691,7 @@ private:
         QString text = project + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
         if (const auto *report = visit.names.report(current.target); report && !report->alias.isEmpty())
             text += "\nPane alias in this window: " + report->alias;
+        reviewQuestions->setEnabled(!stale && !questionRead && byTask.contains(current.task));
         if (sampled) text += QString("\nActive questions at check: %1 · Saved links, not proof of a running agent.")
                             .arg(byTask.value(current.task).size());
         const auto branch = names.value(r["project"].toString());
@@ -698,6 +716,7 @@ private:
     QHash<QString, QSet<QString>> byTask;
     QString revision, lastCheck;
     QPushButton *questions = new QPushButton("Check questions");
+    QPushButton *reviewQuestions = new QPushButton("Linked questions…");
     QCheckBox *needs = new QCheckBox("Needs you");
     QLabel *questionState = new QLabel;
     QObject *questionRead = nullptr;

@@ -1198,6 +1198,19 @@ class Gents(runtime.LocalDesk):
         unanswered = json.loads(self.cli(*task_check))
         self.assertEqual(len({entry['key'] for entry in unanswered['active']}), 2)
         self.assertTrue(all(not entry['tasks'] for entry in unanswered['active']))
+        fingerprints = [entry['key'] for entry in unanswered['active']]
+        selection = ('gents', 'inbox', '--selected')
+        def selected(values):
+            return json.loads(self.cli(*selection, *guard, data=json.dumps(values).encode()))
+        self.assertEqual(selected(fingerprints[::-1]), inbox)
+        for fingerprint, entry in zip(fingerprints, entries):
+            self.assertEqual(selected([fingerprint]), dict(inbox, questions=[entry]))
+        self.assertEqual(selected(['0' * 64]), dict(inbox, questions=[]))
+        for invalid in ([], [None], [fingerprints[0]] * 2, ['a' * 63], ['F' * 64], ['g' * 64],
+                        [f'{i:064x}' for i in range(65)]):
+            self.assertEqual(self.cli(*selection, *guard, data=json.dumps(invalid).encode(), failure='Gentrix'), '')
+        self.cli(*selection, data=json.dumps(fingerprints).encode(), failure='Gentrix')
+        self.cli(*selection, '--instance', owner['boot'], 'f' * 32, data=json.dumps(fingerprints).encode(), failure='Stale')
         samples = json.loads(self.cli('describe', '--examples', *guard))['examples']
         for name, expected in (('gents.inbox', inbox), ('gents.read', listing)):
             command = shlex.split(samples[name]['command'])
@@ -1232,6 +1245,8 @@ class Gents(runtime.LocalDesk):
         self.assertEqual((self.root / 'inbox-proof').read_text(), 'kept-draft\n')
         self.assertEqual(self.mailbox('list'), [second])
         self.assertEqual(json.loads(self.cli('gents', 'inbox'))['questions'], entries[1:])
+        self.assertEqual(selected(fingerprints[:1]), dict(inbox, questions=[]))
+        self.assertEqual(selected(fingerprints), dict(inbox, questions=entries[1:]))
         def local():
             return json.loads(self.cli('gents', 'attention', *guard, data=json.dumps(entries).encode()))
         def edit(entry, rev, *args, failure=None):

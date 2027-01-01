@@ -102,6 +102,7 @@ struct ProjectVisit {
     PreviewMap map;
     std::optional<ProjectReading> returning;
     std::function<void(ProjectReading)> jump;
+    LinkedPreview linked;
 };
 
 void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &layout,

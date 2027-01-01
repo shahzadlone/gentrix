@@ -1436,9 +1436,10 @@ private:
 class Questions final : public QDialog {
 public:
     Questions(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview,
-              InboxSelection selection = InboxSelection::None)
+              InboxSelection selection = InboxSelection::None, const QString &task = {}, const QSet<QString> &keys = {})
         : QDialog(parent), scope(scope), inbox(scope.isEmpty()),
-          guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}
+          guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
+          counted(keys.size())
     {
         setWindowTitle(inbox ? "Inbox · Local Gents questions" : "Work · Open Gents questions");
         setObjectName(inbox ? "gentsInbox" : "gentsQuestions");
@@ -1451,7 +1452,18 @@ public:
         const auto origin = inbox ? QString("Open questions across local Gents sessions, oldest first. Excludes tool approvals and queued messages.") :
             visibleMessage("Session: " + scope["sessionId"].toString() + "\nFrom agent: " + scope["agentDid"].toString() +
                            "\nTo requester: " + scope["requesterDid"].toString());
-        note->setText(origin + "\nRead-only mailbox snapshot. Select a question, then choose Read private question to see its text.");
+        auto source = origin;
+        if (counted) {
+            setWindowTitle("Inbox · Questions linked at check");
+            source = "Questions counted for task:" + task + "\nRefresh checks only those revisions. For new questions, check again in Projects.";
+            QJsonArray selected;
+            for (const auto &key : keys) selected.append(key);
+            input = QJsonDocument(selected).toJson(QJsonDocument::Compact);
+        } else if (!inbox) {
+            input = QJsonDocument(scope).toJson(QJsonDocument::Compact);
+        }
+        note->setObjectName("gentsQuestionScope");
+        note->setText(source + "\nRead-only mailbox snapshot. Select a question, then choose Read private question to see its text.");
         box->addWidget(note);
         auto *hint = choiceHint(rows);
         if (inbox) {
@@ -1588,7 +1600,8 @@ private:
         busy(true, true);
         status->setText(rows->topLevelItemCount() ? "Refreshing · Previous question list for reading only." :
                         inbox ? "Checking open questions across local Gents sessions…" : "Checking the session and open question metadata…");
-        const auto args = inbox ? QStringList{"gents", "inbox"} : QStringList{"gents", "questions", "--stdin"};
+        auto args = inbox ? QStringList{"gents", "inbox"} : QStringList{"gents", "questions", "--stdin"};
+        if (counted) args.append("--selected");
         fetch(this, args + guard, [this, opening, seeking](const QJsonObject &data) {
             if ((!inbox && data["scope"] != scope) || !data["questions"].isArray())
                 return failed(data);
@@ -1634,8 +1647,12 @@ private:
                 attention->reload();
             busy(false);
             QString summary = questions.isEmpty() ? QString("No open questions.") : QString("Open questions: %1.").arg(questions.size());
-            if (inbox)
+            if (counted) {
+                summary = QString("Still open: %1 of %2 counted here.").arg(questions.size()).arg(counted);
+                if (questions.size() < counted) summary += " Missing revisions may have changed or closed.";
+            } else if (inbox) {
                 summary += QString(" Local sessions checked: %1.").arg(data["sessionCount"].toInt());
+            }
             if (!original.isEmpty() && !match)
                 summary += " The selected question changed or closed.";
             status->setText(summary);
@@ -1644,7 +1661,7 @@ private:
                 if (questions.isEmpty()) refresh->setFocus();
                 else rows->setFocus();
             }
-        }, inbox ? QByteArray{} : QJsonDocument(scope).toJson(QJsonDocument::Compact));
+        }, input);
     }
 
     // Only the current visit may reveal a question or its links. Destroying
@@ -1873,6 +1890,8 @@ private:
     const QJsonObject scope;
     const bool inbox;
     const QStringList guard;
+    const qsizetype counted;
+    QByteArray input;
     quint64 visit = 0;
     QObject *lookup = nullptr;
     QString installation, node;
@@ -2198,6 +2217,12 @@ QWidget *practiceInbox(const QJsonArray &questions, const QJsonObject &chosen)
 void showGentsInbox(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview, InboxSelection selection)
 {
     new Questions(parent, instance, {}, preview, selection);
+}
+
+void showTaskQuestions(QDialog *parent, const QJsonObject &instance, const LinkedPreview &preview,
+                       const QString &task, const QSet<QString> &keys)
+{
+    if (!keys.isEmpty()) new Questions(parent, instance, {}, preview, InboxSelection::None, task, keys);
 }
 
 void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified, bool writable,
