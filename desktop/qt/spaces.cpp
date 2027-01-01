@@ -1,5 +1,5 @@
 #include "colors.h"
-#include "list_activation.h"
+#include "layout_preview.h"
 #include "visible_message.h"
 #include "spaces.h"
 
@@ -66,7 +66,6 @@ public:
         box->addLayout(fields, 1);
         status->setObjectName(prefix + "Status");
         box->addWidget(status);
-        auto *row = new QHBoxLayout;
         row->addStretch();
         cancel->setObjectName(prefix + "Cancel");
         cancel->setDefault(true);
@@ -82,11 +81,11 @@ public:
     }
 
 protected:
-    void run(QStringList args, std::function<void(Reply)> receive)
+    void run(QStringList args, std::function<void(Reply)> receive, const QByteArray &input = {})
     {
-        // Group moves already take a positional boot and keeper. Every other
-        // invocation must connect to the desk that supplied the review.
-        if (args.first() != "move-tabs")
+        // Group moves carry the owner positionally. Observations pin it in
+        // their JSON scope. Other commands require a trailing instance pair.
+        if (args.first() != "move-tabs" && args.first() != "observe")
             args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
         // Superseded reviews cannot enable a move, even after selecting the same space again.
         if (active)
@@ -94,7 +93,7 @@ protected:
         auto *proc = new QProcess(QCoreApplication::instance());
         active = proc;
         proc->setWorkingDirectory(QDir::homePath());
-        proc->setStandardInputFile(QProcess::nullDevice());
+        if (input.isEmpty()) proc->setStandardInputFile(QProcess::nullDevice());
         connect(this, &QObject::destroyed, proc, &QProcess::kill);
         const auto collect = [this, proc] {
             if (active != proc)
@@ -137,6 +136,10 @@ protected:
         });
         QTimer::singleShot(10000, proc, &QProcess::kill);
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
+        if (!input.isEmpty()) {
+            proc->write(input);
+            proc->closeWriteChannel();
+        }
     }
 
     void complete(const QString &id)
@@ -220,6 +223,7 @@ protected:
     ButtonActivation approval{this};
     const QJsonObject instance;
     QVBoxLayout *fields = new QVBoxLayout;
+    QHBoxLayout *row = new QHBoxLayout;
     QLabel *status = note({});
     QPushButton *cancel = new QPushButton("Cancel");
     QPushButton *confirm = new QPushButton;
@@ -328,6 +332,7 @@ public:
           layoutRevision(layout["revision"].toString())
     {
         resize(640, tabs.size() == 1 ? 470 : 590);
+        row->insertWidget(0, copy);
         const auto home = layout["space"].toString();
         QHash<QString, QJsonObject> live;
         for (const auto &value : layout["tabs"].toArray()) {
@@ -385,6 +390,7 @@ public:
                                "and working directories do not change. No machine migration."));
         connect(destination, &QComboBox::currentIndexChanged, this, &MoveDialog::review);
         approval.bind(confirm, [this, submitted = std::move(submitted)] {
+            copy->reset();
             const auto target = destination->currentData().toString();
             const bool group = members.size() > 1;
             const auto operation = QUuid::createUuid().toString(QUuid::Id128);
@@ -423,6 +429,7 @@ private:
     void review()
     {
         approval.cancel();
+        copy->reset();
         confirm->setEnabled(false);
         preview->clear();
         const auto target = destination->currentData().toString();
@@ -433,9 +440,8 @@ private:
         }
         status->setText("Checking tabs and destination…");
         const bool group = members.size() > 1;
-        const auto args = group ? QStringList{"move-tabs-review", target} + pairs :
-                                  QStringList{"move-review", pairs[0], pairs[1], target};
-        run(args, [this, target, name, group](const Reply &reply) {
+        const auto read = LayoutPreview::wholeTabs(instance, source, layoutRevision, pairs, target);
+        run({"observe"}, [this, target, name, group, read](const Reply &reply) {
             if (destination->currentData().toString() != target) return;
             const auto data = QJsonDocument::fromJson(reply.output).object();
             const auto reviewed = group ? data["tabs"].toArray() : QJsonArray{data};
@@ -466,8 +472,9 @@ private:
             }
             preview->setPlainText(text);
             status->setText(empties ? "This will leave the source space empty." : "Other tabs stay in the source space.");
+            copy->verified(read);
             confirm->setEnabled(true);
-        });
+        }, read);
     }
 
     struct Member {
@@ -478,6 +485,7 @@ private:
     QStringList pairs;
     QString layoutRevision, source, sourceName;
     bool empties = false;
+    LayoutPreview *copy = new LayoutPreview(approval);
     QComboBox *destination = new QComboBox;
     QPlainTextEdit *preview = new QPlainTextEdit;
 };

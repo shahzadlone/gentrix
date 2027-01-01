@@ -1,5 +1,5 @@
 #include "colors.h"
-#include "pane_preview.h"
+#include "layout_preview.h"
 #include "rearrange.h"
 
 #include <QComboBox>
@@ -199,7 +199,7 @@ private:
             }
             args << other;
         }
-        const auto read = PanePreview::observation(tab, history ? "pane.arrange_history" : "pane.arrange", fields);
+        const auto read = LayoutPreview::observation(tab, history ? "pane.arrange_history" : "pane.arrange", fields);
         const auto instance = tab["root"].toObject()["instance"].toObject();
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
         status->setText(history ? "Checking shared arrangement history…" : "Checking layout…");
@@ -295,7 +295,7 @@ private:
     QLabel *targetMap = new QLabel, *preview = new QLabel, *status = note({});
     QPushButton *confirm = new QPushButton("Apply");
     ButtonActivation activation{this};
-    PanePreview *copy = new PanePreview(activation);
+    LayoutPreview *copy = new LayoutPreview(activation);
     QProcess *active = nullptr;
     QByteArray diagnostic;
     QStringList reviewed;

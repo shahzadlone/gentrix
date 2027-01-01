@@ -660,19 +660,15 @@ private slots:
         if (mode == "unknown" && !capture.isEmpty()) QVERIFY(history->grab().save(capture + ".pane-move-lookup.png", "PNG"));
     }
 
-    static void copiedPaneReview(QWidget *dialog, const QString &tab, const QString &method,
-                                 const QJsonObject &fields, QJsonObject &result)
+    static void replayReview(QWidget *dialog, const QString &method, QJsonObject &request, QJsonObject &result)
     {
-        auto *copy = dialog->findChild<QPushButton *>("copyPanePreview");
+        auto *copy = dialog->findChild<QPushButton *>("copyLayoutPreview");
         QVERIFY(copy && copy->isEnabled());
         QApplication::clipboard()->setText("unchanged");
         QTest::mouseClick(copy, Qt::LeftButton);
         QCOMPARE(QApplication::activeModalWidget(), dialog);
         const auto bytes = QApplication::clipboard()->text().toUtf8();
-        const auto request = QJsonDocument::fromJson(bytes).object();
-        QCOMPARE(request["preview"].toObject(), fields);
-        const auto scope = request["scope"].toObject()["tab"].toObject();
-        QCOMPARE(scope["id"].toString(), tab);
+        request = QJsonDocument::fromJson(bytes).object();
         QCOMPARE(request["capability"].toString(), method);
         QVERIFY(!bytes.contains("operation") && !bytes.contains("retire") && !bytes.contains("project") &&
                 !bytes.contains("original-") && !bytes.contains("floating") && !bytes.contains("percent"));
@@ -683,11 +679,57 @@ private slots:
         QVERIFY(cli.waitForFinished(4000));
         QVERIFY2(!cli.exitCode(), cli.readAllStandardError().constData());
         result = QJsonDocument::fromJson(cli.readAllStandardOutput()).object();
+    }
+
+    static void copiedPaneReview(QWidget *dialog, const QString &tab, const QString &method,
+                                 const QJsonObject &fields, QJsonObject &result)
+    {
+        QJsonObject request;
+        replayReview(dialog, method, request, result);
+        QCOMPARE(request["preview"].toObject(), fields);
+        const auto scope = request["scope"].toObject()["tab"].toObject();
+        QCOMPARE(scope["id"].toString(), tab);
         const auto before = result["before"].toObject();
         const auto source = method == "pane.transfer" ? before["source"].toObject() : before;
         QCOMPARE(source["id"].toString(), tab);
         QCOMPARE(source["revision"], fields["revision"]);
         QCOMPARE(source["root"].toObject()["instance"], scope["instance"]);
+    }
+
+    static void copiedTabReview(QWidget *dialog, const QStringList &tabs, int parkDefault = 0)
+    {
+        QJsonObject request, result;
+        const bool group = tabs.size() > 1;
+        replayReview(dialog, parkDefault ? (group ? "tab.park_many" : "tab.inspect")
+                                        : (group ? "tab.move_many" : "tab.move"), request, result);
+        const auto scope = request["scope"].toObject();
+        QJsonObject expected;
+        if (parkDefault) {
+            QCOMPARE(result["seconds"].toInt(), parkDefault);
+            expected["kind"] = group ? "parkTabs" : "park";
+        } else {
+            expected["kind"] = group ? "moveTabs" : "move";
+            expected["destination"] = dialog->findChild<QComboBox *>("moveDestination")->currentData().toString();
+            QCOMPARE(result["destination"], expected["destination"]);
+        }
+        if (group) {
+            const QJsonObject pin{{"id", result["source"]}, {"layoutRevision", result["layout"]}, {"instance", result["instance"]}};
+            QCOMPARE(scope["space"].toObject(), pin);
+            const auto members = result["tabs"].toArray();
+            QCOMPARE(members.size(), tabs.size());
+            QJsonArray pairs;
+            for (qsizetype i = 0; i < tabs.size(); ++i) {
+                const auto t = members.at(i).toObject();
+                QCOMPARE(t["tab"].toString(), tabs[i]);
+                pairs.append(QJsonObject{{"tab", tabs[i]}, {"revision", t["revision"]}});
+            }
+            expected["tabs"] = pairs;
+        } else {
+            QCOMPARE(scope["tab"].toObject()["id"].toString(), tabs.first());
+            QCOMPARE(result["tab"].toString(), tabs.first());
+            expected["revision"] = result["revision"];
+        }
+        QCOMPARE(request["preview"].toObject(), expected);
     }
 
     void transferPane()
@@ -761,7 +803,7 @@ private slots:
         QTest::mouseRelease(apply, Qt::LeftButton);
         QCOMPARE(QApplication::activeModalWidget(), review);
         QVERIFY(!holdClient(desk.get(), "move-pane"));
-        auto *copy = review->findChild<QPushButton *>("copyPanePreview");
+        auto *copy = review->findChild<QPushButton *>("copyLayoutPreview");
         QVERIFY(copy && copy->isEnabled());
         QApplication::clipboard()->setText("prior");
         QTest::mousePress(copy, Qt::LeftButton);
@@ -12476,7 +12518,7 @@ private slots:
             QTest::keyClick(tabs, Qt::Key_Up, Qt::ShiftModifier);
             QCOMPARE(tabs->selectedItems().size(), 2);
             QVERIFY(park->isEnabled());
-            testSelectionReview(dialog, tabs, park, "park-tabs-review");
+            testSelectionReview(dialog, tabs, park, "observe");
             QTest::mouseClick(park, Qt::LeftButton);
         };
         auto others = [&] {
@@ -12510,6 +12552,8 @@ private slots:
             QCOMPARE(duration->text(), "600");
             duration->setText("7");
             dialog->findChild<QComboBox *>("parkUnit")->setCurrentIndex(1);
+            copiedTabReview(dialog, {splitId, singleId}, 600);
+            QVERIFY(right->testAttribute(Qt::WA_InputMethodEnabled));
             if (!submit) {
                 QTest::keyClick(dialog, Qt::Key_Escape);
                 QTRY_VERIFY(!QApplication::activeModalWidget());
@@ -12986,6 +13030,9 @@ private slots:
         }
         duration->setText("2147483647");
         QVERIFY(confirm->isEnabled() && !plus->isEnabled());
+        auto *strip = desk->findChild<QWidget *>("tabs");
+        copiedTabReview(dialog, {tabId(strip->layout()->itemAt(0)->widget())}, 173);
+        QVERIFY(right->testAttribute(Qt::WA_InputMethodEnabled));
         unit->setCurrentIndex(2);
         QVERIFY(!confirm->isEnabled() && message->text().contains("596523"));
         unit->setCurrentIndex(3);
@@ -14917,7 +14964,7 @@ private slots:
         QTest::mouseRelease(apply, Qt::LeftButton);
         QCOMPARE(QApplication::activeModalWidget(), dialog);
         QVERIFY(!holdClient(desk.get(), "arrange"));
-        auto *request = dialog->findChild<QPushButton *>("copyPanePreview");
+        auto *request = dialog->findChild<QPushButton *>("copyLayoutPreview");
         QVERIFY(request && request->isEnabled());
         QApplication::clipboard()->setText("held");
         QTest::mousePress(request, Qt::LeftButton);
@@ -23871,6 +23918,7 @@ private slots:
         const auto text = dialog->findChild<QPlainTextEdit *>("moveReview")->toPlainText();
         QVERIFY(text.contains("To: Studio") && text.contains(panes[0]) && text.contains(panes[1]));
         QVERIFY(!text.contains(tabId(other)));
+        copiedTabReview(dialog, {panes[0]});
         QVERIFY(dialog->findChild<QLabel *>("moveStatus")->text().contains("Other tabs stay"));
         QVERIFY(other->isChecked() && !pane->isVisible());
         QTest::mouseClick(confirm, Qt::LeftButton);
@@ -23956,7 +24004,7 @@ private slots:
         QTest::keyClick(list, Qt::Key_Home);
         QTest::keyClick(list, Qt::Key_End, Qt::ShiftModifier);
         QCOMPARE(list->selectedItems().size(), 3);
-        replaceReview(desk.get(), dialog->findChild<QPushButton *>("reviewSelectedMove"), dialog, "move-tabs-review");
+        replaceReview(desk.get(), dialog->findChild<QPushButton *>("reviewSelectedMove"), dialog, "observe");
         QTRY_VERIFY(!QApplication::activeModalWidget());
         QVERIFY(first->isChecked() && right->isVisible());
 
@@ -23979,7 +24027,7 @@ private slots:
         toggle(0);
         toggle(2);
         QCOMPARE(list->selectedItems().size(), 2);
-        testSelectionReview(dialog, list, review, "move-tabs-review");
+        testSelectionReview(dialog, list, review, "observe");
         QTest::mouseClick(review, Qt::LeftButton);
         QTRY_VERIFY(QApplication::activeModalWidget());
         dialog = QApplication::activeModalWidget();
@@ -24013,6 +24061,7 @@ private slots:
         text = dialog->findChild<QPlainTextEdit *>("moveReview")->toPlainText();
         QVERIFY(text.contains("To: Studio") && text.contains(pinned) && text.contains(original));
         QVERIFY(text.indexOf(pinned) < text.indexOf(original) && !text.contains(untouched));
+        copiedTabReview(dialog, {pinned, original});
         QVERIFY(text.contains(panes[0]) && text.contains(panes[1]) && text.contains(panes[2]));
         QVERIFY(dialog->findChild<QLabel *>("moveStatus")->text().contains("Other tabs stay"));
         if (!capture.isEmpty())
@@ -24272,6 +24321,7 @@ private slots:
         QTest::mouseClick(approve, Qt::LeftButton);
         QTRY_VERIFY(dialog->findChild<QLabel *>("moveStatus")->text().contains("Move refused"));
         QVERIFY(!approve->isEnabled());
+        QVERIFY(!dialog->findChild<QPushButton *>("copyLayoutPreview")->isEnabled());
         QTest::keyClick(dialog, Qt::Key_Escape);
         QTRY_COMPARE(rail->count(), 3);
         QCOMPARE(rail->currentRow(), 0);
@@ -24285,6 +24335,16 @@ private slots:
         coverConfirmation(dialog, approve);
         dialog->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(dialog));
+        auto *copyRequest = dialog->findChild<QPushButton *>("copyLayoutPreview");
+        QApplication::clipboard()->setText("still mine");
+        QTest::mousePress(copyRequest, Qt::LeftButton);
+        destination->setCurrentIndex(1);
+        QVERIFY(!copyRequest->isEnabled());
+        QTRY_VERIFY(copyRequest->isEnabled());
+        destination->setCurrentIndex(0);
+        QTRY_VERIFY(copyRequest->isEnabled());
+        QTest::mouseRelease(copyRequest, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "still mine");
         QTest::mousePress(approve, Qt::LeftButton);
         QTest::mouseMove(approve, QPoint(-8, -8));
         destination->setCurrentIndex(1);

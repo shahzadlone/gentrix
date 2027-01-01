@@ -1,7 +1,7 @@
 #include "colors.h"
 #include "park.h"
 #include "duration.h"
-#include "list_activation.h"
+#include "layout_preview.h"
 
 #include <QCoreApplication>
 #include <QDialog>
@@ -90,6 +90,8 @@ public:
         duration->setEnabled(false);
         row->addWidget(duration);
         row->addStretch();
+        copy->setToolTip("Copy the gentrix observe request for these tabs and jobs. It checks the profile default, not the duration entered here. No writers are released.");
+        row->addWidget(copy);
         auto *cancel = new QPushButton("Cancel");
         cancel->setObjectName("parkCancel");
         cancel->setDefault(true);
@@ -115,7 +117,7 @@ private:
         // Cancelling a preview must not synchronously wait for the child.
         auto *proc = new QProcess(QCoreApplication::instance());
         proc->setWorkingDirectory(QDir::homePath());
-        proc->setStandardInputFile(QProcess::nullDevice());
+        const auto read = LayoutPreview::wholeTabs(scope.instance, scope.source, scope.layout, scope.pairs());
         connect(this, &QObject::destroyed, proc, &QProcess::kill);
         connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
         connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError error) {
@@ -139,7 +141,7 @@ private:
         };
         connect(proc, &QProcess::readyReadStandardOutput, this, collect);
         connect(proc, &QProcess::readyReadStandardError, this, collect);
-        connect(proc, &QProcess::finished, this, [this, collect](int code, QProcess::ExitStatus result) {
+        connect(proc, &QProcess::finished, this, [this, collect, read](int code, QProcess::ExitStatus result) {
             collect();
             if (oversized || result != QProcess::NormalExit || code) {
                 const auto detail = QString::fromUtf8(errors).trimmed();
@@ -158,16 +160,16 @@ private:
                 warning->setText("Profile rejected. The starting duration is from the last approved profile.");
                 warning->show();
             }
+            copy->verified(read);
             duration->load(seconds.isNull() ? QJsonValue("unlimited") : seconds);
             duration->setEnabled(true);
             connect(duration, &RecoveryDuration::changed, this, &ParkDialog::updateDuration);
             updateDuration();
         });
         QTimer::singleShot(10000, proc, &QProcess::kill);
-        const auto command = scope.tabs.size() == 1 ? "park-review" : "park-tabs-review";
-        auto args = QStringList{command} + scope.pairs();
-        args << "--instance" << scope.instance["boot"].toString() << scope.instance["keeper"].toString();
-        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
+        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", {"observe"});
+        proc->write(read);
+        proc->closeWriteChannel();
     }
 
     bool present(const QJsonObject &data)
@@ -252,6 +254,7 @@ private:
     RecoveryDuration *duration = new RecoveryDuration("park", "Parking");
     QPushButton *park = new QPushButton("Park whole tab");
     ButtonActivation activation{this};
+    LayoutPreview *copy = new LayoutPreview(activation);
     QByteArray output, errors;
     bool oversized = false;
 };

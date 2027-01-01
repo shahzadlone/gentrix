@@ -1,7 +1,7 @@
 #include "pane_transfer.h"
 #include "colors.h"
 #include "fetch.h"
-#include "pane_preview.h"
+#include "layout_preview.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -198,7 +198,7 @@ private:
             fields["anchor"] = anchor->currentData().toString();
             fields["side"] = side->currentData().toString();
         }
-        const auto read = PanePreview::observation(source, "pane.transfer", fields);
+        const auto read = LayoutPreview::observation(source, "pane.transfer", fields);
         fetch(this, {"observe"}, [this, ticket = generation, read](const QJsonObject &result) {
             if (ticket != generation)
                 return;
@@ -284,7 +284,7 @@ private:
     QLabel *left = new QLabel, *right = new QLabel, *status = new QLabel;
     QPushButton *confirm = new QPushButton("Move pane");
     ButtonActivation activation{this};
-    PanePreview *copy = new PanePreview(activation);
+    LayoutPreview *copy = new LayoutPreview(activation);
     PaneTransfer approved;
     QTimer delay;
     quint64 generation = 0;
