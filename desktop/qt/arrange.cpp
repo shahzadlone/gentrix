@@ -384,7 +384,7 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         if (selected == side)
             item->setChecked(true);
     }
-    const auto describe = [dialog, group, content, choice, open, path, best] {
+    const auto describe = [dialog, group, content, choice, open, path, best, project] {
         open->setDown(false);
         auto *button = group->checkedButton();
         if (!button) return;
@@ -392,9 +392,11 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         content->setEnabled(true);
         const bool moving = !content->source.tab.isEmpty();
         const auto where = side == "window" ? "Float here · Other windows and recovery: tile " + best : side;
+        const auto pending = project.isEmpty() ? QString("Folder pending review") : path + " · Limits pending review";
         choice->setText(moving ? "Move pane " + content->source.pane + " · " + where + " · Same job and folder. No new shell." :
-                        "New pane · " + where + " · " + (content->folder ? QString("Folder pending review") : path));
-        open->setText(moving ? "Review move…" : content->folder ? "Review folder…" : "Open host shell");
+                        "New pane · " + where + " · " + (content->folder ? pending : path));
+        open->setText(moving ? "Review move…" : !content->folder ? "Open host shell" :
+                      project.isEmpty() ? "Review folder…" : "Review limits…");
         open->setEnabled(true);
         if (dialog->isVisible()) dialog->adjustSize();
     };

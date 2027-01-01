@@ -22699,8 +22699,9 @@ private slots:
         auto *save = dialog->findChild<QPushButton *>("projectSave");
         auto *list = dialog->findChild<QTreeWidget *>("projectList");
         auto *launch = dialog->findChild<QPushButton *>("projectOpen");
+        auto *capped = dialog->findChild<QPushButton *>("projectCapped");
         auto *inspect = dialog->findChild<QPushButton *>("projectCheckout");
-        QVERIFY(add && path && review && preview && save && list && launch && inspect);
+        QVERIFY(add && path && review && preview && save && list && launch && capped && inspect);
         QTRY_VERIFY(add->isEnabled());
         QVERIFY(!inspect->isEnabled());
         QTest::mouseClick(add, Qt::LeftButton);
@@ -22755,7 +22756,7 @@ private slots:
             QVERIFY(dialog->grab().save(capture + ".projects.png", "PNG"));
         const auto selected = list->currentItem()->text(3);
         auto *chosen = list->currentItem();
-        for (auto *action : {launch, inspect, add, dialog->findChild<QPushButton *>("projectWorktrees")}) {
+        for (auto *action : {launch, capped, inspect, add, dialog->findChild<QPushButton *>("projectWorktrees")}) {
             QTest::mousePress(action, Qt::LeftButton);
             list->setCurrentItem(list->topLevelItem(chosen == list->topLevelItem(0) ? 1 : 0));
             list->setCurrentItem(chosen);
@@ -22792,7 +22793,41 @@ private slots:
         QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
         QCOMPARE(list->currentItem()->text(3), selected);
         QVERIFY(origin->toPlainText().contains("private draft"));
-        QTest::mouseClick(launch, Qt::LeftButton);
+        if (panes.size() == 3) {
+            for (bool cancel : {true, false}) {
+                QTest::keyClick(capped, Qt::Key_Space);
+                auto *limits = QApplication::activeModalWidget();
+                QVERIFY(limits && limits->objectName() == "newFolder");
+                QVERIFY(!limits->findChild<QLineEdit *>("newFolderPath")->isVisible());
+                auto *create = limits->findChild<QPushButton *>("newFolderCreate");
+                auto *details = limits->findChild<QPlainTextEdit *>("newFolderDetails");
+                auto *high = limits->findChild<QLineEdit *>("folderHigh");
+                QTRY_VERIFY(high->hasFocus());
+                QVERIFY(!create->isEnabled() && details->toPlainText().contains("Tree A/work"));
+                high->setText("64");
+                limits->findChild<QLineEdit *>("folderMax")->setText("96");
+                auto *swap = limits->findChild<QLineEdit *>("folderSwap");
+                swap->setText("0");
+                QTest::keyClick(swap, Qt::Key_Return);
+                QTRY_VERIFY(create->isEnabled());
+                QVERIFY(details->toPlainText().contains("Tree A/work") && !details->toPlainText().contains("Tree B/work"));
+                QVERIFY(details->toPlainText().contains("Reclaim 64 MiB · Limit 96 MiB · Swap limit 0 MiB"));
+                if (cancel) {
+                    QTest::mousePress(create, Qt::LeftButton);
+                    high->setText("63");
+                    high->setText("64");
+                    QTest::mouseRelease(create, Qt::LeftButton);
+                    QVERIFY(!create->isEnabled());
+                    QTest::keyClick(limits, Qt::Key_Escape);
+                    QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+                    QCOMPARE(list->currentItem(), chosen);
+                    QVERIFY(!holdClient(desk.get(), "allocate"));
+                } else {
+                    if (!capture.isEmpty()) QVERIFY(limits->grab().save(capture + ".project-capped.png", "PNG"));
+                    QTest::keyClick(create, Qt::Key_Space);
+                }
+            }
+        } else QTest::mouseClick(launch, Qt::LeftButton);
         QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -24008,6 +24043,7 @@ private slots:
     void newFolder()
     {
         const bool split = panes[0] == "--split-folder";
+        const bool project = panes[3] == "project";
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         auto desk = makeDesk({}, false);
         desk->resize(1260, 760);
@@ -24030,10 +24066,11 @@ private slots:
                 stage->findChild<QSpinBox *>("splitShare")->setValue(37);
                 QVERIFY(content->isEnabled());
                 QTest::keyClick(content, Qt::Key_Space);
-                pickTool("current pane", "Choose folder");
+                if (project) pickTool("memory limits", "Capped project shell");
+                else pickTool("current pane", "Choose folder");
                 QCOMPARE(QApplication::activeModalWidget(), stage);
                 auto *open = stage->findChild<QPushButton *>("splitOpen");
-                QVERIFY(open->text().contains("Review folder"));
+                QVERIFY(open->text().contains(project ? "Review limits" : "Review folder"));
                 QTest::keyClick(open, Qt::Key_Space);
             } else if (!cancel) {
                 QTest::keyClick(origin, Qt::Key_T, Qt::AltModifier);
@@ -24053,13 +24090,13 @@ private slots:
             auto *details = dialog->findChild<QPlainTextEdit *>("newFolderDetails");
             auto *path = dialog->findChild<QLineEdit *>("newFolderPath");
             if (split) {
-                QCOMPARE(dialog->windowTitle(), QString("Split pane in folder"));
+                QCOMPARE(dialog->windowTitle(), project ? QString("Capped project shell") : QString("Split pane in folder"));
                 auto *destination = dialog->findChild<QLabel *>("folderDestination");
                 QVERIFY(destination && destination->text().contains(panes[1]) &&
                         destination->text().contains("right") && destination->text().contains("37%"));
             }
             QVERIFY(!create->isEnabled() && review->isEnabled() && !path->isEnabled());
-            if (cancel || panes[3] == "choose") {
+            if (!project && (cancel || panes[3] == "choose")) {
                 QTest::keyClick(dialog->findChild<QRadioButton *>("folderChoose"), Qt::Key_Space);
                 QVERIFY(!create->isEnabled() && !review->isEnabled() && path->isEnabled());
                 path->setText("missing");
@@ -24072,9 +24109,10 @@ private slots:
             auto *high = dialog->findChild<QLineEdit *>("folderHigh");
             auto *maximum = dialog->findChild<QLineEdit *>("folderMax");
             auto *swap = dialog->findChild<QLineEdit *>("folderSwap");
-            QVERIFY(managed && !managed->isChecked() && high && maximum && swap);
-            if (cancel || panes[3] == "managed") {
-                QTest::keyClick(managed, Qt::Key_Space);
+            QVERIFY(managed && managed->isChecked() == project && high && maximum && swap);
+            if (project) QVERIFY(!managed->isVisible() && !path->isVisible());
+            if (cancel || panes[3] == "managed" || project) {
+                if (!project) QTest::keyClick(managed, Qt::Key_Space);
                 QVERIFY(high->isVisible() && !create->isEnabled());
                 high->setText("64");
                 maximum->setText("64");
@@ -24095,7 +24133,8 @@ private slots:
                 QVERIFY(details->toPlainText().contains("Reclaim 64 MiB · Limit 96 MiB · Swap limit 0 MiB"));
                 auto *warning = dialog->findChild<QLabel *>("folderBudgetWarning");
                 QTRY_VERIFY(warning && warning->height() >= warning->heightForWidth(warning->width()));
-                if (!capture.isEmpty() && !cancel) QVERIFY(dialog->grab().save(capture + ".managed-folder.png", "PNG"));
+                if (!capture.isEmpty() && !cancel)
+                    QVERIFY(dialog->grab().save(capture + (project ? ".project-split.png" : ".managed-folder.png"), "PNG"));
                 if (cancel) {
                     dialog->resize(480, 360);
                     high->setFocus();
@@ -24109,7 +24148,7 @@ private slots:
                 swap->setText("1");
                 QVERIFY(!create->isEnabled() && !details->toPlainText().contains("Managed shell"));
                 swap->setText("0");
-                if (cancel) managed->click();
+                if (cancel && !project) managed->click();
                 QTest::mouseRelease(create, Qt::LeftButton);
                 QVERIFY(!create->isEnabled());
             }
@@ -24118,9 +24157,10 @@ private slots:
             QVERIFY(details->isReadOnly() && details->toPlainText().contains(panes[2]));
             if (cancel) {
                 QTest::mousePress(create, Qt::LeftButton);
-                path->clear();
+                auto *edit = project ? swap : path;
+                edit->clear();
                 QVERIFY(!create->isEnabled() && !details->toPlainText().contains(panes[2]));
-                path->setText(panes[2]);
+                edit->setText(project ? QString("0") : panes[2]);
                 review->click();
                 QTRY_VERIFY(create->isEnabled());
                 QTest::mouseRelease(create, Qt::LeftButton);
@@ -27249,7 +27289,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "importWorkspace"});
     if (test.panes.size() == 3 && test.panes.first() == "--discover-projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "discoverProjects"});
-    if (test.panes.size() == 2 && test.panes.first() == "--projects")
+    if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectAdoption"});
     if ((test.panes.size() == 1 || test.panes.size() == 3) && test.panes.first() == "--space-launcher")
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceLauncher"});

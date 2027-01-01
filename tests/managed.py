@@ -53,6 +53,42 @@ class Placement(LocalDesk):
         self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
 
+    def test_project_review_cannot_be_redirected_unbound_or_retried_without_limits(self):
+        roots = [self.root / label / 'work' for label in ('saved', 'other')]
+        for root in roots:
+            root.mkdir(parents=True)
+        project, other = [self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+                          for root in roots]
+        desk = json.loads(self.cli('tabs'))['layout']
+        peer, space = desk['instance'], desk['space']
+        pane = self.cli('project-open', project, space)
+        desk = json.loads(self.cli('tabs'))['layout']
+        place = (pane, 'right', '1')
+        launch = ('allocate', peer['boot'], peer['keeper'], space, desk['revision'])
+        cap = ('--managed', '64', '96', '0')
+        source = ('--project', project)
+        review = ('directory-review', space, *cap)
+        self.cli(*review, *place, '--project', other, failure='different project')
+        self.cli(*review, *place, '--cwd', roots[0], failure='project root')
+        tab = json.loads(self.cli(*review, *source))
+        self.assertEqual((tab['project'], tab['cwd']), (project, str(roots[0])))
+        for substitute in [('--cwd', roots[0]), ('--project', other), (*place, *source)]:
+            self.cli(*launch, *cap, *substitute, '--review', tab['review'], failure='Review again')
+        plan = json.loads(self.cli(*review, *place, *source))
+        self.assertEqual(plan['placement']['anchor']['pane'], pane)
+        for changed in [(*cap[:-1], '1', *place), (*cap, pane, 'below', '1'), cap]:
+            self.cli(*launch, *changed, *source, '--review', plan['review'], failure='Review again')
+        original = roots[0].rename(self.root / 'original')
+        roots[0].mkdir()
+        self.cli(*launch, *cap, *place, *source, '--review', plan['review'], failure='Stale')
+        self.cli(*review, *source, failure='Stale')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        roots[0].rmdir()
+        original.rename(roots[0])
+        self.cli(*launch, *cap, *place, *source, '--review', plan['review'], failure='LaunchFailed')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], desk)
+        self.assertEqual([s['target']['pane'] for s in json.loads(self.cli('list'))], [pane])
+
     def test_independent_limit_is_reviewed_and_systemd_failure_never_retries_uncapped(self):
         source, guard = interrupted(self, self.cli('open', '--', '/bin/cat'))
         cap = ('--managed', '64', '96', '0')
@@ -131,6 +167,66 @@ class Managed(LocalDesk):
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
         self.check_shell(split['target'], path)
+
+    def test_project_tab_preserves_the_selected_adoption_and_original_input(self):
+        from desktop import Desktop
+        target, root = Desktop.project_adoption(self, 'managed')
+        self.check_shell(target, root)
+
+    def test_project_split_from_the_desktop_keeps_dock_share_and_limits_at_the_adopted_root(self):
+        root = self.root / 'project with spaces'
+        root.mkdir()
+        project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+        space = json.loads(self.cli('tabs'))['layout']['space']
+        pane = self.cli('project-open', project, space)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--split-folder', pane, root, 'project'], cwd=self.root,
+               env=env, check=True, timeout=30)
+        tab, = layout.Layout.tabs(self)
+        split, = tab['splits']
+        self.assertEqual((split['anchor'], split['side']), (pane, 'right'))
+        self.assertEqual(json.loads(self.cli('address', split['target']['pane']))['project'], project)
+        self.assertEqual((root / 'new-tab').read_text(), str(root) + '\n')
+        self.assertIn('echo original-draft', self.cli('capture', pane))
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self.check_shell(split['target'], root)
+
+    def test_interrupted_project_split_can_only_finish_at_the_original_pinned_root(self):
+        root = self.root / 'saved project'
+        root.mkdir()
+        project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+        space = json.loads(self.cli('tabs'))['layout']['space']
+        pane = self.cli('project-open', project, space)
+        desk = json.loads(self.cli('tabs'))['layout']
+        peer = desk['instance']
+        args = ('--managed', '64', '96', '0', pane, 'left', '1', '--project', project)
+        plan = json.loads(self.cli('directory-review', space, *args))
+        ticket = interrupt_before_dispatch(self, 'allocate', peer['boot'], peer['keeper'], space,
+                                           desk['revision'], *args, '--review', plan['review'])
+        op = ticket['operation']
+        self.assertEqual((ticket['budget'], ticket['project'], ticket['placement']),
+                         (plan['budget'], project, plan['placement']))
+        self.assertNotIn('needsDirectory', ticket)
+        self.assertNotIn(bytes(root), (self.root / 'state/gentrix-desktop/reminders').read_bytes())
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        preview = json.loads(self.cli('finish-review', op))
+        self.assertEqual(preview['budget'], plan['budget'])
+        original = root.rename(self.root / 'original')
+        root.mkdir()
+        self.cli('finish', op, preview['review'], failure='Stale')
+        self.cli('inspect', op, failure='Missing')
+        root.rmdir()
+        original.rename(root)
+        target = json.loads(self.cli('finish', op, preview['review']))['opened']
+        self.assertEqual(self.status(target['pane'])['grants']['writer']['generation'], '0')
+        self.assertEqual(json.loads(self.cli('address', target['pane']))['project'], project)
+        self.check_shell(target, root)
+        tab, = layout.Layout.tabs(self)
+        self.assertEqual(tab['splits'], [dict(anchor=pane, side='left', target=target)])
+        self.cli('finish', op, preview['review'], failure='Conflict')
 
     def test_managed_folder_finish_preserves_budget_after_loss_before_dispatch(self):
         anchor = self.cli('open', '--', '/bin/sh', '-i')

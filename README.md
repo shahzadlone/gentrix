@@ -904,6 +904,10 @@ With `shell.split_directory`, include the same `PANE SIDE TAB_REV` before the fo
 
 With `shell.managed` and `run.managed`, put `--managed HIGH_MIB MAX_MIB SWAP_MIB` immediately after `SPACE` in `directory-review` and after `LAYOUT_REV` in `allocate`, before any split arguments. The review returns `budget` in bytes. Changing or omitting the limits invalidates the review. If interrupted, check **Operations**. A verified unreserved request can only finish with its original limits and starting folder.
 
+To keep a saved project binding, select the root in **Projects → Capped shell…**, or use **Split → Open here… → Capped project shell…** inside the project. Check the project ID, saved root and limits before opening. An existing tab’s project can’t be changed by splitting it. **Open shell** and **Plain shell in project** still start without a separate cap.
+
+On the CLI, use `--project ID` instead of `--cwd PATH` in both managed commands. This requires `shell.managed_project`, plus `shell.managed_project_split` and `pane.split` for a split. **Finish request…** rechecks the original project and limits without asking for a directory. A missing or replaced root won’t start a shell elsewhere.
+
 ```sh
 gentrix directory-review SPACE PANE right TAB_REV --cwd PATH --instance BOOT KEEPER
 gentrix allocate BOOT KEEPER SPACE LAYOUT_REV PANE right TAB_REV --cwd PATH --review TOKEN

@@ -1,5 +1,5 @@
-//! An explicit, unbound starting directory. No adoption, shell command,
-//! project discovery or storage of paths in launch reminders.
+//! A pinned starting directory or an explicitly selected adopted project.
+//! No automatic adoption, project discovery or paths in launch reminders.
 use super::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -22,6 +22,7 @@ pub(super) struct Folder {
     pub identity: DirectoryIdentity,
     pub placement: Option<Placement>,
     pub budget: Option<MemoryBudget>,
+    project: Option<ProjectId>,
     leader: Option<Leader>,
 }
 
@@ -47,6 +48,7 @@ impl Folder {
             identity,
             placement: None,
             budget: None,
+            project: None,
             leader: None,
         })
     }
@@ -58,6 +60,40 @@ impl Folder {
         source: &[String],
     ) -> io::Result<Self> {
         let (budget, source) = managed_options(client, source)?;
+        if budget.is_some()
+            && let [at @ .., flag, id] = source
+            && flag == "--project"
+        {
+            let id = id.parse().map_err(io::Error::other)?;
+            let placement = match at {
+                [] => None,
+                [pane, side, revision] => {
+                    let (placement, project) =
+                        reminders::split(layout, space, pane, side, revision)?;
+                    if project != Some(id) {
+                        return Err(io::Error::other(
+                            "Stale: split anchor belongs to a different project",
+                        ));
+                    }
+                    Some(placement)
+                }
+                _ => return Err(invalid()),
+            };
+            require_project(client, placement.is_some())?;
+            let project = projects::resolve(client, id)?;
+            gentrix_local::project::pin(&project).map_err(|_| {
+                io::Error::other("Stale: project root is missing or changed. Review again.")
+            })?;
+            return Ok(Self {
+                source: format!("project:{id}"),
+                root: project.root,
+                identity: project.identity,
+                placement,
+                budget,
+                project: Some(id),
+                leader: None,
+            });
+        }
         let mut directory = Self::placed(client, layout, space, source)?;
         directory.budget = budget;
         Ok(directory)
@@ -160,6 +196,24 @@ impl Folder {
             project: location.project,
         });
         Ok(directory)
+    }
+
+    pub fn allocate(self, mut launch: Launch, space: SpaceId, layout: Revision) -> Allocation {
+        launch.cwd.clone_from(&self.root);
+        Allocation {
+            launch,
+            space,
+            layout,
+            origin: ShellOrigin::Manual,
+            placement: self.placement,
+            directory: self.project.is_none().then_some(self.identity),
+            project: self.project.map(|id| Project {
+                id,
+                root: self.root,
+                identity: self.identity,
+            }),
+            budget: self.budget,
+        }
     }
 
     pub fn matches(&self, request: &Allocation) -> bool {
@@ -269,6 +323,21 @@ pub(super) fn managed_options<'a>(
     }
 }
 
+pub(super) fn require_project(client: &Client, split: bool) -> io::Result<()> {
+    if client.supports("shell.managed_project")
+        && client.supports("operation.finish")
+        && client.supports("project.open")
+        && (!split
+            || client.supports("shell.managed_project_split") && client.supports("pane.split"))
+    {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "Unsupported: capped project shell. No uncapped fallback.",
+        ))
+    }
+}
+
 pub(super) fn require_managed(client: &Client) -> io::Result<()> {
     if client.supports("shell.managed") && client.supports("run.managed") {
         Ok(())
@@ -307,6 +376,9 @@ pub(super) fn review(client: &mut Client, args: &[String]) -> io::Result<()> {
     }
     if let Some(budget) = directory.budget {
         preview["budget"] = json!(budget);
+    }
+    if let Some(project) = directory.project {
+        preview["project"] = json!(project);
     }
     println!("{preview}");
     Ok(())

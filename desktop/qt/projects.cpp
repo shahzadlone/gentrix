@@ -5,6 +5,7 @@
 #include "visible_message.h"
 #include "projects.h"
 #include "project_originals.h"
+#include "start_folder.h"
 #include "project_clone.h"
 #include "project_preview.h"
 #include "project_diff.h"
@@ -458,10 +459,11 @@ private:
 class ProjectsDialog final : public QDialog {
 public:
     ProjectsDialog(QWidget *parent, const QString &space, const QString &spaceName,
-                   const QJsonObject &instance, ProjectVisit visit, bool writable, std::function<void(QString, QString)> openShell)
+                   const QJsonObject &layout, ProjectVisit visit, bool writable, std::function<void(QStringList)> openShell)
         : QDialog(parent), space(space), writable(writable),
-          guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}
+          guard{"--instance", layout["instance"].toObject()["boot"].toString(), layout["instance"].toObject()["keeper"].toString()}
     {
+        const auto instance = layout["instance"].toObject();
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("projectsDialog");
         resize(960, 680);
@@ -499,7 +501,10 @@ public:
         auto *destination = note("Open shell starts a new Host shell at the selected root in the current space: "
                                  + spaceName + " · Space ID: " + space);
         destination->setObjectName("projectsSpace");
-        items->addWidget(destination);
+        auto *shells = new QHBoxLayout;
+        shells->addWidget(destination, 1);
+        shells->addWidget(capped);
+        items->addLayout(shells);
 
         pages->addWidget(form);
         auto *fields = new QVBoxLayout(form);
@@ -599,11 +604,20 @@ public:
         });
         activation.bind(save, [this] { adopt(); });
         connect(list, &QTreeWidget::currentItemChanged, this, &ProjectsDialog::selectionChanged);
+        activation.bind(capped, [this, layout, openShell] {
+            const auto project = selectedId();
+            if (!validId(project)) return;
+            const auto root = list->currentItem()->text(1);
+            newProjectTab(this, layout, this->space, project, root, [this, project, root, openShell](QStringList proposal) {
+                if (capped->isEnabled() && selectedId() == project && list->currentItem()->text(1) == root && acceptLayer(this))
+                    openShell(std::move(proposal));
+            });
+        });
         activation.bind(launch, [this, openShell = std::move(openShell)] {
             const auto project = selectedId();
             if (!validId(project)) return;
             const auto root = list->currentItem()->text(1);
-            if (acceptLayer(this)) openShell(project, root);
+            if (acceptLayer(this)) openShell({"--project", project, root});
         });
         setAdding(false);
         cancel->setFocus();
@@ -1124,6 +1138,7 @@ private:
         cloneLocal->setVisible(!moving && writable);
         previousCopies->setVisible(!moving && writable);
         launch->setEnabled(false);
+        capped->setEnabled(false);
         save->setEnabled(false);
         pages->setCurrentIndex(adding ? 1 : 0);
         add->setVisible(!adding);
@@ -1166,6 +1181,8 @@ private:
         repair->setVisible(writable && moved && pages->currentWidget() != form);
         repair->setEnabled(writable && moved);
         launch->setEnabled(writable && validId(space) && available);
+        capped->setEnabled(launch->isEnabled());
+        capped->setAccessibleDescription({});
         launch->setAccessibleDescription({});
         launch->setToolTip({});
         checkout->setEnabled(available);
@@ -1187,6 +1204,7 @@ private:
             const auto room = qMax(220, width() - 48 - status->fontMetrics().horizontalAdvance(label));
             status->setText(label + status->fontMetrics().elidedText(root, Qt::ElideMiddle, room));
             launch->setAccessibleDescription(label + root);
+            capped->setAccessibleDescription("Review memory limits · Project " + project + " · " + root);
             launch->setToolTip("<qt>" + (label + root).toHtmlEscaped() + "</qt>");
         }
     }
@@ -1220,7 +1238,7 @@ private:
         if (!originals->freeze()) return load(selectedId());
         activation.cancel();
         catalogAvailable = false;
-        for (auto *button : {refresh, add, launch, checkout, worktrees, repair}) button->setEnabled(false);
+        for (auto *button : {refresh, add, launch, capped, checkout, worktrees, repair}) button->setEnabled(false);
         launch->setAccessibleDescription({});
         launch->setToolTip({});
         status->setText("Refreshing projects and original panes · Showing the previous list…");
@@ -1258,6 +1276,7 @@ private:
         list->clear();
         repair->hide();
         launch->setEnabled(false);
+        capped->setEnabled(false);
         checkout->setEnabled(false);
         worktrees->setEnabled(false);
         add->setEnabled(writable);
@@ -1500,6 +1519,7 @@ private:
     QPushButton *checkout = button("projectCheckout", "Inspect checkout…");
     QPushButton *worktrees = button("projectWorktrees", "Worktrees…");
     QPushButton *launch = button("projectOpen", "Open shell");
+    QPushButton *capped = button("projectCapped", "Capped shell…");
     ButtonActivation activation{this};
     QPushButton *cancel = button("projectsClose", "Close");
     QString reviewedPath, digest;
@@ -1825,8 +1845,8 @@ void ProjectInspector::refresh()
     });
 }
 
-void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &instance,
-                  ProjectVisit visit, bool writable, std::function<void(QString, QString)> openShell)
+void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &layout,
+                  ProjectVisit visit, bool writable, std::function<void(QStringList)> openShell)
 {
-    new ProjectsDialog(parent, space, spaceName, instance, std::move(visit), writable, std::move(openShell));
+    new ProjectsDialog(parent, space, spaceName, layout, std::move(visit), writable, std::move(openShell));
 }

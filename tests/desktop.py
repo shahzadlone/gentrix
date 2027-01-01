@@ -3660,6 +3660,9 @@ with open('typed', 'wb', buffering=0) as out:
         self.explore_originals(True)
 
     def test_adopt_only_launches_the_selected_project_on_request(self):
+        self.project_adoption()
+
+    def project_adoption(self, *options):
         active = self.cli('open', '--', '/bin/cat')
         first, second = (self.root / f'Tree {label}/work' for label in 'AB')
         for path in first, second:
@@ -3673,14 +3676,17 @@ with open('typed', 'wb', buffering=0) as out:
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([runtime.BIN / 'gentrix-qt-test', '--projects', active],
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--projects', *options, active],
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual((first / 'here').read_text().strip(), str(first))
         self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
         self.assertFalse((second / 'here').exists())
         self.assertFalse(list(self.root.rglob('setup-ran')))
         self.assertIn('private draft', self.cli('capture', active))
-        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+        target, = (s['target'] for s in json.loads(self.cli('list')) if s['target']['pane'] != active)
+        adopted, = (p for p in json.loads(self.cli('projects')) if p['root'] == str(first))
+        self.assertEqual(json.loads(self.cli('address', target['pane']))['project'], adopted['id'])
+        return target, first
 
     def test_tab_picker_never_launches_on_cancel_stale_scope_or_a_replaced_dialog(self):
         pane = self.cli('open', '--', '/bin/cat')

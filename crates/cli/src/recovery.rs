@@ -333,7 +333,7 @@ fn prepare(
         }
     }
     let project = if let Some(id) = binding.project {
-        if budget.is_some() && !client.supports("shell.managed_project") {
+        if budget.is_some() && folder::require_project(client, false).is_err() {
             return blocked(
                 report,
                 "This keeper cannot start a capped project shell. No uncapped fallback",

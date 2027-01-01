@@ -1908,10 +1908,10 @@ public:
                 travel(destination, Direction::Jump);
             };
             const auto ticket = route.origin;
-            openProjects(projects->window(), currentSpace, name, layout["instance"].toObject(), std::move(route),
-                !this->readOnly && !storageBlocked, [this, space = currentSpace, layout, ticket](const QString &project, const QString &root) {
+            openProjects(projects->window(), currentSpace, name, layout, std::move(route),
+                !this->readOnly && !storageBlocked, [this, space = currentSpace, layout, ticket](const QStringList &proposal) {
                     if (currentLaunch(layout, space, ticket))
-                        allocate({"--project", project, root});
+                        allocate(proposal);
                     else {
                         notice->setText("The original desk changed. Review the project again. Nothing started.");
                         notice->show();
@@ -2531,7 +2531,7 @@ private:
                     [page, best](const QString &side, int percent) {
                         return page->preview(side == "window" ? best : side, percent, side == "window");
                     }, existing,
-                    [this, page, layout, target](const SplitPlan &plan, const SplitSource &source, bool folder) {
+                    [this, page, layout, target, project](const SplitPlan &plan, const SplitSource &source, bool folder) {
             if (!source.tab.isEmpty()) {
                 reviewTransfer(source.tab, source.pane, page->id, plan);
                 return;
@@ -2553,7 +2553,7 @@ private:
                 allocate({plan.anchor, plan.side, target.revision}, plan);
                 return;
             }
-            page->placement = newPaneInFolder(page, layout, target, plan, [this, current, plan](QStringList proposal) {
+            page->placement = newPaneInFolder(page, layout, target, plan, project, [this, current, plan](QStringList proposal) {
                 if (current())
                     allocate(proposal, plan);
             });

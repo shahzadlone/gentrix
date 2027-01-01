@@ -47,6 +47,12 @@ public:
         connect(managed, &QCheckBox::toggled, this, changed);
     }
 
+    void requireLimits()
+    {
+        managed->setChecked(true);
+        managed->hide();
+        high->setFocus();
+    }
     bool limited() const { return managed->isChecked(); }
     bool valid() const { return !limited() || !requested().isEmpty(); }
     static QString guidance()

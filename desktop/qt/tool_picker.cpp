@@ -194,6 +194,8 @@ ToolGroup terminalTools(const QString &project, bool hasPane, std::function<void
     } else {
         group.choices.append({"Plain shell in project", "Start a Host shell at the verified root of project " + project,
                               "Open shell", std::move(plain)});
+        group.choices.append({"Capped project shell…", "Review memory limits for a new shell at the verified root of project " + project,
+                              "Review limits…", std::move(folder)});
     }
     return group;
 }

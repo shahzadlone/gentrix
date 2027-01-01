@@ -761,7 +761,13 @@ impl Channel {
                         || self.methods.iter().any(|m| m == "shell.managed")
                             && self.methods.iter().any(|m| m == "run.managed")
                             && (request.project.is_none()
-                                || self.methods.iter().any(|m| m == "shell.managed_project")))
+                                || self.methods.iter().any(|m| m == "shell.managed_project")
+                                    && (request.placement.is_none()
+                                        || self
+                                            .methods
+                                            .iter()
+                                            .any(|m| m == "shell.managed_project_split")
+                                            && self.methods.iter().any(|m| m == "pane.split"))))
                     && (request.directory.is_none()
                         || self.methods.iter().any(|m| m == "shell.directory")
                             && (request.placement.is_none()
@@ -1182,6 +1188,7 @@ impl Peer {
                         | "shell.split_directory"
                         | "shell.managed"
                         | "shell.managed_project"
+                        | "shell.managed_project_split"
                         | "tab.move_many"
                         | "tab.park_many"
                         | "pane.transfer"

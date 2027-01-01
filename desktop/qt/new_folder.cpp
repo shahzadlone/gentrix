@@ -17,15 +17,15 @@ namespace {
 class NewFolder final : public QDialog {
 public:
     NewFolder(QWidget *parent, const QJsonObject &layout, const QString &space, const Ticket &origin,
-              std::function<void(QStringList)> start, const SplitPlan &plan = {})
+              std::function<void(QStringList)> start, const SplitPlan &plan = {}, const QString &project = {}, const QString &root = {})
         : QDialog(parent), owner(layout["instance"].toObject()), revision(layout["revision"].toString()),
-          space(space), origin(origin), start(std::move(start))
+          space(space), project(project), root(root), origin(origin), start(std::move(start))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("newFolder");
         const bool split = !plan.anchor.isEmpty();
-        setWindowTitle(split ? "Split pane in folder" : "New tab in folder");
+        setWindowTitle(!project.isEmpty() ? "Capped project shell" : split ? "Split pane in folder" : "New tab in folder");
         resize(680, qMin(screen()->availableGeometry().height() - 64, split ? 700 : 620));
         auto *outer = new QVBoxLayout(this);
         outer->setContentsMargins(18, 16, 18, 16);
@@ -38,7 +38,8 @@ public:
         outer->addWidget(scroll, 1);
         box->setContentsMargins(0, 0, 0, 0);
         box->setSpacing(10);
-        auto *label = new QLabel("Host · " + QSysInfo::machineHostName() + " · New plain shell");
+        auto *label = new QLabel("Host · " + QSysInfo::machineHostName() +
+                                 (project.isEmpty() ? " · New plain shell" : " · Capped project shell"));
         label->setTextFormat(Qt::PlainText);
         label->setStyleSheet("font-size: 17px; font-weight: 600");
         box->addWidget(label);
@@ -52,12 +53,16 @@ public:
             box->addWidget(destination);
             create->setText("&Open new pane");
         }
+        auto *sources = new QWidget;
+        auto *choices = new QVBoxLayout(sources);
+        choices->setContentsMargins(0, 0, 0, 0);
+        box->addWidget(sources);
         inherit->setObjectName("folderCurrent");
         inherit->setEnabled(!origin.task.isEmpty());
         auto *chosen = new QRadioButton("&Choose a directory");
         chosen->setObjectName("folderChoose");
-        box->addWidget(inherit);
-        box->addWidget(chosen);
+        choices->addWidget(inherit);
+        choices->addWidget(chosen);
         auto *pathLine = new QHBoxLayout;
         path->setObjectName("newFolderPath");
         path->setAccessibleName(split ? "Directory for new pane" : "Directory for new tab");
@@ -66,7 +71,15 @@ public:
         browse->setAutoDefault(false);
         pathLine->addWidget(path, 1);
         pathLine->addWidget(browse);
-        box->addLayout(pathLine);
+        choices->addLayout(pathLine);
+        if (!project.isEmpty()) {
+            sources->hide();
+            sources->setEnabled(false);
+            review->setText("&Review limits");
+            auto *binding = new QLabel("Project " + project);
+            binding->setTextFormat(Qt::PlainText);
+            box->addWidget(binding);
+        }
         limits = new ManagedBudgetEditor(review, [this, split] {
             const bool enabled = limits->limited();
             create->setText(split ? (enabled ? "&Open capped pane" : "&Open new pane")
@@ -80,8 +93,11 @@ public:
         details->setReadOnly(true);
         details->setMinimumHeight(7 * details->fontMetrics().lineSpacing() + 32);
         box->addWidget(details, 1);
-        auto *note = new QLabel("Only the folder is reused. The new shell has no project binding and uses the host shell’s normal startup files. "
-                               "No terminal input, program or project setup is copied.");
+        auto *note = new QLabel(project.isEmpty()
+            ? "Only the folder is reused. The new shell has no project binding and uses the host shell’s normal startup files. "
+              "No terminal input, program or project setup is copied."
+            : "The new shell stays bound to this project, at its saved root. The host shell’s startup files still apply. "
+              "No terminal input or project setup is copied.");
         note->setWordWrap(true);
         box->addWidget(note);
         auto *buttons = new QHBoxLayout;
@@ -121,14 +137,18 @@ public:
                 return;
             auto args = std::move(proposal);
             auto launch = std::move(this->start);
-            if (acceptLayer(this)) launch(std::move(args));
+            auto *catalog = !this->project.isEmpty() && placement.isEmpty() ? qobject_cast<QDialog *>(parentWidget()) : nullptr;
+            if (acceptLayer(this, catalog)) launch(std::move(args));
         });
-        if (inherit->isEnabled()) inherit->setChecked(true);
+        if (!project.isEmpty()) limits->requireLimits();
+        else if (inherit->isEnabled()) inherit->setChecked(true);
         else chosen->setChecked(true);
         invalidate();
         open();
-        if (inherit->isChecked()) review->setFocus();
-        else path->setFocus();
+        if (project.isEmpty()) {
+            if (inherit->isChecked()) review->setFocus();
+            else path->setFocus();
+        }
     }
 
 private:
@@ -143,6 +163,12 @@ private:
             details->setPlainText(ManagedBudgetEditor::guidance());
             return;
         }
+        if (!project.isEmpty()) {
+            review->setEnabled(limits->limited());
+            details->setPlainText((root.isEmpty() ? QString() : "Selected root: " + visibleMessage(root) + '\n') +
+                                  "Review the project root and limits before starting a shell.");
+            return;
+        }
         review->setEnabled(inherit->isChecked() || (!path->text().isEmpty() && !path->text().contains(QChar::Null)));
         details->setPlainText(inherit->isChecked()
             ? "Review the current directory of the pane’s original process. A running child may be in a different folder."
@@ -154,7 +180,7 @@ private:
         invalidate();
         review->setEnabled(false);
         details->setPlainText("Checking the original desk and directory…");
-        const auto source = inherit->isChecked()
+        const auto source = !project.isEmpty() ? QStringList{"--project", project} : inherit->isChecked()
             ? QStringList{"--from", "task:" + origin.task, "--target", QString::fromUtf8(QJsonDocument(origin.target).toJson(QJsonDocument::Compact))}
             : QStringList{"--cwd", path->text()};
         const auto request = limits->options() + placement + source;
@@ -166,11 +192,16 @@ private:
             const auto token = data["review"].toString();
             const auto leader = data["leader"].toObject();
             const bool current = inherit->isChecked();
+            if (!project.isEmpty() && (!limits->limited() || data["project"] != project || (!root.isEmpty() && data["cwd"] != root))) {
+                details->setPlainText("Cannot verify the selected project or its limits. Refresh Projects and check the saved root and managed shell support. Nothing started.");
+                return;
+            }
             if (!limits->matches(data)) {
                 details->setPlainText("Cannot verify the requested limits on this desk. Check managed shell support and the starting folder. Nothing started.");
                 return;
             }
-            if (token.size() != 64 || data["instance"] != owner || data["layout"] != revision || data["space"] != space ||
+            if ((project.isEmpty() && data.contains("project")) || token.size() != 64 || data["instance"] != owner ||
+                data["layout"] != revision || data["space"] != space ||
                 (placement.isEmpty() ? data.contains("placement") : data["placement"] != expected) ||
                 !data["cwd"].toString().startsWith('/') || data["program"].toString().isEmpty() ||
                 (current ? leader["task"] != origin.task || leader["target"] != origin.target || leader["tab"] != origin.tab ||
@@ -195,7 +226,7 @@ private:
     }
 
     const QJsonObject owner;
-    const QString revision, space;
+    const QString revision, space, project, root;
     const Ticket origin;
     std::function<void(QStringList)> start;
     QStringList placement, proposal;
@@ -212,11 +243,17 @@ private:
 } // namespace
 
 QDialog *newPaneInFolder(QWidget *parent, const QJsonObject &layout, const Ticket &origin, const SplitPlan &plan,
-                         std::function<void(QStringList)> start)
+                         const QString &project, std::function<void(QStringList)> start)
 {
-    auto *dialog = new NewFolder(parent->window(), layout, origin.space, origin, std::move(start), plan);
+    auto *dialog = new NewFolder(parent->window(), layout, origin.space, origin, std::move(start), plan, project);
     QObject::connect(dialog, &QDialog::rejected, parent, [parent] { parent->setFocus(); });
     return dialog;
+}
+
+void newProjectTab(QDialog *catalog, const QJsonObject &layout, const QString &space, const QString &project,
+                   const QString &root, std::function<void(QStringList)> start)
+{
+    new NewFolder(catalog, layout, space, {}, std::move(start), {}, project, root);
 }
 
 void newTabInFolder(QWidget *parent, const QJsonObject &layout, const QString &space, const Ticket &origin,

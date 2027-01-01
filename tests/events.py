@@ -117,6 +117,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['shell.split_directory']['blocked'])
         self.assertTrue(methods['shell.managed']['blocked'])
         self.assertTrue(methods['shell.managed_project']['blocked'])
+        self.assertTrue(methods['shell.managed_project_split']['blocked'])
         self.assertTrue(methods['gents.reorder']['blocked'])
         self.assertTrue(methods['gents.origin']['blocked'])
         self.assertTrue(methods['files.create']['blocked'])
@@ -1437,6 +1438,24 @@ os.read(0, 1)
                          {'unreserved': dict(operation=OP, instance=desk['instance'])})
         self.cli('inspect', OP, failure='Missing')
         self.assertEqual(self.cli('list'), '[]')
+
+        anchor = self.cli('project-open', record['id'], desk['space'])
+        desk = json.loads(self.cli('tabs'))['layout']
+        tab, = desk['tabs']
+        self.assertEqual(anchor, tab['root']['pane'])
+        request.update(layout=desk['revision'], placement=dict(tab=tab['id'], expected=tab['revision'],
+                                                              anchor=tab['root'], side='below'))
+        split = methods + ['pane.split', 'shell.managed_project_split']
+        for missing in split:
+            for check in (True, False):
+                narrow = self.connect([m for m in split if m != missing])
+                with self.assertRaises(EOFError):
+                    narrow(allocation=dict(request=request, check=check))
+        rpc = self.connect(split)
+        self.assertEqual(rpc(allocation=dict(request=request, check=True)),
+                         {'unreserved': dict(operation=OP, instance=desk['instance'])})
+        self.cli('inspect', OP, failure='Missing')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], desk)
 
     def test_space_creation_and_tab_move_have_distinct_scopes(self):
         legacy = self.connect(['events.subscribe', 'run.inspect', 'tab.inspect'])

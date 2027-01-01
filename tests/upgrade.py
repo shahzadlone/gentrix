@@ -104,6 +104,9 @@ class Upgrade(runtime.LocalDesk):
         desk = json.loads(self.cli('tabs'))['layout']
         self.assertNotIn('shell.managed', names)
         self.assertNotIn('shell.managed_project', names)
+        self.assertNotIn('shell.managed_project_split', names)
+        self.cli('directory-review', desk['space'], '--managed', '64', '96', '0', '--project', '1' * 32,
+                 failure='Unsupported')
         self.cli('directory-review', desk['space'], '--managed', '64', '96', '0', '--cwd', self.root,
                  failure='Unsupported')
         self.cli('directory-review', desk['space'], pane, 'above', '1', '--cwd', self.root,
@@ -188,7 +191,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('search-output', '--command', data=b'preserved', failure='Unsupported')),
                          {'refused': 'unsupported'})
         for method in ('terminal.maintain', 'pane.transfer', 'shell.directory', 'shell.split_directory', 'shell.first_slot', 'shell.managed',
-                       'shell.managed_project',
+                       'shell.managed_project', 'shell.managed_project_split',
                        'run.stop', 'pane.close', 'run.emergency', 'pane.retention', 'viewport.release', 'pane.arrange_history'):
             with socket.socket(socket.AF_UNIX) as sock:
                 sock.settimeout(3)

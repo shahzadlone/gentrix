@@ -197,9 +197,10 @@ fn remember_as(
 ) -> io::Result<Action> {
     if request.budget.is_some() {
         folder::require_managed(client)?;
-        if !client.supports("operation.finish")
-            || (request.project.is_some() && !client.supports("shell.managed_project"))
-        {
+        if request.project.is_some() {
+            folder::require_project(client, request.placement.is_some())?;
+        }
+        if !client.supports("operation.finish") {
             return Err(io::Error::other(
                 "Unsupported managed request. No uncapped fallback.",
             ));
@@ -321,6 +322,9 @@ pub(super) fn finish(
     let (budget, scope) = proof.budget()?;
     if budget.is_some() {
         folder::require_managed(client)?;
+        if ticket.project.is_some() {
+            folder::require_project(client, ticket.placement.is_some())?;
+        }
     }
     let recovery = Proof::recovery(scope);
     let (request, token) = if let Some((task, digest)) = recovery {
@@ -514,27 +518,27 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
     {
         return Err(stale_placement());
     }
-    let (placement, project, folder) = match rest {
-        [] => (None, None, None),
+    let mut launch = tabs::home_shell(instance, Client::operation_id()?)?;
+    let (placement, project) = match rest {
+        [] => (None, None),
         [source @ .., review, token] if review == "--review" => {
             let directory = folder::Folder::proposal(client, &layout, space, source)?;
-            directory.verify(&layout, space, &shell(), token)?;
-            (directory.placement, None, Some(directory))
+            directory.verify(&layout, space, &launch.program, token)?;
+            return dispatch(
+                client,
+                directory.allocate(launch, space, layout.revision),
+                None,
+            );
         }
         [flag, id] | [flag, id, _] if flag == "--project" => {
-            (None, Some(id.parse().map_err(io::Error::other)?), None)
+            (None, Some(id.parse().map_err(io::Error::other)?))
         }
         [pane, side, expected] => {
             let (placement, project) = split(&layout, space, pane, side, expected)?;
-            (Some(placement), project, None)
+            (Some(placement), project)
         }
         _ => return Err(invalid()),
     };
-    let operation = Client::operation_id()?;
-    let mut launch = tabs::home_shell(instance, operation)?;
-    if let Some(folder) = &folder {
-        folder.apply(&mut launch);
-    }
     let binding = project
         .map(|id| projects::resolve(client, id))
         .transpose()?;
@@ -558,8 +562,8 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
             layout: layout.revision,
             placement,
             project: binding,
-            budget: folder.as_ref().and_then(|f| f.budget),
-            directory: folder.map(|f| f.identity),
+            budget: None,
+            directory: None,
         },
         None,
     )
