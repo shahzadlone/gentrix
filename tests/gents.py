@@ -101,6 +101,46 @@ class Gents(runtime.LocalDesk):
         session, = json.loads(self.cli('gents', 'list'))['sessions']
         self.assertEqual((session['scope'], session['requestCount']), (current, '1'))
 
+    def test_gather_inventory_freezes_even_an_empty_listing_and_refuses_session_replacement(self):
+        self.configure(CLI)
+        origin = self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--gather-all', origin], cwd=self.root, env=env)
+        self.addCleanup(runtime.stop, ui)
+
+        def stage(name):
+            deadline = time.monotonic() + 15
+            while not (self.root / name).exists():
+                self.assertIsNone(ui.poll())
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(.02)
+
+        def create():
+            self.query('utils', 'debug', 'request', 'submit', '--no-wait', '--session-id', 'same',
+                       '--content', 'private-session-message')
+            session, = json.loads(self.cli('gents', 'list'))['sessions']
+            return session['scope']
+
+        stage('empty-list')
+        first = create()
+        (self.root / 'first-arrival').touch()
+        stage('holding-list')
+        runtime.stop(self.server)
+        self.runtime.rename(self.root / 'previous-home')
+        self.start_installation()
+        other = create()
+        self.assertNotEqual(first['installation'], other['installation'])
+        (self.root / 'new-source').touch()
+        self.assertEqual(ui.wait(timeout=20), 0)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
+        self.assertEqual(self.query('sessions', 'show', 'same')['request_count'], 1)
+
     def test_agent_returns_keep_separate_pin_and_scroll_choices_without_reopening_a_session(self):
         self.configure(CLI)
         for n in range(12):

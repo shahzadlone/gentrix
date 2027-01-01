@@ -1098,6 +1098,8 @@ Choose **Matching questions…** beside the total to review the distinct questio
 
 From **Agents**, press Space or right-click a pin and choose **Gather visible pins…** to compare the pins shown in this window instead. **Search → Actions → Gather pinned sessions** includes all this window’s pins, even those hidden by the rail filter. Gather checks the local Gents session list. **Not listed** means the exact identity wasn’t returned; **Unknown** means the check failed. A newer session of the same name cannot fill that row.
 
+**Gather all sessions…** in Work or a scoped Gather opens a separate comparison across projects and unpinned sessions. It uses the first successful listing from local Gents, even when that listing is empty. Refresh checks those exact identities only. To include new arrivals, release and reopen the comparison. A failed listing is not an empty list. Your earlier filters and checked rows stay in place.
+
 **Preview original…** checks the current location of a linked task. Choose a path first when several panes refer to the same session. A pin offers **Saved tasks…** instead, even when Gents is offline. Escape returns to the comparison. **Jump** leaves it for the exact original; Back returns to the starting pane. There’s no automatic recovery of a parked tab.
 
 In Gather, press Space on rows to choose a set, then use **Chosen only**. If you checked questions, **Needs you** filters by that sample. **Matching questions…** rechecks only the distinct revisions counted for the visible sessions, not just the highlighted row. Escape returns to the comparison. F5 in Gather refreshes session metadata, not the original links or question counts.

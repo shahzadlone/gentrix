@@ -582,19 +582,37 @@ private:
 // never the selected identities, local drafts or task return points.
 class Gather final : public QDialog {
 public:
+    enum Source { Originals, Inventory };
+
+    static QPushButton *inventoryButton(QWidget *parent, const QJsonObject &owner, const LinkedPreview &preview,
+                                        ButtonActivation &activation)
+    {
+        auto *all = new QPushButton("Gather all sessions…");
+        all->setObjectName("gatherAllSessions");
+        all->setAutoDefault(false);
+        all->setToolTip("Compare all sessions listed by local Gents, across projects. This is a separate set, not a replacement for your selection.");
+        activation.bind(all, [parent, owner, preview] { new Gather(parent, owner, {}, false, preview, Inventory); });
+        return all;
+    }
+
     Gather(QWidget *parent, const QJsonObject &instance, QList<GatherSession> sessions, bool counted,
-           const LinkedPreview &preview)
+           const LinkedPreview &preview, Source source = Originals)
         : QDialog(parent), entries(std::move(sessions)), counted(counted), owner(instance)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("sessionGather");
-        setWindowTitle("Gather · Local Gents · Read only");
+        setWindowTitle(source == Inventory ? "Gather · All local Gents sessions · Read only" : "Gather · Local Gents · Read only");
+        loadingSet = source == Inventory;
         resize(960, 540);
         auto *box = new QVBoxLayout(this);
         auto *scope = new QHBoxLayout;
         summary->setObjectName("gatherSummary");
         summary->setWordWrap(true);
         scope->addWidget(summary, 1);
+        if (source == Originals) {
+            all = inventoryButton(this, owner, preview, activation);
+            scope->addWidget(all);
+        }
         if (counted) {
             questions = new QPushButton("Matching questions…");
             questions->setObjectName("gatherQuestions");
@@ -626,17 +644,6 @@ public:
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         for (int i : {0, 4}) rows->header()->setSectionResizeMode(i, QHeaderView::Stretch);
         rows->setColumnHidden(5, !counted);
-        for (const auto &entry : entries) {
-            const auto first = entry.origins.first().path.section('\n', 0, 0);
-            auto *row = rows->append(GentsRows::Gathered, {entry.scope["sessionId"].toString(), "Checking…", "Unknown", "—",
-                visibleMessage(entry.origins.size() == 1 ? first : QString("%1 origins · ").arg(entry.origins.size()) + first),
-                counted ? QString::number(entry.questions.size()) : QString("Not checked")});
-            row->setData(0, Qt::UserRole, entry.scope);
-            const auto route = entry.description();
-            row->setData(0, Qt::UserRole + 2, route);
-            row->setData(0, Qt::UserRole + 1, route);
-            row->setCheckState(0, Qt::Unchecked);
-        }
         box->addWidget(rows, 2);
         auto *paths = new QHBoxLayout;
         path->setObjectName("gatherPath");
@@ -683,20 +690,15 @@ public:
         release->setObjectName("gatherRelease");
         auto *desk = parent;
         while (desk->parentWidget()) desk = desk->parentWidget();
-        if (auto *focus = desk->findChild<FocusDesk *>()) {
-            const auto membership = [this, focus] {
-                const QSignalBlocker block(rows);
-                for (int i = 0; i < entries.size(); ++i)
-                    rows->topLevelItem(i)->setText(6, focus->contains(entries[i].scope) ? "Kept" : "Not linked");
-            };
-            membership();
-            connect(focus, &FocusDesk::countChanged, this, membership);
+        focus = desk->findChild<FocusDesk *>();
+        if (focus) {
+            connect(focus, &FocusDesk::countChanged, this, &Gather::membership);
             keep = new QPushButton;
             keep->setObjectName("gatherKeep");
             keep->setAutoDefault(false);
             keep->setToolTip("Keep the checked sessions shown here as read-only links in this window. Existing views keep their place.");
             bar->addWidget(keep);
-            activation.bind(keep, [this, focus] {
+            activation.bind(keep, [this] {
                 QList<GatherSession> chosen;
                 for (int i = 0; i < entries.size(); ++i) {
                     const auto *row = rows->topLevelItem(i);
@@ -704,7 +706,7 @@ public:
                 }
                 const int added = focus->keep(chosen);
                 receipt->setText(QString("Focus · %1 added · %2 already linked. ").arg(added).arg(chosen.size() - added) +
-                    (focus->isVisible() ? "Release to return to Focus." : "Release to return, then open Focus in the header."));
+                    (focus->isVisible() ? "Close the open dialogs to return to Focus." : "Close the open dialogs, then open Focus in the header."));
                 receipt->show();
                 announce(receipt, receipt->text());
             });
@@ -714,6 +716,7 @@ public:
             receipt->hide();
             box->addWidget(receipt);
         } else rows->setColumnHidden(6, true);
+        populate();
         refresh->setObjectName("gatherRefresh");
         for (auto *button : {refresh, release}) {
             button->setAutoDefault(false);
@@ -737,6 +740,29 @@ public:
     }
 
 private:
+    void membership()
+    {
+        const QSignalBlocker block(rows);
+        for (int i = 0; i < entries.size(); ++i)
+            rows->topLevelItem(i)->setText(6, focus->contains(entries[i].scope) ? "Kept" : "Not linked");
+    }
+
+    void populate()
+    {
+        for (const auto &entry : std::as_const(entries)) {
+            const auto first = entry.origins.first().path.section('\n', 0, 0);
+            auto *row = rows->append(GentsRows::Gathered, {entry.scope["sessionId"].toString(), "Checking…", "Unknown", "—",
+                visibleMessage(entry.origins.size() == 1 ? first : QString("%1 origins · ").arg(entry.origins.size()) + first),
+                counted ? QString::number(entry.questions.size()) : QString("Not checked")});
+            row->setData(0, Qt::UserRole, entry.scope);
+            const auto route = entry.description();
+            row->setData(0, Qt::UserRole + 2, route);
+            row->setData(0, Qt::UserRole + 1, route);
+            row->setCheckState(0, Qt::Unchecked);
+        }
+        if (focus) membership();
+    }
+
     const GatherSession &entry(QTreeWidgetItem *row) const
     {
         return entries.at(rows->indexOfTopLevelItem(row));
@@ -777,6 +803,11 @@ private:
             keep->setEnabled(eligible > 0);
             keep->setText(QString("Add to Focus · %1").arg(eligible));
         }
+        if (entries.isEmpty()) {
+            summary->setText(loadingSet ? "All local sessions · No verified listing yet." :
+                "No sessions at first check. Release and reopen Gather all sessions to check for new ones.");
+            return;
+        }
         summary->setText(QString("Read only · Local · %1 of %2 sessions").arg(visible).arg(entries.size()) +
             (counted ? QString(" · Distinct questions at check: %1").arg(matchingQuestions.size()) : " · Questions not checked") +
             (visible ? QString() : " · No matches. Clear the filters to see all sources."));
@@ -796,11 +827,22 @@ private:
     void check()
     {
         refresh->setEnabled(false);
+        if (all) all->setEnabled(false);
         status->setText("Checking the local Gents session list · Previous observations are not live status.");
         activation.cancel();
         readGentsSessions(this, owner, [this](const SessionSample &sample) {
             const auto top = TreePlace::capture(rows);
             const QSignalBlocker block(rows);
+            if (loadingSet && sample.verified) {
+                loadingSet = false;
+                entries.reserve(sample.sessions.size());
+                for (const auto &record : sample.sessions) {
+                    const auto scope = record.toObject()["scope"].toObject();
+                    entries.append(GatherSession{scope, {{"Local Gents / Listed at " + sample.when, {}}}, {}});
+                }
+                populate();
+            }
+            if (all) all->setEnabled(true);
             int found = 0;
             for (int i = 0; i < entries.size(); ++i) {
                 auto *row = rows->topLevelItem(i);
@@ -820,8 +862,11 @@ private:
         });
     }
 
-    const QList<GatherSession> entries;
+    QList<GatherSession> entries;
     const bool counted;
+    bool loadingSet;
+    FocusDesk *focus = nullptr;
+    QPushButton *all = nullptr;
     const QJsonObject owner;
     GentsRows *rows = new GentsRows;
     ButtonActivation activation{this};
@@ -2322,6 +2367,7 @@ public:
             keep->setAutoDefault(false);
             keep->setToolTip("Keep the inspected session in this window’s Focus desk. No pin, terminal attachment or input control.");
             checks->addWidget(keep);
+            connect(focus, &FocusDesk::countChanged, this, [this] { actionsFor(scopeAction->isEnabled()); });
         }
         layout->addLayout(checks);
         status->setObjectName("gentsStatus");
@@ -2334,7 +2380,6 @@ public:
         });
         if (keep) choice.bind(keep, hint, [this] {
             focus->keep({GatherSession{scope, {{"Work / Local Gents / Inspected session", {}}}, {}}});
-            actionsFor(true);
             status->setText(focus->isVisible() ? "Kept in Focus. Close Work to return to your links."
                                                : "Kept in this window. Close Work and open Focus in the header.");
             announce(status, status->text());
@@ -2381,6 +2426,10 @@ public:
             bar->addWidget(button);
         }
         bar->addStretch();
+        if (!selected) {
+            gather = Gather::inventoryButton(this, instance, preview, activation);
+            bar->addWidget(gather);
+        }
         layout->addLayout(bar);
         auto *actions = new QHBoxLayout;
         for (auto *button : {history, queue, questions, close}) {
@@ -2480,6 +2529,7 @@ private:
     {
         activation.cancel();
         inspect->setEnabled(list->isEnabled() && !oldSource && !stale && !scope.isEmpty());
+        if (gather) gather->setEnabled(list->isEnabled());
         for (auto *button : {scopeAction, history, queue, questions}) button->setEnabled(verified);
         const bool saved = rail && rail->contains(scope);
         const bool held = focus && focus->contains(scope);
@@ -2685,6 +2735,7 @@ private:
     bool oldSource = false, stale = false;
     AgentRail *rail = nullptr;
     QPushButton *pin = nullptr, *counted = nullptr, *savedTasks = nullptr;
+    QPushButton *gather = nullptr;
     FocusDesk *focus = nullptr;
     QPushButton *keep = nullptr;
     QSet<QString> activeKeys;
@@ -2791,7 +2842,8 @@ void readGentsSessions(QObject *reader, const QJsonObject &instance, std::functi
         sample.when = QDateTime::currentDateTimeUtc().toString("HH:mm:ss 'UTC'");
         sample.verified = data["exact"] == false && data["sessions"].isArray();
         if (sample.verified) {
-            for (const auto &value : data["sessions"].toArray()) {
+            sample.sessions = data["sessions"].toArray();
+            for (const auto &value : std::as_const(sample.sessions)) {
                 const auto session = value.toObject();
                 sample.listed.insert(session["scope"], SessionSample::Observation{session["state"].toString(),
                     session["agent"].toString(), session["requestCount"].toString()});

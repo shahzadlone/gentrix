@@ -3,6 +3,7 @@
 #include "review_log.h"
 #include "search.h"
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QSet>
 #include <QStringList>
@@ -49,6 +50,7 @@ void showGather(QWidget *parent, const QJsonObject &instance, QList<GatherSessio
 struct SessionSample {
     struct Observation { QString state, agent, requests; };
     QHash<QJsonValue, Observation> listed;
+    QJsonArray sessions; // Issuer order, shared with the response during the observation.
     QString when, error;
     bool verified = false;
     Observation session(const QJsonObject &scope) const;
