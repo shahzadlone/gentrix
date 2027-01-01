@@ -219,12 +219,13 @@ public:
         if (lost) setText(4, placement + QString(" · %1 unavailable").arg(lost));
     }
 
-    enum class MatchBy { Text, Names, Purpose };
+    enum class MatchBy { Text, Names, Purpose, Viewer };
 
     void filter(const SearchFilter &scope, MatchBy by, const QStringList &words, const std::optional<DestinationAddress> &address)
     {
         constexpr int missing = 6;
         score = missing;
+        viewer = 0;
         const auto task = record["task"].toString();
         if (!members.isEmpty()) {
             members.clear();
@@ -241,6 +242,7 @@ public:
             (!scope.state.isEmpty() && placement != scope.state) ||
             (scope.kind == SearchFilter::Empty && !task.isEmpty()) ||
             (scope.kind == SearchFilter::Recent && !visited) ||
+            (scope.kind == SearchFilter::Viewers && readers.isEmpty()) ||
             ((scope.kind == SearchFilter::Tasks || grouping) && task.isEmpty())) {
             setHidden(true);
             return;
@@ -248,6 +250,13 @@ public:
         const auto &query = scope.query;
         if (scope.kind == SearchFilter::Processes) {
             matchProcesses(query);
+        } else if (by == MatchBy::Viewer) {
+            for (const auto &reader : std::as_const(readers)) {
+                if (query != QString::number(reader.number)) continue;
+                viewer = reader.number;
+                score = 0;
+                break;
+            }
         } else if (address) {
             if (address->matches(record)) score = 0;
         } else if (by == MatchBy::Purpose) {
@@ -306,6 +315,8 @@ public:
     // Undefined: excluded. Null: included by space. Object: blocked claim. String: branch hint.
     QJsonValue inclusion{QJsonValue::Undefined};
     QList<Destination *> members;
+    QList<OpenViewer> readers;
+    quint64 viewer = 0;
 
 private:
     struct Program {
@@ -366,7 +377,10 @@ public:
         std::optional<DestinationAddress> address;
         QStringList words;
         if (scope.kind != SearchFilter::Processes) {
-            if (scope.query.startsWith("label:", Qt::CaseInsensitive)) {
+            if (scope.kind == SearchFilter::Viewers && scope.query.startsWith("viewer:", Qt::CaseInsensitive)) {
+                by = MatchBy::Viewer;
+                scope.query = scope.query.mid(7).trimmed();
+            } else if (scope.query.startsWith("label:", Qt::CaseInsensitive)) {
                 by = MatchBy::Purpose;
                 scope.query.remove(0, 6);
             } else if (scope.query.startsWith("name:", Qt::CaseInsensitive)) {
@@ -375,11 +389,11 @@ public:
             } else {
                 address = DestinationAddress::parse(scope.query);
             }
-            if (!address && by != MatchBy::Purpose) words = scope.query.simplified().split(' ', Qt::SkipEmptyParts);
+            if (!address && by != MatchBy::Purpose && by != MatchBy::Viewer) words = scope.query.simplified().split(' ', Qt::SkipEmptyParts);
         }
         const QSignalBlocker blocker(this);
         Destination *match = nullptr;
-        const bool checkNames = !scope.query.isEmpty() && !address && by != MatchBy::Purpose &&
+        const bool checkNames = !scope.query.isEmpty() && !address && by != MatchBy::Purpose && by != MatchBy::Viewer &&
                                 scope.kind != SearchFilter::Processes && scope.kind != SearchFilter::Branches;
         int matches = 0, named = 0;
         for (int i = 0; i < topLevelItemCount(); ++i) {
@@ -703,7 +717,7 @@ public:
         auto *filters = new QHBoxLayout;
         kind->setObjectName("searchKind");
         kind->setAccessibleName("Destination type");
-        kind->addItems({"All destinations", "Tasks", "Empty spaces", "Processes", "All tabs", "Space or blocked elsewhere", "Recent tasks", "Branches"});
+        kind->addItems({"All destinations", "Tasks", "Empty spaces", "Processes", "All tabs", "Space or blocked elsewhere", "Recent tasks", "Branches", "Open viewers"});
         kind->setCurrentIndex(filter.kind);
         space->setObjectName("searchSpace");
         space->setAccessibleName("Space");
@@ -937,7 +951,7 @@ private:
     {
         // Output search accepts one space, not an arbitrary set of tasks.
         // Never silently widen the user's intended read scope.
-        output->setEnabled(loaded && !needsSample() && kind->currentIndex() != SearchFilter::Recent &&
+        output->setEnabled(loaded && !needsSample() && !viewing() && kind->currentIndex() != SearchFilter::Recent &&
                            kind->currentIndex() != SearchFilter::Empty && state->currentData() != "Empty");
     }
 
@@ -1039,10 +1053,12 @@ private:
             if (event->type() == QEvent::FocusOut) blurredRange = queryRange();
             if (event->type() == QEvent::FocusIn) blurredRange.reset();
         }
-        if (activation.filter(object, event)) {
+        auto *submit = viewing() ? viewers->showButton() : nullptr;
+        if (activation.filter(object, event, submit)) {
             // A return ticket can deliberately put the reading anchor far
             // from the selected row. Reveal it without committing that key.
-            if (event->type() == QEvent::KeyPress && !static_cast<QKeyEvent *>(event)->isAutoRepeat() && go->isEnabled())
+            if (event->type() == QEvent::KeyPress && !static_cast<QKeyEvent *>(event)->isAutoRepeat() &&
+                (submit ? submit : go)->isEnabled())
                 reviewDeparture();
             return true;
         }
@@ -1084,7 +1100,7 @@ private:
     {
         const auto *item = checkingBranches() ? tasks.value(current.task) : nullptr;
         return {current, TreePlace::capture(rows), queryRange(), item ? item->inclusion.toString() : QString(),
-                item ? item->record["root"].toString() : QString()};
+                item ? item->record["root"].toString() : QString(), viewing() ? viewers->number() : 0};
     }
 
     bool reviewDeparture()
@@ -1106,6 +1122,7 @@ private:
         return point;
     }
 
+    bool viewing() const { return kind->currentIndex() == SearchFilter::Viewers; }
     bool checkingBlocks() const { return kind->currentIndex() == SearchFilter::SpaceOrBlocked; }
     bool checkingBranches() const { return kind->currentIndex() == SearchFilter::Branches; }
     bool needsSample() const { return checkingBlocks() || checkingBranches(); }
@@ -1117,9 +1134,25 @@ private:
         if (sampled) {
             for (auto *entry : std::as_const(tasks)) {
                 entry->inclusion = QJsonValue::Undefined;
+                entry->readers.clear();
                 entry->setText(7, {});
             }
             sampled = false;
+        }
+        // Freeze membership until Refresh or a scope change. In particular,
+        // closing a reader cannot promote the next window under a held key.
+        if (loaded && viewing()) {
+            const auto windows = viewerWindows();
+            for (auto it = windows.cbegin(); it != windows.cend(); ++it) {
+                auto *entry = tasks.value(it.key());
+                if (!entry) continue;
+                entry->readers = openViewers({{}, {}, it.key(), entry->record["target"].toObject(), {}}, it.value());
+                if (entry->readers.isEmpty()) continue;
+                QStringList numbers;
+                for (const auto &view : std::as_const(entry->readers)) numbers.append(QString::number(view.number));
+                entry->setText(7, numbers.join(", "));
+            }
+            sampled = true;
         }
         sample->setEnabled(loaded && (checkingBranches() || (checkingBlocks() && space->currentIndex() > 0)));
         sample->setText(checkingBranches() ? "Check branches" : "Check reports");
@@ -1335,15 +1368,15 @@ private:
         rows->headerItem()->setText(5, grouped ? "Project" : "Window name");
         rows->setColumnHidden(5, processes || needsSample() || (!grouped && !hasNames));
         rows->setColumnHidden(6, !processes);
-        rows->headerItem()->setText(7, checkingBranches() ? "Branch" : "Included for");
-        rows->setColumnHidden(7, !needsSample());
-        rows->setAccessibleName(grouped ? "Tabs across spaces" : selection.kind == SearchFilter::Recent ?
+        rows->headerItem()->setText(7, viewing() ? "Viewers" : checkingBranches() ? "Branch" : "Included for");
+        rows->setColumnHidden(7, !needsSample() && !viewing());
+        rows->setAccessibleName(viewing() ? "Tasks with read-only viewers in this app" : grouped ? "Tabs across spaces" : selection.kind == SearchFilter::Recent ?
                                 "Recent tasks in this window" : "Task destinations");
         query->setToolTip(processes ? QString("Match an executable or PID, not a task address.") :
                           (checkingBranches() ? QString("Match a branch name · name: for an ID-shaped branch") :
                            QString("Match words in any order · label: exact purpose · name: names and paths only")) +
                           "\nID prefixes: task:  pane:  run:  tab:  space:  project:");
-        query->setPlaceholderText(checkingBranches() ? "Branch name or task address" :
+        query->setPlaceholderText(viewing() ? "viewer:number, task address or name" : checkingBranches() ? "Branch name or task address" :
                                   processes ? "Executable name or exact PID" : grouped ? "Tab, pane, space, project path or ID" :
                                   "Purpose, tab name, reported title, space, project path or ID");
         scan->setVisible(processes);
@@ -1420,7 +1453,7 @@ private:
             preview->setPlainText("Invalid " + field + " address.");
             return;
         }
-        if (kind->currentIndex() == SearchFilter::Empty || kind->currentIndex() == SearchFilter::Recent ||
+        if (kind->currentIndex() == SearchFilter::Empty || kind->currentIndex() == SearchFilter::Recent || viewing() ||
             space->currentIndex() || state->currentIndex()) {
             preview->setPlainText("No result in this scope. Clear the filters to check the exact " + field + " address.");
             return;
@@ -1587,6 +1620,7 @@ private:
                 : checkingBranches() ? "No matching branch in the checked projects."
                 : switching ? (rows->topLevelItem(0) && !rows->topLevelItem(0)->isHidden() ?
                     "Press Down or select an open task to preview it." : "No matching open tasks.")
+                : viewing() ? "No matching read-only viewers in this app. Refresh to check again."
                 : kind->currentIndex() == SearchFilter::Recent ? "No matching recent tasks in this window."
                 : kind->currentIndex() == SearchFilter::Tabs ? "No matching local tabs." : "No matching local tasks or spaces.");
             diagram->hide();
@@ -1597,10 +1631,11 @@ private:
         if (historical && rows->hasFocus()) query->setFocus();
         rows->setVisible(!historical);
         for (auto *action : {resources, copy, go}) action->setVisible(!historical);
-        observer->setVisible(!historical && linked.isEmpty());
+        observer->setVisible(!historical && linked.isEmpty() && !viewing());
         guide->setText(!linked.isEmpty() ? "Exact linked task · Escape returns to linked tasks" :
                        switching ? "Open tasks · Down to browse · Release Enter to switch · Esc cancels" :
                        historical ? "No live destination · Read only · Escape returns to the workspace" :
+                       viewing() ? "Enter shows the selected viewer · Jump goes to the task · F5 checks windows again" :
                        kind->currentIndex() == SearchFilter::Recent ? "Visited in this window · Down to browse · Release Enter to jump" :
                        "Down to browse · Release Enter to jump · No launch or input request");
         preview->setMaximumHeight(historical ? QWIDGETSIZE_MAX : 160);
@@ -1667,7 +1702,18 @@ private:
         else {
             go->setEnabled(!tab.isEmpty() && !current.task.isEmpty() && !current.pane().isEmpty());
             observer->setEnabled(go->isEnabled());
-            if (go->isEnabled() && linked.isEmpty()) viewers->offer(current);
+            if (!viewing() && go->isEnabled() && linked.isEmpty()) viewers->offer(current);
+        }
+        if (viewing()) {
+            if (entry->viewer) {
+                for (const auto &reader : entry->readers)
+                    if (reader.number == entry->viewer) {
+                        viewers->offerSnapshot({reader});
+                        break;
+                    }
+            } else viewers->offerSnapshot(entry->readers, returning ? returning->viewer : 0);
+            if (!viewers->showButton()->isEnabled())
+                guide->setText("Choose an open viewer · Enter shows its window · F5 checks windows again");
         }
         preview->setPlainText(text);
     }

@@ -1243,6 +1243,17 @@ void openObserver(const Ticket &selection)
     showDesk(std::move(desk));
 }
 
+QHash<QString, QWidgetList> viewerWindows()
+{
+    QHash<QString, QWidgetList> byTask;
+    for (auto *window : QApplication::topLevelWidgets()) {
+        auto *desk = dynamic_cast<Desk *>(window);
+        if (desk && desk->viewerNumber && desk->viewerPane && desk->isVisible())
+            byTask[desk->viewerTask].append(window);
+    }
+    return byTask;
+}
+
 QList<OpenViewer> openViewers(const Ticket &selection, const QWidgetList &windows)
 {
     QList<OpenViewer> results;

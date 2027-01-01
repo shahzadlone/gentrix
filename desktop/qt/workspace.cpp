@@ -2661,7 +2661,7 @@ private:
             const auto binding = v.toObject();
             tasks.insert(binding["run"].toString(), binding["task"].toString());
         }
-        const auto windows = QApplication::topLevelWidgets();
+        const auto windows = viewerWindows();
         for (const auto &value : layout["tabs"].toArray()) {
             const auto tab = value.toObject();
             if (tab.contains("end")) continue;
@@ -2678,7 +2678,7 @@ private:
             const auto append = [&](const QJsonObject &target, const QJsonObject &split) {
                 const auto task = tasks.value(target["run"].toString());
                 QJsonArray readers;
-                for (const auto &reader : openViewers({{}, {}, task, target, {}}, windows))
+                for (const auto &reader : openViewers({{}, {}, task, target, {}}, windows.value(task)))
                     readers.append(QString::number(reader.number));
                 QJsonObject member{{"task", task}, {"target", target}, {"viewers", readers},
                                    {"view", page ? page->placementSnapshot(target) : QJsonValue::Null}};

@@ -50,7 +50,7 @@ struct WindowNames {
 };
 
 struct SearchFilter {
-    enum Kind { All, Tasks, Empty, Processes, Tabs, SpaceOrBlocked, Recent, Branches };
+    enum Kind { All, Tasks, Empty, Processes, Tabs, SpaceOrBlocked, Recent, Branches, Viewers };
     struct QueryRange {
         int anchor, caret;
         static QueryRange capture(const QLineEdit *query);
@@ -61,6 +61,7 @@ struct SearchFilter {
         TreePlace top;
         QueryRange range;
         QString branch, root;
+        quint64 viewer = 0;
     };
     QString query, space, state;
     Kind kind = All;

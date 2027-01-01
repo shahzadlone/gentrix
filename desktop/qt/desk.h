@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QApplication>
+#include <QHash>
 #include <QMap>
 #include <QPointer>
 #include <QStringList>
@@ -17,6 +18,8 @@ struct OpenViewer {
     quint64 number;
     QString display;
 };
+// Synchronous candidate index only. Validate the complete occupant with openViewers.
+QHash<QString, QWidgetList> viewerWindows();
 QList<OpenViewer> openViewers(const Ticket &selection, const QWidgetList &windows = QApplication::topLevelWidgets());
 // One capacity per numbered, visible live reader in this application.
 QMap<quint64, QSize> viewerCapacities(const QJsonObject &target);

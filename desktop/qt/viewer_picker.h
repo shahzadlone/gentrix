@@ -43,26 +43,35 @@ public:
         hide();
     }
 
+    QPushButton *showButton() const { return reveal; }
+    quint64 number() const { return choices->currentData().toULongLong(); }
+
     void offer(const Ticket &ticket)
     {
         if (views.isEmpty() && ticket.task.isEmpty()) return;
+        offerSnapshot(ticket.task.isEmpty() ? QList<OpenViewer>{} : openViewers(ticket));
+    }
+
+    void offerSnapshot(QList<OpenViewer> readers, quint64 preferred = 0)
+    {
         delete std::exchange(watch, nullptr);
         choices->hidePopup();
         choices->clear();
-        views = openViewers(ticket);
+        views = std::move(readers);
         setVisible(!views.isEmpty());
         if (views.isEmpty()) return;
         watch = new QObject(this);
         for (int i = 0; i < views.size(); ++i) {
             const auto &view = views.at(i);
             const auto name = QString("Viewer %1").arg(view.number);
-            choices->addItem(name + " · " + view.display);
+            choices->addItem(name + " · " + (view.window ? view.display : QString("Closed")), view.number);
+            if (!view.window) continue;
             connect(view.window, &QObject::destroyed, watch, [this, i, name] {
                 choices->setItemText(i, name + " · Closed");
                 if (choices->currentIndex() == i) reveal->setEnabled(false);
             });
         }
-        choices->setCurrentIndex(views.size() == 1 ? 0 : -1);
+        choices->setCurrentIndex(preferred ? choices->findData(preferred) : views.size() == 1 ? 0 : -1);
         reveal->setEnabled(selected());
     }
 
