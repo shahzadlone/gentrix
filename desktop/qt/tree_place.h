@@ -10,11 +10,11 @@ struct TreePlace {
     QVariant key;
     int offset = 0, horizontal = 0;
 
-    static TreePlace capture(QAbstractItemView *tree)
+    static TreePlace capture(QAbstractItemView *tree, int role = Qt::UserRole)
     {
         const auto top = tree->indexAt(QPoint(1, 0));
         if (!top.isValid()) return {};
-        return {top.siblingAtColumn(0).data(Qt::UserRole), -tree->visualRect(top).top(),
+        return {top.siblingAtColumn(0).data(role), -tree->visualRect(top).top(),
                 tree->horizontalScrollBar()->value()};
     }
 
@@ -26,12 +26,12 @@ struct TreePlace {
         restorePosition(tree, target);
     }
 
-    void restore(QListWidget *list) const
+    void restore(QListWidget *list, int role = Qt::UserRole) const
     {
         if (!key.isValid()) return;
         for (int i = 0; i < list->count(); ++i) {
             const auto *row = list->item(i);
-            if (!row->isHidden() && row->data(Qt::UserRole) == key) {
+            if (!row->isHidden() && row->data(role) == key) {
                 restorePosition(list, list->indexFromItem(row));
                 return;
             }

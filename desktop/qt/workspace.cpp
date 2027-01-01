@@ -1767,6 +1767,7 @@ struct Visit {
     bool tray = false;
     std::optional<ProjectReading> projects;
     std::optional<ActivityReading> programs;
+    AgentRail::Reading agents;
 };
 
 enum class Direction { Jump, Back, Forward, Recent, Cycle, Recover };
@@ -3808,6 +3809,7 @@ private:
     {
         Visit origin;
         origin.filter = filter;
+        origin.agents = sections->reading();
         if (auto *page = active()) {
             origin.ticket = locate(snapshot["layout"].toObject(), page->current);
             if (projectReading && origin.ticket.target == projectReading->selected.target)
@@ -3968,6 +3970,7 @@ private:
                     page->restorePosition(found, route.to.reading);
                 }
             }
+            sections->restore(route.to.agents);
         }
         remember();
         last->setEnabled(previousTask());

@@ -7738,6 +7738,9 @@ private slots:
         QVERIFY(!pins->currentItem());
         heading->click();
         QVERIFY(heading->text().contains("1 waiting") && !needs->isVisible());
+        const auto filtered = rail->reading();
+        heading->click();
+        needs->click();
         close(inbox);
         restore->click();
         QTRY_VERIFY_WITH_TIMEOUT(snooze->isEnabled(), 9000);
@@ -7746,6 +7749,8 @@ private slots:
         check->click();
         QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled() && status->text().contains("Active: 2"), 9000);
         QVERIFY(!recent->isEnabled());
+        QVERIFY(!needs->isChecked());
+        rail->restore(filtered);
         QVERIFY(heading->text().contains("2 waiting") && !pins->isVisible());
         heading->click();
         QVERIFY(needs->isChecked() && !pins->item(1)->isHidden());
@@ -7875,6 +7880,8 @@ private slots:
         QVERIFY(!badge->isVisible() && !check->isEnabled() && !all->isEnabled());
         QVERIFY(!needs->isVisible() && !needs->isChecked() && !pins->item(0)->text().contains("waiting"));
         QVERIFY(rail->contains(second) && rail->questions(second).isEmpty());
+        rail->restore(filtered);
+        QVERIFY(!badge->isVisible() && !needs->isChecked() && rail->questions(second).isEmpty());
         close(desk.get());
         QTRY_VERIFY(terminal->hasFocus());
         QTest::keyClicks(terminal, "ft > delivery-proof");
@@ -8631,6 +8638,92 @@ private slots:
             history->close();
         }
         work->close();
+    }
+
+    void agentVisits()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1260, 660);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<AgentRail *>();
+        auto *pins = desk->findChild<QListWidget *>("agentPins");
+        auto *spaces = desk->findChild<QListWidget *>("spaceList");
+        auto *inbox = desk->findChild<QToolButton *>("agentInbox");
+        auto *fold = desk->findChild<QToolButton *>("foldAgents");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        auto *last = desk->findChild<QPushButton *>("lastTask");
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]) && spaces->count() == 2);
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "original");
+        for (const auto &entry : QJsonDocument::fromJson(panes[3].toUtf8()).array()) {
+            const auto scope = entry.toObject()["scope"].toObject();
+            QVERIFY(rail->toggle(scope, scope["sessionId"].toString()));
+        }
+        auto *bar = pins->verticalScrollBar();
+        QTRY_VERIFY(pins->isVisible() && bar->maximum() > 130);
+        auto *choice = pins->item(pins->count() - 1);
+        const auto scope = choice->data(Qt::UserRole).toJsonObject();
+        pins->setCurrentItem(choice, QItemSelectionModel::NoUpdate);
+        bar->setValue(103);
+        const auto top = TreePlace::capture(pins);
+        QVERIFY(top.offset > 0 && !pins->viewport()->rect().intersects(pins->visualItemRect(choice)));
+        QTest::mouseClick(spaces->viewport(), Qt::LeftButton, {}, spaces->visualItemRect(spaces->item(1)).center());
+        QTRY_VERIFY(back->isEnabled() && desk->findChild<QWidget *>(panes[2]));
+        auto *other = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(other->hasFocus());
+        inbox->click();
+        auto *first = pins->item(0);
+        pins->setCurrentItem(first, QItemSelectionModel::NoUpdate);
+        bar->setValue(0);
+        fold->click();
+        QVERIFY(inbox->isChecked() && pins->isHidden());
+        const auto checkOrigin = [&] {
+            QTRY_VERIFY(origin->hasFocus() && forward->isEnabled());
+            QVERIFY(!inbox->isChecked() && pins->isVisible());
+            QCOMPARE(pins->currentItem(), choice);
+            QCOMPARE(TreePlace::capture(pins).key, top.key);
+            QCOMPARE(TreePlace::capture(pins).offset, top.offset);
+        };
+        back->click();
+        checkOrigin();
+        if (QTest::currentTestFailed()) return;
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".agent-return.png", "PNG"));
+        forward->click();
+        QTRY_VERIFY(other->hasFocus() && last->isEnabled());
+        QVERIFY(inbox->isChecked() && pins->isHidden() && pins->currentItem() == first);
+        fold->click();
+        QCOMPARE(bar->value(), 0);
+        last->click();
+        QTRY_VERIFY(origin->hasFocus() && back->isEnabled());
+        QVERIFY(!inbox->isChecked() && pins->currentItem() == choice);
+        QCOMPARE(TreePlace::capture(pins).key, top.key);
+        QCOMPARE(TreePlace::capture(pins).offset, top.offset);
+        last->click();
+        QTRY_VERIFY(other->hasFocus() && back->isEnabled());
+        QVERIFY(inbox->isChecked() && pins->currentItem() == first);
+        QVERIFY(!rail->toggle(scope, {}));
+        QVERIFY(rail->toggle(scope, scope["sessionId"].toString()));
+        back->click();
+        QTRY_VERIFY(origin->hasFocus() && forward->isEnabled());
+        QVERIFY(!inbox->isChecked() && !pins->currentItem());
+        QCOMPARE(TreePlace::capture(pins).key, top.key);
+        QCOMPARE(TreePlace::capture(pins).offset, top.offset);
+        // A new profile replaces the old visit's override, even when
+        // applied while the window already shows the requested mode.
+        rail->setView("nested_sub_agents");
+        forward->click();
+        QTRY_VERIFY(other->hasFocus() && back->isEnabled());
+        QVERIFY(!inbox->isChecked() && !pins->currentItem());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        QVERIFY(!QApplication::activeModalWidget() && !holdClient(qApp, "gents"));
+        QTest::keyClicks(origin, "-safe");
+        QTRY_VERIFY(origin->toPlainText().contains("original-safe"));
     }
 
     void agentPins()
@@ -33991,6 +34084,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
     if (test.panes.size() == 7 && test.panes.first() == "--linked-recovery")
         return QTest::qExec(&test, QStringList{app.applicationName(), "linkedRecovery"});
+    if (test.panes.size() == 4 && test.panes.first() == "--agent-visits")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "agentVisits"});
     if (test.panes.size() == 5 && test.panes.first() == "--agent-pins")
         return QTest::qExec(&test, QStringList{app.applicationName(), "agentPins"});
     if (test.panes.size() == 4 && test.panes.first() == "--gents-source")

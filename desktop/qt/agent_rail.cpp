@@ -1,7 +1,6 @@
 #include "agent_rail.h"
 #include "colors.h"
 #include "space_list.h"
-#include "tree_place.h"
 #include "visible_message.h"
 
 #include <QButtonGroup>
@@ -22,6 +21,7 @@ namespace {
 
 constexpr int SessionKey = Qt::UserRole + 4;
 constexpr int Route = Qt::UserRole + 5;
+constexpr int PinNumber = Qt::UserRole + 6;
 
 // Same ordered ASCII tuple as gentrix gents inbox --delivery --by-session.
 // Pin identity and activation still use the original full scope.
@@ -251,6 +251,7 @@ AgentRail::AgentRail(QWidget *parent, RailList *spaces) : QWidget(parent), space
     pins->setAccessibleName("Pinned Gents sessions in this window");
     pins->setAccessibleDescription("Arrows preview. Enter checks the session. Space opens actions including local saved tasks. Escape returns to the desk. Pins are not running status.");
     pins->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    pins->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     pins->setTextElideMode(Qt::ElideMiddle);
     pins->setUniformItemSizes(true);
     deskStyle(pins, "QListWidget { border: none; outline: 0; } QListWidget::item { padding: 6px 3px; }"
@@ -336,6 +337,7 @@ bool AgentRail::toggle(const QJsonObject &scope, const QString &description)
         pins->addItem(row);
         row->setData(Qt::UserRole, scope);
         row->setData(SessionKey, sessionKey(scope));
+        row->setData(PinNumber, row->position);
         row->setData(Route, description);
         row->setToolTip(Qt::convertFromPlainText(description));
         // A pin can own keyboard focus, never the active-space highlight.
@@ -343,6 +345,7 @@ bool AgentRail::toggle(const QJsonObject &scope, const QString &description)
         if (pins->count() == 1) agentHeading->setChecked(true);
     }
     if (!pins->count()) {
+        ++series;
         known = false;
         counts.clear();
     }
@@ -362,13 +365,48 @@ QString AgentRail::view() const { return inbox->isChecked() ? "inbox" : "nested_
 
 void AgentRail::setView(const QString &name)
 {
+    ++series; // A profile applied since departure wins over a window override.
     (name == "inbox" ? inbox : nested)->setChecked(true);
+}
+
+AgentRail::Reading AgentRail::reading() const
+{
+    if (!pins->count()) return {};
+    // Remember only window-local pin numbers. Removing and pinning the
+    // same session again must not transfer a previous keyboard choice.
+    const auto *row = static_cast<Pin *>(pins->currentItem());
+    return {TreePlace::capture(pins, PinNumber), series, row ? row->position : 0,
+            delivery, agentHeading->isChecked(), inbox->isChecked(), needs->isChecked()};
+}
+
+void AgentRail::restore(const Reading &point)
+{
+    if (point.series != series) return;
+    {
+        const QSignalBlocker mode(inbox), limit(needs), fold(agentHeading);
+        (point.inbox ? inbox : nested)->setChecked(true);
+        if (point.delivery == delivery) needs->setChecked(point.limited);
+        agentHeading->setChecked(point.expanded);
+    }
+    filter();
+    box->activate();
+    Pin *choice = nullptr;
+    for (int i = 0; point.current && i < pins->count(); ++i) {
+        auto *row = static_cast<Pin *>(pins->item(i));
+        if (row->position == point.current && !row->isHidden()) {
+            choice = row;
+            break;
+        }
+    }
+    pins->setCurrentItem(choice, QItemSelectionModel::NoUpdate);
+    point.top.restore(pins, PinNumber);
 }
 
 void AgentRail::observe(const QHash<QString, SessionQuestions> &matches, bool verified, bool enabled)
 {
     verified &= pins->count() != 0;
     if (known == verified && following == enabled && (!verified || counts == matches)) return;
+    if (following != enabled) ++delivery;
     following = enabled;
     known = verified;
     if (verified) counts = matches;

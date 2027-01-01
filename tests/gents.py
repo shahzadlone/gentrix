@@ -101,6 +101,27 @@ class Gents(runtime.LocalDesk):
         session, = json.loads(self.cli('gents', 'list'))['sessions']
         self.assertEqual((session['scope'], session['requestCount']), (current, '1'))
 
+    def test_agent_returns_keep_separate_pin_and_scroll_choices_without_reopening_a_session(self):
+        self.configure(CLI)
+        for n in range(12):
+            self.query('utils', 'debug', 'request', 'submit', '--no-wait', '--session-id', f'work-{n:02}',
+                       '--content', 'not for navigation')
+        sessions = json.loads(self.cli('gents', 'list'))['sessions']
+        self.assertEqual(len(sessions), 12)
+        runtime.stop(self.server)
+        origin = self.cli('open', '--', '/bin/cat')
+        other = self.cli('open', '--space', self.cli('space-new', 'Elsewhere'), '--', '/bin/cat')
+        before = self.status(other)['grants']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--agent-visits', origin, other, json.dumps(sessions)],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(self.cli('capture', origin), 'original-safe')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertEqual(self.status(other)['grants'], before)
+        self.assertEqual(self.cli('capture', other), '')
+
     def test_verified_scope_and_offline_recovery(self):
         pane = self.cli('open', '--', '/bin/sh', '-i')
         owner = self.status(pane)['target']['instance']
