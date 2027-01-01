@@ -1663,7 +1663,9 @@ private:
 struct Visit {
     Ticket ticket;
     SearchFilter filter;
-    bool zoomed = false;
+    // Direct pane focus can enter the recent list without a departure
+    // snapshot. In that case leave the live tab's zoom alone.
+    std::optional<bool> zoomed;
     PaneVisit reading;
     bool tray = false;
     std::optional<ProjectReading> projects;
@@ -2018,7 +2020,7 @@ public:
         connect(&swipeIdle, &QTimer::timeout, this, &Workspace::cancelSwipe);
         last = new QPushButton("Last task");
         last->setObjectName("lastTask");
-        last->setToolTip("Return to the previous task in this window");
+        last->setToolTip("Return to the previous task in this window with its own search and saved reading position");
         column->addWidget(last);
         for (auto *button : {back, forward, last})
             historyPress.bind(button, [this, button] { followHistory(button); });
@@ -2341,7 +2343,10 @@ private:
     {
         if (fence.composing || QApplication::activeModalWidget()) return;
         cancelTravel();
-        searchTasks(search->window(), snapshot["layout"].toObject()["instance"].toObject(), currentSpace, scope, recent,
+        QList<Ticket> tickets;
+        tickets.reserve(recent.size());
+        for (const auto &point : std::as_const(recent)) tickets.append(point.ticket);
+        searchTasks(search->window(), snapshot["layout"].toObject()["instance"].toObject(), currentSpace, scope, tickets,
                     windowNames(true), fence.keys->listKeys("search"),
                     [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedPreview(),
                     [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab, SearchFilter selection) {
@@ -2700,7 +2705,7 @@ private:
         // Pin history destinations when opening the palette. A later desk
         // refresh must not substitute another task while Explain is visible.
         const auto *previous = previousTask();
-        auto explain = [layout, ticket, space, nextTask, priorTask, observer = readOnly, last = previous ? *previous : Ticket{},
+        auto explain = [layout, ticket, space, nextTask, priorTask, observer = readOnly, last = previous ? previous->ticket : Ticket{},
                         inspectorPin = panel ? panel->pinnedProject() : QString{},
                         back = past.isEmpty() ? Ticket{} : past.last().ticket,
                         forward = future.isEmpty() ? Ticket{} : future.last().ticket]
@@ -3037,7 +3042,7 @@ private:
         if (!button->isEnabled() || fence.composing || QApplication::activeModalWidget() || QApplication::activePopupWidget()) return;
         if (button == back) travel(past.last(), Direction::Back);
         else if (button == forward) travel(future.last(), Direction::Forward);
-        else if (const auto *previous = previousTask()) travel({*previous, filter}, Direction::Recent);
+        else if (const auto *previous = previousTask()) travel(*previous, Direction::Recent);
     }
 
     void historyChanged()
@@ -3263,26 +3268,28 @@ private:
         if (spaceStatus->tracksView())
             spaceStatus->setView(active() ? active()->viewStatus() : SpaceStatus::View{});
     }
-    const Ticket *previousTask() const
+    const Visit *previousTask() const
     {
-        for (const auto &ticket : recent)
-            if (!active() || ticket.pane() != active()->current)
-                return &ticket;
+        for (const auto &point : recent)
+            if (!active() || point.ticket.pane() != active()->current)
+                return &point;
         return nullptr;
     }
 
     void remember()
     {
         followInspector();
-        if (presenting || !active() || (!recent.isEmpty() && recent.first().pane() == active()->current))
+        if (presenting || !active() || (!recent.isEmpty() && recent.first().ticket.pane() == active()->current))
             return;
         const auto ticket = locate(snapshot["layout"].toObject(), active()->current);
         if (ticket.task.isEmpty())
             return;
         actions->revoke();
         historyChanged();
-        recent.removeIf([&](const Ticket &other) { return other.task == ticket.task; });
-        recent.prepend(ticket);
+        recent.removeIf([&](const Visit &other) { return other.ticket.task == ticket.task; });
+        Visit point{ticket, filter};
+        if (projectReading && projectReading->selected.target == ticket.target) point.projects = projectReading;
+        recent.prepend(std::move(point));
         if (recent.size() > 64)
             recent.removeLast();
         last->setEnabled(!busy && previousTask());
@@ -3615,6 +3622,10 @@ private:
     void recordDeparture(Visit origin, Direction direction)
     {
         historyChanged();
+        // Only a committed departure can update the MRU return point.
+        // A preview or a cancelled lookup must not consume an older visit.
+        if (!origin.ticket.task.isEmpty() && !recent.isEmpty() && recent.first().ticket.target == origin.ticket.target)
+            recent.first() = origin;
         if (direction != Direction::Back && direction != Direction::Forward)
             future.clear();
         auto &stack = direction == Direction::Back ? future : past;
@@ -3707,7 +3718,7 @@ private:
             } else {
                 showEvidence(search->window(), ticket, unavailable, route.to.reading.held);
                 if (route.direction == Direction::Recent)
-                    recent.removeAll(ticket);
+                    recent.removeIf([&](const Visit &point) { return point.ticket == ticket; });
                 last->setEnabled(previousTask());
             }
             return;
@@ -3726,8 +3737,8 @@ private:
             present(snapshot, {}, {}, true);
             if (auto *page = byId.value(found.tab)) {
                 page->select(found.pane(), route.to.tray);
-                if (!route.to.tray && (route.direction == Direction::Back || route.direction == Direction::Forward)) {
-                    page->setZoom(route.to.zoomed);
+                if (route.to.zoomed.has_value()) {
+                    page->setZoom(*route.to.zoomed);
                     page->restorePosition(found, route.to.reading);
                 }
             }
@@ -4525,7 +4536,7 @@ private:
     QPushButton *restoreKeys;
     GuideBar *guide = nullptr;
     QStringList recentCommands;
-    QList<Ticket> recent;
+    QList<Visit> recent;
     bool presenting = false;
     QJsonObject prior;
     QList<Visit> past, future;

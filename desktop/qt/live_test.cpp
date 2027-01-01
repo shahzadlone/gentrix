@@ -17133,6 +17133,30 @@ private slots:
         QTRY_COMPARE(client.state(), QProcess::NotRunning);
         QCOMPARE(client.exitCode(), 0);
         QTRY_VERIFY(desk->findChild<QPushButton *>("parkedShelf")->isEnabled());
+        if (!archived) {
+            auto *last = desk->findChild<QPushButton *>("lastTask");
+            QTRY_VERIFY(last->isEnabled());
+            last->click();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *evidence = QApplication::activeModalWidget();
+            auto *status = evidence->findChild<QLabel *>("evidenceDetails");
+            auto *label = evidence->findChild<QLabel *>("evidencePosition");
+            auto *body = evidence->findChild<QPlainTextEdit *>("retainedOutput");
+            QVERIFY(status && label && body && body->isReadOnly());
+            if (mode == "changed") {
+                QTRY_VERIFY(status->text().contains("Saved position expired"));
+                QVERIFY(!body->textCursor().hasSelection());
+            } else if (mode == "rectangle" || mode == "large") {
+                QTRY_VERIFY(label->text().contains(mode == "rectangle" ? "Saved row only" : "Saved start only"));
+            } else {
+                QTRY_COMPARE(body->textCursor().selectedText(), selection);
+            }
+            QTest::keyClick(evidence, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QVERIFY(back->isEnabled() && !last->isEnabled() && desk->findChild<QWidget *>(panes[3])->isVisible());
+        }
         if (mode == "mixed")
             explainUnavailableBack(desk.get(), panes[2], "Tab parked", "EdgeMatch");
         QTRY_VERIFY(back->isEnabled());
@@ -18121,8 +18145,16 @@ private slots:
         next(origin);
         QTRY_VERIFY(terminal(2) && terminal(2)->hasFocus());
         auto *left = terminal(2), *right = terminal(3);
+        QTest::keyClick(left, Qt::Key_F6);
+        QTest::keyClick(desk->focusWidget(), Qt::Key_Z);
+        QTRY_VERIFY(left->hasFocus() && !right->isVisible());
         next(left);
-        QTRY_VERIFY(right->hasFocus());
+        QTRY_VERIFY(right->hasFocus() && left->isVisible());
+        auto *last = desk->findChild<QPushButton *>("lastTask");
+        last->click();
+        QTRY_VERIFY(left->hasFocus() && !right->isVisible());
+        last->click();
+        QTRY_VERIFY(right->hasFocus() && left->isVisible());
         previous(right);
         QTRY_VERIFY(left->hasFocus());
         back->click();
@@ -18429,8 +18461,29 @@ private slots:
         QTest::mouseClick(last, Qt::LeftButton);
         QTRY_VERIFY(origin->hasFocus());
         QCOMPARE(origin->textCursor().selectedText(), "l");
+        const auto checkSearch = [&](const QString &value, QPlainTextEdit *terminal) {
+            search->click();
+            auto *view = QApplication::activeModalWidget();
+            QVERIFY(view && view->objectName() == "taskSearch");
+            auto *field = view->findChild<QLineEdit *>("searchQuery");
+            QTRY_VERIFY(field->hasFocus() && view->findChild<QPushButton *>("searchRefresh")->isEnabled());
+            QCOMPARE(field->text(), value);
+            if (!value.isEmpty()) {
+                QTRY_VERIFY(view->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(rightId));
+                if (!capture.isEmpty()) QVERIFY(view->grab().save(capture + ".last-task.png", "PNG"));
+            }
+            field->setText("cancelled preview");
+            QTest::keyClick(view, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            terminal->setFocus();
+        };
+        checkSearch({}, origin);
+        QTRY_VERIFY(origin->hasFocus() && last->isEnabled() && last->isVisible());
         QTest::mouseClick(last, Qt::LeftButton);
         QTRY_VERIFY(right->hasFocus());
+        checkSearch("task:" + task, right);
         QTest::keyClick(right, Qt::Key_F6);
         QTest::keyClick(desk->focusWidget(), Qt::Key_Z);
         QTRY_VERIFY(!left->isVisible() && right->hasFocus());
@@ -23865,6 +23918,17 @@ private slots:
         QVERIFY(!go->isEnabled() && !rows->currentItem() && detail->toPlainText().contains("changed"));
         close();
         back->click();
+        arrive(1);
+        auto *last = desk->findChild<QPushButton *>("lastTask");
+        last->click();
+        arrive(3);
+        open();
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(query->text(), "work");
+        QCOMPARE(query->selectedText(), "or");
+        QVERIFY(!go->isEnabled() && !rows->currentItem() && detail->toPlainText().contains("changed"));
+        close();
+        last->click();
         arrive(1);
         QTest::keyClicks(origin, "-kept");
         QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
