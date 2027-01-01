@@ -23,12 +23,12 @@ inline QLabel *choiceHint(QTreeWidget *rows)
 // not follow the selection out of view and back, even if its ID never changes.
 class VisibleChoice final : public QObject {
 public:
-    VisibleChoice(QTreeWidget *rows, ListActivation &activation) : rows(rows), activation(activation)
+    VisibleChoice(QTreeWidget *rows, ButtonActivation &activation) : rows(rows), activation(activation)
     {
         rows->viewport()->installEventFilter(this);
         // A button press can also begin while the choice is offscreen.
         // Bringing it into view during that press is not a confirmation.
-        connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, &activation, &ListActivation::cancel);
+        connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, &activation, &ButtonActivation::cancel);
     }
 
     void cancel() { activation.cancel(); }
@@ -76,5 +76,5 @@ private:
     }
 
     QTreeWidget *const rows;
-    ListActivation &activation;
+    ButtonActivation &activation;
 };

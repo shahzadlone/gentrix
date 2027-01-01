@@ -8184,6 +8184,48 @@ private slots:
         QVERIFY(rows->currentItem() && rows->currentItem()->text(0) == "pane.history");
         QCOMPARE(TreePlace::capture(rows).key, place.key);
         QCOMPARE(TreePlace::capture(rows).offset, place.offset);
+        auto *hint = dialog->findChild<QLabel *>("selectionHint");
+        QVERIFY(hint && request->isEnabled());
+        auto *selection = rows->currentItem();
+        const auto hideSelection = [&] {
+            bar->setValue(rows->indexOfTopLevelItem(selection) < rows->topLevelItemCount() / 2 ? bar->maximum() : 0);
+            QVERIFY(!rows->viewport()->rect().intersects(rows->visualItemRect(selection)));
+        };
+        for (auto *button : {scope, copy, request}) {
+            QApplication::clipboard()->setText("unchanged");
+            rows->scrollToItem(selection);
+            QTest::mousePress(button, Qt::LeftButton);
+            hideSelection();
+            rows->scrollToItem(selection);
+            QTest::mouseRelease(button, Qt::LeftButton);
+            QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+            hideSelection();
+            button->click();
+            QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+            QVERIFY(hint->text().contains("Selection shown") && scopeNote->text().contains("Exact task"));
+            QVERIFY(!scopeNote->text().contains("copied"));
+            QVERIFY(rows->viewport()->rect().intersects(rows->visualItemRect(selection)));
+            QCOMPARE(rows->currentItem(), selection);
+            if (button == request && !capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".methods-reveal.png", "PNG"));
+            button->click();
+            const auto copied = QApplication::clipboard()->text();
+            QVERIFY(hint->text().isEmpty() && copied.contains(panes[1]));
+            if (button == copy) QVERIFY(copied.startsWith("gentrix history task:"));
+            else {
+                const auto obj = QJsonDocument::fromJson(copied.toUtf8()).object();
+                QCOMPARE(obj["capability"].toString(), "pane.history");
+                QCOMPARE(obj.contains("instance"), button == scope);
+            }
+        }
+        query->setFocus();
+        query->setText("unknown-operation");
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(query->hasFocus() && !copy->isEnabled() && !scope->isEnabled() && !request->isEnabled());
+        query->setText("terminal.input");
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(rows->hasFocus() && !copy->isEnabled() && !request->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Up);
+        QVERIFY(query->hasFocus());
         refresh->click();
         query->setText("layout.folder");
         QTRY_VERIFY(refresh->isEnabled());

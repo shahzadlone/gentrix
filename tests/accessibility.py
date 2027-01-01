@@ -100,6 +100,18 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
             self.assertEqual(self.cli('capture', pane), '')
             self.assertEqual(self.status(pane)['grants'], grants)
 
+    def test_method_reader_enters_a_filtered_preview_then_returns_without_copying_or_acting(self):
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        path.write_text('schema=1\n[list_keys]\npalette_next="ctrl+j"\npalette_previous="ctrl+k"\n')
+        pane = self.cli('open', '--purpose', 'private title', '--', '/bin/cat')
+        address, journal = self.cli('address', pane), self.cli('journal')
+        self.run_reader('methods', pane)
+        self.assertEqual(self.cli('capture', pane), 'ab')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(self.cli('address', pane), address)
+        self.assertEqual(self.cli('journal'), journal)
+
     def test_settings_reader_reaches_filtered_origins_and_shortcuts_without_running_them(self):
         path = self.root / '.config/gentrix/gentrix.toml'
         path.parent.mkdir(parents=True)
@@ -263,7 +275,7 @@ def focused_cell(screen, bus, events, key, name):
     return cell
 
 
-def activity_journey(screen, desk, bus, events, source, locations):
+def actions_journey(screen, desk, bus, events, source, locations):
     from Xlib import X
     from input.probe import type_keys
     from observer import prop, read_node, scan
@@ -284,6 +296,39 @@ def activity_journey(screen, desk, bus, events, source, locations):
     type_keys(screen, ['Shift_L+period'])
     focus_window(screen, 'Actions and settings')
     query = focused('Find an action or setting by name')
+    if locations is None:
+        type_keys(screen, [*'show', 'space', *'op', 'Return'])
+        focus_window(screen, 'Show operation · Local')
+        query = focused('Filter negotiated methods or syntax')
+        type_keys(screen, [*'pane', 'period'])
+        def current():
+            node = read_node(bus, query)
+            if node.focused and 'Down to review' in description(node):
+                return description(node).split(' · ')[0]
+        first = wait_for(current, 'first matching pane operation')
+        type_keys(screen, ['Control_L+j'])
+        wait_for(lambda: current() not in (None, first), 'second pane operation, filter keeps focus')
+        type_keys(screen, ['Control_L+k'])
+        wait_for(lambda: current() == first, 'back to first pane operation')
+        for capability, label, effect in [('tab.inspect', 'Read or preview', 'park-review'),
+                                          ('terminal.input', 'Syntax only', 'no undo')]:
+            group, name = capability.split('.')
+            type_keys(screen, ['Control_L+a', *group, 'period', *name])
+            wait_for(lambda: current() == capability, capability)
+            cell = focused_cell(screen, bus, events, 'Down', capability)
+            detail = description(cell)
+            assert detail.startswith('Not blocked · ' + label) and effect in detail, detail
+            assert 'private title' not in detail, detail
+            if capability == 'tab.inspect': capture_desktop(screen, '.methods.png')
+            type_keys(screen, ['Up'])
+            wait_for(lambda: read_node(bus, query).focused, 'method filter')
+        type_keys(screen, ['Escape'])
+        desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+        screen.conn.sync()
+        wait_for(lambda: read_node(bus, terminal).focused, 'returned terminal')
+        type_keys(screen, ['b'])
+        wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
+        return
     type_keys(screen, [*'activity'])
     action = focused_cell(screen, bus, events, 'Down', 'Activity')
     assert description(action) == 'Action · activity', description(action)
@@ -802,8 +847,8 @@ def reader(binary, journey, source, tab=None, other=None):
             screen.conn.sync()
             if journey == 'search':
                 return search_journey(screen, window, bus, events, binary, source, json.loads(tab), other)
-            if journey == 'activity':
-                return activity_journey(screen, window, bus, events, source, json.loads(tab))
+            if journey in ('activity', 'methods'):
+                return actions_journey(screen, window, bus, events, source, json.loads(tab) if tab else None)
             if journey == 'settings':
                 return settings_journey(screen, window, bus, events, source)
             if journey == 'map':

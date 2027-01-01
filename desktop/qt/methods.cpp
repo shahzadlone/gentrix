@@ -1,7 +1,7 @@
 #include "palette.h"
 #include "fetch.h"
 #include "method_scope.h"
-#include "list_activation.h"
+#include "visible_choice.h"
 #include "tree_place.h"
 
 #include <QApplication>
@@ -42,7 +42,7 @@ void discoverMethods(QWidget *parent, const QJsonObject &instance, const Ticket 
 namespace {
 class Methods final : public QDialog {
 public:
-    Methods(QWidget *parent, const QJsonObject &instance, const Ticket &ticket)
+    Methods(QWidget *parent, const QJsonObject &instance, const Ticket &ticket, const QJsonObject &keys)
         : QDialog(parent), instance(instance), ticket(ticket)
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -69,6 +69,8 @@ public:
         rows->setUniformRowHeights(true);
         rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         layout->addWidget(rows, 2);
+        installListKeys(query, rows, keys, ListEntry::FirstIfEmpty);
+        layout->addWidget(hint);
         details->setReadOnly(true);
         details->setObjectName("methodDetails");
         details->setAccessibleName("Effect, result, command syntax and scope");
@@ -80,13 +82,14 @@ public:
         layout->addWidget(note);
         auto *bar = new QHBoxLayout;
         status->setObjectName("methodStatus");
+        status->setTextFormat(Qt::PlainText);
         status->setWordWrap(true);
         layout->addWidget(status);
         refresh->setObjectName("methodRefresh");
         copy->setObjectName("methodCopy");
         json->setObjectName("methodScope");
         request->setObjectName("methodRequest");
-        request->setToolTip("Copy a pinned JSON read for gentrix observe. Does not run it.");
+        request->setToolTip("Copy a pinned JSON read or preview for gentrix observe. Does not run it.");
         for (auto *button : {refresh, json, request, copy}) {
             button->setAutoDefault(false);
             bar->addWidget(button);
@@ -103,14 +106,17 @@ public:
         reload->setAutoRepeat(false);
         activation.bind(refresh, [this] { load(); });
         activation.bind(copy, [this] {
+            if (!readyToCopy()) return;
             QApplication::clipboard()->setText(command);
             copied("Example copied. Not run.");
         });
         activation.bind(request, [this] {
+            if (!readyToCopy()) return;
             QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(read).toJson(QJsonDocument::Compact)));
             copied("Request copied. Not run.");
         });
         activation.bind(json, [this] {
+            if (!readyToCopy()) return;
             QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(context).toJson(QJsonDocument::Compact)));
             copied("Scope copied. Not a request.");
         });
@@ -120,9 +126,18 @@ public:
     }
 
 private:
+    bool readyToCopy()
+    {
+        // A previous clipboard receipt must not look like a new copy
+        // while asking the reader to confirm the revealed selection.
+        status->setText(scopeHint);
+        return choice.review(hint);
+    }
+
     void copied(const QString &receipt)
     {
-        status->setText(scopeHint.isEmpty() ? receipt : scopeHint + "\n" + receipt);
+        hint->clear();
+        status->setText(scopeHint.isEmpty() ? receipt : scopeHint + " · " + receipt);
     }
 
     void load()
@@ -156,6 +171,7 @@ private:
                     examples.contains(name) ? "Read or preview" : "Syntax only"});
                 row->setData(0, Qt::UserRole, name);
                 row->setData(0, Qt::UserRole + 1, method);
+                row->setData(0, Qt::AccessibleDescriptionRole, row->text(1) + " · " + row->text(2) + " · " + method["effect"].toString());
             }
             // Typing during discovery is a new search. Otherwise restore the
             // reading anchor independently of the chosen command and focus.
@@ -170,26 +186,29 @@ private:
     void filter(bool chooseFirst = true, const QString &previous = {})
     {
         QSignalBlocker block(rows);
-        QTreeWidgetItem *choice = nullptr;
+        QTreeWidgetItem *match = nullptr;
         const auto term = query->text().trimmed();
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *row = rows->topLevelItem(i);
             row->setHidden(!row->text(0).contains(term, Qt::CaseInsensitive) &&
                 !row->data(0, Qt::UserRole + 1).toJsonObject()["usage"].toString().contains(term, Qt::CaseInsensitive));
-            if (!choice && !row->isHidden() && (chooseFirst || row->text(0) == previous))
-                choice = row;
+            if (!match && !row->isHidden() && (chooseFirst || row->text(0) == previous))
+                match = row;
         }
-        rows->setCurrentItem(choice);
-        if (choice) rows->scrollToItem(choice);
+        rows->setCurrentItem(match);
+        if (match) rows->scrollToItem(match);
         select();
-        if (!choice && chooseFirst && rows->topLevelItemCount()) status->setText("No matching negotiated method.");
+        if (!match && chooseFirst && rows->topLevelItemCount()) status->setText("No matching negotiated method.");
     }
 
     void select()
     {
         activation.cancel();
+        hint->clear();
         const auto *row = rows->currentItem();
         const bool selected = row && row->isSelected() && !row->isHidden();
+        query->setAccessibleDescription(selected ? row->text(0) + " · " + row->text(2) + " · Down to review" :
+            rows->topLevelItemCount() ? "No method selected" : QString());
         command.clear();
         scopeHint.clear();
         read = {};
@@ -260,13 +279,15 @@ private:
     QLabel *authority = new QLabel, *status = new QLabel;
     QLineEdit *query = new QLineEdit;
     QTreeWidget *rows = new QTreeWidget;
+    VisibleChoice choice{rows, activation};
+    QLabel *hint = choiceHint(rows);
     QPlainTextEdit *details = new QPlainTextEdit;
     QPushButton *refresh = new QPushButton("Refresh"), *json = new QPushButton("Copy scope JSON"), *copy = new QPushButton("Copy example");
     QPushButton *request = new QPushButton("Copy request");
 };
 }
 
-void showOperation(QWidget *parent, const QJsonObject &instance, const Ticket &ticket)
+void showOperation(QWidget *parent, const QJsonObject &instance, const Ticket &ticket, const QJsonObject &keys)
 {
-    new Methods(parent, instance, ticket);
+    new Methods(parent, instance, ticket, keys);
 }

@@ -2280,7 +2280,7 @@ private:
             if (!current()) return;
             auto origin = ticket;
             origin.space = space;
-            showOperation(pages->window(), owner, origin);
+            showOperation(pages->window(), owner, origin, fence.keys->listKeys("palette"));
         }});
         add(create, "tab.picker", "Choose a Host shell or show a task view. Opening the picker starts nothing.", true);
         add(allTabs, "tab.all", "Search tabs across local spaces and preview a matching pane before jumping.", true);
