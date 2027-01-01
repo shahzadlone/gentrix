@@ -2163,6 +2163,80 @@ done
         self.assertEqual(self.cli('capture', origin), 'draft-kept')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_personal_order_rejects_incomplete_stale_or_cross_pin_reviews_and_appends_new_roots(self):
+        def add(n):
+            folder = self.root / str(n) / 'work'
+            folder.mkdir(parents=True)
+            return dict(project=self.add(folder), root=str(folder))
+        def read():
+            return json.loads(self.cli('projects', '--personal'))
+        def apply(rev, roots, reset=False, failure=None):
+            data = json.dumps(dict(roots=roots, reset=reset)).encode()
+            return json.loads(self.cli('project-order', rev, data=data, failure=failure))
+        def order():
+            return [p['id'] for p in read()['projects']]
+        roots = [add(i) for i in range(4)]
+        canonical = self.projects()
+        first, second, third, last = [next(row for row in roots if row['project'] == p['id']) for p in canonical]
+        fields = dict(alias='Pinned', pinned=True, goal='', tags=[])
+        rev = json.loads(self.cli('project-organize', last['project'], 'none',
+                         data=json.dumps(dict(root=last['root'], details=fields)).encode()))['revision']
+        expected = [last, first, second, third]
+        self.assertEqual(read()['catalogOrder'], [r['project'] for r in expected])
+        apply(rev, [last, third, first], failure='Stale')
+        apply(rev, [last, third, first, third], failure='Invalid')
+        apply(rev, [first, last, third, second], failure='Invalid')
+        apply(rev, [last, third, first, second], reset=True, failure='Stale')
+        self.assertEqual(read()['organization']['revision'], rev)
+        planned = [last, third, first, second]
+        changed = apply(rev, planned)
+        self.assertEqual(changed['undo'], dict(roots=expected, reset=True))
+        self.assertEqual(self.projects(), canonical)
+        self.restart(cold=True)
+        self.assertEqual(order(), [row['project'] for row in planned])
+        apply(rev, expected, failure='Stale')
+        new = add(4)
+        self.assertEqual(order(), [row['project'] for row in planned + [new]])
+        apply(changed['revision'], **changed['undo'], failure='Stale')
+        root = (self.root / second['root']).rename(self.root / 'repaired')
+        self.repair_apply(self.repair_review(second['project'], root))
+        apply(changed['revision'], planned + [new], failure='Stale')
+        self.assertEqual(order(), [row['project'] for row in planned + [new]])
+        saved = read()
+        current = {row['id']: dict(project=row['id'], root=row['root']) for row in saved['projects']}
+        default = [current[id] for id in saved['catalogOrder']]
+        reset = apply(changed['revision'], default, reset=True)
+        self.assertEqual(order(), saved['catalogOrder'])
+        self.assertNotIn('order', read()['organization'])
+        apply(reset['revision'], **reset['undo'])
+        self.assertEqual(order(), [row['project'] for row in planned + [new]])
+        self.assertEqual(self.cli('list'), '[]')
+
+    def test_private_order_drag_keyboard_reset_and_undo_preserve_selected_launch_and_draft(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        for i in range(4):
+            folder = self.root / str(i) / 'work'
+            folder.mkdir(parents=True)
+            self.add(folder)
+        saved = self.projects()
+        last = saved[-1]
+        details = dict(alias='Keep', pinned=True, goal='', tags=[])
+        self.cli('project-organize', last['id'], 'none', data=json.dumps(dict(root=last['root'], details=details)).encode())
+        target = self.cli('project-open', saved[0]['id'], self.cli('space-new', 'Other'))
+        before = self.layout()
+        grants = self.status(target)['grants']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--project-order', origin, saved[0]['id'], saved[2]['id']],
+               cwd=self.root, env=env, check=True, timeout=25)
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(self.status(target)['grants'], grants)
+        self.assertEqual(self.projects(), saved)
+        self.assertEqual([p['id'] for p in json.loads(self.cli('projects', '--personal'))['projects']],
+                         [last['id'], saved[1]['id'], saved[2]['id'], saved[0]['id']])
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+
     def test_project_visibility_is_atomic_and_undo_never_overwrites_an_edit_or_repair(self):
         projects = []
         for i in range(3):

@@ -34,6 +34,8 @@ struct Book {
     v1: BTreeMap<ProjectId, Details>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     visibility: BTreeMap<ProjectId, Visibility>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    order: Vec<ProjectId>,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -64,7 +66,14 @@ impl Book {
                 .visibility
                 .values()
                 .any(|kind| *kind == Visibility::Shown)
-            || ((!book.v1.is_empty() || !book.visibility.is_empty()) && book.revision.is_none())
+            || book.order.len() > 64
+            || book
+                .order
+                .iter()
+                .enumerate()
+                .any(|(i, id)| book.order[..i].contains(id))
+            || ((!book.v1.is_empty() || !book.visibility.is_empty() || !book.order.is_empty())
+                && book.revision.is_none())
             || book
                 .v1
                 .values()
@@ -73,6 +82,22 @@ impl Book {
             return Err(Refusal::StorageBlocked);
         }
         Ok((record, book))
+    }
+
+    fn pinned(&self, id: ProjectId) -> bool {
+        self.v1.get(&id).is_some_and(|info| info.pinned)
+    }
+
+    // A newly adopted root has no rank. Keep the original catalog order
+    // among new roots and put them after reviewed rows within each group.
+    fn rank(&self, id: ProjectId) -> (bool, usize) {
+        (
+            !self.pinned(id),
+            self.order
+                .iter()
+                .position(|p| *p == id)
+                .unwrap_or(usize::MAX),
+        )
     }
 
     fn for_revision(expected: &str) -> Result<(private::Record, Self), Refusal> {
@@ -102,22 +127,30 @@ pub(crate) fn list(client: &mut Client) -> io::Result<()> {
     struct Report<'a> {
         instance: Instance,
         projects: Vec<Entry<'a>>,
+        #[serde(rename = "catalogOrder")]
+        catalog_order: Vec<ProjectId>,
         organization: Option<Book>,
     }
     let catalog = catalog(client)?;
     let mut projects: Vec<_> = catalog.iter().map(Entry::from).collect();
+    let mut catalog_order: Vec<_> = projects.iter().map(|p| p.id).collect();
     let organization = Book::open().ok().map(|(_, mut book)| {
         book.v1.retain(|id, _| projects.iter().any(|p| p.id == *id));
         book.visibility
             .retain(|id, _| projects.iter().any(|p| p.id == *id));
+        book.order.retain(|id| catalog_order.contains(id));
         if !book.v1.is_empty() {
-            projects.sort_by_key(|p| !book.v1.get(&p.id).is_some_and(|d| d.pinned));
+            catalog_order.sort_by_key(|id| !book.pinned(*id));
+        }
+        if !book.v1.is_empty() || !book.order.is_empty() {
+            projects.sort_by_cached_key(|p| book.rank(p.id));
         }
         book
     });
     print_private(&Report {
         instance: client.instance(),
         projects,
+        catalog_order,
         organization,
     })
 }
@@ -162,6 +195,96 @@ pub(crate) fn edit(client: &mut Client, id: &str, expected: &str) -> io::Result<
     };
     let revision = book.save(record, changed)?;
     print_private(&serde_json::json!({"project":id, "revision":revision, "changed":changed}))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Root {
+    project: ProjectId,
+    root: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Order {
+    roots: Vec<Root>,
+    reset: bool,
+}
+
+pub(crate) fn order(client: &mut Client, expected: &str) -> io::Result<()> {
+    let mut proposal: Order = match bounded_request(CONTROL_MAX) {
+        Ok(order) => order,
+        Err(reason) => return print_outcome(Outcome::Refused(reason)),
+    };
+    if proposal.roots.is_empty() || proposal.roots.len() > 64 {
+        return print_outcome(Outcome::Refused(Refusal::Invalid));
+    }
+    let mut saved = catalog(client)?;
+    if saved.len() != proposal.roots.len() {
+        return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    for (i, row) in proposal.roots.iter().enumerate() {
+        if proposal.roots[..i].iter().any(|r| r.project == row.project) {
+            return print_outcome(Outcome::Refused(Refusal::Invalid));
+        }
+        if !saved
+            .iter()
+            .any(|p| p.id == row.project && p.root == row.root)
+        {
+            return print_outcome(Outcome::Refused(Refusal::Stale));
+        }
+    }
+    let (record, mut book) = match Book::for_revision(expected) {
+        Ok(state) => state,
+        Err(reason) => return print_outcome(Outcome::Refused(reason)),
+    };
+    if proposal
+        .roots
+        .windows(2)
+        .any(|pair| !book.pinned(pair[0].project) && book.pinned(pair[1].project))
+    {
+        return print_outcome(Outcome::Refused(Refusal::Invalid));
+    }
+    if proposal.reset {
+        saved.sort_by_key(|p| !book.pinned(p.id));
+        if !saved
+            .iter()
+            .map(|p| p.id)
+            .eq(proposal.roots.iter().map(|r| r.project))
+        {
+            return print_outcome(Outcome::Refused(Refusal::Stale));
+        }
+    }
+    saved.sort_by_cached_key(|p| book.rank(p.id));
+    let reset = book.order.is_empty();
+    let changed = reset != proposal.reset
+        || !saved
+            .iter()
+            .map(|p| p.id)
+            .eq(proposal.roots.iter().map(|r| r.project));
+    if changed {
+        book.order.clear();
+        if !proposal.reset {
+            book.order.extend(proposal.roots.iter().map(|r| r.project));
+        }
+    }
+    let revision = book.save(record, changed)?;
+    #[derive(Serialize)]
+    struct Receipt {
+        revision: Option<OperationId>,
+        undo: Option<Order>,
+    }
+    let undo = changed.then(|| {
+        proposal.reset = reset;
+        for (row, project) in proposal.roots.iter_mut().zip(saved) {
+            *row = Root {
+                project: project.id,
+                root: project.root,
+            };
+        }
+        proposal
+    });
+    print_private(&Receipt { revision, undo })
 }
 
 // The inverse contains only changes actually made. Its revision fences the

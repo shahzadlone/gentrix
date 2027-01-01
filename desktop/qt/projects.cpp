@@ -6,6 +6,7 @@
 #include "visible_choice.h"
 #include "projects.h"
 #include "project_originals.h"
+#include "project_order.h"
 #include "start_folder.h"
 #include "project_clone.h"
 #include "project_preview.h"
@@ -587,9 +588,10 @@ public:
         auto *heading = new QHBoxLayout;
         heading->addWidget(machine, 1);
         heading->addWidget(personalState);
-        heading->addWidget(undoVisibility);
+        heading->addWidget(undoOrganization);
+        heading->addWidget(reorder);
         heading->addWidget(triage);
-        undoVisibility->hide();
+        undoOrganization->hide();
         triage->setToolTip("Hide, archive or restore several projects on this device. No terminal or folder changes.");
         heading->addWidget(organize);
         personalState->setObjectName("projectPersonalStatus");
@@ -673,8 +675,13 @@ public:
         catalogChoice.bind(worktrees, guide, [this] { listWorktrees(); });
         catalogChoice.bind(organize, guide, [this] { editProject(); });
         activation.bind(triage, [this] { reviewVisibility(); });
-        activation.bind(undoVisibility, [this] {
-            if (!inverse.isEmpty()) setVisibility(inverse, true);
+        activation.bind(reorder, [this] {
+            if (!catalogAvailable || active || personal.isEmpty()) return;
+            ProjectOrder::review(this, list, catalogOrder, personal, selectedId(),
+                [this](const QJsonObject &order) { saveOrganization(order, false); });
+        });
+        activation.bind(undoOrganization, [this] {
+            if (!inverse.isEmpty()) saveOrganization(inverse, true);
         });
         connect(list, &QTreeWidget::itemSelectionChanged, this, &ProjectsDialog::selectionChanged);
         catalogChoice.bind(repair, guide, [this] {
@@ -1266,7 +1273,8 @@ private:
         refresh->setVisible(!adding);
         organize->setVisible(!adding);
         triage->setVisible(!adding);
-        undoVisibility->setVisible(!adding && !inverse.isEmpty());
+        reorder->setVisible(!adding);
+        undoOrganization->setVisible(!adding && !inverse.isEmpty());
         personalState->setVisible(!adding);
         launch->setVisible(!adding);
         checkout->setVisible(!adding);
@@ -1404,32 +1412,34 @@ private:
                 changes.append(QJsonObject{{"project", item->text(3)}, {"root", item->data(0, Qt::UserRole).toString()},
                                            {"visibility", choice->currentData().toString()}});
             }
-            if (acceptLayer(dialog, this)) setVisibility({{"changes", changes}}, false);
+            if (acceptLayer(dialog, this)) saveOrganization({{"changes", changes}}, false);
         });
         update();
         dialog->open();
         rows->setFocus();
     }
 
-    void setVisibility(const QJsonObject &batch, bool undo)
+    void saveOrganization(const QJsonObject &batch, bool undo)
     {
         if (active || !catalogAvailable || !writable || personal.isEmpty()) return;
         const auto revision = personal["revision"].toString("none");
         if (undo && undoRevision != revision) return;
         pending = true;
         setEnabled(false);
-        personalState->setText("Saving visibility…");
-        run({"project-visibility", revision}, [this, undo](const Reply &reply) {
+        const bool order = batch.contains("roots");
+        personalState->setText(order ? "Saving order…" : "Saving visibility…");
+        run({order ? "project-order" : "project-visibility", revision}, [this, undo, order](const Reply &reply) {
             pending = false;
             setEnabled(true);
             const auto result = QJsonDocument::fromJson(reply.output).object();
             const auto receipt = result["undo"].toObject();
-            if (!reply.success || !receipt["changes"].isArray() || !validId(result["revision"].toString())) {
+            if (!reply.success || !receipt[order ? "roots" : "changes"].isArray() || !validId(result["revision"].toString())) {
                 const auto why = result["refused"].toString();
                 personalState->setText(why == "stale" ? "Projects changed · Not saved · Refresh to review" :
-                    why == "busy" ? "Private records busy · Try again" : "Visibility not confirmed · Refresh before making changes");
+                    why == "busy" ? "Private records busy · Try again" : "Save not confirmed · Refresh before making changes");
                 if (why != "busy") {
-                    undoVisibility->setEnabled(false);
+                    undoOrganization->setEnabled(false);
+                    reorder->setEnabled(false);
                     triage->setEnabled(false);
                 }
                 announce(personalState, personalState->text());
@@ -1437,7 +1447,7 @@ private:
             }
             inverse = undo ? QJsonObject{} : receipt;
             undoRevision = result["revision"].toString();
-            undoVisibility->setText(QString("Undo visibility · %1").arg(receipt["changes"].toArray().size()));
+            undoOrganization->setText(order ? "Undo order" : QString("Undo visibility · %1").arg(receipt["changes"].toArray().size()));
             refreshCatalog();
         }, QJsonDocument(batch).toJson(QJsonDocument::Compact));
     }
@@ -1472,8 +1482,10 @@ private:
         const auto labels = personal.value("v1").toObject();
         const auto states = personal.value("visibility").toObject();
         if (!personal.isEmpty() && personal.value("revision").toString() != undoRevision) inverse = {};
-        undoVisibility->setVisible(!inverse.isEmpty());
-        undoVisibility->setEnabled(writable && !personal.isEmpty());
+        catalogOrder = report["catalogOrder"].toArray();
+        undoOrganization->setVisible(!inverse.isEmpty());
+        undoOrganization->setEnabled(writable && !personal.isEmpty());
+        reorder->setEnabled(writable && !personal.isEmpty() && catalogOrder.size() > 1);
         triage->setEnabled(writable && !personal.isEmpty() && !report["projects"].toArray().isEmpty());
         QSet<QString> ids;
         QTreeWidgetItem *selected = nullptr;
@@ -1515,7 +1527,7 @@ private:
         if (!originals->freeze()) return load(selectedId());
         activation.cancel();
         catalogAvailable = false;
-        for (auto *button : {refresh, add, launch, capped, checkout, worktrees, repair, organize, triage, undoVisibility}) button->setEnabled(false);
+        for (auto *button : {refresh, add, launch, capped, checkout, worktrees, repair, organize, triage, reorder, undoOrganization}) button->setEnabled(false);
         launch->setAccessibleDescription({});
         launch->setToolTip({});
         status->setText("Refreshing projects and original panes · Showing the previous list…");
@@ -1561,7 +1573,8 @@ private:
         status->setText(receipt + "Checking local project roots…");
         organize->setEnabled(false);
         triage->setEnabled(false);
-        undoVisibility->setEnabled(false);
+        undoOrganization->setEnabled(false);
+        reorder->setEnabled(false);
         personalState->clear();
         run({"projects", "--personal"}, [this, selection, receipt](const Reply &reply) {
             refresh->setEnabled(true);
@@ -1795,7 +1808,9 @@ private:
     QPushButton *refresh = button("projectsRefresh", "Refresh");
     QPushButton *organize = button("projectOrganize", "Organize…");
     QPushButton *triage = button("projectTriageOpen", "Visibility…");
-    QPushButton *undoVisibility = button("projectUndoVisibility", "Undo visibility");
+    QPushButton *reorder = button("projectReorder", "Order…");
+    QPushButton *undoOrganization = button("projectUndoOrganization", "Undo");
+    QJsonArray catalogOrder;
     QJsonObject inverse;
     QString undoRevision;
     QLabel *personalState = note({});

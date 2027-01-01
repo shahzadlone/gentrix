@@ -93,6 +93,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix projects [--branches|--personal] [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
   gentrix project-organize PROJECT REVISION|none [--instance BOOT KEEPER]   (JSON: root and details on stdin)\n\
   gentrix project-visibility REVISION|none [--instance BOOT KEEPER]   (JSON: changes on stdin)\n\
+  gentrix project-order REVISION|none [--instance BOOT KEEPER]   (JSON: ordered roots and reset on stdin)\n\
   gentrix project-discover PATH [--review NAME PIN] [--instance BOOT KEEPER]  (direct child checkout markers only)\n\
   gentrix project-import FILE [--review ROW PIN [--locate DIRECTORY]] [--instance BOOT KEEPER]  (local .code-workspace folders only)\n\
   gentrix project-clone review PROJECT ABSOLUTE_DEST | project-clone apply|inspect REVIEW  (--instance BOOT KEEPER required; pass request JSON on stdin to apply or inspect)\n\
@@ -585,6 +586,7 @@ fn run() -> io::Result<()> {
             | "project-repair"
             | "project-organize"
             | "project-visibility"
+            | "project-order"
             | "project-add"
             | "processes"
             | "resources"
@@ -828,6 +830,7 @@ fn run() -> io::Result<()> {
         ("project-visibility", [revision]) => {
             projects::organization::visibility(&mut client, revision)?
         }
+        ("project-order", [revision]) => projects::organization::order(&mut client, revision)?,
         ("files", [id]) => files::list(&mut client, id)?,
         ("files-find", [id]) => files::search(&mut client, id)?,
         ("files-check", [id]) => files::check(&mut client, id)?,

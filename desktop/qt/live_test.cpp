@@ -26300,6 +26300,106 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
     }
 
+    void projectOrder()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        desk->findChild<QPushButton *>("projects")->click();
+        auto *dialog = modal();
+        QVERIFY(dialog && dialog->objectName() == "projectsDialog");
+        auto *roots = dialog->findChild<QTreeWidget *>("projectList");
+        auto *reorder = dialog->findChild<QPushButton *>("projectReorder");
+        auto *undo = dialog->findChild<QPushButton *>("projectUndoOrganization");
+        auto *launch = dialog->findChild<QPushButton *>("projectOpen");
+        QTRY_VERIFY(dialog->findChild<QLineEdit *>("projectFilter")->isEnabled());
+        auto *target = roots->topLevelItem(1);
+        QCOMPARE(target->text(3), panes[2]);
+        roots->setCurrentItem(target);
+        const auto description = launch->accessibleDescription();
+        QVERIFY(description.contains(panes[2]));
+        QWidget *review;
+        QTreeWidget *rows;
+        QPushButton *apply, *reset;
+        const auto open = [&] {
+            QTRY_VERIFY(reorder->isEnabled());
+            reorder->click();
+            review = modal();
+            QVERIFY(review && review->objectName() == "projectOrder");
+            rows = review->findChild<QTreeWidget *>("projectOrderRows");
+            apply = review->findChild<QPushButton *>("projectSaveOrder");
+            reset = review->findChild<QPushButton *>("projectDefaultOrder");
+            QTRY_VERIFY(rows->hasFocus());
+            QCOMPARE(rows->currentItem()->text(2), panes[2]);
+            QVERIFY(!apply->isEnabled());
+        };
+        open();
+        if (QTest::currentTestFailed()) return;
+        auto *up = review->findChild<QPushButton *>("projectEarlier");
+        QVERIFY(!up->isEnabled() && !reset->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Up, Qt::ControlModifier);
+        QVERIFY(!apply->isEnabled());
+        const auto drag = [&](int to, bool cancel) {
+            const auto start = rows->visualItemRect(rows->currentItem()).center();
+            const auto end = rows->visualItemRect(rows->topLevelItem(to)).center();
+            QTest::mousePress(rows->viewport(), Qt::LeftButton, {}, start);
+            QTest::mouseMove(rows->viewport(), end);
+            if (cancel) QTest::keyClick(rows, Qt::Key_Escape);
+            QTest::mouseRelease(rows->viewport(), Qt::LeftButton, {}, end);
+        };
+        drag(3, true);
+        QVERIFY(modal() == review && !apply->isEnabled());
+        drag(0, false);
+        QVERIFY(!apply->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Down, Qt::ControlModifier);
+        QCOMPARE(rows->topLevelItem(2)->text(2), panes[2]);
+        QVERIFY(up->isEnabled() && apply->isEnabled());
+        QTest::mousePress(apply, Qt::LeftButton);
+        QTest::keyClick(rows, Qt::Key_Down, Qt::ControlModifier);
+        QTest::mouseRelease(apply, Qt::LeftButton);
+        QVERIFY(modal() == review && rows->topLevelItem(3)->text(2) == panes[2]);
+        reset->click();
+        QVERIFY(!apply->isEnabled() && rows->topLevelItem(1)->text(2) == panes[2]);
+        drag(3, false);
+        QVERIFY(apply->isEnabled() && rows->topLevelItem(3)->text(2) == panes[2]);
+        if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".project-order.png", "PNG"));
+        QTest::keyClick(review, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        QVERIFY(roots->currentItem() == target && !undo->isVisible());
+        open();
+        if (QTest::currentTestFailed()) return;
+        drag(3, false);
+        apply->click();
+        QTRY_VERIFY(modal() == dialog && reorder->isEnabled());
+        QVERIFY(undo->isVisible() && undo->text() == "Undo order");
+        QCOMPARE(roots->topLevelItem(2)->text(3), panes[3]);
+        QVERIFY(roots->currentItem() == roots->topLevelItem(3) && launch->accessibleDescription() == description);
+        open();
+        if (QTest::currentTestFailed()) return;
+        reset->click();
+        QVERIFY(apply->isEnabled() && rows->topLevelItem(1)->text(2) == panes[2]);
+        apply->click();
+        QTRY_VERIFY(modal() == dialog && reorder->isEnabled() && roots->topLevelItem(1)->text(3) == panes[2]);
+        undo->click();
+        QTRY_VERIFY(reorder->isEnabled() && !undo->isVisible());
+        QCOMPARE(roots->topLevelItem(3)->text(3), panes[2]);
+        QCOMPARE(launch->accessibleDescription(), description);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void projectVisibility()
     {
         auto desk = makeDesk({}, false);
@@ -26321,7 +26421,7 @@ private slots:
         auto *query = dialog->findChild<QLineEdit *>("projectFilter");
         auto *total = dialog->findChild<QLabel *>("projectCoverage");
         auto *open = dialog->findChild<QPushButton *>("projectOpen");
-        auto *undo = dialog->findChild<QPushButton *>("projectUndoVisibility");
+        auto *undo = dialog->findChild<QPushButton *>("projectUndoOrganization");
         auto *refresh = dialog->findChild<QPushButton *>("projectsRefresh");
         auto *go = dialog->findChild<QPushButton *>("projectVisit");
         auto *preview = dialog->findChild<QPlainTextEdit *>("projectOriginal");
@@ -32842,6 +32942,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectBranches"});
     if (test.panes.size() == 3 && test.panes.first() == "--project-tools")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectTools"});
+    if (test.panes.size() == 4 && test.panes.first() == "--project-order")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "projectOrder"});
     if (test.panes.size() == 6 && test.panes.first() == "--project-visibility")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectVisibility"});
     if (test.panes.size() == 5 && test.panes.first() == "--organize-project")
