@@ -5,6 +5,7 @@
 #include "health.h"
 #include "profile_conflict.h"
 #include "profile_import.h"
+#include "keys.h"
 #include "list_activation.h"
 #include "list_editor.h"
 #include "shortcuts.h"
@@ -13,6 +14,7 @@
 #include "visible_message.h"
 #include "workspace_settings.h"
 
+#include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
 #include <QDialog>
@@ -213,6 +215,14 @@ struct SettingsPlace {
     }
 };
 
+// These are flat result sets. Finish the filter before a selection can
+// publish a cell in the previous accessible row order.
+void filtered(QLineEdit *field, QTreeWidget *rows, int count, const QString &label)
+{
+    if (QAccessible::isActive()) rows->doItemsLayout();
+    field->setAccessibleDescription(count ? QString("%1 matching %2 · Down to review").arg(count).arg(label) : "No matches");
+}
+
 void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &origins,
              const QString &prefix = {})
 {
@@ -224,6 +234,8 @@ void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &or
         else {
             auto *row = new QTreeWidgetItem(tree, {key, displayValue(value), origins.value(key).toString()});
             row->setData(0, Qt::UserRole, key);
+            // The value may be a private path. Leave it in its own cell.
+            row->setData(0, Qt::AccessibleDescriptionRole, "Origin · " + row->text(2));
         }
     }
 }
@@ -338,6 +350,7 @@ public:
         filter->addWidget(count);
         list->addLayout(filter);
         list->addWidget(keys, 1);
+        installListKeys(search, keys, {}, ListEntry::FirstIfEmpty);
         tabs->addTab(effective, "Current settings");
         tabs->addTab(changes, "Changes");
         tabs->setTabVisible(1, false);
@@ -390,6 +403,7 @@ public:
         connect(editTimers, &QPushButton::clicked, this, [edit] { edit(editRecovery); });
         connect(customize, &QPushButton::clicked, this, [edit, guide] { edit(editAppearance, guide); });
         keyBox->addWidget(shortcuts, 1);
+        installListKeys(shortcutSearch, shortcuts, {}, ListEntry::FirstIfEmpty);
         auto *details = new QScrollArea;
         details->setFrameShape(QFrame::NoFrame);
         details->setWidgetResizable(true);
@@ -479,7 +493,21 @@ public:
                 run({"apply", "-", token}, reviewed);
         });
         connect(closeButton, &QPushButton::clicked, this, &Profile::reject);
-        search->setFocus();
+        // A palette route owns the initial field, not the focus or text
+        // when config show eventually replies. Even A → B → A supersedes it.
+        auto *initial = targetShortcut ? shortcutSearch : search;
+        if (targetShortcut) tabs->setCurrentIndex(2);
+        initial->setText(target);
+        initial->setFocus();
+        initial->selectAll();
+        const auto browse = [this] {
+            target.clear();
+            revealChanges = false;
+        };
+        connect(tabs, &QTabWidget::currentChanged, this, browse);
+        for (auto *filter : {search, shortcutSearch}) connect(filter, &QLineEdit::textChanged, this, browse);
+        for (auto *list : {keys, shortcuts})
+            connect(list, &QTreeWidget::itemSelectionChanged, this, [this, browse] { if (busy) browse(); });
         run({"show"});
     }
 
@@ -551,6 +579,7 @@ private:
             row->setHidden(!match);
             matches += match;
         }
+        filtered(search, keys, matches, "settings");
         if (keys->currentItem() && keys->currentItem()->isHidden()) keys->setCurrentItem(nullptr);
         count->setText(matches ? QString("%1 keys").arg(matches) : "No matches");
     }
@@ -559,13 +588,16 @@ private:
     {
         const auto text = shortcutSearch->text().trimmed();
         QTreeWidgetItem *first = nullptr;
+        int matches = 0;
         for (int i = 0; i < shortcuts->topLevelItemCount(); ++i) {
             auto *row = shortcuts->topLevelItem(i);
             const bool match = row->data(0, Qt::UserRole + 1).toString().contains(text, Qt::CaseInsensitive);
             row->setHidden(!match);
+            matches += match;
             if (!first && match)
                 first = row;
         }
+        filtered(shortcutSearch, shortcuts, matches, "shortcuts");
         if (!previousPlace) shortcuts->setCurrentItem(first);
         else if (!previousPlace->restore(shortcuts))
             shortcutInfo->setText(previousPlace->selected.isValid() ? "Previous binding no longer listed. Select another shortcut."
@@ -574,24 +606,16 @@ private:
         if (!first) shortcutInfo->setText("No matching shortcuts");
     }
 
-    void focusTarget()
+    void selectTarget()
     {
-        auto *filter = targetShortcut ? shortcutSearch : search;
         auto *table = targetShortcut ? shortcuts : keys;
-        tabs->setCurrentIndex(targetShortcut ? 2 : 0);
-        filter->setText(target);
         const auto rows = table->findItems(target, Qt::MatchExactly | Qt::MatchCaseSensitive, targetShortcut ? 1 : 0);
         if (!rows.isEmpty()) {
             table->setCurrentItem(rows.first());
             table->scrollToItem(rows.first());
-            table->setFocus();
-        } else {
-            if (targetShortcut) {
-                shortcuts->setCurrentItem(nullptr);
-                shortcutInfo->setText("No shortcut assigned to " + target + ". Choose Edit or import… to add one.");
-            }
-            filter->setFocus();
-            filter->selectAll();
+        } else if (targetShortcut) {
+            shortcuts->setCurrentItem(nullptr);
+            shortcutInfo->setText("No shortcut assigned to " + target + ". Choose Edit or import… to add one.");
         }
         target.clear();
     }
@@ -639,6 +663,7 @@ private:
                 inspector ? "Terminal and Files/Changes controls, outside text fields, Review and composition" :
                 "Focused terminal only, outside Review and composition") + "\n" + notes.join(' ');
             row->setData(0, Qt::UserRole, "binding:" + source);
+            row->setData(0, Qt::AccessibleDescriptionRole, action + " · " + state + " · " + origin);
             row->setData(0, Qt::UserRole + 3, detail.trimmed());
             row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
             if (origin == "profile") row->setData(0, Qt::UserRole + 2, source);
@@ -658,6 +683,7 @@ private:
                     (chord == "off" ? " · Off leaves the key to query editing." : " · Does not bind terminal input.");
                 auto *row = new QTreeWidgetItem(shortcuts, columns);
                 row->setData(0, Qt::UserRole, key);
+                row->setData(0, Qt::AccessibleDescriptionRole, key + " · " + origin + " · List only");
                 row->setData(0, Qt::UserRole + 3, detail);
                 row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
             }
@@ -698,7 +724,7 @@ private:
                                                displayValue(change["after"])});
             }
             tabs->setTabText(1, QString("Changes · %1").arg(changes->topLevelItemCount()));
-            tabs->setCurrentWidget(changes);
+            if (revealChanges) tabs->setCurrentWidget(changes);
         }
         controls();
     }
@@ -801,6 +827,7 @@ private:
         const bool resetting = args.first() == "shortcuts";
         const bool planning = args.first() == "plan";
         const bool restore = planning && args.last() == "--previous";
+        revealChanges = planning;
         saving = args.first() == "apply" || args.first() == "rollback";
         busy = true;
         controls();
@@ -902,7 +929,7 @@ private:
             if (!restore) shortcutRevision = source->revision();
             present(data);
             if (!target.isEmpty())
-                focusTarget();
+                selectTarget();
         });
         args.prepend("config");
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
@@ -943,7 +970,7 @@ private:
     QJsonObject current, displayed;
     QByteArray reviewed;
     QString token, comparisonReason;
-    bool busy = false, saving = false;
+    bool busy = false, saving = false, revealChanges = false;
 };
 
 } // namespace

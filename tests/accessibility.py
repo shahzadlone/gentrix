@@ -97,6 +97,18 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
             self.assertEqual(self.cli('capture', pane), '')
             self.assertEqual(self.status(pane)['grants'], grants)
 
+    def test_settings_reader_reaches_filtered_origins_and_shortcuts_without_running_them(self):
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        text = 'schema=1\nnavigation.park_seconds=927\n[bindings]\n"ctrl+g"="split.right"\n'
+        path.write_text(text)
+        pane = self.cli('open', '--', '/bin/cat')
+        self.run_reader('settings', pane)
+        self.assertEqual(self.cli('capture', pane), 'ab')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(path.read_text(), text)
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
     def test_large_map_announces_the_selected_duplicate_after_filter_and_return(self):
         source = self.cli('open', '--', '/bin/cat')
         path = self.root / 'library.json'
@@ -307,6 +319,58 @@ def activity_journey(screen, desk, bus, events, source, locations):
     assert prop(tree, 'Table', 'NSelectedRows') == 0
     choose('Down', 1)
     capture_desktop(screen, '.activity-list.png')
+    type_keys(screen, ['Escape'])
+    desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+    screen.conn.sync()
+    wait_for(lambda: read_node(bus, terminal).focused, 'returned terminal')
+    type_keys(screen, ['b'])
+    wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
+
+
+def settings_journey(screen, desk, bus, events, source):
+    from Xlib import X
+    from input.probe import type_keys
+    from observer import prop, read_node, scan
+
+    def find(name):
+        return wait_for(lambda: next((a for a, n in scan(bus)[0].items() if n.name == name and n.showing), None), name)
+
+    def description(address):
+        return prop(read_node(bus, address).obj, 'Accessible', 'Description')
+
+    terminal = find('Terminal ' + source)
+    wait_for(lambda: read_node(bus, terminal).focused and 'Input enabled' in description(terminal), 'writer grant')
+    type_keys(screen, ['a'])
+    wait_for(lambda: 'a' in read_node(bus, terminal).text, 'original input')
+    type_keys(screen, ['Control_L+comma'])
+    focus_window(screen, 'Settings · Profile')
+    settings = find('Search keys, values and origins')
+    wait_for(lambda: read_node(bus, settings).focused, 'settings filter')
+    type_keys(screen, [*'zzzz'])
+    wait_for(lambda: description(settings) == 'No matches', 'no settings')
+    type_keys(screen, ['Down', 'Control_L+a', *'park', 'Shift_L+minus', *'seconds'])
+    wait_for(lambda: description(settings).startswith('1 matching '), 'one setting')
+    item = focused_cell(screen, bus, events, 'Down', 'navigation.park_seconds')
+    assert prop(item.obj, 'Accessible', 'Description') == 'Origin · profile'
+    tree = bus.get_object(*prop(item.obj, 'Accessible', 'Parent'), introspect=False)
+    assert prop(tree, 'Table', 'NRows') == 1
+    type_keys(screen, ['Up'])
+    wait_for(lambda: read_node(bus, settings).focused, 'return to setting filter')
+    type_keys(screen, ['Control_L+Tab'])
+    shortcuts = find('Search shortcuts, actions and conflicts')
+    for _ in range(7):
+        if read_node(bus, shortcuts).focused:
+            break
+        type_keys(screen, ['Tab'])
+    assert read_node(bus, shortcuts).focused
+    type_keys(screen, [*'ctrl', 'Shift_L+equal', 'g'])
+    wait_for(lambda: description(shortcuts).startswith('1 matching '), 'one shortcut')
+    key = focused_cell(screen, bus, events, 'Down', 'ctrl+g')
+    detail = prop(key.obj, 'Accessible', 'Description')
+    assert detail.startswith('split.right · ') and detail.endswith(' · profile'), detail
+    capture_desktop(screen, '.profile-filter.png')
+    type_keys(screen, ['Up'])
+    wait_for(lambda: read_node(bus, shortcuts).focused, 'return to shortcut filter')
     type_keys(screen, ['Escape'])
     desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
     screen.conn.sync()
@@ -737,6 +801,8 @@ def reader(binary, journey, source, tab=None, other=None):
                 return search_journey(screen, window, bus, events, binary, source, json.loads(tab), other)
             if journey == 'activity':
                 return activity_journey(screen, window, bus, events, source, json.loads(tab))
+            if journey == 'settings':
+                return settings_journey(screen, window, bus, events, source)
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
             if journey in ('park', 'end'):
