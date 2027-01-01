@@ -1742,18 +1742,28 @@ Ticket locate(const QJsonObject &layout, const QString &pane)
 }
 
 // Walk shared tab order, root then splits, independently of local pins,
-// labels and the last pane focused in each tab. Keep only the neighbors.
-struct TaskNeighbors {
+// labels and the last pane focused in each tab. Keep only the neighbors
+// and the requested first positions. The current pane still counts.
+struct TaskOrder {
     QString previous, next;
+    std::array<QString, 9> positions;
+
+    const QString &destination(const QString &id, int position) const
+    {
+        if (position) return positions[position - 1];
+        return id == "task.next" ? next : previous;
+    }
 };
 
-TaskNeighbors taskNeighbors(const QJsonObject &layout, const QString &pane)
+TaskOrder taskOrder(const QJsonObject &layout, const QString &pane, int positions)
 {
     if (pane.isEmpty()) return {};
-    TaskNeighbors result;
+    TaskOrder result;
     QString first, last;
+    int count = 0;
     bool found = false;
     const auto visit = [&](const QString &id) {
+        if (count < positions) result.positions[count++] = id;
         if (first.isEmpty()) first = id;
         if (id == pane) {
             found = true;
@@ -1769,9 +1779,10 @@ TaskNeighbors taskNeighbors(const QJsonObject &layout, const QString &pane)
         visit(paneId(tab["root"]));
         for (const auto &branch : tab["splits"].toArray())
             visit(paneId(branch.toObject()["target"]));
-        if (!result.previous.isEmpty() && !result.next.isEmpty()) return result;
+        if (count == positions && !result.previous.isEmpty() && !result.next.isEmpty()) return result;
     }
-    if (!found || first == last) return {};
+    if (!found) return {};
+    if (first == last) return result;
     if (first == pane) result.previous = last;
     if (last == pane) result.next = first;
     return result;
@@ -2675,19 +2686,24 @@ private:
         if (hasHolds)
             add(parked, "parked", "Inspect parked tabs and review deadlines across local spaces.");
         add(last, "task.last", "Return to the preceding task in this window.", true);
-        const auto neighbors = taskNeighbors(layout, ticket.pane());
-        const auto cycle = [&](const QString &id, const QString &title, const QString &pane) {
-            const auto dest = pane.isEmpty() ? Ticket{} : locate(layout, pane);
-            const auto detail = dest.task.isEmpty() ? QString("No other open task from this location.") :
-                "Across local spaces in shared layout order · Pane " + dest.pane() + " · No input request";
-            items.append({id, title, detail, fence.keys->shortcut(id), !dest.task.isEmpty(), true,
-                          [this, current, dest, cut = revision] {
-                if (current() && cut == revision) travel({dest, filter}, Direction::Cycle);
+        const auto order = taskOrder(layout, ticket.pane(), 9);
+        const auto offerTask = [&](const QString &id, const QString &title, const QString &pane) {
+            const bool selected = !pane.isEmpty() && pane == ticket.pane();
+            const auto detail = selected ? QString("Already on this task · Pane ") + pane :
+                pane.isEmpty() ? (taskPosition(id) ? QString("No open task at this position from here.") :
+                                                    QString("No other open task from this location.")) :
+                "Across local spaces in shared layout order · Pane " + pane + " · No input request";
+            items.append({id, title, detail, fence.keys->shortcut(id), !pane.isEmpty() && !selected, true,
+                          [this, current, pane, cut = revision] {
+                if (current() && cut == revision) visitTask(pane);
             }});
-            return dest;
         };
-        const auto nextTask = cycle("task.next", "Next open task", neighbors.next);
-        const auto priorTask = cycle("task.previous", "Previous open task", neighbors.previous);
+        offerTask("task.next", "Next open task", order.next);
+        offerTask("task.previous", "Previous open task", order.previous);
+        for (int i = 0; i < int(order.positions.size()); ++i) {
+            const auto number = QString::number(i + 1);
+            offerTask("task." + number, "Open task at position " + number, order.positions[i]);
+        }
         add(back, "navigation.back", "Return to the previous location in this window.", true);
         add(forward, "navigation.forward", "Revisit the next location in this window.", true);
         add(reload, "refresh", "Reconnect the original desk and refresh the local profile. No job is restarted.");
@@ -2736,7 +2752,7 @@ private:
         // Pin history destinations when opening the palette. A later desk
         // refresh must not substitute another task while Explain is visible.
         const auto *previous = previousTask();
-        auto explain = [layout, ticket, space, nextTask, priorTask, observer = readOnly, last = previous ? previous->ticket : Ticket{},
+        auto explain = [layout, ticket, space, order, observer = readOnly, last = previous ? previous->ticket : Ticket{},
                         inspectorPin = panel ? panel->pinnedProject() : QString{},
                         back = past.isEmpty() ? Ticket{} : past.last().ticket,
                         forward = future.isEmpty() ? Ticket{} : future.last().ticket]
@@ -2748,8 +2764,9 @@ private:
                 const auto &id = command.id;
                 const Ticket *destination = id == "task.last" ? &last : id == "navigation.back" ? &back :
                                             id == "navigation.forward" ? &forward : nullptr;
-                if (id == "task.next" || id == "task.previous") {
-                    target = id == "task.next" ? nextTask : priorTask;
+                const int position = taskPosition(id);
+                if (position || id == "task.next" || id == "task.previous") {
+                    target = command.available ? locate(layout, order.destination(id, position)) : Ticket{};
                 } else if (destination) {
                     target = *destination;
                     if (!target.task.isEmpty()) {
@@ -2994,16 +3011,12 @@ private:
             return true;
         }
         if (!fromTerminal) return false;
-        if (command == "task.next" || command == "task.previous") {
+        const int position = taskPosition(command);
+        if (position || command == "task.next" || command == "task.previous") {
             if (busy) return false;
-            const auto layout = snapshot["layout"].toObject();
-            const auto neighbors = taskNeighbors(layout, active()->current);
-            const auto &pane = command == "task.next" ? neighbors.next : neighbors.previous;
-            if (pane.isEmpty()) return false;
-            const auto dest = locate(layout, pane);
-            if (dest.task.isEmpty()) return false;
-            travel({dest, filter}, Direction::Cycle);
-            return true;
+            const auto order = taskOrder(snapshot["layout"].toObject(), active()->current, position);
+            const auto &pane = order.destination(command, position);
+            return !pane.isEmpty() && (pane == active()->current || visitTask(pane));
         }
         if (command == "attention.next") {
             const auto layout = snapshot["layout"].toObject();
@@ -3675,6 +3688,14 @@ private:
         reader->kill();
         busy = browsingAllowed = false;
         controls();
+    }
+
+    bool visitTask(const QString &pane)
+    {
+        const auto dest = locate(snapshot["layout"].toObject(), pane);
+        if (dest.task.isEmpty()) return false;
+        travel({dest, filter}, Direction::Cycle);
+        return true;
     }
 
     void travel(const Visit &dest, Direction direction)

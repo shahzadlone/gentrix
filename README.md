@@ -203,6 +203,8 @@ The desktop also handles `pane.up/down`, `pane.next/previous`, `pane.zoom`, `pan
 
 **Next open task** (`task.next`) and **Previous open task** (`task.previous`) in Search → Actions wrap across local spaces. They follow shared tab order (`gentrix tabs`), root then splits, skipping parked and ended tabs. Pins, recent visits and tab names don’t change that order. **Explain** shows the exact destination. A layout change cancels the jump. **Back** returns to the original pane. Neither command requests input control.
 
+`task.1` through `task.9` use the first nine positions in that same order, counting the current pane. For example, bind `"alt+3" = "task.3"` to jump to the third open task, even if it’s a split in another space. A missing or already active position leaves focus and history alone and sends nothing. Herdr workspace numbers and T3 thread numbers start unchecked on import: these positions refer to Gentrix tasks, not spaces or conversations.
+
 These actions have no default shortcut. Bind them in Settings for use from a terminal. Imported task-cycle shortcuts start unchecked: a T3 thread or Herdr workspace is not the same as a Gentrix task.
 
 **All tabs** or **Alt+O** (`tab.all`) opens Search with one row per open tab across local spaces. Narrow by space, project path, title or ID. When several panes in one tab match, choose a pane below the list. Check the map and exact address before **Jump**. Select **Parked** or **Ended** to inspect those tabs without restarting or recovering anything. **Back** returns to the original location.

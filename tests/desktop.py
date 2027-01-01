@@ -3711,7 +3711,8 @@ with open('typed', 'wb', buffering=0) as out:
         from layout import Layout
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
-        profile.write_text('schema=1\n[bindings]\n"alt+j"="task.next"\n"leader k"="task.previous"\n')
+        profile.write_text('schema=1\n[bindings]\n"alt+j"="task.next"\n"leader k"="task.previous"\n'
+                           '"alt+1"="task.1"\n"leader 3"="task.3"\n"alt+9"="task.9"\n')
         origin = self.cli('open', '--purpose', 'Twin', '--', '/bin/cat')
         space = self.cli('space-new', 'Other')
         parked = self.cli('open', '--space', space, '--purpose', 'Twin', '--', '/bin/cat')
@@ -3740,6 +3741,21 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual({p: self.status(p)['grants'] for p in grants}, grants)
         self.assertTrue(all(not self.cli('capture', p) for p in grants))
         self.assertEqual(len(json.loads(self.cli('tabs'))['layout']['tabs']), 5)
+
+    def test_numbered_task_rechecks_the_original_ninth_destination_before_moving(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+9"="task.9"\n')
+        origin = self.cli('open', '--', '/bin/cat')
+        space = self.cli('space-new', 'Other')
+        others = [self.cli('open', '--space', space, '--purpose', 'Twin', '--', '/bin/cat') for _ in range(9)]
+        first = json.loads(self.cli('address', others[0]))['tab']
+        grants = {p: self.status(p)['grants'] for p in others}
+        sp.run([self.bin / 'gentrix-qt-test', '--numbered-task', origin, others[7], others[8], first],
+               cwd=self.root, env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=30, check=True)
+        self.assertEqual(self.cli('capture', origin), 'draft-safe')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertEqual({p: self.status(p)['grants'] for p in others}, grants)
 
     def test_search_and_return_to_existing_split(self):
         origin = self.cli('open', '--purpose', 'Original', '--', '/bin/sh', '-i')

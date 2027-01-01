@@ -8706,7 +8706,7 @@ private slots:
             QTest::keyClick(dialog, Qt::Key_Escape);
             QTRY_COMPARE(modal(), palette);
         };
-        for (const auto *command : {"task.next", "task.previous"}) {
+        for (const auto *command : {"task.next", "task.previous", "task.1", "task.9"}) {
             field->setText(command);
             QVERIFY(!go->isEnabled() && explain->isEnabled());
             QTest::keyClick(field, Qt::Key_F1);
@@ -18530,6 +18530,44 @@ private slots:
         QVERIFY(origin->isVisible() && !right->isVisible());
     }
 
+    void numberedTask()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 735);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto focused = [&](int i) {
+            auto *frame = desk->findChild<QWidget *>(panes[i]);
+            return frame && frame->isAncestorOf(desk->focusWidget());
+        };
+        QTRY_VERIFY(focused(1));
+        auto *origin = qobject_cast<QPlainTextEdit *>(desk->focusWidget());
+        QVERIFY(origin);
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTest::keyClicks(origin, "draft");
+        QTRY_VERIFY(origin->toPlainText().contains("draft"));
+        QTest::keyClick(origin, Qt::Key_9, Qt::AltModifier);
+        QTRY_VERIFY(focused(2));
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        // Block dispatch of layout notifications until after the stroke.
+        // The tenth task has inherited position nine, but not the choice.
+        QProcess park;
+        park.start(QCoreApplication::applicationDirPath() + "/gentrix", {"park", panes[4], "1", "unlimited"});
+        QVERIFY(park.waitForFinished(4000) && !park.exitCode());
+        QTest::keyClick(origin, Qt::Key_9, Qt::AltModifier);
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QTRY_VERIFY(notice->isVisible() && notice->text().contains("Task order changed"));
+        QVERIFY(origin->hasFocus() && !back->isEnabled());
+        QTest::keyClicks(origin, "-safe");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-safe"));
+        QTest::keyClick(origin, Qt::Key_9, Qt::AltModifier);
+        QTRY_VERIFY(focused(3));
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+    }
+
     void cycleTasks()
     {
         auto desk = makeDesk({}, false);
@@ -18558,6 +18596,14 @@ private slots:
         QTest::keyClicks(origin, "-kept");
         QTRY_VERIFY(refresh->isEnabled() && origin->toPlainText().contains("draft-kept"));
         QVERIFY(origin->hasFocus() && !back->isEnabled() && !terminal(2));
+        QTest::keyClick(origin, Qt::Key_1, Qt::AltModifier);
+        QTest::keyClick(origin, Qt::Key_9, Qt::AltModifier);
+        QVERIFY(refresh->isEnabled() && origin->hasFocus() && !back->isEnabled());
+        QTest::keyClick(origin, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(origin, Qt::Key_3);
+        QTRY_VERIFY(terminal(3) && terminal(3)->hasFocus());
+        QTest::keyClick(terminal(3), Qt::Key_1, Qt::AltModifier);
+        QTRY_VERIFY(origin->hasFocus());
         previous(origin);
         QTRY_VERIFY(terminal(4) && terminal(4)->hasFocus());
         QVERIFY(!terminal(4)->testAttribute(Qt::WA_InputMethodEnabled));
@@ -18605,6 +18651,23 @@ private slots:
         if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".cycle-task.png", "PNG"));
         QTest::keyClick(modal(), Qt::Key_Escape);
         QTRY_COMPARE(modal(), palette);
+        field->setText("task.1");
+        QVERIFY(!palette->findChild<QPushButton *>("paletteOpen")->isEnabled());
+        QVERIFY(palette->findChild<QLabel *>("palettePreview")->text().contains("Already on this task"));
+        field->setText("task.9");
+        QVERIFY(!palette->findChild<QPushButton *>("paletteOpen")->isEnabled());
+        field->setText("task.2");
+        QVERIFY(palette->findChild<QPushButton *>("paletteOpen")->isEnabled());
+        QVERIFY(palette->findChild<QLabel *>("palettePreview")->text().contains(panes[2]));
+        QTest::keyClick(field, Qt::Key_F1);
+        QTRY_VERIFY(modal() && modal()->objectName() == "actionExplanation");
+        details = modal()->findChild<QPlainTextEdit *>("explainDetails");
+        QTRY_VERIFY(details->toPlainText().contains(panes[2]) && details->toPlainText().contains(panes[5]));
+        QVERIFY(!details->toPlainText().contains(panes[3]));
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".task-position.png", "PNG"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), palette);
+        field->setText("task.next");
         // Remove both splits while the action is offered. The tail now has
         // the same name and rank; it must not inherit that activation.
         QProcess park;
@@ -30266,6 +30329,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "refreshSearch"});
     if (test.panes.size() == 5 && test.panes.first() == "--all-tabs")
         return QTest::qExec(&test, QStringList{app.applicationName(), "allTabs"});
+    if (test.panes.size() == 5 && test.panes.first() == "--numbered-task")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "numberedTask"});
     if (test.panes.size() == 6 && test.panes.first() == "--cycle-tasks")
         return QTest::qExec(&test, QStringList{app.applicationName(), "cycleTasks"});
     if (test.panes.size() == 5 && test.panes.first() == "--search") {

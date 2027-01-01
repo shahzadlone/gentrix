@@ -133,10 +133,16 @@ fn implemented(action: &str) -> bool {
                 | "share"
                 | "undoSizes"
         )) | Some(("pane" | "tab" | "task", "next" | "previous"))
-    ) || action
-        .strip_prefix("tab.")
-        .is_some_and(|s| matches!(s.as_bytes(), [b'1'..=b'9']))
+    ) || matches!(action.split_once('.'), Some(("tab" | "task", n)) if matches!(n.as_bytes(), [b'1'..=b'9']))
 }
+
+pub(super) fn task_position(action: &str) -> bool {
+    action
+        .strip_prefix("task.")
+        .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+}
+
+pub(super) const TASK_POSITION: &str = "Selects an open task by position across local spaces in shared tab order, root then splits. Not a workspace or conversation number.";
 
 pub(super) const TASK_CYCLE: &str = "Cycles open tasks across local spaces in shared layout order, including individual splits. Not a workspace or conversation switch.";
 pub(super) const REMOVE_REVIEW: &str = "Opens irreversible removal review for a finished split only. Never stops a job or closes the tab.";
@@ -153,6 +159,8 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
         notes.push("Checks local Gents question metadata and selects the oldest active question. No text is read.");
     } else if matches!(action, "task.next" | "task.previous") {
         notes.push(TASK_CYCLE);
+    } else if task_position(action) {
+        notes.push(TASK_POSITION);
     } else if action == "tab.close" {
         notes.push(PARK_REVIEW);
     } else if action == "pane.close" {

@@ -25,6 +25,13 @@ enum class InboxSelection { None, OldestActive };
 void showGentsInbox(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview,
                     InboxSelection selection = InboxSelection::None);
 
+// 1-based, like the command names. Zero means this isn't a position.
+inline int taskPosition(const QString &id)
+{
+    return id.size() == 6 && id.startsWith("task.") && id.back() >= '1' && id.back() <= '9'
+        ? id.back().digitValue() : 0;
+}
+
 struct DeskCommand {
     QString id, title, detail, shortcut;
     bool available, bindable;

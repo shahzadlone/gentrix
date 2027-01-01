@@ -755,6 +755,24 @@ end
             self.assertEqual(row['action'], action)
             self.assertTrue(row['held'] and not row['selected'])
             self.assertIn('across local spaces', row['note'])
+        positions = read('herdr', '[keys]\nswitch_workspace="alt+1..9"')
+        self.assertEqual([(row['chord'], row['action']) for row in positions],
+                         [(f'alt+{n}', f'task.{n}') for n in range(1, 10)])
+        single, = read('t3', '[{"key":"alt+5","command":"thread.jump.5"}]')
+        space, = read('herdr', '{"global":{"alt+9":"space.select:9"}}')
+        self.assertEqual((single['action'], space['action']), ('task.5', 'task.9'))
+        for row in [*positions, single, space]:
+            self.assertTrue(row['held'] and not row['selected'])
+            self.assertIn('across local spaces', row['note'])
+        proposal = dict(source='schema=1\n', rows=[dict(chord=r['chord'], action=r['action']) for r in positions])
+        staged = self.config('shortcuts', 'stage', 'merge', '-', data=json.dumps(proposal).encode())
+        effective = {row['source']: row for row in staged['keyboard']['rules']}
+        for row in positions:
+            winner = effective[row['chord']]
+            self.assertTrue(winner['available'])
+            self.assertEqual(winner['contexts'], ['terminal'])
+            self.assertEqual(winner['action'], row['action'])
+            self.assertIn('root then splits', ' '.join(winner['warnings']))
         history = read('t3', '[{"key":"alt+right","command":"navigation.forward"},{"key":"alt+left","command":"navigation.back"}]')
         self.assertEqual({r['chord']: r['action'] for r in history if r['selected']},
                          {'alt+right':'navigation.forward', 'alt+left':'navigation.back'})
