@@ -1,3 +1,4 @@
+#include "boot_clock.h"
 #include "desk.h"
 #include "health.h"
 #include "colors.h"
@@ -6624,10 +6625,34 @@ private slots:
             QVERIFY(read->isEnabled() && dialog->findChild<QPushButton *>("gentsOriginTasks")->isEnabled());
             QVERIFY(route->toPlainText().contains(panes[2 + i]) && !route->toPlainText().contains("Which file?"));
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            auto *duration = dialog->findChild<QComboBox *>("gentsSnoozeDuration");
+            QVERIFY(duration && duration->isEnabled());
+            QCOMPARE(duration->currentText(), "10 minutes");
+            QTest::keyPress(snooze, Qt::Key_Space);
+            duration->setCurrentText("1 minute");
+            duration->setCurrentText("10 minutes");
+            QTest::keyRelease(snooze, Qt::Key_Space);
+            QVERIFY(snooze->isEnabled() && read->isEnabled() && !restore->isEnabled());
+            if (i) duration->setCurrentText("24 hours");
+            QVERIFY(snooze->accessibleName().contains(duration->currentText()));
             if (i && !capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".oldest-active.png", "PNG"));
+            const auto before = bootMillis();
             snooze->click();
+            QVERIFY(!duration->isEnabled());
             QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
+            const auto after = bootMillis();
             QCOMPARE(rows->currentItem(), rows->topLevelItem(i));
+            QVERIFY(rows->currentItem()->text(4).startsWith("Snoozed · ~") && !duration->isEnabled());
+            QVERIFY(dialog->findChild<QLabel *>("gentsQuestionStatus")->text().contains("Snoozed for " + duration->currentText()));
+            QProcess projection;
+            projection.start(QCoreApplication::applicationDirPath() + "/gentrix", {"gents", "attention"});
+            projection.write(QJsonDocument(QJsonArray{rows->currentItem()->data(0, Qt::UserRole).toJsonObject()}).toJson());
+            projection.closeWriteChannel();
+            QVERIFY(projection.waitForFinished(3000) && projection.exitCode() == 0);
+            const auto local = QJsonDocument::fromJson(projection.readAllStandardOutput()).object();
+            const auto until = local["snoozed"].toObject()[panes[2 + i]].toString().toULongLong();
+            const auto interval = i ? 86400000 : 600000;
+            QVERIFY(before && after && until >= *before + interval && until <= *after + interval);
             close();
         }
         open();
@@ -6897,7 +6922,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
         QVERIFY(!snooze->isEnabled() && read->isEnabled() && refresh->isEnabled());
         QCOMPARE(rows->topLevelItemCount(), 2);
-        QCOMPARE(rows->currentItem()->text(4), "Snoozed");
+        QVERIFY(rows->currentItem()->text(4).startsWith("Snoozed · ~"));
         QCOMPARE(rows->topLevelItem(0)->text(4), "Active");
         QVERIFY(notice->text().contains("Active: 1 · Snoozed: 1"));
         QVERIFY(!oldest->isEnabled()); // no active matches, even with one active elsewhere
@@ -6964,7 +6989,7 @@ private slots:
         client.closeWriteChannel();
         QVERIFY(client.waitForFinished(9000) && client.exitCode() == 0);
         QTRY_VERIFY(restore->isEnabled());
-        QCOMPARE(rows->currentItem()->text(4), "Snoozed");
+        QVERIFY(rows->currentItem()->text(4).startsWith("Snoozed · ~"));
         QVERIFY(!oldest->isEnabled());
         QTRY_VERIFY(snooze->isEnabled());
         QCOMPARE(rows->currentItem()->text(4), "Active");

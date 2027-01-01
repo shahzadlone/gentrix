@@ -1,3 +1,4 @@
+#include "boot_clock.h"
 #include "palette.h"
 #include "fetch.h"
 #include "guide.h"
@@ -13,6 +14,7 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDialog>
@@ -1033,6 +1035,21 @@ public:
                 this->rows->setFocus();
             }
         });
+        duration->setObjectName("gentsSnoozeDuration");
+        duration->setAccessibleName("Snooze duration on this device");
+        duration->setToolTip("Choose a duration, then press Snooze. This does not extend the question deadline.");
+        duration->addItem("1 minute", 60);
+        duration->addItem("10 minutes", 600);
+        duration->addItem("30 minutes", 1800);
+        duration->addItem("1 hour", 3600);
+        duration->addItem("4 hours", 14400);
+        duration->addItem("24 hours", 86400);
+        connect(duration, &QComboBox::currentIndexChanged, this, [this] {
+            activation.cancel();
+            snooze->setAccessibleName("Snooze for " + duration->currentText());
+        });
+        duration->setCurrentIndex(duration->findData(600));
+        bar->addWidget(duration);
         snooze->setObjectName("gentsSnooze");
         restore->setObjectName("gentsRestore");
         for (auto *button : {snooze, restore}) {
@@ -1073,6 +1090,7 @@ public:
         const auto doc = entry["item"].toObject().value("documentId").toString();
         const bool enabled = rows->isEnabled() && !doc.isEmpty() && !revision.isEmpty();
         const bool quiet = asleep.contains(doc);
+        duration->setEnabled(enabled && !quiet);
         snooze->setEnabled(enabled && !quiet);
         restore->setEnabled(enabled && quiet);
     }
@@ -1138,6 +1156,10 @@ private:
         clock.watch(times, [this, data, times, pending, armed](std::optional<int> elapsed) {
             const bool known = elapsed && data["snoozed"].isObject() && !data["revision"].toString().isEmpty();
             const auto through = known && *elapsed > 0 ? times.at(*elapsed - 1) : 0;
+            // The wall clock is a display estimate only. Suspend-aware
+            // deadlines and expiry continue to come from ShelfClock.
+            const auto now = known && *elapsed < times.size() ? bootMillis() : std::nullopt;
+            const auto local = now ? QDateTime::currentDateTime() : QDateTime{};
             revision = known ? data["revision"].toString() : QString();
             asleep.clear();
             int unverified = 0;
@@ -1148,10 +1170,16 @@ private:
                     continue;
                 }
                 const auto doc = row->data(0, Qt::UserRole).toJsonObject()["item"].toObject()["documentId"].toString();
-                const bool quiet = known && pending[doc].toString().toULongLong() > through;
-                if (quiet)
+                const auto until = pending[doc].toString().toULongLong();
+                if (known && until > through) {
                     asleep.insert(doc);
-                row->setText(4, !known ? "Unknown" : quiet ? "Snoozed" : "Active");
+                    QString label = "Snoozed";
+                    if (now && until > *now)
+                        label += " · ~" + local.addMSecs(until - *now).toString("MMM d HH:mm");
+                    row->setText(4, label);
+                } else {
+                    row->setText(4, known ? "Active" : "Unknown");
+                }
             }
             select(selected);
             summary->setText(!known ? "Local snoozes unavailable. All questions remain visible." :
@@ -1167,20 +1195,21 @@ private:
         const auto doc = selected.value("item").toObject().value("documentId").toString();
         const auto input = QJsonDocument(selected).toJson(QJsonDocument::Compact);
         QStringList args{"gents"};
+        const auto interval = quiet ? duration->currentText() : QString{};
         if (quiet)
-            args << "snooze" << "600";
+            args << "snooze" << duration->currentData().toString();
         else
             args << "restore-question";
         args << revision;
         busy(true);
         summary->setText("Rechecking this question before changing local attention…");
-        fetch(this, args + guard, [this, doc, quiet](const QJsonObject &result) {
+        fetch(this, args + guard, [this, doc, interval](const QJsonObject &result) {
             revision.clear();
             busy(false);
             watch->request();
             if (result["documentId"] == doc && !result["revision"].toString().isEmpty())
-                status->setText(quiet ? "Snoozed for 10 minutes on this device. No answer sent."
-                                      : "Local snooze removed. No answer sent.");
+                status->setText(interval.isEmpty() ? "Local snooze removed. No answer sent."
+                                                   : "Snoozed for " + interval + " on this device. No answer sent.");
             else if (result["refused"] == "stale")
                 status->setText("The question or local snoozes changed. Refresh before changing attention again.");
             else if (result["refused"] == "exhausted")
@@ -1202,7 +1231,8 @@ private:
     bool seeking = false;
     QLabel *summary = new QLabel;
     QPushButton *oldest = new QPushButton("Oldest active");
-    QPushButton *snooze = new QPushButton("Snooze 10 min"), *restore = new QPushButton("Restore now");
+    QComboBox *duration = new QComboBox;
+    QPushButton *snooze = new QPushButton("Snooze"), *restore = new QPushButton("Restore now");
     ListActivation activation{rows->window(), rows, oldest};
     VisibleChoice choice{rows, activation};
 };
@@ -1214,7 +1244,7 @@ void questionColumns(QTreeWidget *rows, bool inbox)
     rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     rows->setRootIsDecorated(false);
     if (inbox)
-        rows->setHeaderLabels({"Session", "Asked", "Deadline", "Document ID", "Attention"});
+        rows->setHeaderLabels({"Session", "Asked", "Deadline", "Document ID", "Attention · local time"});
     else {
         rows->setHeaderLabels({"Document ID", "Updated", "Deadline", "Request ID", "Created", "Evidence"});
         rows->header()->moveSection(5, 0);
