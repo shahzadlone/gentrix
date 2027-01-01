@@ -24992,6 +24992,42 @@ private slots:
         rows->setCurrentItem(rows->topLevelItem(1));
         QVERIFY(dialog->findChild<QLabel *>("memoryFacts")->text().contains("Room to max: 8 B"));
         dialog->close();
+        // The tighter cap is local but a sibling has consumed almost all
+        // the parent's allowance. High and max can bind at different levels.
+        auto leaf = child, shared = parent;
+        leaf["max"] = QJsonObject{{"bytes", "64"}};
+        leaf["high"] = QJsonObject{{"bytes", "11"}};
+        shared["high"] = QJsonObject{{"bytes", "104"}};
+        const auto levels = [&](const QJsonArray &groups) {
+            sample["scope"] = QJsonObject{{"keeperInLeaf", false}, {"groups", groups}};
+            strip.display(sample);
+        };
+        levels({leaf, shared});
+        QVERIFY(summary->text().contains("Lowest visible cap 64 B (Leaf)"));
+        QVERIFY(summary->text().contains("Least observed room to max: 8 B (Parent 1)"));
+        details->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog->findChild<QLabel *>("memoryHeading")->text().contains("Least observed room to high: 0 B (Leaf)"));
+        auto *facts = dialog->findChild<QLabel *>("memoryFacts");
+        QVERIFY(facts->text().contains("Room to high: 0 B · Room to max: 52 B"));
+        rows = dialog->findChild<QTreeWidget *>("memoryLevels");
+        rows->setCurrentItem(rows->topLevelItem(1));
+        QVERIFY(facts->text().contains("Room to high: 4 B · Room to max: 8 B"));
+        dialog->close();
+        shared["currentBytes"] = QJsonValue::Null;
+        levels({leaf, shared});
+        QVERIFY(summary->text().contains("52 B (Leaf) · Incomplete max readings"));
+        levels({child, shared});
+        QVERIFY(summary->text().contains("Room to max: Unknown"));
+        shared["max"] = QJsonValue::Null;
+        levels({child, shared});
+        QVERIFY(summary->text().contains("Room to max: Unknown") && !summary->text().contains("No finite cap"));
+        levels({child});
+        QVERIFY(summary->text().contains("No finite cap observed") && !summary->text().contains("Incomplete"));
+        leaf["currentBytes"] = "65";
+        levels({leaf});
+        QVERIFY(summary->text().contains("Least observed room to max: 0 B (Leaf)"));
         sample["leaderExited"] = true;
         strip.display(sample);
         QVERIFY(!details->isEnabled());
@@ -25527,6 +25563,7 @@ private slots:
             auto *heading = modal()->findChild<QLabel *>("memoryHeading");
             QVERIFY(heading->text().contains(run) && heading->text().contains(panes[2]));
             QVERIFY(heading->text().contains("Max 96.0 MiB / 96.0 MiB"));
+            QVERIFY(heading->text().contains("Least observed room to max:") && heading->text().contains("Least observed room to high:"));
             auto *leaf = modal()->findChild<QTreeWidget *>("memoryLevels")->topLevelItem(0);
             QCOMPARE(leaf->text(2), "64.0 MiB");
             QCOMPARE(leaf->text(3), "96.0 MiB");

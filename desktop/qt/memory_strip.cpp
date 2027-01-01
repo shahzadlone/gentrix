@@ -64,21 +64,57 @@ QString levelName(int i)
     return i ? QString("Parent %1").arg(i) : QString("Leaf");
 }
 
-QString usage(const QJsonArray &groups)
+Counter room(Counter used, Counter cap)
 {
-    QString line = "Used " + bytes(count(groups.first().toObject()["currentBytes"]));
-    Counter lowest;
-    int at = 0;
-    for (int i = 0; i < groups.size(); ++i) {
-        const auto cap = count(groups[i].toObject()["max"].toObject()["bytes"]);
-        if (cap && (!lowest || *cap < *lowest)) {
-            lowest = cap;
-            at = i;
+    if (!used || !cap) return {};
+    return *cap > *used ? *cap - *used : 0;
+}
+
+struct Minimum {
+    Counter value;
+    int level = 0;
+
+    void include(Counter n, int i)
+    {
+        if (n && (!value || *n < *value)) {
+            value = n;
+            level = i;
         }
     }
-    if (lowest) line += " · Lowest visible cap " + bytes(lowest) + " (" + levelName(at) + ")";
-    else line += " · No finite cap observed";
+
+    QString format() const { return bytes(value) + " (" + levelName(level) + ")"; }
+};
+
+QString margins(const QJsonArray &groups, const QString &key)
+{
+    Minimum lowest, remaining;
+    bool incomplete = false;
+    for (int i = 0; i < groups.size(); ++i) {
+        const auto group = groups[i].toObject();
+        const auto control = group[key];
+        if (control == "max") continue;
+        const auto cap = count(control.toObject()["bytes"]);
+        // A shared parent can have the largest cap and the least room.
+        // Its charge already includes this child and potentially others.
+        const auto left = room(count(group["currentBytes"]), cap);
+        if (key == "max") lowest.include(cap, i);
+        remaining.include(left, i);
+        if (!left) incomplete = true;
+    }
+    QString line;
+    if (lowest.value) line = "Lowest visible cap " + lowest.format() + " · ";
+    if (!remaining.value) {
+        if (incomplete) return line + "Room to " + key + ": Unknown";
+        return key == "max" ? "No finite cap observed" : "No finite high observed";
+    }
+    line += "Least observed room to " + key + ": " + remaining.format();
+    if (incomplete) line += " · Incomplete " + key + " readings";
     return line;
+}
+
+QString usage(const QJsonArray &groups)
+{
+    return "Used " + bytes(count(groups.first().toObject()["currentBytes"])) + " · " + margins(groups, "max");
 }
 
 QString scopeLine(const QJsonObject &data)
@@ -286,9 +322,12 @@ void MemoryStrip::breakdown(QWidget *parent, const QJsonObject &sample, int init
         }
         const auto group = row->data(0, Qt::UserRole).toJsonObject();
         const auto counter = [&](const char *key) { return group[key].toString("Unknown"); };
-        const auto used = count(group["currentBytes"]), cap = count(group["max"].toObject()["bytes"]);
-        const auto left = used && cap ? bytes(*cap > *used ? *cap - *used : 0) : QString("Unknown");
-        facts->setText(row->text(0) + " · Room to max: " + (group["max"] == "max" ? QString("No cap") : left) +
+        const auto used = count(group["currentBytes"]);
+        const auto left = [&](const char *key) {
+            const auto control = group[key];
+            return control == "max" ? QString("No cap") : bytes(room(used, count(control.toObject()["bytes"])));
+        };
+        facts->setText(row->text(0) + " · Room to high: " + left("high") + " · Room to max: " + left("max") +
                        " · High events: " + counter("highEvents") + " · OOM events: " + counter("oomEvents") +
                        " · OOM kills: " + counter("oomKills"));
     });
@@ -303,6 +342,7 @@ void MemoryStrip::breakdown(QWidget *parent, const QJsonObject &sample, int init
             text += QString("\nSeparate PTY owner at launch · PID %1 · Shared parent limits still apply.").arg(managed["ownerPid"].toInt());
             text += controls(managed, groups);
         }
+        if (!groups.isEmpty()) text += "\n" + margins(groups, "high");
         heading->setText(text);
         rows->clear();
         facts->clear();
