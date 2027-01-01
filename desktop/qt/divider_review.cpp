@@ -22,6 +22,7 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <utility>
+#include <variant>
 
 static std::pair<int, int> dividerMinimums(const QSplitter *split)
 {
@@ -80,12 +81,21 @@ private:
     bool subtle = false;
 };
 
+struct TabEdit {
+    const QString &windowId;
+    const QJsonObject &tab;
+    DividerFits candidates;
+    std::function<void(const DividerSizes &, const DividerFits &)> commit;
+};
+using FocusEdit = std::function<void(const DividerSizes &)>;
+
 class Review final : public QDialog {
 public:
-    Review(QWidget *page, const QString &windowId, const QJsonObject &tab, QWidget *root, QWidget *active,
-           DividerMode mode, QSplitter *initial,
-           DividerFits candidates, std::function<void(const DividerSizes &, const DividerFits &)> commit)
-        : QDialog(page->window()), root(root), active(active), mode(mode), candidates(std::move(candidates))
+    Review(QWidget *page, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
+           std::variant<TabEdit, FocusEdit> edit)
+        : QDialog(page->window()), root(root), active(active), mode(mode),
+          links(std::holds_alternative<FocusEdit>(edit)),
+          candidates(links ? DividerFits{} : std::move(std::get<TabEdit>(edit).candidates))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -96,7 +106,7 @@ public:
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(18, 16, 18, 16);
         box->setSpacing(10);
-        auto *title = new QLabel(windowTitle() + " · Tab " + page->objectName().left(6));
+        auto *title = new QLabel(windowTitle() + (links ? QString(" · Focus") : " · Tab " + page->objectName().left(6)));
         title->setStyleSheet("font-size: 17px; font-weight: 600");
         box->addWidget(title);
         auto *detail = new QLabel(custom ? QString("Choose the left or top share of a visible pair. The line marks the selected divider.") :
@@ -168,13 +178,15 @@ public:
         box->addWidget(note);
         auto *actions = new QHBoxLayout;
         box->addLayout(actions);
-        if (custom) {
+        if (custom && !links) {
+            const auto &projection = std::get<TabEdit>(edit);
+            const auto &tab = projection.tab;
             auto *paste = new QPushButton("Paste proposal");
             paste->setObjectName("dividerPaste");
             paste->setAutoDefault(false);
             paste->setToolTip("Preview the compact JSON from gentrix window-share. This never applies a change.");
             actions->addWidget(paste);
-            activation.bind(paste, [this, windowId, id = tab["id"], revision = tab["revision"],
+            activation.bind(paste, [this, windowId = projection.windowId, id = tab["id"], revision = tab["revision"],
                                     instance = tab["root"].toObject()["instance"].toObject()] {
                 loadProposal(windowId, id, revision, instance);
             });
@@ -202,33 +214,9 @@ public:
         apply->setAutoDefault(false);
         deskStyle(apply, "QPushButton:enabled { background: palette(highlight); color: palette(highlighted-text); font-weight: 600; } QPushButton:focus { border: 2px solid palette(window-text); }");
         actions->addWidget(apply);
-        // The workspace holds layout delivery while a modal is open. An
-        // unchanged local splitter is not proof that the tab still exists.
-        activation.bind(apply, [this, owner = QPointer(page), target = tab["root"].toObject(),
-                                id = tab["id"].toString(), revision = tab["revision"].toString(), commit = std::move(commit)] {
-            if (checking || !valid()) return;
-            checking = new QObject(this);
-            settle();
-            apply->setEnabled(false);
-            note->setText("Checking the original tab and pane before moving dividers…");
-            const auto instance = target["instance"].toObject();
-            fetch(checking, {"address", target["pane"].toString(), "--target",
-                             QString::fromUtf8(QJsonDocument(target).toJson(QJsonDocument::Compact)), "--instance",
-                             instance["boot"].toString(), instance["keeper"].toString()},
-                  [this, owner, id, revision, target, commit](const QJsonObject &place) {
-                std::exchange(checking, nullptr)->deleteLater();
-                if (!owner || !isVisible() || QApplication::activeModalWidget() != this || !valid()) return;
-                if (place["target"] != target || place["tab"] != id || place["tabRevision"] != revision ||
-                    place["parked"] != false || place["ended"] != false || place.contains("closed")) {
-                    stale = true;
-                    settle();
-                    note->setText("Original tab changed or unavailable. Close and review again. No divider was moved.");
-                    announce(note, note->text());
-                    return;
-                }
-                // A close handler can open a different review synchronously.
-                if (acceptLayer(this) && owner && owner->isVisible() && valid()) commit(proposed, fits);
-            });
+        if (auto *tab = std::get_if<TabEdit>(&edit)) bindTab(page, *tab);
+        else activation.bind(apply, [this, owner = QPointer(page), commit = std::move(std::get<FocusEdit>(edit))] {
+            if (valid() && acceptLayer(this) && owner && owner->isVisible() && valid()) commit(proposed);
         });
         capture(root, {}, initial);
         if (custom) {
@@ -256,6 +244,39 @@ public:
     }
 
 private:
+    void bindTab(QWidget *page, TabEdit &edit)
+    {
+        const auto &tab = edit.tab;
+        // The workspace holds layout delivery while a modal is open. An
+        // unchanged local splitter is not proof that the tab still exists.
+        activation.bind(apply, [this, owner = QPointer(page), target = tab["root"].toObject(),
+                                id = tab["id"].toString(), revision = tab["revision"].toString(), commit = std::move(edit.commit)] {
+            if (checking || !valid()) return;
+            checking = new QObject(this);
+            settle();
+            apply->setEnabled(false);
+            note->setText("Checking the original tab and pane before moving dividers…");
+            const auto instance = target["instance"].toObject();
+            fetch(checking, {"address", target["pane"].toString(), "--target",
+                             QString::fromUtf8(QJsonDocument(target).toJson(QJsonDocument::Compact)), "--instance",
+                             instance["boot"].toString(), instance["keeper"].toString()},
+                  [this, owner, id, revision, target, commit](const QJsonObject &place) {
+                std::exchange(checking, nullptr)->deleteLater();
+                if (!owner || !isVisible() || QApplication::activeModalWidget() != this || !valid()) return;
+                if (place["target"] != target || place["tab"] != id || place["tabRevision"] != revision ||
+                    place["parked"] != false || place["ended"] != false || place.contains("closed")) {
+                    stale = true;
+                    settle();
+                    note->setText("Original tab changed or unavailable. Close and review again. No divider was moved.");
+                    announce(note, note->text());
+                    return;
+                }
+                // A close handler can open a different review synchronously.
+                if (acceptLayer(this) && owner && owner->isVisible() && valid()) commit(proposed, fits);
+            });
+        });
+    }
+
     static QWidget *visibleChild(QSplitter *split)
     {
         return split->widget(split->widget(0)->isHidden() ? 1 : 0);
@@ -274,7 +295,7 @@ private:
         const auto caption = path + (columns ? "Left / Right" : "Top / Bottom");
         if (selector) {
             if (initial ? initial == split : split->isAncestorOf(active)) selected = original.size();
-            const auto fork = split->property("fork").toString();
+            const auto fork = links ? QString::number(original.size() + 1) : split->property("fork").toString();
             selector->addItem("Divider " + fork + " · " + caption, fork);
         }
         original.append({split, split->sizes()});
@@ -409,6 +430,7 @@ private:
                 impact->sizeHintForRow(0) * qMin(impact->topLevelItemCount(), 3) + 6);
         }
         if (!changed) note->setText(limited ? "Already at the limit. No divider will move." : "No visible divider needs to change.");
+        else if (links) note->setText("Focus only. Original tasks, terminal sizes and input control stay unchanged.");
         else if (fits.isEmpty()) note->setText("This window only. No terminal resize. Undo sizes with F6, then Ctrl+Z.");
         else note->setText("Listed terminals fit automatically and may redraw for everyone. Undo can resize only these terminals under the same size grants.");
         if (limited) note->setText(note->text() + " Enlarge the window for more room.");
@@ -494,6 +516,7 @@ private:
 
     QWidget *root, *active;
     DividerMode mode;
+    const bool links;
     DividerSizes original, proposed;
     const DividerFits candidates;
     DividerFits fits;
@@ -516,11 +539,18 @@ private:
 };
 } // namespace
 
+QDialog *reviewFocusShare(QWidget *desk, QWidget *root, QWidget *active, QSplitter *initial, FocusEdit apply)
+{
+    auto *dialog = new Review(desk, root, active, DividerMode::Share, initial, std::move(apply));
+    dialog->open();
+    return dialog;
+}
+
 QDialog *reviewDividers(QWidget *page, const QString &windowId, const QJsonObject &tab, QWidget *root, QWidget *active,
                          DividerMode mode, QSplitter *initial,
                          DividerFits candidates, std::function<void(const DividerSizes &, const DividerFits &)> apply)
 {
-    auto *dialog = new Review(page, windowId, tab, root, active, mode, initial, std::move(candidates), std::move(apply));
+    auto *dialog = new Review(page, root, active, mode, initial, TabEdit{windowId, tab, std::move(candidates), std::move(apply)});
     QObject::connect(dialog, &QDialog::finished, page, [page] {
         if (!QApplication::activeModalWidget() && page->isVisible()) page->setFocus();
     });

@@ -5,7 +5,8 @@
 #include <functional>
 
 inline constexpr int dividerWidth = 8;
-QSplitter *makeDivider(Qt::Orientation axis, QWidget *page, std::function<void(QSplitter *)> committed);
+QSplitter *makeDivider(Qt::Orientation axis, QWidget *page, std::function<void(QSplitter *)> committed,
+                       std::function<void(QSplitter *)> review);
 void moveDivider(QSplitter *branch, int percent);
 class QDialog;
 struct SplitPlan {

@@ -313,8 +313,9 @@ private:
 
 class Divider final : public QSplitter {
 public:
-    Divider(Qt::Orientation axis, QWidget *page, std::function<void(QSplitter *)> committed)
-        : QSplitter(axis), page(page), committed(std::move(committed))
+    Divider(Qt::Orientation axis, QWidget *page, std::function<void(QSplitter *)> committed,
+            std::function<void(QSplitter *)> review)
+        : QSplitter(axis), page(page), committed(std::move(committed)), review(std::move(review))
     {
         // Left and right in the shared tree, maps and placement reviews
         // name physical sides, not the reading order of this window.
@@ -324,15 +325,27 @@ public:
         setHandleWidth(dividerWidth);
     }
 private:
-    QSplitterHandle *createHandle() override { return new Seam(orientation(), this, page, committed); }
+    QSplitterHandle *createHandle() override
+    {
+        // A swap can make the previously hidden first handle the active seam.
+        auto *seam = new Seam(orientation(), this, page, committed);
+        auto *share = new QAction("Set divider share…", seam);
+        share->setObjectName("setDividerShare");
+        seam->addAction(share);
+        connect(share, &QAction::triggered, seam, [this, seam] {
+            if (seam->isVisible()) review(this);
+        });
+        return seam;
+    }
     QWidget *page;
-    const std::function<void(QSplitter *)> committed;
+    const std::function<void(QSplitter *)> committed, review;
 };
 } // namespace
 
-QSplitter *makeDivider(Qt::Orientation axis, QWidget *page, std::function<void(QSplitter *)> committed)
+QSplitter *makeDivider(Qt::Orientation axis, QWidget *page, std::function<void(QSplitter *)> committed,
+                       std::function<void(QSplitter *)> review)
 {
-    return new Divider(axis, page, std::move(committed));
+    return new Divider(axis, page, std::move(committed), std::move(review));
 }
 
 void moveDivider(QSplitter *branch, int percent)

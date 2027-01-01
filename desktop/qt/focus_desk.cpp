@@ -1,6 +1,7 @@
 #include "focus_desk.h"
 #include "agent_rail.h"
 #include "arrange.h"
+#include "divider_review.h"
 #include "announce.h"
 #include "visible_message.h"
 
@@ -485,7 +486,23 @@ void FocusDesk::revised()
 
 QSplitter *FocusDesk::divider(Qt::Orientation axis)
 {
-    return makeDivider(axis, this, [this](QSplitter *) { revised(); });
+    return makeDivider(axis, this, [this](QSplitter *) { revised(); },
+                       [this](QSplitter *split) { reviewShare(split, nullptr); });
+}
+
+void FocusDesk::reviewShare(QSplitter *pair, View *source)
+{
+    if (!isVisible() || QApplication::activeModalWidget() || !window()->isActiveWindow()) return;
+    auto *dialog = reviewFocusShare(this, tree->itemAt(0)->widget(), source, pair,
+        [this, cut = revision](const DividerSizes &proposed) {
+            if (revision != cut) return;
+            for (const auto &entry : proposed)
+                if (entry.split->sizes() != entry.sizes) entry.split->setSizes(entry.sizes);
+            revised();
+        });
+    connect(this, &FocusDesk::layoutChanged, dialog, [dialog] {
+        if (dialog->isVisible()) dialog->reject();
+    });
 }
 
 void FocusDesk::replace(QWidget *seat, QWidget *next)
@@ -577,8 +594,8 @@ void FocusDesk::arrange(View *source)
         source->detail->setFocus();
     });
     map->offer(turn, PlacementMap::Rotate);
-    auto *resize = menu->addAction("Resize pair…", this, [current, pair] {
-        if (current()) pair->handle(1)->setFocus();
+    auto *resize = menu->addAction("Resize pair…", this, [this, current, pair, source] {
+        if (current()) reviewShare(pair, source);
     });
     map->offer(resize, PlacementMap::Resize);
     auto *balance = menu->addAction("Balance all pairs", this, [this, current] {

@@ -971,7 +971,7 @@ public:
                     for (auto *pane : std::as_const(leaves))
                         if (changed->isAncestorOf(pane) && pane->isVisibleTo(this))
                             commitPaneDivider(pane);
-                });
+                }, [this](QSplitter *split) { reviewSizes(DividerMode::Share, split); });
             if (auto *parent = qobject_cast<QSplitter *>(leaf->parentWidget()))
                 parent->replaceWidget(parent->indexOf(leaf), split);
             else
@@ -981,13 +981,6 @@ public:
             split->insertWidget(targetFirst(side) ? 0 : 1, added);
             split->setProperty("targetFirst", targetFirst(side));
             split->setProperty("fork", fork);
-            auto *handle = split->handle(1);
-            auto *share = new QAction("Set divider share…", handle);
-            share->setObjectName("setDividerShare");
-            handle->addAction(share);
-            connect(share, &QAction::triggered, this, [this, split] {
-                if (split->handle(1)->isVisible()) reviewSizes(DividerMode::Share, split);
-            });
             dividers.insert(fork, split);
             connect(split, &QSplitter::splitterMoved, this, [this] { updateMap(); });
             added->show();

@@ -61,6 +61,7 @@ private:
     void moveView(View *source, View *target, const QString &side);
     void arrange(View *source);
     void rotate(QSplitter *pair);
+    void reviewShare(QSplitter *pair, View *source);
     QSplitter *divider(Qt::Orientation axis);
     void refresh();
     void confirmClear();

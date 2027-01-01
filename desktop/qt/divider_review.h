@@ -15,6 +15,8 @@ struct DividerSize {
 
 // Parent before descendant. Valid only for this projection of the tree.
 using DividerSizes = QList<DividerSize>;
+QDialog *reviewFocusShare(QWidget *desk, QWidget *root, QWidget *active, QSplitter *initial,
+                          std::function<void(const DividerSizes &)> apply);
 // Local grant generations, never included in the displayed proposal.
 using DividerFits = QHash<QWidget *, QString>;
 enum class DividerMode { Balance, Emphasize, Share };
