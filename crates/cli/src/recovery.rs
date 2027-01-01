@@ -196,7 +196,11 @@ pub(super) fn evidence(client: &mut Client, args: &[String]) -> io::Result<()> {
             Ok(result) => result,
             Err(reason) => return print_outcome(Outcome::Refused(reason)),
         };
-        // A slow file read must not publish against a superseded checkpoint.
+        // A repair can preserve both the project ID and the checkpoint.
+        // Recheck the catalog binding as well as the file and checkpoint.
+        if projects::resolve(client, id)? != project {
+            return print_outcome(Outcome::Refused(Refusal::Stale));
+        }
         return match client.request(request(key))? {
             Outcome::Interrupted(fresh) if fresh == record => print_private(&json!({
                 "instance":client.instance(), "evidence":record, "file":file

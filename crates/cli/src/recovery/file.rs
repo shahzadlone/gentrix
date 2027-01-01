@@ -14,10 +14,23 @@ const MAX_FILE: u64 = 16 << 20;
 struct Input {
     path: String,
     sha256: Option<String>,
+    #[serde(default, deserialize_with = "selected_root")]
+    root: Option<String>,
+}
+
+// A missing pin means a direct check by project ID. Never treat an explicit
+// null or empty path as permission to follow a repaired project elsewhere.
+fn selected_root<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let path = String::deserialize(d)?;
+    if !path.starts_with('/') || path.len() >= 4096 {
+        return Err(serde::de::Error::custom("invalid project root"));
+    }
+    Ok(Some(path))
 }
 
 pub(super) struct Check {
     path: CString,
+    root: Option<String>,
     expected: Option<String>,
 }
 
@@ -42,12 +55,11 @@ pub(super) fn request() -> Result<Check, Refusal> {
     if body.trim_ascii_start().first() != Some(&b'{') {
         return Err(Refusal::Invalid);
     }
-    let Input { path, sha256 } = serde_json::from_slice(&body).map_err(|_| Refusal::Invalid)?;
+    let Input { path, sha256, root } =
+        serde_json::from_slice(&body).map_err(|_| Refusal::Invalid)?;
     if path.len() >= 4096
         || path.split('/').any(|s| matches!(s, "" | "." | ".."))
-        || path.chars().any(|c| {
-            c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
+        || path.chars().any(project::files::display_control)
         || sha256
             .as_ref()
             .is_some_and(|s| s.len() != 64 || !s.bytes().all(|v| v.is_ascii_hexdigit()))
@@ -56,12 +68,16 @@ pub(super) fn request() -> Result<Check, Refusal> {
     }
     Ok(Check {
         path: CString::new(path).map_err(|_| Refusal::Invalid)?,
+        root,
         expected: sha256,
     })
 }
 
 impl Check {
     pub(super) fn observe(&self, project: &Project) -> Result<Observation, Refusal> {
+        if self.root.as_ref().is_some_and(|root| root != &project.root) {
+            return Err(Refusal::Stale);
+        }
         let root = project::pin(project).map_err(|_| Refusal::Stale)?;
         let target = Regular::pin(&root, &self.path)?;
         let before = &target.before;

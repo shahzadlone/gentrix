@@ -1000,7 +1000,15 @@ class Desktop(runtime.LocalDesk):
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([self.bin / 'gentrix-qt-test', '--recovery-file', digest], cwd=self.root, env=env, check=True, timeout=20)
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--recovery-file', digest], cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'repair-ready')
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        plan = json.loads(self.cli('project-repair', 'review', project, self.root / 'original', *guard))
+        self.cli('project-repair', 'apply', plan['review'], *guard, data=json.dumps(plan['request']).encode())
+        (self.root / 'repair-done').touch()
+        self.assertEqual(ui.wait(timeout=20), 0)
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], checkpoint)
         self.assertEqual(json.loads(self.cli('list')), [])
         self.assertFalse((self.root / 'original/unexpected').exists())

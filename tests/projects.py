@@ -2308,7 +2308,8 @@ done
         moved.rename(root)
         report = json.loads(self.cli(*earlier))
         self.assertEqual(report, data)
-        explicit = json.loads(self.cli(*earlier[:4], '--file', project, *earlier[4:], data=b'{"path":"private-file"}'))
+        explicit = json.loads(self.cli(*earlier[:4], '--file', project, *earlier[4:],
+                                       data=json.dumps(dict(path='private-file', root=data['root'])).encode()))
         self.assertEqual(explicit['file']['sha256'], hashlib.sha256(b'private-body').hexdigest())
         self.assertEqual(explicit['evidence'], data['evidence'])
         self.cli('recovery-review', *route[1:], *owner, failure='Stale')
@@ -2365,6 +2366,13 @@ done
         path = 'sub/' + file.name
         expected = dict(bytes=str(len(body)), modifiedUnixMs='1200123', sha256=reference, matches=True)
         self.assertEqual(observe(path, reference.upper()), expected)
+        pinned = dict(path=path, root=str(folder), sha256=reference)
+        self.assertEqual(observe(path, raw=json.dumps(pinned).encode()), expected)
+        for invalid in (None, '', 'adopted', False):
+            observe(path, error='Invalid', raw=json.dumps(dict(pinned, root=invalid)).encode())
+        for stale in (str(self.root), str(folder) + '/', str(folder) + '/.'):
+            observe(path, error='Stale', raw=json.dumps(dict(pinned, root=stale)).encode())
+        observe(path, error='Stale', raw=json.dumps(dict(pinned, root=str(self.root), path='missing')).encode())
         self.assertEqual(file.stat().st_atime_ns, 123000000000)
         self.assertEqual(observe(path), dict(expected, matches=None))
         self.assertEqual(observe(path, '0' * 64), dict(expected, matches=False))
@@ -2380,7 +2388,8 @@ done
         for entry in ('sub/alias', 'sub/hard', 'outside/secret', 'sub/fifo', 'sub'):
             observe(entry, error='Denied')
         observe('proc/version', error='Denied', location=system_job, root=system)
-        for entry in ('', str(file), '../secret', 'sub/../secret', 'sub//name', './sub/empty', 'name\n', 'v\u202e', 'a' * 4096):
+        for entry in ('', str(file), '../secret', 'sub/../secret', 'sub//name', './sub/empty', 'name\n',
+                      'v\u202e', 'v\u061c', 'v\u200e', 'v\u200f', 'a' * 4096):
             observe(entry, error='Invalid')
         for bad in ('', 'f' * 63, 'f' * 65, 'z' * 64):
             observe(path, bad, 'Invalid')

@@ -465,7 +465,7 @@ QStringList evidenceCommand(const QJsonObject &instance, const QJsonObject &key,
 class FileCheck final : public QDialog {
 public:
     FileCheck(QWidget *parent, const QJsonObject &owner, const QJsonObject &evidence, const QString &root, bool earlier)
-        : QDialog(parent), instance(owner), record(evidence), earlier(earlier)
+        : QDialog(parent), instance(owner), record(evidence), root(root), earlier(earlier)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -523,7 +523,7 @@ private:
         path->setReadOnly(true);
         expected->setReadOnly(true);
         result->setPlainText("Checking the saved task, project and selected file…");
-        QJsonObject request{{"path", path->text()}};
+        QJsonObject request{{"path", path->text()}, {"root", root}};
         if (!expected->text().isEmpty())
             request["sha256"] = expected->text();
         const auto args = evidenceCommand(instance, record["key"].toObject(), earlier, record["project"].toString());
@@ -554,6 +554,7 @@ private:
         }, QJsonDocument(request).toJson(QJsonDocument::Compact));
     }
     const QJsonObject instance, record;
+    const QString root;
     const bool earlier;
     QLineEdit *path = new QLineEdit, *expected = new QLineEdit;
     QPlainTextEdit *result = new QPlainTextEdit;
