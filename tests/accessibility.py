@@ -69,6 +69,21 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
             self.assertEqual(self.cli('capture', pane).strip(), 'ready')
             self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_search_focus_tracks_duplicate_tasks_and_announces_a_moved_choice(self):
+        source = self.cli('open', '--', '/bin/cat')
+        group = self.cli('space-new', 'Group')
+        twins = [self.cli('open', '--space', group, '--purpose', 'Twin', '--', '/bin/cat') for _ in range(2)]
+        locations = [json.loads(self.cli('address', p)) for p in twins]
+        original = [self.status(p)['grants'] for p in twins]
+        destination = self.cli('space-new', 'Other')
+        self.run_reader('search', source, json.dumps(locations), destination)
+        self.assertEqual(self.cli('capture', source), 'ab')
+        self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
+        for pane, grants, space in zip(twins, original, (group, destination), strict=True):
+            self.assertEqual(self.cli('capture', pane), '')
+            self.assertEqual(self.status(pane)['grants'], grants)
+            self.assertEqual(json.loads(self.cli('address', pane))['space'], space)
+
     def test_large_map_announces_the_selected_duplicate_after_filter_and_return(self):
         source = self.cli('open', '--', '/bin/cat')
         path = self.root / 'library.json'
@@ -201,6 +216,81 @@ def capture_desktop(screen, suffix):
         area = screen.root.get_geometry()
         pixels = screen.root.get_image(0, 0, area.width, area.height, X.ZPixmap, 0xffffffff)
         Image.frombytes('RGB', (area.width, area.height), pixels.data, 'raw', 'BGRX').save(capture + suffix)
+
+
+def search_journey(screen, desk, bus, events, binary, source, locations, destination):
+    from Xlib import X
+    from input.probe import type_keys
+    from observer import prop, read_node, scan
+
+    terminal = wait_for(lambda: next((a for a, n in scan(bus)[0].items()
+                        if n.name == 'Terminal ' + source and n.focused), None), 'initial terminal')
+    wait_for(lambda: 'Input enabled' in prop(read_node(bus, terminal).obj, 'Accessible', 'Description'), 'writer grant')
+    type_keys(screen, ['a'])
+    wait_for(lambda: 'a' in read_node(bus, terminal).text, 'original input')
+    type_keys(screen, ['Control_L+Shift_L+p'])
+    focus_window(screen, 'Search · Local')
+    query = wait_for(lambda: next((a for a, n in scan(bus)[0].items()
+                     if n.name == 'Search local tasks and spaces' and n.focused), None), 'focused search field')
+    type_keys(screen, [*'twin'])
+    wait_for(lambda: 'Result 1 of 2' in prop(read_node(bus, query).obj, 'Accessible', 'Description'), 'first preview')
+
+    def choose(key, position):
+        events.drain()
+        type_keys(screen, [key])
+        def focused():
+            for address, kind in events.drain():
+                if kind == 'focused':
+                    node = read_node(bus, address)
+                    if node.name == 'Twin':
+                        return node
+        cell = wait_for(focused, (key, 'search cell focus', position))
+        assert cell.selected and cell.focused and cell.showing, cell
+        detail = prop(cell.obj, 'Accessible', 'Description')
+        expected = locations[position - 1]
+        assert detail.startswith(f'Result {position} of 2 · Local · Group · Open'), detail
+        for value in (expected['space'], expected['tab'], 'task:' + expected['task'], expected['target']['pane']):
+            assert value in detail, (value, detail)
+        tree = bus.get_object(*prop(cell.obj, 'Accessible', 'Parent'), introspect=False)
+        assert prop(tree, 'Table', 'NRows') == 2
+        return tree
+
+    choose('Down', 1)
+    type_keys(screen, ['Up'])
+    wait_for(lambda: read_node(bus, query).focused, 'return to search field')
+    type_keys(screen, ['Control_L+a', *'label', 'Shift_L+semicolon', 'Shift_L+t', *'win'])
+    wait_for(lambda: read_node(bus, query).text == 'label:Twin' and
+             'No destination selected' in prop(read_node(bus, query).obj, 'Accessible', 'Description'), 'explicit choice required')
+    choose('Down', 1)
+    tree = choose('End', 2)
+    capture_desktop(screen, '.search.png')
+    # Move only the selected twin from another client. The dialog remains
+    # focused; the former row number must not authorize the new location.
+    def cli(*args):
+        return json.loads(sp.check_output([Path(binary).with_name('gentrix'), *args], timeout=4))
+    moving = locations[1]
+    plan = cli('move-review', moving['tab'], moving['tabRevision'], destination)
+    cli('move', moving['tab'], moving['tabRevision'], moving['space'], destination, plan['layout'])
+    events.drain()
+    type_keys(screen, ['F5'])
+    def loss():
+        events.drain()
+        return events.announcements
+    (label, message), = wait_for(loss, 'lost choice announcement')
+    assert message == 'Previous destination unavailable · No replacement selected.', message
+    assert read_node(bus, label).name == message
+    assert prop(tree, 'Table', 'NSelectedRows') == 0
+    assert not read_node(bus, terminal).focused
+    capture_desktop(screen, '.search-lost.png')
+    type_keys(screen, ['Return'])
+    choose('Home', 1)
+    assert events.announcements == [(label, message)]
+    type_keys(screen, ['Escape'])
+    desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+    screen.conn.sync()
+    wait_for(lambda: read_node(bus, terminal).focused, 'returned terminal')
+    type_keys(screen, ['b'])
+    wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
 
 
 def map_journey(screen, desk, bus, events, source):
@@ -555,6 +645,8 @@ def reader(binary, journey, source, tab=None, other=None):
             window = focus_window(screen, 'Gentrix · ')
             window.configure(width=1340, height=800)
             screen.conn.sync()
+            if journey == 'search':
+                return search_journey(screen, window, bus, events, binary, source, json.loads(tab), other)
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
             if journey in ('park', 'end'):

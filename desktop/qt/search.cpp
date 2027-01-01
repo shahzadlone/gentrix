@@ -969,10 +969,22 @@ private:
         if (object == query && key->key() == Qt::Key_Down && !key->modifiers()) {
             auto *item = rows->currentItem() ? rows->currentItem() : rows->topLevelItem(0);
             if (item && !item->isHidden()) {
+                // Qt announces a current-index change only while the view
+                // has focus. A choice already previewed has no index change.
+                const bool current = rows->currentItem() == item;
+                rows->setFocus();
                 if (!item->isSelected())
                     rows->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
                 rows->scrollToItem(item);
-                rows->setFocus();
+                if (current && rows->hasFocus() && QAccessible::isActive()) {
+                    auto *tree = QAccessible::queryAccessibleInterface(rows);
+                    auto *table = tree ? tree->tableInterface() : nullptr;
+                    const int number = static_cast<Destination *>(item)->number;
+                    if (auto *cell = table ? table->cellAt(number - 1, 0) : nullptr) {
+                        QAccessibleEvent focused(cell, QAccessible::Focus);
+                        QAccessible::updateAccessibility(&focused);
+                    }
+                }
                 return true;
             }
         }
