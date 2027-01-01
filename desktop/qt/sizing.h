@@ -28,6 +28,8 @@ public:
 
 private:
     enum class Pending { None, Grant, Resize, Release };
+    class ViewerFit;
+    bool canFitViewers() const;
     bool available() const;
     void openDialog();
     void createDialog();
@@ -71,5 +73,5 @@ private:
     QLabel *actual, *hint, *status;
     QSpinBox *columns, *rows;
     QCheckBox *follow;
-    QPushButton *request, *fit, *apply, *release, *closeButton;
+    QPushButton *request, *fit, *fitViewers, *apply, *release, *closeButton;
 };

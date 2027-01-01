@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QApplication>
+#include <QMap>
 #include <QPointer>
 #include <QStringList>
 #include <QWidget>
@@ -17,3 +18,5 @@ struct OpenViewer {
     QString display;
 };
 QList<OpenViewer> openViewers(const Ticket &selection, const QWidgetList &windows = QApplication::topLevelWidgets());
+// One capacity per numbered, visible live reader in this application.
+QMap<quint64, QSize> viewerCapacities(const QJsonObject &target);

@@ -1,4 +1,8 @@
 #include "colors.h"
+#include "announce.h"
+#include "desk.h"
+#include "list_activation.h"
+#include "terminal_controls.h"
 #include "sizing.h"
 #include "typography.h"
 
@@ -10,6 +14,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
@@ -34,6 +39,12 @@ bool supported(QSize size)
            && size.width() * size.height() <= MaxCells;
 }
 
+QSize boundedGrid(QSize cells)
+{
+    const int cols = qBound(1, cells.width(), MaxColumns);
+    return {cols, qBound(1, cells.height(), qMin(MaxRows, MaxCells / cols))};
+}
+
 QString dimensions(QSize size)
 {
     return QString("%1 × %2").arg(size.width()).arg(size.height());
@@ -47,6 +58,140 @@ bool decimal(const QString &text)
 }
 
 } // namespace
+
+// A one-shot proposal, never a subscription to spectator geometry. Only
+// the window already holding the size channel may issue the resize.
+class SizeControl::ViewerFit final : public QDialog {
+public:
+    explicit ViewerFit(SizeControl *control)
+        : QDialog(control->dialog), owner(control), generation(owner->generation), grid(owner->confirmed),
+          target(terminalControlScope(owner->view)["target"].toObject()), local(capacity()), viewers(viewerCapacities(target))
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setObjectName("viewerFit");
+        setWindowTitle("Fit selected viewers · Local");
+        resize(510, 385);
+        auto *box = new QVBoxLayout(this);
+        auto note = [box](const QString &text) {
+            auto *label = new QLabel(text);
+            label->setWordWrap(true);
+            label->setTextFormat(Qt::PlainText);
+            box->addWidget(label);
+            return label;
+        };
+        note("Pane " + owner->pane + "\nCurrent grid " + dimensions(grid) + " · This view fits about " + dimensions(local));
+        note("Choose live read-only windows in this app. Minimized, offline and Review windows are excluded. "
+             "Use the fewest columns and rows across this view and the checked viewers.");
+        rows->setObjectName("fitParticipants");
+        rows->setAccessibleName("Participating viewers and estimated columns by rows");
+        rows->setSelectionMode(QAbstractItemView::NoSelection);
+        box->addWidget(rows, 1);
+        for (auto it = viewers.cbegin(); it != viewers.cend(); ++it) {
+            auto *row = new QListWidgetItem(QString("Viewer %1 · %2").arg(it.key()).arg(dimensions(it.value())), rows);
+            row->setData(Qt::UserRole, it.key());
+            row->setCheckState(Qt::Unchecked);
+        }
+        preview = note({});
+        preview->setObjectName("viewerFitPreview");
+        note("This resizes the terminal for everyone once. Later viewer changes do not resize it or grant control.");
+        auto *bar = new QHBoxLayout;
+        bar->addStretch();
+        auto *cancel = new QPushButton("Cancel");
+        cancel->setDefault(true);
+        bar->addWidget(cancel);
+        apply->setObjectName("applyViewerFit");
+        apply->setAutoDefault(false);
+        bar->addWidget(apply);
+        box->addLayout(bar);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        connect(rows, &QListWidget::itemChanged, this, [this] { project(); });
+        activation.bind(apply, [this] { confirm(); });
+        project();
+        open();
+        if (rows->count()) {
+            rows->setCurrentRow(0);
+            rows->setFocus();
+        }
+    }
+
+private:
+    QSize capacity() const
+    {
+        return textCapacity(*owner->screen, owner->screen->font());
+    }
+
+    void project()
+    {
+        activation.cancel();
+        auto cells = local;
+        selected.clear();
+        for (int i = 0; i < rows->count(); ++i) {
+            auto *row = rows->item(i);
+            if (row->checkState() != Qt::Checked) continue;
+            const auto id = row->data(Qt::UserRole).toULongLong();
+            selected << id;
+            cells = cells.boundedTo(viewers.value(id));
+        }
+        proposed = boundedGrid(cells);
+        QString text;
+        if (viewers.isEmpty()) text = "No eligible viewers. Open a live reader with View in new window.";
+        else if (selected.isEmpty()) text = "Check at least one viewer. Space toggles the focused row.";
+        else if (cells.isEmpty()) text = "Enlarge this pane to fit at least one cell.";
+        else {
+            text = QString("%1 selected · Shared grid %2").arg(selected.size()).arg(dimensions(proposed));
+            if (proposed != cells) text += " · Limited by terminal capacity";
+            if (proposed == grid) text += " · Already fits";
+        }
+        preview->setText(text);
+        apply->setAccessibleDescription(text);
+        apply->setEnabled(!selected.isEmpty() && !cells.isEmpty() && proposed != grid);
+        announce(preview, text);
+    }
+
+    bool current() const
+    {
+        if (!owner->canFitViewers() || owner->generation != generation || owner->confirmed != grid ||
+            capacity() != local || terminalControlScope(owner->view)["target"] != target) return false;
+        const auto live = viewerCapacities(target);
+        for (const auto id : selected)
+            if (live.value(id) != viewers.value(id)) return false;
+        return true;
+    }
+
+    void confirm()
+    {
+        if (!current()) {
+            rows->setEnabled(false);
+            apply->setEnabled(false);
+            preview->setText("A selected view or size control changed. Close and review again. No resize sent.");
+            announce(preview, preview->text());
+            return;
+        }
+        if (!acceptLayer(this, owner->dialog) || !current()) return;
+        owner->choose(proposed);
+        owner->submit(proposed);
+    }
+
+    SizeControl *const owner;
+    const QString generation;
+    const QSize grid;
+    const QJsonObject target;
+    const QSize local;
+    const QMap<quint64, QSize> viewers;
+    QList<quint64> selected;
+    QSize proposed;
+    ButtonActivation activation{this};
+    QListWidget *rows = new QListWidget;
+    QPushButton *apply = new QPushButton("Apply resize");
+    QLabel *preview;
+};
+
+bool SizeControl::canFitViewers() const
+{
+    return available() && controlling() && !held && pending == Pending::None && grid == confirmed &&
+           !follow->isChecked() && screen->isVisible() && !screen->window()->isMinimized();
+}
 
 SizeControl::SizeControl(QPlainTextEdit *screen, const QString &pane, bool observer)
     : QToolButton(screen->parentWidget()), screen(screen), pane(pane), observer(observer)
@@ -266,6 +411,9 @@ void SizeControl::createDialog()
     release = button("sizeRelease", "Release control");
     ownership->addWidget(request);
     ownership->addWidget(release);
+    fitViewers = button("sizeFitViewers", "Fit viewers…");
+    fitViewers->setToolTip("Control size here and turn off automatic divider fitting to review a one-time shared size.");
+    ownership->addWidget(fitViewers);
     ownership->addStretch();
     box->addLayout(ownership);
     auto *choice = new QHBoxLayout;
@@ -309,6 +457,9 @@ void SizeControl::createDialog()
     connect(columns, &QSpinBox::valueChanged, this, &SizeControl::updateChoice);
     connect(rows, &QSpinBox::valueChanged, this, &SizeControl::updateChoice);
     connect(fit, &QPushButton::clicked, this, [this] { choose(estimate()); });
+    connect(fitViewers, &QPushButton::clicked, this, [this] {
+        if (canFitViewers() && QApplication::activeModalWidget() == dialog) new ViewerFit(this);
+    });
     connect(apply, &QPushButton::clicked, this, [this] { submit({columns->value(), rows->value()}); });
     connect(follow, &QCheckBox::clicked, this, &SizeControl::refresh);
     connect(closeButton, &QPushButton::clicked, dialog, &QDialog::accept);
@@ -363,6 +514,7 @@ void SizeControl::refresh()
     rows->setEnabled(editable);
     fit->setEnabled(editable && screen->viewport()->isVisible());
     follow->setEnabled(editable && controlling());
+    fitViewers->setEnabled(canFitViewers());
     updateChoice();
 }
 
@@ -384,10 +536,7 @@ void SizeControl::choose(QSize size)
 
 QSize SizeControl::estimate() const
 {
-    const auto cells = textCapacity(*screen, screen->font());
-    const int cols = qBound(1, cells.width(), MaxColumns);
-    const int lines = qBound(1, cells.height(), qMin(MaxRows, MaxCells / cols));
-    return {cols, lines};
+    return boundedGrid(textCapacity(*screen, screen->font()));
 }
 
 void SizeControl::commitDivider()

@@ -1163,6 +1163,35 @@ os.write(1, b'\r\nconfirmed')
         self.assertEqual((config / 'gentrix/gentrix.toml').read_text(),
                          "schema=1\n[appearance]\nsize=18\n[navigation]\ntabs='detailed_maps'\n")
 
+    def test_smallest_viewer_fit_is_a_single_controller_resize_with_explicit_live_participants(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, signal, tty
+tty.setraw(0)
+def resized(*_):
+    cols, rows = os.get_terminal_size(0)
+    with open('sizes', 'a') as log:
+        print(cols, rows, file=log)
+    os.write(1, f'\r\nwinch {cols}x{rows}'.encode())
+signal.signal(signal.SIGWINCH, resized)
+os.write(1, b'ready')
+while True:
+    signal.pause()
+''')
+        other = self.cli('open', '--', '/bin/cat')
+        before = self.status(other)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--viewer-sizing', self.cli('address', pane), self.cli('address', other)],
+               env=env, cwd=self.root, check=True, timeout=35)
+        changed, = (self.root / 'sizes').read_text().splitlines()
+        cols, rows = map(int, changed.split())
+        final = self.status(pane)
+        self.assertEqual(final['size'], dict(cols=cols, rows=rows))
+        self.assertEqual(final['grants']['size'], dict(generation='1', owner=None))
+        self.assertEqual(final['grants']['writer']['generation'], '1')
+        self.assertEqual(self.status(other)['grants'], before['grants'])
+
     def test_independent_size_control_and_committed_divider(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, signal, tty

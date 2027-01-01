@@ -1259,3 +1259,15 @@ QList<OpenViewer> openViewers(const Ticket &selection, const QWidgetList &window
     std::sort(results.begin(), results.end(), [](const auto &a, const auto &b) { return a.number < b.number; });
     return results;
 }
+
+QMap<quint64, QSize> viewerCapacities(const QJsonObject &target)
+{
+    QMap<quint64, QSize> sizes;
+    for (auto *window : QApplication::topLevelWidgets()) {
+        auto *desk = dynamic_cast<Desk *>(window);
+        if (!desk || !desk->viewerNumber || !desk->viewerPane || !desk->isVisible() || desk->isMinimized()) continue;
+        const auto cells = observerCapacity(desk->viewerPane, target);
+        if (!cells.isEmpty()) sizes.insert(desk->viewerNumber, cells);
+    }
+    return sizes;
+}

@@ -15,6 +15,7 @@
 #include "recovery.h"
 #include "selection.h"
 #include "sizing.h"
+#include "typography.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -346,6 +347,13 @@ public:
         const auto state = frame.state == GX_ERROR ? "Offline" : !frame.state ? "Reconnecting" :
             review->isChecked() ? "Review" : frame.state == GX_FINISHED ? "Finished" : "Read-only";
         return QString("%1 · Frame %2").arg(state).arg(*shown);
+    }
+
+    QSize capacityFor(const QJsonObject &target) const
+    {
+        if (!observer || !shown || frame.state != GX_VIEW || !isVisible() || review->isChecked() || !matches(target))
+            return {};
+        return textCapacity(*this, font());
     }
 
     QJsonValue localControls(const QJsonObject &target) const
@@ -2218,6 +2226,11 @@ void watchMinimizedPane(QWidget *pane, QAction *restore)
 QString observerDisplay(QWidget *pane, const QJsonObject &target)
 {
     return static_cast<Terminal *>(pane->focusProxy())->displayFor(target);
+}
+
+QSize observerCapacity(QWidget *pane, const QJsonObject &target)
+{
+    return static_cast<Terminal *>(pane->focusProxy())->capacityFor(target);
 }
 
 QJsonValue localPaneControls(QWidget *pane, const QJsonObject &target)

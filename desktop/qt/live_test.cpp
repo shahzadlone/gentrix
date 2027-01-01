@@ -4767,6 +4767,137 @@ private slots:
         QTRY_VERIFY(term->toPlainText().contains("confirmed"));
     }
 
+    void viewerSizing()
+    {
+        auto pin = [](const QString &json) {
+            const auto loc = QJsonDocument::fromJson(json.toUtf8()).object();
+            return Ticket{loc["space"].toString(), loc["tab"].toString(), loc["task"].toString(),
+                          loc["target"].toObject(), loc["tabRevision"].toString()};
+        };
+        const auto original = pin(panes[1]), unrelated = pin(panes[2]);
+        auto desk = makeDesk({original.pane()}, false);
+        desk->resize(1460, 890);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *writer = desk->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(writer->testAttribute(Qt::WA_InputMethodEnabled) && writer->toPlainText().contains("ready"));
+        openObserver(unrelated);
+        QTRY_COMPARE(openViewers(unrelated).size(), 1);
+        for (int n = 1; n <= 4; ++n) {
+            openObserver(original);
+            QTRY_COMPARE(openViewers(original).size(), n);
+        }
+        const auto readers = openViewers(original);
+        const auto narrow = readers[0].window, shortView = readers[1].window, held = readers[2].window;
+        narrow->resize(590, 780);
+        shortView->resize(1300, 385);
+        held->resize(530, 310);
+        readers[3].window->showMinimized();
+        auto *frozen = held->findChild<QPlainTextEdit *>();
+        frozen->setTextCursor(frozen->document()->find("ready"));
+        QTRY_VERIFY(openViewers(original)[2].display.contains("Review"));
+        auto *size = desk->findChild<QToolButton *>("sizeControl");
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        size->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        auto *fit = dialog->findChild<QPushButton *>("sizeFitViewers");
+        QVERIFY(fit && !fit->isEnabled());
+        dialog->findChild<QPushButton *>("sizeRequest")->click();
+        QTRY_VERIFY(fit->isEnabled());
+        auto *follow = dialog->findChild<QCheckBox *>("sizeFollow");
+        follow->click();
+        QVERIFY(!fit->isEnabled());
+        follow->click();
+        QWidget *review = nullptr;
+        QListWidget *rows = nullptr;
+        QPushButton *apply = nullptr;
+        QLabel *preview = nullptr;
+        auto start = [&] {
+            fit->click();
+            review = QApplication::activeModalWidget();
+            QVERIFY(review && review->objectName() == "viewerFit");
+            rows = review->findChild<QListWidget *>("fitParticipants");
+            apply = review->findChild<QPushButton *>("applyViewerFit");
+            preview = review->findChild<QLabel *>("viewerFitPreview");
+            QVERIFY(rows && apply && preview && !apply->isEnabled());
+            QCOMPARE(rows->count(), 2);
+            for (int i : {0, 1}) {
+                QCOMPARE(rows->item(i)->checkState(), Qt::Unchecked);
+                QVERIFY(rows->item(i)->text().startsWith(QString("Viewer %1 · ").arg(readers[i].number)));
+            }
+            QTRY_VERIFY(rows->hasFocus());
+            QTest::keyClick(rows, Qt::Key_Space);
+            QVERIFY(apply->isEnabled());
+        };
+        auto refused = [&] {
+            apply->click();
+            QVERIFY(!apply->isEnabled() && preview->text().contains("No resize sent"));
+            QVERIFY(!QFile::exists("sizes"));
+            QTest::keyClick(review, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        };
+        start();
+        QTest::mousePress(apply, Qt::LeftButton);
+        rows->item(1)->setCheckState(Qt::Checked);
+        rows->item(1)->setCheckState(Qt::Unchecked);
+        QTest::mouseRelease(apply, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), review);
+        narrow->resize(700, 780);
+        refused();
+        start();
+        narrow->close();
+        QTRY_VERIFY(!narrow);
+        refused();
+        readers[3].window->showNormal();
+        readers[3].window->resize(630, 785);
+        fit->click();
+        review = QApplication::activeModalWidget();
+        rows = review->findChild<QListWidget *>("fitParticipants");
+        apply = review->findChild<QPushButton *>("applyViewerFit");
+        preview = review->findChild<QLabel *>("viewerFitPreview");
+        QVERIFY(rows && apply && preview && !apply->isEnabled());
+        QCOMPARE(rows->count(), 2);
+        QVERIFY(rows->item(1)->text().startsWith(QString("Viewer %1 · ").arg(readers[3].number)));
+        const auto capacity = [rows](int row) {
+            const auto text = rows->item(row)->text().section(" · ", 1);
+            return QSize(text.section(" × ", 0, 0).toInt(), text.section(" × ", 1).toInt());
+        };
+        const auto a = capacity(0), b = capacity(1);
+        QVERIFY(a.width() > b.width() && a.height() < b.height());
+        const auto shared = a.boundedTo(b);
+        rows->item(0)->setCheckState(Qt::Checked);
+        rows->item(1)->setCheckState(Qt::Checked);
+        QVERIFY(preview->text().contains(QString("Shared grid %1 × %2").arg(shared.width()).arg(shared.height())));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".viewer-fit.png", "PNG"));
+        apply->setFocus();
+        QTest::keyClick(apply, Qt::Key_Space);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        QTRY_VERIFY(dialog->findChild<QLabel *>("sizeStatus")->text().contains("Resize applied"));
+        QTRY_VERIFY(writer->toPlainText().contains(QString("winch %1x%2").arg(shared.width()).arg(shared.height())));
+        QCOMPARE(frozen->textCursor().selectedText(), "ready");
+        QVERIFY(!frozen->toPlainText().contains("winch"));
+        dialog->findChild<QPushButton *>("sizeClose")->click();
+        shortView->resize(600, 600);
+        shortView->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(shortView));
+        shortView->findChild<QToolButton *>("sizeControl")->click();
+        auto *readerSize = QApplication::activeModalWidget();
+        QVERIFY(readerSize && !readerSize->findChild<QPushButton *>("sizeFitViewers")->isEnabled());
+        readerSize->findChild<QSpinBox *>("viewTextSize")->setValue(35);
+        QTest::keyClick(readerSize, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        size->click();
+        dialog->findChild<QPushButton *>("sizeRelease")->click();
+        QTRY_VERIFY(dialog->findChild<QPushButton *>("sizeRequest")->isEnabled());
+        QCOMPARE(writer->document()->blockCount(), shared.height());
+        for (const auto &view : openViewers(original)) view.window->close();
+        openViewers(unrelated).first().window->close();
+    }
+
     void independentSizing()
     {
         auto editor = makeDesk({panes.first()}, false);
@@ -30315,6 +30446,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "acknowledgePaste"});
     if (test.panes.size() == 3 && test.panes.first() == "--controls")
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalOwnership"});
+    if (test.panes.size() == 3 && test.panes.first() == "--viewer-sizing")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "viewerSizing"});
     if (test.panes.size() == 3 && test.panes.first() == "--sizing") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "independentSizing"});

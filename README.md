@@ -1281,6 +1281,8 @@ In the same dialog, **Text in this view** changes just this pane’s text (8–6
 
 **Fit text** estimates a text size for the displayed columns and rows in the current viewport. In Review it uses the held screen, even if another window resized the live grid. If even 8 px won't fit, enlarge the pane. This is a one-time local zoom, not automatic fitting. **Fit pane** does the opposite: it proposes a new shared grid for the current text size.
 
+To size the shared grid for several readers, take size control, leave automatic divider fitting off and choose **Fit viewers…**. Check the numbered windows to include. Only live **View in new window** readers of this terminal in this app are eligible, outside Review and not minimized. **Apply resize** uses the smallest column and row counts across this view and the checked readers, subject to terminal limits. A closed viewer or changed fit requires a new review. Resizing or zooming a viewer later has no effect on the shared grid.
+
 Press `F6`, then `Z` on the tab to zoom its active pane in this window. The maps still show the full layout. Repeat to restore it, or press Escape in the zoomed terminal. Escape cancels composition or exits Review first. When there’s nothing to dismiss it goes to the foreground program.
 
 When a screen disappears or the usable display area shrinks, Gentrix fits normal windows and open dialogs back into view, down to their minimum size. A window that still fits stays put. The window manager handles maximized and full-screen windows; Wayland controls placement. Display changes do not request a PTY resize.
