@@ -3675,6 +3675,65 @@ private slots:
         QTest::keyClick(dialog, Qt::Key_Escape);
     }
 
+    void smartLabels()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1150, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *row = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(row->count(), 2);
+        auto *tab = qobject_cast<QPushButton *>(row->itemAt(0)->widget());
+        auto *other = qobject_cast<QPushButton *>(row->itemAt(1)->widget());
+        auto *term = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        const auto id = tabId(tab), suffix = " · " + id.left(6);
+        QTRY_VERIFY(term->hasFocus() && term->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_COMPARE(tab->text(), "App · Build && Test" + suffix);
+        QVERIFY(tab->shortcut().isEmpty());
+        const auto advance = [&](const QString &key, const QString &raw, const QString &shown) {
+            QVERIFY(term->hasFocus() && tab->isChecked());
+            QTest::keyClicks(term, key);
+            QTRY_COMPARE(term->windowTitle(), raw);
+            QTRY_COMPARE(tab->accessibleName(), shown + suffix);
+            QCOMPARE(tab->text(), QString(shown).replace('&', "&&") + suffix);
+            QCOMPARE(tabId(tab), id);
+        };
+        advance("a", "⠙ Build & Test", "App · Build & Test");
+        // Wait for the coalesced title update before opening the chooser.
+        QTest::keyClick(term, Qt::Key_F6);
+        QTRY_VERIFY(tab->hasFocus());
+        QTRY_VERIFY(static_cast<TabButton *>(tab)->fullTitle().startsWith("App · ⠙ Build & Test"));
+        QTest::keyClick(tab, Qt::Key_M);
+        auto *list = desk->findChild<QListWidget *>("moreTabsList");
+        QTRY_VERIFY(list && list->hasFocus());
+        QCOMPARE(list->item(0)->text(), "Current · App · ⠙ Build & Test" + suffix + " · Tab 1 of 2");
+        QCOMPARE(list->item(0)->data(Qt::UserRole).toString(), id);
+        QTest::keyClick(list, Qt::Key_Escape);
+        if (tab->hasFocus()) QTest::keyClick(tab, Qt::Key_Escape);
+        QTRY_VERIFY(term->hasFocus());
+        advance("b", "host@lab:~", "Terminal");
+        QCOMPARE(other->text(), "Terminal · " + tabId(other).left(6));
+        QVERIFY(other->text() != tab->text());
+        advance("c", "~/private", "Terminal");
+        advance("d", "Bash", "Terminal");
+        advance("e", "⠙⠕", "App · ⠙⠕");
+        advance("f", "⠋ Done", "App · Done");
+        QTest::keyClick(term, Qt::Key_F6);
+        QTest::keyClick(tab, Qt::Key_F2);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *name = QApplication::activeModalWidget()->findChild<QLineEdit *>("tabName");
+        QCOMPARE(name->selectedText(), "⠋ Done");
+        name->setText("App · ⠋ Done");
+        QTest::keyClick(name, Qt::Key_Return);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_COMPARE(tab->text(), "App · ⠋ Done" + suffix);
+        QVERIFY(tab->accessibleDescription().contains("Fixed name"));
+        term->setFocus();
+        QTest::keyClicks(term, "g");
+        QTRY_VERIFY(term->toPlainText().contains("done"));
+    }
+
     void quietChrome()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -3829,6 +3888,11 @@ private slots:
         dialog->findChild<QSpinBox *>("tabText")->setValue(120);
         auto *labels = dialog->findChild<QComboBox *>("tabLabels");
         auto *order = dialog->findChild<QListWidget *>("statusOrder");
+        auto *sample = dialog->findChild<QWidget *>("tabDisplaySample");
+        QVERIFY(sample->accessibleDescription().contains("user@host:~"));
+        labels->setCurrentIndex(labels->findData("smart"));
+        QVERIFY(sample->accessibleDescription().contains("App · Build · a123bc, Terminal · 91eab5"));
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".smart-labels.png", "PNG"));
         labels->setCurrentIndex(labels->findData("position"));
         QVERIFY(dialog->findChild<QLabel *>("tabStatusOff")->isVisible());
         for (int i = 0; i < order->count(); ++i) {
@@ -28616,6 +28680,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "workspaceSettings"});
     if (test.panes.size() == 2 && test.panes.first() == "--recovery-editor")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryEditor"});
+    if (test.panes.size() == 2 && test.panes.first() == "--smart-labels")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "smartLabels"});
     if (test.panes.size() == 2 && test.panes.first() == "--quiet-chrome")
         return QTest::qExec(&test, QStringList{app.applicationName(), "quietChrome"});
     if (test.panes.size() == 2 && test.panes.first() == "--tab-editor")

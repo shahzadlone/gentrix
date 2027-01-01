@@ -73,6 +73,31 @@ private:
     bool composing = false;
 };
 
+// Presentation only. Keep the original program title for inspection,
+// search and renaming. Never infer a program identity from guest text.
+inline QString programLabel(QStringView title, bool smart)
+{
+    if (smart) {
+        // Only a separate leading activity token, not prose or Braille words.
+        constexpr auto frames = u"⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◐◓◑◒";
+        if (!title.isEmpty() && (title.size() == 1 || title.at(1).isSpace()) && QStringView(frames).contains(title.front()))
+            title = title.sliced(1).trimmed();
+        if (title.startsWith(u'/') || title.startsWith(u"~/") || title.startsWith(u"./") || title.startsWith(u"../") ||
+            title.contains(u'@') || title == u"~") return "Terminal";
+        for (auto generic : {u"bash", u"zsh", u"fish", u"sh", u"shell", u"terminal"})
+            if (!title.compare(generic, Qt::CaseInsensitive)) return "Terminal";
+    }
+    return title.isEmpty() ? QString("Terminal") : QStringLiteral("App · ") + title;
+}
+
+// Once the state suffix no longer fits, spend the remaining space on
+// the stable address before the name. The preview uses the same rule.
+inline QString shortTabLabel(const QFontMetrics &metrics, const QString &name, const QString &address, int available)
+{
+    const auto title = metrics.elidedText(name, Qt::ElideRight, qMax(0, available));
+    return title.isEmpty() ? address.right(6) : title + address;
+}
+
 // The title follows the chosen tab identity. Shortcuts follow the visible
 // position. Never put a binding in QPushButton::shortcut or resize on Alt.
 class TabButton final : public QPushButton {
@@ -115,16 +140,19 @@ public:
     // reviews must always use the original title and short stable ID.
     QString fullTitle() const
     {
-        return name.isEmpty() ? text() : name + " · " + id.left(6) + suffix;
+        if (name.isEmpty()) return text();
+        return (reported ? programLabel(source, false) : source) + " · " + id.left(6) + suffix;
     }
 
-    void setTitle(const QString &title, const QString &state)
+    void setTitle(const QString &title, bool live, const QString &state)
     {
-        if (name == title && suffix == state)
-            return;
-        name = title;
+        if (source == title && reported == live && suffix == state && !name.isEmpty()) return;
+        source = title;
+        reported = live;
+        const auto display = reported ? programLabel(source, mode == "smart") : source;
+        if (name == display && suffix == state) return;
+        name = display;
         suffix = state;
-        setAccessibleName(fullTitle());
         updateLabel();
     }
 
@@ -167,6 +195,7 @@ public:
         even = stretch;
         setFont(font);
         mode = labels;
+        if (reported) name = programLabel(source, mode == "smart");
         updateLabel();
         setSizePolicy(rail ? QSizePolicy::Ignored : even ? QSizePolicy::Expanding : QSizePolicy::Fixed,
                       QSizePolicy::Fixed);
@@ -195,7 +224,7 @@ protected:
             // the painted label yields space to the rail and to other tabs.
             int room = width() - 34;
             const auto metrics = fontMetrics();
-            const bool identity = overlay.isEmpty() && mode == "full" && !name.isEmpty();
+            const bool identity = overlay.isEmpty() && showId() && !name.isEmpty();
             const auto address = identity ? " · " + id.left(6) : QString();
             const int reserved = identity ? metrics.horizontalAdvance(address) : 0;
             if (!overlay.isEmpty() || room < option.iconSize.width() + 4 + qMax(70, reserved + 44))
@@ -206,8 +235,7 @@ protected:
             if (identity && metrics.horizontalAdvance(label) > room) {
                 // Keep same-named tasks distinguishable. The full title and
                 // pane state remain available through the chooser and AT.
-                const auto title = metrics.elidedText(name, Qt::ElideRight, qMax(0, room - reserved));
-                label = title.isEmpty() ? id.left(6) : title + address;
+                label = shortTabLabel(metrics, name, address, room - reserved);
             }
             option.text = metrics.elidedText(label, Qt::ElideRight, qMax(1, room)).replace('&', "&&");
             QStylePainter(this).drawControl(QStyle::CE_PushButton, option);
@@ -225,12 +253,15 @@ protected:
     }
 
 private:
+    bool showId() const { return mode == "full" || mode == "smart"; }
+
     void updateLabel()
     {
-        if (name.isEmpty())
-            return;
+        if (name.isEmpty()) return;
+        const auto spoken = name + " · " + id.left(6) + suffix;
+        if (accessibleName() != spoken) setAccessibleName(spoken);
         auto label = mode == "position" ? QString::number(position) : fontMetrics().elidedText(name, Qt::ElideRight, 176);
-        if (mode == "full")
+        if (showId())
             label += " · " + id.left(6);
         label += suffix;
         setText(label.replace('&', "&&")); // Program titles must not install mnemonics.
@@ -243,7 +274,8 @@ private:
     }
 
     QString location, details, summary, overlay;
-    QString name, suffix, mode;
+    QString source, name, suffix, mode;
+    bool reported = false;
     int position = 0;
     bool rail = false, even = false;
 };

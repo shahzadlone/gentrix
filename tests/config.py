@@ -1020,14 +1020,15 @@ layout="PrivateLayout"
         for key in optional:
             self.assertNotIn(key, original['intent']['navigation'])
             self.assertNotIn(f'navigation.{key}', original['origins'])
-        for edge, visibility, fill, width, text in [
-            ('top', 'always', 'natural', 210, 100),
-            ('bottom', 'multiple', 'even', 400, 75),
-            ('left', 'hover', 'natural', 140, 150),
-            ('right', 'hidden', 'even', 280, 125),
+        for edge, visibility, fill, width, text, labels in [
+            ('top', 'always', 'natural', 210, 100, 'full'),
+            ('bottom', 'multiple', 'even', 400, 75, 'name'),
+            ('left', 'hover', 'natural', 140, 150, 'position'),
+            ('right', 'hidden', 'even', 280, 125, 'smart'),
         ]:
             with self.subTest(edge=edge):
-                display = dict(tab_edge=edge, tab_visibility=visibility, tab_fill=fill, tab_width=width, tab_text=text)
+                display = dict(tab_edge=edge, tab_visibility=visibility, tab_fill=fill, tab_width=width,
+                               tab_text=text, tab_labels=labels)
                 settings = dict(display, tabs='detailed_maps', tab_wheel='deliberate')
                 draft = self.config('tab-display', *(f'{k}={v}' for k, v in settings.items()), data=source)
                 self.assertEqual(draft['navigation'], settings)

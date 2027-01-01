@@ -177,7 +177,10 @@ const NAVIGATION: Fields = &[
         OptionalChoice(&["always", "multiple", "hover", "hidden"]),
     ),
     ("tab_fill", OptionalChoice(&["natural", "even"])),
-    ("tab_labels", OptionalChoice(&["full", "name", "position"])),
+    (
+        "tab_labels",
+        OptionalChoice(&["full", "name", "position", "smart"]),
+    ),
     (
         "status_order",
         OptionalOrder(&["tabs", "panes", "parked", "clock"]),

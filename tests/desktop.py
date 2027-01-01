@@ -2095,6 +2095,31 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(self.cli('capture', pane), 'draftmore')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_smart_labels_quiet_only_live_decoration_and_preserve_the_original_title(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\nnavigation.tab_labels="smart"\n')
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+with open('typed', 'xb', buffering=0) as log:
+    for title in ('⠋ Build & Test', '⠙ Build & Test', 'host@lab:~', '~/private', 'Bash', '⠙⠕', '⠋ Done'):
+        os.write(1, ('\x1b]2;' + title + '\x07').encode())
+        log.write(os.read(0, 1))
+    os.write(1, b'done')
+    os.read(0, 1)
+''')
+        other = self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--smart-labels', pane], cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'typed').read_bytes(), b'abcdefg')
+        self.assertEqual(self.cli('capture', other), '')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+
     def test_quiet_chrome_preserves_tab_identity_and_prioritizes_local_counts(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

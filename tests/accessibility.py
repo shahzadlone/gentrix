@@ -18,6 +18,9 @@ LAB = Path(__file__).resolve().parents[1] / 'lab/desktop'
 @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ATSPI') == '1', 'needs Xvfb and the Linux accessibility bridge')
 class Accessibility(LocalDesk):
     def test_split_focus_value_and_return_reach_the_reader_and_original_terminal(self):
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        path.write_text('schema=1\nnavigation.tab_labels="smart"\n')
         source = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty
 tty.setraw(0)
@@ -26,7 +29,7 @@ with open('delivered', 'wb', buffering=0) as record:
     while True:
         data = os.read(0, 256)
         record.write(data)
-        os.write(1, b'\x1b]2;Build & Test: final verification across two terminals\x07' + data)
+        os.write(1, '\x1b]2;⠋ Build & Test: final verification across two terminals\x07'.encode() + data)
 ''')
         other = self.cli('split', source, 'right', '1', '--', '/bin/cat')
         self.cli('wait-output', source, '3', '--screen', 'ready')
@@ -960,8 +963,7 @@ def reader(binary, journey, source, tab=None, other=None):
                                  n.name == 'Fixed tab name in this window'), None), 'focused name field')
                 note = prop(field.obj, 'Accessible', 'Description')
                 assert tab in note and ('50 characters' if name else 'Fixed in this window') in note, note
-                if not name:
-                    assert field.text == 'builder', field.text
+                assert field.text == ('⠋ Build & Test: final verification across two terminals' if name else 'builder'), field.text
                 type_keys(screen, list(name) if name else ['BackSpace'])
                 wait_for(lambda: ('Fixed in this window' if name else 'Follow the focused pane') in
                          prop(field.obj, 'Accessible', 'Description'), 'updated name rule')

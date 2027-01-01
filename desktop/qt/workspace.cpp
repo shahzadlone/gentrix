@@ -1477,7 +1477,6 @@ private:
     void updateTitle()
     {
         const auto name = fixedName.isEmpty() ? reportedName() : fixedName;
-        const auto title = name.isEmpty() ? QString("Terminal") : (fixedName.isEmpty() ? "App · " : "") + name;
         QString state;
         if (detailed)
             state += leaves.size() == 1 ? QString(" · 1 pane") : QString(" · %1 panes").arg(leaves.size());
@@ -1487,7 +1486,7 @@ private:
             state += " · Zoomed";
         if (tray && tray->count())
             state += QString(" · %1 minimized").arg(tray->count());
-        button->setTitle(title, state);
+        button->setTitle(name, fixedName.isEmpty(), state);
         if (compact && position)
             position->setText(QString("Pane %1 of %2").arg(ordered.indexOf(leaves.value(current)) + 1).arg(ordered.size()));
         const auto task = tasks.value(current);
