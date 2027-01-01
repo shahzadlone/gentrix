@@ -2176,7 +2176,8 @@ done
         def change(rev, rows, failure=None):
             return json.loads(self.cli('project-group', rev, data=json.dumps(dict(changes=rows)).encode(), failure=failure))
         left, right = roots
-        saved = dict(alias='Personal', group='Studio/Review', pinned=True, tags=['local'], goal='Pending')
+        saved = dict(alias='Personal', group='Studio/Review', pinned=True, tags=['local'], goal='Pending',
+                     mark=dict(icon='hexagon', color='teal'))
         rev = json.loads(self.cli('project-organize', left['project'], 'none',
                          data=json.dumps(dict(root=left['root'], details=saved)).encode()))['revision']
         moved = [dict(left, group='Archive/Studio/Review'), dict(right, group='Archive/Studio')]
@@ -2380,12 +2381,15 @@ done
             return json.loads(self.cli('project-organize', last['id'], rev or 'none', *guard,
                                        data=json.dumps(body).encode(), failure=failure))
         clean = dict(alias='', pinned=False, goal='', tags=[])
-        details = dict(alias='nightly review', pinned=True, goal='private objective', tags=['en progrès', 'v3'])
+        details = dict(alias='nightly review', pinned=True, goal='private objective', tags=['en progrès', 'v3'],
+                       mark=dict(icon='triangle', color='blue'))
         self.assertIsNone(read()['organization']['revision'])
         save(None, details, first, 'Stale')
         for edit in [dict(goal='bad\nline'), dict(alias='invisible\u202e'), dict(tags=['x', 'x']),
                      dict(tags=['a,b']), dict(tags=['x'] * 9), dict(alias='é' * 41), dict(tags=[' ']),
-                     dict(goal='X' * 257), dict(tags=['z' * 33]), dict(root=first['root'])]:
+                     dict(goal='X' * 257), dict(tags=['z' * 33]), dict(root=first['root']),
+                     dict(mark=dict(icon='file:///private', color='slate')), dict(mark=dict(icon='square')),
+                     dict(mark=dict(icon='circle', color='#112233')), dict(mark=dict(icon='circle', color='rose', path='x'))]:
             save(None, dict(details, **edit), failure='Invalid')
         revision = save(None, details)['revision']
         self.assertFalse(save(revision, details)['changed'])
@@ -2466,7 +2470,8 @@ done
         self.assertEqual(self.cli('capture', origin), 'draft-kept')
         self.assertEqual(self.projects(), [first, last])
         self.assertEqual(json.loads(self.cli('projects', '--personal'))['organization']['v1'], {
-            last['id']: dict(alias='Red team', pinned=True, goal='Ship parser', tags=['compiler', 'review'], group='Build/Parser'),
+            last['id']: dict(alias='Red team', pinned=True, goal='Ship parser', tags=['compiler', 'review'],
+                             group='Build/Parser', mark=dict(icon='diamond', color='amber')),
             first['id']: dict(alias='Red team', pinned=False, goal='', tags=[])})
 
     def test_review_adopt_alias_duplicate_names_and_durable_catalog(self):

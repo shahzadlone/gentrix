@@ -4,6 +4,36 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+#[derive(Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Icon {
+    Circle,
+    Square,
+    Diamond,
+    Triangle,
+    Hexagon,
+}
+
+#[derive(Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Color {
+    Blue,
+    Teal,
+    Green,
+    Amber,
+    Coral,
+    Rose,
+    Violet,
+    Slate,
+}
+
+#[derive(Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct Mark {
+    icon: Icon,
+    color: Color,
+}
+
 #[derive(Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Details {
@@ -13,6 +43,8 @@ struct Details {
     tags: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     group: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mark: Option<Mark>,
 }
 
 // Group paths are labels, not filesystem paths. There are no references

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "announce.h"
+#include "project_mark.h"
 #include "list_activation.h"
 #include "visible_choice.h"
 #include "visible_message.h"
@@ -183,6 +184,7 @@ inline void review(QDialog *parent, QTreeWidget *catalog, const QJsonArray &defa
         auto *row = new QTreeWidgetItem(rows, {visibleMessage(source->text(0)), visibleMessage(source->text(1)), id});
         row->setData(0, Qt::UserRole, labels[id].toObject()["pinned"].toBool());
         row->setData(1, Qt::UserRole, source->text(1));
+        ProjectMark::copy(source, row);
         if (id == selection) current = row;
     }
     const auto initial = rows->order();

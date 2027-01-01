@@ -332,6 +332,7 @@ public:
         int hidden = 0, archived = 0;
         projectTerms.clear();
         projectAliases.clear();
+        QHash<QString, const QTreeWidgetItem *> marks;
         for (int i = 0; i < catalog->topLevelItemCount(); ++i) {
             const auto *item = catalog->topLevelItem(i);
             const auto id = item->text(3);
@@ -341,7 +342,12 @@ public:
                 hidden += state == "hidden";
                 archived += state == "archived";
             }
-            projectTerms.insert(id, item->text(0) + " " + item->text(8) + " " + item->text(9));
+            auto terms = item->text(0) + " " + item->text(8) + " " + item->text(9);
+            if (!item->icon(0).isNull()) {
+                marks.insert(id, item);
+                terms += " " + item->data(0, Qt::AccessibleDescriptionRole).toString();
+            }
+            projectTerms.insert(id, terms);
             const auto alias = item->data(0, Qt::UserRole + 1).toString();
             if (!alias.isEmpty()) projectAliases.insert(id, alias);
         }
@@ -374,6 +380,7 @@ public:
             auto *row = new QTreeWidgetItem(panes, {purpose, name, r["spaceName"].toString(),
                 visit.names.tabs.value(tab, tab.left(10)), pane.left(10), state});
             row->setData(0, Qt::UserRole, r);
+            if (const auto *mark = marks.value(project)) ProjectMark::copy(mark, row, 1);
             if (r["task"] == chosen.task && r["target"] == chosen.target &&
                 (!preserve || (r["space"] == chosen.space && tab == chosen.tab && tabs.value(tab).value("revision") == chosen.revision))) {
                 if (!initialized && scope.isEmpty()) scope = project;
@@ -722,7 +729,8 @@ private:
         for (int i = 0; i < catalog->topLevelItemCount(); ++i) {
             const auto *row = catalog->topLevelItem(i);
             const auto id = row->text(3);
-            tree.add(row->text(0), row->text(1), id, row->text(9), missing.remove(id) || scope == id);
+            auto *leaf = tree.add(row->text(0), row->text(1), id, row->text(9), missing.remove(id) || scope == id);
+            ProjectMark::copy(row, leaf);
         }
         // A saved filter can outlast a catalog entry. Do not substitute a
         // matching path, or discard the constraint and expose all projects.
@@ -952,6 +960,7 @@ private:
         diagram->setPixmap(visit.map(tab, current.pane()).pixmap(144, 88));
         const auto project = r["project"].isString() ? r["root"].toString("Root unavailable") + " · " + r["project"].toString() : QString("No project");
         QString text = project + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
+        if (!row->icon(1).isNull()) text += "\nProject icon: " + row->data(1, Qt::AccessibleDescriptionRole).toString();
         if (const auto *report = visit.names.report(current.target); report && !report->alias.isEmpty())
             text += "\nPane alias in this window: " + report->alias;
         reviewQuestions->setEnabled(!stale && !questionRead && byTask.contains(current.task));

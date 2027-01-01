@@ -7,6 +7,7 @@
 #include "projects.h"
 #include "project_originals.h"
 #include "project_order.h"
+#include "project_mark.h"
 #include "start_folder.h"
 #include "project_clone.h"
 #include "project_preview.h"
@@ -486,6 +487,8 @@ public:
         alias->setObjectName("projectAlias");
         alias->setText(before["alias"].toString());
         form->addRow("&Alias", alias);
+        mark->load(before["mark"].toObject());
+        form->addRow("&Icon", mark);
         group->setObjectName("projectGroupPath");
         group->setText(before["group"].toString());
         group->setPlaceholderText("Group / subgroup · e.g. Work/Review");
@@ -514,6 +517,7 @@ public:
             pinned->setChecked(false);
             alias->clear();
             group->clear();
+            mark->load({});
             goal->clear();
             tags->clear();
             alias->setFocus();
@@ -526,6 +530,7 @@ public:
         };
         for (auto *field : {alias, group, goal, tags}) connect(field, &QLineEdit::textChanged, this, changed);
         connect(pinned, &QCheckBox::toggled, this, changed);
+        for (auto *box : {mark->shape, mark->color}) connect(box, &QComboBox::currentIndexChanged, this, changed);
         changed();
         activation.bind(apply, [this, save = std::move(save)] {
             if (pending || reviewAgain) return;
@@ -541,8 +546,11 @@ public:
             pending = true;
             hint->setText("Saving on this device…");
             setEnabled(false);
-            save({{"alias", alias->text().trimmed()}, {"goal", goal->text().trimmed()},
-                  {"group", group->text()}, {"pinned", pinned->isChecked()}, {"tags", labels}});
+            QJsonObject details{{"alias", alias->text().trimmed()}, {"goal", goal->text().trimmed()},
+                                {"group", group->text()}, {"pinned", pinned->isChecked()}, {"tags", labels}};
+            const auto symbol = mark->value();
+            if (!symbol.isEmpty()) details.insert("mark", symbol);
+            save(details);
         });
         open();
         alias->setFocus();
@@ -567,6 +575,7 @@ private:
     void reject() override { if (!pending) QDialog::reject(); }
     QLineEdit *alias = new QLineEdit, *group = new QLineEdit, *goal = new QLineEdit, *tags = new QLineEdit;
     QCheckBox *pinned = new QCheckBox("Pin to top of Projects");
+    ProjectMark::Picker *mark = new ProjectMark::Picker;
     QLabel *hint = note({});
     QPushButton *apply = button("projectApply", "Save details");
     ButtonActivation activation{this};
@@ -1380,6 +1389,7 @@ private:
             auto *row = new QTreeWidgetItem(rows, {visibleMessage(item->text(0)), item->data(0, Qt::UserRole + 2).toString(),
                                                   visibleMessage(item->text(1)), id});
             row->setData(0, Qt::UserRole, item->text(1));
+            ProjectMark::copy(item, row);
             row->setCheckState(0, id == selected ? Qt::Checked : Qt::Unchecked);
             if (id == selected) rows->setCurrentItem(row);
         }
@@ -1520,6 +1530,7 @@ private:
             item->setData(0, Qt::UserRole, id);
             item->setData(0, Qt::UserRole + 1, alias);
             item->setData(0, Qt::UserRole + 2, visibility);
+            ProjectMark::apply(item, details["mark"].toObject());
             QStringList description;
             for (const auto &tag : details["tags"].toArray()) description << tag.toString();
             if (!details["goal"].toString().isEmpty()) description << details["goal"].toString();

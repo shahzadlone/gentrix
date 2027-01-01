@@ -1,6 +1,7 @@
 #pragma once
 
 #include "list_activation.h"
+#include "project_mark.h"
 #include "visible_choice.h"
 #include "visible_message.h"
 #include <QHeaderView>
@@ -56,6 +57,7 @@ inline void review(QDialog *parent, QDialog *picker, QTreeWidget *catalog, const
         if (group == from || group.startsWith(from + '/')) {
             auto *row = new QTreeWidgetItem(rows, {group, {}, visibleMessage(item->text(1)), item->text(3)});
             row->setData(0, Qt::UserRole, item->text(1));
+            ProjectMark::copy(item, row, 2);
         } else if (!group.isEmpty()) occupied.insert(group);
     }
     box->addWidget(rows, 1);
@@ -119,7 +121,7 @@ class Tree {
 public:
     explicit Tree(QTreeWidget *rows) : rows(rows) {}
 
-    void add(const QString &name, const QString &root, const QString &id, const QString &group, bool checked)
+    QTreeWidgetItem *add(const QString &name, const QString &root, const QString &id, const QString &group, bool checked)
     {
         auto *parent = rows->invisibleRootItem();
         QString path;
@@ -143,6 +145,7 @@ public:
         item->setCheckState(0, checked ? Qt::Checked : Qt::Unchecked);
         if (checked && !rows->currentItem()) rows->setCurrentItem(item);
         leaves.append(item);
+        return item;
     }
 
     QTreeWidget *rows;

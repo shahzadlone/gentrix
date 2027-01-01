@@ -26626,6 +26626,14 @@ private slots:
         apply->click();
         QTRY_VERIFY(apply->isEnabled() && editor->findChild<QLabel *>("projectEditStatus")->text().contains("distinct"));
         tags->setText("compiler, review");
+        auto *shape = editor->findChild<QComboBox *>("projectIcon");
+        auto *color = editor->findChild<QComboBox *>("projectColor");
+        QVERIFY(!color->isEnabled());
+        QTest::mousePress(apply, Qt::LeftButton);
+        shape->setCurrentText("Diamond");
+        color->setCurrentText("Amber");
+        QTest::mouseRelease(apply, Qt::LeftButton);
+        QVERIFY(editor->isEnabled() && color->isEnabled() && modal() == editor);
         if (!capture.isEmpty()) QVERIFY(editor->grab().save(capture + ".project-edit.png", "PNG"));
         apply->click();
         QTRY_VERIFY(modal() == dialog && refresh->isEnabled());
@@ -26636,6 +26644,27 @@ private slots:
         QVERIFY(primary->text(0).contains("Pinned") && primary->text(0).contains("Red team"));
         QVERIFY(!roots->isColumnHidden(8) && primary->text(8).contains("Ship parser"));
         QVERIFY(open->accessibleDescription().contains(folder));
+        const auto symbol = primary->icon(0);
+        QVERIFY(!symbol.isNull() && roots->topLevelItem(1)->icon(0).isNull());
+        QCOMPARE(primary->data(0, Qt::AccessibleDescriptionRole).toString(), "Amber diamond");
+        const auto normal = symbol.pixmap(16, 16).toImage();
+        QCOMPARE(symbol.pixmap(16, 16, QIcon::Selected).toImage(), normal);
+        query->setText("amber diamond");
+        QVERIFY(go->isEnabled() && rows->currentItem() && rows->currentItem()->icon(1).pixmap(16, 16).toImage() == normal);
+        QVERIFY(dialog->findChild<QPlainTextEdit *>("projectOriginal")->toPlainText().contains("Amber diamond"));
+        for (const auto &view : {QStringList{"projectReorder", "projectOrderRows", "2"},
+                                 QStringList{"projectTriageOpen", "projectTriageRows", "3"},
+                                 QStringList{"projectChooseGroups", "projectGroupChoices", "2"}}) {
+            dialog->findChild<QPushButton *>(view[0])->click();
+            auto *review = modal();
+            QVERIFY(review && review != dialog);
+            auto *tree = review->findChild<QTreeWidget *>(view[1]);
+            auto *marked = tree->findItems(panes[2], Qt::MatchExactly | Qt::MatchRecursive, view[2].toInt()).value(0);
+            QVERIFY(marked && marked->icon(0).pixmap(16, 16).toImage() == normal);
+            QVERIFY(marked->data(0, Qt::AccessibleDescriptionRole).toString().contains("Amber diamond"));
+            QTest::keyClick(review, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), dialog);
+        }
         query->setText("red compiler build/parser");
         QVERIFY(roots->topLevelItem(1)->isHidden() && rows->currentItem() && rows->currentItem()->text(1) == "Red team");
         QVERIFY(go->isEnabled() && dialog->findChild<QPlainTextEdit *>("projectOriginal")->toPlainText().contains(panes[3]));
@@ -26645,7 +26674,12 @@ private slots:
         editor = modal();
         alias = editor->findChild<QLineEdit *>("projectAlias");
         QCOMPARE(alias->text(), "Red team");
+        shape = editor->findChild<QComboBox *>("projectIcon");
+        color = editor->findChild<QComboBox *>("projectColor");
+        QCOMPARE(shape->currentText(), "Diamond");
+        QCOMPARE(color->currentText(), "Amber");
         editor->findChild<QPushButton *>("projectClear")->click();
+        QVERIFY(shape->currentText() == "None" && !color->isEnabled());
         QVERIFY(alias->text().isEmpty() && !editor->findChild<QCheckBox *>("projectPinned")->isChecked());
         alias->setText("Unpublished changes");
         const auto binary = QCoreApplication::applicationDirPath() + "/gentrix";
