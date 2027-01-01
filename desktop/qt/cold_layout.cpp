@@ -44,7 +44,13 @@ bool SavedObservations::settled(const QJsonObject &tab, const QJsonObject &targe
 {
     if (tab.contains("end")) return true;
     const auto effect = decision(target).value("effect");
-    if (!effect.isUndefined()) return effect == "ended" || effect.toObject().contains("removed");
+    if (effect == "ended" || effect.toObject().contains("removed")) return true;
+    // A known signal result can coexist with independent exit evidence.
+    // A missing receipt or unknown dispatch still needs review.
+    if (!effect.isUndefined()) {
+        const auto signal = effect.toObject()["signal"].toString();
+        if (signal != "requested" && signal != "exited" && signal != "blocked") return false;
+    }
     const auto observed = exit(target);
     return observed["code"].toInt(-1) >= 0 && observed["drained"].toBool();
 }
@@ -66,12 +72,14 @@ QString state(const SavedObservations &facts, const QJsonObject &tab, const QJso
     const auto effect = facts.decision(target).value("effect");
     if (tab.contains("end") || effect == "ended") return "End recorded";
     if (effect.toObject().contains("removed")) return "Removed";
-    if (effect.toObject().contains("signal")) return "Stop · Check receipt";
-    if (!effect.isUndefined()) return "Request unresolved";
+    const bool stop = effect.toObject().contains("signal");
+    if (stop && !facts.settled(tab, target)) return "Stop · Check receipt";
+    if (!stop && !effect.isUndefined()) return "Request unresolved";
     const auto observed = facts.exit(target);
     if (!observed.isEmpty()) {
         const auto code = observed["code"].toInteger();
-        return (code < 0 ? QString("Signal %1").arg(-code) : QString("Leader exit %1").arg(code)) +
+        return (stop ? QString("Stop · ") : QString()) +
+            (code < 0 ? QString("Signal %1").arg(-code) : QString("Leader exit %1").arg(code)) +
             (observed["drained"].toBool() ? " · Drained" : " · Output unknown");
     }
     return facts.loss(target).isEmpty() ? "Process unknown" : "Owner unavailable";

@@ -247,6 +247,13 @@ pub(super) fn project(
         match decision.effect {
             LaterEffect::Ended => "ended",
             LaterEffect::Removed { .. } => "removed",
+            LaterEffect::Signal(StopState::Requested | StopState::Exited | StopState::Blocked)
+                if exits
+                    .iter()
+                    .any(|f| f.target == mark.target && f.code >= 0 && f.drained) =>
+            {
+                "exited"
+            }
             LaterEffect::Signal(_) | LaterEffect::Unresolved => "unresolved",
         }
     } else if let Some(tab) = layout

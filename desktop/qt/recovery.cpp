@@ -808,7 +808,8 @@ private:
             const auto placement = record["placement"].toObject();
             const auto removal = placement["removed"].toObject();
             const auto op = record["launchOperation"].toString();
-            const QString state = !later.isEmpty() ? laterStatus(later) : !removal.isEmpty() ? "Removed" :
+            const bool stopWithExit = later["effect"].toObject().contains("signal") && !observed.isEmpty();
+            const QString state = stopWithExit ? "Exit observed" : !later.isEmpty() ? laterStatus(later) : !removal.isEmpty() ? "Removed" :
                                   placement.contains("ended") ? "End recorded" : !observed.isEmpty() ? "Exit observed" :
                                   !loss.isEmpty() ? "Unknown after owner loss" : "Interrupted";
             const auto original = key["target"].toObject()["instance"].toObject();
@@ -1345,7 +1346,9 @@ private:
                 item->detail = group->detail + "\n" + laterFacts(item->later, item->observed, item->loss);
                 if (!item->later.isEmpty() || !item->observed.isEmpty() || !item->loss.isEmpty()) {
                     group->setText(0, "Tab " + id.left(8) + " · " + state + " at save time");
-                    const auto label = !item->later.isEmpty() ? laterStatus(item->later) : !item->observed.isEmpty() ? exitStatus(item->observed) : QString("Owner unavailable");
+                    auto label = !item->later.isEmpty() ? laterStatus(item->later) : !item->observed.isEmpty() ? exitStatus(item->observed) : QString("Owner unavailable");
+                    if (item->later.value("effect").toObject().contains("signal") && !item->observed.isEmpty())
+                        label += " · " + exitStatus(item->observed);
                     item->setText(0, label + " · " + item->text(0));
                 }
                 item->identify(target, bindings.value(target["run"].toString()));

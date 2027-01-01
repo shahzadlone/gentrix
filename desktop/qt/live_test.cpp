@@ -35371,7 +35371,11 @@ private slots:
             QTest::keyClick(tabs, Qt::Key_Home);
         }
         auto *card = desk->findChild<QPushButton *>("coldPane");
-        if (mode == "drained") {
+        const bool afterStop = mode == "graceful" || mode == "killed" || mode == "undrained";
+        if (mode == "graceful") {
+            QCOMPARE(desk->findChild<QPushButton *>("interruptedLayout")->text(), "Saved layout");
+            QVERIFY(card && card->text().contains("Stop · Leader exit 0 · Drained"));
+        } else if (mode == "drained") {
             QCOMPARE(desk->findChild<QPushButton *>("interruptedLayout")->text(), "Saved layout");
             const auto cards = desk->findChildren<QPushButton *>("coldPane");
             QCOMPARE(cards.size(), 5);
@@ -35385,7 +35389,7 @@ private slots:
         }
         QVERIFY(card->isVisible());
         QCOMPARE(card->property("pane").toString(), panes[2]);
-        QCOMPARE(card->property("savedFocus").toBool(), mode == "unknown" || mode == "signal");
+        QCOMPARE(card->property("savedFocus").toBool(), mode == "unknown" || mode == "signal" || afterStop);
         QVERIFY(!card->text().contains("End recorded"));
         if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".cold-decision-" + mode + ".png", "PNG"));
         QTest::mouseClick(card, Qt::LeftButton);
@@ -35394,7 +35398,26 @@ private slots:
         const auto detail = dialog->findChild<QPlainTextEdit *>("recoveryDetails")->toPlainText();
         QVERIFY(detail.contains(panes[2]) && detail.contains("task:" + panes[3]));
         auto *reason = dialog->findChild<QComboBox *>("recoveryReason");
-        if (mode == "drained") {
+        if (afterStop) {
+            const QString result = mode == "killed" ? "Leader ended by signal 9 · Output drained" :
+                                   mode == "undrained" ? "Leader exited (0) · Final output unknown" : "Leader exited (0) · Output drained";
+            QVERIFY(detail.contains(result) && detail.contains("Stop review · requested"));
+            if (mode == "graceful") {
+                QVERIFY(!reason && !dialog->findChild<QPushButton *>("reviewFreshShell")->isVisible());
+            } else {
+                QVERIFY(reason && reason->findText("Stop or missing receipt · 1") > 0);
+                QVERIFY(reason->findText(mode == "killed" ? "Signal exit · 1" : "Exit without confirmed drain · 1") > 0);
+            }
+            dialog->findChild<QPushButton *>("checkRecovery")->click();
+            auto *proof = QApplication::activeModalWidget();
+            QVERIFY(proof && proof->objectName() == "recoveryCard");
+            auto *facts = proof->findChild<QPlainTextEdit *>("recoveryEvidence");
+            QTRY_VERIFY(facts->toPlainText().contains("Process · Exit observed"));
+            const auto text = facts->toPlainText();
+            QVERIFY(text.contains(result) && text.contains("Stop review · requested") && text.contains(QString(32, '1')));
+            QCOMPARE(text.contains("Signal source unknown"), mode == "killed");
+            if (!capture.isEmpty()) QVERIFY(proof->grab().save(capture + ".after-stop-" + mode + ".png", "PNG"));
+        } else if (mode == "drained") {
             QVERIFY(!reason && !dialog->findChild<QPushButton *>("recoveryNext"));
             QVERIFY(detail.contains("Leader exited (19) · Output drained"));
             QVERIFY(!dialog->findChild<QPushButton *>("reviewFreshShell")->isVisible());

@@ -439,13 +439,34 @@ class OperationDesk(ReceiptDesk):
     def test_cold_landing_distinguishes_stop_receipt_from_exit(self):
         self.cold_landing('signal')
 
+    def test_stop_receipt_and_ordinary_exit_settle_only_after_drain_on_a_torn_checkpoint(self):
+        self.cold_landing('graceful')
+
+    def test_stop_with_an_open_output_stream_still_needs_review(self):
+        self.cold_landing('undrained')
+
+    def test_stop_and_later_signal_death_do_not_establish_the_killer(self):
+        self.cold_landing('killed')
+
     def cold_landing(self, mode):
         from layout import Layout
+        observed = mode in ('graceful', 'undrained', 'killed')
+        if mode == 'undrained':
+            os.mkfifo(self.root / 'release')
+            release = os.open(self.root / 'release', os.O_RDWR | os.O_NONBLOCK)
+            self.addCleanup(os.close, release)
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', '''
-import signal
+import os, select, signal
 signal.signal(signal.SIGTERM, lambda *_: print('handled', flush=True))
 print('ready', flush=True)
-while True: signal.pause()
+answer = input()
+if answer == 'undrained':
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    with open('release') as f:
+        if os.fork(): os._exit(0)
+        select.select([f], [], [], 30)
+elif answer == 'killed':
+    os.kill(os.getpid(), signal.SIGKILL)
 ''')
         self.cli('wait-output', pane, '3', '--screen', 'ready')
         location = json.loads(self.cli('address', pane))
@@ -470,10 +491,18 @@ while True: signal.pause()
             self.assertEqual(request.returncode != 0, end)
             self.cli('wait-output', pane, '3', '--screen', 'handled')
             self.assertIsNone(self.status(pane)['exit'])
+            if observed:
+                self.cli('send', pane, data=(mode + '\n').encode())
+                flags = ['--exit'] if mode == 'undrained' else []
+                final = json.loads(self.cli('wait', pane, '3', *flags))
+                self.assertEqual((final['exit'], final['eof']), (-9 if mode == 'killed' else 0, mode != 'undrained'))
+                self.cli('journal')
         if mode != 'unknown':
             serial = json.loads(self.cli('saved'))['checkpoint']['serial']
         runtime.stop(self.node)
         runtime.stop(self.keeper)
+        if mode == 'undrained':
+            os.write(release, b'done')
         if mode != 'unknown':
             (self.root / 'state/gentrix/layouts' / f'v1-{serial}.seal').write_bytes(b'torn')
         self.keeper = self.service('gentrix-keeper')
@@ -486,6 +515,21 @@ while True: signal.pause()
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual((self.cli('saved'), self.cli('pending'), self.cli('journal')), before)
         self.assertEqual(json.loads(self.cli('list')), [])
+        if observed:
+            desk = json.loads(self.cli('desk', '--remember'))
+            saved = desk['interrupted']
+            self.assertTrue(saved['fallback'])
+            self.assertEqual(saved['later'], [dict(operation=runtime.OP, target=location['target'], effect={'signal': 'requested'})])
+            self.assertEqual(saved['observedExits'], [dict(target=location['target'], code=final['exit'], drained=final['eof'])])
+            expected = 'exited' if mode == 'graceful' else 'unresolved'
+            self.assertEqual(desk['recoveryFocus']['state'], expected)
+            current, original = desk['layout']['instance'], saved['layout']['instance']
+            self.cli('space-new', 'Independent work')
+            past = json.loads(self.cli('recovery-history', saved['serial'], original['boot'], original['keeper'],
+                                       '--remember', '--instance', current['boot'], current['keeper']))
+            self.assertEqual(past['recoveryFocus'], desk['recoveryFocus'])
+            self.assertEqual(past['checkpoint']['observedExits'], saved['observedExits'])
+            self.assertEqual(past['checkpoint']['later'], saved['later'])
 
     def test_cold_reservation_is_not_actionable(self):
         self.exercise('cold')
