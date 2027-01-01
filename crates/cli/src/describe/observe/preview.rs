@@ -6,6 +6,7 @@ const PARK: &str = "tab.inspect";
 const MOVE: &str = "tab.move";
 const MOVE_TABS: &str = "tab.move_many";
 const PARK_TABS: &str = "tab.park_many";
+const SPLIT: &str = "pane.split";
 const ARRANGE: &str = "pane.arrange";
 const HISTORY: &str = "pane.arrange_history";
 const TRANSFER: &str = "pane.transfer";
@@ -26,6 +27,12 @@ pub(super) enum Preview {
     },
     Park {
         revision: Revision,
+    },
+    Split {
+        revision: Revision,
+        anchor: PaneId,
+        #[serde(deserialize_with = "side")]
+        side: Side,
     },
     Rotate {
         revision: Revision,
@@ -88,6 +95,7 @@ impl Preview {
             Self::MoveTabs { .. } => MOVE_TABS,
             Self::ParkTabs { .. } => PARK_TABS,
             Self::Park { .. } => PARK,
+            Self::Split { .. } => SPLIT,
             Self::Rotate { .. } | Self::Swap { .. } | Self::Place { .. } => ARRANGE,
             Self::Undo { .. } | Self::Redo { .. } => HISTORY,
             Self::NewTab { .. } | Self::Beside { .. } => TRANSFER,
@@ -109,6 +117,15 @@ impl Preview {
         };
         let mut args = match *self {
             Self::Park { revision } => start("park-review", revision)?,
+            Self::Split {
+                revision,
+                anchor,
+                side,
+            } => {
+                let mut args = start("split-review", revision)?;
+                args.extend([anchor.to_string(), edge(side)]);
+                args
+            }
             Self::Move {
                 revision,
                 destination,
@@ -209,6 +226,14 @@ pub(super) fn example(method: &str, context: &Scope) -> Option<Example> {
             Preview::Park { revision },
             "Preview the whole tab and its processes at this revision. Does not park it.",
         ),
+        SPLIT => (
+            Preview::Split {
+                revision,
+                anchor: s.target.pane,
+                side: Side::Right,
+            },
+            "Preview a new pane to the right of this anchor. No launch, reservation, folder access or input request.",
+        ),
         ARRANGE if s.split => (
             Preview::Rotate { revision },
             "Preview a clockwise rotation of this tab. No layout, job, input or size change.",
@@ -265,6 +290,7 @@ pub(super) fn schemas(info: &Description, tab: &Value, space: &Value, choices: &
             json!({"destination":id,"tabs":selection}),
         ),
         (PARK_TABS, "parkTabs", json!({"tabs":selection})),
+        (SPLIT, "split", json!({"anchor":id,"side":side})),
         (ARRANGE, "rotate", json!({})),
         (ARRANGE, "swap", json!({"first":id,"second":id})),
         (ARRANGE, "place", json!({"pane":id,"anchor":id,"side":side})),

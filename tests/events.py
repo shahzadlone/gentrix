@@ -188,7 +188,7 @@ class Events(LocalDesk):
                 continue
             self.assertIn(command[0], ['describe', 'address', 'health', 'storage', 'journal', 'footprint', 'cache', 'pending', 'projects', 'temporary', 'gents',
                                        'events', 'jobs', 'memory', 'pressure', 'reports', 'retention', 'evidence', 'history', 'output-cursor', 'wait',
-                                       'park-review', 'move-pane-review', 'arrange-review'])
+                                       'park-review', 'move-pane-review', 'arrange-review', 'split-review'])
             if '--target' in command:
                 self.assertEqual(json.loads(command[-1]), target)
                 self.cli(*command[:-1], json.dumps(dict(target, occupant='2')), failure='Stale')
@@ -271,8 +271,10 @@ class Events(LocalDesk):
                 self.assertNotIn(name, {'terminal.input', 'run.open', 'run.stop', 'tab.end', 'tab.edit', 'pane.transfer', 'pane.arrange'})
                 self.assertFalse(name.startswith('gents.'))
                 if 'preview' in request:
-                    self.assertEqual((name, scope), ('tab.inspect', 'tab'))
-                    self.assertEqual(request['preview'], dict(kind='park', revision='1'))
+                    self.assertEqual(scope, 'tab')
+                    expected = {'tab.inspect': dict(kind='park', revision='1'),
+                                'pane.split': dict(kind='split', revision='1', anchor=pane, side='right')}
+                    self.assertEqual(request['preview'], expected[name])
                     self.assertEqual(request['scope']['tab'], dict(instance=owner, id=address['tab']))
                     continue
                 if scope == 'tab':
@@ -344,7 +346,8 @@ class Events(LocalDesk):
         fresh = preview('pane.transfer', 'newTab', pane=second)
         before = state()
         cursor = self.events()['resume']
-        self.assertEqual(examples(), {'tab.inspect': park, 'pane.arrange': rotate, 'pane.transfer': fresh})
+        split = preview('pane.split', 'split', anchor=second, side='right')
+        self.assertEqual(examples(), {'tab.inspect': park, 'pane.arrange': rotate, 'pane.transfer': fresh, 'pane.split': split})
         self.assertNotIn('private-job', json.dumps(examples()))
         self.assertEqual(json.loads(observe(park)), json.loads(self.cli('park-review', tab, '2')))
         swap = preview('pane.arrange', 'swap', first=first, second=second)
@@ -353,6 +356,16 @@ class Events(LocalDesk):
         for side in ('left', 'right', 'above', 'below'):
             place = preview('pane.arrange', 'place', pane=first, anchor=second, side=side)
             self.assertEqual(observe(place), self.cli('arrange-review', tab, '2', 'place', first, side, second))
+            request = preview('pane.split', 'split', anchor=second, side=side)
+            pair = json.loads(observe(request))
+            self.assertEqual(pair, json.loads(self.cli('split-review', tab, '2', second, side)))
+            order = ['new', 'anchor'] if side in ('left', 'above') else ['anchor', 'new']
+            axis = 'horizontal' if side in ('left', 'right') else 'vertical'
+            self.assertEqual(pair, dict(before=before[0]['tabs'][0], space=address['space'], project=None,
+                                       task=address['task'], layoutRevision=before[0]['revision'],
+                                       placement=dict(tab=tab, expected='2', anchor=address['target'], side=side),
+                                       after=dict(revision='3', axis=axis, children=order)))
+        observe(preview('pane.split', 'split', anchor=other, side='left'), 'Stale')
         new = json.loads(observe(fresh))
         self.assertIsNone(new['before']['destination'])
         self.assertEqual(new['after']['destination']['root'], address['target'])
@@ -371,7 +384,7 @@ class Events(LocalDesk):
         observe(beside, 'Stale')
         self.assertEqual(observe(rotate), self.cli('arrange-review', tab, '2', 'rotate'))
         self.cli('arrange', tab, '2', '--operation', OP, 'rotate')
-        for stale in (rotate, park, fresh, swap):
+        for stale in (rotate, park, fresh, swap, split):
             observe(stale, 'Stale')
         undo = preview('pane.arrange_history', 'undo', '3')
         self.assertEqual(observe(undo), self.cli('arrange-review', tab, '3', 'undo'))
@@ -382,6 +395,7 @@ class Events(LocalDesk):
         self.cli('park', tab, '4', 'unlimited')
         self.assertEqual(examples(), {})
         observe(preview('pane.arrange', 'rotate', '5'), 'Conflict')
+        observe(preview('pane.split', 'split', '5', anchor=second, side='below'), 'Busy')
 
     def test_json_tab_previews_refuse_mixed_actions_unpinned_ids_and_storage_loss(self):
         pane = self.cli('open', '--', '/bin/cat')
@@ -406,12 +420,21 @@ class Events(LocalDesk):
                       dict(wait=dict(until='tab', seconds=0)), dict(page=dict(after=self.events()['resume'], waitMs=0)),
                       dict(scope=dict(task=dict(id=address['task'], target=address['target'])))):
             refuse(dict(req, **patch))
+        pair = dict(kind='split', anchor=peer, revision='2', side='right')
+        split = dict(req, capability='pane.split', preview=pair)
+        for patch in (dict(side={'right': None}), dict(side='window'), dict(anchor='label:peer'),
+                      dict(pane=pane), dict(program='/bin/true'), dict(operation=OP), dict(cwd='/'), dict(focus=False)):
+            refuse(dict(split, preview=dict(pair, **patch)))
+        refuse(dict(split, capability='pane.arrange'))
+        refuse(dict(split, scope=dict(task=dict(id=address['task'], target=address['target']))))
         refuse(json.dumps(req).encode().replace(b'"revision":', b'"revision":"2","revision":'))
         refuse(dict(req, scope=dict(tab=dict(id=address['tab'], instance=dict(owner, keeper='a'*32)))), 'Stale')
         self.assertEqual(self.cli('journal'), journal)
         (self.root / 'state/gentrix/layouts').chmod(0o750)
         self.cli('open', failure='StorageBlocked')
         refuse(req, 'StorageBlocked')
+        refuse(split, 'StorageBlocked')
+        self.cli('split-review', address['tab'], '2', peer, 'right', failure='StorageBlocked')
         refuse(dict(req, capability='tab.inspect', preview=dict(kind='park', revision='2')), 'StorageBlocked')
         self.assertNotIn('preview', json.dumps(json.loads(self.cli('describe', '--schema', 'observe'))['oneOf']))
         self.assertNotIn('tab.inspect', json.loads(self.cli(*args))['examples'])

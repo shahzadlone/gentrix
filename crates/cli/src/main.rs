@@ -188,6 +188,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix wait-output [--observe] PANE SECONDS --after CURSOR [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix wait-output [--observe] PANE SECONDS (--screen TEXT | --recent ROWS TEXT) [--physical] [--line] [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix wait-output [--observe] PANE SECONDS --stdin (--screen | --recent ROWS) [--physical] [--line] [--target JSON] [--instance BOOT KEEPER]\n\
+  gentrix split-review TAB REV ANCHOR left|right|above|below [--instance BOOT KEEPER]\n\
+  gentrix split --placement JSON [open options except --space]  (use placement from split-review)\n\
   gentrix split PANE left|right|above|below REV [open options except --space]\n\
   gentrix arrange-review TAB REV ACTION [--instance BOOT KEEPER]  (read-only before and after)\n\
   gentrix arrange TAB REV [--operation ID] ACTION [--instance BOOT KEEPER]\n\
@@ -599,6 +601,7 @@ fn run() -> io::Result<()> {
             | "search-blocked"
             | "search-branches"
             | "address"
+            | "split-review"
             | "arrange-review"
             | "arrange"
             | "worktrees"
@@ -1037,6 +1040,7 @@ fn run() -> io::Result<()> {
         }
         ("move-tabs-review", args) => spaces::review_tabs(&mut client, args)?,
         ("move-tabs", args) => spaces::move_tabs(&mut client, args)?,
+        ("split-review", args) => tabs::review_split(&mut client, args)?,
         ("arrange-review", args) => arrange::review(&mut client, args)?,
         ("move-pane-review", args) => transfer::review(&mut client, args)?,
         ("move-pane", args) => transfer::apply(&mut client, args)?,
@@ -1114,15 +1118,19 @@ fn run() -> io::Result<()> {
         ("open" | "split", args) => {
             let (placement, project, args) = match (command.as_str(), args) {
                 ("open", args) => (None, None, args),
+                ("split", [flag, raw, args @ ..]) if flag == "--placement" => {
+                    let (placement, project) = tabs::reviewed_placement(&mut client, raw)?;
+                    (Some(placement), project, args)
+                }
                 ("split", [pane, side, revision, args @ ..]) => {
                     let (placement, project) = tabs::placement(&mut client, pane, side, revision)?;
-                    let project = project
-                        .map(|id| projects::resolve(&mut client, id))
-                        .transpose()?;
                     (Some(placement), project, args)
                 }
                 _ => return Err(invalid()),
             };
+            let project = project
+                .map(|id| projects::resolve(&mut client, id))
+                .transpose()?;
             let (launch, space) = launch(client.instance(), args, project.as_ref(), false)?;
             if space.is_some() && placement.is_some() {
                 return Err(io::Error::other("A split inherits its tab's space"));

@@ -241,6 +241,18 @@ class Layout(LocalDesk):
         child = json.loads(self.cli(*allocate))['target']['pane']
         self.assertEqual(json.loads(self.cli('address', child))['project'], project)
         self.assertEqual(os.readlink(f"/proc/{self.status(child)['pid']}/cwd"), str(root))
+        check = ('split-review', address['tab'], '2', child, 'above')
+        # Placement is independent of project availability and contains no paths.
+        root.rename(self.root / 'unmounted')
+        sample = self.cli(*check)
+        self.assertNotIn(str(root), sample)
+        self.assertEqual(json.loads(sample)['project'], project)
+        launch = ('split', '--placement', json.dumps(json.loads(sample)['placement']))
+        (self.root / 'unmounted').rename(root)
+        self.cli(*launch, *folder, failure='project root')
+        new_pane = self.cli(*launch, '--', '/bin/cat')
+        self.assertEqual(json.loads(self.cli('address', new_pane))['project'], project)
+        self.assertEqual(os.readlink(f"/proc/{self.status(new_pane)['pid']}/cwd"), str(root))
 
     def test_desktop_folder_pins_alias_and_offers_existing_leaders_without_adoption(self):
         path = self.root / 'local work'
@@ -414,6 +426,50 @@ class Layout(LocalDesk):
         self.assertEqual(restored, json.loads(self.cli('inspect', '4' * 32, *pin)))
         self.assertIsNone(restored['changed']['hold'])
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
+
+    def test_reviewed_split_never_follows_an_anchor_to_an_equal_revision_and_replays_once(self):
+        first = self.cli('open', '--', '/bin/cat')
+        anchor = self.cli('split', first, 'above', '1', '--', '/bin/cat')
+        peer = self.cli('open', '--', '/bin/cat')
+        source, dest = self.tabs()
+        owner = source['root']['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        original = json.loads(self.cli('split-review', source['id'], '2', anchor, 'left', *guard))['placement']
+        def launch(pin, failure=None):
+            return self.cli('split', '--placement', json.dumps(pin), '--operation', OP, '--', '/bin/sh', '-c',
+                            'echo once >> launches; echo ready; exec cat', failure=failure)
+        for field in ('occupant', 'instance'):
+            changed = dict(original['anchor'])
+            changed[field] = '2' if field == 'occupant' else dict(owner, keeper='9' * 32)
+            launch(dict(original, anchor=changed), failure='Stale')
+        move = json.loads(self.cli('move-pane-review', source['id'], '2', anchor, 'beside',
+                                   dest['id'], '1', peer, 'right'))
+        self.cli(*transfer_args(move['request']))
+        current = json.loads(self.cli('address', anchor))
+        self.assertEqual((current['tab'], current['target'], current['tabRevision']),
+                         (dest['id'], original['anchor'], original['expected']))
+        stale = ('split', '--placement', json.dumps(original), '--', '/bin/touch', 'wrong')
+        self.cli(*stale, failure='Stale')
+        self.assertFalse((self.root / 'wrong').exists())
+        self.assertEqual(len(json.loads(self.cli('list'))), 3)
+        checked = json.loads(self.cli('split-review', dest['id'], '2', anchor, 'below', *guard))
+        pin = checked['placement']
+        prior = self.status(anchor)['grants']
+        child = launch(pin)
+        self.cli('wait-output', child, '3', '--screen', 'ready')
+        after = self.tabs()[1]
+        self.assertEqual(after['revision'], checked['after']['revision'])
+        self.assertEqual(after['splits'][-1], dict(anchor=anchor, side='below', fork='3', target=self.status(child)['target']))
+        self.assertEqual(self.status(anchor)['grants'], prior)
+        self.assertEqual(self.status(child)['grants']['writer']['generation'], '0')
+        again = json.loads(self.cli('move-pane-review', dest['id'], '3', anchor, 'new'))
+        self.cli(*transfer_args(again['request']))
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(launch(pin), child)
+        launch(dict(pin, side='right'), failure='Conflict')
+        self.assertEqual((self.root / 'launches').read_text(), 'once\n')
+        self.assertEqual(self.status(anchor)['grants'], prior)
 
     def test_split_park_restart_recover(self):
         left = self.cli('open', '--', '/bin/sh', '-i')

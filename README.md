@@ -351,6 +351,7 @@ For a layout preview, use `scope.tab` with the original `instance` and tab `id`.
 |---|---|---|
 | `tab.inspect` | `park` | None. Checks the whole tab, including running programs. |
 | `tab.move` | `move` | `destination` is the exact destination space ID on the same keeper. |
+| `pane.split` | `split` | `anchor` and `side`. Previews a new leaf without choosing a program, folder or window. |
 | `pane.arrange` | `rotate`, `swap` or `place` | None for rotation; `first` and `second` for a swap; `pane`, `anchor` and `side` for placement. |
 | `pane.arrange_history` | `undo` or `redo` | None. A missing step is not a successful undo. |
 | `pane.transfer` | `newTab` or `beside` | `pane` for either. For `beside` also include `destination` with `tab` and `revision`, plus `anchor` and `side`. |
@@ -1005,6 +1006,10 @@ With `tab.move_many`, use `gentrix move-tabs-review DEST TAB REV TAB REV ...` fo
 ### Split and park a tab
 
 `gentrix tabs` lists the live layout with tab IDs and revisions. Each `open` creates a new tab. `gentrix split PANE right REV -- /bin/sh -i` adds a real terminal to that tab (also `left`, `above`, `below`). Supply the tab's current revision, not a pane or frame number. `--operation ID` before `--` lets a script recover a split receipt.
+
+For a background split, run `gentrix split-review TAB REV ANCHOR SIDE --instance BOOT KEEPER`. Check the original tab in `before`, the anchor’s task and project, and `after.children` in left-to-right or top-to-bottom order. Only that leaf would change. The preview does not check project files, reserve capacity or predict a window’s divider sizes.
+
+To launch, pass just the returned `placement` object as one argument to `gentrix split --placement JSON --operation ID -- /program args...`. This pins the original keeper, tab, revision, occupant and edge. Even if the anchor moves to a tab with the same revision, the request will not follow it. A project split inherits its checked project root. For an uncertain result, inspect the operation before deciding what to do next.
 
 Use **Park tab** in the desktop to review the running jobs and choose the hold duration. Cancel keeps the writers. Confirming waits for queued input receipts and releases this window’s writers before parking. If the park fails after release, refresh and inspect the terminals before choosing **Resume input**. Recovering from **Parked** in the same window retains the selected pane, split sizes and held text selections, and requests fresh writers.
 

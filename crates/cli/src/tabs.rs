@@ -361,6 +361,101 @@ pub(super) fn side(value: &str) -> io::Result<Side> {
     }
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SplitReview<'a> {
+    layout_revision: Revision,
+    space: SpaceId,
+    task: TaskId,
+    project: Option<ProjectId>,
+    before: &'a Tab,
+    placement: Placement,
+    after: SplitPair,
+}
+
+// The launch hasn't allocated an occupant. Describe only the pair replacing
+// the anchor leaf, not a fictitious Target or a window's private weights.
+#[derive(serde::Serialize)]
+struct SplitPair {
+    revision: Revision,
+    axis: &'static str,
+    children: [&'static str; 2],
+}
+
+pub(super) fn review_split(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let [tab, revision, anchor, direction] = args else {
+        return Err(invalid());
+    };
+    let id: TabId = tab.parse().map_err(io::Error::other)?;
+    let pane: PaneId = anchor.parse().map_err(io::Error::other)?;
+    let expected = Revision(revision.parse().map_err(|_| invalid())?);
+    let side = side(direction)?;
+    if !client.supports("pane.split") {
+        return Err(io::Error::other("Unsupported: pane.split"));
+    }
+    if storage(client)?.is_some() {
+        return print_outcome(Outcome::Refused(Refusal::StorageBlocked));
+    }
+    let (layout, _) = tabs(client)?;
+    let stale = || io::Error::other("Stale split anchor; review the original tab again");
+    let before = layout.tabs.iter().find(|t| t.id == id).ok_or_else(stale)?;
+    let anchor = before
+        .targets()
+        .find(|t| t.pane == pane)
+        .ok_or_else(stale)?;
+    let placement = Placement {
+        tab: id,
+        expected,
+        anchor,
+        side,
+    };
+    if let Err(reason) = gentrix_core::layout::check_split(before, placement) {
+        return print_outcome(Outcome::Refused(reason));
+    }
+    let binding = layout
+        .tasks
+        .iter()
+        .find(|b| b.run == anchor.run)
+        .ok_or_else(stale)?;
+    let after = SplitPair {
+        revision: Revision(expected.0 + 1), // check_split checked overflow
+        axis: match side {
+            Side::Left | Side::Right => "horizontal",
+            Side::Above | Side::Below => "vertical",
+        },
+        children: match side {
+            Side::Left | Side::Above => ["new", "anchor"],
+            Side::Right | Side::Below => ["anchor", "new"],
+        },
+    };
+    print_private(&SplitReview {
+        layout_revision: layout.revision,
+        space: before.space.unwrap_or(layout.space),
+        task: binding.task,
+        project: binding.project,
+        before,
+        placement,
+        after,
+    })
+}
+
+pub(super) fn reviewed_placement(
+    client: &mut Client,
+    raw: &str,
+) -> io::Result<(Placement, Option<ProjectId>)> {
+    let placement: Placement = serde_json::from_str(raw)?;
+    if placement.anchor.instance != client.instance() {
+        return Err(io::Error::other("Stale: local keeper changed"));
+    }
+    // Resolve the project binding only. The keeper checks the original tab
+    // and revision *after* looking for an existing operation receipt.
+    let location = client.resolve(Selector::Pane(placement.anchor.pane))?;
+    if location.target != placement.anchor {
+        return Err(io::Error::other("Stale terminal target"));
+    }
+    Ok((placement, location.project))
+}
+
 pub fn placement(
     client: &mut Client,
     pane: &str,

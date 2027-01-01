@@ -8661,6 +8661,25 @@ private slots:
         QCOMPARE(original["instance"].toObject(), owner);
         QCOMPARE(original["id"], json["scope"].toObject()["tab"]);
         QVERIFY(!events.contains("page"));
+        query->setText("pane.split");
+        rows->setCurrentItem(rows->findItems("pane.split", Qt::MatchExactly).value(0));
+        QVERIFY(copy->isEnabled() && request->isEnabled() && scopeNote->text().contains("Preview only"));
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), "gentrix split-review " + original["id"].toString() +
+                 " 1 " + panes[1] + " right " + pin);
+        request->click();
+        const auto splitRead = QApplication::clipboard()->text().toUtf8();
+        QVERIFY(!splitRead.contains("my-private-purpose") && !splitRead.contains("operation"));
+        read.start(QCoreApplication::applicationDirPath() + "/gentrix", {"observe"});
+        read.write(splitRead);
+        read.closeWriteChannel();
+        QTRY_COMPARE(read.state(), QProcess::NotRunning);
+        QCOMPARE(read.exitCode(), 0);
+        const auto placement = QJsonDocument::fromJson(read.readAllStandardOutput()).object()["placement"].toObject();
+        QCOMPARE(placement["tab"], original["id"]);
+        QCOMPARE(placement["anchor"], json["scope"].toObject()["target"]);
+        QCOMPARE(placement["side"].toString(), "right");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".methods-split.png", "PNG"));
         query->setText("run.resources");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".methods.png", "PNG"));
