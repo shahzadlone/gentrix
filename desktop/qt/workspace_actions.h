@@ -66,6 +66,14 @@ public:
         return button;
     }
 
+    void rename(QPushButton *button, const QString &name)
+    {
+        button->setText(name);
+        button->setAccessibleName(name);
+        updateGeometry();
+        arrange();
+    }
+
     void shelf(QPushButton *button, bool available)
     {
         if (available && !buttons.contains(button))

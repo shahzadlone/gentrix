@@ -18,15 +18,9 @@
 #include <limits>
 #include <tuple>
 
-namespace {
-
-constexpr int SessionKey = Qt::UserRole + 4;
-constexpr int Route = Qt::UserRole + 5;
-constexpr int PinNumber = Qt::UserRole + 6;
-
 // Same ordered ASCII tuple as gentrix gents inbox --delivery --by-session.
 // Pin identity and activation still use the original full scope.
-QString sessionKey(const QJsonObject &scope)
+QString AgentRail::sessionKey(const QJsonObject &scope)
 {
     const QJsonArray route{scope["installation"], scope["nodeDid"], scope["agentDid"],
                            scope["requesterDid"], scope["sessionId"], scope["createdAt"]};
@@ -35,6 +29,12 @@ QString sessionKey(const QJsonObject &scope)
     digest.addData(QJsonDocument(route).toJson(QJsonDocument::Compact));
     return QString::fromLatin1(digest.result().toHex());
 }
+
+namespace {
+
+constexpr int SessionKey = Qt::UserRole + 4;
+constexpr int Route = Qt::UserRole + 5;
+constexpr int PinNumber = Qt::UserRole + 6;
 
 // Preserve the user's order among roots and among sessions with no active
 // question. The issuer, not a display timestamp, orders the waiting group.
@@ -317,6 +317,7 @@ void AgentRail::showMenu(const QJsonObject &scope, const QPoint &point)
     action("Saved tasks…", Open::Tasks);
     if (const auto active = questions(scope).size()) action(QString("Needs you · %1…").arg(active), Open::Questions);
     action("Inspect session…", Open::Inspect);
+    action("Add to Focus", Open::Focus);
     action("Gather visible pins…", Open::Gather);
     menu->addSeparator();
     menu->addAction("Unpin session", this, [this, scope, take] {

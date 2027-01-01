@@ -40,9 +40,18 @@ struct GatherSession {
     QJsonObject scope;
     QList<GatherOrigin> origins;
     QSet<QString> questions;
+    QString description() const;
 };
 void showGather(QWidget *parent, const QJsonObject &instance, QList<GatherSession> sessions, bool counted,
                 const LinkedPreview &preview);
+struct SessionSample {
+    struct Observation { QString state, agent, requests; };
+    QHash<QJsonValue, Observation> listed;
+    QString when, error;
+    bool verified = false;
+    Observation session(const QJsonObject &scope) const;
+};
+void readGentsSessions(QObject *reader, const QJsonObject &instance, std::function<void(const SessionSample &)> done);
 struct QuestionCounts {
     QHash<QString, QSet<QString>> byTask;
     QString status;

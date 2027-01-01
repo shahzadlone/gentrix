@@ -2,6 +2,7 @@
 #include "workspace.h"
 #include "activity.h"
 #include "agent_rail.h"
+#include "focus_desk.h"
 #include "visible_message.h"
 #include "announce.h"
 #include "arrange.h"
@@ -2196,6 +2197,9 @@ public:
             const auto preview = linkedPreview([this, ticket, space = currentSpace] { return currentTarget(space, ticket); });
             auto *desk = this->pages->window();
             switch (action) {
+            case AgentRail::Open::Focus:
+                focusDesk->keep({GatherSession{scope, {{"Agents / Pinned in this window", {}}}, {}}});
+                return showFocus();
             case AgentRail::Open::Gather: return sections->gather(owner, preview, true);
             case AgentRail::Open::Inspect: return inspectPinnedSession(desk, owner, scope, preview);
             case AgentRail::Open::Tasks: return showSessionTasks(desk, owner, scope, preview);
@@ -2205,7 +2209,8 @@ public:
             }
         };
         sections->leave = [this] {
-            if (auto *page = active()) page->setFocus();
+            if (!focusDesk->isHidden()) focusDesk->enter();
+            else if (auto *page = active()) page->setFocus();
             else if (launcher) launcher->setFocus();
         };
         column->addWidget(sections, 1);
@@ -2273,6 +2278,36 @@ public:
                     }
                 });
         });
+        focusToggle = actions->add("Focus");
+        focusToggle->setObjectName("focusToggle");
+        focusToggle->setCheckable(true);
+        focusToggle->setFocusPolicy(Qt::TabFocus);
+        focusToggle->setToolTip("Show or leave this window’s read-only Gents links. No terminal or editing control.");
+        focusDesk = new FocusDesk(pages->window());
+        body->insertWidget(body->indexOf(pages), focusDesk, 1);
+        connect(focusToggle, &QPushButton::clicked, this, [this](bool open) {
+            if (this->fence.composing || QApplication::activeModalWidget()) {
+                focusToggle->setChecked(!focusDesk->isHidden());
+                return;
+            }
+            if (open) showFocus();
+            else leaveFocus();
+        });
+        connect(focusDesk, &FocusDesk::leave, this, [this] { leaveFocus(); });
+        connect(focusDesk, &FocusDesk::projectsRequested, projects, &QPushButton::click);
+        connect(focusDesk, &FocusDesk::countChanged, this, [this](int count) {
+            actions->rename(focusToggle, count ? QString("Focus · %1").arg(count) : "Focus");
+        });
+        connect(sections, &AgentRail::membership, this, [this] { focusAvailability(); });
+        focusDesk->gather = [this](bool pins) {
+            if (busy || !ready || interacting()) return;
+            const auto layout = snapshot["layout"].toObject(), owner = layout["instance"].toObject();
+            const auto ticket = active() ? locate(layout, active()->current) : Ticket{};
+            const auto preview = linkedPreview([this, ticket, space = currentSpace] { return currentTarget(space, ticket); });
+            if (pins) sections->gather(owner, preview, false);
+            else showGather(this->pages->window(), owner, focusDesk->links(), false, preview);
+        };
+        focusDesk->tasks = [this](const QJsonObject &scope) { sections->open(scope, AgentRail::Open::Tasks); };
         files = actions->add("Files");
         files->setObjectName("files");
         files->setToolTip("Browse the active pane’s saved project without following links");
@@ -2803,6 +2838,7 @@ private:
                           [current, action] { if (current() && action && action->isEnabled()) action->trigger(); }});
         }
         add(projects, "projects", "Review local projects and their roots without starting a program.");
+        add(focusToggle, "focus", "Toggle this window’s read-only desk of existing Gents session links. No launch or control change.");
         add(files, "files.open", "Toggle Files for the pinned or active project. Read private text only by explicit selection.", true);
         add(changes, "review.open", "Toggle working files and staged changes for the pinned or active project.", true);
         add(settings, "settings.open", "Inspect the local profile, shortcuts and proposed changes.", true);
@@ -3609,6 +3645,39 @@ private:
         if (panel->isHidden()) panel->show();
     }
 
+    void focusAvailability()
+    {
+        focusDesk->available(snapshot["layout"].toObject()["instance"].toObject(),
+                             sections->hasPins() && ready && !busy, projects->isEnabled());
+    }
+
+    void showFocus()
+    {
+        cancelTravel();
+        fence.keys->cancel();
+        focusToggle->setChecked(true);
+        if (focusDesk->isHidden()) {
+            focusHome = active() ? locate(snapshot["layout"].toObject(), active()->current) : Ticket{};
+            pages->hide();
+        }
+        focusDesk->enter();
+        controls();
+    }
+
+    void leaveFocus(bool restore = true)
+    {
+        if (focusDesk->isHidden()) return;
+        focusToggle->setChecked(false);
+        focusDesk->hide();
+        pages->show();
+        controls();
+        if (!restore) return;
+        // Never direct the next key to a replacement in the old slot.
+        if (active() && locate(snapshot["layout"].toObject(), active()->current) == focusHome) active()->setFocus();
+        else if (!active() && launcher) launcher->setFocus();
+        else toggle->setFocus();
+    }
+
     void controls()
     {
         actions->revoke();
@@ -3621,6 +3690,8 @@ private:
         reload->setEnabled(!busy);
         const bool canEdit = ready && !busy && !readOnly && !storageBlocked;
         projects->setEnabled(ready && !busy && !storageBlocked);
+        focusToggle->setEnabled(!focusDesk->isHidden() || (ready && !busy));
+        focusAvailability();
         if (!panel || presenting) {
             files->setEnabled(files->isChecked() || projects->isEnabled());
             changes->setEnabled(changes->isChecked() || projects->isEnabled());
@@ -3638,12 +3709,13 @@ private:
         last->setEnabled(ready && !busy && previousTask());
         forward->setEnabled(ready && !busy && !future.isEmpty());
         addSpace->setEnabled(canEdit);
-        move->setEnabled(canEdit && active() && list->count() > 1);
+        const bool home = canEdit && focusDesk->isHidden() && active();
+        move->setEnabled(home && list->count() > 1);
         if (spaceDrop)
             spaceDrop->setSource(move->isEnabled() ? currentSpace : QString());
-        split->setEnabled(canEdit && hostAllowed && active() && !active()->collapsed());
+        split->setEnabled(home && hostAllowed && !active()->collapsed());
         const bool pinned = active() && active()->button && active()->button->pinned;
-        park->setEnabled(canEdit && active() && !pinned);
+        park->setEnabled(home && !pinned);
         park->setToolTip(pinned ? "Unpin this tab before parking it · F6 then P" :
                                   "Review all terminals before parking this tab");
         parked->setEnabled(ready && !busy && hasHolds);
@@ -3795,6 +3867,7 @@ private:
     {
         if ((busy && !browsingAllowed) || !item)
             return;
+        leaveFocus(false);
         const auto id = item->data(Qt::UserRole).toString();
         if (id != currentSpace) {
             // The rail commits synchronously, even while a previous history
@@ -3955,6 +4028,7 @@ private:
             }
             return;
         }
+        leaveFocus(false);
         if (found != route.from.ticket)
             recordDeparture(route.from, route.direction);
         filter = route.to.filter;
@@ -4631,6 +4705,10 @@ private:
                             row->setIcon(icon);
                 };
                 connect(page->button, &QPushButton::clicked, page, [this, id, page] {
+                    if (!focusDesk->isHidden()) {
+                        leaveFocus(false);
+                        page->setFocus();
+                    }
                     lastTab[currentSpace] = id;
                     if (auto *row = rows.value(currentSpace))
                         row->setIcon(page->button->icon());
@@ -4755,6 +4833,9 @@ private:
     QuestionDelivery *delivery;
     QToolButton *reviewReminders;
     WorkspaceActions *actions;
+    QPushButton *focusToggle;
+    FocusDesk *focusDesk;
+    Ticket focusHome;
     ShelfMotion *motion;
     ShelfClock shelfClock;
     bool folded = false, compact = false, narrow = false;

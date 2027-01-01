@@ -1102,6 +1102,10 @@ From **Agents**, press Space or right-click a pin and choose **Gather visible pi
 
 In Gather, press Space on rows to choose a set, then use **Chosen only**. If you checked questions, **Needs you** filters by that sample. F5 refreshes session metadata, not the original links or question counts. **Release** or Escape returns to the previous view. No terminal output, draft, message or question text opens. Nothing is started, marked read, answered or resized.
 
+**Focus**, beside Projects, keeps read-only Gents links in this window. Check rows in Gather and choose **Add to Focus**. Only visible checked rows count. Adding a session twice keeps its existing view and reading position. From a pin’s menu, **Add to Focus** opens the desk directly. A link is independent of its pin. Neither path attaches a terminal or takes editing or resize control.
+
+In Focus, **Refresh** checks current session metadata. **Gather…** compares these links and lets you preview original paths. **Saved tasks…** checks the local journal. Escape or **Exit Focus** returns home without discarding the links. Removing the last link or confirming **Clear…** also returns home. Neither ends a session. Closing the window forgets the links.
+
 For scripts, `gentrix gents linked-sessions --layout REV --instance BOOT KEEPER` returns each saved `scope` and its `tasks` in the current layout. This local check includes parked and ended tabs but not removed panes or earlier keepers. A stale layout or incomplete walk gives no partial list. The result contains private session identities, not prompts or request IDs.
 
 For scripts use `gentrix gents inbox --tasks --layout REV --instance BOOT KEEPER` with the revision and owner from `gentrix tabs`. Each `active` entry has a private revision fingerprint (`key`) and the current `tasks` linked to that question, possibly none. `snoozed` counts open questions hidden locally. This requires Inbox, origin and tab inspection support. No new origin reads start after three seconds. An incomplete check or changed layout produces no counts.

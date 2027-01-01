@@ -60,6 +60,13 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 {"gents.inbox", "gents.origin", "gents.question"},
                 "None. Checks question metadata and local snoozes once. Selects a route, not private text. The example lists all open questions before snoozes.",
                 "Close the Inbox. No read marks, answers or dismissals.", "gents.inbox"};
+    if (id == "gents.gather")
+        return {"All Gents pins in this window", {"gents.read", "gents.session_links"},
+                "Checks local session metadata. No message, terminal, control request or new session.",
+                "Release returns to this desk. Links added to Focus stay in this window.", "gents.read"};
+    if (id == "focus")
+        return {"This window’s read-only Gents links", {}, "No shared edit or terminal attachment. Refresh checks local session metadata separately.",
+                "Exit returns home and keeps links. Remove and Clear never end a session."};
     if (id == "gents.inbox")
         return {"All sessions visible to the configured local Gents client · Not just this pane",
                 {"gents.inbox", "gents.origin", "gents.question", "gents.question_state"},

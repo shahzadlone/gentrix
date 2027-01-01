@@ -3,6 +3,7 @@
 #include "card_report.h"
 #include "palette.h"
 #include "fetch.h"
+#include "focus_desk.h"
 #include "guide.h"
 #include "list_activation.h"
 #include "visible_message.h"
@@ -618,8 +619,7 @@ public:
                 visibleMessage(entry.origins.size() == 1 ? first : QString("%1 origins · ").arg(entry.origins.size()) + first),
                 counted ? QString::number(entry.questions.size()) : QString("Not checked")});
             row->setData(0, Qt::UserRole, entry.scope);
-            auto route = identity(entry.scope);
-            for (const auto &origin : entry.origins) route += "\n\n" + origin.path;
+            const auto route = entry.description();
             row->setData(0, Qt::UserRole + 2, route);
             row->setData(0, Qt::UserRole + 1, route);
             row->setCheckState(0, Qt::Unchecked);
@@ -668,6 +668,32 @@ public:
         bar->addWidget(note, 1);
         auto *release = new QPushButton("Release");
         release->setObjectName("gatherRelease");
+        auto *desk = parent;
+        while (desk->parentWidget()) desk = desk->parentWidget();
+        if (auto *focus = desk->findChild<FocusDesk *>()) {
+            keep = new QPushButton;
+            keep->setObjectName("gatherKeep");
+            keep->setAutoDefault(false);
+            keep->setToolTip("Keep the checked sessions shown here as read-only links in this window. Existing views keep their place.");
+            bar->addWidget(keep);
+            activation.bind(keep, [this, focus] {
+                QList<GatherSession> chosen;
+                for (int i = 0; i < entries.size(); ++i) {
+                    const auto *row = rows->topLevelItem(i);
+                    if (!row->isHidden() && row->checkState(0) == Qt::Checked) chosen.append(entries.at(i));
+                }
+                const int added = focus->keep(chosen);
+                receipt->setText(QString("Focus · %1 added · %2 already linked. Release to return, then open Focus in the header.")
+                    .arg(added).arg(chosen.size() - added));
+                receipt->show();
+                announce(receipt, receipt->text());
+            });
+            receipt = new QLabel;
+            receipt->setObjectName("gatherReceipt");
+            receipt->setWordWrap(true);
+            receipt->hide();
+            box->addWidget(receipt);
+        }
         refresh->setObjectName("gatherRefresh");
         for (auto *button : {refresh, release}) {
             button->setAutoDefault(false);
@@ -719,16 +745,22 @@ private:
             original->setEnabled(path->currentIndex() >= 0);
             path->setEnabled(path->count() > 1);
         }
-        int visible = 0, selected = 0;
+        int visible = 0, selected = 0, eligible = 0;
         QSet<QString> keys;
         for (int i = 0; i < entries.size(); ++i) {
             const auto *item = rows->topLevelItem(i);
-            selected += item->checkState(0) == Qt::Checked;
+            const bool checked = item->checkState(0) == Qt::Checked;
+            selected += checked;
             if (item->isHidden()) continue;
             ++visible;
+            eligible += checked;
             if (counted) keys.unite(entries[i].questions);
         }
         chosen->setText(QString("Chosen only · %1").arg(selected));
+        if (keep) {
+            keep->setEnabled(eligible > 0);
+            keep->setText(QString("Add to Focus · %1").arg(eligible));
+        }
         summary->setText(QString("Read only · Local · %1 of %2 sessions").arg(visible).arg(entries.size()) +
             (counted ? QString(" · Distinct questions at check: %1").arg(keys.size()) : " · Questions not checked") +
             (visible ? QString() : " · No matches. Clear the filters to see all sources."));
@@ -746,32 +778,25 @@ private:
         refresh->setEnabled(false);
         status->setText("Checking the local Gents session list · Previous observations are not live status.");
         activation.cancel();
-        fetch(this, {"gents", "list", "--instance", owner["boot"].toString(), owner["keeper"].toString()}, [this](const QJsonObject &data) {
-            const bool verified = data["exact"] == false && data["sessions"].isArray();
-            QHash<QJsonValue, QJsonObject> observed;
-            if (verified) for (const auto &value : data["sessions"].toArray()) {
-                const auto session = value.toObject();
-                observed.insert(session["scope"], session);
-            }
+        readGentsSessions(this, owner, [this](const SessionSample &sample) {
             const auto top = TreePlace::capture(rows);
             const QSignalBlocker block(rows);
             int found = 0;
             for (int i = 0; i < entries.size(); ++i) {
                 auto *row = rows->topLevelItem(i);
                 const auto &source = entries[i];
-                const auto session = observed.value(source.scope);
-                found += !session.isEmpty();
-                row->setText(1, session["state"].toString(verified ? "Not listed" : "Unknown"));
-                row->setText(2, session["agent"].toString("Unknown"));
-                row->setText(3, session["requestCount"].toString("—"));
+                const auto session = sample.session(source.scope);
+                found += sample.listed.contains(source.scope);
+                row->setText(1, session.state);
+                row->setText(2, session.agent);
+                row->setText(3, session.requests);
                 row->setData(0, Qt::UserRole + 1, row->data(0, Qt::UserRole + 2).toString() + "\n" + row->text(1) + "\n" + row->text(2));
             }
             project();
             top.restore(rows);
             refresh->setEnabled(true);
-            status->setText(verified ? QString("Listed at %1 UTC: %2 of %3 · Agent readiness is not session activity.")
-                .arg(QDateTime::currentDateTimeUtc().toString("HH:mm:ss")).arg(found).arg(entries.size()) :
-                "Session status unknown. " + gentsRepair(data["refused"].toString()));
+            status->setText(sample.verified ? QString("Listed at %1: %2 of %3 · Agent readiness is not session activity.")
+                .arg(sample.when).arg(found).arg(entries.size()) : sample.error);
         });
     }
 
@@ -784,6 +809,8 @@ private:
     QTreeWidgetItem *reading = nullptr;
     QComboBox *path = new QComboBox;
     QPushButton *original = new QPushButton("Preview original…");
+    QPushButton *keep = nullptr;
+    QLabel *receipt = nullptr;
     GentsFind *find;
     QLabel *summary = new QLabel, *status = new QLabel;
     QPlainTextEdit *detail = new QPlainTextEdit;
@@ -2688,6 +2715,38 @@ void checkTaskQuestions(QObject *owner, const QJsonObject &instance, const QStri
                 .arg(QDateTime::currentDateTimeUtc().toString("HH:mm:ss")).arg(active.size()).arg(unlinked).arg(snoozed);
         }
         done(std::move(report));
+    });
+}
+
+QString GatherSession::description() const
+{
+    auto route = identity(scope);
+    for (const auto &origin : origins) route += "\n\n" + origin.path;
+    return route;
+}
+
+SessionSample::Observation SessionSample::session(const QJsonObject &scope) const
+{
+    const auto match = listed.constFind(scope);
+    if (match != listed.cend()) return *match;
+    return {verified ? "Not listed" : "Unknown", "Unknown", "—"};
+}
+
+void readGentsSessions(QObject *reader, const QJsonObject &instance, std::function<void(const SessionSample &)> done)
+{
+    fetch(reader, {"gents", "list", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+          [done = std::move(done)](const QJsonObject &data) {
+        SessionSample sample;
+        sample.when = QDateTime::currentDateTimeUtc().toString("HH:mm:ss 'UTC'");
+        sample.verified = data["exact"] == false && data["sessions"].isArray();
+        if (sample.verified) {
+            for (const auto &value : data["sessions"].toArray()) {
+                const auto session = value.toObject();
+                sample.listed.insert(session["scope"], SessionSample::Observation{session["state"].toString(),
+                    session["agent"].toString(), session["requestCount"].toString()});
+            }
+        } else sample.error = "Session status unknown. " + gentsRepair(data["refused"].toString());
+        done(sample);
     });
 }
 
