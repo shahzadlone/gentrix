@@ -110,6 +110,9 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
     output->setObjectName("ownerSavedText");
     output->setToolTip("Read separately saved text for this exact run. The keyring may prompt for access.");
     auto *copy = new QPushButton("Copy task reference");
+    copy->setObjectName("ownerCopyTask");
+    auto *activation = new ButtonActivation(dialog);
+    activation->setParent(dialog);
     auto *close = new QPushButton("Close");
     auto *history = new QPushButton("Linked history…");
     history->setObjectName("linkedHistory");
@@ -120,20 +123,20 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
     folder->setObjectName("inspectRecoveryFolder");
     folder->setAutoDefault(false);
     buttons->addWidget(folder);
-    QObject::connect(folder, &QPushButton::clicked, dialog, [dialog, instance, ticket] {
+    activation->bind(folder, [dialog, instance, ticket] {
         inspectRecoveryFolder(dialog, instance, ticket);
     });
-    QObject::connect(history, &QPushButton::clicked, dialog, [dialog, instance, ticket] {
+    activation->bind(history, [dialog, instance, ticket] {
         inspectGentsLink(dialog, instance, ticket.task, ticket.target);
     });
     buttons->addWidget(copy);
     buttons->addStretch();
     buttons->addWidget(close);
     box->addLayout(buttons);
-    QObject::connect(output, &QPushButton::clicked, dialog, [dialog, ticket] {
+    activation->bind(output, [dialog, ticket] {
         inspectSavedOutput(dialog, ticket.task, ticket.target);
     });
-    QObject::connect(copy, &QPushButton::clicked, dialog, [task = ticket.task] {
+    activation->bind(copy, [task = ticket.task] {
         QApplication::clipboard()->setText("task:" + task);
     });
     QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
@@ -486,6 +489,7 @@ public:
             box->addWidget(label);
             box->addWidget(edit);
             connect(edit, &QLineEdit::textChanged, this, [this] {
+                activation.cancel();
                 result->clear();
                 inspect->setEnabled(!path->text().isEmpty());
             });
@@ -507,7 +511,7 @@ public:
         close->setAutoDefault(false);
         actions->addWidget(close);
         box->addLayout(actions);
-        connect(inspect, &QPushButton::clicked, this, &FileCheck::read);
+        activation.bind(inspect, [this] { read(); });
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         open();
         path->setFocus();
@@ -554,6 +558,7 @@ private:
     QLineEdit *path = new QLineEdit, *expected = new QLineEdit;
     QPlainTextEdit *result = new QPlainTextEdit;
     QPushButton *inspect = new QPushButton("Check file");
+    ButtonActivation activation{this};
 };
 
 // A historical launch receipt must not go through live operation inspection:
@@ -615,20 +620,20 @@ public:
         history->setAutoDefault(false);
         history->setToolTip("Check for a private Gents reference for this exact task. No conversation is resumed.");
         actions->addWidget(history);
-        connect(history, &QPushButton::clicked, this, [this] {
+        activation.bind(history, [this] {
             inspectGentsLink(this, instance, key["task"].toString(), key["target"].toObject());
         });
         folder->setObjectName("inspectRecoveryFolder");
         folder->setAutoDefault(false);
         actions->addWidget(folder);
-        connect(folder, &QPushButton::clicked, this, [this] {
+        activation.bind(folder, [this] {
             inspectRecoveryFolder(this, instance, {{}, {}, key["task"].toString(), key["target"].toObject(), {}});
         });
         actions->addStretch();
         file->setObjectName("checkRecoveryFile");
         file->setAutoDefault(false);
         actions->addWidget(file);
-        connect(file, &QPushButton::clicked, this, [this] { new FileCheck(this, instance, checked, root, earlier); });
+        activation.bind(file, [this] { new FileCheck(this, instance, checked, root, earlier); });
         refresh->setObjectName("refreshEvidence");
         refresh->setAutoDefault(false);
         actions->addWidget(refresh);
@@ -636,7 +641,7 @@ public:
         close->setDefault(true);
         actions->addWidget(close);
         box->addLayout(actions);
-        connect(refresh, &QPushButton::clicked, this, &RecoveryCard::read);
+        activation.bind(refresh, [this] { read(); });
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         open();
         details->setFocus();
@@ -846,7 +851,7 @@ public:
             command = QStringList{"recovery-shell"} + from + QStringList{op, token} + options + guard;
             confirm->setEnabled(true);
         };
-        connect(review, &QPushButton::clicked, this, [this, from, guard, review, scroll, present] {
+        activation.bind(review, [this, from, guard, review, scroll, present] {
             invalidate();
             review->setEnabled(false);
             details->setPlainText("Checking the original checkpoint, directory, startup policy and new keeper…");

@@ -61,7 +61,7 @@ public:
         bar->addWidget(close);
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, this, &RecoveryFolder::reject);
-        connect(check, &QPushButton::clicked, this, [this] {
+        activation.bind(check, [this] {
             check->setEnabled(false);
             status->setText("Checking the original location…");
             fetch(this, command("check"), [this](const QJsonObject &data) {

@@ -8979,6 +8979,8 @@ private slots:
         QVERIFY(card->findChild<QPushButton *>("inspectRecoveryFolder")->isEnabled());
         const auto evidenceCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!evidenceCapture.isEmpty() && !online) QVERIFY(card->grab().save(evidenceCapture + ".offline-references.png", "PNG"));
+        coverConfirmation(card, card->findChild<QPushButton *>("linkedHistory"));
+        QCOMPARE(modal(), card);
         card->findChild<QPushButton *>("linkedHistory")->click();
         QTRY_VERIFY(modal() && modal()->objectName() == "gentsLinked");
         auto *dialog = modal();
@@ -21828,6 +21830,14 @@ private slots:
         QVERIFY(facts.contains(task) && facts.contains(pane) && facts.contains(location["target"].toObject()["run"].toString()));
         QVERIFY(facts.contains("No exit observed") && facts.contains("Cause · Unknown") && !facts.contains("ready-to-interrupt"));
         if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".owner-evidence.png", "PNG"));
+        QApplication::clipboard()->setText("prior");
+        for (const auto name : {"ownerSavedText", "inspectRecoveryFolder", "linkedHistory", "ownerCopyTask"}) {
+            coverConfirmation(card, card->findChild<QPushButton *>(name));
+            QCOMPARE(modal(), card);
+        }
+        QCOMPARE(QApplication::clipboard()->text(), "prior");
+        card->findChild<QPushButton *>("ownerCopyTask")->click();
+        QCOMPARE(QApplication::clipboard()->text(), "task:" + task);
         card->findChild<QPushButton *>("linkedHistory")->click();
         QTRY_VERIFY(modal() && modal()->objectName() == "gentsLinked");
         QTRY_VERIFY(modal()->findChild<QLabel *>("gentsLinkedStatus")->text().contains("No saved history link"));
@@ -28731,6 +28741,9 @@ private slots:
             QTRY_VERIFY(modal()->findChild<QPushButton *>("inspectRecoveryFolder")->isEnabled());
             QVERIFY(!modal()->findChild<QPushButton *>("linkedHistory")->isEnabled());
             QVERIFY(modal()->findChild<QPlainTextEdit *>("recoveryEvidence")->toPlainText().contains("No Gents reference saved"));
+            auto *card = modal();
+            coverConfirmation(card, card->findChild<QPushButton *>("inspectRecoveryFolder"));
+            QCOMPARE(modal(), card);
             modal()->findChild<QPushButton *>("inspectRecoveryFolder")->click();
             QTRY_VERIFY(modal() && modal()->objectName() == "recoveryFolder");
             auto *view = modal();
@@ -28739,6 +28752,8 @@ private slots:
             QVERIFY(!view->findChild<QPushButton *>("reviewFolderNow")->isVisible());
             QVERIFY(!view->findChild<QPushButton *>("saveRecoveryFolder")->isVisible());
             auto *check = view->findChild<QPushButton *>("checkFolderNow");
+            coverConfirmation(view, check);
+            QVERIFY(status->text().contains("not checked"));
             check->click();
             QTRY_VERIFY2(status->text().contains("Folder missing"), qPrintable(status->text()));
             if (!capture.isEmpty()) QVERIFY(view->grab().save(capture + ".missing-folder.png", "PNG"));
@@ -28891,6 +28906,11 @@ private slots:
                 QVERIFY(!again->isEnabled());
                 cap->setText("96");
                 swap->setText("0");
+                QTest::mousePress(again, Qt::LeftButton);
+                cap->setText("97");
+                cap->setText("96");
+                QTest::mouseRelease(again, Qt::LeftButton);
+                QVERIFY(again->isEnabled() && !confirm->isEnabled() && !holdClient(qApp, "recovery-review"));
                 again->click();
                 QVERIFY(holdClient(qApp, "recovery-review"));
                 swap->setText("1");
@@ -29971,6 +29991,8 @@ private slots:
         QVERIFY(card && card->objectName() == "recoveryCard");
         auto *file = card->findChild<QPushButton *>("checkRecoveryFile");
         QTRY_VERIFY(file->isVisible());
+        coverConfirmation(card, file);
+        QCOMPARE(QApplication::activeModalWidget(), card);
         file->setFocus();
         QTest::keyClick(file, Qt::Key_Space);
         auto *dialog = QApplication::activeModalWidget();
@@ -29985,6 +30007,19 @@ private slots:
         QTest::keyClick(path, Qt::Key_Tab);
         QVERIFY(expected->hasFocus());
         QTest::keyClicks(expected, panes[1]);
+        QVERIFY(result->toPlainText().isEmpty());
+        QTest::mousePress(read, Qt::LeftButton);
+        path->setText("other.bin");
+        path->setText("file.bin");
+        QTest::mouseRelease(read, Qt::LeftButton);
+        QVERIFY(result->toPlainText().isEmpty() && !path->isReadOnly());
+        read->setFocus();
+        QTest::keyPress(read, Qt::Key_Space);
+        expected->clear();
+        QTest::keyRelease(read, Qt::Key_Space);
+        QVERIFY(result->toPlainText().isEmpty() && !expected->isReadOnly());
+        expected->setText(panes[1]);
+        coverConfirmation(dialog, read);
         QVERIFY(result->toPlainText().isEmpty());
         auto run = [&](const QString &message) {
             read->setFocus();
