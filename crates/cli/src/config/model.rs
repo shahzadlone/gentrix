@@ -495,7 +495,7 @@ fn setting(path: &str, rule: &Rule, node: &Node<'_>) -> Result<Value> {
     }
 }
 
-fn quiet_hours(text: &str) -> bool {
+pub(super) fn quiet_hours(text: &str) -> bool {
     let valid = |time: &str| {
         matches!(
             time.as_bytes(),

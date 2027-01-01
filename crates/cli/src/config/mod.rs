@@ -391,6 +391,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
         "appearance" => return display::run(display::Editor::Appearance, args),
         "tab-display" => return display::run(display::Editor::Tabs, args),
         "recovery" => return display::run(display::Editor::Recovery, args),
+        "alerts" => return display::alerts(args),
         "workspace" => return display::workspace(args),
         _ => {}
     }

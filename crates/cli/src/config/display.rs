@@ -351,6 +351,95 @@ fn draft<'a>(editor: Editor, source: &'a str, args: &[String]) -> io::Result<Dra
     Ok(Draft { source, settings })
 }
 
+// A desktop question switch must not rewrite the routing policy for
+// unsupported kinds. Preserve their order, even on an empty allow-list.
+pub(super) fn alerts(args: &[String]) -> io::Result<()> {
+    let source = store::proposal("-")?;
+    let (mut profile, root) = parse(&source)?;
+    let mut seen = BTreeSet::new();
+    let mut updates = Updates::new();
+    let mut clear = false;
+    for (i, arg) in args.iter().enumerate() {
+        let invalid = || error(format!("assignment {}: invalid alert setting", i + 1));
+        let (key, raw) = arg.split_once('=').ok_or_else(invalid)?;
+        if !seen.insert(key) {
+            return Err(error(format!(
+                "assignment {}: duplicate alert setting",
+                i + 1
+            )));
+        }
+        let update = match (key, raw) {
+            ("alerts", "badges" | "grouped") => {
+                updates
+                    .entry("navigation")
+                    .or_default()
+                    .push((key, raw.into()));
+                continue;
+            }
+            ("questions", "on" | "off") => {
+                let routes = profile.intent["attention"]["notify"].as_array().unwrap();
+                if routes.iter().any(|r| r == "question") == (raw == "on") {
+                    continue;
+                }
+                let mut routes = routes.clone();
+                if raw == "on" {
+                    routes.push("question".into());
+                } else {
+                    routes.retain(|route| route != "question");
+                }
+                ("notify", Value::Array(routes))
+            }
+            ("quiet_hours", "off") => {
+                clear = profile.intent["attention"].get(key).is_some();
+                continue;
+            }
+            ("quiet_hours", value) if super::model::quiet_hours(value) => (key, value.into()),
+            ("coalesce_ms", value) if value.bytes().all(|b| b.is_ascii_digit()) => {
+                (key, value.parse::<i32>().map_err(|_| invalid())?.into())
+            }
+            _ => return Err(invalid()),
+        };
+        updates.entry("attention").or_default().push(update);
+    }
+    // Removing the only inline field changes where the next comma belongs.
+    // Reparse before any insertions instead of splicing at stale positions.
+    let (cleared, reparsed);
+    let (base, root) = if clear {
+        cleared = super::edit::without_field(
+            &source,
+            root.get_ref().get("attention").unwrap(),
+            "quiet_hours",
+        )?;
+        profile.intent["attention"]
+            .as_object_mut()
+            .unwrap()
+            .remove("quiet_hours");
+        let (checked, table) = parse(&cleared)?;
+        if checked.intent != profile.intent {
+            return Err(error(
+                "could not remove quiet hours without changing other settings",
+            ));
+        }
+        reparsed = table;
+        (&cleared, reparsed.get_ref())
+    } else {
+        (&source, root.get_ref())
+    };
+    let source = patch(base, root, &mut profile, updates)?;
+    let attention = &profile.intent["attention"];
+    let draft = Draft {
+        source,
+        settings: serde_json::json!({"delivery":{
+            "alerts":profile.intent["navigation"]["alerts"],
+            "questions":if attention["notify"].as_array().unwrap().iter().any(|r| r == "question") { "on" } else { "off" },
+            "coalesce_ms":attention["coalesce_ms"],
+            "quiet_hours":attention["quiet_hours"].as_str().unwrap_or("off")
+        }}),
+    };
+    println!("{}", serde_json::to_string(&draft)?);
+    Ok(())
+}
+
 // New spaces is one choice, not independent checkboxes. Disabling it
 // leaves even an unavailable preferred tool exactly as the user wrote it.
 pub(super) fn workspace(args: &[String]) -> io::Result<()> {

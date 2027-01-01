@@ -1192,6 +1192,38 @@ layout="PrivateLayout"
         self.config('workspace', data=raw + b'x', failure='256 KiB')
         self.assertFalse(self.path.exists())
 
+    def test_alert_draft_preserves_other_routes_and_dotted_inline_or_quoted_fields(self):
+        source = b"schema=1\r\nnavigation.alerts = 'badges' # old\r\n[attention]\r\nnotify = ['failure','approval'] # keep"
+        draft = self.config('alerts', 'questions=on', 'coalesce_ms=0', 'quiet_hours=23:59-07:30', 'alerts=grouped', data=source)
+        self.assertEqual(draft['delivery'], dict(alerts='grouped', questions='on', coalesce_ms=0, quiet_hours='23:59-07:30'))
+        self.assertIn("navigation.alerts = 'grouped' # old\r\n", draft['source'])
+        self.assertTrue(draft['source'].endswith(' # keep'))
+        active = draft['source'].encode()
+        self.assertEqual(self.config('check', '--strict', '-', data=active)['intent']['attention']['notify'],
+                         ['failure', 'approval', 'question'])
+        self.assertEqual(self.config('alerts', 'questions=on', data=active)['source'], draft['source'])
+        for layout in ["attention={quiet_hours='10:00-21:00'}", "attention={notify=[], quiet_hours='10:00-21:00'}",
+                       "attention={quiet_hours='10:00-21:00', notify=[]}", "'attention'.'quiet_hours'='10:00-21:00'",
+                       "[attention]\r\nquiet_hours='''10:00-21:00'''"]:
+            with self.subTest(layout=layout):
+                raw = f"schema=1\r\n{layout} # leave this".encode()
+                edited = self.config('alerts', 'quiet_hours=off', 'questions=off', 'coalesce_ms=2147483647', data=raw)
+                self.assertNotIn('quiet_hours', edited['source'])
+                self.assertIn('# leave this', edited['source'])
+                self.assertEqual(edited['delivery']['quiet_hours'], 'off')
+                saved = self.config('check', '--strict', '-', data=edited['source'].encode())['intent']['attention']
+                self.assertEqual(saved, dict(notify=[] if 'notify=[]' in layout else ['approval', 'failure'], coalesce_ms=2147483647))
+        self.assertFalse(self.path.exists())
+
+    def test_alert_draft_refuses_invalid_or_ambiguous_edits_without_writing(self):
+        for arg in ('quiet_hours=24:00-00:01', 'quiet_hours=21:00-21:00', 'quiet_hours=22:59-5:30',
+                    'quiet_hours=22:00-08:00" #', 'coalesce_ms=+42', 'coalesce_ms=2147483648',
+                    'coalesce_ms=-1', 'questions=true', 'notify=failure', 'alerts=no', 'unknown'):
+            self.config('alerts', arg, data=FIRST, failure='invalid alert setting')
+        self.config('alerts', 'questions=on', 'questions=off', data=NEXT, failure='duplicate alert setting')
+        self.config('alerts', 'quiet_hours=off', data=b'schema=1\n[attention]\nquiet_hours="broken"', failure='line 3')
+        self.assertFalse(self.path.exists())
+
     def test_recovery_draft_preserves_current_source_across_timer_type_changes(self):
         self.assertEqual(self.config('recovery', data=b'schema=1'),
                          dict(source='schema=1', navigation=dict(park_seconds=600, bay_empty_seconds=600)))

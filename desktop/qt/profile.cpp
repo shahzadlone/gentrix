@@ -1,3 +1,4 @@
+#include "alert_settings.h"
 #include "colors.h"
 #include "profile.h"
 #include "customize.h"
@@ -454,6 +455,7 @@ public:
         sections->addWidget(workspace);
         sections->addWidget(editTabs);
         sections->addWidget(editTimers);
+        sections->addWidget(alerts);
         sections->addWidget(customize);
         sections->addStretch();
         left->addLayout(sections);
@@ -547,6 +549,7 @@ public:
         connect(workspace, &QPushButton::clicked, this, [edit] { edit(editWorkspace); });
         connect(editTabs, &QPushButton::clicked, this, [edit] { edit(editTabDisplay); });
         connect(editTimers, &QPushButton::clicked, this, [edit] { edit(editRecovery); });
+        connect(alerts, &QPushButton::clicked, this, [edit] { edit(editAlerts); });
         connect(customize, &QPushButton::clicked, this, [edit, guide] { edit(editAppearance, guide); });
         keyBox->addWidget(shortcuts, 1);
         installListKeys(shortcutSearch, shortcuts, {}, ListEntry::FirstIfEmpty);
@@ -690,6 +693,7 @@ private:
         workspace->setEnabled(ready && !isRollback());
         editTabs->setEnabled(ready && !isRollback());
         editTimers->setEnabled(ready && !isRollback());
+        alerts->setEnabled(ready && !isRollback());
         customize->setEnabled(ready && !isRollback());
         plan->setEnabled(!busy && !isRollback());
         plan->setText(current.isEmpty() ? "Retry reading profile" : current["warning"].toString().isEmpty()
@@ -1025,6 +1029,7 @@ private:
     QPushButton *workspace = button("editWorkspace", "Workspace…");
     QPushButton *editTabs = button("editTabDisplay", "Tabs…");
     QPushButton *editTimers = button("editRecovery", "Recovery…");
+    QPushButton *alerts = button("editAlerts", "Alerts…");
     QPushButton *customize = button("customizeAppearance", "Customize…");
     QLabel *shortcutInfo = label("shortcutInfo");
     FilteredTree *shortcuts = table("profileShortcuts", "Linux desktop shortcuts",

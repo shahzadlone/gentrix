@@ -66,6 +66,7 @@
 #include <sys/file.h>
 #include <sys/inotify.h>
 #include <unistd.h>
+#include <QTimeEdit>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QtTest>
@@ -4002,6 +4003,103 @@ private slots:
         QTest::keyClicks(started, "echo $$ > workspace-shell");
         QTest::keyClick(started, Qt::Key_Return);
         QTRY_VERIFY(started->toPlainText().count("gx-ready>") >= 2);
+    }
+
+    void alertEditor()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1360, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->hasFocus() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(terminal, "draft");
+        QTest::keyClick(terminal, Qt::Key_Comma, Qt::ControlModifier);
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal());
+        auto *settings = modal();
+        auto *edit = settings->findChild<QPushButton *>("editAlerts");
+        auto *draft = settings->findChild<QPlainTextEdit *>("profileSource");
+        auto *apply = settings->findChild<QPushButton *>("profileApply");
+        QTRY_VERIFY(edit && edit->isEnabled());
+        draft->appendPlainText("coalesce_ms = 900 # unsaved");
+        const auto before = draft->toPlainText();
+        QWidget *dialog = nullptr;
+        QComboBox *mode = nullptr;
+        QCheckBox *route = nullptr, *quiet = nullptr;
+        QTimeEdit *from = nullptr, *until = nullptr;
+        QSpinBox *delay = nullptr;
+        QPushButton *stage = nullptr;
+        const auto open = [&] {
+            edit->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "alertSettings");
+            dialog = modal();
+            mode = dialog->findChild<QComboBox *>("alertMode");
+            route = dialog->findChild<QCheckBox *>("alertQuestions");
+            quiet = dialog->findChild<QCheckBox *>("alertQuiet");
+            from = dialog->findChild<QTimeEdit *>("alertFrom");
+            until = dialog->findChild<QTimeEdit *>("alertUntil");
+            delay = dialog->findChild<QSpinBox *>("alertGrouping");
+            stage = dialog->findChild<QPushButton *>("stageAlerts");
+            QTRY_VERIFY(mode->isEnabled() && dialog->isActiveWindow());
+            QVERIFY(!stage->isEnabled());
+        };
+        open();
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(delay->value(), 900);
+        QVERIFY(!route->isChecked() && !quiet->isChecked() && !from->isEnabled());
+        mode->setCurrentIndex(1);
+        route->click();
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), settings);
+        QCOMPARE(draft->toPlainText(), before);
+        open();
+        QCOMPARE(mode->currentData().toString(), "badges");
+        mode->setCurrentIndex(1);
+        route->click();
+        quiet->click();
+        delay->setValue(1250);
+        from->setTime(QTime(23, 15));
+        until->setTime(from->time());
+        QVERIFY(!stage->isEnabled());
+        until->setTime(QTime(6, 30));
+        QVERIFY(stage->isEnabled());
+        QTest::keyPress(stage, Qt::Key_Space);
+        route->click();
+        route->click();
+        QTest::keyRelease(stage, Qt::Key_Space);
+        QVERIFY(stage->isEnabled() && modal() == dialog);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".alert-settings.png", "PNG"));
+        stage->click();
+        QTRY_COMPARE(modal(), settings);
+        QTRY_VERIFY(apply->isEnabled() && edit->isEnabled());
+        QVERIFY(draft->toPlainText().contains("coalesce_ms = 1250 # unsaved"));
+        QVERIFY(draft->toPlainText().contains("23:15-06:30"));
+        QFile file(".config/gentrix/gentrix.toml");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(!file.readAll().contains("grouped"));
+        file.close();
+        open();
+        QVERIFY(route->isChecked() && quiet->isChecked());
+        QCOMPARE(from->time(), QTime(23, 15));
+        QCOMPARE(until->time(), QTime(6, 30));
+        quiet->click();
+        stage->click();
+        QTRY_COMPARE(modal(), settings);
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(!draft->toPlainText().contains("quiet_hours"));
+        apply->click();
+        QTRY_VERIFY(edit->isEnabled() && !apply->isEnabled());
+        QTest::keyClick(settings, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "more");
+        QTRY_VERIFY(terminal->toPlainText().contains("draftmore"));
+        QVERIFY(!desk->findChild<QuestionDelivery *>()->isVisible());
     }
 
     void recoveryEditor()
@@ -33401,6 +33499,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "cursorMotion"});
     if (test.panes.size() == 2 && test.panes.first() == "--workspace-settings")
         return QTest::qExec(&test, QStringList{app.applicationName(), "workspaceSettings"});
+    if (test.panes.size() == 2 && test.panes.first() == "--alert-editor")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "alertEditor"});
     if (test.panes.size() == 2 && test.panes.first() == "--recovery-editor")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryEditor"});
     if (test.panes.size() == 2 && test.panes.first() == "--smart-labels")

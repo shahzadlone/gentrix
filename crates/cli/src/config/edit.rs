@@ -112,6 +112,40 @@ fn comma(source: &str, start: usize) -> Option<usize> {
     rest.starts_with(',').then_some(source.len() - rest.len())
 }
 
+// Remove one optional setting, not its header, comments or neighboring
+// fields. The caller re-resolves the result against the expected intent.
+pub(super) fn without_field(
+    source: &str,
+    table: &toml::Spanned<toml::de::DeValue<'_>>,
+    name: &str,
+) -> io::Result<String> {
+    let fields = table.get_ref().as_table().unwrap();
+    let (key, value) = fields.iter().find(|(k, _)| k.get_ref() == name).unwrap();
+    let mut start = key.span().start;
+    let end = value.span().end;
+    let mut changes = Vec::new();
+    match source.as_bytes()[table.span().start] {
+        b'{' => {
+            if let Some(i) = comma(source, end) {
+                changes.push((i..i + 1, String::new()));
+            } else if let Some(i) = fields
+                .iter()
+                .map(|(_, v)| v.span().end)
+                .filter(|&pos| pos < start)
+                .max()
+                .and_then(|pos| comma(source, pos))
+            {
+                changes.push((i..i + 1, String::new()));
+            }
+        }
+        b'[' => {}
+        _ => start = dotted_start(source, start),
+    }
+    changes.push((start..end, String::new()));
+    changes.sort_by_key(|c| c.0.start);
+    splice(source, changes)
+}
+
 pub(super) fn rewrite<K: Ord + Borrow<str>, V: AsRef<str>>(
     source: &str,
     doc: &Document<'_>,

@@ -62,7 +62,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config appearance [KEY=VALUE ...] | config tab-display [KEY=VALUE ...]\n\
   gentrix config recovery [park_seconds=N|unlimited] [bay_empty_seconds=N|unlimited]\n\
   gentrix config workspace [new_spaces=launcher|shell] [environment=Host]\n\
-      list-keys, appearance, tab-display, recovery and workspace read a profile draft on stdin without saving it\n\
+  gentrix config alerts [alerts=badges|grouped] [questions=on|off] [coalesce_ms=N] [quiet_hours=HH:MM-HH:MM|off]\n\
+      list-keys, appearance, tab-display, recovery, workspace and alerts read a profile draft on stdin without saving it\n\
   gentrix start                    (start or verify local services)\n\
   gentrix build HIGH_MIB MAX_MIB SWAP_MIB -- /absolute/program [ARGS...]  (inside a live task; requires a verified user scope)\n\
   gentrix build-gate [defer|allow REV] --instance BOOT KEEPER  (new Gentrix builds only; no queue)\n\

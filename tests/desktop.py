@@ -2235,6 +2235,23 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(build['tabs'], [json.loads(self.cli('address', shell['target']['pane']))['tab']])
         self.assertEqual((self.root / 'workspace-shell').read_text().strip(), str(shell['pid']))
 
+    def test_alert_settings_preserve_other_routes_and_a_live_draft_without_starting_checks(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text("schema=1\n[attention]\nnotify = ['failure','approval'] # saved")
+        pane = self.cli('open', '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--alert-editor', pane], env=env, cwd=self.root, timeout=20, check=True)
+        policy = json.loads(self.cli('config', 'show'))['intent']
+        self.assertEqual(policy['attention'], dict(notify=['failure', 'approval', 'question'], coalesce_ms=1250))
+        self.assertEqual(policy['navigation']['alerts'], 'grouped')
+        for text in ('# saved', 'coalesce_ms = 1250 # unsaved'):
+            self.assertIn(text, profile.read_text())
+        self.assertEqual(self.cli('capture', pane), 'draftmore')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_recovery_clocks_stage_without_touching_current_holds_or_writers(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
