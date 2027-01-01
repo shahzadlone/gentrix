@@ -278,6 +278,8 @@ gentrix arrange TAB REV --operation ID place PANE below ANCHOR
 
 Use `left`, `right`, `above` or `below`. Get the tab ID and revision from `gentrix tabs`. Use `arrange` with the reviewed arguments to commit. A concurrent change invalidates the old revision; refresh and review again. Parked tabs must first be recovered. A client without `pane.arrange` can still inspect individual jobs but cannot treat a rearranged tab as an append-only tree.
 
+In **Rearrange panes** or **Move pane**, **Copy request** copies the read-only JSON that produced the verified preview. Pass it to `gentrix observe` to review the shared layout again. It contains identifiers and revisions, not the operation ID, a reserved tab, window geometry or a command to apply. A new move preview proposes new IDs. Changing the target or action disables copying until the new preview is ready.
+
 To reverse a change, open the same picker and choose **Undo shared arrangement** or **Redo shared arrangement**. Check the before and after maps: another window may have made the last edit. This changes the tree for everyone, not focus, input or divider sizes in other windows. Each window remembers proportions for up to 16 recently removed dividers. Local divider undo is separate.
 
 ```sh

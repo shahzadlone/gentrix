@@ -1,5 +1,5 @@
 #include "colors.h"
-#include "list_activation.h"
+#include "pane_preview.h"
 #include "rearrange.h"
 
 #include <QComboBox>
@@ -107,6 +107,7 @@ public:
         box->addWidget(status);
         auto *buttons = new QHBoxLayout;
         box->addLayout(buttons);
+        buttons->addWidget(copy);
         buttons->addStretch();
         auto *cancel = new QPushButton("Cancel");
         cancel->setObjectName("arrangeCancel");
@@ -165,6 +166,7 @@ private:
     void review()
     {
         activation.cancel();
+        copy->reset();
         confirm->setEnabled(false);
         reviewed.clear();
         preview->clear();
@@ -180,15 +182,24 @@ private:
             status->setText("Select a tab with at least two panes.");
             return;
         }
-        QStringList args{"arrange-review", tab["id"].toString(), tab["revision"].toString(), action};
+        QJsonObject fields{{"kind", action}};
+        QStringList args{"arrange", tab["id"].toString(), tab["revision"].toString(), action};
         if (targeted) {
             const auto other = target->currentData().toString();
             targetMap->setPixmap(diagram(tab, other).pixmap(targetMap->size()));
             args << pane;
-            if (action == "place")
-                args << side->currentData().toString();
+            if (action == "place") {
+                fields["pane"] = pane;
+                fields["anchor"] = other;
+                fields["side"] = side->currentData().toString();
+                args << fields["side"].toString();
+            } else {
+                fields["first"] = pane;
+                fields["second"] = other;
+            }
             args << other;
         }
+        const auto read = PanePreview::observation(tab, history ? "pane.arrange_history" : "pane.arrange", fields);
         const auto instance = tab["root"].toObject()["instance"].toObject();
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
         status->setText(history ? "Checking shared arrangement history…" : "Checking layout…");
@@ -197,7 +208,6 @@ private:
         auto *proc = new QProcess(QCoreApplication::instance());
         active = proc;
         proc->setWorkingDirectory(QDir::homePath());
-        proc->setStandardInputFile(QProcess::nullDevice());
         diagnostic.clear();
         connect(proc, &QProcess::readyReadStandardError, this, [this, proc] {
             if (active == proc) {
@@ -223,7 +233,7 @@ private:
             if (proc->bytesAvailable() > limit)
                 proc->kill();
         });
-        connect(proc, &QProcess::finished, this, [this, proc, args, history](int code, QProcess::ExitStatus result) mutable {
+        connect(proc, &QProcess::finished, this, [this, proc, args, history, read](int code, QProcess::ExitStatus result) mutable {
             if (active != proc)
                 return;
             active = nullptr;
@@ -267,12 +277,14 @@ private:
                 status->setText("Apply changes only this tab’s layout. No programs will start or stop.");
             }
             preview->setPixmap(diagram(after, pane).pixmap(preview->size()));
-            args[0] = "arrange";
+            copy->verified(read);
             reviewed = std::move(args);
             confirm->setEnabled(true);
         });
         QTimer::singleShot(10000, proc, &QProcess::kill);
-        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
+        proc->start(QCoreApplication::applicationDirPath() + "/gentrix", {"observe"});
+        proc->write(read);
+        proc->closeWriteChannel();
     }
 
     const QJsonObject tab;
@@ -283,6 +295,7 @@ private:
     QLabel *targetMap = new QLabel, *preview = new QLabel, *status = note({});
     QPushButton *confirm = new QPushButton("Apply");
     ButtonActivation activation{this};
+    PanePreview *copy = new PanePreview(activation);
     QProcess *active = nullptr;
     QByteArray diagnostic;
     QStringList reviewed;

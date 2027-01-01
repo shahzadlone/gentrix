@@ -1,7 +1,7 @@
 #include "pane_transfer.h"
 #include "colors.h"
 #include "fetch.h"
-#include "list_activation.h"
+#include "pane_preview.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -125,6 +125,7 @@ public:
         box->addWidget(status);
         auto *buttons = new QHBoxLayout;
         box->addLayout(buttons);
+        buttons->addWidget(copy);
         buttons->addStretch();
         auto *cancel = new QPushButton("Cancel");
         cancel->setDefault(true);
@@ -174,6 +175,7 @@ private:
     void review()
     {
         activation.cancel();
+        copy->reset();
         ++generation;
         delay.stop();
         approved = {};
@@ -190,15 +192,14 @@ private:
 
     void preview()
     {
-        QStringList args{"move-pane-review", source["id"].toString(), source["revision"].toString(), pane};
-        if (target.isEmpty())
-            args << "new";
-        else
-            args << "beside" << target["id"].toString() << target["revision"].toString()
-                 << anchor->currentData().toString() << side->currentData().toString();
-        const auto owner = layout["instance"].toObject();
-        args << "--instance" << owner["boot"].toString() << owner["keeper"].toString();
-        fetch(this, args, [this, ticket = generation](const QJsonObject &result) {
+        QJsonObject fields{{"kind", target.isEmpty() ? "newTab" : "beside"}, {"pane", pane}};
+        if (!target.isEmpty()) {
+            fields["destination"] = version(target);
+            fields["anchor"] = anchor->currentData().toString();
+            fields["side"] = side->currentData().toString();
+        }
+        const auto read = PanePreview::observation(source, "pane.transfer", fields);
+        fetch(this, {"observe"}, [this, ticket = generation, read](const QJsonObject &result) {
             if (ticket != generation)
                 return;
             if (!verify(result)) {
@@ -222,11 +223,12 @@ private:
                 text += QString("\nTile %1 at %2% in this window, subject to minimum sizes.").arg(split.side).arg(split.percent);
             text += "\nSame job, folder and input owner. No restart. All windows see the new layout.";
             status->setText(text);
+            copy->verified(read);
             confirm->setEnabled(true);
             // The verified destination and retirement warning can wrap over
             // several lines. Don't squeeze them into the preflight label.
             adjustSize();
-        });
+        }, read);
     }
 
     bool verify(const QJsonObject &result)
@@ -282,6 +284,7 @@ private:
     QLabel *left = new QLabel, *right = new QLabel, *status = new QLabel;
     QPushButton *confirm = new QPushButton("Move pane");
     ButtonActivation activation{this};
+    PanePreview *copy = new PanePreview(activation);
     PaneTransfer approved;
     QTimer delay;
     quint64 generation = 0;

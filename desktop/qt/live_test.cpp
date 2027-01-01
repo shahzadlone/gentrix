@@ -660,6 +660,36 @@ private slots:
         if (mode == "unknown" && !capture.isEmpty()) QVERIFY(history->grab().save(capture + ".pane-move-lookup.png", "PNG"));
     }
 
+    static void copiedPaneReview(QWidget *dialog, const QString &tab, const QString &method,
+                                 const QJsonObject &fields, QJsonObject &result)
+    {
+        auto *copy = dialog->findChild<QPushButton *>("copyPanePreview");
+        QVERIFY(copy && copy->isEnabled());
+        QApplication::clipboard()->setText("unchanged");
+        QTest::mouseClick(copy, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        const auto bytes = QApplication::clipboard()->text().toUtf8();
+        const auto request = QJsonDocument::fromJson(bytes).object();
+        QCOMPARE(request["preview"].toObject(), fields);
+        const auto scope = request["scope"].toObject()["tab"].toObject();
+        QCOMPARE(scope["id"].toString(), tab);
+        QCOMPARE(request["capability"].toString(), method);
+        QVERIFY(!bytes.contains("operation") && !bytes.contains("retire") && !bytes.contains("project") &&
+                !bytes.contains("original-") && !bytes.contains("floating") && !bytes.contains("percent"));
+        QProcess cli;
+        cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"observe"});
+        cli.write(bytes);
+        cli.closeWriteChannel();
+        QVERIFY(cli.waitForFinished(4000));
+        QVERIFY2(!cli.exitCode(), cli.readAllStandardError().constData());
+        result = QJsonDocument::fromJson(cli.readAllStandardOutput()).object();
+        const auto before = result["before"].toObject();
+        const auto source = method == "pane.transfer" ? before["source"].toObject() : before;
+        QCOMPARE(source["id"].toString(), tab);
+        QCOMPARE(source["revision"], fields["revision"]);
+        QCOMPARE(source["root"].toObject()["instance"], scope["instance"]);
+    }
+
     void transferPane()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -731,6 +761,23 @@ private slots:
         QTest::mouseRelease(apply, Qt::LeftButton);
         QCOMPARE(QApplication::activeModalWidget(), review);
         QVERIFY(!holdClient(desk.get(), "move-pane"));
+        auto *copy = review->findChild<QPushButton *>("copyPanePreview");
+        QVERIFY(copy && copy->isEnabled());
+        QApplication::clipboard()->setText("prior");
+        QTest::mousePress(copy, Qt::LeftButton);
+        side->setCurrentIndex(side->findData("left"));
+        QVERIFY(!copy->isEnabled() && !apply->isEnabled());
+        side->setCurrentIndex(side->findData("below"));
+        QTRY_VERIFY(copy->isEnabled() && apply->isEnabled());
+        QTest::mouseRelease(copy, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "prior");
+        QJsonObject moved;
+        copiedPaneReview(review, tabId(source), "pane.transfer",
+            {{"kind", "beside"}, {"pane", panes[1]}, {"revision", "2"}, {"anchor", panes[2]}, {"side", "below"},
+             {"destination", QJsonObject{{"tab", tabId(dest)}, {"revision", "1"}}}}, moved);
+        const auto inserted = moved["after"].toObject()["destination"].toObject()["splits"].toArray().last().toObject();
+        QCOMPARE(inserted["side"].toString(), "below");
+        QCOMPARE(inserted["target"].toObject()["pane"].toString(), panes[1]);
         if (!capture.isEmpty())
             QVERIFY(review->grab().save(capture + ".transfer.png", "PNG"));
         QProcess cli;
@@ -769,6 +816,10 @@ private slots:
         QVERIFY(review && review->findChild<QComboBox *>("moveDestination")->currentData().toString().isEmpty());
         apply = review->findChild<QPushButton *>("moveApply");
         QTRY_VERIFY(apply->isEnabled());
+        copiedPaneReview(review, tabId(dest), "pane.transfer",
+            {{"kind", "newTab"}, {"pane", panes[1]}, {"revision", "2"}}, moved);
+        const auto another = moved["after"].toObject()["destination"].toObject()["id"].toString();
+        QVERIFY(!another.isEmpty() && !review->findChild<QLabel *>("moveStatus")->text().contains(another));
         apply->click();
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -781,6 +832,7 @@ private slots:
         QTest::keyClick(input, Qt::Key_F6);
         auto *fresh = qobject_cast<QPushButton *>(QApplication::focusWidget());
         QVERIFY(fresh && fresh != dest && fresh != source && fresh->isChecked());
+        QVERIFY(tabId(fresh) != another);
         auto *pin = fresh->findChild<QAction *>("pinTab");
         pin->trigger();
         QVERIFY(!move->isEnabled());
@@ -14730,6 +14782,11 @@ private slots:
                 auto *apply = dialog->findChild<QPushButton *>("arrangeApply");
                 QTRY_VERIFY(apply->isEnabled());
                 QVERIFY(dialog->findChild<QLabel *>("arrangeStatus")->text().contains(operations.first()));
+                QJsonObject restored;
+                copiedPaneReview(dialog, tabId(tab), "pane.arrange_history",
+                    {{"kind", step}, {"revision", QString::number(2 + operations.size())}}, restored);
+                QCOMPARE(restored["source"].toString(), operations.first());
+                QCOMPARE(restored["direction"].toString(), step);
                 apply->click();
                 desk->activateWindow();
             }
@@ -14860,10 +14917,16 @@ private slots:
         QTest::mouseRelease(apply, Qt::LeftButton);
         QCOMPARE(QApplication::activeModalWidget(), dialog);
         QVERIFY(!holdClient(desk.get(), "arrange"));
+        auto *request = dialog->findChild<QPushButton *>("copyPanePreview");
+        QVERIFY(request && request->isEnabled());
+        QApplication::clipboard()->setText("held");
+        QTest::mousePress(request, Qt::LeftButton);
         choice->setCurrentIndex(choice->findData("undo"));
-        QVERIFY(!apply->isEnabled());
+        QVERIFY(!apply->isEnabled() && !request->isEnabled());
         QTRY_VERIFY(dialog->findChild<QLabel *>("arrangeStatus")->text().contains("No shared arrangement to undo"));
-        QVERIFY(!apply->isEnabled());
+        QTest::mouseRelease(request, Qt::LeftButton);
+        QVERIFY(!apply->isEnabled() && !request->isEnabled());
+        QCOMPARE(QApplication::clipboard()->text(), "held");
         QTest::keyClick(dialog, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -14888,6 +14951,9 @@ private slots:
         apply = dialog->findChild<QPushButton *>("arrangeApply");
         QTRY_VERIFY(apply && apply->isEnabled());
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        QJsonObject result;
+        copiedPaneReview(dialog, tabId(tab), "pane.arrange", {{"kind", "rotate"}, {"revision", "3"}}, result);
+        QCOMPARE(result["after"].toObject()["revision"].toString(), "4");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".rotate.png", "PNG"));
         QTest::mouseClick(apply, Qt::LeftButton);
@@ -14917,6 +14983,9 @@ private slots:
         choice->setCurrentIndex(choice->findData("swap"));
         target->setCurrentIndex(target->findData(panes[0]));
         QTRY_VERIFY(apply->isEnabled());
+        copiedPaneReview(dialog, tabId(tab), "pane.arrange",
+            {{"kind", "swap"}, {"revision", "4"}, {"first", panes[2]}, {"second", panes[0]}}, result);
+        QCOMPARE(result["after"].toObject()["root"].toObject()["pane"].toString(), panes[2]);
         QTest::mouseClick(apply, Qt::LeftButton);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -14949,6 +15018,9 @@ private slots:
         side->setCurrentIndex(side->findData("below"));
         QVERIFY(!apply->isEnabled());
         QTRY_VERIFY(apply->isEnabled());
+        copiedPaneReview(dialog, tabId(tab), "pane.arrange",
+            {{"kind", "place"}, {"revision", "5"}, {"pane", panes[2]}, {"anchor", panes[1]}, {"side", "below"}}, result);
+        QCOMPARE(result["after"].toObject()["splits"].toArray().last().toObject()["side"].toString(), "below");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".place.png", "PNG"));
         QTest::mouseClick(apply, Qt::LeftButton);
