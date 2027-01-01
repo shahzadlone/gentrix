@@ -4,6 +4,8 @@
 #include <QStringList>
 #include <functional>
 
+class QJsonArray;
+class QJsonObject;
 class QJsonValue;
 class QLabel;
 class QPushButton;
@@ -16,6 +18,7 @@ QPushButton *button(const QString &id, const QString &text);
 QLabel *label(const QString &id);
 QTreeWidget *table(const QString &id, const QString &name, const QStringList &columns);
 QString displayValue(const QJsonValue &value);
+QString localReadiness(const QJsonObject &appearance, const QJsonArray &notes);
 }
 
 void importSettings(QWidget *parent, const QByteArray &source, std::function<void(const QByteArray &)> staged);

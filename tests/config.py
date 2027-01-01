@@ -437,6 +437,30 @@ class Config(unittest.TestCase):
                 self.assertCountEqual(staged['groups'], [dict(g, selected=g['id'] == key) for g in review['groups']])
         self.assertFalse(self.path.exists())
 
+    def test_import_readiness_follows_the_merged_draft_not_the_donor(self):
+        base = 'schema=1\nappearance.font="Draft Mono"\nworkspace.auto_start=false\n'
+        donor = ('schema=1\nappearance.font="Incoming Mono"\nappearance.size=140\n'
+                 'workspace={auto_start=true, startup="Browser", environment="Bay"}')
+        for groups, expected, absent in [
+            ((), 'show the launcher', 'Browser'),
+            (('auto_start',), 'one plain shell on Host', 'Bay terminals'),
+            (('auto_start', 'startup'), 'stay empty', 'Bay terminals'),
+            (('environment', 'appearance'), 'show the launcher', 'Browser'),
+            (('auto_start', 'environment', 'appearance'), 'stay empty', 'Browser'),
+        ]:
+            with self.subTest(groups=groups):
+                report = self.stage_import(base, donor, *groups)
+                local = self.config('check', '-', data=report['source'].encode())
+                self.assertEqual(report['readiness'], local['readiness'])
+                self.assertEqual(report['appearance'], local['intent']['appearance'])
+                self.assertEqual(report['appearance']['font'], 'Incoming Mono' if 'appearance' in groups else 'Draft Mono')
+                notes = ' '.join(report['readiness'])
+                self.assertIn(expected, notes)
+                self.assertNotIn(absent, notes)
+                self.assertEqual('Bay terminals are unavailable' in notes, 'environment' in groups)
+                self.assertEqual('Browser' in notes, 'startup' in groups)
+        self.assertFalse(self.path.exists())
+
     def test_import_partial_appearance_resets_only_on_opt_in(self):
         source = ('schema=1\r\n[appearance]\r\neffect = "Aurora" # preview\r\nfont="Draft Mono"\r\n'
                   'custom.accent="#123456"\r\n[navigation]\r\npark_seconds=77 # pending')

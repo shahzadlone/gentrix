@@ -1,6 +1,7 @@
 #include "profile_import.h"
 #include "colors.h"
 #include "draft_request.h"
+#include "list_activation.h"
 #include "profile.h"
 
 #include <QDialog>
@@ -23,13 +24,13 @@ using Staged = std::function<void(const QByteArray &)>;
 class SettingsImport final : public QDialog {
 public:
     SettingsImport(QWidget *parent, const QByteArray &draft, Staged staged, const QByteArray &reply = {})
-        : QDialog(parent), base(draft), staged(std::move(staged))
+        : QDialog(parent), base(draft)
     {
         setAttribute(Qt::WA_WindowPropagation);
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("settingsImport");
         setWindowTitle("Import settings");
-        resize(920, 540);
+        resize(960, 620);
         auto *body = new QVBoxLayout(this);
         auto *scope = new QLabel("Appearance replaces the whole look. Missing fields use daily-1 defaults "
                                  "(Source theme, Matrix background). Other groups use only the settings provided. "
@@ -58,8 +59,15 @@ public:
         groups->setRootIsDecorated(true);
         groups->setIndentation(16);
         groups->setItemsExpandable(true);
-        right->addWidget(groups, 1);
+        right->addWidget(groups, 2);
         right->addWidget(ignored);
+        right->addWidget(new QLabel("On this device · Draft with checked groups"));
+        readiness->setObjectName("importReadiness");
+        readiness->setAccessibleName("Local readiness of the draft with checked groups");
+        readiness->setReadOnly(true);
+        readiness->setTabChangesFocus(true);
+        readiness->setPlaceholderText("Check a group to see what would work here.");
+        right->addWidget(readiness, 1);
         auto *footer = new QHBoxLayout;
         footer->addWidget(status, 1);
         auto *cancel = button("cancelImport", "Cancel");
@@ -68,17 +76,22 @@ public:
         body->addLayout(footer);
         deskStyle(stage, "QPushButton:enabled { background: palette(alternate-base); color: palette(link); }");
 
-        connect(file, &QPushButton::clicked, this, [this] {
+        activation.bind(file, [this] {
             incoming->chooseFile("Open a profile to import settings", "TOML profiles (*.toml);;All files (*)");
         });
         connect(incoming, &ProfileDraft::textChanged, this, [this] {
             invalidate("Preview the incoming profile to choose settings.");
         });
         connect(incoming, &ProfileDraft::failed, this, &SettingsImport::invalidate);
-        connect(preview, &QPushButton::clicked, this, [this] { run({}); });
-        connect(groups, &QTreeWidget::itemChanged, this, [this] { selectionChanged(); });
+        activation.bind(preview, [this] { run({}); });
+        connect(groups, &QTreeWidget::itemChanged, this, &SettingsImport::selectionChanged);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        connect(stage, &QPushButton::clicked, this, [this] { run(selected()); });
+        activation.bind(stage, [this, owner = QPointer<QWidget>(parent), staged = std::move(staged)] {
+            const auto bytes = reviewed;
+            if (!bytes.isEmpty() && acceptLayer(this, owner->isModal() ? qobject_cast<QDialog *>(owner.data()) : nullptr)
+                && owner && owner->isVisible())
+                staged(bytes);
+        });
         invalidate("Preview compares settings with your draft. Nothing is saved here.");
         if (!reply.isEmpty()) {
             setWindowTitle("Review settings from agent reply");
@@ -102,21 +115,33 @@ private:
         return ids;
     }
 
+    void revoke()
+    {
+        ++revision;
+        activation.cancel();
+        reviewed.clear();
+        readiness->clear();
+        stage->setEnabled(false);
+    }
+
     void selectionChanged()
     {
-        const auto count = selected().size();
-        stage->setEnabled(count > 0);
-        status->setText(QString("%1 of %2 selected · Stage in your draft, then review and apply in Settings.")
-                            .arg(count).arg(groups->topLevelItemCount()));
+        revoke();
+        const auto ids = selected();
+        if (ids.isEmpty())
+            status->setText("Choose settings to check against your draft.");
+        else {
+            status->setText("Checking the selected groups locally…");
+            if (!busy) run(ids);
+        }
     }
 
     void invalidate(const QString &message)
     {
         // Even a rejected paste or unreadable file invalidates a pending request.
-        ++revision;
+        revoke();
         groups->clear();
         ignored->clear();
-        stage->setEnabled(false);
         preview->setEnabled(file->isEnabled() && !incoming->document()->isEmpty());
         status->setText(message);
     }
@@ -160,28 +185,41 @@ private:
             return invalidate("Incoming profile exceeds 256 KiB. Draft unchanged.");
         if (ids.isEmpty())
             invalidate("Checking both profiles…");
-        else
-            status->setText("Staging selected groups…");
+        busy = true;
         file->setEnabled(false);
         preview->setEnabled(false);
-        groups->setEnabled(false);
-        stage->setEnabled(false);
         const auto input = QJsonDocument(QJsonObject{{"source", QString::fromUtf8(base)},
                                                      {"incoming", QString::fromUtf8(*bytes)}});
         requestDraft(this, QStringList{"import", "stage"} + ids, input.toJson(QJsonDocument::Compact),
                      [this, ids, version = revision](const QJsonObject &data, const QString &error) {
+            busy = false;
             file->setEnabled(true);
             preview->setEnabled(!incoming->document()->isEmpty());
-            groups->setEnabled(true);
-            if (version != revision)
+            if (version != revision) {
+                // Only one merge at a time. Source edits cleared the groups;
+                // quick checkbox changes need just the newest combination.
+                const auto latest = selected();
+                if (!latest.isEmpty()) run(latest);
                 return;
-            if (!error.isEmpty())
-                return invalidate("Cannot import · " + error);
+            }
+            if (!error.isEmpty()) {
+                if (ids.isEmpty()) return invalidate("Cannot import · " + error);
+                status->setText("Cannot combine these settings · " + error);
+                return;
+            }
             const auto source = data["source"].toString().toUtf8();
             const auto rows = data["groups"].toArray();
             const auto incomplete = "Incomplete import response. Draft unchanged.";
+            const auto appearance = data["appearance"].toObject();
+            const auto notes = data["readiness"].toArray();
             if (source.isEmpty() || source.size() > ProfileDraft::maxBytes || (ids.isEmpty() && source != base) ||
-                !data["groups"].isArray() || !data["ignored"].isArray() || !data["readiness"].isArray())
+                !data["groups"].isArray() || !data["ignored"].isArray() || notes.isEmpty() ||
+                appearance["font"].toString().isEmpty() || appearance["size"].toInt() < 1)
+                return invalidate(incomplete);
+            for (const auto &note : notes)
+                if (note.toString().isEmpty())
+                    return invalidate(incomplete);
+            if (ids != selected())
                 return invalidate(incomplete);
             QStringList confirmed;
             for (const auto &value : rows) {
@@ -197,14 +235,20 @@ private:
                 return invalidate(incomplete);
             if (ids.isEmpty())
                 return present(rows, data["ignored"].toArray());
-            accept();
-            staged(source);
+            readiness->setPlainText(localReadiness(appearance, notes));
+            reviewed = source;
+            stage->setEnabled(true);
+            status->setText(QString("%1 of %2 selected · Check local readiness. Staging won’t save or start anything.")
+                                .arg(ids.size()).arg(groups->topLevelItemCount()));
         });
     }
 
-    QByteArray base;
-    Staged staged;
+    const QByteArray base;
+    QByteArray reviewed;
+    ButtonActivation activation{this};
     quint64 revision = 0;
+    bool busy = false;
+    QPlainTextEdit *readiness = new QPlainTextEdit;
     ProfileDraft *incoming = new ProfileDraft;
     QPushButton *file = button("importOpen", "Open file…"), *preview = button("importPreview", "Preview settings");
     QTreeWidget *groups = table("importGroups", "Choose settings to import", {"Group / key", "Draft", "If selected"});

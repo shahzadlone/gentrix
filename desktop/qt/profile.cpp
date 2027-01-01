@@ -11,6 +11,7 @@
 #include "shortcuts.h"
 #include "tab_display.h"
 #include "tree_place.h"
+#include "typography.h"
 #include "visible_message.h"
 #include "workspace_settings.h"
 
@@ -23,6 +24,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QFontInfo>
 #include <QHeaderView>
 #include <QIcon>
 #include <QJsonArray>
@@ -176,6 +178,18 @@ QString displayValue(const QJsonValue &value)
     // and array order so a literal cannot look like an absent key or number.
     const auto json = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
     return QString::fromUtf8(json.constData() + 1, json.size() - 2);
+}
+
+QString localReadiness(const QJsonObject &appearance, const QJsonArray &notes)
+{
+    const auto type = terminalType(appearance);
+    QStringList lines;
+    if (!type.warning.isEmpty()) lines << type.warning;
+    if (appearance["theme"] == "Custom" && deskContrastAdjusted(appearance))
+        lines << "Custom colors adjusted for contrast.";
+    lines << QString("Local terminal face: %1 at %2 px.").arg(QFontInfo(type.font).family()).arg(type.font.pixelSize());
+    for (const auto &item : notes) lines << item.toString();
+    return lines.join('\n');
 }
 
 } // namespace ProfileUi
@@ -704,8 +718,7 @@ private:
         warning->setVisible(!message.isEmpty());
         QStringList report;
         if (!message.isEmpty()) report << visibleMessage(message) << QString();
-        for (const auto &item : data["readiness"].toArray())
-            report.append(item.toString());
+        report << localReadiness(data["intent"].toObject()["appearance"].toObject(), data["readiness"].toArray());
         readiness->setPlainText(report.join('\n'));
         const auto origins = data["origins"].toObject();
         presentShortcuts(data["keyboard"].toObject(), origins, preview);

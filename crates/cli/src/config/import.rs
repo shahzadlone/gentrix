@@ -187,6 +187,7 @@ pub(super) fn stage(selection: &[String]) -> io::Result<()> {
         source: &'a str,
         groups: Vec<Group<'a>>,
         ignored: &'a [&'static str],
+        appearance: &'a Value,
         readiness: Vec<String>,
     }
     serde_json::to_writer(
@@ -195,6 +196,7 @@ pub(super) fn stage(selection: &[String]) -> io::Result<()> {
             source: &draft.source,
             groups: draft.groups,
             ignored: &incoming.ignored,
+            appearance: &draft.profile.intent["appearance"],
             readiness: draft.profile.readiness,
         },
     )?;

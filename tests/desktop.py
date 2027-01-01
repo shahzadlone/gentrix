@@ -2218,6 +2218,8 @@ os.write(1, b'\x1b]2;done\x07complete')
         (self.root / 'incoming.toml').write_text('''schema = 1
 [appearance]
 theme = "Tide"
+font = "Gentrix Missing Import Face 946"
+size = 140
 [workspace]
 auto_start = true
 startup = "Browser"

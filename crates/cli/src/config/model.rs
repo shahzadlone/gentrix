@@ -526,16 +526,14 @@ fn list(node: &Node<'_>, path: &str, limit: usize, valid: impl Fn(&str) -> bool)
 }
 
 fn readiness(intent: &Value) -> Vec<String> {
-    let appearance = &intent["appearance"];
-    let mut notes = vec![
-        format!("Terminal font {} at {} px. Check the local face and glyph fallback in Appearance → Type. Desktop sizes adapt to 8–64 px.",
-            appearance["font"], appearance["size"]),
-        "The desktop uses the chosen palette, panel finish, scene, motion and row density. Leading view is unavailable.".into(),
-        "Bay defaults and the empty Bay timer are unavailable.".into(),
-        "Agent views, grouping, sorting, pins, empty-space visibility, alerts and attention rules are unavailable.".into(),
-        "Desktop terminal bindings use Ctrl+Shift for Primary. Review system, input method and nested terminal conflicts. Unavailable actions send no input.".into(),
-    ];
+    use super::NewSpace;
     let workspace = &intent["workspace"];
+    let startup = match NewSpace::from_settings(workspace) {
+        NewSpace::Empty => "New spaces show the launcher. No tool starts automatically.",
+        NewSpace::Shell => "Creating a new space requests one plain shell on Host.",
+        NewSpace::Unavailable => "New spaces stay empty. The requested startup is unavailable.",
+    };
+    let mut notes = vec![startup.to_owned()];
     if workspace["environment"] == "Bay" {
         notes.push("Bay terminals are unavailable. No Host substitution is authorized.".into());
     }
@@ -545,6 +543,15 @@ fn readiness(intent: &Value) -> Vec<String> {
             workspace["startup"]
         ));
     }
+    let appearance = &intent["appearance"];
+    notes.extend([
+        format!("Terminal font {} at {} px. Check the local face and glyph fallback in Appearance → Type. Desktop sizes adapt to 8–64 px.",
+            appearance["font"], appearance["size"]),
+        "The desktop uses the chosen palette, panel finish, scene, motion and row density. Leading view is unavailable.".into(),
+        "Bay defaults and the empty Bay timer are unavailable.".into(),
+        "Agent views, grouping, sorting, pins, empty-space visibility, alerts and attention rules are unavailable.".into(),
+        "Desktop terminal bindings use Ctrl+Shift for Primary. Review system, input method and nested terminal conflicts. Unavailable actions send no input.".into(),
+    ]);
     if intent.get("layout").is_some() {
         notes.push("Saved layouts are not opened; agent, browser, Files and other non-shell panes are unavailable.".into());
     }

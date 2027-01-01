@@ -112,6 +112,8 @@ Paste plain TOML beginning with `schema = 1` on its own line. **Check reply** re
 
 To bring over **selected settings**, choose **Settings → Import settings…**. Paste or open a schema 1 profile. Review the values, check the groups you want, then choose **Stage selected**. Nothing starts checked. This updates the unsaved draft; **Apply replacement** is still a separate step. Both profiles must be valid.
 
+**On this device** checks your draft with just the checked groups, including when reviewing an agent reply. It shows whether a new space would request a shell or stay empty, unavailable startup tools and the local terminal font and size. A missing font can fall back without changing the requested name. Changing the selection cancels a held **Stage selected** and checks the new combination. The check does not start programs or save settings.
+
 - **Appearance** imports the whole look. Missing appearance fields reset to the `daily-1` defaults, including type and colors.
 - **New spaces**, **Startup tool** and **Terminal default** are independent. **New Bay defaults** and **Navigation** copy only supplied values. Route pins, routes, layouts, attention rules and shortcuts stay as they were. Use **Shortcuts** to review key mappings separately.
 
@@ -119,7 +121,7 @@ To bring over **selected settings**, choose **Settings → Import settings…**.
 gentrix config import plan other.toml navigation auto_start
 ```
 
-Choose from `appearance`, `auto_start`, `startup`, `environment`, `bay` and `navigation`. Review the returned `changes` and `readiness`. Pass the returned `source` unchanged to `gentrix config apply - PLAN`, not the imported file. For unsaved drafts, `gentrix config import stage [GROUP ...]` reads JSON `{"source":"…","incoming":"…"}` on stdin. Omit the groups to see the choices without changing the draft. Each TOML source is limited to 256 KiB.
+Choose from `appearance`, `auto_start`, `startup`, `environment`, `bay` and `navigation`. Review the returned `changes` and `readiness`. Pass the returned `source` unchanged to `gentrix config apply - PLAN`, not the imported file. For unsaved drafts, `gentrix config import stage [GROUP ...]` reads JSON `{"source":"…","incoming":"…"}` on stdin. Its `appearance` and `readiness` describe the resulting draft. Omit the groups to see the choices without changing the draft. Each TOML source is limited to 256 KiB.
 
 If another editor saves while Settings is open, compare the original source, your draft and the file on disk. Independent edits start with the changed version selected. Choose which version to keep for overlapping edits. Staging the result starts a fresh review, **not a save**. Cancel keeps your draft. A changed symlink target requires review even if the bytes are identical. Repair invalid on-disk TOML before applying.
 
