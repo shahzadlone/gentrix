@@ -261,9 +261,28 @@ void DeskScene::configure(const QJsonObject &appearance)
     syncClock();
 }
 
+bool DeskScene::systemReducedMotion() const
+{
+    return reducedMotion(this);
+}
+
 QString DeskScene::resolveMotion(const QString &requested) const
 {
-    return reducedMotion(this) ? QStringLiteral("Still") : requested;
+    return pressured || systemReducedMotion() ? QStringLiteral("Still") : requested;
+}
+
+void DeskScene::setMemoryPressure(bool active)
+{
+    if (pressured == active) return;
+    pressured = active;
+    if (active) {
+        frame = {};
+        strips = {};
+        dirty = true;
+    }
+    syncClock();
+    update();
+    emit memoryPressureChanged(active);
 }
 
 void DeskScene::deferBackground()
@@ -387,7 +406,7 @@ void DeskScene::paintEvent(QPaintEvent *)
     QPainter painter(this);
     const auto &colors = palette();
     painter.fillRect(rect(), colors.color(QPalette::Base));
-    if (background == "Off")
+    if (pressured || background == "Off")
         return;
 
     // Cap both the number of pixels and the longest row, even on HiDPI or

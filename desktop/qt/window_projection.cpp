@@ -65,12 +65,14 @@ Projection resolve(const DeskScene &scene, const QJsonObject &look, const QJsonO
     const auto raw = QRawFont::fromFont(type.font);
     const auto header = raw.fontTable("head");
     view.dependencies = {{"qt", qVersion()}, {"platform", QGuiApplication::platformName()},
-                         {"reducedMotion", scene.resolveMotion("Expressive") == "Still"},
+                         {"reducedMotion", scene.systemReducedMotion()}, {"memoryPressure", scene.memoryPressure()},
                          {"family", face.family()}, {"style", face.styleName()},
                          {"fontHeader", QString::fromLatin1(header.toHex())}};
     if (header.isEmpty()) view.notes << "Primary font revision unavailable.";
     if (!type.warning.isEmpty()) view.notes << type.warning;
-    if (motion != look["motion"].toString("Expressive")) view.notes << "Reduced motion overrides the profile.";
+    if (scene.memoryPressure()) view.notes << "Memory pressure pauses background and motion. The saved preference is unchanged.";
+    if (scene.systemReducedMotion() && look["motion"].toString("Expressive") != "Still")
+        view.notes << "Reduced motion overrides the profile.";
     if (look["theme"] == "Custom" && deskContrastAdjusted(look)) view.notes << "Custom colors adjusted for contrast.";
     auto &fields = view.fields;
     fields = tabs;
@@ -81,7 +83,7 @@ Projection resolve(const DeskScene &scene, const QJsonObject &look, const QJsonO
     fields["density"] = look["density"].toString("Roomy");
     fields["pointer_shadow"] = live ? scene.pointerShadow() : motion == "Expressive" && look["pointer_shadow"].toBool();
     fields["caret_echo"] = live ? scene.caretEcho() : motion == "Expressive" && look["caret_echo"].toBool();
-    fields["background"] = look["background"].toString("Matrix");
+    fields["background"] = scene.memoryPressure() ? QStringLiteral("Off") : look["background"].toString("Matrix");
     if (fields["background"] != "Off") {
         fields["intensity"] = look["intensity"].toInt(100);
         if (motion != "Still") fields["speed"] = look["speed"].toInt(100);
@@ -158,7 +160,7 @@ void inspectPresentation(QWidget *parent, const DeskScene &scene, const QJsonObj
     notes->setVisible(!lines.isEmpty());
     body->addWidget(notes);
     auto *explain = label("projectionDependencies");
-    explain->setText(QString("Local SHA-256 · Dependencies: Qt %1 / %2, reduced-motion policy and primary font identity. "
+    explain->setText(QString("Local SHA-256 · Dependencies: Qt %1 / %2, reduced motion, memory pressure and primary font identity. "
                              "Not a check of every glyph or installed tool. Keep these device details private.")
                          .arg(qVersion(), QGuiApplication::platformName()));
     body->addWidget(explain);

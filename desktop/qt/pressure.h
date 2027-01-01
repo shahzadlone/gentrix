@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QSet>
 #include <QToolButton>
 #include <functional>
 
@@ -15,6 +16,7 @@ public:
     void inspect(QWidget *parent);
     const QJsonObject &report() const { return snapshot; }
     bool current() const { return verified; }
+    bool sharedPressure() const { return !sharedEpisodes.isEmpty(); }
     // A read-only desk supplies no stop route. The final predicate stays
     // bound to this warning and the same member through confirmation.
     std::function<bool(QWidget *, const QString &, std::function<bool()>)> reviewStop;
@@ -25,6 +27,7 @@ signals:
 private:
     void next();
     QJsonObject owner, snapshot;
+    QSet<QString> sharedEpisodes;
     QObject *subscription = nullptr;
     bool verified = false;
 };

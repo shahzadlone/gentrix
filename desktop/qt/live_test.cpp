@@ -13627,6 +13627,112 @@ private slots:
         QTRY_VERIFY(editor->toPlainText().contains("guarded-draft"));
     }
 
+    void pressureMotion()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *scene = desk->findChild<DeskScene *>("deskScene");
+        auto *watch = desk->findChild<PressureNotice *>();
+        QTRY_VERIFY(watch && watch->current() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        const auto owner = watch->report()["instance"].toObject();
+        auto revision = watch->report()["revision"].toString().toULongLong();
+        const bool reduced = qEnvironmentVariableIntValue("GENTRIX_REDUCE_MOTION");
+        const auto normal = reduced ? QString("Still") : QString("Expressive");
+        // Drive the real subscription boundary without exhausting host RAM.
+        auto publish = [&](QJsonArray alerts) {
+            ++revision;
+            return watch->receive(owner, {{"instance", owner}, {"revision", QString::number(revision)},
+                {"sampledMs", QString::number(9000 + revision * 2000)}, {"alerts", alerts}});
+        };
+        QJsonObject group{{"device", "2"}, {"inode", "15"}, {"keeper", false}, {"runs", QJsonArray{QString(32, 'b')}}};
+        auto episode = [](QJsonValue group, const QString &phase) {
+            QJsonObject signal{{"signal", group.isNull() ? "available" : "max"}, {"phase", phase}, {"sinceMs", "1000"}};
+            return QJsonObject{{"openedMs", "8000"}, {"critical", phase == "critical"},
+                               {"group", group}, {"reasons", QJsonArray{signal}}};
+        };
+        QVERIFY(publish({episode(group, "critical")}));
+        QCOMPARE(scene->effectiveMotion(), normal);
+        QVERIFY(!scene->memoryPressure());
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "unsubmitted");
+        QTRY_VERIFY(terminal->toPlainText().contains("unsubmitted"));
+        const auto active = scene->grab().toImage();
+        group["keeper"] = true;
+        QVERIFY(publish({episode(group, "warning")}));
+        QVERIFY(terminal->hasFocus() && !scene->running() && !scene->caretEcho() && !scene->pointerShadow());
+        QVERIFY(watch->accessibleName().contains("motion paused"));
+        QCOMPARE(scene->effectiveMotion(), "Still");
+        const auto frozen = scene->phase();
+        const auto base = scene->grab().toImage();
+        QVERIFY(base != active);
+        QVERIFY(publish({episode(group, "critical")}));
+        group["keeper"] = false;
+        group["runs"] = QJsonArray{};
+        QVERIFY(publish({episode(group, "unknown")}));
+        QVERIFY(scene->memoryPressure());
+        QVERIFY(!watch->receive(owner, {}));
+        QVERIFY(!watch->current() && watch->toolTip().contains("remain paused"));
+        QVERIFY(!scene->running() && scene->memoryPressure());
+        QVERIFY(publish({episode(QJsonValue::Null, "recovering")}));
+        QCOMPARE(scene->phase(), frozen);
+        QCOMPARE(scene->grab().toImage(), base);
+        QTest::keyClick(terminal, Qt::Key_Comma, Qt::ControlModifier);
+        auto *profile = QApplication::activeModalWidget();
+        QVERIFY(profile && profile->objectName() == "profileDialog");
+        auto *compare = profile->findChild<QPushButton *>("profileWindow");
+        QTRY_VERIFY(compare && compare->isEnabled());
+        compare->click();
+        auto *projection = QApplication::activeModalWidget();
+        QVERIFY(projection && projection->objectName() == "windowProjection");
+        auto *rows = projection->findChild<QTreeWidget *>("projectionRows");
+        auto *background = rows->findItems("background", Qt::MatchExactly).value(0);
+        QVERIFY(background && background->text(1) == "Off" && background->text(2) == "Off");
+        QVERIFY(projection->findChild<QLabel *>("projectionNotes")->text().contains("Memory pressure"));
+        QTest::keyClick(projection, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), profile);
+        profile->findChild<QPushButton *>("customizeAppearance")->click();
+        auto *customize = QApplication::activeModalWidget();
+        QVERIFY(customize && customize->objectName() == "appearanceEditor");
+        auto *sample = customize->findChild<DeskScene *>("sampleScene");
+        auto *label = customize->findChild<QLabel *>("sampleHeading");
+        auto *motion = customize->findChild<QComboBox *>("motionChoice");
+        QTRY_VERIFY(motion->isEnabled() && label->text().contains("Effects paused"));
+        QCOMPARE(motion->currentText(), "Expressive");
+        motion->setCurrentText("Subtle");
+        QVERIFY(!sample->running() && sample->effectiveMotion() == "Still");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(customize->grab().save(capture + ".pressure-appearance.png", "PNG"));
+        QVERIFY(publish({}));
+        QCOMPARE(scene->effectiveMotion(), normal);
+        QCOMPARE(sample->effectiveMotion(), reduced ? "Still" : "Subtle");
+        QVERIFY(!label->text().contains("Effects paused"));
+        QVERIFY(!scene->running()); // The preview still has the active window.
+        QVERIFY(publish({episode(QJsonValue::Null, "warning")}));
+        QVERIFY(!sample->running() && label->text().contains("Effects paused"));
+        customize->findChild<QPushButton *>("cancelAppearance")->click();
+        QTRY_COMPARE(QApplication::activeModalWidget(), profile);
+        QTest::keyClick(profile, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QInputMethodEvent composing("候", {}), dismiss;
+        QApplication::sendEvent(terminal, &composing);
+        QVERIFY(publish({}));
+        QCOMPARE(scene->effectiveMotion(), normal);
+        QVERIFY(!scene->running());
+        QCOMPARE(scene->phase(), frozen);
+        QApplication::sendEvent(terminal, &dismiss);
+        QTest::keyClicks(terminal, "-intact");
+        QTRY_VERIFY(terminal->toPlainText().contains("unsubmitted-intact"));
+        if (reduced) QVERIFY(!scene->running());
+        else QTRY_VERIFY(scene->phase() > frozen);
+        QVERIFY(scene->grab().toImage() != base);
+    }
+
     void pressureStop()
     {
         const auto target = QJsonDocument::fromJson(panes[3].toUtf8()).object();
@@ -26906,6 +27012,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 2 && test.panes.first() == "--build-gate")
         return QTest::qExec(&test, QStringList{app.applicationName(), "buildAdmission"});
+    if (test.panes.size() == 2 && test.panes.first() == "--pressure-motion")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "pressureMotion"});
     if (test.panes.size() == 4 && test.panes.first() == "--pressure-stop")
         return QTest::qExec(&test, QStringList{app.applicationName(), "pressureStop"});
     if (test.panes.size() == 5 && test.panes.first() == "--stop") {

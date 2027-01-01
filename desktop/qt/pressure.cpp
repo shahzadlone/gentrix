@@ -353,8 +353,9 @@ bool PressureNotice::receive(const QJsonObject &instance, const QJsonObject &dat
         !revision || revision < prior || (verified && revision == prior) || !data["alerts"].isArray() || !data["sampledMs"].isString()) {
         verified = false;
         setText("Memory watch paused");
-        setToolTip("Refresh the workspace to check the original keeper. No recovery inferred.");
-        setAccessibleName(text());
+        setToolTip(sharedPressure() ? "Background and motion remain paused. Refresh to check the original keeper." :
+                                      "Refresh the workspace to check the original keeper. No recovery inferred.");
+        setAccessibleName(text() + " · " + toolTip());
         setVisible(!snapshot.isEmpty());
         emit changed();
         return false;
@@ -364,9 +365,16 @@ bool PressureNotice::receive(const QJsonObject &instance, const QJsonObject &dat
     snapshot = data;
     const auto alerts = data["alerts"].toArray();
     QStringList lines;
+    QSet<QString> shared;
     bool critical = false, warning = false, unknown = false;
     for (const auto &value : alerts) {
         const auto alert = value.toObject();
+        const auto group = alert["group"];
+        // A group can lose its verified membership during an incident.
+        // Keep shedding until this exact episode leaves a valid snapshot.
+        if (group.isNull() || group.toObject()["keeper"].toBool() ||
+            (!sharedEpisodes.isEmpty() && sharedEpisodes.contains(identity(alert))))
+            shared.insert(identity(alert));
         for (const auto &item : alert["reasons"].toArray()) {
             const auto reason = item.toObject();
             critical |= reason["phase"] == "critical";
@@ -377,6 +385,8 @@ bool PressureNotice::receive(const QJsonObject &instance, const QJsonObject &dat
         }
     }
     const QString state = critical ? "Memory critical" : warning ? "Memory pressure" : unknown ? "Memory uncertain" : "Memory easing";
+    sharedEpisodes = std::move(shared);
+    if (sharedPressure()) lines << "Background and motion paused in this workspace";
     const bool deferred = snapshot["builds"].toObject()["deferred"].toBool();
     if (deferred) lines << "New Gentrix builds deferred on this keeper";
     setText(!alerts.isEmpty() ? state + " · " + QString::number(alerts.size()) :

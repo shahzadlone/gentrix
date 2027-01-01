@@ -1730,6 +1730,10 @@ public:
         spaceStatus->hide();
         place->addWidget(spaceStatus, 1);
         pressure = new PressureNotice(!readOnly);
+        auto *scene = pages->window()->findChild<DeskScene *>("deskScene");
+        connect(pressure, &PressureNotice::changed, scene, [scene, feed = pressure] {
+            scene->setMemoryPressure(feed->sharedPressure());
+        });
         if (!readOnly) {
             pressure->reviewStop = [this](QWidget *parent, const QString &run, std::function<bool()> current) {
                 if (busy || layoutOffline || storageBlocked || this->fence.composing) return false;

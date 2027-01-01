@@ -448,6 +448,8 @@ Use `task:ID` instead of a pane ID for subsequent CLI operations. The child rece
 
 A **Memory pressure** indicator appears in the workspace without taking focus. Select it or **Memory warnings** in the workspace comparison to see affected groups, signals and time since onset at the last update. A critical reading updates the same warning. **Memory easing** means relief is being checked, not that the risk has passed. If the watch pauses, **Refresh** the workspace to check the original keeper.
 
+During a host or keeper-group warning, the workspace releases background images and pauses decorative motion, including Customize previews. A paused watch or an easing warning keeps effects paused. When the shared warning leaves the current report, the window uses your latest preferences and system motion policy again. A warning confined to a separate workload or build does not switch off workspace effects. This does not change your profile or stop a job.
+
 Choose an affected run and **Inspect run** to filter the comparison by its exact run ID. A missing run is not replaced by another group member. **Compare all tasks** is separate. A warning does not stop, restart or move a task.
 
 In a writable workspace, **Review stop** opens the ordinary single-job review for the selected run in an open tab. It does not stop a whole group or switch to emergency mode. If you hold input, release it explicitly before inspecting the process. A separate confirmation requests SIGTERM. Losing the warning or the selected membership before confirmation cancels the request. If you released input and cancel, choose **Resume input** to type again.

@@ -535,6 +535,15 @@ public:
         stage->setAutoDefault(false);
         footer->addWidget(stage);
         connect(stage, &QPushButton::clicked, this, [this] { request(true); });
+        auto *root = parent;
+        while (root->parentWidget()) root = root->parentWidget();
+        if (auto *desk = root->findChild<DeskScene *>("deskScene", Qt::FindDirectChildrenOnly)) {
+            sample->scene->setMemoryPressure(desk->memoryPressure());
+            connect(desk, &DeskScene::memoryPressureChanged, this, [this](bool active) {
+                sample->scene->setMemoryPressure(active);
+                display();
+            });
+        }
         request(false);
     }
 
@@ -634,7 +643,9 @@ private:
             shown.insert("motion", "Still");
         sample->display(shown, palette);
         auto title = (preview.isEmpty() ? "Sample · " : "Preview · ") + name;
-        if (frozen)
+        if (sample->scene->memoryPressure())
+            title += " · Memory pressure · Effects paused";
+        else if (frozen)
             title += " · Still preview";
         else if (sample->scene->effectiveMotion() != shown["motion"].toString())
             title += " · Reduced motion";

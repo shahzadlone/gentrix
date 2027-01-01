@@ -16,6 +16,9 @@ public:
     void configure(const QJsonObject &appearance);
     void deferBackground();
     void setComposing(bool active);
+    void setMemoryPressure(bool active);
+    bool memoryPressure() const { return pressured; }
+    bool systemReducedMotion() const;
     static QImage sample(const QString &background, const QPalette &colors);
     static void decorate(QWidget *surface);
 
@@ -29,6 +32,7 @@ public:
 
 signals:
     void motionChanged();
+    void memoryPressureChanged(bool active);
     void tracePolicyChanged();
     void typeChanged();
 
@@ -54,7 +58,7 @@ private:
     double seconds = 0;
     QTimer timer, quiet;
     QElapsedTimer elapsed;
-    bool shown = false, composing = false;
+    bool shown = false, composing = false, pressured = false;
     bool shadow = true, echo = true;
 
     bool dirty = true;

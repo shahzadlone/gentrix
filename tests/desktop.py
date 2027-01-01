@@ -4310,6 +4310,24 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(self.status(pane)['pid'], before['pid'])
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_shared_pressure_sheds_only_decoration_and_respects_composition_on_relief(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        original = 'schema=1\n[appearance]\nmotion="Expressive"\nbackground="Matrix"\n'
+        profile.write_text(original)
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        for generation, reduced in enumerate(('0', '1'), 1):
+            sp.run([self.bin / 'gentrix-qt-test', '--pressure-motion', pane], cwd=self.root,
+                   env=dict(env, GENTRIX_REDUCE_MOTION=reduced), timeout=25, check=True)
+            self.assertEqual(profile.read_text(), original)
+            self.assertEqual(self.cli('capture', pane), 'unsubmitted-intact' * generation)
+            self.assertEqual(self.status(pane)['pid'], before['pid'])
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], str(generation))
+
     def test_pressure_stop_requires_continuous_membership_and_preserves_the_other_writer(self):
         first = self.cli('open', '--', '/bin/sh', '-i')
         job = self.cli('split', first, 'right', '1', '--', '/bin/cat')
