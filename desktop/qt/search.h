@@ -79,8 +79,8 @@ void searchTasks(QWidget *parent, const QJsonObject &instance, const QString &ac
                  TaskSearch mode, const QList<Ticket> &recent,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
                  PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump);
-using LinkedPreview = std::function<void(QDialog *, const QJsonObject &)>;
-void searchLinkedTask(QDialog *parent, const QJsonObject &instance, const QJsonObject &link, WindowNames names,
+using LinkedPreview = std::function<void(QWidget *, const QJsonObject &)>;
+void searchLinkedTask(QWidget *parent, const QJsonObject &instance, const QJsonObject &link, WindowNames names,
                       const QJsonObject &keys, PreviewMap map, PreviewMap savedMap, std::function<void(Ticket)> jump);
 void showTaskResources(QWidget *parent, const Ticket &ticket);
 void showEvidence(QWidget *parent, const Ticket &ticket, const QString &reason, const OutputAnchor &anchor = {});

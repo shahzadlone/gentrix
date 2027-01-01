@@ -1813,7 +1813,7 @@ void searchTasks(QWidget *parent, const QJsonObject &instance, const QString &ac
                std::move(parked), std::move(jump));
 }
 
-void searchLinkedTask(QDialog *parent, const QJsonObject &instance, const QJsonObject &link, WindowNames names,
+void searchLinkedTask(QWidget *parent, const QJsonObject &instance, const QJsonObject &link, WindowNames names,
                       const QJsonObject &keys, PreviewMap map, PreviewMap savedMap, std::function<void(Ticket)> jump)
 {
     const SearchFilter filter{"task:" + link["task"].toString(), {}, {}, SearchFilter::Tasks};

@@ -4,6 +4,7 @@
 #include "announce.h"
 #include "visible_message.h"
 
+#include <QComboBox>
 #include <QFrame>
 #include <QMenu>
 #include <QToolButton>
@@ -54,6 +55,22 @@ struct FocusDesk::View final : QFrame {
         state = label("focusState");
         state->setText("Not checked in Focus");
         box->addWidget(state);
+        if (!source.origins.first().link.isEmpty()) {
+            auto *paths = new QHBoxLayout;
+            path = new QComboBox;
+            path->setObjectName("focusPath");
+            path->setAccessibleName("Original at addition for " + name);
+            path->setPlaceholderText("Choose an original…");
+            path->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            path->setMinimumContentsLength(12);
+            source.fillPaths(path);
+            path->setEnabled(path->count() > 1);
+            paths->addWidget(path, 1);
+            original = action(paths, "focusPreview", "Preview original…");
+            original->setAccessibleName("Preview original for " + name);
+            original->setToolTip("Check the current location of this exact task. Only Jump leaves Focus.");
+            box->addLayout(paths);
+        }
         detail = new QPlainTextEdit;
         detail->setObjectName("focusSource");
         setFocusProxy(detail);
@@ -75,6 +92,8 @@ struct FocusDesk::View final : QFrame {
     QLabel *state;
     QPlainTextEdit *detail;
     QPushButton *saved, *remove;
+    QComboBox *path = nullptr;
+    QPushButton *original = nullptr;
 };
 
 FocusDesk::FocusDesk(QWidget *parent) : QWidget(parent), scroll(new QScrollArea),
@@ -142,6 +161,13 @@ FocusDesk::View *FocusDesk::createView(const GatherSession &session)
     included.insert(session.scope, view);
     activation.bind(view->remove, [this, view] { remove(view); });
     activation.bind(view->saved, [this, view] { tasks(view->source.scope); });
+    if (view->path) {
+        connect(view->path, &QComboBox::currentIndexChanged, this, [this, view](int index) {
+            activation.cancel();
+            view->original->setEnabled(index >= 0 && !owner.isEmpty());
+        });
+        activation.bind(view->original, [this, view] { preview(view->source.origins.at(view->path->currentIndex()).link); });
+    }
     return view;
 }
 
@@ -219,7 +245,10 @@ void FocusDesk::available(const QJsonObject &instance, bool havePins, bool haveP
     projects->setEnabled(haveProjects);
     compare->setEnabled(ready && !views.isEmpty());
     check->setEnabled(ready && !views.isEmpty() && !reader);
-    for (auto *view : std::as_const(views)) view->saved->setEnabled(ready);
+    for (auto *view : std::as_const(views)) {
+        view->saved->setEnabled(ready);
+        if (view->path) view->original->setEnabled(ready && view->path->currentIndex() >= 0);
+    }
 }
 
 void FocusDesk::enter()

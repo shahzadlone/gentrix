@@ -9106,6 +9106,11 @@ private slots:
             QTest::keyClick(observed, Qt::Key_Space);
         }
         board->findChild<QPushButton *>("gatherKeep")->click();
+        for (int i = 0; i < observed->topLevelItemCount(); ++i) {
+            auto *row = observed->topLevelItem(i);
+            QCOMPARE(row->text(6), i < 3 ? "Kept" : "Not linked");
+            QCOMPARE(row->text(1), "Unknown");
+        }
         QTest::keyClick(board, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -9279,7 +9284,11 @@ private slots:
         keep->click();
         QCOMPARE(toggle->text(), "Focus · 1");
         query->clear();
+        QCOMPARE(compared->topLevelItem(0)->text(6), "Kept");
+        QVERIFY(compared->topLevelItem(0)->data(0, Qt::AccessibleDescriptionRole).toString().contains("Focus: Kept"));
+        QCOMPARE(compared->topLevelItem(1)->text(6), "Not linked");
         keep->click();
+        QCOMPARE(compared->topLevelItem(1)->text(6), "Kept");
         QCOMPARE(toggle->text(), "Focus · 2");
         QVERIFY(modal()->findChild<QLabel *>("gatherReceipt")->text().contains("1 already linked"));
         dismiss();
@@ -25055,6 +25064,11 @@ private slots:
         QVERIFY(keep->isEnabled());
         QTest::keyClick(keep, Qt::Key_Space);
         QCOMPARE(toggle->text(), "Focus · 1");
+        query->setText("room-two");
+        QTest::keyClick(query, Qt::Key_Down);
+        QTest::keyClick(rows, Qt::Key_Space);
+        keep->click();
+        QCOMPARE(toggle->text(), "Focus · 2");
         board->findChild<QPushButton *>("gatherRelease")->click();
         QTRY_COMPARE(modal(), projects);
         projects->activateWindow();
@@ -25107,6 +25121,74 @@ private slots:
         back->click();
     }
 
+    void previewFocus(QWidget *desk, QWidget *focus, QPlainTextEdit *home)
+    {
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QComboBox *single = nullptr, *multiple = nullptr;
+        for (auto *path : focus->findChildren<QComboBox *>("focusPath")) {
+            if (path->count() == 1) single = path;
+            if (path->count() == 2) multiple = path;
+        }
+        QVERIFY(single && multiple);
+        QCOMPARE(single->currentIndex(), 0);
+        QVERIFY(!single->isEnabled() && single->currentText().contains(panes[3]));
+        auto *one = single->parentWidget();
+        one->findChild<QPushButton *>("focusPreview")->click();
+        auto *search = modal();
+        QVERIFY(search && search->objectName() == "taskSearch");
+        QTRY_VERIFY(search->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[3]));
+        QTest::keyClick(search, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        one->findChild<QPushButton *>("focusRemove")->click();
+        QTRY_COMPARE(focus->findChildren<QComboBox *>("focusPath").size(), 1);
+        auto *preview = multiple->parentWidget()->findChild<QPushButton *>("focusPreview");
+        QVERIFY(multiple->isEnabled() && multiple->currentIndex() < 0 && !preview->isEnabled());
+        auto *reader = multiple->parentWidget()->findChild<QPlainTextEdit *>("focusSource");
+        reader->selectAll();
+        const auto selection = reader->textCursor().selectedText();
+        multiple->setCurrentIndex(1);
+        QTest::mousePress(preview, Qt::LeftButton);
+        multiple->setCurrentIndex(0);
+        multiple->setCurrentIndex(1);
+        QTest::mouseRelease(preview, Qt::LeftButton);
+        QVERIFY(!modal());
+        preview->click();
+        search = modal();
+        QVERIFY(search && search->objectName() == "taskSearch");
+        QTRY_VERIFY(search->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[4]));
+        QVERIFY(!search->findChild<QPushButton *>("searchJump")->isEnabled());
+        QTest::keyClick(search, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        QVERIFY(focus->isVisible() && !home->isVisible() && multiple->currentIndex() == 1);
+        QCOMPARE(reader->textCursor().selectedText(), selection);
+        multiple->setCurrentIndex(0);
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".focus-original.png", "PNG"));
+        preview->setFocus();
+        QTest::keyClick(preview, Qt::Key_Space);
+        search = modal();
+        QVERIFY(search && search->objectName() == "taskSearch");
+        auto *jump = search->findChild<QPushButton *>("searchJump");
+        QTRY_VERIFY(jump->isEnabled());
+        QVERIFY(search->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[2]));
+        jump->click();
+        QTRY_VERIFY(!modal() && !focus->isVisible());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        auto *linked = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(linked->hasFocus());
+        QVERIFY(!linked->testAttribute(Qt::WA_InputMethodEnabled));
+        desk->findChild<QPushButton *>("navigateBack")->click();
+        QTRY_VERIFY(home->hasFocus() && home->toPlainText().contains("draft"));
+        desk->findChild<QPushButton *>("focusToggle")->click();
+        QTRY_VERIFY(reader->isVisible() && multiple->currentIndex() == 0);
+        QCOMPARE(reader->textCursor().selectedText(), selection);
+    }
+
     void linkedSearch()
     {
         auto desk = makeDesk({}, false);
@@ -25127,6 +25209,8 @@ private slots:
         auto *toggle = desk->findChild<QPushButton *>("focusToggle");
         toggle->click();
         QTRY_VERIFY(focus->isVisible() && !origin->isVisible());
+        previewFocus(desk.get(), focus, origin);
+        if (QTest::currentTestFailed()) return;
         auto *reader = focus->findChild<QPlainTextEdit *>("focusSource");
         QVERIFY(reader && reader->isReadOnly() && reader->toPlainText().contains(panes[2]) && reader->toPlainText().contains(panes[4]));
         QVERIFY(!reader->toPlainText().contains(panes[3]));
@@ -25142,6 +25226,7 @@ private slots:
         auto *gatherRows = board->findChild<QTreeWidget *>("gatherRows");
         QTest::keyClick(gatherRows, Qt::Key_Home);
         QCOMPARE(board->findChild<QComboBox *>("gatherPath")->count(), 2);
+        QCOMPARE(gatherRows->currentItem()->text(6), "Kept");
         QTest::keyClick(gatherRows, Qt::Key_Space);
         board->findChild<QPushButton *>("gatherKeep")->click();
         QVERIFY(board->findChild<QLabel *>("gatherReceipt")->text().contains("1 already linked"));

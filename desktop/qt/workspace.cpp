@@ -2315,6 +2315,13 @@ public:
             else showGather(this->pages->window(), owner, focusDesk->links(), false, preview);
         };
         focusDesk->tasks = [this](const QJsonObject &scope) { sections->open(scope, AgentRail::Open::Tasks); };
+        focusDesk->preview = [this](const QJsonObject &link) {
+            if (busy || !ready || interacting()) return;
+            const auto ticket = active() ? locate(snapshot["layout"].toObject(), active()->current) : Ticket{};
+            linkedPreview([this, ticket, space = currentSpace] {
+                return !focusDesk->isHidden() && currentTarget(space, ticket);
+            })(this->pages->window(), link);
+        };
         files = actions->add("Files");
         files->setObjectName("files");
         files->setToolTip("Browse the active pane’s saved project without following links");
@@ -2670,19 +2677,24 @@ private:
 
     LinkedPreview linkedPreview(const std::function<bool()> &current)
     {
-        return [this, current](QDialog *source, const QJsonObject &link) {
+        return [this, current](QWidget *source, const QJsonObject &link) {
             searchLinkedTask(source, snapshot["layout"].toObject()["instance"].toObject(), link, windowNames(true),
                 fence.keys->listKeys("search"), previewMap(), savedPreview(),
                 [this, current, source](Ticket destination) {
                     // Only unwind the dialogs that lead back to this desk.
                     // A new modal opened by a finished handler wins.
-                    QPointer<QDialog> layer(source);
+                    QPointer<QDialog> layer;
+                    if (source != pages->window()) {
+                        layer = qobject_cast<QDialog *>(source);
+                        if (!layer) return;
+                    }
                     while (layer) {
                         auto *parent = layer->parentWidget();
                         QPointer<QDialog> next(qobject_cast<QDialog *>(parent));
                         if ((!next && parent != pages->window()) || !acceptLayer(layer, next)) return;
                         layer = next;
                     }
+                    if (QApplication::activeModalWidget()) return;
                     if (current()) travel({std::move(destination), filter}, Direction::Jump);
                     else {
                         notice->setText("The original desk changed. Check the linked task again.");

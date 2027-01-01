@@ -23,6 +23,7 @@ public:
     void enter();
     std::function<void(bool pins)> gather;
     std::function<void(const QJsonObject &)> tasks;
+    std::function<void(const QJsonObject &)> preview;
     QList<GatherSession> links() const;
     GripDrop pinTarget(const QJsonObject &scope, QPoint global) const;
     void placePin(const QJsonObject &scope, const GripDrop &target);

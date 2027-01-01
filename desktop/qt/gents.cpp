@@ -454,7 +454,8 @@ private:
                        visibleMessage(data(0, Qt::UserRole).toJsonObject()["requesterDid"].toString()) + " · Created: " + text(4);
             case Gathered:
                 return "Read-only session" + position + text(1) + " · Agent: " + text(2) + " · Requests: " + text(3) +
-                       " · Source: " + text(4) + " · Needs you at check: " + text(5);
+                       " · Source: " + text(4) + " · Needs you at check: " + text(5) +
+                       (text(6).isEmpty() ? QString() : " · Focus: " + text(6));
             case History:
                 return (text(RequestMarks::State) == "Saved" ? "Linked request" : "Request") + position + text(1) +
                        (text(RequestMarks::State).isEmpty() ? QString() : " · " + text(RequestMarks::State)) +
@@ -608,7 +609,7 @@ public:
         rows->setRootIsDecorated(false);
         rows->setUniformRowHeights(true);
         rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-        rows->setHeaderLabels({"Session", "State", "Agent", "Requests", "Origin at open", "Needs you"});
+        rows->setHeaderLabels({"Session", "State", "Agent", "Requests", "Origin at open", "Needs you", "Focus"});
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         for (int i : {0, 4}) rows->header()->setSectionResizeMode(i, QHeaderView::Stretch);
@@ -671,6 +672,13 @@ public:
         auto *desk = parent;
         while (desk->parentWidget()) desk = desk->parentWidget();
         if (auto *focus = desk->findChild<FocusDesk *>()) {
+            const auto membership = [this, focus] {
+                const QSignalBlocker block(rows);
+                for (int i = 0; i < entries.size(); ++i)
+                    rows->topLevelItem(i)->setText(6, focus->contains(entries[i].scope) ? "Kept" : "Not linked");
+            };
+            membership();
+            connect(focus, &FocusDesk::countChanged, this, membership);
             keep = new QPushButton;
             keep->setObjectName("gatherKeep");
             keep->setAutoDefault(false);
@@ -683,8 +691,8 @@ public:
                     if (!row->isHidden() && row->checkState(0) == Qt::Checked) chosen.append(entries.at(i));
                 }
                 const int added = focus->keep(chosen);
-                receipt->setText(QString("Focus · %1 added · %2 already linked. Release to return, then open Focus in the header.")
-                    .arg(added).arg(chosen.size() - added));
+                receipt->setText(QString("Focus · %1 added · %2 already linked. ").arg(added).arg(chosen.size() - added) +
+                    (focus->isVisible() ? "Release to return to Focus." : "Release to return, then open Focus in the header."));
                 receipt->show();
                 announce(receipt, receipt->text());
             });
@@ -693,7 +701,7 @@ public:
             receipt->setWordWrap(true);
             receipt->hide();
             box->addWidget(receipt);
-        }
+        } else rows->setColumnHidden(6, true);
         refresh->setObjectName("gatherRefresh");
         for (auto *button : {refresh, release}) {
             button->setAutoDefault(false);
@@ -731,11 +739,7 @@ private:
             path->clear();
             if (row) {
                 const auto &item = entry(row);
-                for (const auto &origin : item.origins) {
-                    const auto pane = origin.link["target"].toObject()["pane"].toString();
-                    path->addItem(visibleMessage(origin.path.section('\n', 0, 0)) + (pane.isEmpty() ? QString() : " · " + pane));
-                }
-                path->setCurrentIndex(item.origins.size() == 1 ? 0 : -1);
+                item.fillPaths(path);
                 original->setText(item.origins.first().link.isEmpty() ? "Saved tasks…" : "Preview original…");
                 detail->setPlainText(visibleMessage(row->data(0, Qt::UserRole + 2).toString()));
             } else {
@@ -2716,6 +2720,15 @@ void checkTaskQuestions(QObject *owner, const QJsonObject &instance, const QStri
         }
         done(std::move(report));
     });
+}
+
+void GatherSession::fillPaths(QComboBox *path) const
+{
+    for (const auto &origin : origins) {
+        const auto pane = origin.link["target"].toObject()["pane"].toString();
+        path->addItem(visibleMessage(origin.path.section('\n', 0, 0)) + (pane.isEmpty() ? QString() : " · " + pane));
+    }
+    path->setCurrentIndex(origins.size() == 1 ? 0 : -1);
 }
 
 QString GatherSession::description() const

@@ -1110,7 +1110,9 @@ You can also drag a pin from **Agents** into an empty Focus desk or onto the hig
 
 With two or more links, drag a Focus grip onto an edge to place the link there, or onto the middle to swap. Escape cancels. Click the grip or press Enter on it to choose a target and side, rotate a pair, resize it or balance all pairs. On a divider, use arrows to resize, Shift for fine steps or Enter to center. Only this window’s Focus layout changes. The original tabs and terminal sizes stay put.
 
-In Focus, **Refresh** checks current session metadata. **Gather…** compares these links and lets you preview original paths. **Saved tasks…** checks the local journal. Escape or **Exit Focus** returns home without discarding the links. Removing the last link or confirming **Clear…** also returns home. Neither ends a session. Closing the window forgets the links.
+Gather’s **Focus** column shows which sessions this window already keeps, even if Gents is offline. In Focus, **Refresh** checks session metadata. **Gather…** compares the links. For links added from Projects, choose an original on the link and use **Preview original…** to check its current location. Only **Jump** leaves Focus. **Saved tasks…** checks the local journal, including for pins without an original path.
+
+Escape or **Exit Focus** returns home without discarding the links. Removing the last link or confirming **Clear…** also returns home. Neither ends a session. Closing the window forgets the links.
 
 For scripts, `gentrix gents linked-sessions --layout REV --instance BOOT KEEPER` returns each saved `scope` and its `tasks` in the current layout. This local check includes parked and ended tabs but not removed panes or earlier keepers. A stale layout or incomplete walk gives no partial list. The result contains private session identities, not prompts or request IDs.
 
