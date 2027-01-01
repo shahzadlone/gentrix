@@ -423,6 +423,9 @@ pub fn run(args: &[String]) -> io::Result<()> {
         Some(path) => std::path::absolute(path)?,
         None => store::default_path()?,
     };
+    if command == "backup" {
+        return export::backup(&path, args);
+    }
     if command == "shortcuts" {
         return shortcuts::run(&path, args);
     }

@@ -16694,7 +16694,55 @@ private slots:
         QCOMPARE(review->text(), "Retry reading profile");
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(window->grab().save(capture + ".profile-retry.png", "PNG"));
-        replace(QByteArray(1, char(0xff)));
+        QApplication::clipboard()->setText("profile-untouched");
+        auto backUp = [&](const QString &dir, bool change) {
+            auto *open = window->findChild<QPushButton *>("profileBackup");
+            QVERIFY(open && open->isVisible() && open->isEnabled());
+            QTest::keyClick(open, Qt::Key_Space);
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "profileBackupCopy");
+            auto *copy = QApplication::activeModalWidget();
+            auto *folder = copy->findChild<QLineEdit *>("exportFolder");
+            auto *check = copy->findChild<QPushButton *>("exportReview");
+            auto *save = copy->findChild<QPushButton *>("exportSave");
+            auto *status = copy->findChild<QLabel *>("exportStatus");
+            auto *report = copy->findChild<QPlainTextEdit *>("exportReport");
+            folder->setText(dir);
+            QVERIFY(!save->isEnabled());
+            QTest::keyClick(folder, Qt::Key_Return);
+            QTRY_VERIFY2(save->isEnabled(), qPrintable(status->text()));
+            QVERIFY(report->isReadOnly() && report->toPlainText().contains(file));
+            for (const auto *secret : {"schema=99", "# unsaved", "park_seconds"})
+                QVERIFY(!report->toPlainText().contains(secret));
+            const auto output = dir + "/gentrix-profile.backup";
+            QVERIFY(status->text().contains(output) && !QFile::exists(output));
+            if (change) {
+                QTest::mousePress(save, Qt::LeftButton);
+                folder->setText(dir + "/original");
+                folder->setText(dir);
+                QTest::mouseRelease(save, Qt::LeftButton);
+                QVERIFY(!save->isEnabled() && !report->toPlainText().contains(file));
+                check->click();
+                QTRY_VERIFY(save->isEnabled());
+                replace(QByteArray(1, char(0xff)));
+                save->click();
+                QTRY_VERIFY2(status->text().contains("changed"), qPrintable(status->text()));
+                QVERIFY(!save->isEnabled() && !QFile::exists(output));
+                check->click();
+                QTRY_VERIFY(save->isEnabled());
+                QVERIFY(report->toPlainText().contains("1 byte"));
+            } else if (!capture.isEmpty()) {
+                QVERIFY(copy->grab().save(capture + ".profile-backup.png", "PNG"));
+            }
+            QTest::keyClick(save, Qt::Key_Space);
+            QTRY_VERIFY2(status->text().contains("Saved locally"), qPrintable(status->text()));
+            QVERIFY(!save->isEnabled() && QFile::exists(output));
+            QTest::keyClick(copy, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            QCOMPARE(QApplication::clipboard()->text(), "profile-untouched");
+            window->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(window));
+        };
+        backUp(QDir::homePath(), true);
         review->click();
         QTRY_VERIFY(review->isEnabled() && readiness->toPlainText().contains("UTF-8"));
         QVERIFY(draft->isReadOnly() && !apply->isEnabled());
@@ -16720,6 +16768,9 @@ private slots:
         QCOMPARE(review->text(), "Compare with disk…");
         const auto mine = "# unsaved\n" + approved;
         draft->setPlainText(mine);
+        backUp(QDir::homePath() + "/original", false);
+        QCOMPARE(draft->toPlainText(), mine);
+        QVERIFY(!apply->isEnabled());
         review->click();
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *comparison = QApplication::activeModalWidget();

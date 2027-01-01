@@ -44,6 +44,7 @@ use std::{
 
 const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config [--file PATH] init|show|desktop|check [--strict] [SOURCE]|explain KEY|export --exact\n\
+  gentrix config [--file PATH] backup review DIRECTORY | backup save DIRECTORY REVIEW  (exact disk bytes, even if rejected)\n\
   gentrix config export draft  (TOML on stdin) | export bindings  (JSON: source draft, incoming profile to update)\n\
   gentrix config export review DIRECTORY | config export save DIRECTORY REVIEW  (reviewed TOML on stdin)\n\
   gentrix config [--file PATH] plan SOURCE|apply SOURCE PLAN|plan --previous|rollback PLAN\n\

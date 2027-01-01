@@ -5,6 +5,7 @@
 #include "duration.h"
 #include "health.h"
 #include "filtered_tree.h"
+#include "private_copy.h"
 #include "profile_conflict.h"
 #include "profile_import.h"
 #include "keys.h"
@@ -596,6 +597,9 @@ public:
         right->addWidget(tabs, 3);
         auto *local = new QHBoxLayout;
         local->addWidget(new QLabel("Local readiness"), 1);
+        backup->setToolTip("Preserve the file on disk, even when Settings cannot load it. Does not save the draft.");
+        approval.bind(backup, [this] { backupProfile(this); });
+        local->addWidget(backup);
         local->addWidget(inspect);
         right->addLayout(local);
         if (window.inspect) {
@@ -705,6 +709,7 @@ private:
     {
         const bool ready = !busy && !current.isEmpty();
         inspect->setEnabled(!busy);
+        backup->setEnabled(!busy);
         updateResetKey();
         source->setReadOnly(!ready || isRollback());
         exportCopy->setEnabled(ready && !isRollback());
@@ -1133,6 +1138,7 @@ private:
     QLabel *changeCount = label("changeCount");
     QLabel *routeNote = label("routeScopeNote");
     FilteredTree *changes = table("profileChanges", "Reviewed changes", {"Key", "Kind", "Before", "After"});
+    QPushButton *backup = button("profileBackup", "Back up file…");
     QPushButton *inspect = button("profileWindow", "This window…");
     QJsonObject current, displayed;
     QByteArray reviewed;

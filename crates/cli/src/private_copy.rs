@@ -41,6 +41,16 @@ pub(super) fn run(
 }
 
 pub(super) fn read(path: &str, limit: u64) -> Result<(Vec<u8>, fs::Metadata), Refusal> {
+    read_file(Path::new(path), limit, 0o077)
+}
+
+// A profile managed outside Gentrix can be readable by other users. Only
+// the explicit on-disk backup permits that; never relax private imports.
+pub(super) fn read_profile(path: &Path, limit: u64) -> Result<(Vec<u8>, fs::Metadata), Refusal> {
+    read_file(path, limit, 0o022)
+}
+
+fn read_file(path: &Path, limit: u64, forbidden: u32) -> Result<(Vec<u8>, fs::Metadata), Refusal> {
     // Pin the actual inode first. Even a nonblocking open of an arbitrary
     // device can have side effects; don't open it for I/O just to check.
     let pinned = OpenOptions::new()
@@ -52,7 +62,7 @@ pub(super) fn read(path: &str, limit: u64) -> Result<(Vec<u8>, fs::Metadata), Re
     // SAFETY: geteuid has no preconditions.
     if !meta.is_file()
         || meta.uid() != unsafe { libc::geteuid() }
-        || meta.mode() & 0o077 != 0
+        || meta.mode() & forbidden != 0
         || meta.nlink() != 1
     {
         return Err(Refusal::Denied);

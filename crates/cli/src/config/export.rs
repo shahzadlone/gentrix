@@ -1,10 +1,50 @@
-//! Export never consults or replaces the installed profile. The only inputs
-//! are the reviewed draft and (for an update) the destination's source text.
+//! Portable exports use only reviewed drafts. Recovery backups take the
+//! actual on-disk bytes, never a draft, built-in template or approved copy.
 use super::edit::{Section, document, rewrite};
 use super::{Resolved, error, import, invalid, model, resolve, store};
-use crate::{Refusal, private_copy};
+use crate::{Outcome, Refusal, print_outcome, print_private, private_copy};
 use serde::Serialize;
-use std::{collections::BTreeMap, io};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, fs, io, os::unix::fs::MetadataExt, path::Path};
+
+pub(super) fn backup(requested: &Path, args: &[String]) -> io::Result<()> {
+    let (folder, approval) = match args {
+        [verb, folder] if verb == "review" => (folder, None),
+        [verb, folder, approval] if verb == "save" => (folder, Some(approval.as_str())),
+        _ => return Err(invalid()),
+    };
+    match disk_copy(requested, folder, approval) {
+        Ok(result) => print_private(&result),
+        Err(reason) => print_outcome(Outcome::Refused(reason)),
+    }
+}
+
+fn disk_copy(
+    requested: &Path,
+    folder: &str,
+    approval: Option<&str>,
+) -> Result<serde_json::Value, Refusal> {
+    // Bypass Source::load and the TOML parser. Recovery must also work for
+    // a truncated UTF-8 sequence, and never mint a file when none exists.
+    let source = fs::canonicalize(requested).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => Refusal::Missing,
+        _ => Refusal::Denied,
+    })?;
+    let path = source.to_str().ok_or(Refusal::Invalid)?;
+    let (bytes, meta) = private_copy::read_profile(&source, store::LIMIT)?;
+    let domain = Sha256::new()
+        .chain_update(b"gentrix.v1.profile.backup\0")
+        .chain_update(meta.dev().to_be_bytes())
+        .chain_update(meta.ino().to_be_bytes())
+        .chain_update(meta.ctime().to_be_bytes())
+        .chain_update(meta.ctime_nsec().to_be_bytes())
+        .chain_update(path.as_bytes())
+        .finalize();
+    let mut result =
+        private_copy::publish(folder, approval, &bytes, "gentrix-profile.backup", &domain)?;
+    result["sourcePath"] = path.into();
+    Ok(result)
+}
 
 pub(super) fn exact(profile: &Resolved) -> io::Result<String> {
     let source = toml::to_string(&profile.intent).map_err(io::Error::other)?;

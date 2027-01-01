@@ -88,6 +88,14 @@ Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. If supervising
 - This build uses one local domain. It retains up to 128 terminal records per keeper and 1,024 operation intents in the private catalog. No automatic job relaunch. See the [build sequence](design/build.md) for the remaining gates.
 - `gentrix journal` reports how many new operations each class can still admit. The counts overlap; do not add them. With 256 slots left only Recover and reviewed End can reserve; the last 128 are for Recover alone. These checks require the exact parked tab, revision and hold. `Exhausted` refuses new work without evicting any receipts. Even with no slots left you can inspect existing operations and keep using live terminals. A storage fault is different: durable decisions stay blocked until storage is repaired.
 
+### Preserve a profile before repair
+
+Run `gentrix-qt --settings` and choose **Local readiness → Back up file…**. Review the resolved source, destination and byte count. **Save new file** writes `gentrix-profile.backup` without changing your profile or starting services. This works even for rejected TOML, an empty file or broken UTF-8. It copies the file **on disk**, not unsaved edits, built-in defaults or the last approved revision. Use **Export copy…** for a validated draft instead.
+
+The copy is owner-only, **not encrypted**. Keep it in a private local folder: comments and settings can contain secrets. The source must be a regular file you own, at most 256 KiB, without other hard links or group/other write access. A managed symlink resolves to its target. No file is created in place of a missing profile. Never replace a file at the destination.
+
+Offline CLI: run `gentrix config backup review DIRECTORY`, check `sourcePath`, `path` and `bytes`, then `gentrix config backup save DIRECTORY REVIEW` using the returned `review` value. You can specify `--file PATH` before `backup` on both calls. If the source or destination changes, review again. After an uncertain save, check the destination before trying again.
+
 ### Review a portable profile
 
 **Settings** and `gentrix config` use the same offline validator. The default file is `$XDG_CONFIG_HOME/gentrix/gentrix.toml` or `~/.config/gentrix/gentrix.toml`. No file is required. `config init` writes a minimal one only if absent. Use `config --file PATH …` to work with another destination.

@@ -13,7 +13,7 @@
 #include <QVBoxLayout>
 
 namespace {
-enum class Document { Diagnostics, Profile, Snapshot };
+enum class Document { Diagnostics, Profile, Backup, Snapshot };
 
 class PrivateCopy final : public QDialog {
 public:
@@ -23,9 +23,10 @@ public:
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
-        const bool profile = type == Document::Profile, snapshot = type == Document::Snapshot;
-        setWindowTitle(snapshot ? "Save encrypted copy · Local" : profile ? "Save profile copy · Local" : "Save redacted diagnostics · Local");
-        setObjectName(snapshot ? "snapshotExport" : profile ? "profileSaveCopy" : "diagnosticExport");
+        const bool profile = type == Document::Profile, snapshot = type == Document::Snapshot, backup = type == Document::Backup;
+        setWindowTitle(backup ? "Back up profile on disk · Local" : snapshot ? "Save encrypted copy · Local" :
+                       profile ? "Save profile copy · Local" : "Save redacted diagnostics · Local");
+        setObjectName(backup ? "profileBackupCopy" : snapshot ? "snapshotExport" : profile ? "profileSaveCopy" : "diagnosticExport");
         resize(660, 510);
         auto *layout = new QVBoxLayout(this);
         auto *note = new QLabel(description + " Choose a folder you own that others cannot write to. "
@@ -35,9 +36,10 @@ public:
         note->setWordWrap(true);
         note->setObjectName("exportScope");
         layout->addWidget(note);
-        auto *preview = new QPlainTextEdit(snapshot ? scope : QString::fromUtf8(bytes));
+        if (!backup) preview->setPlainText(snapshot ? scope : QString::fromUtf8(bytes));
         preview->setObjectName("exportReport");
-        preview->setAccessibleName(snapshot ? "Snapshot identity and coverage, not terminal text" :
+        preview->setAccessibleName(backup ? "Resolved profile path and byte count, not file contents" :
+                                   snapshot ? "Snapshot identity and coverage, not terminal text" :
                                    profile ? "Profile TOML to save" : "Exact JSON to save");
         preview->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         preview->setReadOnly(true);
@@ -92,6 +94,12 @@ private:
     {
         activation.cancel();
         approval.clear();
+        if (type == Document::Backup) {
+            profilePath.clear();
+            preview->setPlainText("Review to check the actual profile file and its resolved location.\n"
+                                  "The file may be invalid or contain secrets. Contents are not displayed.\n"
+                                  "The copy will not be loaded as settings.");
+        }
         save->setEnabled(false);
         review->setEnabled(QDir::isAbsolutePath(folder->text()) && !folder->text().contains(QChar::Null));
         status->setText("Enter an absolute folder path and review the resolved file name. Nothing saved yet.");
@@ -99,8 +107,8 @@ private:
 
     void request(bool publish)
     {
-        const bool snapshot = type == Document::Snapshot;
-        QStringList args = snapshot ? QStringList{"archive", "export"} :
+        const bool snapshot = type == Document::Snapshot, backup = type == Document::Backup;
+        QStringList args = backup ? QStringList{"config", "backup"} : snapshot ? QStringList{"archive", "export"} :
                            type == Document::Profile ? QStringList{"config", "export"} : QStringList{"diagnostics"};
         args << (publish ? "save" : "review");
         if (snapshot) args << entry["id"].toString();
@@ -115,10 +123,14 @@ private:
         if (publish)
             close->setText("Close");
         status->setText(publish ? "Saving… Closing now will not undo a completed save." : "Checking destination…");
-        fetch(this, args, [this, publish, snapshot, source = folder->text()](const QJsonObject &reply) {
+        if (backup && !publish) preview->clear();
+        fetch(this, args, [this, publish, snapshot, backup, source = folder->text()](const QJsonObject &reply) {
             const auto path = reply["path"].toString();
-            const auto count = reply["bytes"].toInteger();
-            const bool matches = !path.isEmpty() && (snapshot ? count > 0 && reply["id"] == entry["id"] &&
+            const auto count = reply["bytes"].toInteger(-1);
+            const auto disk = reply["sourcePath"].toString();
+            const bool matches = !path.isEmpty() && (backup ? QDir::isAbsolutePath(disk) && count >= 0 &&
+                (!publish || (disk == profilePath && count == profileBytes)) :
+                snapshot ? count > 0 && reply["id"] == entry["id"] &&
                 reply["cut"] == entry["cut"] && reply["savedUnixMs"] == entry["savedUnixMs"] : count == bytes.size());
             if (publish && matches && path == destination && reply["saved"].toBool()) {
                 status->setText((snapshot ? "Saved locally. Use Check encrypted copy to verify readback.\n" :
@@ -140,11 +152,21 @@ private:
             if (!publish && matches && !reply["review"].toString().isEmpty()) {
                 destination = path;
                 approval = reply["review"].toString();
+                if (backup) {
+                    profilePath = disk;
+                    profileBytes = count;
+                    preview->setPlainText("File on disk · Resolved source\n" + visibleMessage(disk) +
+                        QString("\n\n%1 bytes · Exact copy, no validation or repair.\nNot the draft or last approved revision.").arg(count));
+                }
                 status->setText(QString("New owner-only file · %1 bytes · Not saved yet\n").arg(count) + visibleMessage(destination));
                 save->setEnabled(true);
                 close->setFocus();
             } else {
+                if (backup) preview->clear();
                 status->setText(reason == "conflict" ? "File already exists. Nothing replaced. Choose another folder." :
+                                backup && reason == "missing" ? "No profile file found. Nothing created. Check the configured path and any links." :
+                                backup && reason == "exhausted" ? "Profile exceeds 256 KiB. No partial backup saved." :
+                                backup && reason == "denied" ? "Check file and folder ownership, links and write permissions. Nothing saved." :
                                 snapshot && reason == "missing" ? "Snapshot no longer available. Close and refresh Saved text." :
                                 snapshot && (reason == "offline" || reason == "denied") ? "Check the original keyring and destination permissions. No plaintext fallback." :
                                 reason == "stale" ? "Destination or content changed. Review again. Nothing saved." :
@@ -160,6 +182,9 @@ private:
     const Document type;
     const QJsonObject entry;
     QString approval, destination;
+    QString profilePath;
+    qint64 profileBytes = 0;
+    QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *status = new QLabel;
     QLineEdit *folder = new QLineEdit;
     QPushButton *browse = new QPushButton("Browse…"), *review = new QPushButton("Review destination"),
@@ -167,6 +192,12 @@ private:
 };
 
 } // namespace
+
+void backupProfile(QWidget *parent)
+{
+    new PrivateCopy(parent, {}, "Exact profile on disk, including comments and private settings. Not encrypted. "
+        "No draft, rollback, repair or shell launch.", Document::Backup);
+}
 
 void saveDiagnostics(QWidget *parent, const QString &report)
 {
