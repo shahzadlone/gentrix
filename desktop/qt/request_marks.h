@@ -1,5 +1,6 @@
 #pragma once
 
+#include "filtered_tree.h"
 #include "private_watch.h"
 #include "visible_choice.h"
 
@@ -38,7 +39,7 @@ public:
             if (auto *row = nextUnread()) {
                 this->rows->setCurrentItem(row, State, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
                 this->rows->scrollTo(this->rows->indexFromItem(row, State));
-                this->rows->setFocus();
+                focusListSelection(this->rows);
             }
         });
         choice.bind(read, hint, [this] { change(true); });

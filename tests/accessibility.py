@@ -37,7 +37,7 @@ with open('delivered', 'wb', buffering=0) as record:
         self.cli('wait-output', source, '3', '--screen', 'ready')
         tab = json.loads(self.cli('address', source))['tab']
         before = [self.status(pane) for pane in (source, other)]
-        self.run_reader('split', source, tab, other)
+        run_reader(self, 'split', source, tab, other)
         self.assertEqual((self.root / 'delivered').read_bytes(), b'ab')
         self.assertEqual(self.cli('capture', other), '')
         for initial, pane in zip(before, (source, other)):
@@ -67,7 +67,7 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         other = self.cli('split', source, 'right', '1', '--', '/usr/bin/python3', '-c', guest, 'second')
         for pane in (source, other):
             self.cli('wait-output', pane, '3', '--screen', 'ready')
-        self.run_reader(journey, source, json.loads(self.cli('address', source))['tab'], other)
+        run_reader(self, journey, source, json.loads(self.cli('address', source))['tab'], other)
         self.assertEqual((self.root / 'first').read_text(), first)
         self.assertEqual((self.root / 'second').read_text(), second)
         for pane in (source, other):
@@ -82,7 +82,7 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         right = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
         bottom = self.cli('split', right, 'below', '2', '--', '/bin/cat')
         before = json.loads(self.cli('tabs'))['layout']
-        self.run_reader('group', pane, right, bottom)
+        run_reader(self, 'group', pane, right, bottom)
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
         self.assertEqual(self.cli('capture', pane), 'ab')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
@@ -96,7 +96,7 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         locations = [json.loads(self.cli('address', p)) for p in twins]
         original = [self.status(p)['grants'] for p in twins]
         destination = self.cli('space-new', 'Other')
-        self.run_reader('search', source, json.dumps(locations), destination)
+        run_reader(self, 'search', source, json.dumps(locations), destination)
         self.assertEqual(self.cli('capture', source), 'ab')
         self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
         for pane, grants, space in zip(twins, original, (group, destination), strict=True):
@@ -113,7 +113,7 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         twins = [self.cli('open', '--space', group, '--', '/bin/cat') for _ in range(2)]
         locations = [json.loads(self.cli('address', p)) for p in twins]
         original = [self.status(p)['grants'] for p in twins]
-        self.run_reader('activity', source, json.dumps(locations))
+        run_reader(self, 'activity', source, json.dumps(locations))
         self.assertEqual(self.cli('capture', source), 'ab')
         self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
         for pane, grants in zip(twins, original, strict=True):
@@ -128,7 +128,7 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         peer = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
         child = self.cli('split', peer, 'below', '2', '--', '/bin/cat')
         address, journal = self.cli('address', pane), self.cli('journal')
-        self.run_reader('methods', pane)
+        run_reader(self, 'methods', pane)
         self.assertEqual(self.cli('capture', pane), 'ab')
         for other in (peer, child):
             self.assertEqual(self.cli('capture', other), '')
@@ -142,7 +142,7 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         text = 'schema=1\nnavigation.park_seconds=927\n[bindings]\n"ctrl+g"="split.right"\n'
         path.write_text(text)
         pane = self.cli('open', '--', '/bin/cat')
-        self.run_reader('settings', pane)
+        run_reader(self, 'settings', pane)
         self.assertEqual(self.cli('capture', pane), 'ab')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(path.read_text(), text)
@@ -165,7 +165,7 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         self.cli('map', 'import', path, token)
         book.rename(self.root / 'other-map')
         (self.root / 'large-map').rename(book)
-        self.run_reader('map', source)
+        run_reader(self, 'map', source)
         self.assertEqual(self.cli('capture', source), 'ab')
         self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
         self.assertEqual(json.loads(self.cli('map', 'list'))['bindings'], {})
@@ -174,7 +174,7 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         source = self.cli('open', '--', '/bin/cat')
         tab = json.loads(self.cli('address', source))['tab']
         before = self.status(source)
-        self.run_reader('park', source, tab)
+        run_reader(self, 'park', source, tab)
         self.assertEqual(self.cli('capture', source), 'abcd')
         after = self.status(source)
         for key in ('target', 'pid', 'size'):
@@ -185,13 +185,23 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         self.assertEqual((recovered['id'], recovered['revision']), (tab, '3'))
         self.assertIsNone(recovered.get('hold'))
 
+    def test_panel_toggles_switch_views_and_restore_original_writer(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.status(pane)
+        run_reader(self, 'panels', pane)
+        self.assertEqual(self.cli('capture', pane), 'ab')
+        after = self.status(pane)
+        self.assertEqual(after['target'], before['target'])
+        self.assertEqual(after['grants']['size'], before['grants']['size'])
+        self.assertEqual(after['grants']['writer']['generation'], '1')
+
     def test_guide_and_end_announce_once_without_reading_the_terminal(self):
         source = self.cli('open', '--', '/bin/cat')
         past = self.cli('open', '--', '/bin/sh', '-c', 'echo private-output; exit 23')
         self.cli('wait', past, '3')
         tab = json.loads(self.cli('address', past))['tab']
         self.cli('park', tab, '1', 'unlimited')
-        self.run_reader('end', source, tab, past)
+        run_reader(self, 'end', source, tab, past)
         self.assertEqual(json.loads(self.cli('guide'))['position'], 'shortcuts')
         ended, = [t for t in json.loads(self.cli('tabs'))['layout']['tabs'] if t['id'] == tab]
         receipt = json.loads(self.cli('inspect', ended['end']))['changed']
@@ -199,22 +209,23 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         self.assertEqual(self.cli('capture', source), '')
         self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
 
-    def run_reader(self, *args):
-        env = dict(self.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON='1', QT_QPA_PLATFORM='xcb', LIBGL_ALWAYS_SOFTWARE='1',
-                   GSETTINGS_BACKEND='memory', DBUS_SYSTEM_BUS_ADDRESS='unix:path=' + str(self.root / 'no-system'),
-                   TMPDIR=str(self.root), PATH=os.environ['PATH'], PYTHONPATH=os.environ.get('PYTHONPATH', ''))
-        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
-            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve()) + '.atspi.png'
-        if args[0] == 'accent':
-            env['QT_IM_MODULE'] = 'compose'
-        if args[0] == 'pinyin':
-            root = Path(os.environ['GENTRIX_TEST_FCITX_PREFIX']).resolve()
-            env.update(ACCESS_PREFIX=str(root), PATH=f"{root}/bin:{env['PATH']}", LD_LIBRARY_PATH=str(root / 'lib'),
-                       QT_IM_MODULE='fcitx', XMODIFIERS='@im=fcitx', QT_PLUGIN_PATH=str(root / 'lib/qt6/plugins'),
-                       FCITX_ADDON_DIRS=str(root / 'lib/fcitx5'), XDG_DATA_DIRS=f'{root}/share:/usr/share')
-        sp.run(['dbus-run-session', '--config-file=' + str(LAB / 'session.conf'), '--', sys.executable,
-                '-B', Path(__file__).resolve(), '--reader', self.bin / 'gentrix-qt', *args],
-               cwd=self.root, env=env, check=True, timeout=30)
+
+def run_reader(case, *args):
+    env = dict(case.env, QT_LINUX_ACCESSIBILITY_ALWAYS_ON='1', QT_QPA_PLATFORM='xcb', LIBGL_ALWAYS_SOFTWARE='1',
+               GSETTINGS_BACKEND='memory', DBUS_SYSTEM_BUS_ADDRESS='unix:path=' + str(case.root / 'no-system'),
+               TMPDIR=str(case.root), PATH=os.environ['PATH'], PYTHONPATH=os.environ.get('PYTHONPATH', ''))
+    if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+        env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve()) + '.atspi.png'
+    if args[0] == 'accent':
+        env['QT_IM_MODULE'] = 'compose'
+    if args[0] == 'pinyin':
+        root = Path(os.environ['GENTRIX_TEST_FCITX_PREFIX']).resolve()
+        env.update(ACCESS_PREFIX=str(root), PATH=f"{root}/bin:{env['PATH']}", LD_LIBRARY_PATH=str(root / 'lib'),
+                   QT_IM_MODULE='fcitx', XMODIFIERS='@im=fcitx', QT_PLUGIN_PATH=str(root / 'lib/qt6/plugins'),
+                   FCITX_ADDON_DIRS=str(root / 'lib/fcitx5'), XDG_DATA_DIRS=f'{root}/share:/usr/share')
+    sp.run(['dbus-run-session', '--config-file=' + str(LAB / 'session.conf'), '--', sys.executable,
+            '-B', Path(__file__).resolve(), '--reader', case.bin / 'gentrix-qt', *args],
+           cwd=case.root, env=env, check=True, timeout=30)
 
 
 @contextmanager
@@ -736,7 +747,69 @@ def map_journey(screen, desk, bus, events, source):
     wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
 
 
-def review_journey(screen, desk, bus, events, source, tab, ended_pane=None):
+def focus_journey(screen, bus, events, current, press, find, return_to_desk, announcements):
+    import dbus
+    from Xlib import X
+    from input.probe import AT, Atspi, type_keys
+    from observer import prop, read_node, scan
+
+    type_keys(screen, ['a'])
+    wait_for(lambda: 'a' in current().text, 'original draft')
+    press('Focus', 'toggle')
+    exit_button = find('Exit Focus')
+    wait_for(lambda: read_node(bus, exit_button).focused and not current().showing, 'private empty desk')
+    press('Sessions…')
+    work = focus_window(screen, 'Work · Local Gents sessions')
+    press('Gather all sessions…')
+    focus_window(screen, 'Gather · All local Gents sessions')
+    wait_for(lambda: any(n.showing and n.name == 'alpha' for n in scan(bus)[0].values()), 'Gents listing')
+    type_keys(screen, ['Control_L+f', *'alpha'])
+    cell = focused_cell(screen, bus, events, 'Down', 'alpha')
+    description = prop(cell.obj, 'Accessible', 'Description')
+    assert description.startswith('Read-only session 1 of 1') and 'Focus: Not linked' in description, description
+    assert 'private-session-message' not in description
+    type_keys(screen, ['space'])
+    flags = dbus.Interface(cell.obj, AT + 'Accessible').GetState(timeout=1)[0]
+    assert flags & (1 << int(Atspi.StateType.CHECKED)), flags
+    press('Add to Focus · 1')
+    wait_for(lambda: any('1 added' in message for message in announcements()), 'announced one new reader')
+    assert 'Focus: Kept' in prop(cell.obj, 'Accessible', 'Description')
+    assert not any('private-session-message' in message for message in announcements())
+    capture_desktop(screen, '.gather.png')
+    press('Release')
+    wait_for(lambda: not any(n.showing and n.name == 'Release' for n in scan(bus)[0].values()), 'Gather closed')
+    work.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+    screen.conn.sync()
+    press('Close')
+    wait_for(lambda: not any(n.showing and n.name == 'Gather all sessions…' for n in scan(bus)[0].values()), 'Work closed')
+    return_to_desk()
+    prefix = 'Sources at addition and exact identity of '
+    def readers():
+        return [addr for addr, node in scan(bus)[0].items() if node.showing and node.name.startswith(prefix)]
+    address, = wait_for(readers, 'one retained reader')
+    reader = read_node(bus, address)
+    assert reader.name.startswith(prefix + 'alpha · ') and reader.text.startswith('Session: alpha\n'), reader
+    assert 'private-session-message' not in reader.text and not current().showing
+    flags = dbus.Interface(reader.obj, AT + 'Accessible').GetState(timeout=1)[0]
+    assert not flags & (1 << int(Atspi.StateType.EDITABLE)), flags
+    assert dbus.Interface(reader.obj, AT + 'Component').GrabFocus(timeout=1)
+    wait_for(lambda: read_node(bus, address).focused, 'Focus reader keyboard focus')
+    type_keys(screen, ['Control_L+a', 'x'])
+    wait_for(lambda: read_node(bus, address).selection() == [0, len(reader.text)], 'read-only selection')
+    assert read_node(bus, address).text == reader.text
+    capture_desktop(screen, '.focus.png')
+    type_keys(screen, ['Escape'])
+    wait_for(lambda: current().focused and current().showing, 'original writer after Escape')
+    press('Focus · 1', 'toggle')
+    wait_for(lambda: read_node(bus, address).showing, 'same reader retained')
+    assert read_node(bus, address).selection() == [0, len(reader.text)]
+    press('Remove ' + reader.name.removeprefix(prefix) + ' from Focus only')
+    wait_for(lambda: current().focused and current().showing, 'removing final reader restores writer')
+    type_keys(screen, ['b'])
+    wait_for(lambda: 'ab' in current().text, 'keystrokes reached only the writer')
+
+
+def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=None):
     import dbus
     from Xlib import X
     from input.probe import AT, Atspi, type_keys
@@ -779,6 +852,25 @@ def review_journey(screen, desk, bus, events, source, tab, ended_pane=None):
     def mode():
         return prop(current().obj, 'Accessible', 'Description')
     wait_for(lambda: current().focused and 'Input enabled' in mode(), 'writer ready')
+    if journey == 'focus':
+        return focus_journey(screen, bus, events, current, press, find, return_to_desk, announcements)
+    if journey == 'panels':
+        type_keys(screen, ['a'])
+        wait_for(lambda: 'a' in current().text, 'initial draft')
+        press('Files', 'toggle')
+        files = find('Show hidden file and directory names')
+        wait_for(lambda: read_node(bus, files).focused, 'Files focus')
+        press('Changes', 'toggle')
+        # Qt exposes the selected value as the combo's name on AT-SPI.
+        changes = wait_for(lambda: next((a for a, n in scan(bus)[0].items() if n.showing and
+                           n.role == 'combo-box' and n.name == 'Working'), None), 'Working changes')
+        wait_for(lambda: read_node(bus, changes).focused and not read_node(bus, files).showing, 'Changes focus')
+        capture_desktop(screen, '.panels.png')
+        press('Changes', 'toggle')
+        wait_for(lambda: not read_node(bus, changes).showing and current().focused, 'original writer')
+        type_keys(screen, ['b'])
+        wait_for(lambda: 'ab' in current().text, 'draft resumed')
+        return
     if ended_pane:
         press('Guided setup')
         focus_window(screen, 'Guided setup')
@@ -1035,8 +1127,8 @@ def reader(binary, journey, source, tab=None, other=None):
                 return settings_journey(screen, window, bus, events, source)
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
-            if journey in ('park', 'end'):
-                return review_journey(screen, window, bus, events, source, tab, other)
+            if journey in ('park', 'end', 'focus', 'panels'):
+                return review_journey(screen, window, bus, events, journey, source, tab, other)
             assert journey in ('split', 'pinyin', 'accent')
             names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']
 

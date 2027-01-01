@@ -2280,9 +2280,9 @@ public:
         focusDesk = new FocusDesk(pages->window());
         body->insertWidget(body->indexOf(pages), focusDesk, 1);
         sections->attachFocus(focusDesk);
-        connect(focusToggle, &QPushButton::clicked, this, [this](bool open) {
+        connect(focusToggle, &QPushButton::toggled, this, [this](bool open) {
             if (this->fence.composing || QApplication::activeModalWidget()) {
-                focusToggle->setChecked(!focusDesk->isHidden());
+                actions->reflect(focusToggle, !focusDesk->isHidden());
                 return;
             }
             if (open) showFocus();
@@ -2327,7 +2327,7 @@ public:
         for (auto *button : {files, changes}) {
             button->setCheckable(true);
             button->setFocusPolicy(Qt::TabFocus);
-            connect(button, &QPushButton::clicked, this, [this, body, button](bool open) {
+            connect(button, &QPushButton::toggled, this, [this, body, button](bool open) {
                 if (!panel) {
                     panel = new ProjectInspector(body, this->pages, [this] { (files->isChecked() ? files : changes)->click(); },
                                                  [this] { files->click(); }, !this->readOnly);
@@ -3630,7 +3630,7 @@ private:
         auto *choice = inspectorViews.value(currentSpace);
         const bool show = choice && (!narrow || sheetOpen);
         for (auto *button : {files, changes}) {
-            button->setChecked(show && button == choice);
+            actions->reflect(button, show && button == choice);
             button->setEnabled(button->isChecked() || projects->isEnabled());
         }
         auto *previous = std::exchange(inspectorChoice, choice);
@@ -3670,7 +3670,7 @@ private:
     {
         cancelTravel();
         fence.keys->cancel();
-        focusToggle->setChecked(true);
+        actions->reflect(focusToggle, true);
         if (focusDesk->isHidden()) {
             focusHome = active() ? locate(snapshot["layout"].toObject(), active()->current) : Ticket{};
             pages->hide();
@@ -3682,7 +3682,7 @@ private:
     void leaveFocus(bool restore = true)
     {
         if (focusDesk->isHidden()) return;
-        focusToggle->setChecked(false);
+        actions->reflect(focusToggle, false);
         focusDesk->hide();
         pages->show();
         controls();

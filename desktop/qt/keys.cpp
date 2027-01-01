@@ -2,7 +2,7 @@
 #include "colors.h"
 #include "keys.h"
 
-#include <QAccessible>
+#include "filtered_tree.h"
 #include <QInputMethodEvent>
 #include <QJsonArray>
 #include <QKeyEvent>
@@ -158,25 +158,10 @@ private:
             }
         }
         if (!item || item->isHidden()) return;
-        const bool current = rows->currentItem() == item;
-        rows->setFocus();
         if (!item->isSelected() && entry == ListEntry::FirstIfEmpty)
             rows->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         rows->scrollToItem(item);
-        // Qt emits cell focus on a current-index change, not on entering
-        // an existing preview. Qt's selectedCells can use model rows
-        // even though cellAt indexes visible rows. Walk the visual order
-        // only on entry with assistive technology active.
-        if (!current || !rows->hasFocus() || !item->isSelected() || !QAccessible::isActive()) return;
-        auto *tree = QAccessible::queryAccessibleInterface(rows);
-        auto *table = tree ? tree->tableInterface() : nullptr;
-        if (!table) return;
-        int row = 0;
-        while ((item = rows->itemAbove(item))) ++row;
-        if (auto *cell = table->cellAt(row, rows->currentColumn())) {
-            QAccessibleEvent focused(cell, QAccessible::Focus);
-            QAccessible::updateAccessibility(&focused);
-        }
+        focusListSelection(rows);
     }
 
     bool eventFilter(QObject *object, QEvent *event) override

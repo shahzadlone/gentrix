@@ -3,6 +3,7 @@
 #include "colors.h"
 #include <QApplication>
 #include <QMenu>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QPushButton>
 #include <QToolButton>
@@ -64,6 +65,16 @@ public:
         else
             button->hide();
         return button;
+    }
+
+    // Assistive technology can toggle a button without clicking it. Route
+    // toggles as intent, but never interpret a restored view as a command.
+    void reflect(QPushButton *button, bool checked)
+    {
+        if (button->isChecked() == checked) return;
+        revoke();
+        const QSignalBlocker block(button);
+        button->setChecked(checked);
     }
 
     void rename(QPushButton *button, const QString &name)

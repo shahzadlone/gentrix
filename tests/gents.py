@@ -101,6 +101,27 @@ class Gents(runtime.LocalDesk):
         session, = json.loads(self.cli('gents', 'list'))['sessions']
         self.assertEqual((session['scope'], session['requestCount']), (current, '1'))
 
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ATSPI') == '1', 'requires the Linux accessibility bridge')
+    def test_focus_reader_keeps_the_filtered_session_and_returns_input_to_the_original(self):
+        from accessibility import run_reader
+        self.configure(CLI)
+        for name in ('alpha', 'beta'):
+            self.query('utils', 'debug', 'request', 'submit', '--no-wait', '--session-id', name,
+                       '--content', 'private-session-message')
+        origin = self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        before = self.status(origin)
+        run_reader(self, 'focus', origin)
+        self.assertEqual(self.cli('capture', origin), 'ab')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        after = self.status(origin)
+        for key in ('target', 'pid', 'size'):
+            self.assertEqual(after[key], before[key])
+        self.assertEqual(after['grants']['size'], before['grants']['size'])
+        self.assertEqual(after['grants']['writer']['generation'], '1')
+        self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
+        self.assertEqual(self.query('sessions', 'show', 'alpha')['request_count'], 1)
+
     def test_gather_inventory_freezes_even_an_empty_listing_and_refuses_session_replacement(self):
         self.configure(CLI)
         origin = self.cli('open', '--', '/bin/cat')

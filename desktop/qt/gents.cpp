@@ -565,7 +565,7 @@ private:
         if (row) {
             rows->setCurrentItem(row, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
             rows->scrollToItem(row);
-            rows->setFocus();
+            focusListSelection(rows);
         }
         return true;
     }
@@ -744,7 +744,12 @@ public:
         };
         find->changed = [this] { describe(); };
         for (auto *button : {chosen, waiting}) connect(button, &QCheckBox::toggled, this, [this] { project(); });
-        connect(rows, &QTreeWidget::itemChanged, this, [this] { project(); });
+        connect(rows, &QTreeWidget::itemChanged, this, [this] {
+            // Checking a row changes its visible slot only under Chosen only.
+            // Keep the reader's current cell alive for ordinary Space toggles.
+            if (chosen->isChecked()) project();
+            else describe();
+        });
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Gather::describe);
         connect(refresh, &QPushButton::clicked, this, &Gather::check);
         connect(release, &QPushButton::clicked, this, &QDialog::reject);
@@ -1017,7 +1022,7 @@ public:
             activation.bind(returnToLink, [this] {
                 rows->setCurrentItem(linkedRow, RequestMarks::State, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
                 rows->scrollTo(rows->indexFromItem(linkedRow, RequestMarks::State), QAbstractItemView::PositionAtCenter);
-                rows->setFocus();
+                focusListSelection(rows);
             });
         }
         if (!pick && view == History && writable && record && !origin.task.isEmpty()) {
@@ -1036,7 +1041,7 @@ public:
         activation.bind(reveal, [this] {
             if (auto *row = find->selected()) {
                 rows->scrollTo(rows->indexFromItem(row, 4), QAbstractItemView::PositionAtCenter);
-                rows->setFocus();
+                focusListSelection(rows);
             }
         });
         if (!pick && view == History) {
@@ -1518,7 +1523,7 @@ public:
             if (auto *row = firstActive()) {
                 this->rows->setCurrentItem(row, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
                 this->rows->scrollToItem(row);
-                this->rows->setFocus();
+                focusListSelection(this->rows);
             }
         });
         duration->setObjectName("gentsSnoozeDuration");
