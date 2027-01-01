@@ -22643,6 +22643,15 @@ private slots:
                 auto *note = view->findChild<QLabel *>("releaseNote");
                 QVERIFY2(release->isVisible() && release->isEnabled(), qPrintable(retention->text()));
                 QVERIFY(note->text().contains("job, history and input are unchanged"));
+                QTest::mousePress(release, Qt::LeftButton);
+                reload->click();
+                QTRY_VERIFY(reload->isEnabled() && release->isVisible() && release->isEnabled());
+                QTest::mouseRelease(release, Qt::LeftButton);
+                QVERIFY(reload->isEnabled() && release->isEnabled() && !holdClient(qApp, "release-cache"));
+                coverConfirmation(view, release);
+                view->activateWindow();
+                QVERIFY(QTest::qWaitForWindowActive(view));
+                QVERIFY(reload->isEnabled() && release->isEnabled());
                 release->setFocus();
                 QTest::keyClick(release, Qt::Key_Space);
                 QVERIFY(!release->isEnabled() && !reload->isEnabled());
@@ -25463,6 +25472,10 @@ private slots:
         rows->setCurrentItem(missing);
         QVERIFY(!details->isEnabled());
         QCOMPARE(missing->text(8), "Owner unavailable");
+        const auto description = spokenRow(rows, 1, 2);
+        QVERIFY(description.contains("Owner unavailable") && description.contains(lost["run"].toString()));
+        QTest::keyClick(rows, Qt::Key_Return);
+        QCOMPARE(modal(), overview);
         for (int column : {2, 3, 4, 9, 10}) QCOMPARE(missing->text(column), "Unknown");
         if (!capture.isEmpty()) QVERIFY(overview->grab().save(capture + ".owner-loss.png", "PNG"));
         rows->setCurrentItem(rows->topLevelItem(0));
@@ -25743,6 +25756,8 @@ private slots:
         }
         QTest::keyClick(modal(), Qt::Key_Escape);
         QTRY_COMPARE(modal(), dialog);
+        dialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
         const auto id = [](QTreeWidgetItem *row) { return row->data(0, Qt::UserRole).toString(); };
         auto *first = table->topLevelItem(0);
         QCOMPARE(id(first), task);
@@ -25773,9 +25788,44 @@ private slots:
             }
         }
         QVERIFY(parked && id(parked) == panes[4] && parked->text(1).contains("parked", Qt::CaseInsensitive));
+        filter->setFocus();
+        const auto parkedRun = parked->text(14);
+        filter->setText("RUN:" + parkedRun.left(12).toUpper());
+        QVERIFY(spokenRow(table, 0, 1).contains("run:" + parkedRun));
+        filter->setText("pane:" + parkedRun);
+        QVERIFY(status->text().startsWith("0 of 4") && !details->isEnabled());
+        filter->setText("task:" + panes[4].toUpper());
+        QVERIFY(!details->isEnabled());
+        QTest::keyClick(filter, Qt::Key_Down);
+        QTRY_VERIFY(table->hasFocus() && table->currentItem() == parked && details->isEnabled());
+        QTest::keyClick(table, Qt::Key_Up);
+        QTRY_VERIFY(filter->hasFocus());
+        filter->setText("space:" + target["space"].toString());
+        QVERIFY(status->text().startsWith("3 of 4"));
+        QTest::keyPress(filter, Qt::Key_Return);
+        filter->setText("tab:" + target["tab"].toString());
+        QVERIFY(status->text().startsWith("1 of 4"));
         filter->clear();
+        QTest::keyRelease(filter, Qt::Key_Return);
+        QCOMPARE(modal(), dialog);
         table->setCurrentItem(first);
         QVERIFY(details->isEnabled());
+        QTest::mousePress(details, Qt::LeftButton);
+        table->setCurrentItem(parked);
+        table->setCurrentItem(first);
+        QTest::mouseRelease(details, Qt::LeftButton);
+        QCOMPARE(modal(), dialog);
+        QTest::keyPress(filter, Qt::Key_Return);
+        table->sortItems(4, Qt::AscendingOrder);
+        table->sortItems(2, Qt::DescendingOrder);
+        QTest::keyRelease(filter, Qt::Key_Return);
+        QCOMPARE(modal(), dialog);
+        const auto maxHeight = table->maximumHeight();
+        oneVisibleRow(table);
+        revealSelectedRow(table, {details});
+        table->setMinimumHeight(0);
+        table->setMaximumHeight(maxHeight);
+        QTRY_VERIFY(table->viewport()->height() >= table->visualItemRect(first).height() * 4);
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".compare-tasks.png", "PNG"));
@@ -25789,16 +25839,22 @@ private slots:
         table->horizontalScrollBar()->setValue(84);
         const int left = table->horizontalScrollBar()->value();
         QVERIFY(left > 0);
-        refresh->click();
+        filter->setFocus();
+        QTest::keyPress(filter, Qt::Key_Return);
+        QTest::keyClick(filter, Qt::Key_F5);
         QVERIFY(!memory->isEnabled() && !details->isEnabled());
         QTRY_VERIFY(refresh->isEnabled());
+        QTest::keyRelease(filter, Qt::Key_Return);
+        QCOMPARE(modal(), dialog);
         QVERIFY(table->currentItem() && id(table->currentItem()) == task);
         QVERIFY(table->currentItem()->text(1).contains("parked", Qt::CaseInsensitive));
         QTRY_COMPARE(table->horizontalScrollBar()->value(), left);
         QVERIFY(memory->isEnabled());
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".compare-tasks-narrow.png", "PNG"));
-        details->click();
+        QTest::keyClick(filter, Qt::Key_Down);
+        QTRY_VERIFY(table->hasFocus());
+        QTest::keyClick(table, Qt::Key_Return);
         QTRY_VERIFY(modal() && modal()->objectName() == "taskResources");
         auto *summary = modal()->findChild<QLabel *>("resourceSummary");
         QTRY_VERIFY2(summary->text().contains("Leader PID " + panes[3]), qPrintable(summary->text()));

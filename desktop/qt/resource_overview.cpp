@@ -5,6 +5,7 @@
 #include "memory_strip.h"
 #include "pressure.h"
 #include "search.h"
+#include "visible_choice.h"
 
 #include <QDialog>
 #include <QHeaderView>
@@ -80,10 +81,28 @@ public:
         }
     }
 
-    bool matches(const QString &query) const
+    QVariant data(int column, int role) const override
     {
-        if (query.startsWith("run:")) return text(Run) == query.mid(4);
-        return query.isEmpty() || ticket.task.contains(query, Qt::CaseInsensitive) || query == "task:" + ticket.task ||
+        if (column != Task || role != Qt::AccessibleDescriptionRole)
+            return QTreeWidgetItem::data(column, role);
+        if (isHidden()) return {};
+        return "task:" + ticket.task + " · " + text(State) + " · " + text(Observation) + " · " + text(Leader) +
+               " · Output " + text(Output) + " · space:" + ticket.space + " · tab:" + ticket.tab +
+               " · pane:" + ticket.pane() + " · run:" + text(Run);
+    }
+
+    bool matches(const QString &query, const std::optional<DestinationAddress> &address) const
+    {
+        if (address && !address->field.isEmpty()) {
+            const auto &field = address->field;
+            const auto &prefix = address->value;
+            if (field == "task") return ticket.task.startsWith(prefix, Qt::CaseInsensitive);
+            if (field == "space") return ticket.space.startsWith(prefix, Qt::CaseInsensitive);
+            if (field == "tab") return ticket.tab.startsWith(prefix, Qt::CaseInsensitive);
+            if (field == "pane") return ticket.pane().startsWith(prefix, Qt::CaseInsensitive);
+            return field == "run" && text(Run).startsWith(prefix, Qt::CaseInsensitive);
+        }
+        return query.isEmpty() || ticket.task.contains(query, Qt::CaseInsensitive) ||
                ticket.space.contains(query, Qt::CaseInsensitive) || ticket.tab.contains(query, Qt::CaseInsensitive) ||
                text(Pane).contains(query, Qt::CaseInsensitive) || text(Run).contains(query, Qt::CaseInsensitive) ||
                text(State).contains(query, Qt::CaseInsensitive) || !text(Observation).compare(query, Qt::CaseInsensitive);
@@ -156,6 +175,7 @@ public:
         selection->setWordWrap(true);
         selection->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
         box->addWidget(selection);
+        box->addWidget(hint);
         auto *note = new QLabel("All local spaces except temporary shells. CPU time adds up over each observed process’s lifetime. "
                                 "RSS can count shared pages twice. Short-lived or detached processes may be missed; zombies are excluded. "
                                 "Details samples the selected task again.");
@@ -188,11 +208,17 @@ public:
         box->addLayout(footer);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(refresh, &QPushButton::clicked, this, &Overview::read);
-        connect(details, &QPushButton::clicked, this, [this] {
+        choice.bind(details, hint, [this] {
             if (const auto *row = selected())
                 showTaskResources(this, row->ticket);
         });
+        installListKeys(filter, rows, {}, ListEntry::FirstIfEmpty);
+        filter->installEventFilter(this);
+        rows->installEventFilter(this);
+        connect(rows->header(), &QHeaderView::sortIndicatorChanged, this, [this] { cancelChoice(); });
+        connect(rows, &QTreeWidget::currentItemChanged, this, [this] { cancelChoice(); });
         connect(rows, &QTreeWidget::itemSelectionChanged, this, [this] {
+            cancelChoice();
             if (loaded && !selected()) {
                 pin = {};
                 chooseFirst = false;
@@ -210,6 +236,25 @@ public:
     }
 
 private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (activation.filter(object, event)) return true;
+        if (event->type() == QEvent::KeyPress && !activation.composing()) {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_F5 && !key->modifiers() && !layoutCommit(*key)) {
+                if (!key->isAutoRepeat()) refresh->click();
+                return true;
+            }
+        }
+        return QDialog::eventFilter(object, event);
+    }
+
+    void cancelChoice()
+    {
+        activation.cancel();
+        hint->clear();
+    }
+
     TaskRow *selected() const
     {
         auto *row = static_cast<TaskRow *>(rows->currentItem());
@@ -231,19 +276,22 @@ private:
 
     void applyFilter()
     {
+        cancelChoice();
         const QSignalBlocker blocker(rows);
         const auto query = filter->text().trimmed();
+        const auto address = DestinationAddress::parse(query);
         TaskRow *match = nullptr;
         shown = 0;
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *row = static_cast<TaskRow *>(rows->topLevelItem(i));
-            row->setHidden(!row->matches(query));
+            row->setHidden(!row->matches(query, address));
             if (row->isHidden())
                 continue;
             ++shown;
             if ((chooseFirst && !match) || (pin.task == row->ticket.task && pin.target == row->ticket.target))
                 match = row;
         }
+        if (chooseFirst && address && shown > 1) match = nullptr;
         rows->publishOrder();
         rows->setCurrentItem(match, Task, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         if (match) chooseFirst = false;
@@ -302,6 +350,7 @@ private:
 
     void read()
     {
+        cancelChoice();
         const auto place = TreePlace::capture(rows);
         loaded = false;
         clock.stop();
@@ -340,6 +389,9 @@ private:
     QLabel *selection = new QLabel;
     QPushButton *refresh = new QPushButton("Refresh");
     QPushButton *details = new QPushButton("Details…");
+    ListActivation activation{this, rows, details};
+    VisibleChoice choice{rows, activation};
+    QLabel *hint = choiceHint(rows);
     Ticket pin;
     QTimer clock;
     quint64 start = 0, end = 0;

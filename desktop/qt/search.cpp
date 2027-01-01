@@ -513,7 +513,7 @@ public:
         box->addLayout(footer);
         connect(close, &QPushButton::clicked, this, &QDialog::accept);
         connect(refresh, &QPushButton::clicked, this, &Resources::read);
-        connect(release, &QPushButton::clicked, this, &Resources::releaseCache);
+        activation.bind(release, [this] { releaseCache(); });
         connect(&timer, &QTimer::timeout, this, &Resources::updateAge);
         open();
         read();
@@ -558,6 +558,7 @@ private:
 
     void read()
     {
+        activation.cancel();
         refresh->setEnabled(false);
         release->setEnabled(false);
         release->hide();
@@ -666,6 +667,7 @@ private:
     QLabel *retention = new QLabel;
     QLabel *releaseNote = new QLabel;
     QPushButton *release = new QPushButton("Release viewport cache");
+    ButtonActivation activation{this};
     QString cachedFrame, evictions;
     int encodedBytes = 0;
     int pending = 0;
