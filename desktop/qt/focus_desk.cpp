@@ -40,6 +40,39 @@ QPushButton *action(QHBoxLayout *bar, const QString &name, const QString &text)
     bar->addWidget(button);
     return button;
 }
+
+// Keep the same controls and tab order. A vertical tab strip can leave
+// enough room for only one group, even when the whole window is wide.
+class FocusActions final : public QWidget {
+public:
+    FocusActions()
+    {
+        bar->setContentsMargins(0, 0, 0, 0);
+        bar->addLayout(sources);
+        bar->addLayout(links);
+        bar->setAlignment(Qt::AlignLeft);
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        return {qMax(sources->minimumSize().width(), links->minimumSize().width()), bar->minimumSize().height()};
+    }
+
+    QHBoxLayout *sources = new QHBoxLayout, *links = new QHBoxLayout;
+
+private:
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest) {
+            const int required = sources->sizeHint().width() + bar->spacing() + links->sizeHint().width();
+            bar->setDirection(width() < required ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+        }
+        return QWidget::event(event);
+    }
+
+    QHBoxLayout *bar = new QHBoxLayout(this);
+};
+
 Qt::Orientation placementAxis(const QString &side)
 {
     return side == "left" || side == "right" ? Qt::Horizontal : Qt::Vertical;
@@ -228,19 +261,18 @@ FocusDesk::FocusDesk(QWidget *parent) : QWidget(parent), scroll(new QScrollArea)
     activation.bind(fromHome, [this] { inspectGentsLink(window(), owner, origin.task, origin.target); });
     auto *exit = action(top, "focusExit", "Exit Focus");
     box->addLayout(top);
-    auto *bar = new QHBoxLayout;
-    projects = action(bar, "focusProjects", "Projects…");
-    sessions = action(bar, "focusSessions", "Sessions…");
+    auto *bar = new FocusActions;
+    projects = action(bar->sources, "focusProjects", "Projects…");
+    sessions = action(bar->sources, "focusSessions", "Sessions…");
     sessions->setToolTip("Open Work to inspect an existing Gents session and add it here. No pin required.");
-    pins = action(bar, "focusPins", "Pins…");
+    pins = action(bar->sources, "focusPins", "Pins…");
     pins->setToolTip("Gather this window’s pins and choose links to keep");
-    compare = action(bar, "focusGather", "Gather…");
+    compare = action(bar->links, "focusGather", "Gather…");
     compare->setToolTip("Compare these links and preview their original paths");
-    check = action(bar, "focusRefresh", "Refresh");
+    check = action(bar->links, "focusRefresh", "Refresh");
     check->setToolTip("Check the local Gents session list. No message text.");
-    clear = action(bar, "focusClear", "Clear…");
-    bar->addStretch();
-    box->addLayout(bar);
+    clear = action(bar->links, "focusClear", "Clear…");
+    box->addWidget(bar);
     notice = label("focusNotice");
     box->addWidget(notice);
     scroll->setWidgetResizable(true);

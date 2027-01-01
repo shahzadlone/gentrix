@@ -2379,6 +2379,16 @@ private slots:
         auto *second = other->findChild<QWidget *>("workspaceRail");
         QVERIFY(second->isVisible() && second->width() == initial);
         QVERIFY(!other->findChild<QPushButton *>("changes")->isChecked() && !other->findChild<QWidget *>("changesPanel"));
+        auto *observerFocus = other->findChild<QWidget *>("focusDesk");
+        auto *sessions = observerFocus->findChild<QPushButton *>("focusSessions");
+        other->findChild<QPushButton *>("focusToggle")->click();
+        QTRY_VERIFY(sessions->isVisible() && sessions->isEnabled());
+        sessions->setFocus();
+        QTest::keyClick(sessions, Qt::Key_F6);
+        auto *observerTabs = other->findChild<QScrollArea *>("tabStrip");
+        QVERIFY(observerTabs->isAncestorOf(QApplication::focusWidget()));
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+        QTRY_VERIFY(sessions->hasFocus());
         other->close();
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -3765,8 +3775,15 @@ private slots:
         QVERIFY(screen->hasFocus());
         QTest::keyClicks(screen, "safe");
         QTRY_COMPARE(screen->document()->firstBlock().text(), "draftsafe");
-        desk->resize(2250, 660);
+        // Make room for the full command row and unconstrained labels.
+        // The current viewport caps each button, not its preferred width.
+        auto *actions = desk->findChild<QToolButton *>("workspaceActions")->parentWidget();
+        const auto margins = row->contentsMargins();
+        int tabs = margins.left() + margins.right() + (row->count() - 1) * row->spacing();
+        for (int i = 0; i < row->count(); ++i) tabs += button(i)->sizeHint().width();
+        desk->resize(desk->width() + tabs - strip->width() + actions->sizeHint().width() - actions->width(), 660);
         QTRY_VERIFY(!before->isVisible() && !after->isVisible());
+        for (int i = 0; i < row->count(); ++i) QVERIFY(whole(button(i)));
         QVERIFY(first->isChecked() && screen->hasFocus());
     }
 
@@ -3807,7 +3824,44 @@ private slots:
         QTest::keyClick(panel->findChild<QCheckBox *>("filesHidden"), Qt::Key_Escape);
         QTRY_VERIFY(!panel->isVisible() && screen->hasFocus());
         QCOMPARE(position(screen), terminalRect);
+        auto *focus = desk->findChild<QWidget *>("focusDesk");
+        auto *toggle = desk->findChild<QPushButton *>("focusToggle");
+        auto *sessions = focus->findChild<QPushButton *>("focusSessions");
+        auto *clear = focus->findChild<QPushButton *>("focusClear");
+        toggle->click();
+        desk->resize(630, 580);
+        QTRY_VERIFY(focus->isVisible() && !screen->isVisible());
+        QCOMPARE(desk->width(), 630);
+        QVERIFY(position(strip).right() < position(focus).left());
+        QTRY_VERIFY(position(sessions).bottom() < position(clear).top());
+        for (const auto name : {"focusProjects", "focusSessions", "focusPins", "focusGather", "focusRefresh", "focusClear"}) {
+            auto *control = focus->findChild<QPushButton *>(name);
+            QVERIFY(control->isVisible() && position(focus).contains(position(control)));
+            QVERIFY(control->width() >= control->minimumSizeHint().width());
+        }
+        sessions->setFocus();
+        QTest::keyClick(sessions, Qt::Key_F6);
+        QTest::keyClick(a, Qt::Key_Down);
+        QVERIFY(b->hasFocus() && a->isChecked());
+        QTest::keyClick(b, Qt::Key_Escape);
+        QTRY_VERIFY(sessions->hasFocus() && a->isChecked() && !screen->isVisible());
+        QTRY_VERIFY(position(strip->viewport()).bottom() < position(after).top());
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".focus-narrow.png", "PNG"));
+        auto *files = desk->findChild<QPushButton *>("files");
+        files->click();
+        QTRY_VERIFY(panel->isVisible() && position(focus).contains(position(panel)));
+        desk->resize(675, 615);
+        QTRY_VERIFY(position(panel).right() == position(focus).right() && position(panel).height() == focus->height());
+        QVERIFY(!position(strip).intersects(position(panel)));
+        sessions->setFocus();
+        QTRY_VERIFY(!panel->isVisible() && !files->isChecked() && sessions->hasFocus());
+        QTest::keyClick(sessions, Qt::Key_Escape);
+        QTRY_VERIFY(!toggle->isChecked() && screen->hasFocus());
         desk->resize(1250, 490);
+        // Returning to the reader only tucked the sheet away. Widening
+        // restores the chosen inspector without taking the next keystroke.
+        QTRY_VERIFY(panel->isVisible() && files->isChecked() && screen->hasFocus());
+        files->click();
         QTRY_VERIFY(rail->isVisible() && !panel->isVisible());
         QTest::keyClicks(screen, "abc");
         auto *bar = strip->verticalScrollBar();
@@ -3853,8 +3907,14 @@ private slots:
             QCOMPARE(file.write(config), config.size());
             QVERIFY(file.commit());
         };
+        toggle->click();
+        QTRY_VERIFY(position(sessions).top() == position(clear).top() && focus->isVisible());
+        sessions->setFocus();
         write("tab_edge='right'\ntab_width=140\ntabs='detailed_maps'\n");
-        QTRY_VERIFY(position(strip).left() > position(screen).right());
+        QTRY_VERIFY(position(strip).left() > position(focus).right());
+        QVERIFY(sessions->hasFocus() && !screen->isVisible());
+        QTest::keyClick(sessions, Qt::Key_Escape);
+        QTRY_VERIFY(screen->hasFocus() && position(strip).left() > position(screen).right());
         QCOMPARE(strip->width(), 140);
         QCOMPARE(strip->horizontalScrollBar()->maximum(), 0);
         QVERIFY(a->iconSize().width() == 64 && a->width() <= 140);
@@ -8914,6 +8974,16 @@ private slots:
         reader->selectAll();
         const auto selected = reader->textCursor().selectedText();
         QVERIFY(!selected.isEmpty());
+        auto *strip = desk->findChild<QScrollArea *>("tabStrip");
+        reader->setFocus();
+        for (auto key : {Qt::Key_F6, Qt::Key_Escape, Qt::Key_Tab, Qt::Key_Backtab}) {
+            QTest::keyClick(reader, Qt::Key_F6);
+            auto *tab = QApplication::focusWidget();
+            QVERIFY(tab && strip->isAncestorOf(tab));
+            QTest::keyClick(tab, key);
+            QTRY_VERIFY(reader->hasFocus());
+            QCOMPARE(reader->textCursor().selectedText(), selected);
+        }
         auto *nested = qobject_cast<QSplitter *>(first->parentWidget());
         QVERIFY(nested && nested->orientation() == Qt::Vertical && nested->widget(1) == third);
         auto *root = qobject_cast<QSplitter *>(nested->parentWidget());

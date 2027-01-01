@@ -1896,9 +1896,9 @@ private:
 
 } // namespace
 
-ProjectInspector::ProjectInspector(QHBoxLayout *body, QWidget *pages, std::function<void()> close,
+ProjectInspector::ProjectInspector(QHBoxLayout *body, QWidget *parent, std::function<void()> close,
                                    std::function<void()> showFiles, bool writable)
-    : QWidget(pages->parentWidget()), drafts(writable ? new FileDrafts : nullptr), body(body), pages(pages)
+    : QWidget(parent), drafts(writable ? new FileDrafts : nullptr), body(body)
 {
     setObjectName("changesPanel");
     setAccessibleName("Files and changes for the active pane’s saved project");
@@ -1994,7 +1994,7 @@ ProjectInspector::ProjectInspector(QHBoxLayout *body, QWidget *pages, std::funct
     connect(reload, &QPushButton::clicked, this, &ProjectInspector::refresh);
 }
 
-void ProjectInspector::place(bool sheet)
+void ProjectInspector::place(bool sheet, const QRect &slot)
 {
     // Never reparent the tree or the terminal. In sheet mode the terminal
     // keeps its entire slot, including when a side tab strip is visible.
@@ -2015,15 +2015,14 @@ void ProjectInspector::place(bool sheet)
         layout()->setContentsMargins(8, 0, 8, 0);
         raise();
     }
-    fitSheet();
+    fitSheet(slot);
 }
 
 // Page geometry notifications run inside the body's layout pass, including
 // when a drag is cancelled by the breakpoint. Never change membership here.
-void ProjectInspector::fitSheet()
+void ProjectInspector::fitSheet(const QRect &slot)
 {
     if (!divider->isHidden()) return;
-    const auto slot = pages->geometry();
     const int width = qMin(maximumWidth(), qMin(slot.width(), qMax(320, slot.width() - 56)));
     const int x = isRightToLeft() ? slot.left() : slot.right() + 1 - width;
     setGeometry(x, slot.top(), width, slot.height());

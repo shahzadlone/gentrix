@@ -2228,7 +2228,6 @@ public:
             spaceDrop = new SpaceDrop(list, [this](const QString &tab, const QString &initial) {
                 reviewMove({tab}, initial);
             });
-            this->strip.setSpaceDrop(spaceDrop);
         }
         list->changedDuringVisit = [this] {
             addNotice("Space layout changed. Check its map and choose again.");
@@ -2273,6 +2272,7 @@ public:
         focusToggle->setToolTip("Show or leave this window’s read-only Gents links. No terminal or editing control.");
         focusDesk = new FocusDesk(pages->window());
         body->insertWidget(body->indexOf(pages), focusDesk, 1);
+        this->strip.bindWorkspace(spaceDrop, focusDesk);
         sections->attachFocus(focusDesk);
         connect(focusToggle, &QPushButton::toggled, this, [this](bool open) {
             if (this->fence.composing || QApplication::activeModalWidget()) {
@@ -2323,13 +2323,13 @@ public:
             button->setFocusPolicy(Qt::TabFocus);
             connect(button, &QPushButton::toggled, this, [this, body, button](bool open) {
                 if (!panel) {
-                    panel = new ProjectInspector(body, this->pages, [this] { (files->isChecked() ? files : changes)->click(); },
+                    panel = new ProjectInspector(body, this->pages->window(), [this] { (files->isChecked() ? files : changes)->click(); },
                                                  [this] { files->click(); }, !this->readOnly);
                     connect(qApp, &QApplication::focusChanged, this, [this](QWidget *from, QWidget *to) {
                         if (!panel || !to) return;
                         if (from && from->window() == panel->window() && !panel->isAncestorOf(from) && panel->isAncestorOf(to))
                             inspectorOrigin = from;
-                        if (narrow && sheetOpen && this->pages->isAncestorOf(to)) {
+                        if (narrow && sheetOpen && surface()->isAncestorOf(to)) {
                             // Never cover the active input surface. This is
                             // not an explicit close: preserve the live tree.
                             sheetOpen = false;
@@ -3450,17 +3450,18 @@ private:
         }
         if (event->type() == QEvent::Resize && object == pages && launcher && !launcher->isHidden())
             launcher->setGeometry(pages->contentsRect());
-        if (panel && narrow && object == pages && (event->type() == QEvent::Resize || event->type() == QEvent::Move ||
-                                                  event->type() == QEvent::LayoutDirectionChange))
-            panel->fitSheet();
+        if (panel && narrow && (object == pages || object == focusDesk) &&
+            (event->type() == QEvent::Resize || event->type() == QEvent::Move || event->type() == QEvent::LayoutDirectionChange) &&
+            object == surface())
+            panel->fitSheet(surface()->geometry());
         if (event->type() == QEvent::Resize && object == pages->window()) {
             const int minimum = pages->minimumSizeHint().width() + rail->maximumWidth() + 60;
             const bool next = pages->window()->width() < qMax(740, minimum);
             if (next != narrow) {
                 narrow = compact = next;
                 if (panel) {
-                    sheetOpen = !narrow || (!panel->isHidden() && !pages->isAncestorOf(pages->window()->focusWidget()));
-                    panel->place(narrow);
+                    sheetOpen = !narrow || (!panel->isHidden() && !surface()->isAncestorOf(pages->window()->focusWidget()));
+                    panel->place(narrow, surface()->geometry());
                     followInspector();
                 }
                 updateNavigation();
@@ -3613,6 +3614,12 @@ private:
                           !readOnly && !storageBlocked, hostAllowed, hasHolds);
     }
 
+    QWidget *surface() const
+    {
+        if (!focusDesk->isHidden()) return focusDesk;
+        return pages;
+    }
+
     void followInspector()
     {
         if (!panel || presenting) return;
@@ -3650,7 +3657,7 @@ private:
         panel->follow(owner, id, row ? row->data(Qt::UserRole + 1).toString() : currentSpace, choice == files);
         // Space changes already placed focus on their destination. Never
         // simulate a header click or take focus on an automatic restore.
-        panel->place(narrow);
+        panel->place(narrow, surface()->geometry());
         if (panel->isHidden()) panel->show();
     }
 

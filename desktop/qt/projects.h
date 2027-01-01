@@ -45,9 +45,9 @@ struct ChangePosition {
 
 class ProjectInspector final : public QWidget {
 public:
-    ProjectInspector(QHBoxLayout *body, QWidget *pages, std::function<void()> close, std::function<void()> showFiles, bool writable);
-    void place(bool sheet);
-    void fitSheet();
+    ProjectInspector(QHBoxLayout *body, QWidget *parent, std::function<void()> close, std::function<void()> showFiles, bool writable);
+    void place(bool sheet, const QRect &slot);
+    void fitSheet(const QRect &slot);
     QSize sizeHint() const override { return {maximumWidth(), QWidget::sizeHint().height()}; }
     QSize minimumSizeHint() const override { return {1, QWidget::minimumSizeHint().height()}; }
     void follow(const QJsonObject &instance, const QString &project, const QString &space, bool browse);
@@ -81,7 +81,6 @@ private:
     static constexpr int filesDefault = 340, changesDefault = 390;
     int filesWidth = filesDefault, changesWidth = changesDefault;
     QHBoxLayout *const body;
-    QWidget *const pages;
     RailWidth *divider;
     QCheckBox *hiddenNames;
     QComboBox *section;

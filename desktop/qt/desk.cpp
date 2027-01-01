@@ -1,6 +1,7 @@
 #include "desk.h"
 #include "colors.h"
 #include "drop_marker.h"
+#include "focus_desk.h"
 #include "profile.h"
 #include "scene.h"
 #include "search.h"
@@ -155,8 +156,10 @@ public:
             placement = side;
             vertical = side == "left" || side == "right";
             dock = vertical ? body : side == "bottom" ? bottom : top;
+            // Focus and the live pages alternate in one slot. Stay outside
+            // both even if the profile changes while one of them is hidden.
             if (vertical)
-                dock->insertWidget(body->indexOf(pages) + (side == "right"), this);
+                dock->insertWidget(side == "right" ? body->indexOf(pages) + 1 : body->indexOf(focusDesk), this);
             else if (dock == top)
                 dock->insertWidget(1, this, 1);
             else
@@ -288,6 +291,7 @@ public:
     }
 
     QPointer<SpaceDrop> spaceDrop;
+    QPointer<FocusDesk> focusDesk;
     bool pointing() const
     {
         return (pressed && (!dragging || rect().contains(mapFromGlobal(pointer)))) ||
@@ -319,7 +323,7 @@ public:
         if (!active)
             return;
         if (hasFocus() || isAncestorOf(QApplication::focusWidget())) {
-            pages->currentWidget()->setFocus();
+            returnToView();
         } else {
             expose();
             active->setFocus();
@@ -327,6 +331,12 @@ public:
     }
 
 private:
+    void returnToView()
+    {
+        if (focusDesk && focusDesk->isVisible()) focusDesk->enter();
+        else if (auto *page = pages->currentWidget()) page->setFocus();
+    }
+
     // Keep the original order intact while pinned. Both orders include tabs
     // temporarily out of this space so switching spaces never discards a pin.
     int positionOf(const TabButton *tab) const
@@ -514,7 +524,7 @@ private:
             case Qt::Key_Tab:
             case Qt::Key_Backtab:
                 cancelDrag();
-                pages->currentWidget()->setFocus();
+                returnToView();
                 return true;
             default: return false;
             }
@@ -653,8 +663,8 @@ private:
 
     void keyPressEvent(QKeyEvent *event) override
     {
-        if (event->key() == Qt::Key_Escape && pages->currentWidget())
-            pages->currentWidget()->setFocus();
+        if (event->key() == Qt::Key_Escape)
+            returnToView();
         else if (active && (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right ||
                             event->key() == Qt::Key_Up || event->key() == Qt::Key_Down))
             active->setFocus();
@@ -1153,7 +1163,10 @@ std::unique_ptr<Desk> buildDesk(const QStringList &panes, bool readOnly, const Q
             [tabs](const QString &id, QWidget *page) { return tabs->add(id, page); },
             [tabs](TabButton *tab, QWidget *page) { tabs->remove(tab, page); },
             [tabs](const QString &which) { return tabs->navigate(which); },
-            [tabs](SpaceDrop *drop) { tabs->spaceDrop = drop; },
+            [tabs](SpaceDrop *drop, FocusDesk *focus) {
+                tabs->spaceDrop = drop;
+                tabs->focusDesk = focus;
+            },
             [tabs](const QString &wheel, const QJsonObject &display) { tabs->setDisplay(wheel, display); },
             [window = desk.get()](const QJsonObject &look) { return window->applyAppearance(look); },
             [strip = QPointer<Tabs>(tabs)](const TabBindings &labels, const TabBindings &held) {

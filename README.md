@@ -1124,7 +1124,9 @@ Gather’s **Focus** column shows which sessions this window already keeps, even
 
 **Back**, **Forward** and **Last task** return to the task, not a read-only overlay. Reopen Focus to recover that visit’s selected originals, text selections and reading positions. The current layout and link list stay yours. Removing and adding a link again starts a new reader, even for the same session.
 
-Escape or **Exit Focus** returns home without discarding the links. Removing the last link or confirming **Clear…** also returns home. Neither ends a session. Closing the window forgets the links.
+Use **F6** to explore tabs without leaving Focus. Press **Esc** or **F6** on the strip to return to the same reader, or **Enter** to open the chosen tab. In a narrow window the Focus controls wrap into two rows. Returning to Focus puts the Files or Changes sheet away.
+
+From the reader, press **Esc** or choose **Exit Focus** to return home without discarding the links. Removing the last link or confirming **Clear…** also returns home. Neither ends a session. Closing the window forgets the links.
 
 For scripts, `gentrix gents linked-sessions --layout REV --instance BOOT KEEPER` returns each saved `scope` and its `tasks` in the current layout. This local check includes parked and ended tabs but not removed panes or earlier keepers. A stale layout or incomplete walk gives no partial list. The result contains private session identities, not prompts or request IDs.
 
@@ -1514,7 +1516,7 @@ Left and Right follow the displayed tabs, including on a mirrored horizontal str
 - **View mode** and **Pane position** follow the active tab in this window, even when the tab strip is hidden. View shows **Zoomed** for explicit zoom, **Compact** when only one pane fits, otherwise **Tiled** or **Floating** for the active pane. Position follows the same order as Next pane, skipping minimized panes. **All minimized** is different from **No tab** in an empty space. Neither has an active pane.
 - `gentrix config tab-display tab_labels=position status_order=view,position,parked,panes,clock < draft.toml` stages those choices. Use `status_order=` to clear the list.
 
-Set visibility to always, multiple tabs only, hover, or hidden. **F6** or **Tabs · F6** reveals even a lone or hidden strip. With hover, point at that button without clicking. Escape returns to the terminal. The machine label, workspace actions and warnings remain available. On a vertical strip use Up/Down, Ctrl+Up/Down or the arrow controls above and below. Sideways scrolling skips vertical tabs.
+Set visibility to always, multiple tabs only, hover, or hidden. **F6** or **Tabs · F6** reveals even a lone or hidden strip. With hover, point at that button without clicking. Escape returns to the terminal or Focus reader. The machine label, workspace actions and warnings remain available. On a vertical strip use Up/Down, Ctrl+Up/Down or the arrow controls above and below. Sideways scrolling skips vertical tabs.
 
 For a file-based edit, `gentrix config tab-display tab_edge=bottom tab_fill=even tab_visibility=multiple < draft.toml` returns a proposed `source` without saving. See `[navigation]` in `examples/gentrix.toml`. Set `tab_wheel` to `"standard"` (default), `"deliberate"`, `"fast"` or `"off"`. This changes only the workspace tab strip, not terminal scrolling.
 

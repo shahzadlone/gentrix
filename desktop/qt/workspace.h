@@ -9,6 +9,7 @@ class QStackedWidget;
 class QWidget;
 struct InputFence;
 class SpaceDrop;
+class FocusDesk;
 class TabButton;
 
 // The strip owns presentation order. The coordinator owns tab membership.
@@ -16,7 +17,7 @@ struct Strip {
     std::function<TabButton *(const QString &, QWidget *)> add;
     std::function<void(TabButton *, QWidget *)> remove;
     std::function<bool(const QString &)> navigate;
-    std::function<void(SpaceDrop *)> setSpaceDrop;
+    std::function<void(SpaceDrop *, FocusDesk *)> bindWorkspace;
     std::function<void(const QString &, const QJsonObject &)> setDisplay;
     std::function<bool(const QJsonObject &)> applyAppearance;
     TabLegends legends;
