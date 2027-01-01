@@ -151,7 +151,10 @@ fn with_matches<T>(
     };
     // Copied addresses never fall through to names. Even the all-zero ID
     // is a failed lookup, not a reason to select a similarly named task.
-    let address = query.strip_prefix("task:");
+    let address = query
+        .split_once(':')
+        .filter(|(key, _)| matches!(*key, "task" | "pane" | "run" | "tab" | "space" | "project"))
+        .map(|(key, prefix)| (key, prefix.trim_start()));
     let exact = (query.len() == 32 && query.bytes().all(|b| b.is_ascii_hexdigit()))
         .then(|| u128::from_str_radix(&query, 16).unwrap());
     let name = query.strip_prefix("name:");
@@ -221,10 +224,26 @@ fn with_matches<T>(
                 parked: tab.hold.is_some(),
                 ended: tab.end.is_some(),
             };
-            if query.is_empty() || address.is_some() {
-                if address.is_none_or(|id| candidate.task.to_string().starts_with(id)) {
+            if let Some((field, prefix)) = address {
+                let id = match field {
+                    "task" => binding.task.to_string(),
+                    "pane" => target.pane.to_string(),
+                    "run" => target.run.to_string(),
+                    "tab" => tab.id.to_string(),
+                    "space" => space.to_string(),
+                    "project" => match binding.project {
+                        Some(id) => id.to_string(),
+                        None => continue,
+                    },
+                    _ => unreachable!(),
+                };
+                if id.starts_with(prefix) {
                     results.push(candidate);
                 }
+                continue;
+            }
+            if query.is_empty() {
+                results.push(candidate);
                 continue;
             }
             if let Some(id) = exact {
@@ -268,15 +287,15 @@ fn with_matches<T>(
         .chain(layout.spaces.iter().map(|s| (s.id, s.name.as_str())));
     let mut empty_spaces = Vec::new();
     for (space, space_name) in spaces {
-        if label.is_some() || address.is_some() || occupied.contains(&space) {
+        if label.is_some() || occupied.contains(&space) {
             continue;
         }
-        let score = match exact {
-            Some(id) => (SpaceId::new(id) == Some(space)).then_some(0),
-            None if name.is_some() || query.is_empty() => {
-                rank(query, &words, &[], "", space_name, "")
-            }
-            None => rank(query, &words, &[space.to_string()], "", space_name, ""),
+        let score = match (address, exact) {
+            (Some(("space", prefix)), _) => space.to_string().starts_with(prefix).then_some(0),
+            (Some(_), _) => None,
+            (_, Some(id)) => (SpaceId::new(id) == Some(space)).then_some(0),
+            _ if name.is_some() || query.is_empty() => rank(query, &words, &[], "", space_name, ""),
+            _ => rank(query, &words, &[space.to_string()], "", space_name, ""),
         };
         if let Some(score) = score {
             empty_spaces.push(EmptySpace {

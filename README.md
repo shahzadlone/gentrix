@@ -608,6 +608,8 @@ To search commands rather than screens, choose **Find in output… → Last mark
 
 In Search and `gentrix search`, a full 32-digit hexadecimal ID matches only a task, pane, run, tab, space or project with that ID. To find text that looks like an address, use `name:` before it. This searches names, purposes and paths rather than IDs. Only the desktop includes this window’s tab names and reported titles.
 
+Use `pane:`, `run:`, `tab:`, `space:` or `project:` followed by a full ID or prefix to search just that kind of address. These filters also work in **All tabs** and `gentrix browse`. A shared address can match several panes, even in one tab. Select a result and, if needed, choose the pane before jumping. `space:` also finds empty spaces in Search.
+
 Use `label:Build server` for an exact, case-sensitive purpose. Spaces after the colon count. Tab titles, space names and the default **Terminal** text don’t qualify. On a result with a purpose, `purposeMatches` counts every task with that purpose on the desk, including removed panes. Search only lists tasks still in tabs. If several match, choose a result explicitly, then a pane if needed. To inspect IDs including removed panes, use `gentrix address --explain "label:Build server"`.
 
 Ordinary text ranks exact labels first, then exact places and reported titles, prefixes and substrings. After those come matches for **all words in any order** (2–32 words). For example, `staging release` also finds **Release candidate** in the **Northern staging** space. Each word must appear intact in a name or path on the same destination. Words never combine separate panes or pieces of IDs. This also works with `name:`, not `task:`, `label:`, process or output search.

@@ -2825,6 +2825,19 @@ done
         self.assertEqual(matches('name:' + right), ([fake], [named]))
         self.assertEqual(matches('name:' + '0' * 32), ([zero], []))
         self.assertEqual(matches('abcdef01abcdef01abcdef01abcdef0'), ([right, left], [empty]))
+        for field, key, expected in [('tab', address['tab'], [left, right]), ('space', space, [left, right]),
+                                     ('project', project, [left, right]), ('pane', right, [right]),
+                                     ('task', address['task'], [right]), ('run', address['target']['run'], [right])]:
+            self.assertEqual(matches(' ' + field.upper() + ': ' + key.upper() + ' '), (expected, []))
+            self.assertEqual(matches(field + ':' + key + '0'), ([], []))
+        self.assertEqual(matches('space:' + empty), ([], [empty]))
+        self.assertEqual(matches('project:'), ([left, right], []))
+        self.assertEqual(matches('tab:' + right), ([], []))
+        decoy = self.cli('open', '--purpose', 'pane:' + right, '--', '/bin/cat')
+        self.assertEqual(matches('pane:' + right), ([right], []))
+        self.assertEqual(matches('name:pane:' + right), ([decoy], []))
+        self.cli('park', address['tab'], '2', 'unlimited')
+        self.assertEqual(matches('tab:' + address['tab']), ([left, right], []))
 
     def test_output_scan_uses_layout_order_and_pins_space_state_and_occupants(self):
         group = self.cli('space-new', 'Group')

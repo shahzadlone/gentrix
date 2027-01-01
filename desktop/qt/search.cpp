@@ -170,9 +170,9 @@ public:
         }
     }
 
-    enum class MatchBy { Text, Names, Id, Task, Purpose };
+    enum class MatchBy { Text, Names, Id, Purpose };
 
-    void filter(const SearchFilter &scope, MatchBy by, const QStringList &words)
+    void filter(const SearchFilter &scope, MatchBy by, const QStringList &words, const QString &field)
     {
         constexpr int missing = 6;
         score = missing;
@@ -198,8 +198,9 @@ public:
         const auto &query = scope.query;
         if (scope.kind == SearchFilter::Processes) {
             matchProcesses(query);
-        } else if (by == MatchBy::Task) {
-            if (!task.isEmpty() && task.startsWith(query, Qt::CaseInsensitive)) score = 0;
+        } else if (!field.isEmpty()) {
+            const auto id = (field == "run" || field == "pane" ? record["target"].toObject().value(field) : record.value(field)).toString();
+            if (!id.isEmpty() && id.startsWith(query, Qt::CaseInsensitive)) score = 0;
         } else if (by == MatchBy::Purpose) {
             if (!query.isEmpty() && record["purpose"] == query) score = 0;
         } else if (by == MatchBy::Id) {
@@ -309,18 +310,21 @@ public:
         setColumnHidden(7, true);
     }
 
-    void apply(SearchFilter scope, const Ticket *origin = nullptr, bool chooseFirst = true)
+    int apply(SearchFilter scope, const Ticket *origin = nullptr, bool chooseFirst = true)
     {
         using MatchBy = Destination::MatchBy;
         auto by = MatchBy::Text;
+        QString field;
         if (scope.kind != SearchFilter::Processes) {
-            if (scope.query.startsWith("task:", Qt::CaseInsensitive)) {
-                by = MatchBy::Task;
-                scope.query.remove(0, 5);
-            } else if (scope.query.startsWith("label:", Qt::CaseInsensitive)) {
+            const auto colon = scope.query.indexOf(':');
+            const auto key = colon < 0 ? QString() : scope.query.left(colon).toLower();
+            if (key == "task" || key == "pane" || key == "run" || key == "tab" || key == "space" || key == "project") {
+                field = key;
+                scope.query = scope.query.mid(colon + 1).trimmed();
+            } else if (key == "label") {
                 by = MatchBy::Purpose;
                 scope.query.remove(0, 6);
-            } else if (scope.query.startsWith("name:", Qt::CaseInsensitive)) {
+            } else if (key == "name") {
                 by = MatchBy::Names;
                 scope.query.remove(0, 5);
             } else if (destinationId(scope.query)) {
@@ -328,7 +332,7 @@ public:
             }
         }
         QStringList words;
-        if (scope.kind != SearchFilter::Processes && (by == MatchBy::Text || by == MatchBy::Names))
+        if (field.isEmpty() && scope.kind != SearchFilter::Processes && (by == MatchBy::Text || by == MatchBy::Names))
             words = scope.query.simplified().split(' ', Qt::SkipEmptyParts);
         const QSignalBlocker blocker(this);
         Destination *match = nullptr;
@@ -336,13 +340,17 @@ public:
         for (int i = 0; i < topLevelItemCount(); ++i) {
             auto *entry = static_cast<Destination *>(topLevelItem(i));
             entry->number = 0;
-            entry->filter(scope, by, words);
+            entry->filter(scope, by, words, field);
             if (!entry->isHidden()) ++matches;
             const auto &r = entry->record;
             if (origin && !entry->isHidden() && r["space"] == origin->space && r["tab"].toString() == origin->tab &&
                 r["task"].toString() == origin->task && r["target"].toObject() == origin->target)
                 match = entry;
         }
+        // A single tab row can hide several matching destinations. Never
+        // take its first child as an implicit choice for a shared address.
+        const int addressed = field.isEmpty() ? 0 : matches;
+        if (addressed > 1) chooseFirst = false;
         sortItems(0, Qt::AscendingOrder);
         if (scope.kind == SearchFilter::Tabs) {
             QHash<QString, Destination *> groups;
@@ -375,6 +383,7 @@ public:
         if (scope.kind == SearchFilter::Branches && topLevelItem(1) && !topLevelItem(1)->isHidden()) chooseFirst = false;
         setCurrentItem(origin ? match : chooseFirst && first && !first->isHidden() ? first : nullptr, 0,
                        QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        return addressed;
     }
 };
 
@@ -1207,7 +1216,8 @@ private:
                                 "Recent tasks in this window" : "Task destinations");
         query->setToolTip(checkingBranches() ? "Match a branch name · name: for an ID-shaped branch · task: for a task ID prefix" :
                           processes ? "Match an executable or PID, not a task address." :
-                          "Match words in any order · label: exact case-sensitive purpose · task: task ID prefix · name: names and paths only");
+                          "Match words in any order · label: exact purpose · name: names and paths only\n"
+                          "ID prefixes: task:  pane:  run:  tab:  space:  project:");
         query->setPlaceholderText(checkingBranches() ? "Branch name or task address" :
                                   processes ? "Executable name or exact PID" : grouped ? "Tab, pane, space, project path or ID" :
                                   "Purpose, tab name, reported title, space, project path or ID");
@@ -1231,8 +1241,8 @@ private:
                     ambiguity = "Purpose count unavailable. Select a result or enter a task ID.";
                 break;
             }
-        } else if (!processes && selection.query.size() < 37 && selection.query.startsWith("task:", Qt::CaseInsensitive)) {
-            const auto prefix = QStringView(selection.query).sliced(5);
+        } else if (!processes && selection.query.startsWith("task:", Qt::CaseInsensitive)) {
+            const auto prefix = QStringView(selection.query).sliced(5).trimmed();
             int matches = 0;
             for (const auto &value : snapshot["layout"].toObject()["tasks"].toArray())
                 if (value.toObject()["task"].toString().startsWith(prefix, Qt::CaseInsensitive)) ++matches;
@@ -1240,7 +1250,9 @@ private:
                 ambiguity = QString("Ambiguous task prefix · %1 matches across the desk, including filtered or removed panes. "
                                     "Type more digits or select a result.").arg(matches);
         }
-        rows->apply(std::move(selection), restore ? &returning->selected : nullptr, ambiguity.isEmpty());
+        const int addressed = rows->apply(std::move(selection), restore ? &returning->selected : nullptr, ambiguity.isEmpty());
+        if (addressed > 1 && ambiguity.isEmpty())
+            ambiguity = QString("This address matches %1 destinations here. Select a result or narrow the search.").arg(addressed);
         if (restore && checkingBranches() && rows->currentItem()) {
             const auto *entry = static_cast<Destination *>(rows->currentItem());
             if (entry->inclusion != returning->branch || entry->record["root"] != returning->root) {
