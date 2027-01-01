@@ -2830,6 +2830,10 @@ done
                                      ('task', address['task'], [right]), ('run', address['target']['run'], [right])]:
             self.assertEqual(matches(' ' + field.upper() + ': ' + key.upper() + ' '), (expected, []))
             self.assertEqual(matches(field + ':' + key + '0'), ([], []))
+            report = self.cli('address', '--explain', field + ':' + key.upper())
+            self.assertNotIn(str(root), report)
+            self.assertEqual([c['target']['pane'] for c in json.loads(report)['candidates']], expected)
+        self.assertEqual(json.loads(self.cli('address', '--explain', 'space:' + empty))['status'], 'missing')
         self.assertEqual(matches('space:' + empty), ([], [empty]))
         self.assertEqual(matches('project:'), ([left, right], []))
         self.assertEqual(matches('tab:' + right), ([], []))

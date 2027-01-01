@@ -1243,14 +1243,25 @@ private:
                     ambiguity = "Purpose count unavailable. Select a result or enter a task ID.";
                 break;
             }
-        } else if (!processes && selection.query.startsWith("task:", Qt::CaseInsensitive)) {
-            const auto prefix = QStringView(selection.query).sliced(5).trimmed();
-            int matches = 0;
-            for (const auto &value : snapshot["layout"].toObject()["tasks"].toArray())
-                if (value.toObject()["task"].toString().startsWith(prefix, Qt::CaseInsensitive)) ++matches;
-            if (matches > 1)
-                ambiguity = QString("Ambiguous task prefix · %1 matches across the desk, including filtered or removed panes. "
-                                    "Type more digits or select a result.").arg(matches);
+        } else if (const auto colon = selection.query.indexOf(':'); !processes && colon >= 0) {
+            const auto field = selection.query.left(colon).toLower();
+            const auto prefix = QStringView(selection.query).sliced(colon + 1).trimmed();
+            if (prefix.size() < 32 && (field == "task" || field == "pane" || field == "run")) {
+                const auto layout = snapshot["layout"].toObject();
+                const auto matchesId = [&](const QJsonObject &record) {
+                    return record[field].toString().startsWith(prefix, Qt::CaseInsensitive);
+                };
+                int matches = 0;
+                if (field == "pane") {
+                    for (const auto *row : std::as_const(tasks)) matches += matchesId(row->record["target"].toObject());
+                    for (const auto &closed : layout["closed"].toArray()) matches += matchesId(closed.toObject()["target"].toObject());
+                } else {
+                    for (const auto &binding : layout["tasks"].toArray()) matches += matchesId(binding.toObject());
+                }
+                if (matches > 1)
+                    ambiguity = QString("Ambiguous %1 prefix · %2 matches across the desk, including filtered or removed panes. "
+                                        "Type more digits or select a result.").arg(field).arg(matches);
+            }
         }
         const int addressed = rows->apply(std::move(selection), restore ? &returning->selected : nullptr, ambiguity.isEmpty());
         if (addressed > 1 && ambiguity.isEmpty())

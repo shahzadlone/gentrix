@@ -125,7 +125,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix managed HIGH_MIB MAX_MIB SWAP_MIB [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] -- /absolute/program [ARGS...]\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
   gentrix address PANE|task:ID|label:TEXT|--caller [--target JSON] [--instance BOOT KEEPER]\n\
-  gentrix address --explain label:TEXT|task:PREFIX [--instance BOOT KEEPER]  (candidates only)\n\
+  gentrix address --explain label:TEXT|task:PREFIX|pane:PREFIX|run:PREFIX|tab:PREFIX|space:PREFIX|project:PREFIX [--instance BOOT KEEPER]  (task candidates only)\n\
   gentrix jobs PANE [--resources] [--target JSON]\n\
   gentrix resources [--instance BOOT KEEPER]  (compare local task samples without attaching)\n\
   gentrix memory [PANE [--target JSON]] [--instance BOOT KEEPER]  (host and keeper or task leader pressure)\n\

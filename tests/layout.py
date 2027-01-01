@@ -1617,6 +1617,8 @@ while True: signal.pause()
         self.assertEqual(removed['status'], 'unique')
         self.assertEqual(removed['candidates'], [dict(task=location['task'], target=location['target'], space=location['space'],
                                                      tab=tab['id'], tabRevision='3', state='removed')])
+        for key in ['tab:' + tab['id'], 'pane:' + done, 'run:' + location['target']['run']]:
+            self.assertEqual(json.loads(self.cli('address', '--explain', key)), removed)
         recorded = next(t for t in json.loads(self.cli('resources'))['tasks'] if t['task'] == location['task'])
         self.assertEqual((recorded['state'], recorded['exit'], recorded['eof']), ('removed', 19, True))
         self.assertEqual((recorded['tab'], recorded['target']), (tab['id'], location['target']))

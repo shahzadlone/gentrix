@@ -370,12 +370,19 @@ with open('complete', 'wb', buffering=0) as done, open('instructions') as comman
                                    'state':'parked' if exact['parked'] else 'open'})
             self.assertEqual(explain(ref), ('unique', [row]))
             self.assertIn(row, explain('task:' + row['task'][:16].upper())[1])
+            for field in ('pane', 'run'):
+                self.assertEqual(explain(field + ':' + row['target'][field].upper()), ('unique', [row]))
+                self.assertIn(row, explain(field + ':' + row['target'][field][:1])[1])
+        self.assertEqual(explain('tab:' + matches[0]['tab']), ('ambiguous', matches[:2]))
+        self.assertEqual(explain('space:' + group), ('unique', matches[2:]))
+        self.assertEqual(explain('pane:' + matches[0]['task']), ('missing', []))
         self.assertEqual(explain('label:' + label.lower())[1][0]['target']['pane'], twin)
         self.assertEqual(explain('label:Private'), ('missing', []))
         self.assertEqual(explain(missing), ('missing', []))
         self.assertEqual(explain('label:' + missing)[1][0]['target']['pane'], fake)
-        for invalid in ('', '1' * 33, 'zz', '0x5', 'a '):
-            self.cli('address', '--explain', 'task:' + invalid, failure='hexadecimal')
+        for field in ('task', 'pane', 'run', 'tab', 'space', 'project'):
+            for invalid in ('', '1' * 33, 'zz', '0x5', 'a '):
+                self.cli('address', '--explain', field + ':' + invalid, failure='hexadecimal')
         self.cli('address', '--explain', 'label: ', failure='Invalid')
         self.cli('address', '--explain', 'label:' + label, *guard[:-1], 'f' * 32, failure='Stale')
         self.cli('address', a, *guard[:-1], 'f' * 32, failure='Stale')

@@ -50,6 +50,63 @@ pub(super) struct TaskPlacement {
     tab: TabId,
     tab_revision: Revision,
     pub state: &'static str,
+    #[serde(skip)]
+    project: Option<ProjectId>,
+}
+
+// Search accepts an empty suffix to list all occupants of that kind;
+// address --explain additionally requires 1..32 literal hex digits.
+pub(super) struct IdPrefix<'a> {
+    field: &'a str,
+    digits: &'a str,
+}
+
+impl<'a> IdPrefix<'a> {
+    pub(super) fn parse_search(value: &'a str) -> Option<Self> {
+        let mut prefix = Self::parse(value)?;
+        prefix.digits = prefix.digits.trim_start();
+        Some(prefix)
+    }
+
+    fn parse(value: &'a str) -> Option<Self> {
+        let (field, digits) = value.split_once(':')?;
+        matches!(field, "task" | "pane" | "run" | "tab" | "space" | "project")
+            .then_some(Self { field, digits })
+    }
+
+    fn includes(&self, id: impl std::fmt::Display) -> bool {
+        use std::io::Write;
+        if self.digits.is_empty() {
+            return true;
+        }
+        let mut hex = [0u8; 32];
+        write!(&mut hex[..], "{id}").expect("fixed-width identifier");
+        hex.get(..self.digits.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(self.digits.as_bytes()))
+    }
+
+    pub(super) fn matches_space(&self, space: SpaceId) -> bool {
+        self.field == "space" && self.includes(space)
+    }
+
+    pub(super) fn matches(
+        &self,
+        task: TaskId,
+        target: Target,
+        space: SpaceId,
+        tab: TabId,
+        project: Option<ProjectId>,
+    ) -> bool {
+        match self.field {
+            "task" => self.includes(task),
+            "pane" => self.includes(target.pane),
+            "run" => self.includes(target.run),
+            "tab" => self.includes(tab),
+            "space" => self.includes(space),
+            "project" => project.is_some_and(|id| self.includes(id)),
+            _ => unreachable!(),
+        }
+    }
 }
 
 /// Layout order first, then removed panes at their original placement. The
@@ -59,10 +116,12 @@ pub(super) fn visit(
     mut each: impl FnMut(TaskPlacement) -> io::Result<()>,
 ) -> io::Result<()> {
     gentrix_core::layout::validate(layout).map_err(|e| io::Error::other(format!("{e:?}")))?;
-    let bindings: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b.task)).collect();
+    let bindings: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b)).collect();
     let mut observe = |target: Target, space, tab, tab_revision, state| {
+        let binding = bindings.get(&target.run).ok_or_else(invalid)?;
         each(TaskPlacement {
-            task: *bindings.get(&target.run).ok_or_else(invalid)?,
+            task: binding.task,
+            project: binding.project,
             target,
             space,
             tab,
@@ -100,7 +159,11 @@ struct Explanation {
 // Never follow a failed resolve with an implicit search: a second lookup
 // could observe a different membership. This explicit preview uses one cut.
 pub(super) fn explain(client: &mut Client, value: &str) -> io::Result<()> {
-    let (layout, matches) = if let Some(label) = value.strip_prefix("label:") {
+    enum Filter<'a> {
+        Purpose(HashSet<TaskId>),
+        Id(IdPrefix<'a>),
+    }
+    let (layout, filter) = if let Some(label) = value.strip_prefix("label:") {
         validate_purpose(label).map_err(|e| io::Error::other(format!("{e:?}")))?;
         let Outcome::Destinations { layout, purposes } =
             tabs::checked(client, Action::Destinations {})?
@@ -111,33 +174,41 @@ pub(super) fn explain(client: &mut Client, value: &str) -> io::Result<()> {
             .into_iter()
             .filter_map(|(task, purpose)| (purpose == label).then_some(task))
             .collect::<HashSet<_>>();
-        (*layout, matches)
-    } else if let Some(prefix) = value.strip_prefix("task:") {
-        if !(1..=32).contains(&prefix.len()) || !prefix.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(io::Error::other("Expected 1..32 hexadecimal task digits"));
+        (*layout, Filter::Purpose(matches))
+    } else if let Some(prefix) = IdPrefix::parse(value) {
+        if !(1..=32).contains(&prefix.digits.len())
+            || !prefix.digits.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(io::Error::other("Expected 1..32 hexadecimal ID digits"));
         }
         let (layout, _) = tabs::tabs(client)?;
-        let prefix = prefix.to_ascii_lowercase();
-        let matches = layout
-            .tasks
-            .iter()
-            .filter_map(|b| b.task.to_string().starts_with(&prefix).then_some(b.task))
-            .collect();
-        (layout, matches)
+        (layout, Filter::Id(prefix))
     } else {
         return Err(invalid());
     };
     if layout.instance != client.instance() {
         return Err(io::Error::other("Stale keeper"));
     }
-    let mut candidates = Vec::with_capacity(matches.len());
+    let mut candidates = Vec::new();
     visit(&layout, |place| {
-        if matches.contains(&place.task) {
+        let include = match &filter {
+            Filter::Purpose(tasks) => tasks.contains(&place.task),
+            Filter::Id(prefix) => prefix.matches(
+                place.task,
+                place.target,
+                place.space,
+                place.tab,
+                place.project,
+            ),
+        };
+        if include {
             candidates.push(place);
         }
         Ok(())
     })?;
-    if candidates.len() != matches.len() {
+    if let Filter::Purpose(tasks) = filter
+        && candidates.len() != tasks.len()
+    {
         return Err(invalid());
     }
     let report = Explanation {

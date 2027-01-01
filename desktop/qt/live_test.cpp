@@ -21163,6 +21163,14 @@ private slots:
         QTest::keyClick(field, Qt::Key_Down);
         QVERIFY(rows->hasFocus() && go->isEnabled() && copy->isEnabled());
         field->setFocus();
+        for (const auto *prefix : {"pane:", "run:"}) {
+            field->setText(prefix);
+            QVERIFY(!go->isEnabled() && !copy->isEnabled() && !rows->currentItem());
+            QVERIFY(preview->toPlainText().contains("19 matches across the desk"));
+            QVERIFY(field->accessibleDescription().contains("19 matches across the desk"));
+            QTest::keyClick(field, Qt::Key_Return);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+        }
         space->setCurrentText("Group");
         const auto key = "TASK:" + panes[2].toUpper();
         field->setText(key);
