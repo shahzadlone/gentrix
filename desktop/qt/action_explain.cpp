@@ -98,6 +98,10 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
     if (id == "refresh")
         return {"This desk and its profile", {"tab.inspect"}, "No shared layout edit. A refresh may reconnect views.",
                 "No automatic rollback. Refresh does not replay requests."};
+    if (id == "task.switch")
+        return {"Open tasks across local spaces", {"task.search", "tab.inspect"},
+                "Opening previews the previous task if still available. Jump rechecks the selected pane. No launch or input request.",
+                "Escape cancels. Back returns to the original visit after a jump."};
     if (id == "task.next" || id == "task.previous" || taskPosition(id)) {
         if (t.task.isEmpty()) return {taskPosition(id) ? "No other open task at this position from here" :
                                                        "No other open task from this location", {}, none, close};

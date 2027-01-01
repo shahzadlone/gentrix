@@ -214,6 +214,7 @@ class Config(unittest.TestCase):
         terminal = contexts(base)
         self.assertEqual(terminal['ctrl+b'], ['terminal'])
         self.assertEqual(terminal['leader r'], ['terminal'])
+        self.assertEqual(terminal['leader shift+t'], ['terminal'])
         self.assertEqual(terminal['alt+g'], ['terminal', 'inspector'])
         self.assertEqual(terminal['alt+t'], ['terminal', 'inspector', 'desk'])
         self.assertEqual(terminal['f6'], ['window'])
@@ -295,6 +296,7 @@ class Config(unittest.TestCase):
 "alt+u"="terminal.quote"
 "leader ?"="refresh"
 "alt+h"="keyboard.help"
+"alt+m"="task.switch"
 '''
         plan = self.config('plan', '-', data=source)
         self.assertFalse(self.path.exists())
@@ -310,7 +312,7 @@ class Config(unittest.TestCase):
         self.assertEqual(winners[True, 'v']['shadows'], 'terminal.quote')
         self.assertEqual(winners[True, 'shift+/']['shadows'], 'keyboard.help')
         self.assertEqual(winners[True, 'shift+/']['action'], 'refresh')
-        for chord in ((True, 'shift+/'), (False, 'alt+h')):
+        for chord in ((True, 'shift+/'), (False, 'alt+h'), (False, 'alt+m'), (True, 'shift+t')):
             self.assertTrue(winners[chord]['available'])
             self.assertEqual(winners[chord]['contexts'], ['terminal'])
         self.assertEqual(winners[False, 'alt+u']['contexts'], ['terminal'])

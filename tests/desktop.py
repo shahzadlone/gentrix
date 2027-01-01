@@ -3543,7 +3543,7 @@ os.write(1, b'\r\nnewer frame')
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        for mode in ('held', 'released', 'changed'):
+        for mode in ('held', 'released', 'switch', 'changed'):
             with self.subTest(mode=mode):
                 sp.run([self.bin / 'gentrix-qt-test', '--visit-output', mode, origin, other],
                        cwd=self.root, env=dict(env, XDG_CONFIG_HOME=str(self.root / mode)), check=True, timeout=25)

@@ -643,10 +643,10 @@ private:
 class Search final : public QDialog {
 public:
     Search(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
-           const QList<Ticket> &recent, WindowNames names,
+           TaskSearch mode, const QList<Ticket> &recent, WindowNames names,
            const QJsonObject &keys, std::function<void(QDialog *)> commands, PreviewMap map, PreviewMap savedMap,
            ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump, const QJsonObject &linked = {})
-        : QDialog(parent), owner(instance), map(std::move(map)), savedMap(std::move(savedMap)), linked(linked)
+        : QDialog(parent), switching(mode == TaskSearch::Switch), owner(instance), map(std::move(map)), savedMap(std::move(savedMap)), linked(linked)
     {
         setObjectName("taskSearch");
         setAttribute(Qt::WA_DeleteOnClose);
@@ -735,8 +735,10 @@ public:
         explain->setAutoDefault(false);
         explain->hide();
         filters->addWidget(explain);
-        auto *shortcut = new QShortcut(QKeySequence(Qt::Key_F1), this, explain, &QPushButton::click);
-        shortcut->setAutoRepeat(false);
+        if (!switching && linked.isEmpty()) {
+            auto *shortcut = new QShortcut(QKeySequence(Qt::Key_F1), this, explain, &QPushButton::click);
+            shortcut->setAutoRepeat(false);
+        }
         activation.bind(explain, [this, keys] {
             if (lookup) describe();
             auto *review = new AddressReview(this, owner, revision, selector, keys, [this](const QString &address) {
@@ -880,7 +882,12 @@ public:
         });
         connect(rows, &QTreeWidget::currentItemChanged, this, &Search::selectRow);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Search::selectRow);
-        if (!linked.isEmpty()) {
+        if (switching) {
+            setWindowTitle("Switch task · Local · " + QSysInfo::machineHostName());
+            query->setAccessibleName("Filter open tasks across local spaces");
+            for (auto *button : {palette, output}) button->hide();
+            for (auto *choice : {kind, space, state}) choice->hide();
+        } else if (!linked.isEmpty()) {
             setWindowTitle("Search · Linked task");
             query->setReadOnly(true);
             query->setAccessibleName("Linked task address, read only");
@@ -987,6 +994,7 @@ private:
             // target at the same task address. Don't populate unrelated rows.
             for (const auto &v : data["results"].toArray()) {
                 const auto record = v.toObject();
+                if (switching && (record["parked"].toBool() || record["ended"].toBool())) continue;
                 if (!this->linked.isEmpty()) {
                     if (record["task"] != this->linked["task"]) continue;
                     if (record["target"] != this->linked["target"]) {
@@ -998,7 +1006,7 @@ private:
                 auto *entry = new Destination(rows, record, recent, names);
                 tasks.insert(entry->record["task"].toString(), entry);
             }
-            if (this->linked.isEmpty()) {
+            if (!switching && this->linked.isEmpty()) {
                 for (const auto &v : data["emptySpaces"].toArray())
                     new Destination(rows, v.toObject(), recent, names);
             }
@@ -1294,7 +1302,7 @@ private:
             selection.query.remove(0, selection.query.indexOf(':') - 5);
         } else selection.query = trimmed;
         selector.clear();
-        if (linked.isEmpty() && !processes && !needsSample()) {
+        if (!switching && linked.isEmpty() && !processes && !needsSample()) {
             if (purpose) {
                 const auto label = QStringView(selection.query).sliced(6);
                 if (!label.isEmpty() && label.size() <= 256 && label == label.trimmed() &&
@@ -1567,11 +1575,13 @@ private:
                 : checkingBranches() && rows->topLevelItem(0) && !rows->topLevelItem(0)->isHidden() ?
                     "Select a task to preview its branch and project. Press Down to browse."
                 : checkingBranches() ? "No matching branch in the checked projects."
+                : switching ? (rows->topLevelItem(0) && !rows->topLevelItem(0)->isHidden() ?
+                    "Press Down or select an open task to preview it." : "No matching open tasks.")
                 : kind->currentIndex() == SearchFilter::Recent ? "No matching recent tasks in this window."
                 : kind->currentIndex() == SearchFilter::Tabs ? "No matching local tabs." : "No matching local tasks or spaces.");
             diagram->hide();
             diagram->clear();
-            if (!item && loaded) missingTask();
+            if (!item && loaded && !switching) missingTask();
         }
         const bool historical = !history->isHidden();
         if (historical && rows->hasFocus()) query->setFocus();
@@ -1579,6 +1589,7 @@ private:
         for (auto *action : {resources, copy, go}) action->setVisible(!historical);
         observer->setVisible(!historical && linked.isEmpty());
         guide->setText(!linked.isEmpty() ? "Exact linked task · Escape returns to linked tasks" :
+                       switching ? "Open tasks · Down to browse · Release Enter to switch · Esc cancels" :
                        historical ? "No live destination · Read only · Escape returns to the workspace" :
                        kind->currentIndex() == SearchFilter::Recent ? "Visited in this window · Down to browse · Release Enter to jump" :
                        "Down to browse · Release Enter to jump · No launch or input request");
@@ -1665,6 +1676,7 @@ private:
     std::optional<TreePlace> revealedFrom;
     std::optional<SearchFilter::QueryRange> blurredRange;
     std::optional<SearchFilter::Position> returning;
+    const bool switching;
     const QJsonObject owner;
     QString revision;
     QHash<QString, Destination *> tasks;
@@ -1733,11 +1745,11 @@ QWidget *practiceSearch(const QString &query, const QJsonArray &records, const T
 }
 
 void searchTasks(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
-                 const QList<Ticket> &recent,
+                 TaskSearch mode, const QList<Ticket> &recent,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
                  PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump)
 {
-    new Search(parent, instance, activeSpace, filter, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap),
+    new Search(parent, instance, activeSpace, filter, mode, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap),
                std::move(parked), std::move(jump));
 }
 
@@ -1745,7 +1757,7 @@ void searchLinkedTask(QDialog *parent, const QJsonObject &instance, const QJsonO
                       const QJsonObject &keys, PreviewMap map, PreviewMap savedMap, std::function<void(Ticket)> jump)
 {
     const SearchFilter filter{"task:" + link["task"].toString(), {}, {}, SearchFilter::Tasks};
-    new Search(parent, instance, {}, filter, {}, std::move(names), keys, {}, std::move(map), std::move(savedMap), {},
+    new Search(parent, instance, {}, filter, TaskSearch::Browse, {}, std::move(names), keys, {}, std::move(map), std::move(savedMap), {},
                [jump = std::move(jump)](Ticket ticket, const SearchFilter &) { jump(std::move(ticket)); }, link);
 }
 

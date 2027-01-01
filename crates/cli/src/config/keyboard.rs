@@ -24,6 +24,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("leader f", "files.open"),
     ("leader r", "review.open"),
     ("leader t", "task.last"),
+    ("leader shift+t", "task.switch"),
     ("leader [", "pane.previous"),
     ("leader ]", "pane.next"),
 ];
@@ -103,6 +104,7 @@ fn implemented(action: &str) -> bool {
             | "files.open"
             | "review.open"
             | "task.last"
+            | "task.switch"
             | "tab.picker"
             | "tab.all"
             | "tab.list"

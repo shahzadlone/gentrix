@@ -2380,19 +2380,38 @@ private:
         }, setting, action, std::move(window), *guide);
     }
 
-    void browseDesk(const SearchFilter &scope)
+    void switchTask()
+    {
+        SearchFilter scope{{}, {}, "Open", SearchFilter::Tasks};
+        auto &position = scope.position.emplace();
+        if (const auto *previous = previousTask()) position.selected = previous->ticket;
+        browseDesk(scope, TaskSearch::Switch);
+    }
+
+    void browseDesk(const SearchFilter &scope, TaskSearch mode = TaskSearch::Browse)
     {
         if (fence.composing || QApplication::activeModalWidget()) return;
         cancelTravel();
         QList<Ticket> tickets;
         tickets.reserve(recent.size());
         for (const auto &point : std::as_const(recent)) tickets.append(point.ticket);
-        searchTasks(search->window(), snapshot["layout"].toObject()["instance"].toObject(), currentSpace, scope, tickets,
+        searchTasks(search->window(), snapshot["layout"].toObject()["instance"].toObject(), currentSpace, scope, mode, tickets,
                     windowNames(true), fence.keys->listKeys("search"),
                     [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedPreview(),
                     [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab, SearchFilter selection) {
             return reviewOriginalHold(dialog, target, tab, std::move(selection));
-        }, [this](Ticket ticket, SearchFilter selection) {
+        }, [this, mode](Ticket ticket, SearchFilter selection) {
+            if (mode == TaskSearch::Switch) {
+                if (currentTarget(ticket.space, ticket)) return;
+                // Reuse reading state only for the exact placement just
+                // previewed. Never let the old visit redirect the jump.
+                for (const auto &point : std::as_const(recent)) {
+                    if (point.ticket != ticket) continue;
+                    travel(point, Direction::Jump);
+                    return;
+                }
+                selection = filter;
+            }
             travel({std::move(ticket), std::move(selection)}, Direction::Jump);
         });
     }
@@ -2690,6 +2709,10 @@ private:
         if (hasHolds)
             add(parked, "parked", "Inspect parked tabs and review deadlines across local spaces.");
         add(last, "task.last", "Return to the preceding task in this window.", true);
+        items.append({"task.switch", "Switch task", "Preview open tasks across local spaces. Keeps your regular Search filter.",
+                      fence.keys->shortcut("task.switch"), search->isEnabled(), true, [this, current] {
+            if (current()) switchTask();
+        }});
         const auto order = taskOrder(layout, ticket.pane(), 9);
         const auto offerTask = [&](const QString &id, const QString &title, const QString &pane) {
             const bool selected = !pane.isEmpty() && pane == ticket.pane();
@@ -3017,6 +3040,11 @@ private:
         if (!fromTerminal) return false;
         if (command == "keyboard.help") {
             openShortcutHelp(pages->window(), fence.keys->installedKeys(), safeKeys);
+            return true;
+        }
+        if (command == "task.switch") {
+            if (!search->isEnabled()) return false;
+            switchTask();
             return true;
         }
         const int position = taskPosition(command);
