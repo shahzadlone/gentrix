@@ -594,6 +594,7 @@ pub enum Action {
         task: TaskId,
         target: Target,
     },
+    GentsSessionLinks(Box<GentsScope>),
     GentsLinkCheck {
         task: TaskId,
         target: Target,
@@ -891,6 +892,10 @@ pub enum Outcome {
         references: RecoveryReferences,
     },
     GentsLinked(Box<GentsLink>),
+    GentsSessionLinks {
+        scope: Box<GentsScope>,
+        links: Vec<GentsLink>,
+    },
     GentsProgress {
         link: Box<GentsLink>,
         status: Box<GentsProgress>,

@@ -793,6 +793,10 @@ From the intended terminal, open **Gents sessions**, inspect the exact session, 
 
 `gentrix gents linked task:ID --target JSON --instance BOOT KEEPER` reads only the saved reference. Use the original target and the current keeper. It works after a move, even after the old keeper disappears or Gents goes offline. An unlinked task stays unlinked. The recorded space and tab are the placement **at review**, not necessarily the last saved placement. No reference is chosen by folder or recency.
 
+From an inspected session or an unavailable pin, choose **Saved tasks…** to find all return points for that exact session. Select a task to compare its request document and original placement, then **Preview in Search…** to check where it is now. A parked tab, removed pane or earlier keeper is not a live jump. This lookup reads the local journal, not Gents. It never assumes a linked task is running that agent.
+
+For the same private lookup, pipe one complete scope object to `gentrix gents session-links --instance BOOT KEEPER`. The result includes the scope and saved links in operation ID order, not recency order. More than 64 matches returns `limit` rather than a partial list. Check individual tasks with `gents linked` in that case.
+
 Choose **Check request** or run `gentrix gents link-check task:ID --target JSON --instance BOOT KEEPER` to ask Gents for that exact document’s state, even when it’s older than the history window. This reads no message or reply and changes no read marks. Check again to refresh. An unavailable issuer means **unknown**, not finished. A terminal request can be interrupted, superseded or failed; it doesn’t establish a final reply, successful task or external effect.
 
 In **Linked history**, choose **Show in history…** to see the saved request among the latest 64 in that exact session. Gentrix checks the request ID, creation time and document ID. No message opens and no read mark changes. Browse other rows, then use **Show linked** to return. Clear the filter if the saved row is hidden. If the link is outside this window, no newer request takes its place. Go back and use **Check request** directly.

@@ -124,6 +124,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['shell.managed_project_split']['blocked'])
         self.assertTrue(methods['gents.reorder']['blocked'])
         self.assertTrue(methods['gents.origin']['blocked'])
+        self.assertTrue(methods['gents.session_links']['blocked'])
         self.assertTrue(methods['files.create']['blocked'])
         self.assertTrue(methods['project.relocate']['blocked'])
         self.assertFalse(methods['gents.queue']['blocked'])
@@ -233,6 +234,7 @@ class Events(LocalDesk):
         for name in ('gents.adapter', 'gents.runtime', 'gents.read', 'gents.inbox'):
             self.assertEqual(blocked['examples'][name], desk['examples'][name])
         self.assertNotIn('gents.origin', blocked['examples'])
+        self.assertNotIn('gents.session_links', blocked['examples'])
         self.assertTrue({'layout.folder', 'gents.link'}.isdisjoint(blocked['examples']))
         self.assertIn('viewport.cache', blocked['examples'])
         self.assertIn('events.subscribe', blocked['examples'])
@@ -313,7 +315,8 @@ class Events(LocalDesk):
             requests[kind] = issued
         self.assertEqual(set(references), advertised['reference'])
         lookup = references['gents.link']
-        for method in ['gents.message', 'gents.inbox', 'gents.link_check', 'gents.request_check', 'task.resolve', 'pane.history']:
+        for method in ['gents.message', 'gents.inbox', 'gents.link_check', 'gents.request_check', 'gents.session_links',
+                       'task.resolve', 'pane.history']:
             self.cli('observe', data=json.dumps(dict(lookup, capability=method)).encode(), failure='Unsupported')
         for method in references:
             self.cli('observe', data=json.dumps(dict(requests['task']['task.resolve'], capability=method)).encode(), failure='Unsupported')
@@ -1492,6 +1495,9 @@ assert os.read(0, 1) == b'q'
         with self.assertRaises(EOFError):
             self.connect(['gents.link', 'gents.inbox', 'gents.updates'])(**origin)
         self.assertEqual(self.connect(['gents.origin'])(**origin), {'refused': 'denied'})
+        with self.assertRaises(EOFError):
+            self.connect(['gents.link', 'gents.origin', 'gents.read'])(gents_session_links=scope)
+        self.assertEqual(self.connect(['gents.session_links'])(gents_session_links=scope), {'refused': 'denied'})
         instance = json.loads(self.cli('describe'))['instance']
         move = dict(request=dict(instance=instance, operation=OP, queue=dict(scope=scope, entries=[]),
                                  source='first', destination='second'), check=False)

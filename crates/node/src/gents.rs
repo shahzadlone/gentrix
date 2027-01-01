@@ -84,14 +84,14 @@ fn valid(scope: &GentsScope) -> bool {
         && identifier(&scope.created_at)
 }
 
+pub(super) fn valid_scope(scope: &GentsScope) -> bool {
+    valid(scope)
+        && scope.installation.len() == 64
+        && scope.installation.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 pub(super) fn valid_entry(key: &GentsMessageKey) -> bool {
-    valid(&key.scope)
-        && key.scope.installation.len() == 64
-        && key
-            .scope
-            .installation
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit())
+    valid_scope(&key.scope)
         && identifier(&key.request_id)
         && identifier(&key.created_at)
         && key.document_id.as_deref().is_some_and(identifier)

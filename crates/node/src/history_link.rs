@@ -10,10 +10,25 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub(super) struct Index {
     pins: HashMap<(KeeperId, TaskId, Kind), Pin>,
-    requests: HashMap<[u8; 32], Vec<OperationId>>,
+    requests: Reverse<GentsMessageKey>,
+    sessions: Reverse<GentsScope>,
 }
 
-fn request_key(entry: &GentsMessageKey) -> [u8; 32] {
+struct Reverse<T> {
+    ids: HashMap<[u8; 32], Vec<OperationId>>,
+    key: std::marker::PhantomData<T>,
+}
+
+impl<T> Default for Reverse<T> {
+    fn default() -> Self {
+        Self {
+            ids: HashMap::new(),
+            key: std::marker::PhantomData,
+        }
+    }
+}
+
+fn index_key(entry: &impl Serialize) -> [u8; 32] {
     let mut hash = Sha256::new();
     serde_json::to_writer(&mut hash, entry).unwrap();
     hash.finalize().into()
@@ -25,23 +40,30 @@ struct Pin {
     project: Option<ProjectId>,
 }
 
-impl Index {
-    fn candidates(&self, entry: &GentsMessageKey) -> Result<&[OperationId], GentsIssue> {
-        match self.requests.get(&request_key(entry)) {
+impl<T: Serialize> Reverse<T> {
+    fn candidates(&self, entry: &T) -> Result<&[OperationId], GentsIssue> {
+        match self.ids.get(&index_key(entry)) {
             Some(ids) if ids.len() > usize::from(GENTS_REQUEST_LIMIT) => Err(GentsIssue::Limit),
             Some(ids) => Ok(ids),
             None => Ok(&[]),
         }
     }
 
-    pub fn remember_gents(&mut self, link: &GentsLink) -> io::Result<()> {
-        self.remember(link, Kind::Gents)?;
-        let ids = self.requests.entry(request_key(&link.entry)).or_default();
+    fn record(&mut self, entry: &T, operation: OperationId) {
+        let ids = self.ids.entry(index_key(entry)).or_default();
         // One extra ID distinguishes an oversized result from exactly 64.
         // The forward task lookup remains available for every link.
         if ids.len() <= usize::from(GENTS_REQUEST_LIMIT) {
-            ids.push(link.operation);
+            ids.push(operation);
         }
+    }
+}
+
+impl Index {
+    pub fn remember_gents(&mut self, link: &GentsLink) -> io::Result<()> {
+        self.remember(link, Kind::Gents)?;
+        self.requests.record(&link.entry, link.operation);
+        self.sessions.record(&link.entry.scope, link.operation);
         Ok(())
     }
 
@@ -247,24 +269,49 @@ pub(super) fn save(
     Ok(Decision::Known(outcome))
 }
 
-// Run only after the issuer check has released the adapter lock. The
-// digest locates candidates; only a validated, identical receipt is proof.
+// Reverse indexes locate candidates. Re-read each immutable receipt and
+// compare the full request or session before disclosing any result.
+fn receipt(db: &mut Catalog, instance: Instance, id: OperationId) -> io::Result<Box<GentsLink>> {
+    match lookup(db, instance, id, None)? {
+        Decision::Known(Outcome::GentsLinked(link)) => Ok(link),
+        _ => Err(io::ErrorKind::InvalidData.into()),
+    }
+}
+
+pub(super) fn session_links(
+    storage: &mut admission::Storage,
+    instance: Instance,
+    scope: Box<GentsScope>,
+) -> io::Result<Decision> {
+    let ids = match storage.links.sessions.candidates(&scope) {
+        Ok(ids) => ids,
+        Err(issue) => return Ok(Decision::Known(Outcome::GentsUnavailable(issue))),
+    };
+    let mut links = Vec::with_capacity(ids.len());
+    for &id in ids {
+        let link = receipt(&mut storage.db, instance, id)?;
+        if link.entry.scope != *scope {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        links.push(*link);
+    }
+    links.sort_unstable_by_key(|link| link.operation);
+    Ok(Decision::Known(Outcome::GentsSessionLinks { scope, links }))
+}
+
+// Run only after the issuer check has released the adapter lock.
 pub(super) fn origins(
     storage: &mut admission::Storage,
     instance: Instance,
     mut origin: Box<GentsOrigin>,
 ) -> io::Result<Decision> {
-    let ids = match storage.links.candidates(&origin.request) {
+    let ids = match storage.links.requests.candidates(&origin.request) {
         Ok(ids) => ids,
         Err(issue) => return Ok(Decision::Known(Outcome::GentsUnavailable(issue))),
     };
     origin.links.reserve_exact(ids.len());
     for &id in ids {
-        let Decision::Known(Outcome::GentsLinked(link)) =
-            lookup(&mut storage.db, instance, id, None)?
-        else {
-            return Err(io::ErrorKind::InvalidData.into());
-        };
+        let link = receipt(&mut storage.db, instance, id)?;
         if link.entry != origin.request {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -420,11 +467,14 @@ fn oversized_origins_never_offer_a_subset_or_hide_forward_links() {
         links.remember_gents(&link).unwrap();
         if i <= 64 {
             assert_eq!(
-                links.candidates(&link.entry).unwrap().last(),
+                links.requests.candidates(&link.entry).unwrap().last(),
                 Some(&link.operation)
             );
         } else {
-            assert_eq!(links.candidates(&link.entry), Err(GentsIssue::Limit));
+            assert_eq!(
+                links.requests.candidates(&link.entry),
+                Err(GentsIssue::Limit)
+            );
         }
     }
     assert_eq!(
@@ -432,5 +482,17 @@ fn oversized_origins_never_offer_a_subset_or_hide_forward_links() {
         ReferenceState::Recorded
     );
     link.entry.document_id = Some("replacement".into());
-    assert!(links.candidates(&link.entry).unwrap().is_empty());
+    assert!(links.requests.candidates(&link.entry).unwrap().is_empty());
+    assert_eq!(
+        links.sessions.candidates(&link.entry.scope),
+        Err(GentsIssue::Limit)
+    );
+    link.entry.scope.requester_did.push('2');
+    assert!(
+        links
+            .sessions
+            .candidates(&link.entry.scope)
+            .unwrap()
+            .is_empty()
+    );
 }

@@ -1382,36 +1382,22 @@ QTreeWidgetItem *questionRow(GentsRows *rows, const QJsonObject &entry, bool inb
     return row;
 }
 
-class QuestionOrigin final : public QDialog {
+class SavedTasks final : public QDialog {
 public:
-    QuestionOrigin(QDialog *parent, const QJsonObject &result, const QString &keeper, const LinkedPreview &preview)
-        : QDialog(parent)
+    SavedTasks(QDialog *parent, const LinkedPreview &preview) : QDialog(parent)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("gentsOrigin");
         setWindowTitle("Work · Linked tasks");
         resize(880, 515);
         auto *box = new QVBoxLayout(this);
-        const auto request = result["request"].toObject(), item = result["question"].toObject();
-        const auto links = result["links"].toArray();
-        const auto checked = QDateTime::fromMSecsSinceEpoch(result["observedUnixMs"].toString().toLongLong());
-        auto *status = new QLabel;
         status->setTextFormat(Qt::PlainText);
         status->setWordWrap(true);
         status->setObjectName("originStatus");
-        status->setText((links.isEmpty() ? QString("No task linked to this request.") :
-            QString("Linked tasks: %1. Select a task to check its current location.").arg(links.size())) +
-            " Question open at " + checked.toString(Qt::ISODate) + ".");
         box->addWidget(status);
-        auto *body = new QPlainTextEdit;
         body->setObjectName("originRequest");
-        body->setAccessibleName("Verified question and originating request, metadata only");
         body->setReadOnly(true);
         body->setTabChangesFocus(true);
-        body->setPlainText(visibleMessage("Session: " + request["scope"].toObject()["sessionId"].toString() +
-            "\nQuestion document: " + item["documentId"].toString() + " · Updated: " + item["updatedAt"].toString() +
-            "\nRequest: " + request["requestId"].toString() + " · Created: " + request["createdAt"].toString() +
-            "\nRequest document: " + request["documentId"].toString()));
         box->addWidget(body, 1);
         rows->setObjectName("originTasks");
         rows->setAccessibleName("Saved task links, not evidence of running programs");
@@ -1419,33 +1405,20 @@ public:
         rows->setHeaderLabels({"Task address", "Original pane", "Keeper"});
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-        for (const auto &value : links) {
-            const auto link = value.toObject(), target = link["target"].toObject();
-            const bool here = target["instance"].toObject()["keeper"] == keeper;
-            auto *row = new QTreeWidgetItem(rows, {"task:" + link["task"].toString(), target["pane"].toString(),
-                                                   here ? "Current" : "Earlier"});
-            row->setData(0, Qt::UserRole, link);
-        }
-        rows->setCurrentItem(nullptr);
-        rows->setVisible(!links.isEmpty());
         box->addWidget(rows, 1);
-        auto *details = new QPlainTextEdit;
         details->setObjectName("originDetails");
         details->setReadOnly(true);
         details->setTabChangesFocus(true);
         details->setAccessibleName("Selected link at review, not current placement");
         details->setPlaceholderText("These are saved return points. A link does not prove which program created the request.");
-        details->setVisible(!links.isEmpty());
         box->addWidget(details, 1);
         auto *bar = new QHBoxLayout;
         auto *close = new QPushButton("Close");
-        auto *copy = new QPushButton("Copy task address");
         copy->setObjectName("originCopy");
         inspect->setObjectName("originPreview");
         copy->setEnabled(false);
         inspect->setEnabled(false);
-        copy->setVisible(!links.isEmpty());
-        inspect->setVisible(!links.isEmpty() && bool(preview));
+        inspect->setVisible(bool(preview));
         auto *hint = choiceHint(rows);
         bar->addWidget(hint);
         bar->addStretch();
@@ -1454,13 +1427,17 @@ public:
             bar->addWidget(button);
         }
         box->addLayout(bar);
-        const auto select = [this, copy, details] {
+        const auto select = [this] {
             activation.cancel();
             const auto link = selected();
             copy->setEnabled(!link.isEmpty());
             inspect->setEnabled(!link.isEmpty());
             const auto target = link["target"].toObject();
-            details->setPlainText(link.isEmpty() ? QString() : "At review · Space: " + link["space"].toString() +
+            const auto entry = link["entry"].toObject();
+            const auto request = entry.isEmpty() ? QString() : visibleMessage(
+                "Request: " + entry["requestId"].toString() + " · Created: " + entry["createdAt"].toString() +
+                "\nDocument: " + entry["documentId"].toString() + "\n");
+            details->setPlainText(link.isEmpty() ? QString() : request + "At review · Space: " + link["space"].toString() +
                 " · Tab: " + link["tab"].toString() + "\nRun: " + target["run"].toString() +
                 " · Attempt: " + target["attempt"].toString() + "\nKeeper: " + target["instance"].toObject()["keeper"].toString() +
                 " · Occupant: " + target["occupant"].toString() + "\nLink operation: " + link["operation"].toString());
@@ -1471,11 +1448,74 @@ public:
         choice.bind(copy, hint, [this] { QApplication::clipboard()->setText("task:" + selected()["task"].toString()); });
         choice.bind(inspect, hint, [this, preview] { preview(this, selected()); });
         rows->installEventFilter(this);
-        open();
         close->setFocus();
     }
 
+    void question(const QJsonObject &result, const QString &keeper)
+    {
+        const auto request = result["request"].toObject(), item = result["question"].toObject();
+        const auto links = result["links"].toArray();
+        const auto checked = QDateTime::fromMSecsSinceEpoch(result["observedUnixMs"].toString().toLongLong());
+        status->setText((links.isEmpty() ? QString("No task linked to this request.") :
+            QString("Linked tasks: %1. Select a task to check its current location.").arg(links.size())) +
+            " Question open at " + checked.toString(Qt::ISODate) + ".");
+        body->setAccessibleName("Verified question and originating request, metadata only");
+        body->setPlainText(visibleMessage("Session: " + request["scope"].toObject()["sessionId"].toString() +
+            "\nQuestion document: " + item["documentId"].toString() + " · Updated: " + item["updatedAt"].toString() +
+            "\nRequest: " + request["requestId"].toString() + " · Created: " + request["createdAt"].toString() +
+            "\nRequest document: " + request["documentId"].toString()));
+        populate(links, keeper);
+        open();
+    }
+
+    void session(const QJsonObject &scope, const QJsonObject &instance)
+    {
+        setWindowTitle("Work · Saved tasks for this session");
+        body->setAccessibleName("Exact session for local task references");
+        body->setPlainText(visibleMessage(identity(scope)));
+        rows->setHeaderLabels({"Task address", "Original pane", "Keeper", "Request at review"});
+        status->setText("Reading local task references only. Not checking Gents or the running program…");
+        open();
+        const auto keeper = instance["keeper"].toString();
+        fetch(this, {"gents", "session-links", "--instance", instance["boot"].toString(), keeper},
+              [this, scope, keeper](const QJsonObject &data) {
+            if (data["scope"] != scope || !data["links"].isArray()) {
+                populate({}, keeper);
+                const auto issue = data["refused"].toString();
+                status->setText(issue == "limit" ? "More than 64 saved tasks. No partial list shown. Check individual task references." :
+                    issue == "storage_blocked" ? "Saved task references unavailable. Check local storage." :
+                    issue == "unsupported" ? "This node does not support session lookup. Check individual task references." :
+                    "Saved task references unavailable. Check the desk and retry.");
+                return;
+            }
+            const auto links = data["links"].toArray();
+            populate(links, keeper);
+            status->setText(links.isEmpty() ? "No saved task references for this exact session." :
+                QString("Saved tasks: %1. These are return points, not proof of activity. Select one to check its location.").arg(links.size()));
+        }, QJsonDocument(scope).toJson(QJsonDocument::Compact));
+    }
+
 private:
+    void populate(const QJsonArray &links, const QString &keeper)
+    {
+        for (const auto &value : links) {
+            const auto link = value.toObject(), target = link["target"].toObject();
+            const bool here = target["instance"].toObject()["keeper"] == keeper;
+            auto *row = new QTreeWidgetItem(rows, {"task:" + link["task"].toString(), target["pane"].toString(),
+                                                   here ? "Current" : "Earlier"});
+            if (link.contains("entry")) row->setText(3, visibleMessage(link["entry"].toObject()["requestId"].toString()));
+            row->setData(0, Qt::UserRole, link);
+        }
+        rows->setCurrentItem(nullptr);
+        rows->setVisible(!links.isEmpty());
+        details->setVisible(!links.isEmpty());
+        copy->setVisible(!links.isEmpty());
+        if (links.isEmpty()) inspect->hide();
+    }
+
+    QLabel *status = new QLabel;
+    QPlainTextEdit *body = new QPlainTextEdit, *details = new QPlainTextEdit;
+    QPushButton *copy = new QPushButton("Copy task address");
     bool eventFilter(QObject *object, QEvent *event) override
     {
         return activation.filter(object, event) || QDialog::eventFilter(object, event);
@@ -1776,7 +1816,8 @@ private:
             }
             controls();
             status->setText("Checked the selected question and request. Refresh for a new list.");
-            auto *dialog = new QuestionOrigin(this, data, guard.last(), preview);
+            auto *dialog = new SavedTasks(this, preview);
+            dialog->question(data, guard.last());
             connect(dialog, &QDialog::rejected, this, [this, entry] {
                 if (QApplication::activeModalWidget() == this && selected() == entry && originTasks->isEnabled())
                     originTasks->setFocus(Qt::OtherFocusReason);
@@ -2061,7 +2102,15 @@ public:
             button->setAutoDefault(false);
             actions->addWidget(button);
         }
-        actions->insertStretch(3);
+        if (!selected) {
+            savedTasks = new QPushButton("Saved tasks…");
+            savedTasks->setObjectName("gentsSavedTasks");
+            savedTasks->setToolTip("Find local task references for this exact session, including earlier keepers. No Gents read.");
+            savedTasks->setAutoDefault(false);
+            actions->insertWidget(3, savedTasks);
+            choice.bind(savedTasks, hint, [this, preview] { (new SavedTasks(this, preview))->session(scope, instance); });
+        }
+        actions->insertStretch(actions->count() - 1);
         if (selected) {
             for (auto *button : {inbox, queue, questions}) button->hide();
             history->setText("Choose a request…");
@@ -2147,10 +2196,12 @@ private:
         activation.cancel();
         inspect->setEnabled(list->isEnabled() && !oldSource && !stale && !scope.isEmpty());
         for (auto *button : {scopeAction, history, queue, questions}) button->setEnabled(verified);
+        const bool saved = rail && rail->contains(scope);
+        const bool local = verified || (saved && list->isEnabled());
+        if (savedTasks) savedTasks->setEnabled(local);
         if (pin) {
-            const bool saved = rail->contains(scope);
             pin->setText(saved ? "Unpin session" : "Pin session");
-            pin->setEnabled(verified || (saved && list->isEnabled()));
+            pin->setEnabled(local);
             countsChanged();
         }
     }
@@ -2344,7 +2395,7 @@ private:
     quint64 visit = 0;
     bool oldSource = false, stale = false;
     AgentRail *rail = nullptr;
-    QPushButton *pin = nullptr, *counted = nullptr;
+    QPushButton *pin = nullptr, *counted = nullptr, *savedTasks = nullptr;
     QSet<QString> activeKeys;
     static constexpr auto sourceWarning = "Gents source changed. Previous list only. Choose Read sessions and select a session again.";
     static constexpr auto staleWarning = "Previous session list for reading only. Choose Read sessions to verify the list again.";

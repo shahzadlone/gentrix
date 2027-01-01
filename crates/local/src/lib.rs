@@ -418,6 +418,7 @@ fn node_only(name: &str) -> bool {
             | "gents.runtime"
             | "gents.read"
             | "gents.link"
+            | "gents.session_links"
             | "gents.link_check"
             | "gents.request_check"
             | "gents.origin"
@@ -443,6 +444,7 @@ fn method(action: &Action) -> &'static str {
         Action::GentsRuntime {} => "gents.runtime",
         Action::GentsList {} | Action::GentsShow(_) => "gents.read",
         Action::GentsLink { .. } | Action::GentsLinked { .. } => "gents.link",
+        Action::GentsSessionLinks(_) => "gents.session_links",
         Action::GentsLinkCheck { .. } => "gents.link_check",
         Action::GentsRequestCheck(_) => "gents.request_check",
         Action::GentsOrigin(_) => "gents.origin",
@@ -1097,6 +1099,9 @@ impl Channel {
                 !supports("task.references") || !self.review_client()?
             }
             Outcome::GentsLinked(_) => !supports("gents.link") || !self.review_client()?,
+            Outcome::GentsSessionLinks { .. } => {
+                !supports("gents.session_links") || !self.review_client()?
+            }
             Outcome::SavedFolder(_) => !supports("layout.folder") || !self.review_client()?,
             Outcome::GentsReordered(_) => !supports("gents.reorder") || !self.review_client()?,
             Outcome::FileCreated(_) => !supports("files.create") || !self.review_client()?,

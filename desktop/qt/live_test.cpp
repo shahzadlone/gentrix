@@ -7505,6 +7505,7 @@ private slots:
         QVERIFY(check && !check->isEnabled());
         auto *questions = inbox->findChild<QTreeWidget *>("gentsQuestionRows");
         QTRY_COMPARE_WITH_TIMEOUT(questions->topLevelItemCount(), 1, 9000);
+        const auto scope = questions->topLevelItem(0)->data(0, Qt::UserRole).toJsonObject()["scope"].toObject();
         QTest::keyClick(questions, Qt::Key_Home);
         QTRY_VERIFY(check->isEnabled());
         QTest::keyClick(check, Qt::Key_Space);
@@ -7543,8 +7544,10 @@ private slots:
             const auto task = rows->currentItem()->text(0);
             QTest::keyClick(copy, Qt::Key_Space);
             QCOMPARE(QApplication::clipboard()->text(), task);
-            if (!capture.isEmpty() && !earlier && pane == panes[3])
-                QVERIFY(dialog->grab().save(capture + ".origin-tasks.png", "PNG"));
+            if (!capture.isEmpty() && !earlier && pane == panes[3]) {
+                const auto suffix = rows->columnCount() == 4 ? ".session-tasks.png" : ".origin-tasks.png";
+                QVERIFY(dialog->grab().save(capture + suffix, "PNG"));
+            }
             QTest::keyClick(rows, Qt::Key_Return);
             QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
             auto *query = modal()->findChild<QLineEdit *>("searchQuery");
@@ -7596,6 +7599,49 @@ private slots:
         auto *moved = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
         QTRY_VERIFY(moved->hasFocus());
         QVERIFY(!moved->testAttribute(Qt::WA_InputMethodEnabled));
+        back->click();
+        QTRY_VERIFY(terminal->hasFocus() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        // The same session has several saved returns. A pin never chooses
+        // one implicitly, even though only one of the three can jump.
+        auto *rail = desk->findChild<AgentRail *>();
+        QVERIFY(rail->toggle(scope, scope["sessionId"].toString()));
+        auto *pins = desk->findChild<QListWidget *>("agentPins");
+        QTRY_VERIFY(pins->isVisible());
+        pins->setFocus();
+        QTest::keyClick(pins, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsWork");
+        auto *saved = modal()->findChild<QPushButton *>("gentsSavedTasks");
+        QTRY_VERIFY_WITH_TIMEOUT(saved && saved->isEnabled(), 9000);
+        saved->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsOrigin");
+        dialog = modal();
+        rows = dialog->findChild<QTreeWidget *>("originTasks");
+        copy = dialog->findChild<QPushButton *>("originCopy");
+        QTRY_COMPARE(rows->topLevelItemCount(), 3);
+        QVERIFY(!rows->currentItem() && !copy->isEnabled());
+        for (int i = 0; i < 3; ++i) {
+            auto *row = rows->topLevelItem(i);
+            rows->setCurrentItem(row);
+            const auto entry = row->data(0, Qt::UserRole).toJsonObject()["entry"].toObject();
+            QCOMPARE(entry["scope"].toObject(), scope);
+            QCOMPARE(row->text(3), entry["requestId"].toString());
+            QVERIFY(dialog->findChild<QPlainTextEdit *>("originDetails")->toPlainText().contains(panes[7]));
+        }
+        choose(panes[5]);
+        QTRY_VERIFY(preview().contains("Pane removed") && !modal()->findChild<QPushButton *>("searchJump")->isEnabled());
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        choose(panes[4]);
+        QTRY_VERIFY(preview().contains("Parked") && !modal()->findChild<QPushButton *>("searchJump")->isEnabled());
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        choose(panes[3]);
+        QTRY_VERIFY(preview().contains("Moved") && preview().contains(panes[3]));
+        QTest::keyClick(modal()->findChild<QLineEdit *>("searchQuery"), Qt::Key_Return);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(back->isEnabled() && desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>()->hasFocus());
         back->click();
         QTRY_VERIFY(terminal->hasFocus() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
         QTest::keyClicks(terminal, "-draft > origin-proof");
@@ -8617,6 +8663,17 @@ private slots:
         QVERIFY(details->toPlainText().contains(previous["installation"].toString()));
         QVERIFY(!details->toPlainText().contains(current["installation"].toString()));
         QVERIFY(work->findChild<QLabel *>("gentsStatus")->text().contains("No replacement"));
+        auto *local = work->findChild<QPushButton *>("gentsSavedTasks");
+        QVERIFY(local && local->isEnabled());
+        local->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsOrigin");
+        auto *lookup = holdClient(qApp, "gents");
+        QVERIFY(lookup);
+        QCOMPARE(lookup->arguments(), (QStringList{"gents", "session-links", "--instance", owner["boot"].toString(), owner["keeper"].toString()}));
+        QTRY_VERIFY(modal()->findChild<QLabel *>("originStatus")->text().contains("No saved task references"));
+        QVERIFY(modal()->findChild<QPlainTextEdit *>("originRequest")->toPlainText().contains(previous["installation"].toString()));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), work);
         list->click();
         QTRY_VERIFY_WITH_TIMEOUT(list->isEnabled(), 9000);
         QVERIFY(!rows->currentItem() && !pin->isEnabled());

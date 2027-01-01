@@ -399,6 +399,14 @@ class Gents(runtime.LocalDesk):
             row, = json.loads(self.cli('gents', 'updates', json.dumps(scope)))['requests']
             return dict(scope=scope, requestId=row['requestId'], createdAt=row['createdAt'], documentId=row['update']['documentId'])
         x, y = map(entry, names)
+        def session_links(scope, failure=None):
+            return json.loads(self.cli('gents', 'session-links', *guard, data=json.dumps(scope).encode(), failure=failure))
+        raw = json.dumps(x['scope']).encode()
+        self.cli('gents', 'session-links', data=raw, failure='Gentrix')
+        self.cli('gents', 'session-links', *guard, data=raw.ljust(8193), failure='Gentrix')
+        self.cli('gents', 'session-links', *guard, data=json.dumps(x).encode(), failure='Gentrix')
+        self.assertEqual(session_links(dict(x['scope'], installation='bad'), 'Invalid'), {'refused': 'invalid'})
+        self.assertEqual(session_links(x['scope']), dict(scope=x['scope'], links=[]))
         def address(location):
             return 'task:' + location['task'], '--target', json.dumps(location['target'])
         def review(location, key, failure=None):
@@ -451,6 +459,14 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('inspect', second['request']['operation'])), {'gents_linked':second['request']})
         self.assertEqual(linked(a), plan['request'])
         self.assertEqual(linked(b), second['request'])
+        for field, replacement in [('installation', '0' * 64), ('nodeDid', 'did:key:zother'),
+                                   ('requesterDid', 'did:key:zother'), ('agentDid', 'did:key:zother'),
+                                   ('sessionId', 'other'), ('createdAt', 'other')]:
+            changed = dict(x['scope'], **{field: replacement})
+            self.assertEqual(session_links(changed), dict(scope=changed, links=[]))
+        for record in (plan['request'], second['request']):
+            scope = record['entry']['scope']
+            self.assertEqual(session_links(scope), dict(scope=scope, links=[record]))
         linked(dict(a, target=b['target']), 'Stale')
         linked(unlinked, 'Missing')
         def check(location, failure=None):
@@ -502,6 +518,7 @@ class Gents(runtime.LocalDesk):
         desk.rename(self.root / 'unmounted')
         self.keeper = self.service('gentrix-keeper')
         self.node = self.service('gentrix-node')
+        self.cli('gents', 'session-links', *guard, data=raw, failure='Stale')
         guard = current()
         checkpoint = json.loads(self.cli('desk'))['interrupted']
         raw = Events.connect(self, ['layout.interrupted', 'layout.references'])
@@ -517,6 +534,8 @@ class Gents(runtime.LocalDesk):
         check(a, 'RuntimeUnavailable')
         for location, expected in [(a, plan['request']), (b, second['request'])]:
             self.assertEqual(linked(location), expected)
+            scope = expected['entry']['scope']
+            self.assertEqual(session_links(scope), dict(scope=scope, links=[expected]))
             tab = next(t for t in checkpoint['layout']['tabs'] if t['id'] == location['tab'])
             self.assertEqual(tab['space'], dest)
             self.assertEqual(tab['root'], location['target'])
@@ -1233,7 +1252,7 @@ class Gents(runtime.LocalDesk):
                                             links=sorted(links, key=lambda link: link['operation'])))
             self.assertEqual(self.cli('journal'), before)
             return seen
-        self.link_task(places[0], key(later['request_id']), guard)
+        later_link = self.link_task(places[0], key(later['request_id']), guard)
         origin()
         links.append(self.link_task(places[1], original, guard))
         origin()
@@ -1286,6 +1305,11 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('list')), [])
         runtime.stop(self.server)
         self.assertEqual(origin(failure='RuntimeUnavailable'), {'refused': 'runtime_unavailable'})
+        saved = json.loads(self.cli('gents', 'session-links', *guard, data=json.dumps(route['scope']).encode()))
+        self.assertEqual(saved['scope'], route['scope'])
+        self.assertEqual([row['operation'] for row in saved['links']], sorted(l['operation'] for l in [*links, later_link]))
+        for row in saved['links']:
+            self.assertEqual(row['entry'], key(later['request_id']) if row['task'] == later_link['task'] else original)
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
     def test_question_task_preview_follows_only_the_exact_occupant_and_returns_to_draft(self):

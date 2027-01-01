@@ -15,6 +15,33 @@ fn refusal(result: Outcome) -> io::Result<()> {
     }
 }
 
+pub(super) fn session_links(client: &mut Client) -> io::Result<()> {
+    if !client.supports("gents.session_links") {
+        return print_outcome(Outcome::Refused(Refusal::Unsupported));
+    }
+    let key: GentsScope = gents::input(gents::KEY_LIMIT)?;
+    match client.request(Action::GentsSessionLinks(Box::new(key.clone())))? {
+        Outcome::GentsSessionLinks { scope, links }
+            if *scope == key
+                && links.len() <= usize::from(GENTS_REQUEST_LIMIT)
+                && links
+                    .iter()
+                    .all(|link| link.entry.scope == key && link.entry.document_id.is_some())
+                && links
+                    .windows(2)
+                    .all(|pair| pair[0].operation < pair[1].operation) =>
+        {
+            #[derive(serde::Serialize)]
+            struct Report {
+                scope: Box<GentsScope>,
+                links: Vec<GentsLink>,
+            }
+            print_private(&Report { scope, links })
+        }
+        result => refusal(result),
+    }
+}
+
 pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
     let method = if args.first().is_some_and(|verb| verb == "link-check") {
         "gents.link_check"

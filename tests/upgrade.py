@@ -49,6 +49,8 @@ class Upgrade(runtime.LocalDesk):
         self.cli('recovery-find', 'pane:' + pane, '--instance', original['boot'], original['keeper'], failure='Unsupported')
         self.cli('terminal', pane, 'reset', failure='unavailable on this host')
         self.assertEqual(json.loads(self.cli('gents', 'adapter', failure='Unsupported')), {'refused': 'unsupported'})
+        self.assertEqual(json.loads(self.cli('gents', 'session-links', '--instance', original['boot'], original['keeper'],
+                                            failure='Unsupported')), {'refused': 'unsupported'})
         self.assertEqual(json.loads(self.cli('gents', 'runtime', failure='Unsupported')), {'refused': 'unsupported'})
         self.assertEqual(json.loads(self.cli('gents', 'search-linked', '--instance', original['boot'], original['keeper'],
                                             data=b'preserved', failure='Unsupported')), {'refused': 'unsupported'})
@@ -74,6 +76,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertIn('gents.requests', names)
         self.assertIn('gents.updates', names)
         self.assertIn('gents.link_check', names)
+        self.assertIn('gents.session_links', names)
         self.assertIn('gents.origin', names)
         self.assertIn('gents.message', names)
         self.assertIn('gents.reply', names)

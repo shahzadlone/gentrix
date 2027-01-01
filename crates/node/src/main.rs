@@ -115,6 +115,7 @@ enum Transaction {
     Linked(TaskId, Target, history_link::Kind),
     References(TaskId, Target, Option<ProjectId>),
     Origin(Box<GentsOrigin>),
+    SessionLinks(Box<GentsScope>),
     FileCreate(OperationId, [u8; 32], ProjectId, NativePhase),
     Journal,
     Pending,
@@ -519,6 +520,7 @@ fn transact(
             history_link::get(storage, instance, task, target, kind)
         }
         Transaction::Origin(origin) => history_link::origins(storage, instance, origin),
+        Transaction::SessionLinks(scope) => history_link::session_links(storage, instance, scope),
         Transaction::Inspect(op) => lookup(&mut storage.db, instance, op, None),
         Transaction::Publish(operation, intent, outcome, layout) => {
             // Inspect can finish a pending reservation as well as read a
@@ -769,6 +771,12 @@ impl Writer {
                     _ => return Err(Refusal::Stale),
                 };
                 return catalog_only(Transaction::References(task, target, location.project));
+            }
+            Action::GentsSessionLinks(scope) => {
+                if !gents::valid_scope(&scope) {
+                    return Err(Refusal::Invalid);
+                }
+                return catalog_only(Transaction::SessionLinks(scope));
             }
             Action::GentsLinked { task, target } => {
                 return catalog_only(Transaction::Linked(task, target, history_link::Kind::Gents));
@@ -1137,6 +1145,7 @@ fn main() -> io::Result<()> {
                     | Action::TaskReferences { .. }
                     | Action::GentsLinkCheck { .. }
                     | Action::GentsOrigin(_)
+                    | Action::GentsSessionLinks(_)
                     | Action::EarlierLayouts {}
                     | Action::EarlierLayout { .. }
                     | Action::EarlierEvidence(_)
