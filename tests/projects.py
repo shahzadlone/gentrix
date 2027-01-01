@@ -2374,6 +2374,31 @@ done
             observe(path, error='Stale', raw=json.dumps(dict(pinned, root=stale)).encode())
         observe(path, error='Stale', raw=json.dumps(dict(pinned, root=str(self.root), path='missing')).encode())
         self.assertEqual(file.stat().st_atime_ns, 123000000000)
+        restored = self.root / 'separate private copy'
+        restored.mkdir()
+        copy = restored / file.name
+        copy.write_bytes(body)
+        os.utime(copy, ns=(111000000000, 7890123456789))
+        pair = dict(path=path, root=str(folder), copy=str(copy))
+        def compare(error=None, **changes):
+            return observe(path, error=error, raw=json.dumps(dict(pair, **changes)).encode())
+        other = dict(bytes=str(len(body)), modifiedUnixMs='7890123', sha256=reference)
+        self.assertEqual(compare(), dict(expected, copy=other))
+        self.assertEqual((file.stat().st_atime_ns, copy.stat().st_atime_ns), (123000000000, 111000000000))
+        copy.write_bytes(body[::-1])
+        os.utime(copy, ns=(111000000000, 1200123456789))
+        other.update(modifiedUnixMs='1200123', sha256=hashlib.sha256(body[::-1]).hexdigest())
+        self.assertEqual(compare(), dict(expected, matches=False, copy=other))
+        compare('Invalid', sha256=reference)
+        observe(path, error='Invalid', raw=json.dumps(dict(path=path, copy=str(copy))).encode())
+        for bad in (None, '', 'other', '/', '/a//b', '/a/./b', '/a/../b', '/a/\u200e', '/a/\n'):
+            compare('Invalid', copy=bad)
+        compare('Conflict', copy=str(file))
+        compare('Missing', copy=str(restored / 'absent'))
+        compare('Stale', root=str(restored))
+        (self.root / 'redirect').symlink_to(restored)
+        for entry in (sub / 'alias', sub / 'hard', sub / 'fifo', sub, self.root / 'redirect' / copy.name):
+            compare('Denied', copy=str(entry))
         self.assertEqual(observe(path), dict(expected, matches=None))
         self.assertEqual(observe(path, '0' * 64), dict(expected, matches=False))
         file.write_bytes(bytes(reversed(body)))
@@ -2384,6 +2409,7 @@ done
         with large.open('ab') as out:
             out.write(b'x')
         observe('sub/large', error='Exhausted')
+        compare('Exhausted', copy=str(large))
         observe('sub/absent', error='Missing')
         for entry in ('sub/alias', 'sub/hard', 'outside/secret', 'sub/fifo', 'sub'):
             observe(entry, error='Denied')

@@ -1,10 +1,10 @@
-//! One explicitly named file, never a directory scan or an invocation of a
-//! repository tool. The path, file and reference digest stay on this client.
+//! One project file and, only on request, an independent copy. Neither
+//! filenames nor contents nor reference digests leave the client.
 use super::*;
 use crate::project_file::Regular;
 use gentrix_local::project;
 use serde::{Deserialize, Serialize};
-use std::{ffi::CString, time::UNIX_EPOCH};
+use std::{ffi::CString, os::unix::fs::MetadataExt, time::UNIX_EPOCH};
 
 const MAX_REQUEST: u64 = 32 << 10;
 const MAX_FILE: u64 = 16 << 20;
@@ -14,16 +14,18 @@ const MAX_FILE: u64 = 16 << 20;
 struct Input {
     path: String,
     sha256: Option<String>,
-    #[serde(default, deserialize_with = "selected_root")]
+    #[serde(default, deserialize_with = "absolute")]
     root: Option<String>,
+    #[serde(default, deserialize_with = "absolute")]
+    copy: Option<String>,
 }
 
 // A missing pin means a direct check by project ID. Never treat an explicit
 // null or empty path as permission to follow a repaired project elsewhere.
-fn selected_root<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+fn absolute<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     let path = String::deserialize(d)?;
     if !path.starts_with('/') || path.len() >= 4096 {
-        return Err(serde::de::Error::custom("invalid project root"));
+        return Err(serde::de::Error::custom("invalid absolute path"));
     }
     Ok(Some(path))
 }
@@ -31,16 +33,35 @@ fn selected_root<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String
 pub(super) struct Check {
     path: CString,
     root: Option<String>,
-    expected: Option<String>,
+    reference: Option<Reference>,
+}
+
+enum Reference {
+    Digest(String),
+    Copy { parent: String, name: CString },
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Observation {
+struct Sample {
     bytes: Revision,
     modified_unix_ms: Option<Revision>,
     sha256: String,
+}
+
+#[derive(Serialize)]
+pub(super) struct Observation {
+    #[serde(flatten)]
+    project: Sample,
     matches: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    copy: Option<Sample>,
+}
+
+fn relative(path: &str) -> bool {
+    path.len() < 4096
+        && !path.split('/').any(|s| matches!(s, "" | "." | ".."))
+        && !path.chars().any(project::files::display_control)
 }
 
 pub(super) fn request() -> Result<Check, Refusal> {
@@ -55,21 +76,33 @@ pub(super) fn request() -> Result<Check, Refusal> {
     if body.trim_ascii_start().first() != Some(&b'{') {
         return Err(Refusal::Invalid);
     }
-    let Input { path, sha256, root } =
-        serde_json::from_slice(&body).map_err(|_| Refusal::Invalid)?;
-    if path.len() >= 4096
-        || path.split('/').any(|s| matches!(s, "" | "." | ".."))
-        || path.chars().any(project::files::display_control)
-        || sha256
-            .as_ref()
-            .is_some_and(|s| s.len() != 64 || !s.bytes().all(|v| v.is_ascii_hexdigit()))
-    {
+    let Input {
+        path,
+        sha256,
+        root,
+        copy,
+    } = serde_json::from_slice(&body).map_err(|_| Refusal::Invalid)?;
+    if !relative(&path) {
         return Err(Refusal::Invalid);
     }
+    let reference = match (sha256, copy) {
+        (None, None) => None,
+        (Some(hex), None) if hex.len() == 64 && hex.bytes().all(|v| v.is_ascii_hexdigit()) => {
+            Some(Reference::Digest(hex))
+        }
+        (None, Some(path)) if root.is_some() && relative(&path[1..]) => {
+            let (parent, name) = path.rsplit_once('/').ok_or(Refusal::Invalid)?;
+            Some(Reference::Copy {
+                parent: if parent.is_empty() { "/" } else { parent }.to_owned(),
+                name: CString::new(name).map_err(|_| Refusal::Invalid)?,
+            })
+        }
+        _ => return Err(Refusal::Invalid),
+    };
     Ok(Check {
         path: CString::new(path).map_err(|_| Refusal::Invalid)?,
         root,
-        expected: sha256,
+        reference,
     })
 }
 
@@ -80,6 +113,50 @@ impl Check {
         }
         let root = project::pin(project).map_err(|_| Refusal::Stale)?;
         let target = Regular::pin(&root, &self.path)?;
+        let (sample, matches, copy) = match &self.reference {
+            Some(Reference::Copy { parent, name }) => {
+                let (folder, identity) = project::review(parent.clone())?;
+                if folder.root != *parent {
+                    return Err(Refusal::Denied);
+                }
+                let directory = project::pin_directory(parent, identity)?;
+                let other = Regular::pin(&directory, name)?;
+                if target.before.dev() == other.before.dev()
+                    && target.before.ino() == other.before.ino()
+                {
+                    return Err(Refusal::Conflict);
+                }
+                // Pin both names before the first byte and verify both after
+                // the last. Equal mtimes are neither required nor sufficient.
+                let sample = Sample::read(&target)?;
+                let copy = Sample::read(&other)?;
+                other.verify(
+                    &project::pin_directory(parent, identity).map_err(|_| Refusal::Stale)?,
+                )?;
+                let matches = sample.sha256 == copy.sha256;
+                (sample, Some(matches), Some(copy))
+            }
+            reference => {
+                let sample = Sample::read(&target)?;
+                let matches = if let Some(Reference::Digest(hex)) = reference {
+                    Some(hex.eq_ignore_ascii_case(&sample.sha256))
+                } else {
+                    None
+                };
+                (sample, matches, None)
+            }
+        };
+        target.verify(&project::pin(project).map_err(|_| Refusal::Stale)?)?;
+        Ok(Observation {
+            project: sample,
+            matches,
+            copy,
+        })
+    }
+}
+
+impl Sample {
+    fn read(target: &Regular<'_>) -> Result<Self, Refusal> {
         let before = &target.before;
         if before.len() > MAX_FILE {
             return Err(Refusal::Exhausted);
@@ -98,9 +175,7 @@ impl Check {
         if data.limit() != 1 {
             return Err(Refusal::Stale);
         }
-        target.verify(&project::pin(project).map_err(|_| Refusal::Stale)?)?;
-        let sha256 = format!("{:x}", digest.finalize());
-        Ok(Observation {
+        Ok(Self {
             bytes: Revision(before.len()),
             modified_unix_ms: before
                 .modified()
@@ -108,11 +183,7 @@ impl Check {
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .and_then(|d| u64::try_from(d.as_millis()).ok())
                 .map(Revision),
-            matches: self
-                .expected
-                .as_ref()
-                .map(|expected| expected.eq_ignore_ascii_case(&sha256)),
-            sha256,
+            sha256: format!("{:x}", digest.finalize()),
         })
     }
 }

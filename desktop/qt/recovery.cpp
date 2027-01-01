@@ -477,8 +477,8 @@ public:
         scope->setTextFormat(Qt::PlainText);
         scope->setWordWrap(true);
         box->addWidget(scope);
-        auto *note = new QLabel("Reads one regular file locally, up to 16 MiB. No links, folder scan, storage or upload. "
-                                "A matching digest does not verify a backup or the rest of the project.");
+        auto *note = new QLabel("Reads only the named files locally, up to 16 MiB each. No links, folder scan, storage or upload. "
+                                "A match does not establish backup freshness or verify a restore.");
         note->setWordWrap(true);
         box->addWidget(note);
         auto field = [&](QLineEdit *edit, const QString &name, const QString &title) {
@@ -488,14 +488,25 @@ public:
             label->setBuddy(edit);
             box->addWidget(label);
             box->addWidget(edit);
-            connect(edit, &QLineEdit::textChanged, this, [this] {
-                activation.cancel();
-                result->clear();
-                inspect->setEnabled(!path->text().isEmpty());
-            });
+            connect(edit, &QLineEdit::textChanged, this, &FileCheck::reset);
         };
         field(path, "recoveryFilePath", "Path relative to this project");
         field(expected, "recoveryFileExpected", "Expected SHA-256 from a trusted copy (optional)");
+        compare->setObjectName("recoveryCompareCopy");
+        box->addWidget(compare);
+        copy->setObjectName("recoveryCopyPath");
+        copy->setAccessibleName("Absolute path to the separate local file");
+        copy->setPlaceholderText("/absolute/path/to/separate/file");
+        copy->hide();
+        box->addWidget(copy);
+        connect(copy, &QLineEdit::textChanged, this, &FileCheck::reset);
+        connect(compare, &QCheckBox::toggled, this, [this](bool enabled) {
+            expected->setEnabled(!enabled);
+            copy->setVisible(enabled);
+            inspect->setText(enabled ? "Compare files" : "Check file");
+            reset();
+            if (enabled) copy->setFocus();
+        });
         result->setObjectName("recoveryFileResult");
         result->setAccessibleName("Local file observation");
         result->setReadOnly(true);
@@ -517,26 +528,54 @@ public:
         path->setFocus();
     }
 private:
+    void reset()
+    {
+        activation.cancel();
+        result->clear();
+        inspect->setEnabled(!path->text().isEmpty() && (!compare->isChecked() || !copy->text().isEmpty()));
+    }
+
+    static QString facts(const QJsonObject &file)
+    {
+        bool ok;
+        const auto ms = file["modifiedUnixMs"].toString().toLongLong(&ok);
+        const auto date = ok ? QDateTime::fromMSecsSinceEpoch(ms).toUTC().toString(Qt::ISODateWithMs) : QString();
+        return file["bytes"].toString() + " bytes · Modified: " + (date.isEmpty() ? "unknown" : date) +
+               "\nSHA-256: " + file["sha256"].toString();
+    }
+
     void read()
     {
         inspect->setEnabled(false);
         path->setReadOnly(true);
         expected->setReadOnly(true);
-        result->setPlainText("Checking the saved task, project and selected file…");
+        compare->setEnabled(false);
+        copy->setReadOnly(true);
+        result->setPlainText("Checking the saved task, project and selected files…");
         QJsonObject request{{"path", path->text()}, {"root", root}};
-        if (!expected->text().isEmpty())
+        if (compare->isChecked())
+            request["copy"] = copy->text();
+        else if (!expected->text().isEmpty())
             request["sha256"] = expected->text();
         const auto args = evidenceCommand(instance, record["key"].toObject(), earlier, record["project"].toString());
         fetch(this, args, [this](const QJsonObject &data) {
             path->setReadOnly(false);
             expected->setReadOnly(false);
+            copy->setReadOnly(false);
+            compare->setEnabled(true);
             inspect->setEnabled(true);
             const auto file = data["file"].toObject();
-            const auto digest = file["sha256"].toString();
-            if (data["instance"] != instance || data["evidence"] != record || digest.size() != 64 ||
-                !file["bytes"].isString() || (!expected->text().isEmpty() && !file["matches"].isBool())) {
+            const bool paired = compare->isChecked();
+            const auto other = file["copy"].toObject();
+            const auto complete = [](const QJsonObject &item) {
+                return item["sha256"].toString().size() == 64 && item["bytes"].isString();
+            };
+            if (data["instance"] != instance || data["evidence"] != record || !complete(file) ||
+                (paired && !complete(other)) || ((paired || !expected->text().isEmpty()) && !file["matches"].isBool())) {
                 const auto reason = data["refused"].toString();
-                result->setPlainText(reason == "missing" ? "File not found under this project." :
+                result->setPlainText(reason == "missing" ? (paired ? "File not found. Check both paths." : "File not found under this project.") :
+                    reason == "conflict" ? "These paths name the same file. Choose a separate copy." :
+                    reason == "invalid" && paired ? "Enter a project-relative path and an absolute copy path without dot components." :
                     reason == "invalid" ? "Enter a relative path without dot components and, if supplied, 64 hexadecimal digits." :
                     reason == "exhausted" ? "File or request too large. File limit: 16 MiB." :
                     reason == "denied" ? "Cannot read this path. Check permissions, links, mount boundaries and file type." :
@@ -544,19 +583,22 @@ private:
                     "File observation unavailable. No comparison made.");
                 return;
             }
-            const auto comparison = expected->text().isEmpty() ? "No reference digest supplied." :
-                file["matches"].toBool() ? "File matches the supplied SHA-256." : "File differs from the supplied SHA-256.";
-            bool ok;
-            const auto ms = file["modifiedUnixMs"].toString().toLongLong(&ok);
-            const auto date = ok ? QDateTime::fromMSecsSinceEpoch(ms).toUTC().toString(Qt::ISODateWithMs) : QString();
-            result->setPlainText(QString(comparison) + "\n" + file["bytes"].toString() + " bytes · Modified: " +
-                (date.isEmpty() ? "unknown" : date) + "\nSHA-256: " + digest);
+            const bool same = file["matches"].toBool();
+            const QString comparison = paired ? (same ? "Files match by SHA-256." : "Files differ by SHA-256.") :
+                expected->text().isEmpty() ? "No reference digest supplied." :
+                same ? "File matches the supplied SHA-256." : "File differs from the supplied SHA-256.";
+            auto text = comparison + "\nChecked: " + QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) +
+                        "\nProject file · " + facts(file);
+            if (paired) text += "\nSeparate copy · " + facts(other);
+            result->setPlainText(text);
         }, QJsonDocument(request).toJson(QJsonDocument::Compact));
     }
     const QJsonObject instance, record;
     const QString root;
     const bool earlier;
     QLineEdit *path = new QLineEdit, *expected = new QLineEdit;
+    QCheckBox *compare = new QCheckBox("Compare with a separate local file instead");
+    QLineEdit *copy = new QLineEdit;
     QPlainTextEdit *result = new QPlainTextEdit;
     QPushButton *inspect = new QPushButton("Check file");
     ButtonActivation activation{this};

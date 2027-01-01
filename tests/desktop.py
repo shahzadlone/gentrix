@@ -984,6 +984,8 @@ class Desktop(runtime.LocalDesk):
         root.mkdir()
         path = root / 'file.bin'
         path.write_bytes(b'private bytes\0\xff')
+        (self.root / 'restored file').write_bytes(path.read_bytes())
+        (self.root / 'another file').write_bytes(b'other content')
         setup = root / '.envrc'
         setup.write_text('touch unexpected\n')
         setup.chmod(0o755)
@@ -1013,6 +1015,8 @@ class Desktop(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('list')), [])
         self.assertFalse((self.root / 'original/unexpected').exists())
         self.assertEqual((self.root / 'original/file.bin').read_bytes(), b'private bytes\0\xff')
+        self.assertEqual((self.root / 'restored file').read_bytes(), b'private bytes\0\xff')
+        self.assertEqual((self.root / 'another file').read_bytes(), b'other content')
 
     def test_interrupted_layout_survives_refresh_and_live_edit(self):
         self.interrupted_layout(False)
