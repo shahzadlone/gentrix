@@ -780,6 +780,11 @@ x = bytearray(40 * 1024 * 1024)
         event, = json.loads(self.cli('events', '--after', snap['resume'], '--wait', '3000'))['events']
         last = event['activity']['program']
         self.assertEqual((last['exit'], last['eof']), (22, True))
+        target = last['target']
+        owner = target['instance']
+        task = json.loads(self.cli('address', pane))['task']
+        self.cli('task-state', 'none', '--instance', owner['boot'], owner['keeper'],
+                 data=json.dumps(dict(task=task, target=target, state='settled')).encode(), failure='Denied')
         answer = self.cli('wait-output', '--observe', pane, '0', '--after', mark, failure='Offline')
         self.assertEqual(json.loads(answer), {'refused': 'offline'})
         self.assertIn('ownerLoss', last)

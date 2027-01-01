@@ -36,6 +36,10 @@ pub(super) const CLONES: Kind = Kind {
     name: "project-clones",
     limit: 48 << 10,
 };
+pub(super) const DISPOSITION: Kind = Kind {
+    name: "task-disposition",
+    limit: 64 << 10,
+};
 pub(super) const ORGANIZATION: Kind = Kind {
     name: "project-organization",
     limit: 128 << 10,

@@ -21263,7 +21263,7 @@ private slots:
         QTest::keyClick(rows, Qt::Key_F5);
         int torn = 0;
         for (auto *reader : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly)) {
-            if (reader->arguments().mid(0, 2) == QStringList{"events", "--instance"} && reader->state() != QProcess::NotRunning) {
+            if (reader->arguments().mid(0, 2) == QStringList{"events", "--personal"} && reader->state() != QProcess::NotRunning) {
                 reader->closeReadChannel(QProcess::StandardOutput);
                 ++torn;
             }
@@ -22132,6 +22132,88 @@ private slots:
         restore->click();
         show->click();
         QVERIFY(!show->isEnabled() && !row(2)->isHidden() && row(2)->text(6).isEmpty());
+        auto *scope = dialog->findChild<QComboBox *>("activityScope");
+        auto *put = dialog->findChild<QPushButton *>("activityPutAway");
+        auto *jump = dialog->findChild<QPushButton *>("activityJump");
+        rows->setCurrentItem(row(1));
+        QVERIFY(!put->isEnabled());
+        rows->setCurrentItem(row(3));
+        QVERIFY(put->isEnabled());
+        put->click();
+        auto *review = modal();
+        QVERIFY(review && review->objectName() == "taskDisposition");
+        auto *choice = review->findChild<QComboBox *>("dispositionChoice");
+        auto *apply = review->findChild<QPushButton *>("dispositionApply");
+        QVERIFY(review->findChild<QPlainTextEdit *>("dispositionEvidence")->toPlainText().contains(panes[3]));
+        QTest::mousePress(apply, Qt::LeftButton);
+        choice->setCurrentIndex(choice->findData("archived"));
+        choice->setCurrentIndex(choice->findData("settled"));
+        QTest::mouseRelease(apply, Qt::LeftButton);
+        QCOMPARE(modal(), review);
+        if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".task-put-away.png", "PNG"));
+        apply->click();
+        QTRY_VERIFY(modal() == dialog && refresh->isEnabled());
+        QVERIFY(row(3)->isHidden() && !rows->currentItem() && !jump->isEnabled());
+        QVERIFY(!show->isEnabled() && !undo->isEnabled());
+        query->setText("Exited (17)");
+        QCOMPARE(rows->currentItem(), row(3));
+        QCOMPARE(row(3)->text(7), "Settled");
+        query->clear();
+        scope->setCurrentIndex(scope->findData("settled"));
+        QCOMPARE(rows->currentItem(), row(3));
+        put->click();
+        review = modal();
+        choice = review->findChild<QComboBox *>("dispositionChoice");
+        choice->setCurrentIndex(choice->findData("archived"));
+        review->findChild<QPushButton *>("dispositionApply")->click();
+        QTRY_VERIFY(modal() == dialog && refresh->isEnabled());
+        QVERIFY(row(3)->isHidden() && !rows->currentItem());
+        scope->setCurrentIndex(scope->findData("active"));
+        query->setText("Exited (17)");
+        QVERIFY(!rows->currentItem());
+        query->clear();
+        scope->setCurrentIndex(scope->findData("archived"));
+        QCOMPARE(rows->currentItem(), row(3));
+        QCOMPARE(row(3)->text(7), "Archived");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".task-archived.png", "PNG"));
+        put->click();
+        review = modal();
+        choice = review->findChild<QComboBox *>("dispositionChoice");
+        QCOMPARE(choice->currentData().toString(), "active");
+        review->findChild<QPushButton *>("dispositionApply")->click();
+        QTRY_VERIFY(modal() == dialog && refresh->isEnabled());
+        scope->setCurrentIndex(scope->findData("active"));
+        QVERIFY(!row(3)->isHidden() && row(3)->text(7).isEmpty());
+        rows->setCurrentItem(row(3));
+        put->click();
+        review = modal();
+        QProcess peerEdit;
+        const auto cli = QCoreApplication::applicationDirPath() + "/gentrix";
+        peerEdit.start(cli, {"events", "--personal"});
+        QVERIFY(peerEdit.waitForFinished(3000) && !peerEdit.exitCode());
+        const auto snapshot = QJsonDocument::fromJson(peerEdit.readAllStandardOutput()).object();
+        const auto book = snapshot["disposition"].toObject();
+        const auto live = snapshot["snapshot"].toObject();
+        const auto layout = live["layout"].toObject();
+        const auto owner = layout["instance"].toObject();
+        QString run;
+        for (const auto &task : layout["tasks"].toArray())
+            if (task.toObject()["task"] == panes[2]) run = task.toObject()["run"].toString();
+        QJsonObject target;
+        for (const auto &program : live["programs"].toArray()) {
+            const auto address = program.toObject()["target"].toObject();
+            if (address["run"] == run) target = address;
+        }
+        peerEdit.start(cli, {"task-state", book["revision"].toString(), "--instance", owner["boot"].toString(), owner["keeper"].toString()});
+        peerEdit.write(QJsonDocument(QJsonObject{{"task", panes[2]}, {"target", target}, {"state", "settled"}}).toJson());
+        peerEdit.closeWriteChannel();
+        QVERIFY(peerEdit.waitForFinished(3000) && !peerEdit.exitCode());
+        review->findChild<QPushButton *>("dispositionApply")->click();
+        QTRY_VERIFY(modal() == dialog && refresh->isEnabled());
+        QVERIFY(dialog->findChild<QLabel *>("activityCounts")->text().contains("Nothing overwritten"));
+        QVERIFY(!put->isEnabled() && !jump->isEnabled() && !clear->isEnabled());
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled() && row(2)->isHidden() && !row(3)->isHidden());
         QTest::keyClick(dialog, Qt::Key_Escape);
         QTRY_VERIFY(!modal());
     }
@@ -22180,6 +22262,7 @@ private slots:
         QCOMPARE(rows->currentItem()->text(1), "Still open");
         auto *clearDrained = dialog->findChild<QPushButton *>("activityClear");
         QVERIFY(!clearDrained->isEnabled());
+        QVERIFY(!dialog->findChild<QPushButton *>("activityPutAway")->isEnabled());
         select(5);
         QCOMPARE(rows->currentItem()->text(0), "Signal 15");
         QCOMPARE(rows->currentItem()->text(1), "Drained");

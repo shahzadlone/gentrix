@@ -3446,6 +3446,8 @@ with open('gate') as f:
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
         self.assertEqual([self.status(p)['grants'] for p in panes[1:]], grants)
         self.assertEqual([self.cli('capture', p) for p in panes[1:]], ['kept-0', 'kept-17', 'kept-9'])
+        book = json.loads(self.cli('events', '--personal'))['disposition']
+        self.assertEqual(book['v1'], {ids[1]: dict(state='settled', target=self.status(panes[1])['target'])})
 
     def test_activity_uses_program_evidence_and_refresh_fences_the_selection(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
@@ -3478,6 +3480,10 @@ with open("release") as gate:
 ''')
         receipt = json.loads(self.cli('wait', left, '3', '--exit'))
         self.assertEqual((receipt['exit'], receipt['eof']), (17, False))
+        target = receipt['target']
+        owner = target['instance']
+        self.cli('task-state', 'none', '--instance', owner['boot'], owner['keeper'],
+                 data=json.dumps(dict(task=json.loads(self.cli('address', left))['task'], target=target, state='settled')).encode(), failure='Denied')
         held = self.cli('open', '--space', space, '--', '/bin/cat')
         held_tab = json.loads(self.cli('address', held))['tab']
         self.cli('park', held_tab, '1', 'unlimited')

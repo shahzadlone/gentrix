@@ -131,6 +131,7 @@ pub(crate) fn show() -> io::Result<()> {
             SNOOZES,
             CLONES,
             ORGANIZATION,
+            DISPOSITION,
         ],
     );
     let encrypted = std::iter::once("vault").chain(SLOTS).map(|name| Kind {

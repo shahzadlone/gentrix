@@ -1,4 +1,5 @@
 """Public event cursors, scope and negotiation across independent peers."""
+import fcntl
 import json
 import os
 import select
@@ -1298,6 +1299,65 @@ assert os.read(0, 1) == b'q'
         self.assertEqual(json.loads(self.cli('list')), [])
         target = rpc(open=dict(launch, cellPixels=dict(width=9, height=20)))['opened']
         self.assertEqual(self.status(target['pane'])['size'], launch['size'])
+
+    def test_manual_task_lists_are_private_reversible_and_pinned_to_the_exact_finished_run(self):
+        live = self.cli('open', '--', '/bin/cat')
+        pane = self.cli('open', '--', '/bin/sh', '-c', 'echo retained; exit 17')
+        self.cli('wait', pane, '3')
+        original = json.loads(self.cli('address', pane))
+        active = json.loads(self.cli('address', live))
+        target, task = original['target'], original['task']
+        owner = target['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        def read():
+            return self.events('--personal', *guard)['disposition']
+        def change(rev, state, failure=None, task=task, target=target):
+            data = json.dumps(dict(task=task, target=target, state=state)).encode()
+            return json.loads(self.cli('task-state', rev, *guard, data=data, failure=failure))
+        before = self.events()
+        status = self.status(pane)
+        self.assertNotIn('disposition', before)
+        self.assertEqual(read(), dict(revision=None, v1={}))
+        change('none', 'archived', 'Denied', active['task'], active['target'])
+        change('none', 'settled', 'Stale', active['task'])
+        change('none', 'settled', 'Stale', target=dict(target, occupant='3'))
+        change('none', 'finished', 'Invalid')
+        settled = change('none', 'settled')
+        self.assertEqual(settled['previous'], 'active')
+        change('none', 'archived', 'Stale')
+        self.assertEqual(read(), dict(revision=settled['revision'], v1={task: dict(target=target, state='settled')}))
+        self.assertEqual(self.events(), before)
+        self.assertEqual(self.status(pane), status)
+        other = self.cli('space-new', 'Other')
+        layout = self.events()['snapshot']['layout']
+        self.cli('move', original['tab'], '1', original['space'], other, layout['revision'])
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(read()['v1'][task], dict(target=target, state='settled'))
+        archived = change(settled['revision'], 'archived')
+        self.assertEqual(archived['previous'], 'settled')
+        self.assertEqual(read()['v1'][task]['state'], 'archived')
+        self.assertEqual(self.cli('capture', pane), 'retained')
+        self.assertEqual(self.status(pane), status)
+        self.assertEqual(change(archived['revision'], 'archived')['revision'], archived['revision'])
+        restored = change(archived['revision'], 'active')
+        self.assertEqual(read(), dict(revision=restored['revision'], v1={}))
+        change('none', 'settled', 'Stale')
+        file = self.root / 'state/gentrix-desktop/task-disposition'
+        self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+        lock = os.open(file.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertIsNone(read())
+            change(restored['revision'], 'settled', 'Busy')
+        finally:
+            os.close(lock)
+        raw = file.read_bytes()[:-1]
+        file.write_bytes(raw)
+        self.assertIsNone(read())
+        change(restored['revision'], 'archived', 'StorageBlocked')
+        self.assertEqual(file.read_bytes(), raw)
+        self.assertEqual(self.status(pane), status)
 
     def test_immediate_exit_order_and_cursor_lifetime(self):
         snap = self.events()

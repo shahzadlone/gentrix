@@ -17,6 +17,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
 #include <QHeaderView>
@@ -87,6 +88,7 @@ public:
     }
 
     bool drained() const { return group == Zero || group == Nonzero; }
+    QString state = "active";
     QString run() const { return ticket.target["run"].toString(); }
 
     QString position() const
@@ -391,7 +393,29 @@ public:
                 accept();
             });
         }
-        box->addWidget(query);
+        if (recovery) box->addWidget(query);
+        else {
+            auto *filters = new QHBoxLayout;
+            filters->addWidget(query, 1);
+            scope = new QComboBox;
+            scope->setObjectName("activityScope");
+            scope->setAccessibleName("Personal task list on this device");
+            scope->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+            scope->addItem("Current", "active");
+            scope->addItem("Settled", "settled");
+            scope->addItem("Archived", "archived");
+            scope->addItem("All lists", "all");
+            scope->setEnabled(false);
+            filters->addWidget(scope);
+            putAway = new QPushButton("Put away…");
+            putAway->setObjectName("activityPutAway");
+            putAway->setAutoDefault(false);
+            putAway->setVisible(bool(control));
+            filters->addWidget(putAway);
+            box->addLayout(filters);
+            connect(scope, &QComboBox::currentIndexChanged, this, [this] { if (loaded) filter(nullptr); });
+            choice.bind(putAway, note, [this] { reviewState(); });
+        }
         counts->setObjectName("activityCounts");
         counts->setWordWrap(true);
         auto *heading = new QHBoxLayout;
@@ -438,8 +462,9 @@ public:
         });
         rows->setObjectName("activityRows");
         rows->setAccessibleName(recovery ? "Interrupted tasks across local spaces" : "Local programs grouped by leader exit and output");
-        rows->setHeaderLabels({"Leader", "Output", "Placement", "Space", "Task", "Tab", "Activity"});
+        rows->setHeaderLabels({"Leader", "Output", "Placement", "Space", "Task", "Tab", "Activity", "List"});
         rows->setColumnHidden(6, true);
+        rows->setColumnHidden(7, true);
         rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setRootIsDecorated(false);
@@ -563,6 +588,102 @@ private:
         return loaded && item && item->isSelected() && !item->isHidden() ? item : nullptr;
     }
 
+    void reviewState()
+    {
+        const auto *item = current();
+        if (!item || stale || revision.isEmpty()) return;
+        const auto ticket = item->ticket;
+        const auto original = item->state;
+        auto *dialog = new QDialog(this);
+        dialog->setObjectName("taskDisposition");
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle("Activity · Put away or reopen");
+        dialog->resize(590, 360);
+        auto *box = new QVBoxLayout(dialog);
+        auto *info = new QLabel("Only the personal list for this completed run changes. Settle means done for now. Archive keeps it in Archived. "
+                                "Reopen returns it to Current without restarting it. No questions, unread marks, files, history, terminals or linked sessions change.");
+        info->setWordWrap(true);
+        box->addWidget(info);
+        auto *evidence = new QPlainTextEdit(item->details);
+        evidence->setObjectName("dispositionEvidence");
+        evidence->setAccessibleName("Reviewed task and original run");
+        evidence->setReadOnly(true);
+        evidence->setTabChangesFocus(true);
+        box->addWidget(evidence, 1);
+        auto *actions = new QHBoxLayout;
+        auto *destination = new QComboBox;
+        destination->setObjectName("dispositionChoice");
+        destination->setAccessibleName("Move completed task to");
+        if (original != "active") destination->addItem("Reopen · Current", "active");
+        if (item->drained()) {
+            if (original != "settled") destination->addItem("Settle · Done for now", "settled");
+            if (original != "archived") destination->addItem("Archive · Keep history", "archived");
+        }
+        actions->addWidget(destination, 1);
+        auto *cancel = new QPushButton("Cancel");
+        auto *apply = new QPushButton("Move task");
+        apply->setObjectName("dispositionApply");
+        cancel->setAutoDefault(false);
+        apply->setAutoDefault(false);
+        actions->addWidget(cancel);
+        actions->addWidget(apply);
+        box->addLayout(actions);
+        connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
+        auto *gesture = new ButtonActivation(dialog);
+        connect(destination, &QComboBox::currentIndexChanged, dialog, [gesture] { gesture->cancel(); });
+        gesture->bind(apply, [this, dialog, destination, ticket, original, expected = revision] {
+            const auto state = destination->currentData().toString();
+            if (state.isEmpty() || !acceptLayer(dialog, this) || stale || expected != revision || !current() || current()->ticket != ticket) return;
+            stale = true;
+            refresh->setEnabled(false);
+            watch->setEnabled(false);
+            describe();
+            counts->setText("Saving the task list on this device…");
+            const QJsonObject request{{"task", ticket.task}, {"target", ticket.target}, {"state", state}};
+            fetch(this, {"task-state", expected, "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+                  [this, request, original](const QJsonObject &result) {
+                if (result["task"] == request["task"] && result["target"] == request["target"] && result["state"] == request["state"] &&
+                    result["previous"] == original && destinationId(result["revision"].toString())) {
+                    read();
+                    return;
+                }
+                refresh->setEnabled(true);
+                counts->setText(result["refused"] == "stale" ? "Task list changed · Nothing overwritten · Refresh to review." :
+                                result["refused"] == "busy" ? "Private records busy · Refresh and try again." :
+                                "Move not confirmed · Refresh to check the task list.");
+                announce(counts, counts->text());
+            }, QJsonDocument(request).toJson(QJsonDocument::Compact));
+        });
+        dialog->open();
+        destination->setFocus();
+    }
+
+    void personal(const QJsonObject &record)
+    {
+        const auto marks = record["v1"].toObject();
+        revision = record["revision"].isNull() ? "none" : record["revision"].toString();
+        if (!record["v1"].isObject() || (revision != "none" && !destinationId(revision))) revision.clear();
+        QHash<QString, int> totals;
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *item = static_cast<Program *>(rows->topLevelItem(i));
+            const auto entry = marks.value(item->ticket.task).toObject();
+            if (entry["target"] == item->ticket.target && (entry["state"] == "settled" || entry["state"] == "archived")) {
+                item->state = entry["state"].toString();
+                item->setText(7, item->state == "settled" ? "Settled" : "Archived");
+                item->details += "\nPersonal list: " + item->text(7) + " · This device only";
+            }
+            ++totals[item->state];
+        }
+        rows->setColumnHidden(7, marks.isEmpty());
+        scope->setEnabled(!revision.isEmpty());
+        const QSignalBlocker guard(scope);
+        if (revision.isEmpty()) scope->setCurrentIndex(3);
+        scope->setItemText(0, QString("Current · %1").arg(totals.value("active")));
+        scope->setItemText(1, QString("Settled · %1").arg(totals.value("settled")));
+        scope->setItemText(2, QString("Archived · %1").arg(totals.value("archived")));
+        scope->setItemText(3, revision.isEmpty() ? "Lists unavailable · Showing all" : QString("All lists · %1").arg(rows->topLevelItemCount()));
+    }
+
     void setupClear(QVBoxLayout *box)
     {
         auto *bar = new QHBoxLayout;
@@ -621,7 +742,10 @@ private:
         if (dismiss) dismiss->setEnabled(false);
         describe();
         counts->setText(loaded ? "Refreshing · Previous snapshot for reading only." : "Reading local program activity…");
-        fetch(this, {"events", "--instance", instance["boot"].toString(), instance["keeper"].toString()}, [this](const QJsonObject &data) {
+        QStringList args{"events"};
+        if (!recovery) args << "--personal";
+        args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
+        fetch(this, args, [this](const QJsonObject &data) {
             refresh->setEnabled(true);
             // Capture at publication: a later scroll, filter or deliberate
             // deselection during the read supersedes the initial position.
@@ -637,6 +761,7 @@ private:
                 announce(counts, counts->text());
                 return;
             }
+            if (!recovery) personal(data["disposition"].toObject());
             loaded = true;
             stale = false;
             resume = data["resume"].toString();
@@ -755,12 +880,16 @@ private:
         Program *match = nullptr;
         int shown = 0, exits = 0, draining = 0;
         eligible.clear();
-        const bool reveal = !recovery && (showCleared->isChecked() || exact || field == "task" || field == "run" || field == "pane");
+        const bool addressed = exact || field == "task" || field == "run" || field == "pane";
+        const bool reveal = !recovery && (showCleared->isChecked() || addressed);
+        const auto list = recovery ? QStringLiteral("all") : scope->currentData().toString();
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *item = static_cast<Program *>(rows->topLevelItem(i));
             const bool cleared = !recovery && item->drained() && cut.cleared.contains(item->run());
             item->setText(6, cleared ? "Cleared here" : "");
-            item->setHidden((cleared && !reveal) || !matches(item));
+            const bool inList = list == "all" || list == item->state || (list == "active" &&
+                (item->group == Unavailable || addressed || (!text.isEmpty() && item->state == "settled")));
+            item->setHidden(!inList || (cleared && !reveal) || !matches(item));
             if (item->isHidden())
                 continue;
             if (!recovery && item->drained() && !cleared) eligible.insert(item->run());
@@ -807,6 +936,9 @@ private:
         const auto *item = current();
         const bool verified = item && !stale;
         if (!recovery) {
+            putAway->setEnabled(verified && !revision.isEmpty() && (item->drained() || item->state != "active"));
+            putAway->setToolTip(revision.isEmpty() ? "Personal lists unavailable · Refresh to check again" :
+                "Review this task after leader exit and output drain. Reopen never starts a program.");
             clear->setEnabled(!stale && !eligible.isEmpty());
             undo->setEnabled(!stale && !cut.undo.isEmpty());
             restore->setEnabled(verified && item->drained() && cut.cleared.contains(item->run()));
@@ -849,6 +981,9 @@ private:
     const bool recovery;
     ActivityCut &cut;
     QSet<QString> eligible;
+    QString revision;
+    QComboBox *scope = nullptr;
+    QPushButton *putAway = nullptr;
     QPushButton *clear = nullptr, *undo = nullptr, *restore = nullptr;
     QCheckBox *showCleared = nullptr;
     QPushButton *dismiss = nullptr;

@@ -199,7 +199,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix footprint --device  (offline; device record sizes and bounds, no content or keyring access)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
-  gentrix events [--tab TAB] | events --after CURSOR [--wait MS|--wait-change] [--explain] [--instance BOOT KEEPER]\n\
+  gentrix events [--tab TAB|--personal] | events --after CURSOR [--wait MS|--wait-change] [--explain] [--instance BOOT KEEPER]\n\
+  gentrix task-state REVISION|none --instance BOOT KEEPER  (JSON task, target, state on stdin; local marks only)\n\
   gentrix wait-close [--observe] TAB SECONDS [--instance BOOT KEEPER]\n\
   gentrix wait-close [--observe] --pane PANE|task:ID SECONDS [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix output-cursor PANE [--target JSON] [--instance BOOT KEEPER]\n\
@@ -606,6 +607,7 @@ fn run() -> io::Result<()> {
             | "footprint"
             | "cache"
             | "events"
+            | "task-state"
             | "wait"
             | "output-cursor"
             | "wait-output"
@@ -805,6 +807,9 @@ fn run() -> io::Result<()> {
         }
         ("gents", args) => gents::read(&mut client, args, expected.is_some())?,
         ("events", args) => events::read(&mut client, args, observation.is_some())?,
+        ("task-state", [revision]) if expected.is_some() => {
+            events::disposition::change(&mut client, revision)?
+        }
         ("wait-close", args) => events::wait_close(&mut client, args, observe_wait)?,
         ("tabs", []) => tabs::list(&mut client, tabs::Listing::Tabs, presentation)?,
         ("parked", []) => tabs::list(

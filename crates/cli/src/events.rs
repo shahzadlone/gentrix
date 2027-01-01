@@ -1,3 +1,4 @@
+pub(super) mod disposition;
 mod explain;
 use super::*;
 
@@ -114,8 +115,9 @@ pub fn read(client: &mut Client, args: &[String], typed: bool) -> io::Result<()>
         }
         _ => (args, false),
     };
+    let personal = !typed && matches!(args, [flag] if flag == "--personal");
     let mut wait_ms = Some(0);
-    let (cursor, snapshot, events) = match args {
+    let (cursor, snapshot, events) = match if personal { &[] } else { args } {
         [] => {
             let cut = observe(client, None)?;
             (cut.cursor, Some(cut), Vec::new())
@@ -158,6 +160,8 @@ pub fn read(client: &mut Client, args: &[String], typed: bool) -> io::Result<()>
         snapshot: Option<Box<Observation>>,
         events: Vec<Event>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        disposition: Option<Option<disposition::Book>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         explanations: Option<Vec<explain::Explanation>>,
     }
     let explanations = explain.then(|| {
@@ -175,6 +179,10 @@ pub fn read(client: &mut Client, args: &[String], typed: bool) -> io::Result<()>
             next: typed.then(|| {
                 describe::observe::continuation(client.instance(), cursor.tab, &resume, wait_ms)
             }),
+            disposition: snapshot
+                .as_deref()
+                .filter(|_| personal)
+                .map(disposition::project),
             snapshot,
             events,
             explanations,
