@@ -23890,6 +23890,15 @@ private slots:
         QTRY_VERIFY(refresh->isEnabled());
         QVERIFY(sizes->text().contains("Private catalog") && sizes->text().contains("Layout checkpoints"));
         QVERIFY(sizes->text().contains("bytes allocated") && !sizes->text().contains(panes[0]));
+        auto *capacity = dialog->findChild<QPushButton *>("healthCapacity");
+        auto *room = dialog->findChild<QLabel *>("healthRoom");
+        QVERIFY(capacity && capacity->isEnabled() && room && room->text().contains("not checked"));
+        capacity->click();
+        QVERIFY(!measure->isEnabled() && !refresh->isEnabled() && !capacity->isEnabled());
+        QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(room->text().count("Available bytes:"), 2);
+        QCOMPARE(room->text().count("Free inodes:"), 2);
+        QVERIFY(!room->text().contains(panes[0]) && sizes->text().contains("bytes allocated"));
         QCOMPARE(preview->toPlainText(), json);
         QCOMPARE(QApplication::clipboard()->text(), json);
         if (!capture.isEmpty())
@@ -23912,6 +23921,10 @@ private slots:
         QCOMPARE(QApplication::clipboard()->text(), json);
         QVERIFY(preview->toPlainText().contains("unavailable"));
         QVERIFY(!measure->isEnabled() && sizes->text().contains("unknown") && !sizes->text().contains("bytes allocated"));
+        QVERIFY(capacity->isEnabled() && !room->text().contains("Available bytes:"));
+        capacity->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(!measure->isEnabled() && room->text().contains("Available space unknown"));
         QVERIFY(cache->text().contains("Not measured") && sample->isEnabled());
         sample->click();
         QTRY_VERIFY(refresh->isEnabled());

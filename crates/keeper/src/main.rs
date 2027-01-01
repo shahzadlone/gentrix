@@ -462,6 +462,7 @@ impl Keeper {
             }
             Action::Storage {}
             | Action::Footprint {}
+            | Action::Capacity {}
             | Action::Saved {}
             | Action::Interrupted(_)
             | Action::EarlierLayouts {}

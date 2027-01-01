@@ -407,6 +407,7 @@ fn node_only(name: &str) -> bool {
             | "layout.losses"
             | "layout.folder"
             | "storage.footprint"
+            | "storage.capacity"
             | "storage.stage"
             | "files.create"
             | "project.relocate"
@@ -514,6 +515,7 @@ fn method(action: &Action) -> &'static str {
         Action::SaveFolder { .. } | Action::SavedFolder { .. } => "layout.folder",
         Action::Storage {} | Action::KeeperWitness {} => "storage.status",
         Action::Footprint {} => "storage.footprint",
+        Action::Capacity {} => "storage.capacity",
         Action::Temporaries {} | Action::TemporaryOpen { .. } => "storage.temporary",
         Action::Journal {} => "journal.status",
         Action::Pending {} => "operation.pending",

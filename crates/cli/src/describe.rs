@@ -195,6 +195,10 @@ fn example(method: &str, owner: &str, context: &Scope, pin: &str) -> Option<Exam
             format!("cache {owner}"),
             "Keeper-wide encoded packet budget, not process memory. No terminal read.",
         ),
+        "storage.capacity" => (
+            format!("footprint --capacity {owner}"),
+            "Filesystem space at both private stores. Not additive, a quota or a write test.",
+        ),
         "storage.footprint" => (
             format!("footprint {owner}"),
             "Measures storage metadata, not backup freshness.",

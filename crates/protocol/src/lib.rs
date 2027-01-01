@@ -530,6 +530,13 @@ record!(DiskUse {
     logical_bytes: Revision,
     allocated_bytes: Revision
 });
+// Filesystem-wide samples, not a per-store allowance. Some filesystems
+// report no finite inode pool, even when byte counts are available.
+record!(DiskCapacity {
+    available_bytes: Option<Revision>,
+    available_inodes: Option<Revision>,
+    read_only: bool
+});
 record!(OutputProgress {
     target: Target,
     parsed: Revision,
@@ -699,6 +706,7 @@ pub enum Action {
     Tabs {},
     Storage {},
     Footprint {},
+    Capacity {},
     Temporaries {},
     TemporaryOpen {
         operation: OperationId,
@@ -908,6 +916,10 @@ pub enum Outcome {
     Footprint {
         catalog: DiskUse,
         layouts: DiskUse,
+    },
+    Capacity {
+        catalog: DiskCapacity,
+        layouts: DiskCapacity,
     },
     Temporaries(Vec<Temporary>),
     Journal(Journal),

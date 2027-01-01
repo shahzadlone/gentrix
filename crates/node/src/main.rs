@@ -691,14 +691,17 @@ impl Writer {
         match action {
             Action::Projects {} => return catalog_only(Transaction::Projects),
             Action::Journal {} => return catalog_only(Transaction::Journal),
-            Action::Footprint {} => {
-                // One walk at a time, independent of mutation admission. A
-                // measurement failure is not evidence of a catalog fault.
+            Action::Footprint {} | Action::Capacity {} => {
+                // One probe at a time outside mutation admission. A storage
+                // fault blocks traversal, not a check of still-pinned mounts.
+                let roots = self.roots.as_ref().ok_or(Refusal::StorageBlocked)?;
+                let roots = roots.try_lock().map_err(|_| Refusal::Busy)?;
+                if matches!(action, Action::Capacity {}) {
+                    return roots.capacity().map_err(|_| Refusal::Unknown);
+                }
                 if self.fault.get().is_some() {
                     return Err(Refusal::StorageBlocked);
                 }
-                let roots = self.roots.as_ref().ok_or(Refusal::StorageBlocked)?;
-                let roots = roots.try_lock().map_err(|_| Refusal::Busy)?;
                 let sample = roots.footprint().map_err(|_| Refusal::Unknown)?;
                 if self.fault.get().is_some() {
                     return Err(Refusal::StorageBlocked);

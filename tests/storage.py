@@ -495,6 +495,45 @@ os.write(1, b'finished')
         self.cli('recovery-focus', 'forget', updated['revision'])
         self.assertNotIn(b'parsed', path.read_bytes())
 
+    def test_capacity_is_independent_of_file_walk_and_preserves_a_full_storage_fault(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.status(pane)
+        owner = before['target']['instance']
+        args = ('footprint', '--capacity', '--instance', owner['boot'], owner['keeper'])
+        report = self.cli('health', '--redacted')
+        trap = self.layouts / 'private-name'
+        trap.symlink_to(self.root)
+        self.cli('footprint', failure='Unknown')
+        cap = json.loads(self.cli(*args))['capacity']
+        self.assertEqual(set(cap), {'catalog', 'layouts'})
+        for key, path in [('catalog', self.catalog), ('layouts', self.layouts)]:
+            item = cap[key]
+            stats = os.statvfs(path)
+            self.assertEqual(set(item), {'readOnly', 'availableBytes', 'availableInodes'})
+            self.assertEqual(item['readOnly'], bool(stats.f_flag & os.ST_RDONLY))
+            self.assertLessEqual(int(item['availableBytes']), stats.f_blocks * stats.f_frsize)
+            self.assertEqual(int(item['availableBytes']) % stats.f_frsize, 0)
+            if stats.f_files and stats.f_files < 2**64 - 1 and stats.f_favail <= stats.f_files:
+                self.assertLessEqual(int(item['availableInodes']), stats.f_files)
+            else:
+                self.assertIsNone(item['availableInodes'])
+        self.assertEqual(trap.readlink(), self.root)
+        trap.unlink()
+        self.assertEqual(self.cli('health', '--redacted'), report)
+        self.assertEqual(self.status(pane), before)
+        self.unreceipted(OP)
+        self.cli('footprint', failure='StorageBlocked')
+        blocked = self.cli('health', '--redacted')
+        self.assertIn('capacity', json.loads(self.cli(*args)))
+        self.assertEqual(self.cli('health', '--redacted'), blocked)
+        self.assertEqual(json.loads(self.cli('storage'))['storage']['fault'], 'full')
+        self.cli('send', pane, data=b'still-live')
+        self.cli('wait-output', pane, '3', '--screen', 'still-live')
+        self.restart(cold=True)
+        self.cli(*args, failure='Stale')
+        stop(self.node)
+        self.cli('footprint', '--capacity', failure='cannot connect')
+
     def test_footprint_counts_allocations_not_file_lengths_and_never_reports_partial_totals(self):
         pane = self.cli('open', '--', '/bin/cat')
         before = self.status(pane)
@@ -1171,9 +1210,11 @@ os.write(1, b'finished')
         self.layouts.rename(self.root / 'displaced')
         self.layouts.mkdir(mode=0o700)
         self.cli('footprint', failure='Unknown')
+        self.cli('footprint', '--capacity', failure='Unknown')
         self.cli('open', '--', '/bin/true', failure='StorageBlocked')
         self.blocked('damaged', pane)
         self.cli('footprint', failure='StorageBlocked')
+        self.cli('footprint', '--capacity', failure='Unknown')
         self.assertFalse(list(self.layouts.iterdir()))
 
     def test_rolled_back_catalog_and_checkpoints_with_live_witness(self):
@@ -1634,6 +1675,7 @@ while True: signal.pause()
         self.state.rename(self.root / 'held')
         self.restricted_node(b'mkdir', b'mkdirat')
         self.blocked('full')
+        self.cli('footprint', '--capacity', failure='StorageBlocked')
         self.assertFalse(self.state.exists())
         owner = json.loads(self.cli('temporary'))['instance']
         session = json.loads(self.cli('temporary-open', owner['boot'], owner['keeper'], 'full', OP, 'First'))

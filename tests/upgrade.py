@@ -87,6 +87,8 @@ class Upgrade(runtime.LocalDesk):
         page = json.loads(self.cli('events', '--after', original['keeper'] + ':0', '--wait-change'))
         self.assertEqual(page['events'][0]['activity']['opened']['program']['target'], initial['target'])
         self.assertIn('storage.footprint', names)
+        self.assertIn('storage.capacity', names)
+        self.assertFalse(json.loads(self.cli('footprint', '--capacity'))['capacity']['catalog']['readOnly'])
         self.assertGreater(json.loads(self.cli('footprint'))['footprint']['catalog']['files'], 0)
         self.assertEqual(json.loads(self.cli('pending')), {'pending': []})
         self.assertNotIn('terminal.maintain', names)
@@ -211,6 +213,7 @@ class Upgrade(runtime.LocalDesk):
             self.assertEqual(current[key], initial[key])
         self.assertIsNone(json.loads(self.cli('storage'))['storage']['fault'])
         self.cli('pending', failure='Unsupported')
+        self.cli('footprint', '--capacity', failure='Unsupported')
         self.cli('recovery-evidence', 'task:' + task, '1', '--target', json.dumps(initial['target']),
                  '--instance', original['boot'], original['keeper'], failure='Unsupported')
         self.cli('send', pane, data=b'-once >> proof\nexit 19\n')

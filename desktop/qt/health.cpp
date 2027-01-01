@@ -133,21 +133,33 @@ public:
         usage->addWidget(scope);
         measure->setObjectName("healthMeasure");
         measure->setAutoDefault(false);
-        usage->addWidget(measure, 0, Qt::AlignLeft);
+        capacity->setObjectName("healthCapacity");
+        capacity->setAutoDefault(false);
+        auto *probes = new QHBoxLayout;
+        probes->addWidget(measure);
+        probes->addWidget(capacity);
+        probes->addStretch();
+        usage->addLayout(probes);
         sizes->setObjectName("healthDisk");
         sizes->setTextFormat(Qt::PlainText);
         sizes->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         sizes->setWordWrap(true);
         usage->addWidget(sizes);
-        auto *limits = new QLabel("Allocated space is the estimate reported by the filesystem. It can differ from file lengths "
-                                  "for sparse, compressed or shared data. Files can change during measurement.\n\n"
-                                  "Excludes directory overhead, desktop preferences, reminders, saved text, project files and terminal memory. "
-                                  "These totals do not establish available space, a quota, backup status or data integrity.");
+        room->setObjectName("healthRoom");
+        room->setTextFormat(Qt::PlainText);
+        room->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        room->setWordWrap(true);
+        usage->addWidget(room);
+        auto *limits = new QLabel("Available space is shared with other files. Both stores may use the same space. Don’t add the readings. "
+                                  "Free inodes are slots for new files. A reading does not check your quota or guarantee a write.\n\n"
+                                  "Allocated bytes can differ from file lengths for sparse, compressed or shared data. File totals exclude directories, "
+                                  "desktop preferences, reminders, saved text and project files. Both checks are point-in-time estimates, not backup checks.");
         limits->setWordWrap(true);
         usage->addWidget(limits);
         usage->addStretch();
         tabs->addTab(disk, "Disk use");
         connect(measure, &QPushButton::clicked, this, &Health::measureDisk);
+        connect(capacity, &QPushButton::clicked, this, &Health::checkCapacity);
         auto *memory = new QWidget;
         auto *cacheLayout = new QVBoxLayout(memory);
         auto *about = new QLabel("Shared across this keeper’s open, parked and temporary terminals. "
@@ -205,22 +217,58 @@ public:
     }
 
 private:
+    void sampling(bool busy)
+    {
+        sample->setEnabled(!busy);
+        refresh->setEnabled(!busy);
+        measure->setEnabled(!busy && diskAvailable);
+        capacity->setEnabled(!busy);
+    }
+
+    void checkCapacity()
+    {
+        sampling(true);
+        room->setText("Checking the storage filesystems…");
+        fetch(this, {"footprint", "--capacity", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+              [this](const QJsonObject &data) {
+            sampling(false);
+            const auto result = data["capacity"].toObject();
+            QStringList lines;
+            for (const auto &name : {"catalog", "layouts"}) {
+                const auto fs = result[name].toObject();
+                if (!fs["readOnly"].isBool()) {
+                    room->setText(data["refused"] == "stale" ? "Keeper changed. Reopen the desk before checking space." :
+                        "Available space unknown · The node must support this check and verify both original directories.");
+                    return;
+                }
+                const auto count = [this, &fs](const char *key) {
+                    bool ok;
+                    const auto n = fs[key].toString().toULongLong(&ok);
+                    return ok ? locale().toString(n) : QString("unknown");
+                };
+                lines << QString("%1 · %2\nAvailable bytes: %3 · Free inodes: %4")
+                    .arg(QLatin1String(name) == "catalog" ? "Catalog filesystem" : "Checkpoint filesystem",
+                         fs["readOnly"].toBool() ? "Read-only mount" : "Not mounted read-only",
+                         count("availableBytes"), count("availableInodes"));
+            }
+            room->setText(lines.join("\n\n"));
+        });
+    }
+
     void measureCache()
     {
-        sample->setEnabled(false);
-        refresh->setEnabled(false);
-        measure->setEnabled(false);
+        sampling(true);
         cache->setText("Checking keeper cache…");
         fetch(this, {"cache", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
               [this](const QJsonObject &data) {
-            refresh->setEnabled(true);
-            measure->setEnabled(diskAvailable);
+            sampling(false);
             const auto used = data["encodedBytes"].toInt(-1);
             const auto limit = data["budgetBytes"].toInt();
             const auto idle = data["coldAfterMs"].toInt();
             bool ok;
             const auto bypass = data["bypasses"].toString().toULongLong(&ok);
             if (used < 0 || limit <= 0 || used > limit || idle <= 0 || !ok) {
+                sample->setEnabled(false);
                 cache->setText(data["refused"] == "stale" ? "Keeper changed. Reopen the desk before measuring." :
                                "Cache unknown · This keeper may not support cache measurements. Refresh to check again.");
                 return;
@@ -228,19 +276,16 @@ private:
             cache->setText(QString("Encoded rows and images: %1 of %2 bytes\nIdle eviction after %3 ms without a viewport read\n"
                                    "Cache bypasses since keeper start: %4")
                 .arg(locale().toString(used), locale().toString(limit), locale().toString(idle), locale().toString(bypass)));
-            sample->setEnabled(true);
         });
     }
 
     void measureDisk()
     {
-        measure->setEnabled(false);
-        refresh->setEnabled(false);
-        sample->setEnabled(false);
+        sampling(true);
         sizes->setText("Measuring private storage…");
         fetch(this, {"footprint", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
               [this](const QJsonObject &data) {
-            refresh->setEnabled(true);
+            sampling(false);
             sample->setEnabled(data["refused"] != "stale");
             const auto footprint = data["footprint"].toObject();
             QStringList totals;
@@ -251,6 +296,7 @@ private:
                 const auto allocated = group["allocatedBytes"].toString().toULongLong(&allocatedOk);
                 if (!lengthOk || !allocatedOk || group["files"].toInt(-1) < 0) {
                     diskAvailable = false;
+                    measure->setEnabled(false);
                     sizes->setText(data["refused"] == "stale" ? "Keeper changed. Reopen the desk before measuring." :
                                    "Disk use unknown · Measurement unavailable or incomplete. Refresh Data health before trying again.");
                     return;
@@ -260,23 +306,21 @@ private:
                               .arg(group["files"].toInt()).arg(locale().toString(allocated), locale().toString(length));
             }
             sizes->setText(totals.join("\n\n"));
-            measure->setEnabled(true);
         });
     }
 
     void read()
     {
         activation.cancel();
-        measure->setEnabled(false);
         diskAvailable = false;
-        sample->setEnabled(false);
+        sampling(true);
+        room->setText("Available space unknown · Check Data health first.");
         cache->setText("Cache unknown · Check Data health first.");
         sizes->setText("Disk use unknown · Check Data health first.");
         live->clear();
         saved->clear();
         admission->clear();
         preview->clear();
-        refresh->setEnabled(false);
         copy->setEnabled(false);
         save->setEnabled(false);
         status->setText("Comparing local keeper and saved layout…");
@@ -323,12 +367,11 @@ private:
                                                        : "\nThis keeper does not support emergency stop.";
             admission->setText(storage);
             cache->setText("Not measured · Take a sample to check the current cache budget.");
-            sample->setEnabled(true);
             diskAvailable = d["storageFault"].isNull();
-            if (diskAvailable) {
-                sizes->setText("Not measured · Use Measure disk use to take a new sample.");
-                measure->setEnabled(true);
-            }
+            sampling(false);
+            room->setText("Available space not checked · No files will be created.");
+            if (diskAvailable) sizes->setText("Not measured · Use Measure disk use to take a new sample.");
+            else sizes->setText("Disk use unknown · Storage blocked. You can still check space if the original directories can be verified.");
             preview->setPlainText(QString::fromUtf8(QJsonDocument(d).toJson(QJsonDocument::Indented)));
             copy->setEnabled(true);
             save->setEnabled(true);
@@ -340,7 +383,8 @@ private:
     ButtonActivation activation{this};
     QLabel *live = new QLabel, *saved = new QLabel, *admission = new QLabel, *status = new QLabel;
     QPlainTextEdit *preview = new QPlainTextEdit;
-    QLabel *sizes = new QLabel, *cache = new QLabel;
+    QLabel *sizes = new QLabel, *cache = new QLabel, *room = new QLabel;
+    QPushButton *capacity = new QPushButton("Check available space");
     bool diskAvailable = false;
     QPushButton *sample = new QPushButton("Sample viewport cache");
     QPushButton *measure = new QPushButton("Measure disk use");

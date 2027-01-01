@@ -73,6 +73,12 @@ class Events(LocalDesk):
         self.assertEqual([m['capability'] for m in info['methods']],
                          ['describe', 'events.subscribe', 'storage.status'])
         self.assertEqual(rpc(keeper_witness={}), {'refused': 'denied'})
+        with self.assertRaises(EOFError):
+            self.connect(['storage.footprint'])(capacity={})
+        with self.assertRaises(EOFError):
+            self.connect(['storage.capacity'])(footprint={})
+        space = self.connect(['storage.capacity'])
+        self.assertIn('capacity', space(capacity={}))
         cli = json.loads(self.cli('describe'))
         self.assertEqual(cli['instance'], info['instance'])
         self.assertIn('tab.end', [m['capability'] for m in cli['methods']])
@@ -98,6 +104,8 @@ class Events(LocalDesk):
         methods = {m['capability']: m for m in json.loads(self.cli('describe'))['methods']}
         self.assertTrue(methods['run.open']['blocked'])
         self.assertFalse(methods['storage.stage']['blocked'])
+        self.assertFalse(methods['storage.capacity']['blocked'])
+        self.assertEqual(space(capacity={}), {'refused': 'unknown'})
         self.assertEqual(rpc(storage={}), {'storage': {'fault': 'access'}})
         inspect = self.connect(['storage.status', 'storage.stage'])
         self.assertEqual(inspect(storage={}), {'storage': {'fault': 'access', 'stage': 'request'}})
@@ -158,7 +166,7 @@ class Events(LocalDesk):
             self.assertNotIn(secret, json.dumps([sample['scope'], sample['examples']]))
         examples = sample['examples']
         self.assertTrue({'tab.inspect','pane.transfer','program.wait','program.exit','run.processes','task.resolve',
-                         'storage.stage','journal.status','layout.folder','gents.link',
+                         'storage.stage','storage.capacity','journal.status','layout.folder','gents.link',
                          'pane.history','pane.retention','events.subscribe','output.wait','program.reports'} <= examples.keys())
         self.assertTrue({'terminal.input','terminal.resize','tab.end','pane.close','run.open','run.stop',
                          'viewport.release'}.isdisjoint(examples))
@@ -239,7 +247,7 @@ class Events(LocalDesk):
             counts = dict(instance=owner, revision=layout['revision'], space=space, open=int(not empty), parked=parked, ended=0)
             self.assertEqual(json.loads(self.cli(*scoped[1:])), counts)
             self.assertEqual(json.loads(self.cli('spaces', '--explain', space)), counts)
-            for example in sample['examples'].values():
+            for name, example in sample['examples'].items():
                 program, command, *options = shlex.split(example['command'])
                 self.assertEqual(program, 'gentrix')
                 if command == 'gents':
@@ -249,7 +257,8 @@ class Events(LocalDesk):
                 self.assertIn(command, ['describe', 'health', 'storage', 'journal', 'footprint', 'cache', 'pending',
                                         'projects', 'temporary', 'events', 'resources', 'memory', 'pressure', 'build-gate'])
                 flags = {'health': ('--redacted',), 'storage': ('--explain',)}
-                self.assertEqual(tuple(options), (*flags.get(command, ()), *guard))
+                expected_flags = ('--capacity',) if name == 'storage.capacity' else flags.get(command, ())
+                self.assertEqual(tuple(options), (*expected_flags, *guard))
 
             return scoped[1:]
 

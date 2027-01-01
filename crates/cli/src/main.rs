@@ -171,7 +171,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents reply SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (selected assistant text, up to 32 KiB)\n\
   gentrix gents usage SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (observed calls, not a bill)\n\
   gentrix gents tools SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (tool metadata only)\n\
-  gentrix footprint [--instance BOOT KEEPER]  (measure local catalog and layout files)\n\
+  gentrix footprint [--capacity] [--instance BOOT KEEPER]  (measure catalog and layout files, or check filesystem space instead)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS|--wait-change] [--explain] [--instance BOOT KEEPER]\n\
@@ -1011,9 +1011,19 @@ fn run() -> io::Result<()> {
             };
             println!("{}", serde_json::to_string(&sample)?);
         }
-        ("footprint", []) => {
-            let sample = tabs::checked(&mut client, Action::Footprint {})?;
-            if !matches!(sample, Outcome::Footprint { .. }) {
+        ("footprint", args)
+            if args.is_empty() || matches!(args, [flag] if flag == "--capacity") =>
+        {
+            let action = if args.is_empty() {
+                Action::Footprint {}
+            } else {
+                Action::Capacity {}
+            };
+            let sample = tabs::checked(&mut client, action)?;
+            if !matches!(
+                (args.is_empty(), &sample),
+                (true, Outcome::Footprint { .. }) | (false, Outcome::Capacity { .. })
+            ) {
                 return Err(invalid());
             }
             println!("{}", serde_json::to_string(&sample)?);
