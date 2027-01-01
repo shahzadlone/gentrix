@@ -113,6 +113,15 @@ class SettingsOnly(IsolatedHome):
         self.assertFalse((self.home / '.local/state/gentrix').exists())
         self.assertFalse((self.home / 'gentrix').exists())
 
+    def test_rejected_draft_marks_exact_character_without_moving_focus_or_reusing_a_diagnostic(self):
+        self.prepare(runtime.BIN / 'gentrix')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            self.env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.cli.with_name('gentrix-qt-test'), '--draft-error'], cwd=self.home,
+               env=self.env, timeout=20, check=True)
+        self.assertFalse((self.home / 'gentrix').exists())
+        self.assertFalse((self.home / '.config/gentrix/gentrix.toml').exists())
+
     def test_settings_reviews_without_starting_a_desk_or_replacing_a_rejected_file(self):
         self.prepare(runtime.BIN / 'gentrix')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):

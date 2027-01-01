@@ -112,6 +112,10 @@ Run `gentrix-qt --settings` by itself to edit the profile without starting Gentr
 
 If Settings can’t read the profile, check **Local readiness** for the error. Repair the file outside Settings and choose **Retry reading profile**. If a last approved revision is available, choose **Compare with disk…** instead. Compare the repaired file with your draft, resolve conflicts, then review. Cancel keeps the draft. Only **Apply replacement** writes the file.
 
+If **Review changes** rejects a draft, Settings marks the line without moving the caret. Choose **Go to error** to focus the reported position. Editing clears the marker; review again to locate the next problem. Errors in the installed file or rollback are never marked on the draft.
+
+For editor integrations, `gentrix config plan --editor -` reads UTF-8 from stdin. Success returns the usual plan. On a draft validation failure it exits unsuccessfully and prints JSON with `base` and `draftError` (`byte` from zero, `line` and Unicode character `column` from one, and `reason`). Discard positions after any draft edit or change of base. Other failures have no draft position.
+
 ```sh
 gentrix config check --strict examples/gentrix.toml
 gentrix config show

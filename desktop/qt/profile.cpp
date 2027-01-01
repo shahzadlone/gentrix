@@ -616,6 +616,16 @@ public:
         right->addWidget(readiness, 2);
         auto *footer = new QHBoxLayout;
         footer->addWidget(status, 1);
+        goToError->hide();
+        approval.bind(goToError, [this] {
+            if (busy || source->isReadOnly() || source->revision() != issueRevision) return;
+            QTextCursor cursor(source->document());
+            cursor.setPosition(issuePosition);
+            source->setTextCursor(cursor);
+            source->setFocus();
+            source->centerCursor();
+        });
+        footer->addWidget(goToError);
         footer->addWidget(closeButton);
         footer->addWidget(apply);
         box->addLayout(footer);
@@ -895,9 +905,47 @@ private:
         controls();
     }
 
+    void clearIssue()
+    {
+        if (goToError->isHidden()) return;
+        goToError->hide();
+        source->setExtraSelections({});
+    }
+
+    void showIssue(const QJsonObject &issue, const QByteArray &input)
+    {
+        const auto offset = issue["byte"].toInteger(-1);
+        const auto line = issue["line"].toInteger(), column = issue["column"].toInteger();
+        const auto reason = issue["reason"].toString();
+        if (offset < 0 || offset > input.size() || line < 1 || column < 1 || reason.isEmpty())
+            return fail("Invalid draft diagnostic. Review again.");
+        // TOML offsets count bytes; the document counts UTF-16 units and
+        // represents each CRLF pair by a single paragraph boundary.
+        using Flag = QStringConverter::Flag;
+        QStringDecoder decode(QStringDecoder::Utf8, Flag::Stateless | Flag::ConvertInitialBom);
+        const QString prefix = decode(QByteArrayView(input).first(offset));
+        const auto position = prefix.size() - prefix.count("\r\n");
+        if (decode.hasError() || position >= source->document()->characterCount())
+            return fail("Could not locate the draft error. Review again.");
+        fail(QString("Draft · Line %1, column %2: ").arg(line).arg(column) + reason);
+        issueRevision = source->revision();
+        issuePosition = position;
+        QTextCursor cursor(source->document());
+        cursor.setPosition(issuePosition);
+        QTextCharFormat mark;
+        auto color = source->palette().highlight().color();
+        color.setAlpha(55);
+        mark.setBackground(color);
+        mark.setProperty(QTextFormat::FullWidthSelection, true);
+        source->setExtraSelections({{cursor, mark}});
+        goToError->setAccessibleDescription(status->text());
+        goToError->show();
+    }
+
     void discardPlan()
     {
         approval.cancel();
+        clearIssue();
         if (token.isEmpty())
             return;
         if (!isRollback()) shortcutRevision.reset();
@@ -927,7 +975,7 @@ private:
         if (!current["warning"].toString().isEmpty())
             return compareDisk("Profile rejected. Draft retained · Repair the file and compare again.");
         if (const auto bytes = draftBytes())
-            run({"plan", "-"}, *bytes);
+            run({"plan", "--editor", "-"}, *bytes);
     }
 
     void fail(const QString &message)
@@ -989,6 +1037,7 @@ private:
     void run(QStringList args, const QByteArray &input = {}, std::optional<Resolution> resolution = {})
     {
         approval.cancel();
+        clearIssue();
         const bool comparing = args.first() == "compare";
         const bool resetting = args.first() == "shortcuts";
         const bool planning = args.first() == "plan";
@@ -1024,6 +1073,13 @@ private:
                 (int code, QProcess::ExitStatus result) {
             if (code || result != QProcess::NormalExit) {
                 const auto error = QString::fromUtf8(proc->readAllStandardError()).trimmed();
+                if (planning && !restore && result == QProcess::NormalExit) {
+                    if (source->revision() != revision)
+                        return fail("Draft changed · Review again before applying.");
+                    const auto reply = QJsonDocument::fromJson(proc->readAllStandardOutput()).object();
+                    if (reply["base"] == current["base"] && reply["draftError"].isObject())
+                        return showIssue(reply["draftError"].toObject(), input);
+                }
                 if ((planning || saving) && result == QProcess::NormalExit && !error.isEmpty()
                     && !error.contains("profile replaced; recovery sync failed"))
                     return compareDisk(error);
@@ -1113,6 +1169,9 @@ private:
     QPushButton *exportCopy = button("profileExport", "Export copy…");
     QPushButton *importFile = button("profileImport", "Import whole file…"), *plan = button("profilePlan", "Review changes");
     QPushButton *rollback = button("profileRollback", "Review rollback"), *apply = button("profileApply", "Apply replacement");
+    QPushButton *goToError = button("profileGoToError", "Go to error");
+    quint64 issueRevision = 0;
+    int issuePosition = 0;
     QPushButton *closeButton = button("profileClose", "Close");
     QStackedWidget *editors = new QStackedWidget;
     ProfileDraft *source = new ProfileDraft;

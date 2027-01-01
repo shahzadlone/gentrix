@@ -312,12 +312,13 @@ fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> 
     Ok(())
 }
 
-fn review(
-    requested: &Path,
-    file: &mut Source,
-    source: &str,
-    proof: Option<&str>,
-) -> io::Result<()> {
+enum Review<'a> {
+    Plan,
+    Editor,
+    Apply(&'a str),
+}
+
+fn review(requested: &Path, file: &mut Source, source: &str, mode: Review<'_>) -> io::Result<()> {
     let prior = Active::read(file)?;
     prior.valid()?;
     let rollback = source == "--previous";
@@ -327,12 +328,25 @@ fn review(
     } else {
         store::proposal(source)?
     };
+    // Only failures in the proposed text own a cursor location. Never
+    // project locations in the installed profile onto a different draft.
+    let value = match model::validated(&source) {
+        Ok((value, _)) => value,
+        Err(issue) => {
+            if matches!(mode, Review::Editor) {
+                print_private(&serde_json::json!({
+                    "base": file.plan("", false), "draftError": issue,
+                }))?;
+            }
+            return Err(issue.error());
+        }
+    };
     let candidate = Active {
-        value: resolve(&source)?,
+        value,
         source,
         warning: None,
     };
-    if let Some(proof) = proof {
+    if let Review::Apply(proof) = mode {
         if proof != file.plan(&candidate.source, rollback) {
             return Err(error("profile or proposal changed; review again"));
         }
@@ -527,11 +541,14 @@ pub fn run(args: &[String]) -> io::Result<()> {
             println!("{explanation}");
             Ok(())
         }
-        ("plan", [source]) => review(&path, &mut file, source, None),
-        ("apply", [source, proof]) if source != "--previous" => {
-            review(&path, &mut file, source, Some(proof))
+        ("plan", [flag, stdin]) if flag == "--editor" && stdin == "-" => {
+            review(&path, &mut file, stdin, Review::Editor)
         }
-        ("rollback", [proof]) => review(&path, &mut file, "--previous", Some(proof)),
+        ("plan", [source]) => review(&path, &mut file, source, Review::Plan),
+        ("apply", [source, proof]) if source != "--previous" => {
+            review(&path, &mut file, source, Review::Apply(proof))
+        }
+        ("rollback", [proof]) => review(&path, &mut file, "--previous", Review::Apply(proof)),
         _ => Err(invalid()),
     }
 }

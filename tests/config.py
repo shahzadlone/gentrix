@@ -794,6 +794,45 @@ class Config(unittest.TestCase):
         self.assertEqual(self.config('plan', '-', data=draft)['routeChanges'], [])
         self.assertEqual(book.read_bytes(), b'damaged private book')
 
+    def test_editor_diagnostic_locates_only_the_submitted_draft_and_preserves_normal_plans(self):
+        self.apply(FIRST)
+        plan = self.config('plan', '-', data=NEXT)
+        self.assertEqual(self.config('plan', '--editor', '-', data=NEXT), plan)
+        for draft, expected in [('', 'missing schema'), ('schema=99', 'unsupported schema'),
+                                ('schema=1\r\n# 𐐀 φ private-value\r\n[navigation]\r\npark_seconds=0', 'whole seconds'),
+                                ('schema="𐐀private-value" !!', 'invalid TOML'),
+                                ('schema=1\n"private-value"=42', 'unknown'),
+                                ('schema=1\n[bindings]\n"alt+z"="private-value"', 'action'),
+                                ('schema=1\nschema=2', 'duplicate'), ('schema=1\nnavigation = [', 'invalid TOML')]:
+            with self.subTest(draft=draft):
+                data = draft.encode()
+                result = self.invoke('plan', '--editor', '-', data=data)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn(b'private-value', result.stdout + result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(set(report), {'base', 'draftError'})
+                self.assertEqual(report['base'], plan['base'])
+                issue = report['draftError']
+                self.assertEqual(set(issue), {'byte', 'line', 'column', 'reason'})
+                self.assertIn(expected, issue['reason'])
+                self.assertTrue(0 <= issue['byte'] <= len(data))
+                before = data[:issue['byte']].decode()
+                self.assertEqual(issue['line'], 1 + before.count('\n'))
+                self.assertEqual(issue['column'], 1 + len(before.rsplit('\n', 1)[-1]))
+                if 'park_seconds' in draft:
+                    self.assertEqual(data[issue['byte']:], b'0')
+                if '!!' in draft:
+                    self.assertEqual(data[issue['byte']:], b'!!')
+                regular = self.invoke('plan', '-', data=data)
+                self.assertEqual(regular.stdout, b'')
+                self.assertEqual(regular.stderr, result.stderr)
+        self.assertEqual(self.path.read_bytes(), FIRST)
+        self.config('plan', '--editor', '-', data=b'\xff', failure='UTF-8')
+        self.config('plan', '--editor', '-', data=b'x' * ((256 << 10) + 1), failure='256 KiB')
+        self.path.write_bytes(b'schema=8')
+        self.config('plan', '--editor', '-', data=b'schema=99', failure='Profile rejected')
+        self.assertEqual(self.path.read_bytes(), b'schema=8')
+
     def test_exact_bytes_preview_races_and_rollback(self):
         self.config('init')
         self.config('init', failure='already exists')

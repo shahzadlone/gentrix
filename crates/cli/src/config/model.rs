@@ -248,8 +248,16 @@ fn at<T>(node: &Spanned<T>, reason: impl Into<String>) -> Problem {
     }
 }
 
+#[derive(serde::Serialize)]
+pub(super) struct Diagnostic {
+    byte: usize,
+    line: usize,
+    column: usize,
+    reason: String,
+}
+
 impl Problem {
-    fn report(self, source: &str) -> io::Error {
+    fn locate(self, source: &str) -> Diagnostic {
         let before = &source[..source.floor_char_boundary(self.offset)];
         let line = 1 + before.bytes().filter(|&b| b == b'\n').count();
         let column = 1 + before
@@ -258,9 +266,23 @@ impl Problem {
             .unwrap_or_default()
             .chars()
             .count();
+        Diagnostic {
+            byte: before.len(),
+            line,
+            column,
+            reason: self.reason,
+        }
+    }
+}
+
+impl Diagnostic {
+    pub(super) fn error(self) -> io::Error {
         io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("line {line}, column {column}: {}", self.reason),
+            format!(
+                "line {}, column {}: {}",
+                self.line, self.column, self.reason
+            ),
         )
     }
 }
@@ -270,6 +292,10 @@ pub(super) fn resolve(source: &str) -> io::Result<Resolved> {
 }
 
 pub(super) fn parse(source: &str) -> io::Result<(Resolved, Spanned<Table<'_>>)> {
+    validated(source).map_err(Diagnostic::error)
+}
+
+pub(super) fn validated(source: &str) -> Result<(Resolved, Spanned<Table<'_>>), Diagnostic> {
     let document = Table::parse(source).map_err(|err| {
         let reason = if err.message().contains("duplicate") {
             "duplicate TOML key or table"
@@ -282,11 +308,11 @@ pub(super) fn parse(source: &str) -> io::Result<(Resolved, Spanned<Table<'_>>)> 
             offset: err.span().map_or(0, |s| s.start),
             reason: reason.into(),
         }
-        .report(source)
+        .locate(source)
     })?;
     let root = document.get_ref();
     let mut origins = Origins::new();
-    let intent = group("", root, DAILY_1, &mut origins).map_err(|err| err.report(source))?;
+    let intent = group("", root, DAILY_1, &mut origins).map_err(|err| err.locate(source))?;
     let readiness = readiness(&intent);
     let profile = Resolved {
         intent,

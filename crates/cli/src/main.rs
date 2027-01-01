@@ -48,6 +48,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix config export draft  (TOML on stdin) | export bindings  (JSON: source draft, incoming profile to update)\n\
   gentrix config export review DIRECTORY | config export save DIRECTORY REVIEW  (reviewed TOML on stdin)\n\
   gentrix config [--file PATH] plan SOURCE|apply SOURCE PLAN|plan --previous|rollback PLAN\n\
+  gentrix config [--file PATH] plan --editor -  (stdin draft; JSON location on validation failure)\n\
   gentrix config [--file PATH] compare ORIGINAL DRAFT    (three-way source changes against disk)\n\
   gentrix config compare-setups LEFT.json RIGHT.json   (offline report conflicts and device checks)\n\
   gentrix config migrate request FORMAT SECTION ... | migrate check SECTION ...  (reply TOML on stdin)\n\

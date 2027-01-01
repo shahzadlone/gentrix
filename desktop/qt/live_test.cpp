@@ -16255,6 +16255,8 @@ private slots:
             QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget() != profile);
             comparison = QApplication::activeModalWidget();
             QCOMPARE(comparison->objectName(), "profileConflict");
+            QVERIFY(!profile->findChild<QPushButton *>("profileGoToError")->isVisible());
+            QVERIFY(draft->extraSelections().isEmpty());
             stage = comparison->findChild<QPushButton *>("stageResolution");
             QVERIFY(stage && !apply->isEnabled());
         };
@@ -16974,6 +16976,77 @@ private slots:
         QTest::keyClick(files, Qt::Key_Escape);
         QCOMPARE(source->toPlainText(), draft);
         QCOMPARE(QApplication::clipboard()->text(), body);
+    }
+
+    void draftError()
+    {
+        auto window = startSettings();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *source = window->findChild<QPlainTextEdit *>("profileSource");
+        auto *apply = window->findChild<QPushButton *>("profileApply");
+        auto *plan = window->findChild<QPushButton *>("profilePlan");
+        auto *go = window->findChild<QPushButton *>("profileGoToError");
+        auto *status = window->findChild<QLabel *>("profileStatus");
+        auto *filter = window->findChild<QLineEdit *>("profileSearch");
+        QTRY_VERIFY(!source->isReadOnly() && plan->isEnabled());
+        QVERIFY(go && !go->isVisible());
+        const QString original = "schema=1\r\n# 𐐀 φ\r\n[navigation]\r\npark_seconds=0\r\n";
+        QApplication::clipboard()->setText(original);
+        source->selectAll();
+        source->paste();
+        const auto normalized = source->toPlainText();
+        QApplication::clipboard()->setText("private-clipboard");
+        source->moveCursor(QTextCursor::Start);
+        source->moveCursor(QTextCursor::NextWord, QTextCursor::KeepAnchor);
+        const auto selection = source->textCursor().selectedText();
+        QVERIFY(!selection.isEmpty());
+        plan->click();
+        filter->setFocus();
+        filter->setText("park_seconds");
+        QTRY_VERIFY2(go->isVisible(), qPrintable(status->text()));
+        QVERIFY(filter->hasFocus() && !apply->isEnabled());
+        QCOMPARE(source->textCursor().selectedText(), selection);
+        QCOMPARE(source->extraSelections().size(), 1);
+        QVERIFY(status->text().contains("Line 4, column 14") && status->text().contains("whole seconds"));
+        QCOMPARE(go->accessibleDescription(), status->text());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(window->grab().save(capture + ".draft-error.png", "PNG"));
+        go->setFocus();
+        QTest::keyClick(go, Qt::Key_Space);
+        QTRY_VERIFY(source->hasFocus());
+        QCOMPARE(source->textCursor().position(), normalized.indexOf('0'));
+        QVERIFY(!source->textCursor().hasSelection());
+        QCOMPARE(source->toPlainText(), normalized);
+        QTest::mousePress(go, Qt::LeftButton);
+        const QString syntax = "schema=\"𐐀private-value\" !!";
+        source->setPlainText(syntax);
+        QVERIFY(!go->isVisible() && source->extraSelections().isEmpty());
+        plan->click();
+        QTRY_VERIFY2(go->isVisible(), qPrintable(status->text()));
+        QTest::mouseRelease(go, Qt::LeftButton);
+        QCOMPARE(source->textCursor().position(), 0);
+        QVERIFY(!status->text().contains("private-value"));
+        go->click();
+        QCOMPARE(source->textCursor().position(), syntax.indexOf('!'));
+        plan->click();
+        source->setPlainText("schema=1");
+        source->setPlainText(syntax);
+        QTRY_VERIFY(plan->isEnabled());
+        QVERIFY(!go->isVisible() && !apply->isEnabled() && source->extraSelections().isEmpty());
+        QVERIFY(status->text().contains("Draft changed"));
+        source->clear();
+        plan->click();
+        QTRY_VERIFY(go->isVisible() && status->text().contains("missing schema"));
+        go->click();
+        QVERIFY(source->hasFocus() && source->textCursor().position() == 0);
+        QTest::keyClicks(source, "schema=1");
+        QVERIFY(!go->isVisible() && source->extraSelections().isEmpty());
+        plan->click();
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(!go->isVisible());
+        QCOMPARE(QApplication::clipboard()->text(), "private-clipboard");
+        window->close();
+        QTRY_VERIFY(!window);
     }
 
     void standaloneSettings()
@@ -37007,6 +37080,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "retryProfile"});
     if (test.panes == QStringList{"--offline-diagnostics"})
         return QTest::qExec(&test, QStringList{app.applicationName(), "offlineDiagnostics"});
+    if (test.panes == QStringList{"--draft-error"})
+        return QTest::qExec(&test, QStringList{app.applicationName(), "draftError"});
     if (test.panes == QStringList{"--standalone-settings"})
         return QTest::qExec(&test, QStringList{app.applicationName(), "standaloneSettings"});
     if (test.panes == QStringList{"--profile"} && !qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME"))
