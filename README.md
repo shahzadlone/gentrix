@@ -771,6 +771,10 @@ Open **Search → Actions → Gents sessions**. Nothing contacts Gents until you
 
 **Read sessions** lists existing session metadata. Select a row and **Inspect exact session** before copying its private scope. The session state, agent availability and request count are independent. A missing latest request means unknown. This does not open a conversation, run a model, continue the latest session, answer a question or connect a terminal to an agent.
 
+After inspection, **Pin session** adds that Gents destination under **Agents** below Spaces, just in this window. The short code distinguishes identical names. Hover for the full identity. Click or press Enter to check the exact route again, without listing sessions or following a replacement. A pin isn’t proof the agent is running. **Unpin session** works even when the original is unavailable. Escape from the pin list returns to the desk.
+
+Fold **Spaces** and **Agents** separately. Drag their divider or focus it and use Up or Down to move five percentage points. Escape cancels a drag. Home or double-click restores equal shares. Folding and reopening keeps your chosen balance and does not change your active space.
+
 Inspecting a session updates only that row. The others stay visible from the previous list. Moving away or clearing selection disables scope copying, history, queue and open questions, even if you return before the check finishes. Inspect again to verify the selected session. **Read sessions** refreshes the inventory, not the verification.
 
 You can keep filtering and browsing during **Read sessions**. The new list keeps your latest choice only if the full session identity still matches. A failed refresh leaves the previous list for reading only. Check the runtime if needed, then use **Read sessions** again before inspecting a session.

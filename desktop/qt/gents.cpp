@@ -1,3 +1,4 @@
+#include "agent_rail.h"
 #include "boot_clock.h"
 #include "card_report.h"
 #include "palette.h"
@@ -1989,12 +1990,25 @@ public:
             checks->addWidget(button);
         }
         checks->addStretch();
+        if (!selected && (rail = parent->findChild<AgentRail *>())) {
+            pin = new QPushButton;
+            pin->setObjectName("gentsPinSession");
+            pin->setToolTip("Keep this exact session under Agents in this window only. Does not link a terminal or start checks.");
+            pin->setAutoDefault(false);
+            checks->addWidget(pin);
+        }
         layout->addLayout(checks);
         status->setObjectName("gentsStatus");
         status->setWordWrap(true);
         status->setTextFormat(Qt::PlainText);
         layout->addWidget(status);
         auto *hint = choiceHint(rows);
+        if (pin) choice.bind(pin, hint, [this] {
+            const bool added = rail->toggle(scope, visibleMessage(identity(scope)));
+            actionsFor(scopeAction->isEnabled());
+            status->setText(added ? "Pinned under Agents in this window. Opening the pin checks the exact session again."
+                                  : "Unpinned in this window. No session, task or saved link changed.");
+        });
         find = new GentsFind(rows, list, hint, "gentsSession", "Find session, node, agent, requester or state");
         find->changed = [this] { activation.cancel(); };
         rows->installEventFilter(this);
@@ -2099,6 +2113,17 @@ public:
         }
     }
 
+    void followPin(const QJsonObject &key)
+    {
+        auto *row = rows->append(GentsRows::Session, {key["sessionId"].toString(), "Pinned", "Not checked", "—", key["createdAt"].toString()});
+        row->setData(0, Qt::UserRole, key);
+        row->setData(0, Qt::UserRole + 1, identity(key));
+        find->setEnabled(true);
+        find->apply();
+        rows->setCurrentItem(row);
+        read(Query::Exact);
+    }
+
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
@@ -2112,6 +2137,11 @@ private:
         activation.cancel();
         inspect->setEnabled(list->isEnabled() && !oldSource && !stale && !scope.isEmpty());
         for (auto *button : {scopeAction, history, queue, questions}) button->setEnabled(verified);
+        if (pin) {
+            const bool saved = rail->contains(scope);
+            pin->setText(saved ? "Unpin session" : "Pin session");
+            pin->setEnabled(verified || (saved && list->isEnabled()));
+        }
     }
 
     void select()
@@ -2230,6 +2260,9 @@ private:
         if (!data["sessions"].isArray() || data["exact"] != exact ||
             (exact && (wanted.isEmpty() || sessions.size() != 1 || sessions.first().toObject()["scope"] != wanted))) {
             auto message = gentsRepair(data["refused"].toString());
+            if (exact && rail && rail->contains(wanted)) {
+                details->setPlainText("Pinned session · Not verified\n" + visibleMessage(identity(wanted)));
+            }
             if (!exact && rows->topLevelItemCount()) {
                 stale = true;
                 actionsFor(false);
@@ -2288,6 +2321,8 @@ private:
     GentsFind *find;
     quint64 visit = 0;
     bool oldSource = false, stale = false;
+    AgentRail *rail = nullptr;
+    QPushButton *pin = nullptr;
     static constexpr auto sourceWarning = "Gents source changed. Previous list only. Choose Read sessions and select a session again.";
     static constexpr auto staleWarning = "Previous session list for reading only. Choose Read sessions to verify the list again.";
     QJsonObject scope;
@@ -2370,6 +2405,12 @@ void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &
                const Ticket *origin, const LinkedPreview &preview, const ReviewLog &record)
 {
     new Work(parent, instance, verified, writable, origin ? *origin : Ticket{}, preview, record);
+}
+
+void inspectPinnedSession(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview)
+{
+    auto *work = new Work(parent, instance, {}, false, {}, preview, {});
+    work->followPin(scope);
 }
 
 void chooseGentsForMap(QDialog *parent, const QJsonObject &instance, const QString &entry,

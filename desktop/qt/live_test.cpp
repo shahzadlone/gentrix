@@ -8466,6 +8466,143 @@ private slots:
         work->close();
     }
 
+    void agentPins()
+    {
+        const auto owner = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto verified = QJsonDocument::fromJson(panes[3].toUtf8()).object();
+        const auto previous = verified["sessions"].toArray().first().toObject()["scope"].toObject();
+        const auto current = QJsonDocument::fromJson(panes[4].toUtf8()).object();
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 820);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *pins = desk->findChild<QListWidget *>("agentPins");
+        auto *spaces = desk->findChild<QListWidget *>("spaceList");
+        auto *top = desk->findChild<QToolButton *>("foldSpaces");
+        auto *bottom = desk->findChild<QToolButton *>("foldAgents");
+        auto *divider = desk->findChild<QSlider *>("railBalance");
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QVERIFY(pins && pins->isHidden() && bottom->isHidden() && divider->isHidden());
+        auto *space = spaces->currentItem();
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "original");
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto dismiss = [&] {
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        };
+        // This exact session was verified before the runtime was replaced.
+        showGents(desk.get(), owner, verified);
+        QTRY_VERIFY(modal() && modal()->isActiveWindow());
+        auto *pin = modal()->findChild<QPushButton *>("gentsPinSession");
+        QVERIFY(pin && pin->isEnabled());
+        pin->click();
+        QCOMPARE(pins->count(), 1);
+        QCOMPARE(pins->item(0)->data(Qt::UserRole).toJsonObject(), previous);
+        dismiss();
+        QTRY_VERIFY(terminal->hasFocus() && pins->isVisible());
+        QVERIFY(!holdClient(qApp, "gents"));
+        pins->setFocus();
+        QTest::keyClick(pins, Qt::Key_Return);
+        QVERIFY(modal() && modal()->objectName() == "gentsWork");
+        privateGentsArguments(holdClient(qApp, "gents"), "show");
+        auto *work = modal();
+        auto *list = work->findChild<QPushButton *>("gentsList");
+        auto *rows = work->findChild<QTreeWidget *>("gentsRows");
+        auto *details = work->findChild<QPlainTextEdit *>("gentsDetails");
+        auto *history = work->findChild<QPushButton *>("gentsHistory");
+        pin = work->findChild<QPushButton *>("gentsPinSession");
+        QTRY_VERIFY_WITH_TIMEOUT(list->isEnabled(), 9000);
+        QVERIFY(!history->isEnabled() && pin->isEnabled() && pin->text().contains("Unpin"));
+        QVERIFY(details->toPlainText().contains(previous["installation"].toString()));
+        QVERIFY(!details->toPlainText().contains(current["installation"].toString()));
+        QVERIFY(work->findChild<QLabel *>("gentsStatus")->text().contains("No replacement"));
+        list->click();
+        QTRY_VERIFY_WITH_TIMEOUT(list->isEnabled(), 9000);
+        QVERIFY(!rows->currentItem() && !pin->isEnabled());
+        rows->setCurrentItem(rows->topLevelItem(0));
+        QVERIFY(!pin->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(pin->isEnabled() && history->isEnabled(), 9000);
+        pin->click();
+        dismiss();
+        QCOMPARE(pins->count(), 2);
+        QCOMPARE(pins->item(1)->data(Qt::UserRole).toJsonObject(), current);
+        QVERIFY(pins->item(0)->text() != pins->item(1)->text());
+        QVERIFY(pins->selectedItems().isEmpty() && space->isSelected());
+        QVERIFY(pins->item(0)->data(Qt::AccessibleTextRole).toString().contains(previous["requesterDid"].toString()));
+        QVERIFY(pins->item(1)->data(Qt::AccessibleTextRole).toString().contains(current["nodeDid"].toString()));
+        QTRY_VERIFY(divider->isVisible() && pins->height() > 80);
+        divider->setFocus();
+        QTest::keyClick(divider, Qt::Key_Up);
+        QCOMPARE(divider->value(), 45);
+        QTRY_VERIFY(spaces->height() < pins->height());
+        auto *value = QAccessible::queryAccessibleInterface(divider)->valueInterface();
+        QVERIFY(value && value->currentValue().toInt() == 45 && value->minimumValue().toInt() == 20 && value->maximumValue().toInt() == 80);
+        const auto prior = pins->height();
+        for (auto type : {QEvent::KeyPress, QEvent::TouchCancel, QEvent::UngrabMouse}) {
+            terminal->setFocus();
+            QTest::mousePress(divider, Qt::LeftButton);
+            QTest::mouseMove(divider, divider->rect().center() + QPoint(0, 50));
+            QTRY_VERIFY(divider->value() > 45);
+            if (type == QEvent::KeyPress) QTest::keyClick(divider, Qt::Key_Escape);
+            else {
+                QEvent cancel(type);
+                QApplication::sendEvent(divider, &cancel);
+            }
+            QTest::mouseRelease(divider, Qt::LeftButton);
+            QTRY_VERIFY(divider->value() == 45 && terminal->hasFocus());
+        }
+        top->click();
+        QTRY_VERIFY(!spaces->isVisible() && !divider->isVisible() && pins->height() > prior);
+        bottom->click();
+        QVERIFY(!pins->isVisible() && top->isVisible() && bottom->isVisible());
+        top->click();
+        QTRY_VERIFY(spaces->isVisible() && spaces->height() > prior);
+        bottom->click();
+        QTRY_VERIFY(divider->isVisible() && pins->height() == prior);
+        QCOMPARE(spaces->currentItem(), space);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".agent-rail.png", "PNG"));
+        QTest::mouseDClick(divider, Qt::LeftButton);
+        QCOMPARE(divider->value(), 50);
+        pins->setFocus();
+        QTest::keyClick(pins, Qt::Key_Home);
+        QTest::keyPress(pins, Qt::Key_Return);
+        QTest::keyClick(pins, Qt::Key_Down);
+        QTest::keyClick(pins, Qt::Key_Up);
+        QTest::keyRelease(pins, Qt::Key_Return);
+        QVERIFY(!modal() && !holdClient(qApp, "gents"));
+        QTest::mouseClick(pins->viewport(), Qt::LeftButton, {}, pins->visualItemRect(pins->item(1)).center());
+        QVERIFY(modal() && modal()->objectName() == "gentsWork");
+        privateGentsArguments(holdClient(qApp, "gents"), "show");
+        QTRY_VERIFY_WITH_TIMEOUT(modal()->findChild<QPushButton *>("gentsHistory")->isEnabled(), 9000);
+        QCOMPARE(modal()->findChild<QTreeWidget *>("gentsRows")->currentItem()->data(0, Qt::UserRole).toJsonObject(), current);
+        QVERIFY(!modal()->findChild<QPushButton *>("linkedHistory"));
+        dismiss();
+        pins->setFocus();
+        QTest::keyClick(pins, Qt::Key_Home);
+        QTest::keyClick(pins, Qt::Key_Return);
+        QVERIFY(modal());
+        pin = modal()->findChild<QPushButton *>("gentsPinSession");
+        QTRY_VERIFY_WITH_TIMEOUT(pin->isEnabled(), 9000);
+        pin->click();
+        QVERIFY(!pin->isEnabled() && !modal()->findChild<QPushButton *>("gentsHistory")->isEnabled());
+        dismiss();
+        QCOMPARE(pins->count(), 1);
+        QCOMPARE(pins->item(0)->data(Qt::UserRole).toJsonObject(), current);
+        pins->setFocus();
+        QTest::keyClick(pins, Qt::Key_Home);
+        QTest::keyClick(pins, Qt::Key_Escape);
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "-safe");
+        QTRY_VERIFY(terminal->toPlainText().contains("original-safe"));
+    }
+
     void gentsSource()
     {
         const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
@@ -33643,6 +33780,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
     if (test.panes.size() == 7 && test.panes.first() == "--linked-recovery")
         return QTest::qExec(&test, QStringList{app.applicationName(), "linkedRecovery"});
+    if (test.panes.size() == 5 && test.panes.first() == "--agent-pins")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "agentPins"});
     if (test.panes.size() == 4 && test.panes.first() == "--gents-source")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsSource"});
     if (test.panes.size() == 5 && test.panes.first() == "--gents-updates")

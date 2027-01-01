@@ -20,6 +20,7 @@ void showOperation(QWidget *parent, const QJsonObject &instance, const Ticket &t
                    OperationWindow window);
 void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified = {}, bool writable = false,
                const Ticket *origin = nullptr, const LinkedPreview &preview = {}, const ReviewLog &record = {});
+void inspectPinnedSession(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview);
 void chooseGentsForMap(QDialog *parent, const QJsonObject &instance, const QString &entry,
                        std::function<void(const QJsonObject &)> selected);
 bool showGentsBookmark(QWidget *parent, const QJsonObject &instance, const QJsonObject &entry,

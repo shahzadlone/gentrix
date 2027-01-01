@@ -16,12 +16,14 @@
 
 // The selection is the displayed workspace. The focused row is only a
 // candidate, including while a passive membership refresh is in flight.
-class SpaceList final : public QListWidget {
+class RailList final : public QListWidget {
 public:
-    explicit SpaceList(DeskScene *scene) : scene(scene)
+    explicit RailList(DeskScene *scene) : scene(scene)
     {
-        entry.setObjectName("spaceEntry");
-        connect(scene, &DeskScene::motionChanged, this, &SpaceList::settle);
+        if (scene) {
+            entry.setObjectName("spaceEntry");
+            connect(scene, &DeskScene::motionChanged, this, &RailList::settle);
+        }
         connect(&entry, &QVariantAnimation::valueChanged, this, [this] {
             if (active) viewport()->update(visualItemRect(active));
         });
@@ -43,6 +45,7 @@ public:
 
     bool pointing() const { return pointer && pending.isValid(); }
     std::function<void()> changedDuringVisit;
+    std::function<void()> leave;
 
     void reflect(QListWidgetItem *item)
     {
@@ -158,7 +161,7 @@ private:
             if (plain && !event->isAutoRepeat()) {
                 pointer = changed = false;
                 if (event->key() != Qt::Key_Escape && revealFocusedRow(this)) return;
-                pending = indexFromItem(event->key() == Qt::Key_Escape ? active : currentItem());
+                pending = indexFromItem(event->key() == Qt::Key_Escape && !leave ? active : currentItem());
                 stroke = strokeId(*event);
             }
             return;
@@ -191,7 +194,10 @@ private:
         if (!target.isValid() || stroke != strokeId(*event) || !hasFocus() || composing ||
             (event->modifiers() & ~Qt::KeypadModifier) || layoutCommit(*event)) return;
         if (changed) return changedDuringVisit();
-        if (event->key() == Qt::Key_Escape) restore();
+        if (event->key() == Qt::Key_Escape) {
+            if (leave) return leave();
+            restore();
+        }
         if (target == currentIndex()) emit itemActivated(currentItem());
     }
 

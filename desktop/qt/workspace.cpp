@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "workspace.h"
 #include "activity.h"
+#include "agent_rail.h"
 #include "announce.h"
 #include "arrange.h"
 #include "desk.h"
@@ -2045,6 +2046,7 @@ public:
         header->insertWidget(0, toggle);
         rail = new WorkspaceRail;
         rail->setObjectName("workspaceRail");
+        body->insertWidget(0, rail);
         auto *across = new QHBoxLayout(rail);
         across->setContentsMargins(0, 0, 0, 0);
         across->setSpacing(4);
@@ -2172,18 +2174,29 @@ public:
             if (filter.kind == SearchFilter::Tabs) browseDesk(filter);
             else browseDesk({{}, {}, "Open", SearchFilter::Tabs});
         });
-        column->addWidget(new QLabel("Spaces"));
-        list = new SpaceList(pages->window()->findChild<DeskScene *>("deskScene"));
+        list = new RailList(pages->window()->findChild<DeskScene *>("deskScene"));
         list->setObjectName("spaceList");
         list->setAccessibleName("Spaces");
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        auto *sections = new AgentRail(rail, list);
         deskStyle(list, R"(
             QListWidget { border: none; outline: 0; }
             QListWidget::item { padding: rows(spaces) 3px; border-radius: 6px; }
             QListWidget::item:selected { background: palette(alternate-base); color: palette(link); }
             QListWidget::item:focus { border: 1px solid palette(link); }
         )");
-        column->addWidget(list, 1);
+        sections->inspect = [this](const QJsonObject &scope) {
+            if (busy || !ready || interacting()) return;
+            const auto layout = snapshot["layout"].toObject();
+            const auto ticket = active() ? locate(layout, active()->current) : Ticket{};
+            inspectPinnedSession(this->pages->window(), layout["instance"].toObject(), scope,
+                linkedPreview([this, ticket, space = currentSpace] { return currentTarget(space, ticket); }));
+        };
+        sections->leave = [this] {
+            if (auto *page = active()) page->setFocus();
+            else if (launcher) launcher->setFocus();
+        };
+        column->addWidget(sections, 1);
         addSpace = new QPushButton("New space");
         addSpace->setObjectName("newSpace");
         addSpace->setVisible(!readOnly);
@@ -2192,7 +2205,6 @@ public:
         move->setObjectName("moveTab");
         move->setVisible(!readOnly);
         column->addWidget(move);
-        body->insertWidget(0, rail);
         updateNavigation();
         auto *shortcut = new QShortcut(QKeySequence("Alt+N"), pages->window(), addSpace, &QPushButton::click);
         shortcut->setAutoRepeat(false);
@@ -4761,7 +4773,7 @@ private:
     SearchFilter filter;
     bool browsingAllowed = false;
     QProcess *navigationRead = nullptr;
-    SpaceList *list;
+    RailList *list;
     SpaceDrop *spaceDrop = nullptr;
     QPushButton *addSpace, *move;
     const QString windowId = QUuid::createUuid().toString(QUuid::Id128);

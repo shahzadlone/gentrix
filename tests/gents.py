@@ -91,6 +91,13 @@ class Gents(runtime.LocalDesk):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([self.bin / 'gentrix-qt-test', '--gents-source', json.dumps(owner), verified, json.dumps(current)],
                cwd=self.root, env=env, timeout=30, check=True)
+        pane = self.cli('open', '--', '/bin/cat')
+        before = json.loads(self.cli('tabs'))['layout']
+        sp.run([self.bin / 'gentrix-qt-test', '--agent-pins', pane, json.dumps(owner), verified, json.dumps(current)],
+               cwd=self.root, env=env, timeout=35, check=True)
+        self.assertEqual(self.cli('capture', pane), 'original-safe')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         session, = json.loads(self.cli('gents', 'list'))['sessions']
         self.assertEqual((session['scope'], session['requestCount']), (current, '1'))
 
