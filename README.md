@@ -1099,6 +1099,8 @@ The footer shows the confirmed operation ID. With **Expressive** motion the acti
 
 **Parked** shows this space’s holds. Choose **All parked** to search across local spaces. When a deadline passes the button shows the number due across all spaces. **Needs review** filters to those tabs. A deadline does not end work or change your selection. Read-only windows and desks with blocked storage can inspect the shelf without recovering or ending tabs.
 
+**Check questions** checks local Gents across spaces, not just overdue tabs. **Needs you** filters the list to holds with active questions at check time. A question linked to several splits in one tab counts once. **Linked questions…** checks just that tab’s counted revisions. Reading the list does not recover the tab, change its deadline or grant input. If the selected tab drops out of the results, choose another before recovering or ending anything.
+
 Find a parked tab by this window’s fixed tab name or a pane alias. The preview shows which pane owns the alias. **Recover** still restores the whole tab with its previous selection. If the selected row has scrolled out of view, **Recover** and **Review End now…** reveal it first. Check the preview and repeat the action.
 
 While Parked is open, a hold recovered or replaced elsewhere stays visible as **Hold changed**. You can still inspect the original tab, but cannot recover or end it from that row. Other holds stay available. If the connection is lost, refresh the desk and reopen Parked before acting.

@@ -3906,7 +3906,9 @@ private:
         const auto home = layout["space"].toString();
         const auto access = readOnly ? ShelfAccess::Observe : storageBlocked ? ShelfAccess::StorageBlocked : ShelfAccess::Edit;
         const auto selected = reviewed.ticket.pane();
-        showShelf(parent, layout, currentSpace, access, reviewed.ticket, windowNames(false), [this, selected](const QJsonObject &tab) {
+        const auto origin = active() ? locate(layout, active()->current) : Ticket{};
+        const auto linked = linkedPreview([this, space = currentSpace, origin] { return currentTarget(space, origin); });
+        showShelf(parent, layout, currentSpace, access, reviewed.ticket, windowNames(false), linked, [this, selected](const QJsonObject &tab) {
             const auto *page = cached.value(tab["id"].toString());
             return Page::diagram(pages->window()->palette(), tab, true, page, selected, {}, QSize(180, 104));
         }, [this, home, reviewed](const QJsonObject &tab) {

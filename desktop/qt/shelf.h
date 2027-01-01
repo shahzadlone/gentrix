@@ -1,5 +1,6 @@
 #pragma once
 
+#include "search.h"
 #include <QIcon>
 #include <QJsonObject>
 #include <QSocketNotifier>
@@ -7,8 +8,6 @@
 #include <functional>
 
 class QWidget;
-struct Ticket;
-struct WindowNames;
 
 // One suspend-aware wakeup for the next review, independent of the renderer
 // and keeper connections. Missing time evidence never means zero due holds.
@@ -33,5 +32,5 @@ inline QString holdAddress(const QString &operation, const QString &tab)
 
 enum class ShelfAccess { Observe, StorageBlocked, Edit };
 void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
-               const WindowNames &localNames, const std::function<QIcon(const QJsonObject &)> &map,
+               const WindowNames &localNames, const LinkedPreview &linked, const std::function<QIcon(const QJsonObject &)> &map,
                std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end);

@@ -8,7 +8,6 @@
 #include "visible_choice.h"
 
 #include <QCheckBox>
-#include <QDateTime>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QInputMethodEvent>
@@ -123,7 +122,7 @@ public:
         reviewQuestions->hide();
         visitActions->addWidget(reviewQuestions);
         paneChoice.bind(reviewQuestions, guide, [this, layer] {
-            showTaskQuestions(layer, this->instance, this->visit.linked, current.task, byTask.value(current.task));
+            showCountedQuestions(layer, this->instance, this->visit.linked, "task:" + current.task, byTask.value(current.task));
         });
         bottom->addLayout(visitActions);
         box->addLayout(bottom);
@@ -401,31 +400,14 @@ private:
         reviewQuestions->setEnabled(false);
         questionState->setText(sampled ? "Checking Gents · Previous counts still shown…" : "Checking Gents and saved task links…");
         questionRead = new QObject(this);
-        fetch(questionRead, {"gents", "inbox", "--tasks", "--layout", revision, "--instance",
-                            instance["boot"].toString(), instance["keeper"].toString()}, [this](const QJsonObject &data) {
+        checkTaskQuestions(questionRead, instance, revision, [this](QuestionCounts report) {
             questionRead->deleteLater();
             questionRead = nullptr;
             questions->setEnabled(true);
             const auto top = TreePlace::capture(catalog), original = TreePlace::capture(panes);
-            byTask.clear();
-            const auto active = data["active"].toArray();
-            const int snoozed = data["snoozed"].toInt(-1);
-            sampled = data["instance"] == instance && data["revision"] == revision && data["active"].isArray() && snoozed >= 0;
-            if (sampled) {
-                int unlinked = 0;
-                for (const auto &value : active) {
-                    const auto entry = value.toObject();
-                    const auto tasks = entry["tasks"].toArray();
-                    unlinked += tasks.isEmpty();
-                    for (const auto &task : tasks) byTask[task.toString()].insert(entry["key"].toString());
-                }
-                lastCheck = QString("Gents at %1 UTC · %2 active · %3 without a current pane · %4 snoozed")
-                    .arg(QDateTime::currentDateTimeUtc().toString("HH:mm:ss")).arg(active.size()).arg(unlinked).arg(snoozed);
-            } else {
-                lastCheck = data["refused"] == "stale" ? "Layout changed. Refresh Projects, then check questions again." :
-                    data["refused"] == "exhausted" ? "Check limit reached. Inspect individual questions in Question Inbox." :
-                    "Questions unknown. Check Gents, saved links and local snoozes, then try again.";
-            }
+            byTask = std::move(report.byTask);
+            sampled = report.verified;
+            lastCheck = std::move(report.status);
             questionState->setText(lastCheck);
             needs->setEnabled(sampled || needs->isChecked());
             panes->setColumnHidden(6, !sampled);

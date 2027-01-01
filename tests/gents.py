@@ -1071,6 +1071,29 @@ class Gents(runtime.LocalDesk):
                          {'refused': 'identity_changed'})
         self.assertEqual(self.mailbox('list'), [first])
         self.assertEqual(json.loads(self.cli('gents', 'updates', json.dumps(route['scope']))), page)
+        other = places[2]
+        split = self.cli('split', other['target']['pane'], 'right', other['tabRevision'], '--', '/bin/cat')
+        links.append(self.link_task(json.loads(self.cli('address', split)), original, guard))
+        self.cli('park', places[0]['tab'], '1', 'unlimited')
+        self.cli('park', other['tab'], '2', '600')
+        layout = json.loads(self.cli('tabs'))['layout']
+        held, = [tab for tab in layout['tabs'] if tab['id'] == other['tab']]
+        before = [self.status(p)['grants'] for p in (other['target']['pane'], split)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--shelf-questions', places[0]['tab'], held['id'], held['revision'],
+                held['hold']['operation'], first['_docID']], cwd=self.root, env=env, timeout=25, check=True)
+        after = json.loads(self.cli('tabs'))['layout']
+        for tab in layout['tabs']:
+            if tab != held:
+                self.assertIn(tab, after['tabs'])
+        replacement, = [tab for tab in after['tabs'] if tab['id'] == held['id']]
+        self.assertNotEqual(held['hold']['operation'], replacement['hold']['operation'])
+        self.assertEqual(replacement['root'], held['root'])
+        self.assertEqual(replacement['splits'], held['splits'])
+        self.assertEqual([self.status(p)['grants'] for p in (other['target']['pane'], split)], before)
+        self.assertEqual(self.mailbox('list'), [first])
         runtime.stop(self.node)
         runtime.stop(self.keeper)
         self.keeper = self.service('gentrix-keeper')

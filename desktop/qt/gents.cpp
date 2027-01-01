@@ -1436,7 +1436,7 @@ private:
 class Questions final : public QDialog {
 public:
     Questions(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview,
-              InboxSelection selection = InboxSelection::None, const QString &task = {}, const QSet<QString> &keys = {})
+              InboxSelection selection = InboxSelection::None, const QString &address = {}, const QSet<QString> &keys = {})
         : QDialog(parent), scope(scope), inbox(scope.isEmpty()),
           guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
           counted(keys.size())
@@ -1455,7 +1455,7 @@ public:
         auto source = origin;
         if (counted) {
             setWindowTitle("Inbox · Questions linked at check");
-            source = "Questions counted for task:" + task + "\nRefresh checks only those revisions. For new questions, check again in Projects.";
+            source = "Questions counted for " + address + "\nRefresh checks only those revisions. Go back and check questions again for a new count.";
             QJsonArray selected;
             for (const auto &key : keys) selected.append(key);
             input = QJsonDocument(selected).toJson(QJsonDocument::Compact);
@@ -2219,10 +2219,39 @@ void showGentsInbox(QWidget *parent, const QJsonObject &instance, const LinkedPr
     new Questions(parent, instance, {}, preview, selection);
 }
 
-void showTaskQuestions(QDialog *parent, const QJsonObject &instance, const LinkedPreview &preview,
-                       const QString &task, const QSet<QString> &keys)
+void checkTaskQuestions(QObject *owner, const QJsonObject &instance, const QString &revision,
+                        std::function<void(QuestionCounts)> done)
 {
-    if (!keys.isEmpty()) new Questions(parent, instance, {}, preview, InboxSelection::None, task, keys);
+    fetch(owner, {"gents", "inbox", "--tasks", "--layout", revision, "--instance",
+                  instance["boot"].toString(), instance["keeper"].toString()},
+          [instance, revision, done = std::move(done)](const QJsonObject &data) {
+        QuestionCounts report;
+        const auto active = data["active"].toArray();
+        const int snoozed = data["snoozed"].toInt(-1);
+        if (data["instance"] != instance || data["revision"] != revision || !data["active"].isArray() || snoozed < 0) {
+            report.status = data["refused"] == "stale" ? "Layout changed. Refresh the desk and check questions again." :
+                data["refused"] == "exhausted" ? "Check limit reached. Inspect individual questions in Question Inbox." :
+                "Questions unknown. Check Gents, saved links and local snoozes, then try again.";
+        } else {
+            report.verified = true;
+            int unlinked = 0;
+            for (const auto &value : active) {
+                const auto entry = value.toObject();
+                const auto tasks = entry["tasks"].toArray();
+                unlinked += tasks.isEmpty();
+                for (const auto &task : tasks) report.byTask[task.toString()].insert(entry["key"].toString());
+            }
+            report.status = QString("Gents at %1 UTC · %2 active · %3 without a current pane · %4 snoozed")
+                .arg(QDateTime::currentDateTimeUtc().toString("HH:mm:ss")).arg(active.size()).arg(unlinked).arg(snoozed);
+        }
+        done(std::move(report));
+    });
+}
+
+void showCountedQuestions(QDialog *parent, const QJsonObject &instance, const LinkedPreview &preview,
+                          const QString &source, const QSet<QString> &keys)
+{
+    if (!keys.isEmpty()) new Questions(parent, instance, {}, preview, InboxSelection::None, source, keys);
 }
 
 void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified, bool writable,

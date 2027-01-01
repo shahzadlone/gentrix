@@ -15252,6 +15252,11 @@ private slots:
         auto *untimed = rows->topLevelItem(0);
         auto *timed = rows->topLevelItem(1);
         QCOMPARE(untimed->text(4), QString("No deadline"));
+        auto *check = dialog->findChild<QPushButton *>("shelfCheckQuestions");
+        check->click();
+        QTRY_VERIFY(check->isEnabled());
+        QVERIFY(dialog->findChild<QLabel *>("shelfQuestionState")->text().contains("unknown"));
+        QVERIFY(!dialog->findChild<QCheckBox *>("shelfNeedsYou")->isEnabled() && rows->isColumnHidden(5));
         scope->setCurrentIndex(2);
         QVERIFY(untimed->isHidden());
         const bool waiting = timed->isHidden();
@@ -15669,6 +15674,87 @@ private slots:
         QCOMPARE(QApplication::activeModalWidget(), dialog);
         QTest::keyClick(dialog, Qt::Key_Escape);
         QVERIFY(!QApplication::activeModalWidget());
+    }
+
+    void shelfQuestions()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+        QTRY_VERIFY(shelf && shelf->isVisible() && shelf->isEnabled());
+        shelf->click();
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *dialog = modal();
+        QVERIFY(dialog && dialog->objectName() == "shelfDialog");
+        auto *scope = dialog->findChild<QComboBox *>("shelfScope");
+        scope->setCurrentIndex(1);
+        auto *rows = dialog->findChild<QTreeWidget *>("shelfResults");
+        auto *check = dialog->findChild<QPushButton *>("shelfCheckQuestions");
+        auto *needs = dialog->findChild<QCheckBox *>("shelfNeedsYou");
+        auto *inspect = dialog->findChild<QPushButton *>("shelfLinkedQuestions");
+        auto *state = dialog->findChild<QLabel *>("shelfQuestionState");
+        auto *recover = dialog->findChild<QPushButton *>("shelfRecover");
+        auto *end = dialog->findChild<QPushButton *>("shelfEnd");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("shelfPreview");
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        auto *first = rows->topLevelItem(0), *split = rows->topLevelItem(1);
+        rows->setCurrentItem(first);
+        QTRY_VERIFY(recover->isEnabled() && preview->toPlainText().contains(panes[1]));
+        QVERIFY(check->isEnabled() && !needs->isEnabled() && inspect->isHidden() && rows->isColumnHidden(5));
+        QTest::keyClick(check, Qt::Key_Space);
+        QVERIFY(!check->isEnabled());
+        QTest::mousePress(recover, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
+        QTest::mouseRelease(recover, Qt::LeftButton);
+        QCOMPARE(modal(), dialog);
+        QVERIFY2(needs->isEnabled(), qPrintable(state->text()));
+        QCOMPARE(first->text(5), "0");
+        QCOMPARE(split->text(5), "1");
+        QVERIFY(!inspect->isEnabled() && rows->currentItem() == first);
+        QTest::keyClick(needs, Qt::Key_Space);
+        QVERIFY(first->isHidden() && !split->isHidden() && !rows->currentItem());
+        QVERIFY(!inspect->isEnabled() && !recover->isEnabled() && !end->isEnabled());
+        auto *query = dialog->findChild<QLineEdit *>("shelfQuery");
+        query->setFocus();
+        QTest::keyClick(query, Qt::Key_Down);
+        QTRY_VERIFY(inspect->isEnabled() && recover->isEnabled() && end->isEnabled());
+        QCOMPARE(rows->currentItem(), split);
+        QVERIFY(preview->toPlainText().contains(panes[4]) && preview->toPlainText().count("task:") == 2);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".shelf-questions.png", "PNG"));
+        QTest::mousePress(inspect, Qt::LeftButton);
+        needs->click();
+        needs->click();
+        QTest::mouseRelease(inspect, Qt::LeftButton);
+        QCOMPARE(modal(), dialog);
+        QTest::keyClick(inspect, Qt::Key_Space);
+        auto *inbox = modal();
+        QVERIFY(inbox && inbox->objectName() == "gentsInbox");
+        QVERIFY(inbox->findChild<QLabel *>("gentsQuestionScope")->text().contains("parked tab:" + panes[2]));
+        auto *linked = inbox->findChild<QTreeWidget *>("gentsQuestionRows");
+        QTRY_COMPARE_WITH_TIMEOUT(linked->topLevelItemCount(), 1, 9000);
+        QCOMPARE(linked->topLevelItem(0)->text(3), panes[5]);
+        QVERIFY(!inbox->findChild<QPlainTextEdit *>("gentsQuestionBody"));
+        QTest::keyClick(inbox, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        dialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
+        QCOMPARE(rows->currentItem(), split);
+        inspect->setFocus();
+        QTest::keyPress(inspect, Qt::Key_Space);
+        QProcess peer;
+        const auto program = QCoreApplication::applicationDirPath() + "/gentrix";
+        peer.start(program, {"recover", panes[2], panes[3], panes[4]});
+        QVERIFY(peer.waitForFinished(3000) && peer.exitCode() == 0);
+        peer.start(program, {"park", panes[2], QString::number(panes[3].toInt() + 1), "unlimited"});
+        QVERIFY(peer.waitForFinished(3000) && peer.exitCode() == 0);
+        QTRY_COMPARE(split->text(4), "Hold changed");
+        QTest::keyRelease(inspect, Qt::Key_Space);
+        QCOMPARE(modal(), dialog);
+        QVERIFY(!inspect->isEnabled() && !recover->isEnabled() && !end->isEnabled());
+        QVERIFY(preview->toPlainText().contains(panes[4]));
+        QTest::keyClick(dialog, Qt::Key_Escape);
     }
 
     void shelfRecovery()
@@ -31691,6 +31777,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "holdReceipt"});
     if (test.panes.size() == 8 && (test.panes.first() == "--hold-route" || test.panes.first() == "--activity-hold"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "searchHold"});
+    if (test.panes.size() == 6 && test.panes.first() == "--shelf-questions")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "shelfQuestions"});
     if (test.panes.size() == 3 && test.panes.first() == "--shelf-peers")
         return QTest::qExec(&test, QStringList{app.applicationName(), "shelfPeers"});
     if (test.panes.size() == 4 && test.panes.first() == "--shelf") {

@@ -2,11 +2,12 @@
 #include "filtered_tree.h"
 #include "colors.h"
 #include "fetch.h"
-#include "search.h"
+#include "palette.h"
 #include "visible_choice.h"
 #include "layout_watch.h"
 #include "shelf.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
@@ -41,6 +42,7 @@ struct Parked final : QTreeWidgetItem {
     QJsonObject tab;
     QString path, terms, notice;
     QStringList panes, programs, addresses, windowNames;
+    QSet<QString> questions;
     quint64 deadline = 0;
     bool here = false, verified = true, due = false;
     int pending = 0, exited = 0;
@@ -55,7 +57,7 @@ struct Lookup {
 class Shelf final : public QDialog {
 public:
     Shelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
-          const WindowNames &localNames, const std::function<QIcon(const QJsonObject &)> &map,
+          const WindowNames &localNames, const LinkedPreview &linked, const std::function<QIcon(const QJsonObject &)> &map,
           std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end)
         : QDialog(parent), map(map), owner(layout["instance"].toObject()),
           revision(layout["revision"].toString().toULongLong()), editable(access == ShelfAccess::Edit)
@@ -88,13 +90,36 @@ public:
         box->addLayout(search);
         rows->setObjectName("shelfResults");
         rows->setAccessibleName("Parked tabs on this machine");
-        rows->setHeaderLabels({"Space / Tab", "Programs", "Terminals", "Duration", "Review"});
+        rows->setHeaderLabels({"Space / Tab", "Programs", "Terminals", "Duration", "Review", "Needs you"});
+        rows->hideColumn(5);
         rows->setRootIsDecorated(false);
         rows->setUniformRowHeights(true);
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         rows->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         rows->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+        auto *attention = new QHBoxLayout;
+        check->setObjectName("shelfCheckQuestions");
+        check->setAutoDefault(false);
+        check->setToolTip("Check local Gents Inbox links and snoozes across all spaces. No recovery or private question text.");
+        activation.bind(check, [this] { checkQuestions(); });
+        attention->addWidget(check);
+        needs->setObjectName("shelfNeedsYou");
+        needs->setEnabled(false);
+        attention->addWidget(needs);
+        connect(needs, &QCheckBox::clicked, this, [this] {
+            needs->setEnabled(sampled || needs->isChecked());
+            filterQuestions();
+        });
+        questionState->setObjectName("shelfQuestionState");
+        questionState->setTextFormat(Qt::PlainText);
+        questionState->setWordWrap(true);
+        attention->addWidget(questionState, 1);
+        inspect->setObjectName("shelfLinkedQuestions");
+        inspect->setAutoDefault(false);
+        inspect->hide();
+        attention->addWidget(inspect);
+        box->addLayout(attention);
         box->addWidget(rows, 1);
         auto *panel = new QHBoxLayout;
         diagram->setObjectName("shelfMap");
@@ -108,6 +133,10 @@ public:
         box->addLayout(panel);
         auto *guide = choiceHint(rows);
         box->addWidget(guide);
+        choice.bind(inspect, guide, [this, linked] {
+            if (const auto *row = selected())
+                showCountedQuestions(this, owner, linked, "parked tab:" + row->tab["id"].toString(), row->questions);
+        });
         auto *actions = new QHBoxLayout;
         auto *hint = new QLabel(access == ShelfAccess::Observe ? "Read-only · No recovery or ending." :
             access == ShelfAccess::StorageBlocked ? "Storage blocked · Inspect only." :
@@ -204,6 +233,9 @@ private:
     {
         activation.cancel();
         holdNotice = "Could not verify holds. Refresh the desk and reopen Parked.";
+        check->setEnabled(false);
+        delete std::exchange(questionRead, nullptr);
+        questionState->setText("Desk unavailable · Cannot verify parked questions.");
         describe();
     }
 
@@ -310,6 +342,7 @@ private:
                 const auto task = tasks.value(run);
                 row->verified &= !task.isEmpty() && target["instance"] == layout["instance"];
                 row->addresses << "pane:" + pane << "run:" + run << "task:" + task;
+                if (!task.isEmpty()) byTask.insert(task, row);
                 pending.enqueue({row, row->pending++, target});
                 row->panes << "Pane: " + pane + " · " + (task.isEmpty() ? "Task unavailable" : "task:" + task);
                 if (const auto *report = localNames.report(target); report && !report->alias.isEmpty()) {
@@ -456,6 +489,49 @@ private:
         next();
     }
 
+    void checkQuestions()
+    {
+        check->setEnabled(false);
+        inspect->setEnabled(false);
+        questionState->setText(sampled ? "Checking Gents · Previous counts still shown…" : "Checking Gents and saved links…");
+        questionRead = new QObject(this);
+        checkTaskQuestions(questionRead, owner, QString::number(revision), [this](QuestionCounts report) {
+            std::exchange(questionRead, nullptr)->deleteLater();
+            check->setEnabled(true);
+            sampled = report.verified;
+            for (int i = 0; i < rows->topLevelItemCount(); ++i)
+                static_cast<Parked *>(rows->topLevelItem(i))->questions.clear();
+            for (auto it = report.byTask.cbegin(); it != report.byTask.cend(); ++it) {
+                if (auto *row = byTask.value(it.key()); row && row->notice.isEmpty()) row->questions.unite(it.value());
+            }
+            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+                auto *row = static_cast<Parked *>(rows->topLevelItem(i));
+                row->setText(5, sampled && row->notice.isEmpty() ? QString::number(row->questions.size()) : QString());
+            }
+            rows->setColumnHidden(5, !sampled);
+            questionState->setText(report.status);
+            needs->setEnabled(sampled || needs->isChecked());
+            inspect->setVisible(sampled);
+            filterQuestions();
+            announce(questionState, report.status);
+        });
+    }
+
+    // A late result can hide the selected hold. Don't arm another Recover
+    // destination or restore a hidden selection when the filter clears.
+    void filterQuestions()
+    {
+        activation.cancel();
+        applyFilter(false);
+        if (!selected()) rows->setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
+        updateQuestions(selected());
+    }
+
+    void updateQuestions(const Parked *row)
+    {
+        inspect->setEnabled(!questionRead && check->isEnabled() && row && row->notice.isEmpty() && !row->questions.isEmpty());
+    }
+
     void filter()
     {
         activation.cancel();
@@ -494,7 +570,8 @@ private:
         int choices = 0;
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *row = static_cast<Parked *>(rows->topLevelItem(i));
-            row->setHidden((!scope->currentIndex() && !row->here) || (scope->currentIndex() == 2 && !row->due) || !matches(row));
+            row->setHidden((!scope->currentIndex() && !row->here) || (scope->currentIndex() == 2 && !row->due) ||
+                           (needs->isChecked() && row->questions.isEmpty()) || !matches(row));
             if (selectFirst && !row->isHidden() && (typed || exact || row->windowNames.contains(term, Qt::CaseInsensitive)))
                 ++choices;
         }
@@ -526,11 +603,13 @@ private:
     {
         auto *row = selected();
         const bool ready = available(row);
+        updateQuestions(row);
         restore->setEnabled(ready);
         review->setEnabled(ready);
         if (!row) {
             diagram->clear();
             preview->setPlainText(firstVisible() ? "Select a tab to review it. No job ended." :
+                                  needs->isChecked() && !sampled ? "Questions unknown. Check again or clear Needs you." :
                                   checking ? "Checking parked programs…" : "No matching parked tabs.");
             return;
         }
@@ -576,6 +655,12 @@ private:
     ListActivation activation{this, rows, restore};
     VisibleChoice choice{rows, activation};
     QQueue<Lookup> pending;
+    QHash<QString, Parked *> byTask;
+    QPushButton *check = new QPushButton("Check questions"), *inspect = new QPushButton("Linked questions…");
+    QCheckBox *needs = new QCheckBox("Needs you");
+    QLabel *questionState = new QLabel("Gents not checked · Separate from deadline review");
+    QObject *questionRead = nullptr;
+    bool sampled = false;
     int checking = 0;
     QList<Parked *> timed;
     const bool editable;
@@ -640,8 +725,8 @@ void ShelfClock::update()
 }
 
 void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
-               const WindowNames &localNames, const std::function<QIcon(const QJsonObject &)> &map,
+               const WindowNames &localNames, const LinkedPreview &linked, const std::function<QIcon(const QJsonObject &)> &map,
                std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end)
 {
-    new Shelf(parent, layout, space, access, target, localNames, map, std::move(recover), std::move(end));
+    new Shelf(parent, layout, space, access, target, localNames, linked, map, std::move(recover), std::move(end));
 }
