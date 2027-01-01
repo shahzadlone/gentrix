@@ -3518,7 +3518,7 @@ private:
     void independentResult(const QStringList &args, quint64 issued, const QJsonObject &reply, const QString &diagnostic)
     {
         const auto operation = args[3];
-        const auto guard = args.mid(7);
+        const auto guard = args.last(3);
         const auto owner = snapshot["layout"].toObject()["instance"].toObject();
         const auto target = reply["target"].toObject();
         if (reply["operation"] == operation && launchTarget(target, owner)) {

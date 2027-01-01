@@ -13,6 +13,18 @@ from storage import interrupt_before_dispatch
 from runtime import BIN, LocalDesk, OP, stop, until
 
 
+def interrupted(desk, pane):
+    origin = json.loads(desk.cli('address', pane))
+    serial = json.loads(desk.cli('saved'))['checkpoint']['serial']
+    stop(desk.node)
+    stop(desk.keeper)
+    desk.keeper = desk.service('gentrix-keeper')
+    desk.node = desk.service('gentrix-node')
+    owner = json.loads(desk.cli('tabs'))['layout']['instance']
+    return (('task:' + origin['task'], serial),
+            ('--target', json.dumps(origin['target']), '--instance', owner['boot'], owner['keeper']))
+
+
 class Placement(LocalDesk):
     def test_directory_review_binds_limits_and_unavailable_scopes_never_open_an_ordinary_shell(self):
         anchor = self.cli('open', '--', '/bin/cat')
@@ -40,6 +52,22 @@ class Placement(LocalDesk):
         self.cli(*allocate, *cap, *source, '--review', proposed['review'], failure='Stale desktop placement')
         self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
+    def test_independent_limit_is_reviewed_and_systemd_failure_never_retries_uncapped(self):
+        source, guard = interrupted(self, self.cli('open', '--', '/bin/cat'))
+        cap = ('--managed', '64', '96', '0')
+        plain = json.loads(self.cli('recovery-review', *source, *guard))
+        self.assertNotIn('budget', plain)
+        self.cli('recovery-review', *source, '--managed', '96', '96', '0', *guard, failure='HIGH_MIB')
+        plan = json.loads(self.cli('recovery-review', *source, *cap, *guard))
+        self.assertEqual(plan['budget'], dict(high=str(64 << 20), max=str(96 << 20), swap='0'))
+        for approved, args in [(plain, cap), (plan, ()), (plan, (*cap[:-1], '1'))]:
+            self.cli('recovery-shell', *source, approved['operation'], approved['review'], *args, *guard, failure='Stale')
+            self.cli('inspect', approved['operation'], failure='Missing')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self.cli('recovery-shell', *source, plan['operation'], plan['review'], *cap, *guard, failure='LaunchFailed')
+        self.cli('inspect', plan['operation'], failure='LaunchFailed')
+        self.assertEqual(self.cli('list'), '[]')
 
     def test_no_implicit_program_or_unverified_fallback(self):
         cmd = ('--', '/bin/sh', '-c', 'touch ran')
@@ -137,6 +165,72 @@ class Managed(LocalDesk):
         self.check_shell(target, folder)
         self.cli('finish', op, plan['review'], '--cwd', folder, failure='Conflict')
         self.assertEqual(len(json.loads(self.cli('list'))), 2)
+
+    def test_capped_independent_desktop_keeps_receipt_and_limits_after_reply_loss(self):
+        from desktop import Desktop
+        Desktop.independent_shell(self, 'managed')
+        job, = json.loads(self.cli('list'))
+        self.check_shell(job['target'], self.root)
+
+    def test_independent_project_finish_keeps_original_cap_and_adoption(self):
+        root = self.root / 'adopted project'
+        root.mkdir()
+        project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+        pane = self.cli('project-open', project, json.loads(self.cli('tabs'))['layout']['space'])
+        source, guard = interrupted(self, pane)
+        cap = ('--managed', '64', '96', '0')
+        plan = json.loads(self.cli('recovery-review', *source, *cap, *guard))
+        self.assertEqual((plan['project'], plan['cwd']), (project, str(root)))
+        op = plan['operation']
+        ticket = interrupt_before_dispatch(self, 'recovery-shell', *source, op, plan['review'], *cap, *guard)
+        self.assertNotIn('needsDirectory', ticket)
+        self.assertEqual(ticket['budget'], plan['budget'])
+        self.assertEqual('task:' + ticket['recoveryTask'], source[0])
+        self.assertNotIn(bytes(root), (self.root / 'state/gentrix-desktop/reminders').read_bytes())
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        current = json.loads(self.cli('finish-review', op))
+        self.assertEqual(current['budget'], plan['budget'])
+        moved = self.root / 'moved'
+        root.rename(moved)
+        root.mkdir()
+        self.cli('finish', op, current['review'], failure='not verified')
+        self.cli('inspect', op, failure='Missing')
+        root.rmdir()
+        moved.rename(root)
+        target = json.loads(self.cli('finish', op, current['review']))['opened']
+        self.assertEqual(json.loads(self.cli('address', target['pane']))['project'], project)
+        self.check_shell(target, root)
+        self.assertEqual(self.status(target['pane'])['grants']['writer']['generation'], '0')
+
+    def test_independent_saved_folder_finish_rechecks_location_without_uncapped_substitution(self):
+        root = self.root / 'recorded working folder'
+        root.mkdir()
+        pane = self.cli('open', '--cwd', root, '--', '/bin/cat')
+        addr = json.loads(self.cli('address', pane))
+        owner = addr['target']['instance']
+        scope = ('--instance', owner['boot'], owner['keeper'])
+        link = json.loads(self.cli('recovery-folder', 'review', 'task:' + addr['task'],
+                                   '--target', json.dumps(addr['target']), *scope))
+        self.cli('recovery-folder', 'save', link['review'], *scope, data=json.dumps(link['request']).encode())
+        source, guard = interrupted(self, pane)
+        cap = ('--managed', '64', '96', '0')
+        plan = json.loads(self.cli('recovery-review', *source, *cap, *guard))
+        self.assertEqual((plan['folderState'], plan['cwd']), ('available', str(root)))
+        op = plan['operation']
+        ticket = interrupt_before_dispatch(self, 'recovery-shell', *source, op, plan['review'], *cap, *guard)
+        self.assertEqual(ticket['budget'], plan['budget'])
+        self.assertEqual(ticket['recoveryTask'], addr['task'])
+        self.assertTrue(ticket['needsDirectory'])
+        self.cli('finish-review', op, failure='--cwd PATH')
+        self.cli('finish-review', op, '--cwd', self.root, failure='Stale')
+        check = json.loads(self.cli('finish-review', op, '--cwd', root))
+        self.assertEqual(check['budget'], plan['budget'])
+        other = json.loads(self.cli('recovery-review', *source, *guard))
+        target = json.loads(self.cli('finish', op, check['review'], '--cwd', root))['opened']
+        self.cli('recovery-shell', *source, other['operation'], other['review'], *guard, failure='Stale')
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        self.check_shell(target, root)
 
     def test_exec_failure_and_fast_exit(self):
         self.cli('managed', '64', '96', '0', '--operation', OP, '--', '/nonexistent/gentrix', failure='LaunchFailed')

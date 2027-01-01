@@ -444,7 +444,12 @@ impl Allocation {
     pub fn validate(&self) -> Result<(), Refusal> {
         self.launch.validate()?;
         if let Some(budget) = self.budget {
-            if self.origin != ShellOrigin::Manual || self.directory.is_none() {
+            // A project pin can replace the directory pin for a new tab,
+            // never for an unreviewed split into an existing project.
+            if self.origin != ShellOrigin::Manual
+                || (self.directory.is_none()
+                    && (self.project.is_none() || self.placement.is_some()))
+            {
                 return Err(Refusal::Invalid);
             }
             budget.validate()?;

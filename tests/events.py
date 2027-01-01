@@ -116,6 +116,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['layout.interrupted']['blocked'])
         self.assertTrue(methods['shell.split_directory']['blocked'])
         self.assertTrue(methods['shell.managed']['blocked'])
+        self.assertTrue(methods['shell.managed_project']['blocked'])
         self.assertTrue(methods['gents.reorder']['blocked'])
         self.assertTrue(methods['gents.origin']['blocked'])
         self.assertTrue(methods['files.create']['blocked'])
@@ -1409,6 +1410,33 @@ os.read(0, 1)
             self.assertEqual(pinned(allocation=dict(request=folder, check=check)), {'refused': 'stale'})
         self.assertEqual(legacy(tabs={})['tabs']['layout'], before)
         self.assertEqual(json.loads(self.cli('address', pane))['project'], project)
+
+    def test_managed_project_requires_catalog_pin_and_explicit_authorities(self):
+        root = self.root / 'verified'
+        root.mkdir()
+        self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+        record, = self.connect(['project.inspect'])(projects={})['projects']
+        desk = json.loads(self.cli('tabs'))['layout']
+        launch = dict(operation=OP, instance=desk['instance'], program='/bin/sh', args=[],
+                      cwd=str(root), size=dict(cols=80, rows=24))
+        request = dict(launch=launch, origin='manual', space=desk['space'], layout=desk['revision'],
+                       project=record, placement=None, budget=dict(high=str(32 << 20), max=str(64 << 20), swap='0'))
+        methods = ['operation.finish', 'project.open', 'run.managed', 'shell.managed', 'shell.managed_project']
+        for missing in methods:
+            for check in (True, False):
+                rpc = self.connect([m for m in methods if m != missing])
+                with self.assertRaises(EOFError):
+                    rpc(allocation=dict(request=request, check=check))
+        rpc = self.connect(methods + ['shell.directory', 'pane.split', 'shell.split_directory'])
+        for check in (True, False):
+            for altered in [dict(request, directory=record['identity']), dict(request, launch=dict(launch, cwd=str(self.root)))]:
+                self.assertEqual(rpc(allocation=dict(request=altered, check=check)), {'refused': 'invalid'})
+            changed = dict(request, project=dict(record, root=str(self.root)), launch=dict(launch, cwd=str(self.root)))
+            self.assertEqual(rpc(allocation=dict(request=changed, check=check)), {'refused': 'stale'})
+        self.assertEqual(rpc(allocation=dict(request=request, check=True)),
+                         {'unreserved': dict(operation=OP, instance=desk['instance'])})
+        self.cli('inspect', OP, failure='Missing')
+        self.assertEqual(self.cli('list'), '[]')
 
     def test_space_creation_and_tab_move_have_distinct_scopes(self):
         legacy = self.connect(['events.subscribe', 'run.inspect', 'tab.inspect'])

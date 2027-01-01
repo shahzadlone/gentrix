@@ -2,6 +2,7 @@
 #include "colors.h"
 #include "fetch.h"
 #include "list_activation.h"
+#include "managed_budget.h"
 #include "palette.h"
 #include "recovery.h"
 #include "saved_output.h"
@@ -19,6 +20,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSysInfo>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -669,31 +671,51 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("freshShellReview");
         setWindowTitle("Review independent shell · Local");
-        resize(690, 480);
-        auto *box = new QVBoxLayout(this);
+        resize(720, 610);
+        auto *outer = new QVBoxLayout(this);
+        auto *scroll = new QScrollArea;
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        auto *form = new QWidget;
+        auto *box = new QVBoxLayout(form);
+        scroll->setWidget(form);
+        outer->addWidget(scroll, 1);
         auto *scope = new QLabel("A new job in the live Home space · Not a resume or a rerun. The next saved layout "
                                  "will describe the new desk. Check Earlier layouts for retained snapshots.");
         scope->setWordWrap(true);
         box->addWidget(scope);
+        auto *cancel = new QPushButton("Cancel");
+        cancel->setAutoDefault(false);
+        cancel->setDefault(true);
+        auto *review = new QPushButton("Review again");
+        review->setObjectName("reviewShellLimits");
+        review->setAutoDefault(false);
+        editor = new ManagedBudgetEditor(review, [this, review, cancel] {
+            invalidate();
+            cancel->setDefault(!editor->limited());
+            review->setEnabled(editor->valid());
+            details->setPlainText(review->isEnabled() ? "Limits changed. Review again before starting any shell."
+                                                      : ManagedBudgetEditor::guidance());
+        });
+        box->addWidget(editor);
         details->setObjectName("freshShellDetails");
         details->setReadOnly(true);
         details->setTabChangesFocus(true);
-        details->setPlainText("Checking the original checkpoint, directory, startup policy and new keeper…");
-        box->addWidget(details);
+        details->setMinimumHeight(8 * details->fontMetrics().lineSpacing() + 24);
+        box->addWidget(details, 1);
         auto *risk = new QLabel("The shell may run its own startup files and change real files. No command, draft, "
                                 "permission or external approval is restored. Check earlier results before repeating work.");
         risk->setWordWrap(true);
         box->addWidget(risk);
         auto *actions = new QHBoxLayout;
+        actions->addWidget(review);
         actions->addStretch();
-        auto *cancel = new QPushButton("Cancel");
-        cancel->setDefault(true);
         actions->addWidget(cancel);
         confirm->setObjectName("confirmFreshShell");
         confirm->setAutoDefault(false);
         confirm->setEnabled(false);
         actions->addWidget(confirm);
-        box->addLayout(actions);
+        outer->addLayout(actions);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         activation.bind(confirm, [this, parent] {
             if (!acceptLayer(this, parent)) return;
@@ -707,8 +729,8 @@ public:
         const QStringList from{"task:" + item.task, serial};
         const QStringList guard{"--target", QString::fromUtf8(QJsonDocument(item.target).toJson(QJsonDocument::Compact)),
                                 "--instance", instance["boot"].toString(), instance["keeper"].toString()};
-        fetch(this, QStringList{"recovery-review"} + from + guard,
-              [this, instance, from, guard, target = item.target, task = item.task, serial](const QJsonObject &plan) {
+        const auto present = [this, instance, from, guard, target = item.target, task = item.task, serial]
+                             (const QJsonObject &plan, const QStringList &options) {
             if (plan["instance"] != instance || plan["target"] != target || plan["task"] != task || plan["serial"] != serial) {
                 details->setPlainText("Proposal unavailable. The interrupted evidence, live desk or storage changed, "
                                       "or admission could not be verified. No launch requested.");
@@ -732,16 +754,46 @@ public:
                 details->setPlainText(facts + "\n" + plan["blocked"].toString("Cannot verify this proposal") + ". Nothing started.");
                 return;
             }
+            if (!editor->matches(plan)) {
+                details->setPlainText("Cannot verify the requested memory limits. No launch requested.");
+                return;
+            }
+            facts.prepend(editor->limited() ? managedBudgetText(plan["budget"].toObject()) + '\n' :
+                          QString("No separate memory limit. Previous limits are not restored.\n"));
             facts += "\nNew shell · Local · " + QSysInfo::machineHostName() + "\nHost / Plain shell · Home space " + plan["space"].toString()
                 + "\nProgram: " + plan["program"].toString() + "\nArguments: none"
                   "\nEnvironment: inherited from the current keeper, not the interrupted job. New task ID, TERM=xterm-256color, "
                   "COLORTERM=truecolor; LINES and COLUMNS removed.\nKeeper: " + instance["keeper"].toString() + "\nOperation: " + op;
             details->setPlainText(facts);
-            command = QStringList{"recovery-shell"} + from + QStringList{op, token} + guard;
+            command = QStringList{"recovery-shell"} + from + QStringList{op, token} + options + guard;
             confirm->setEnabled(true);
+        };
+        connect(review, &QPushButton::clicked, this, [this, from, guard, review, scroll, present] {
+            invalidate();
+            review->setEnabled(false);
+            details->setPlainText("Checking the original checkpoint, directory, startup policy and new keeper…");
+            scroll->ensureWidgetVisible(details);
+            const auto options = editor->options();
+            fetch(this, QStringList{"recovery-review"} + from + options + guard,
+                  [this, review, present, options, issued = generation](const QJsonObject &plan) {
+                if (issued != generation || !isVisible()) return;
+                review->setEnabled(true);
+                present(plan, options);
+            });
         });
+        review->click();
     }
 private:
+    void invalidate()
+    {
+        ++generation;
+        activation.cancel();
+        command.clear();
+        confirm->setEnabled(false);
+        confirm->setText(editor->limited() ? "Start capped shell" : "Start independent shell");
+    }
+    quint64 generation = 0;
+    ManagedBudgetEditor *editor;
     RecoveryLaunch launch;
     QStringList command;
     QPlainTextEdit *details = new QPlainTextEdit;

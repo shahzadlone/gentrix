@@ -59,8 +59,8 @@ impl Proof {
         Ok((Some(gentrix_local::scope::budget(high, max, swap)?), digest))
     }
 
-    fn recovery(&self) -> Option<(TaskId, &str)> {
-        let (task, digest) = self.scope().strip_prefix(RECOVERY)?.split_once(':')?;
+    fn recovery(scope: &str) -> Option<(TaskId, &str)> {
+        let (task, digest) = scope.strip_prefix(RECOVERY)?.split_once(':')?;
         Some((task.parse().ok()?, digest))
     }
 }
@@ -129,13 +129,14 @@ pub(super) fn local(args: &[String]) -> io::Result<()> {
                     let proof = reminder.proof.take();
                     let mut entry = serde_json::json!(reminder);
                     if let Some(proof) = proof {
-                        if let (Some(budget), _) = proof.budget()? {
+                        let (budget, scope) = proof.budget()?;
+                        if let Some(budget) = budget {
                             entry["budget"] = serde_json::json!(budget);
                         }
                         if proof.fingerprint.starts_with(DIRECTORY) {
                             entry["needsDirectory"] = true.into();
                         }
-                        if let Some((task, _)) = proof.recovery() {
+                        if let Some((task, _)) = Proof::recovery(scope) {
                             entry["recoveryTask"] = serde_json::json!(task);
                         }
                     }
@@ -196,7 +197,9 @@ fn remember_as(
 ) -> io::Result<Action> {
     if request.budget.is_some() {
         folder::require_managed(client)?;
-        if !client.supports("operation.finish") || recovery.is_some() {
+        if !client.supports("operation.finish")
+            || (request.project.is_some() && !client.supports("shell.managed_project"))
+        {
             return Err(io::Error::other(
                 "Unsupported managed request. No uncapped fallback.",
             ));
@@ -315,9 +318,13 @@ pub(super) fn finish(
     if !client.supports("operation.finish") {
         return Err(io::Error::other("Unsupported"));
     }
-    let recovery = proof.recovery();
+    let (budget, scope) = proof.budget()?;
+    if budget.is_some() {
+        folder::require_managed(client)?;
+    }
+    let recovery = Proof::recovery(scope);
     let (request, token) = if let Some((task, digest)) = recovery {
-        let request = recovery::finish_request(client, task, operation, digest)?;
+        let request = recovery::finish_request(client, task, operation, digest, budget)?;
         if request.origin != proof.origin
             || request.placement != ticket.placement
             || request.layout != ticket.layout
@@ -330,10 +337,6 @@ pub(super) fn finish(
         }
         (request, digest)
     } else {
-        let (budget, scope) = proof.budget()?;
-        if budget.is_some() {
-            folder::require_managed(client)?;
-        }
         let expected = scope.strip_prefix(MANUAL);
         // Untagged project/directory reminders on an interrupted desk may
         // predate source binding. They cannot prove which review was used.

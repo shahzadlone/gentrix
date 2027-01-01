@@ -25103,7 +25103,8 @@ private slots:
 
     void independentShell()
     {
-        const auto mode = panes.value(3);
+        const bool managed = panes.value(3) == "managed";
+        const auto mode = managed ? QString("lost") : panes.value(3);
         auto desk = makeDesk({}, false);
         desk->resize(1250, 760);
         desk->show();
@@ -25125,6 +25126,37 @@ private slots:
             auto *confirm = proposal->findChild<QPushButton *>("confirmFreshShell");
             auto *details = proposal->findChild<QPlainTextEdit *>("freshShellDetails");
             QTRY_VERIFY2(confirm->isEnabled(), qPrintable(details->toPlainText()));
+            QVERIFY(details->toPlainText().contains("No separate memory limit"));
+            if (managed && pass) {
+                auto *toggle = proposal->findChild<QCheckBox *>("folderManaged");
+                auto *again = proposal->findChild<QPushButton *>("reviewShellLimits");
+                auto *high = proposal->findChild<QLineEdit *>("folderHigh");
+                auto *cap = proposal->findChild<QLineEdit *>("folderMax");
+                auto *swap = proposal->findChild<QLineEdit *>("folderSwap");
+                QVERIFY(toggle && again && high && cap && swap && !toggle->isChecked());
+                QTest::mousePress(confirm, Qt::LeftButton);
+                toggle->click();
+                QTest::mouseRelease(confirm, Qt::LeftButton);
+                QVERIFY(!confirm->isEnabled() && !details->toPlainText().contains("Operation:"));
+                high->setText("64");
+                cap->setText("64");
+                QVERIFY(!again->isEnabled());
+                cap->setText("96");
+                swap->setText("0");
+                again->click();
+                QVERIFY(holdClient(qApp, "recovery-review"));
+                swap->setText("1");
+                swap->setText("0");
+                QTRY_VERIFY(!holdClient(qApp, "recovery-review"));
+                QVERIFY(again->isEnabled() && !confirm->isEnabled());
+                swap->setFocus();
+                QTest::keyClick(swap, Qt::Key_Return);
+                QTRY_VERIFY2(confirm->isEnabled(), qPrintable(details->toPlainText()));
+                QVERIFY(details->toPlainText().contains("Reclaim 64 MiB · Limit 96 MiB · Swap limit 0 MiB"));
+                QVERIFY(confirm->text().contains("capped"));
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(proposal->grab().save(capture + ".independent-capped.png", "PNG"));
+            }
             const auto text = details->toPlainText();
             QVERIFY(text.contains(panes[1]) && text.contains("fallback") && text.contains("Host / Plain shell"));
             QVERIFY(text.contains("Program: /bin/sh") && text.contains("Arguments: none") && text.contains(QDir::homePath()));
@@ -25157,7 +25189,7 @@ private slots:
                 auto *client = holdClient(desk.get(), "recovery-shell");
                 QVERIFY(client);
                 operation = client->arguments()[3];
-                const auto guard = client->arguments().mid(7);
+                const auto guard = client->arguments().mid(managed ? 11 : 7);
                 QVERIFY(text.contains(operation) && guard.size() == 3 && guard.first() == "--instance");
                 const auto checkRefresh = [&, guard] {
                     auto *tabs = holdClient(desk.get(), "tabs");
@@ -25231,6 +25263,7 @@ private slots:
             QTRY_VERIFY(rows->count() == 1 && inspect->isEnabled());
             QCOMPARE(rows->item(0)->data(Qt::UserRole).toString(), operation);
             QVERIFY(details->toPlainText().contains(panes[1]));
+            if (managed) QVERIFY(details->toPlainText().contains("Limit 96 MiB"));
             inspect->click();
             QTRY_VERIFY(details->toPlainText().contains("Launch recorded"));
             QVERIFY(!history->findChild<QPushButton *>("finishRequest")->isVisible());

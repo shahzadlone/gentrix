@@ -57,13 +57,7 @@ impl Folder {
         space: SpaceId,
         source: &[String],
     ) -> io::Result<Self> {
-        let (budget, source) = match source {
-            [flag, high, max, swap, rest @ ..] if flag == "--managed" => {
-                require_managed(client)?;
-                (Some(gentrix_local::scope::budget(high, max, swap)?), rest)
-            }
-            _ => (None, source),
-        };
+        let (budget, source) = managed_options(client, source)?;
         let mut directory = Self::placed(client, layout, space, source)?;
         directory.budget = budget;
         Ok(directory)
@@ -259,6 +253,19 @@ impl Folder {
             "matches":matches, "unknown":unknown,
             "review":available.then(|| self.token(layout, layout.space, &program)).transpose()?,
         }))
+    }
+}
+
+pub(super) fn managed_options<'a>(
+    client: &Client,
+    options: &'a [String],
+) -> io::Result<(Option<MemoryBudget>, &'a [String])> {
+    match options {
+        [flag, high, max, swap, rest @ ..] if flag == "--managed" => {
+            require_managed(client)?;
+            Ok((Some(gentrix_local::scope::budget(high, max, swap)?), rest))
+        }
+        _ => Ok((None, options)),
     }
 }
 

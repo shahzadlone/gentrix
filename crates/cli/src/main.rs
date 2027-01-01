@@ -83,8 +83,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
       --file reads one relative path and optional expected sha256 as JSON on stdin\n\
   gentrix recovery-folder review|show|check task:ID --target JSON --instance BOOT KEEPER\n\
   gentrix recovery-folder save REVIEW --instance BOOT KEEPER  (reviewed request on stdin)\n\
-  gentrix recovery-review task:ID SERIAL --target JSON --instance BOOT KEEPER\n\
-  gentrix recovery-shell task:ID SERIAL OPERATION REVIEW --target JSON --instance BOOT KEEPER\n\
+  gentrix recovery-review task:ID SERIAL [--managed HIGH_MIB MAX_MIB SWAP_MIB] --target JSON --instance BOOT KEEPER\n\
+  gentrix recovery-shell task:ID SERIAL OPERATION REVIEW [--managed HIGH_MIB MAX_MIB SWAP_MIB] --target JSON --instance BOOT KEEPER\n\
   gentrix spaces | space-new [--operation ID] NAME  (both accept --instance BOOT KEEPER)\n\
   gentrix spaces --explain SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (both accept --instance BOOT KEEPER)\n\

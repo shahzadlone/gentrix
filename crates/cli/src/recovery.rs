@@ -204,16 +204,28 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
     let Selector::Task(task) = selector(task, false)? else {
         return Err(invalid());
     };
-    let (operation, confirmation) = match (apply, action) {
-        (false, []) => (Client::operation_id()?, None),
-        (true, [id, token]) => (id.parse().map_err(io::Error::other)?, Some(token.as_str())),
+    let (operation, confirmation, options) = match (apply, action) {
+        (false, options) => (Client::operation_id()?, None, options),
+        (true, [id, token, options @ ..]) => (
+            id.parse().map_err(io::Error::other)?,
+            Some(token.as_str()),
+            options,
+        ),
         _ => return Err(invalid()),
     };
-    if flag != "--target" {
+    let (budget, rest) = folder::managed_options(client, options)?;
+    if !rest.is_empty() || flag != "--target" {
         return Err(invalid());
     }
     let selection = (serde_json::from_str(exact)?, serial.as_str());
-    match prepare(client, task, operation, Some(selection), confirmation)? {
+    match prepare(
+        client,
+        task,
+        operation,
+        Some(selection),
+        confirmation,
+        budget,
+    )? {
         Plan::Review(report) => print_private(&report),
         Plan::Launch(request, review) => {
             reminders::dispatch(client, *request, Some((task, &review)))
@@ -233,8 +245,9 @@ pub(super) fn finish_request(
     task: TaskId,
     operation: OperationId,
     review: &str,
+    budget: Option<MemoryBudget>,
 ) -> io::Result<Box<Allocation>> {
-    match prepare(client, task, operation, None, Some(review))? {
+    match prepare(client, task, operation, None, Some(review), budget)? {
         Plan::Launch(request, _) => Ok(request),
         Plan::Review(_) => Err(invalid()),
     }
@@ -246,6 +259,7 @@ fn prepare(
     operation: OperationId,
     selection: Option<(Target, &str)>,
     confirmation: Option<&str>,
+    budget: Option<MemoryBudget>,
 ) -> io::Result<Plan> {
     let instance = client.instance();
     let stale = || {
@@ -319,6 +333,12 @@ fn prepare(
         }
     }
     let project = if let Some(id) = binding.project {
+        if budget.is_some() && !client.supports("shell.managed_project") {
+            return blocked(
+                report,
+                "This keeper cannot start a capped project shell. No uncapped fallback",
+            );
+        }
         let root = projects::resolve(client, id)?;
         if folder.as_ref().is_some_and(|link| {
             link.entry.path != root.root || link.entry.identity != root.identity
@@ -399,7 +419,7 @@ fn prepare(
         placement: None,
         project,
         directory,
-        budget: None,
+        budget,
     };
     if request.validate().is_err()
         || request.launch.program.chars().any(|c| {
@@ -429,6 +449,9 @@ fn prepare(
     reminders::verify_absence(client, &request)?;
     if confirmation.is_some() {
         return Ok(Plan::Launch(Box::new(request), review));
+    }
+    if let Some(budget) = budget {
+        report["budget"] = json!(budget);
     }
     report["operation"] = json!(operation);
     report["review"] = review.into();
