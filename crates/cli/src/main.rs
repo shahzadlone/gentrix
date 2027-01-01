@@ -143,6 +143,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix tabs [--instance BOOT KEEPER] | parked [--instance BOOT KEEPER] | saved [--instance BOOT KEEPER]\n\
   gentrix storage [--explain] [--instance BOOT KEEPER] | journal [--instance BOOT KEEPER]\n\
   gentrix describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]\n\
+  gentrix describe --schema observe [--instance BOOT KEEPER]  (live JSON Schema for local reads)\n\
+  gentrix observe [--file PATH]  (one pinned request on stdin or in a private file; 4096 bytes maximum)\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix diagnostics investigate [--file FILE]  (offline; redacted JSON from stdin or one private copy; local checks and separate issue drafts)\n\
   gentrix diagnostics review DIRECTORY | diagnostics save DIRECTORY REVIEW  (offline; reviewed redacted JSON on stdin)\n\
@@ -426,6 +428,14 @@ fn print_outcome(outcome: Outcome) -> io::Result<()> {
 
 fn run() -> io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
+    let observation = match args.as_slice() {
+        [command, options @ ..] if command == "observe" => match describe::observe::read(options) {
+            Ok(request) => Some(request),
+            Err(reason) => return print_outcome(Outcome::Refused(reason)),
+        },
+        _ => None,
+    };
+    let args = observation.as_ref().map_or(&args, |request| &request.args);
     let Some((command, rest)) = args.split_first() else {
         println!("{USAGE}");
         return Ok(());
@@ -614,6 +624,7 @@ fn run() -> io::Result<()> {
         ),
         _ => (rest, None),
     };
+    let expected = expected.or_else(|| observation.as_ref().map(|request| request.instance));
     let (rest, presentation) = match (command.as_str(), rest) {
         ("desk" | "tabs", [flag, args @ ..]) if flag == "--local-font" => {
             (args, config::Presentation::LocalFont)
@@ -652,6 +663,9 @@ fn run() -> io::Result<()> {
     if expected.is_some_and(|owner| client.instance() != owner) {
         report_refusal(Refusal::Stale);
         return Err(io::Error::other("Stale: local keeper changed"));
+    }
+    if let Some(request) = &observation {
+        request.check(&mut client)?;
     }
     if let Some((remember, path)) = desk {
         let directory = path

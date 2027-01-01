@@ -7983,6 +7983,8 @@ private slots:
         auto *query = dialog->findChild<QLineEdit *>("methodQuery");
         auto *copy = dialog->findChild<QPushButton *>("methodCopy");
         auto *scope = dialog->findChild<QPushButton *>("methodScope");
+        auto *request = dialog->findChild<QPushButton *>("methodRequest");
+        QVERIFY(request);
         auto *details = dialog->findChild<QPlainTextEdit *>("methodDetails");
         auto *authority = dialog->findChild<QLabel *>("methodAuthority");
         auto *rows = dialog->findChild<QTreeWidget *>("methodRows");
@@ -8007,6 +8009,15 @@ private slots:
             copy->click();
             const auto sample = QApplication::clipboard()->text();
             const auto owner = QJsonDocument::fromJson(observed.toUtf8()).object()["instance"].toObject();
+            QVERIFY(request->isEnabled());
+            request->click();
+            const auto pinned = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
+            QCOMPARE(pinned["capability"].toString(), "space.list");
+            const auto space = pinned["scope"].toObject()["space"].toObject();
+            QCOMPARE(space["instance"].toObject(), owner);
+            QCOMPARE(space["id"].toString(), panes[2]);
+            QCOMPARE(space["layoutRevision"], location["layoutRevision"]);
+            copy->click();
             QCOMPARE(sample, "gentrix spaces --explain " + panes[2] + " --layout " + location["layoutRevision"].toString()
                      + " --instance " + owner["boot"].toString() + " " + owner["keeper"].toString());
             if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".methods-space.png", "PNG"));
@@ -8016,7 +8027,7 @@ private slots:
             QCOMPARE(open.exitCode(), 0);
             QTest::keyClick(query, Qt::Key_F5);
             QTRY_VERIFY(authority->text().contains("unavailable"));
-            QVERIFY(!copy->isEnabled() && !scope->isEnabled() && details->toPlainText().isEmpty());
+            QVERIFY(!copy->isEnabled() && !scope->isEnabled() && !request->isEnabled() && details->toPlainText().isEmpty());
             QCOMPARE(QApplication::clipboard()->text(), sample);
             return;
         }
@@ -8042,8 +8053,14 @@ private slots:
         query->setText("output.wait");
         query->setText("pane.history");
         QTest::mouseRelease(scope, Qt::LeftButton);
+        QVERIFY(request->isEnabled());
+        QTest::mousePress(request, Qt::LeftButton);
+        query->setText("storage.capacity");
+        query->setText("pane.history");
+        QTest::mouseRelease(request, Qt::LeftButton);
         QCOMPARE(QApplication::clipboard()->text(), "unchanged");
         rows->clearSelection();
+        QVERIFY(!request->isEnabled());
         QVERIFY(rows->currentItem() && !copy->isEnabled() && !scope->isEnabled() && details->toPlainText().isEmpty());
         refresh->click();
         QTRY_VERIFY(refresh->isEnabled());
@@ -8071,13 +8088,14 @@ private slots:
         QTRY_VERIFY(refresh->isEnabled());
         QVERIFY(copy->isEnabled() && details->toPlainText().contains("gentrix recovery-folder show task:"));
         query->setText("terminal.input");
-        QVERIFY(!copy->isEnabled() && scope->isEnabled());
+        QVERIFY(!copy->isEnabled() && scope->isEnabled() && !request->isEnabled());
         QVERIFY(details->toPlainText().contains("no undo"));
         query->setText("gents.origin");
         QVERIFY(!copy->isEnabled() && details->toPlainText().contains("stdin"));
         query->setText("gents.inbox");
         QVERIFY(copy->isEnabled());
         QVERIFY(details->toPlainText().contains("gentrix gents inbox --instance"));
+        QVERIFY(!request->isEnabled());
         QVERIFY(!details->toPlainText().contains("my-private-purpose"));
         query->setText("journal.status");
         scope->click();
@@ -8095,6 +8113,9 @@ private slots:
         QVERIFY(copy->isEnabled());
         copy->click();
         QCOMPARE(QApplication::clipboard()->text(), "gentrix storage --explain " + pin);
+        QVERIFY(request->isEnabled() && details->toPlainText().contains("Whole host"));
+        request->click();
+        QCOMPARE(QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object()["scope"].toObject()["host"].toObject(), owner);
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".methods-storage.png", "PNG"));
         query->setText("run.resources");
@@ -8105,7 +8126,22 @@ private slots:
         const auto json = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
         QCOMPARE(json["scope"].toObject()["target"].toObject()["pane"].toString(), panes[1]);
         QCOMPARE(json["capability"].toString(), QString("run.resources"));
+        QVERIFY(request->isEnabled() && details->toPlainText().contains("Exact task"));
         dialog->resize(555, 505);
+        QTest::keyClick(request, Qt::Key_Space);
+        const auto raw = QApplication::clipboard()->text().toUtf8();
+        const auto input = QJsonDocument::fromJson(raw).object();
+        QCOMPARE(input["capability"].toString(), QString("run.resources"));
+        QCOMPARE(input["scope"].toObject()["task"].toObject()["target"], json["scope"].toObject()["target"]);
+        QProcess read;
+        read.start(QCoreApplication::applicationDirPath() + "/gentrix", {"observe"});
+        read.write(raw);
+        read.closeWriteChannel();
+        QTRY_COMPARE(read.state(), QProcess::NotRunning);
+        QCOMPARE(read.exitCode(), 0);
+        const auto result = QJsonDocument::fromJson(read.readAllStandardOutput()).object();
+        QCOMPARE(result["status"].toObject()["target"], json["scope"].toObject()["target"]);
+        QVERIFY(result["sample"].isObject());
         QTRY_VERIFY(copy->isVisibleTo(dialog));
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".methods.png", "PNG"));
@@ -8114,7 +8150,7 @@ private slots:
         query->setText("missing.method");
         QVERIFY(!copy->isEnabled() && !scope->isEnabled() && details->toPlainText().isEmpty());
         query->setText("tab.inspect");
-        QVERIFY(copy->isEnabled());
+        QVERIFY(copy->isEnabled() && !request->isEnabled());
         QProcess split;
         split.start(QCoreApplication::applicationDirPath() + "/gentrix", {"split", panes[1], "right", "1", "--", "/bin/cat"});
         QTRY_COMPARE(split.state(), QProcess::NotRunning);

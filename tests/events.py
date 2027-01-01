@@ -1,5 +1,6 @@
 """Public event cursors, scope and negotiation across independent peers."""
 import json
+import os
 import select
 import shlex
 import socket
@@ -228,6 +229,121 @@ class Events(LocalDesk):
         self.assertIn('viewport.cache', blocked['examples'])
         self.assertIn('events.subscribe', blocked['examples'])
         self.assertEqual(self.status(pane)['grants'], before['grants'])
+
+    def test_json_observations_match_live_scopes_without_grants_or_implicit_authority(self):
+        pane = self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
+        self.cli('send', pane, data=b'private-output')
+        self.cli('wait-output', pane, '3', '--screen', 'private-output')
+        address = json.loads(self.cli('address', pane))
+        owner = address['target']['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        schema = json.loads(self.cli('describe', '--schema', 'observe', *guard))
+        self.assertEqual(schema['$schema'], 'https://json-schema.org/draft/2020-12/schema')
+        self.cli('describe', '--schema', 'observe', *guard[:-1], 'a' * 32, failure='Stale')
+        before = self.status(pane)
+        journal = self.cli('journal')
+        snapshot = self.events()
+        advertised = {}
+        for variant in schema['oneOf']:
+            props = variant['properties']
+            kind, = props['scope']['required']
+            advertised[kind] = set(props['capability']['enum'])
+        self.assertEqual(set(advertised), {'host', 'space', 'task'})
+        requests = {}
+        for kind, selection in [('host', []), ('space', ['space:' + address['space']]),
+                                ('task', ['task:' + address['task'], '--target', json.dumps(address['target'])])]:
+            report = json.loads(self.cli('describe', '--examples', *selection, *guard))
+            issued = {}
+            for name, example in report['examples'].items():
+                if 'request' not in example:
+                    continue
+                request = example['request']
+                self.assertEqual((request['version'], request['capability']), (1, name))
+                scope, = request['scope']
+                self.assertNotIn(name, {'terminal.input', 'run.open', 'run.stop', 'tab.end', 'tab.inspect', 'pane.transfer'})
+                self.assertFalse(name.startswith('gents.'))
+                if scope != kind:
+                    self.assertEqual(request, requests['host'][name])
+                    continue
+                issued[name] = request
+                payload = json.dumps(request).encode()
+                for secret in (b'private-output', b'private-purpose', bytes(self.root), b'writer'):
+                    self.assertNotIn(secret, payload)
+                result = json.loads(self.cli('observe', data=payload))
+                if name in ('task.resolve', 'space.list', 'storage.stage', 'project.inspect', 'pane.history', 'output.wait'):
+                    self.assertEqual(result, json.loads(self.cli(*shlex.split(example['command'])[1:])))
+                if name == 'run.resources' and kind == 'task':
+                    self.assertEqual(result['status']['target'], address['target'])
+                    self.assertIn('sample', result)
+            self.assertEqual(set(issued), advertised[kind])
+            requests[kind] = issued
+        self.assertEqual(self.status(pane), before)
+        self.assertEqual(self.events('--after', snapshot['resume'])['events'], [])
+        self.assertEqual(self.cli('journal'), journal)
+        task = requests['task']['task.resolve']
+        pin = task['scope']['task']
+        altered = dict(pin, target=dict(pin['target'], occupant='4'))
+        self.cli('observe', data=json.dumps(dict(task, scope=dict(task=altered))).encode(), failure='Stale')
+        other = self.cli('space-new', 'Elsewhere')
+        space = requests['space']['space.list']
+        self.cli('observe', data=json.dumps(space).encode(), failure='Stale')
+        layout = json.loads(self.cli('tabs'))['layout']
+        self.cli('move', address['tab'], '1', address['space'], other, layout['revision'])
+        moved = json.loads(self.cli('observe', data=json.dumps(task).encode()))
+        self.assertEqual((moved['space'], moved['target']), (other, address['target']))
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+        (self.root / 'state/gentrix/layouts').chmod(0o750)
+        self.cli('open', failure='StorageBlocked')
+        self.cli('observe', data=json.dumps(requests['host']['project.inspect']).encode(), failure='StorageBlocked')
+        restricted = json.loads(self.cli('describe', '--schema', 'observe'))
+        self.assertNotIn('project.inspect', json.dumps(restricted))
+        self.assertEqual(json.loads(self.cli('observe', data=json.dumps(requests['host']['storage.stage']).encode())),
+                         {'storage': {'fault': 'access', 'stage': 'request'}})
+
+    def test_json_observations_reject_ambiguous_input_mixed_scopes_and_unsafe_files(self):
+        requests = json.loads(self.cli('describe', '--examples'))['examples']
+        host = requests['project.inspect']['request']
+        owner = host['scope']['host']
+        payload = json.dumps(host).encode()
+        private = self.root / 'one request.json'
+        private.write_bytes(payload)
+        private.chmod(0o600)
+        self.assertEqual(self.cli('observe', '--file', private, data=b'not JSON'), '[]')
+        self.assertEqual(self.cli('observe', data=payload.ljust(4096)), '[]')
+        def refuse(reason, body=payload, *args):
+            result = self.cli('observe', *args, data=body, failure=reason)
+            self.assertEqual(json.loads(result), {'refused': reason.lower()})
+        for invalid in (b'', b'[]', b'null', b'\xff', payload + payload, b'{"version":1,' + payload[1:],
+                        payload.replace(b'"boot":', b'"boot":"' + owner['boot'].encode() + b'","boot":'),
+                        json.dumps([1, 'project.inspect', host['scope']]).encode(),
+                        json.dumps(dict(host, args=['--', 'touch', 'ran'])).encode(),
+                        json.dumps(dict(host, scope=dict(host=owner, task={}))).encode(),
+                        json.dumps(dict(host, scope=dict(host=dict(owner, keeper='0' * 32)))).encode(),
+                        json.dumps(dict(host, scope=dict(task=dict(id='a' * 32)))).encode()):
+            refuse('Invalid', invalid)
+        for method in ('terminal.input', 'run.open', 'build', 'gents.inbox', 'pane.capture', 'space.list', 'observe', 'jobs'):
+            refuse('Unsupported', json.dumps(dict(host, capability=method)).encode())
+        refuse('Unsupported', json.dumps(dict(host, version=2)).encode())
+        refuse('Stale', json.dumps(dict(host, scope=dict(host=dict(owner, keeper='f' * 32)))).encode())
+        refuse('Exhausted', payload.ljust(4097))
+        private.chmod(0o640)
+        refuse('Denied', payload, '--file', private)
+        private.chmod(0o600)
+        linked = self.root / 'link'
+        linked.symlink_to(private)
+        fifo = self.root / 'pipe'
+        os.mkfifo(fifo, 0o600)
+        for path in [linked, fifo, self.root, self.root / 'missing']:
+            refuse('Denied', payload, '--file', path)
+        private.write_bytes(payload.ljust(4097))
+        refuse('Exhausted', payload, '--file', private)
+        private.write_bytes(payload)
+        os.link(private, self.root / 'another')
+        refuse('Denied', payload, '--file', private)
+        self.assertEqual(self.cli('list'), '[]')
+        stop(self.node)
+        self.cli('observe', data=payload, failure='cannot connect')
+        self.cli('list', failure='cannot connect')
 
     def test_space_examples_observe_only_open_tabs_without_selecting_a_member(self):
         other = self.cli('open', '--', '/bin/cat')

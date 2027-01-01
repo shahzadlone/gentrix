@@ -81,11 +81,13 @@ public:
         auto *bar = new QHBoxLayout;
         status->setObjectName("methodStatus");
         status->setWordWrap(true);
-        bar->addWidget(status, 1);
+        layout->addWidget(status);
         refresh->setObjectName("methodRefresh");
         copy->setObjectName("methodCopy");
         json->setObjectName("methodScope");
-        for (auto *button : {refresh, json, copy}) {
+        request->setObjectName("methodRequest");
+        request->setToolTip("Copy a pinned JSON read for gentrix observe. Does not run it.");
+        for (auto *button : {refresh, json, request, copy}) {
             button->setAutoDefault(false);
             bar->addWidget(button);
         }
@@ -103,6 +105,10 @@ public:
         activation.bind(copy, [this] {
             QApplication::clipboard()->setText(command);
             status->setText("Example copied. Not run.");
+        });
+        activation.bind(request, [this] {
+            QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(read).toJson(QJsonDocument::Compact)));
+            status->setText("Request copied. Not run. Pass it to gentrix observe on this machine.");
         });
         activation.bind(json, [this] {
             QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(context).toJson(QJsonDocument::Compact)));
@@ -180,6 +186,8 @@ private:
         const auto *row = rows->currentItem();
         const bool selected = row && row->isSelected() && !row->isHidden();
         command.clear();
+        read = {};
+        request->setEnabled(false);
         status->clear();
         json->setEnabled(selected);
         copy->setEnabled(false);
@@ -202,6 +210,19 @@ private:
             command = example["command"].toString();
             text += "\n" + example["boundary"].toString() + "\n" + command + "\n";
             copy->setEnabled(!command.isEmpty());
+            const auto proposal = example["request"].toObject();
+            const auto pin = proposal["scope"].toObject();
+            const auto task = pin["task"].toObject(), space = pin["space"].toObject();
+            const bool local = pin["host"] == instance;
+            const bool focused = !ticket.task.isEmpty() && task["id"] == ticket.task && task["target"] == ticket.target;
+            const bool placed = !ticket.space.isEmpty() && space["id"] == ticket.space && space["instance"] == instance &&
+                                space["layoutRevision"] == scope["layoutRevision"];
+            if (!method["blocked"].toBool() && proposal["version"] == 1 && proposal["capability"] == name &&
+                pin.size() == 1 && (local || focused || placed)) {
+                read = proposal;
+                request->setEnabled(true);
+                text += QString("JSON request · gentrix observe · ") + (local ? "Whole host" : focused ? "Exact task" : "Space at this revision") + "\n";
+            }
         }
         text += "\nObserved context · Not a window or input grant\nBoot " + instance["boot"].toString();
         if (!ticket.space.isEmpty())
@@ -220,7 +241,7 @@ private:
     }
 
     ButtonActivation activation{this};
-    QJsonObject instance, context, examples;
+    QJsonObject instance, context, examples, read;
     Ticket ticket;
     QString command;
     QLabel *authority = new QLabel, *status = new QLabel;
@@ -228,6 +249,7 @@ private:
     QTreeWidget *rows = new QTreeWidget;
     QPlainTextEdit *details = new QPlainTextEdit;
     QPushButton *refresh = new QPushButton("Refresh"), *json = new QPushButton("Copy scope JSON"), *copy = new QPushButton("Copy example");
+    QPushButton *request = new QPushButton("Copy request");
 };
 }
 

@@ -1,3 +1,4 @@
+pub(super) mod observe;
 use super::*;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -119,6 +120,8 @@ fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
 struct Example {
     command: String,
     boundary: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    request: Option<observe::Request<'static>>,
 }
 
 // Do not expand a server-supplied usage string. Only emit observation or
@@ -146,75 +149,6 @@ fn example(method: &str, owner: &str, context: &Scope, pin: &str) -> Option<Exam
             format!("gents list {owner}"),
             "Contacts the configured local Gents runtime. Private session metadata, not messages. No session selected.",
         ),
-        "space.list" => {
-            let Scope::Space {
-                space,
-                layout_revision,
-                ..
-            } = context
-            else {
-                return None;
-            };
-            (
-                format!(
-                    "spaces --explain {space} --layout {} {owner}",
-                    layout_revision.0
-                ),
-                "Only this space at this layout revision. Counts open, parked and ended tabs, not jobs. No names or member IDs.",
-            )
-        }
-        "storage.status" => (
-            format!("health --redacted {owner}"),
-            "Count-only report. No upload.",
-        ),
-        "storage.stage" => (
-            format!("storage --explain {owner}"),
-            "Last reported fault on this keeper's node. No disk check or receipt lookup.",
-        ),
-        "journal.status" => (
-            format!("journal {owner}"),
-            "Remaining capacity on this keeper. The counts overlap. No slot is reserved.",
-        ),
-        "build.gate" if scope.is_none() => (
-            format!("build-gate {owner}"),
-            "Inspect only. No command is started, queued or resumed.",
-        ),
-        "run.pressure" if scope.is_none() => (
-            format!("pressure {owner}"),
-            "Shared host and keeper pressure episodes. No change to OS policy.",
-        ),
-        "run.memory" if scope.is_none() => (
-            format!("memory {owner}"),
-            "Local host and keeper cgroup. Not a task budget.",
-        ),
-        "run.resources" if scope.is_none() => (
-            format!("resources {owner}"),
-            "Compare all layout tasks on this keeper, not just the current space. No attachment or control.",
-        ),
-        "viewport.cache" => (
-            format!("cache {owner}"),
-            "Keeper-wide encoded packet budget, not process memory. No terminal read.",
-        ),
-        "storage.capacity" => (
-            format!("footprint --capacity {owner}"),
-            "Filesystem space at both private stores. Not additive, a quota or a write test.",
-        ),
-        "storage.footprint" => (
-            format!("footprint {owner}"),
-            "Measures storage metadata, not backup freshness.",
-        ),
-        "operation.pending" => (
-            format!("pending {owner}"),
-            "Private reservations. No retry or cancellation.",
-        ),
-        "project.inspect" => (
-            format!("projects {owner}"),
-            "Output includes private project paths.",
-        ),
-        "storage.temporary" => (
-            format!("temporary {owner}"),
-            "Lists private temporary sessions. No shell starts.",
-        ),
         "events.subscribe" => {
             // The original tab may no longer exist. Never widen to a
             // keeper-wide subscription or watch an unrelated survivor.
@@ -231,10 +165,6 @@ fn example(method: &str, owner: &str, context: &Scope, pin: &str) -> Option<Exam
             let s = scope?;
             let task = s.task;
             match method {
-                "task.resolve" => (
-                    format!("address task:{task} {pin}"),
-                    "Resolves the original occupant. Its placement can change.",
-                ),
                 "layout.folder" => (
                     format!("recovery-folder show task:{task} {pin} {owner}"),
                     "Shows the private saved path and checkout identity. No filesystem check or launch.",
@@ -242,42 +172,6 @@ fn example(method: &str, owner: &str, context: &Scope, pin: &str) -> Option<Exam
                 "gents.link" => (
                     format!("gents linked task:{task} {pin} {owner}"),
                     "Shows the private saved session and request IDs. Does not contact Gents or read messages.",
-                ),
-                "run.processes" => (
-                    format!("jobs task:{task} {pin}"),
-                    "Process ancestry can be incomplete.",
-                ),
-                "run.pressure" => (
-                    format!("pressure task:{task} {pin}"),
-                    "Recent host and leader group pressure. Not a cause of exit.",
-                ),
-                "run.memory" => (
-                    format!("memory task:{task} {pin}"),
-                    "Host and leader cgroup. May include other tasks and exclude descendants.",
-                ),
-                "run.resources" => (
-                    format!("jobs task:{task} --resources {pin}"),
-                    "Resource sample only. No attachment.",
-                ),
-                "program.reports" => (
-                    format!("reports task:{task} {pin}"),
-                    "May expose private, unverified program messages. No approval or acknowledgment.",
-                ),
-                "pane.retention" => (
-                    format!("retention task:{task} {pin}"),
-                    "Counts and cache state, not terminal text.",
-                ),
-                "pane.capture" => (
-                    format!("evidence task:{task} {pin}"),
-                    "May expose private terminal text. No writer requested.",
-                ),
-                "pane.history" => (
-                    format!("history task:{task} {pin}"),
-                    "May expose private retained text. No writer requested.",
-                ),
-                "output.wait" => (
-                    format!("output-cursor task:{task} {pin}"),
-                    "Output progress alone cannot prove readiness.",
                 ),
                 "program.wait" => (
                     format!("wait task:{task} 0 {pin}"),
@@ -305,15 +199,25 @@ fn example(method: &str, owner: &str, context: &Scope, pin: &str) -> Option<Exam
     Some(Example {
         command: format!("gentrix {args}"),
         boundary,
+        request: None,
     })
 }
 
-pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
+fn description(client: &mut Client) -> io::Result<Box<Description>> {
     let Outcome::Description(info) = tabs::checked(client, Action::Describe {})? else {
         return Err(invalid());
     };
     if info.instance != client.instance() || info.version != VERSION {
         return Err(io::Error::other("Incompatible operation description"));
+    }
+    Ok(info)
+}
+
+pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let info = description(client)?;
+    if matches!(args, [flag, verb] if flag == "--schema" && verb == "observe") {
+        println!("{}", observe::schema(&info));
+        return Ok(());
     }
     if args.is_empty() {
         println!("{}", serde_json::to_string(&info)?);
@@ -334,7 +238,8 @@ pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
     let mut examples = BTreeMap::new();
     for m in &info.methods {
         if !m.blocked
-            && let Some(sample) = example(&m.capability, &owner, &scope, &pin)
+            && let Some(sample) = observe::example(&m.capability, info.instance, &scope)
+                .or_else(|| example(&m.capability, &owner, &scope, &pin))
         {
             examples.insert(&m.capability, sample);
         }
