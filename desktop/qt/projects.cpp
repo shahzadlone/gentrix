@@ -3,6 +3,7 @@
 #include "fetch.h"
 #include "list_activation.h"
 #include "visible_message.h"
+#include "visible_choice.h"
 #include "projects.h"
 #include "project_originals.h"
 #include "start_folder.h"
@@ -495,10 +496,11 @@ public:
         visit.jump = [this, jump = std::move(visit.jump)](ProjectReading point) {
             if (acceptLayer(this)) jump(std::move(point));
         };
-        originals = new ProjectOriginals(this, list, std::move(visit), instance, [this] {
+        originals = new ProjectOriginals(this, list, guide, std::move(visit), instance, [this] {
             if (pages->currentWidget() != form && catalogAvailable) selectionChanged();
         });
         items->addWidget(originals, 1);
+        items->addWidget(guide);
         auto *destination = note("Open shell starts a new Host shell at the selected root in the current space: "
                                  + spaceName + " · Space ID: " + space);
         destination->setObjectName("projectsSpace");
@@ -554,10 +556,10 @@ public:
         auto *reload = new QShortcut(QKeySequence(Qt::Key_F5), catalog, refresh, &QPushButton::click);
         reload->setContext(Qt::WidgetWithChildrenShortcut);
         reload->setAutoRepeat(false);
-        activation.bind(checkout, [this] { inspectCheckout(); });
-        activation.bind(worktrees, [this] { listWorktrees(); });
+        catalogChoice.bind(checkout, guide, [this] { inspectCheckout(); });
+        catalogChoice.bind(worktrees, guide, [this] { listWorktrees(); });
         connect(list, &QTreeWidget::itemSelectionChanged, this, &ProjectsDialog::selectionChanged);
-        activation.bind(repair, [this] {
+        catalogChoice.bind(repair, guide, [this] {
             repairId = selectedId();
             if (!validId(repairId)) return;
             oldRoot = list->currentItem()->text(1);
@@ -605,7 +607,7 @@ public:
         });
         activation.bind(save, [this] { adopt(); });
         connect(list, &QTreeWidget::currentItemChanged, this, &ProjectsDialog::selectionChanged);
-        activation.bind(capped, [this, layout, openShell] {
+        catalogChoice.bind(capped, guide, [this, layout, openShell] {
             const auto project = selectedId();
             if (!validId(project)) return;
             const auto root = list->currentItem()->text(1);
@@ -614,7 +616,7 @@ public:
                     openShell(std::move(proposal));
             });
         });
-        activation.bind(launch, [this, openShell = std::move(openShell)] {
+        catalogChoice.bind(launch, guide, [this, openShell = std::move(openShell)] {
             const auto project = selectedId();
             if (!validId(project)) return;
             const auto root = list->currentItem()->text(1);
@@ -1527,6 +1529,8 @@ private:
     QPushButton *launch = button("projectOpen", "Open shell");
     QPushButton *capped = button("projectCapped", "Capped shell…");
     ButtonActivation activation{this};
+    VisibleChoice catalogChoice{list, activation};
+    QLabel *guide = choiceHint(list);
     QPushButton *cancel = button("projectsClose", "Close");
     QString reviewedPath, digest;
     QString repairId, oldRoot;

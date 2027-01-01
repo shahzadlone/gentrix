@@ -24069,6 +24069,15 @@ private slots:
             QCOMPARE(rows->itemAt(1, 0)->text(4), topPane);
             for (auto *tree : {roots, rows}) QCOMPARE(tree->visualItemRect(tree->itemAt(1, 0)).top(), -5);
         };
+        const auto visible = [](QTreeWidget *tree) {
+            return tree->viewport()->rect().contains(0, tree->visualItemRect(tree->currentItem()).center().y());
+        };
+        QVERIFY(!visible(rows) && !visible(roots));
+        QTest::keyClick(rows, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(visible(rows) && !visible(roots) && rows->hasFocus());
+        QVERIFY(dialog->findChild<QLabel *>("selectionHint")->text().contains("Selection shown"));
+        QCOMPARE(roots->itemAt(1, 0)->text(3), topRoot);
         QTest::keyClick(rows, Qt::Key_Return);
         arrive(3);
         open();
@@ -24214,6 +24223,14 @@ private slots:
         QVERIFY(query->hasFocus() && query->text() == "work" && query->selectedText() == "or" && query->cursorPosition() == 1);
         QVERIFY(open->isEnabled() && go->isEnabled() && detail->toPlainText().contains(panes[4]));
         checkPlace();
+        revealSelectedRow(roots, {open, dialog->findChild<QPushButton *>("projectCapped"),
+                                  dialog->findChild<QPushButton *>("projectCheckout"), dialog->findChild<QPushButton *>("projectWorktrees")});
+        QCOMPARE(rows->itemAt(1, 0)->text(4), reading);
+        QCOMPARE(rows->visualItemRect(rows->itemAt(1, 0)).top(), -5);
+        const auto catalogPosition = roots->verticalScrollBar()->value();
+        revealSelectedRow(rows, {go});
+        QCOMPARE(roots->verticalScrollBar()->value(), catalogPosition);
+        QVERIFY(status->text().contains(panes[2]) && detail->toPlainText().contains(panes[4]));
         // Lose each inventory in turn. The old rows must remain searchable
         // but unusable, even if the selection is changed and restored.
         for (bool catalog : {true, false}) {

@@ -3,7 +3,7 @@
 #include "projects.h"
 #include "announce.h"
 #include "fetch.h"
-#include "list_activation.h"
+#include "visible_choice.h"
 
 #include <QHeaderView>
 #include <QJsonArray>
@@ -22,8 +22,9 @@
 // catalog rows, so neither can become the destination of an Open shell.
 class ProjectOriginals final : public QWidget {
 public:
-    ProjectOriginals(QDialog *layer, QTreeWidget *catalog, ProjectVisit visit, const QJsonObject &instance, std::function<void()> changed)
-        : catalog(catalog), visit(std::move(visit)), instance(instance), changed(std::move(changed)), activation(layer, panes, go)
+    ProjectOriginals(QDialog *layer, QTreeWidget *catalog, QLabel *guide, ProjectVisit visit, const QJsonObject &instance,
+                     std::function<void()> changed)
+        : catalog(catalog), guide(guide), visit(std::move(visit)), instance(instance), changed(std::move(changed)), activation(layer, panes, go)
     {
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(0, 0, 0, 0);
@@ -115,10 +116,17 @@ public:
         connect(panes, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *row) {
             if (row == panes->currentItem() && row->isSelected()) go->click();
         });
+        connect(panes->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { clearReveal(); });
         activation.bind(go, [this] {
+            // Revealing the selection is not a new reading position. Keep
+            // the previous one for this visit until the user scrolls again.
+            auto top = revealedFrom ? *revealedFrom : TreePlace::capture(panes);
+            if (!paneChoice.review(this->guide)) {
+                revealedFrom = std::move(top);
+                return;
+            }
             const auto record = panes->currentItem()->data(0, Qt::UserRole).toJsonObject();
             const auto project = record["project"].toString(None);
-            auto top = TreePlace::capture(panes);
             // A pane row contains mutable presentation fields. Keep only
             // the physical target, not the purpose or a stale inventory.
             if (top.key.isValid()) top.key = top.key.toJsonObject()["target"].toObject();
@@ -152,6 +160,7 @@ public:
     void reset()
     {
         activation.cancel();
+        clearReveal();
         ++generation;
         if (initialized) visit.returning.reset();
         loaded = stale = false;
@@ -187,6 +196,7 @@ public:
     {
         if (!loaded) return false;
         activation.cancel();
+        clearReveal();
         visit.returning.reset();
         stale = true;
         cancelCheck();
@@ -505,9 +515,16 @@ private:
         changed();
     }
 
+    void clearReveal()
+    {
+        revealedFrom.reset();
+        guide->clear();
+    }
+
     void preview()
     {
         activation.cancel();
+        clearReveal();
         go->setEnabled(false);
         diagram->clear();
         const auto *row = panes->currentItem();
@@ -537,6 +554,7 @@ private:
     }
 
     QTreeWidget *catalog;
+    QLabel *guide;
     ProjectVisit visit;
     const QJsonObject instance;
     std::function<void()> changed;
@@ -554,6 +572,8 @@ private:
     QTreeWidget *panes = new QTreeWidget;
     QPushButton *all = new QPushButton, *unbound = new QPushButton, *go = new QPushButton("Go to original");
     ListActivation activation;
+    VisibleChoice paneChoice{panes, activation};
+    std::optional<TreePlace> revealedFrom;
     QPlainTextEdit *detail = new QPlainTextEdit;
     QLabel *diagram = new QLabel, *coverage = new QLabel;
 };
