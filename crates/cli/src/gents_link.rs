@@ -4,15 +4,6 @@ use super::*;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-fn input<T: serde::de::DeserializeOwned>() -> io::Result<T> {
-    let mut data = Vec::new();
-    io::stdin().take(8193).read_to_end(&mut data)?;
-    if data.len() > 8192 {
-        return Err(invalid());
-    }
-    decode(&data).map_err(|_| invalid())
-}
-
 fn refusal(result: Outcome) -> io::Result<()> {
     match result {
         Outcome::GentsUnavailable(issue) => {
@@ -83,12 +74,12 @@ pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
                     project: address.project,
                     tab: address.tab,
                     tab_revision: address.tab_revision,
-                    entry: input()?,
+                    entry: gents::input(gents::KEY_LIMIT)?,
                 }),
                 None,
             )
         }
-        [verb, token] if verb == "link" => (input()?, Some(token)),
+        [verb, token] if verb == "link" => (gents::input(gents::KEY_LIMIT)?, Some(token)),
         _ => return Err(invalid()),
     };
     let binding = gentrix_local::history_binding(&request);

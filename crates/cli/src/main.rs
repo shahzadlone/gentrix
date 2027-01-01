@@ -10,6 +10,7 @@ mod events;
 mod files;
 mod focus;
 mod folder;
+mod gents;
 mod gents_link;
 mod gents_move;
 mod guide;
@@ -180,6 +181,10 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents reply SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (selected assistant text, up to 32 KiB)\n\
   gentrix gents usage SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (observed calls, not a bill)\n\
   gentrix gents tools SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (tool metadata only)\n\
+  For private JSON instead of positional Gents identifiers, use --stdin (8192 bytes):\n\
+    show|questions|queue|requests|updates: scope object; requests and updates still accept --limit\n\
+    question: {scope, documentId, updatedAt}; message|reply|usage|tools: {scope, requestId, createdAt, documentId}\n\
+    queue-review --stdin: {queue, source, destination}; queue-move --stdin REVIEW: returned request (1 MiB each; --instance required)\n\
   gentrix footprint [--capacity] [--instance BOOT KEEPER]  (measure catalog and layout files, or check filesystem space instead)\n\
   gentrix footprint --device  (offline; device record sizes and bounds, no content or keyring access)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
@@ -754,209 +759,7 @@ fn run() -> io::Result<()> {
         {
             attention::change(&mut client, args)?;
         }
-        ("gents", args) => {
-            let mut question_pin = Vec::new();
-            let action = match args {
-                [verb] if verb == "question-state" || (verb == "origin" && expected.is_some()) => {
-                    io::stdin().take(8193).read_to_end(&mut question_pin)?;
-                    if question_pin.len() > 8192 {
-                        return Err(invalid());
-                    }
-                    if verb == "origin" {
-                        if !client.supports("gents.origin") {
-                            return print_outcome(Outcome::Refused(Refusal::Unsupported));
-                        }
-                        Action::GentsOrigin(
-                            serde_json::from_slice(&question_pin).map_err(|_| invalid())?,
-                        )
-                    } else {
-                        Action::GentsQuestionState(
-                            serde_json::from_slice(&question_pin).map_err(|_| invalid())?,
-                        )
-                    }
-                }
-                [verb] if verb == "runtime" => {
-                    if !client.supports("gents.runtime") {
-                        return print_outcome(Outcome::Refused(Refusal::Unsupported));
-                    }
-                    Action::GentsRuntime {}
-                }
-                [verb] if verb == "list" => Action::GentsList {},
-                [verb] if verb == "inbox" => Action::GentsInbox {},
-                [verb, value] if verb == "show" => Action::GentsShow(serde_json::from_str(value)?),
-                [verb, value] if verb == "questions" => {
-                    Action::GentsQuestions(serde_json::from_str(value)?)
-                }
-                [verb, value, doc, stamp] if verb == "question" => {
-                    Action::GentsQuestion(Box::new(GentsQuestionKey {
-                        scope: serde_json::from_str(value)?,
-                        document_id: doc.clone(),
-                        updated_at: stamp.clone(),
-                    }))
-                }
-                [verb, value] if verb == "queue" => {
-                    Action::GentsQueue(serde_json::from_str(value)?)
-                }
-                [verb, value, id, stamp, rest @ ..]
-                    if matches!(verb.as_str(), "message" | "reply" | "usage" | "tools") =>
-                {
-                    let key = Box::new(GentsMessageKey {
-                        scope: serde_json::from_str(value)?,
-                        request_id: id.clone(),
-                        created_at: stamp.clone(),
-                        document_id: match rest {
-                            [] => None,
-                            [flag, doc] if flag == "--document" => Some(doc.clone()),
-                            _ => return Err(invalid()),
-                        },
-                    });
-                    match verb.as_str() {
-                        "message" => Action::GentsMessage(key),
-                        "reply" => Action::GentsReply(key),
-                        "tools" => Action::GentsTools(key),
-                        _ => Action::GentsUsage(key),
-                    }
-                }
-                [verb, value, rest @ ..] if verb == "requests" || verb == "updates" => {
-                    let limit = match rest {
-                        [] => GENTS_REQUEST_LIMIT,
-                        [flag, n] if flag == "--limit" => n
-                            .parse::<u8>()
-                            .ok()
-                            .filter(|v| (1..=GENTS_REQUEST_LIMIT).contains(v))
-                            .ok_or_else(|| {
-                                io::Error::other("Invalid request limit: expected 1..64")
-                            })?,
-                        _ => return Err(invalid()),
-                    };
-                    Action::GentsRequests {
-                        scope: serde_json::from_str(value)?,
-                        limit,
-                        updates: verb == "updates",
-                    }
-                }
-                _ => return Err(invalid()),
-            };
-            let verb = args[0].as_str();
-            let check_key = |key: &GentsMessageKey| -> io::Result<()> {
-                if key.request_id != args[2]
-                    || key.created_at != args[3]
-                    || key.document_id.as_ref() != args.get(5)
-                    || key.scope != serde_json::from_str::<GentsScope>(&args[1])?
-                {
-                    return Err(invalid());
-                }
-                Ok(())
-            };
-            match client.request(action)? {
-                Outcome::GentsRuntime(status) if verb == "runtime" => print_private(&status)?,
-                Outcome::GentsInbox(page) if verb == "inbox" => print_private(&page)?,
-                Outcome::GentsQuestions(page) if verb == "questions" => {
-                    if page.scope != serde_json::from_str::<GentsScope>(&args[1])? {
-                        return Err(invalid());
-                    }
-                    println!("{}", serde_json::to_string(&page)?);
-                }
-                Outcome::GentsOrigin(origin) if verb == "origin" => {
-                    let route: GentsRoutedQuestion = serde_json::from_slice(&question_pin)?;
-                    if origin.request.scope != route.scope
-                        || origin.question != route.item
-                        || origin.request.request_id != route.item.request_id
-                        || origin.request.document_id.is_none()
-                        || origin.links.len() > usize::from(GENTS_REQUEST_LIMIT)
-                    {
-                        return Err(invalid());
-                    }
-                    print_private(&origin)?;
-                }
-                Outcome::GentsQuestionState(state) if verb == "question-state" => {
-                    if state.pin != serde_json::from_slice::<GentsQuestionPin>(&question_pin)? {
-                        return Err(invalid());
-                    }
-                    print_private(&state)?;
-                }
-                Outcome::GentsQuestion(body) if verb == "question" => {
-                    if body.item.document_id != args[2]
-                        || body.item.updated_at != args[3]
-                        || body.scope != serde_json::from_str::<GentsScope>(&args[1])?
-                    {
-                        return Err(invalid());
-                    }
-                    print_private(&body)?;
-                }
-                Outcome::GentsQueue(queue) if verb == "queue" => {
-                    if queue.scope != serde_json::from_str::<GentsScope>(&args[1])? {
-                        return Err(invalid());
-                    }
-                    println!("{}", serde_json::to_string(&queue)?);
-                }
-                Outcome::GentsMessage(body) if verb == "message" => {
-                    check_key(&body.key)?;
-                    print_private(&body)?;
-                }
-                Outcome::GentsTools(page) if verb == "tools" => {
-                    check_key(&page.key)?;
-                    if page
-                        .key
-                        .document_id
-                        .as_ref()
-                        .is_some_and(|d| *d != page.document_id)
-                    {
-                        return Err(invalid());
-                    }
-                    print_private(&page)?;
-                }
-                Outcome::GentsUsage(page) if verb == "usage" => {
-                    check_key(&page.key)?;
-                    if page
-                        .key
-                        .document_id
-                        .as_ref()
-                        .is_some_and(|d| *d != page.document_id)
-                    {
-                        return Err(invalid());
-                    }
-                    print_private(&page)?;
-                }
-                Outcome::GentsReply(body) if verb == "reply" => {
-                    check_key(&body.key)?;
-                    if body
-                        .key
-                        .document_id
-                        .as_ref()
-                        .is_some_and(|d| *d != body.document_id)
-                        || (body.selection == GentsReplySelection::TerminalMessage)
-                            != body.message.is_some()
-                    {
-                        return Err(invalid());
-                    }
-                    print_private(&body)?;
-                }
-                Outcome::GentsHistory(page) if matches!(verb, "requests" | "updates") => {
-                    if page.scope != serde_json::from_str::<GentsScope>(&args[1])?
-                        || page
-                            .requests
-                            .iter()
-                            .any(|r| r.update.is_some() != (verb == "updates"))
-                    {
-                        return Err(invalid());
-                    }
-                    print_private(&page)?;
-                }
-                Outcome::Gents(view)
-                    if (verb == "list" && !view.exact)
-                        || (verb == "show" && view.exact && view.sessions.len() == 1) =>
-                {
-                    println!("{}", serde_json::to_string(&view)?);
-                }
-                Outcome::GentsUnavailable(issue) => {
-                    println!("{}", serde_json::json!({"refused":issue}));
-                    return Err(io::Error::other(format!("Gents: {issue:?}")));
-                }
-                Outcome::Refused(reason) => print_outcome(Outcome::Refused(reason))?,
-                _ => return Err(invalid()),
-            }
-        }
+        ("gents", args) => gents::read(&mut client, args, expected.is_some())?,
         ("events", args) => events::read(&mut client, args, observation.is_some())?,
         ("wait-close", args) => events::wait_close(&mut client, args, observe_wait)?,
         ("tabs", []) => tabs::list(&mut client, tabs::Listing::Tabs, presentation)?,

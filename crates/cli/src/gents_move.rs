@@ -3,6 +3,14 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Selection {
+    queue: GentsQueue,
+    source: String,
+    destination: String,
+}
+
 #[derive(serde::Serialize)]
 struct Review<'a> {
     request: &'a GentsReorder,
@@ -13,20 +21,35 @@ struct Review<'a> {
 pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
     let instance = client.instance();
     let (request, confirmation) = match args {
-        [verb, queue, source, destination] if verb == "queue-review" => (
-            Box::new(GentsReorder {
-                operation: Client::operation_id()?,
-                instance,
-                queue: decode(queue.as_bytes()).map_err(|_| invalid())?,
-                source: source.clone(),
-                destination: destination.clone(),
-            }),
-            None,
-        ),
-        [verb, request, token] if verb == "queue-move" => (
-            decode::<Box<GentsReorder>>(request.as_bytes()).map_err(|_| invalid())?,
-            Some(token),
-        ),
+        [verb, rest @ ..] if verb == "queue-review" => {
+            let selection: Selection = match rest {
+                [flag] if flag == "--stdin" => gents::input(CONTROL_MAX)?,
+                [queue, source, destination] => Selection {
+                    queue: decode(queue.as_bytes()).map_err(|_| invalid())?,
+                    source: source.clone(),
+                    destination: destination.clone(),
+                },
+                _ => return Err(invalid()),
+            };
+            (
+                Box::new(GentsReorder {
+                    operation: Client::operation_id()?,
+                    instance,
+                    queue: selection.queue,
+                    source: selection.source,
+                    destination: selection.destination,
+                }),
+                None,
+            )
+        }
+        [verb, request, token] if verb == "queue-move" => {
+            let request = if request == "--stdin" {
+                gents::input(CONTROL_MAX)?
+            } else {
+                decode(request.as_bytes()).map_err(|_| invalid())?
+            };
+            (request, Some(token))
+        }
         _ => return Err(invalid()),
     };
     if !client.supports("gents.reorder") {

@@ -1,0 +1,222 @@
+//! Native reads are pinned by identity, never by a session label or row index.
+//! Keep private input out of error messages, including serde field diagnostics.
+use super::*;
+
+pub(super) const KEY_LIMIT: usize = 8192;
+
+fn stdin(limit: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    io::stdin().take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(invalid());
+    }
+    Ok(bytes)
+}
+
+pub(super) fn input<T: serde::de::DeserializeOwned>(limit: usize) -> io::Result<T> {
+    decode(&stdin(limit)?).map_err(|_| invalid())
+}
+
+fn scope(value: &str) -> io::Result<GentsScope> {
+    if value == "--stdin" {
+        input(KEY_LIMIT)
+    } else {
+        decode(value.as_bytes()).map_err(|_| invalid())
+    }
+}
+
+fn other(outcome: Outcome) -> io::Result<()> {
+    match outcome {
+        Outcome::GentsUnavailable(issue) => {
+            println!("{}", serde_json::json!({"refused":issue}));
+            Err(io::Error::other(format!("Gents: {issue:?}")))
+        }
+        Outcome::Refused(_) => print_outcome(outcome),
+        _ => Err(invalid()),
+    }
+}
+
+fn physical(client: &mut Client, verb: &str, args: &[String]) -> io::Result<()> {
+    let key = match args {
+        [flag] if flag == "--stdin" => {
+            let key: GentsMessageKey = input(KEY_LIMIT)?;
+            if key.document_id.as_ref().is_none_or(String::is_empty) {
+                return Err(invalid());
+            }
+            key
+        }
+        [value, id, stamp, rest @ ..] if value != "--stdin" => GentsMessageKey {
+            scope: scope(value)?,
+            request_id: id.clone(),
+            created_at: stamp.clone(),
+            document_id: match rest {
+                [] => None,
+                [flag, doc] if flag == "--document" => Some(doc.clone()),
+                _ => return Err(invalid()),
+            },
+        },
+        _ => return Err(invalid()),
+    };
+    let request = Box::new(key.clone());
+    let action = match verb {
+        "message" => Action::GentsMessage(request),
+        "reply" => Action::GentsReply(request),
+        "tools" => Action::GentsTools(request),
+        "usage" => Action::GentsUsage(request),
+        _ => return Err(invalid()),
+    };
+    let matches = |returned: &GentsMessageKey, document: &str| {
+        *returned == key && key.document_id.as_ref().is_none_or(|id| id == document)
+    };
+    match client.request(action)? {
+        Outcome::GentsMessage(body) if verb == "message" && body.key == key => print_private(&body),
+        Outcome::GentsTools(page) if verb == "tools" && matches(&page.key, &page.document_id) => {
+            print_private(&page)
+        }
+        Outcome::GentsUsage(page) if verb == "usage" && matches(&page.key, &page.document_id) => {
+            print_private(&page)
+        }
+        Outcome::GentsReply(body)
+            if verb == "reply"
+                && matches(&body.key, &body.document_id)
+                && (body.selection == GentsReplySelection::TerminalMessage)
+                    == body.message.is_some() =>
+        {
+            print_private(&body)
+        }
+        outcome => other(outcome),
+    }
+}
+
+fn question(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let key = match args {
+        [flag] if flag == "--stdin" => input(KEY_LIMIT)?,
+        [value, doc, stamp] if value != "--stdin" => GentsQuestionKey {
+            scope: scope(value)?,
+            document_id: doc.clone(),
+            updated_at: stamp.clone(),
+        },
+        _ => return Err(invalid()),
+    };
+    let expected = key.clone();
+    match client.request(Action::GentsQuestion(Box::new(key)))? {
+        Outcome::GentsQuestion(body)
+            if body.scope == expected.scope
+                && body.item.document_id == expected.document_id
+                && body.item.updated_at == expected.updated_at =>
+        {
+            print_private(&body)
+        }
+        outcome => other(outcome),
+    }
+}
+
+pub(super) fn read(client: &mut Client, args: &[String], pinned: bool) -> io::Result<()> {
+    let Some((verb, args)) = args.split_first() else {
+        return Err(invalid());
+    };
+    let verb = verb.as_str();
+    let mut expected = None;
+    let mut pin = Vec::new();
+    let action = match (verb, args) {
+        ("runtime", []) => {
+            if !client.supports("gents.runtime") {
+                return print_outcome(Outcome::Refused(Refusal::Unsupported));
+            }
+            Action::GentsRuntime {}
+        }
+        ("list", []) => Action::GentsList {},
+        ("inbox", []) => Action::GentsInbox {},
+        ("question-state", []) => {
+            pin = stdin(KEY_LIMIT)?;
+            Action::GentsQuestionState(decode(&pin).map_err(|_| invalid())?)
+        }
+        ("origin", []) if pinned => {
+            if !client.supports("gents.origin") {
+                return print_outcome(Outcome::Refused(Refusal::Unsupported));
+            }
+            pin = stdin(KEY_LIMIT)?;
+            Action::GentsOrigin(decode(&pin).map_err(|_| invalid())?)
+        }
+        ("question", args) => return question(client, args),
+        ("message" | "reply" | "usage" | "tools", args) => return physical(client, verb, args),
+        ("show" | "questions" | "queue", [value]) => {
+            let scope = Box::new(scope(value)?);
+            expected = Some(scope.as_ref().clone());
+            match verb {
+                "show" => Action::GentsShow(scope),
+                "questions" => Action::GentsQuestions(scope),
+                _ => Action::GentsQueue(scope),
+            }
+        }
+        ("requests" | "updates", [value, rest @ ..]) => {
+            let limit = match rest {
+                [] => GENTS_REQUEST_LIMIT,
+                [flag, n] if flag == "--limit" => n
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|v| (1..=GENTS_REQUEST_LIMIT).contains(v))
+                    .ok_or_else(|| io::Error::other("Invalid request limit: expected 1..64"))?,
+                _ => return Err(invalid()),
+            };
+            let scope = Box::new(scope(value)?);
+            expected = Some(scope.as_ref().clone());
+            Action::GentsRequests {
+                scope,
+                limit,
+                updates: verb == "updates",
+            }
+        }
+        _ => return Err(invalid()),
+    };
+    match client.request(action)? {
+        Outcome::GentsRuntime(status) if verb == "runtime" => print_private(&status),
+        Outcome::GentsInbox(page) if verb == "inbox" => print_private(&page),
+        Outcome::GentsQuestions(page)
+            if verb == "questions" && Some(&page.scope) == expected.as_ref() =>
+        {
+            print_private(&page)
+        }
+        Outcome::GentsQueue(page) if verb == "queue" && Some(&page.scope) == expected.as_ref() => {
+            print_private(&page)
+        }
+        Outcome::GentsHistory(page)
+            if matches!(verb, "requests" | "updates")
+                && Some(&page.scope) == expected.as_ref()
+                && page
+                    .requests
+                    .iter()
+                    .all(|r| r.update.is_some() == (verb == "updates")) =>
+        {
+            print_private(&page)
+        }
+        Outcome::Gents(view)
+            if (verb == "list" && !view.exact)
+                || (verb == "show"
+                    && view.exact
+                    && view.sessions.len() == 1
+                    && Some(&view.sessions[0].scope) == expected.as_ref()) =>
+        {
+            print_private(&view)
+        }
+        Outcome::GentsOrigin(origin) if verb == "origin" => {
+            let route: GentsRoutedQuestion = serde_json::from_slice(&pin)?;
+            if origin.request.scope != route.scope
+                || origin.question != route.item
+                || origin.request.request_id != route.item.request_id
+                || origin.request.document_id.is_none()
+                || origin.links.len() > usize::from(GENTS_REQUEST_LIMIT)
+            {
+                return Err(invalid());
+            }
+            print_private(&origin)
+        }
+        Outcome::GentsQuestionState(state)
+            if verb == "question-state"
+                && state.pin == serde_json::from_slice::<GentsQuestionPin>(&pin)? =>
+        {
+            print_private(&state)
+        }
+        outcome => other(outcome),
+    }
+}

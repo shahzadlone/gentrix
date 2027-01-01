@@ -735,6 +735,14 @@ Set `GENTRIX_GENTS_RC8` and `GENTRIX_GENTS_HOME` **before starting gentrix-node*
 
 `gentrix gents list` returns existing session metadata. Pass one row’s complete `scope` object as a single JSON argument to `gentrix gents show SCOPE_JSON`. Both accept `--instance BOOT KEEPER`. A changed installation, node, agent, requester, creation time or missing ID requires a fresh review. There is no match by title, working directory or recency. One read at a time, six seconds for the CLI queries together, at most 2 MiB per reply and 256 sessions. A refusal is not an empty result.
 
+To keep private identifiers out of shell history and Gentrix process arguments, use `--stdin` instead of the positional identifiers. The desktop does this automatically. Pipe **one JSON object** (up to 8192 bytes):
+
+- `show`, `questions`, `queue`, `requests`, `updates`: the complete scope. For example, `gentrix gents updates --stdin --limit 8 < scope.json`.
+- `question`: `{scope, documentId, updatedAt}` from the selected question.
+- `message`, `reply`, `tools`, `usage`: `{scope, requestId, createdAt, documentId}`. Use the physical document from `update.documentId` or the pending queue. An omitted document is refused in this mode.
+
+Keep input files and returned JSON private. This changes how Gentrix receives the selection, not the local Gents runtime’s own command interface or logging.
+
 **Search → Actions → Question Inbox** or `gentrix gents inbox [--instance BOOT KEEPER]` checks open questions across all sessions visible to the configured local Gents client. This is an explicit read, not background monitoring. The Inbox shows the oldest first and keeps questions with identical wording separate. Select a row to inspect its exact route. Refresh keeps that selection only if the session, document and revision still match. A changed session list, an unverified route, more than 64 open questions or an unavailable runtime returns no verified list, not a count of zero.
 
 **Oldest active question** in Actions opens that Inbox and selects the oldest question not snoozed on this device. Bind `attention.next` to do this from a terminal (`Ctrl+Shift+N` in the example profile). It checks metadata once, not private text, and never answers or marks anything read. If you start browsing before the check finishes, your choice wins. If all questions are snoozed or local attention is unknown, nothing is selected. Use **Oldest active** to choose again.
@@ -818,6 +826,8 @@ gentrix gents queue-review "$queue" "$source" "$destination" --instance "$boot" 
 # Check order, save request.operation, then pass the returned request object and review string.
 gentrix gents queue-move "$request" "$review" --instance "$boot" "$keeper"
 ```
+
+For private input, pipe `{queue, source, destination}` to `gentrix gents queue-review --stdin --instance BOOT KEEPER`. After checking the order and saving the operation ID, pipe only the returned `request` object to `gentrix gents queue-move --stdin REVIEW --instance BOOT KEEPER`. Each input can be up to 1 MiB. The review digest is still a separate argument.
 
 The source takes the destination’s position. Only the contiguous range between them is replaced. Every message in it must have the same compatible group. A change anywhere in the queue invalidates the review. The receipt lists the new physical IDs in order, not proof that the agent ran them.
 

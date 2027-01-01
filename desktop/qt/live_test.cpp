@@ -6662,6 +6662,7 @@ private slots:
                     process->state() != QProcess::NotRunning) client = process;
             }
             QVERIFY(client && client->waitForReadyRead(7000));
+            if (!linking) privateGentsArguments(client, "question");
             QSignalSpy retired(client, &QProcess::finished);
             if (pass < 2) {
                 auto *scroll = rows->verticalScrollBar();
@@ -7064,6 +7065,7 @@ private slots:
                 const bool answer = button == input;
                 QTest::keyClick(button, Qt::Key_Space);
                 QVERIFY(modal() && modal() != question);
+                privateGentsArguments(holdClient(qApp, "gents"), answer ? "message" : "reply");
                 auto *snapshot = modal()->findChild<QPlainTextEdit *>(answer ? "gentsMessageBody" : "gentsReplyBody");
                 auto *state = modal()->findChild<QLabel *>(answer ? "gentsMessageStatus" : "gentsReplyStatus");
                 QVERIFY(snapshot && snapshot->isReadOnly() && state);
@@ -7074,6 +7076,7 @@ private slots:
                 QTRY_COMPARE(modal(), question);
             }
             QTest::keyClick(usage, Qt::Key_Space);
+            privateGentsArguments(holdClient(qApp, "gents"), "usage");
             auto *details = modal()->findChild<QPlainTextEdit *>("gentsCallDetails");
             QVERIFY(details && details->isReadOnly());
             QTRY_VERIFY_WITH_TIMEOUT(details->toPlainText().contains(expected["call"].toString()), 9000);
@@ -7081,6 +7084,7 @@ private slots:
             QTRY_COMPARE(modal(), question);
             QVERIFY(tools->isVisible());
             QTest::keyClick(tools, Qt::Key_Space);
+            privateGentsArguments(holdClient(qApp, "gents"), "tools");
             QTRY_VERIFY(modal() && modal()->objectName() == "gentsTools");
             auto *summary = modal()->findChild<QLabel *>("gentsToolsStatus");
             QTRY_VERIFY_WITH_TIMEOUT(summary->text().contains("Observed:"), 9000);
@@ -7460,7 +7464,8 @@ private slots:
             QTest::keyClick(pending ? static_cast<QWidget *>(tree) : static_cast<QWidget *>(find), Qt::Key_F5);
             QVERIFY(!read->isEnabled() && !reveal->isEnabled() && !refresh->isEnabled());
             auto *inflight = holdClient(qApp, "gents");
-            QVERIFY(inflight && inflight->arguments().value(1) == (pending ? "queue" : "updates") && inflight->waitForReadyRead(7000));
+            privateGentsArguments(inflight, pending ? "queue" : "updates");
+            QVERIFY(inflight && inflight->waitForReadyRead(7000));
             tree->setCurrentItem(tree->topLevelItem(1));
             QCOMPARE(target->text(), evidence);
             target->selectAll();
@@ -7695,6 +7700,7 @@ private slots:
             QTest::keyClick(rows, Qt::Key_Down);
             QVERIFY(earlier->isEnabled() && !later->isEnabled());
             QTest::keyClick(earlier, Qt::Key_Space);
+            privateGentsArguments(holdClient(qApp, "gents"), "queue-review");
             QVERIFY(!refresh->isEnabled() && !message->isEnabled() && !earlier->isEnabled());
             QTRY_VERIFY_WITH_TIMEOUT(modal() && modal()->objectName() == "gentsMoveReview", 9000);
             auto *review = modal();
@@ -7736,6 +7742,7 @@ private slots:
             QCOMPARE(recent.size(), 1);
             QCOMPARE(recent.first().operation, operation);
             QCOMPARE(recent.first().action, "Gents queue move");
+            privateGentsArguments(holdClient(qApp, "gents"), "queue-move");
             if (panes[3] != "direct") loseReviewedReply(queue, operation, "gents", "queue-move", unknown);
         }
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
@@ -7791,6 +7798,16 @@ private slots:
         QCOMPARE(QApplication::activeModalWidget(), review);
         QTest::mouseRelease(save, Qt::LeftButton);
         QVERIFY(save->isVisible() && save->isEnabled());
+    }
+
+    static void privateGentsArguments(QProcess *client, const QString &verb)
+    {
+        QVERIFY(client);
+        const auto args = client->arguments();
+        const bool move = verb == "queue-move";
+        QCOMPARE(args.size(), move ? 7 : 6);
+        QVERIFY(args[0] == "gents" && args[1] == verb && args[2] == "--stdin" && args[args.size() - 3] == "--instance");
+        if (move) QVERIFY(QRegularExpression("^[a-f0-9]{64}$").match(args[3]).hasMatch());
     }
 
     static void loseReviewedReply(QWidget *review, const QString &operation, const QString &command, const QString &verb, bool loseLookup)
@@ -7981,6 +7998,7 @@ private slots:
             QCOMPARE(rows->currentItem(), original);
             QCOMPARE(rows->topLevelItemCount(), 2);
             inspect->click();
+            privateGentsArguments(holdClient(qApp, "gents"), "show");
             QTRY_VERIFY_WITH_TIMEOUT(copy->isEnabled(), 9000);
             auto *search = work->findChild<QLineEdit *>("gentsSessionFind");
             auto *found = work->findChild<QLabel *>("gentsSessionMatches");

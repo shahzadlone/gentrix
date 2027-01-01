@@ -694,6 +694,54 @@ class Gents(runtime.LocalDesk):
         edit(finished, final['marks'][b]['revision'], False, 'RuntimeUnavailable')
         self.assertEqual(record.read_bytes(), content)
 
+    def test_private_json_pins_never_downgrade_to_a_session_or_newer_request(self):
+        self.configure(CLI)
+        def submit(text):
+            return self.query('utils', 'debug', 'request', 'submit', '--no-wait', '--session-id', 'sensitive',
+                              '--content', text)['request_id']
+        first = submit('original private input')
+        latest = submit('newer private input')
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        scope = session['scope']
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        def read(verb, value, *args, **kw):
+            data = value if isinstance(value, bytes) else json.dumps(value).encode()
+            return json.loads(self.cli('gents', verb, '--stdin', *args, *guard, data=data, **kw))
+        pin = json.dumps(scope).encode()
+        self.assertEqual(read('show', pin.ljust(8192))['sessions'], [session])
+        for verb in ('questions', 'queue', 'requests'):
+            self.assertEqual(read(verb, scope), json.loads(self.cli('gents', verb, pin.decode())))
+        page = read('updates', scope, '--limit', '1')
+        self.assertTrue(page['limited'])
+        # rc8 breaks same-second ties by request ID, not submission order.
+        rows = read('updates', scope)['requests']
+        self.assertEqual(page['requests'], rows[:1])
+        inputs = {first: 'original private input', latest: 'newer private input'}
+        self.assertEqual({row['requestId'] for row in rows}, set(inputs))
+        for row in rows:
+            request = row['requestId']
+            key = dict(scope=scope, requestId=request, createdAt=row['createdAt'], documentId=row['update']['documentId'])
+            self.assertEqual(read('message', key)['content'], inputs[request])
+        for verb in ('message', 'reply', 'tools', 'usage'):
+            self.assertEqual(read(verb, dict(key, documentId=key['documentId'] + 'x'), failure='IdentityChanged'),
+                             {'refused': 'identity_changed'})
+        invalid = json.dumps(key).encode()
+        for verb, data, rest in [
+            ('show', pin.ljust(8193), []), ('queue', b'', []), ('updates', pin + pin, []),
+            ('message', invalid, ['--document', key['documentId']]), ('message', invalid, [first, key['createdAt']]),
+            ('message', json.dumps(dict(key, documentId=None)).encode(), []),
+            ('message', invalid[:-1] + b',"requestId":"private-extra-value"}', []),
+            ('question', invalid, []), ('show', pin[:-1] + b',"private-extra-field":true}', []),
+        ]:
+            result = sp.run([self.bin / 'gentrix', 'gents', verb, '--stdin', *rest, *guard], input=data,
+                            capture_output=True, env=self.env, cwd=self.root, timeout=8)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b'')
+            self.assertNotIn(b'private-extra', result.stderr)
+            self.assertNotIn(first.encode(), result.stderr)
+        self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
+
     def test_exact_private_message_unicode_pages_limits_and_issuer_changes(self):
         self.configure(CLI)
         def submit(session, text):
@@ -1289,7 +1337,13 @@ class Gents(runtime.LocalDesk):
         item, read = self.ask(dict(version=1, prompt='Which file?',
                                    options=[dict(id='one', label='Notes'), dict(id='two', label='Index')]))
         pin, doc, stamp = read[2:]
-        original = self.question_pin(json.loads(self.cli(*read)))
+        body = json.loads(self.cli(*read))
+        original = self.question_pin(body)
+        key = dict(scope=json.loads(pin), documentId=doc, updatedAt=stamp)
+        self.assertEqual(json.loads(self.cli('gents', 'question', '--stdin', data=json.dumps(key).encode())), body)
+        self.assertEqual(json.loads(self.cli('gents', 'question', '--stdin', failure='QuestionChanged',
+                                             data=json.dumps(dict(key, updatedAt=stamp + 'x')).encode())),
+                         {'refused': 'question_changed'})
         other = self.query('utils', 'debug', 'request', 'submit', '--session-id', 'other', '--no-wait',
                            '--content', 'Say hello.')
         self.await_request(other['request_id'], 'completed')
@@ -1458,16 +1512,23 @@ class Gents(runtime.LocalDesk):
         reordered = dict(page, entries=page['entries'][::-1])
         self.queue_plan(reordered, 0, 2, failure='Stale')
         self.assertEqual(self.queue_plan(page, 2, 0)['order'], [ids[2], ids[0], ids[1]])
-        plan = self.queue_plan(page, 0, 2)
+        selection = dict(queue=page, source=ids[0], destination=ids[2])
+        review = ['gents', 'queue-review', '--stdin', *self.guard]
+        source = json.dumps(selection).encode()
+        self.cli(*review, data=source.ljust((1 << 20) + 1), failure='Gentrix · local runtime')
+        plan = json.loads(self.cli(*review, data=source.ljust(1 << 20)))
+        self.assertEqual({k: plan['request'][k] for k in selection}, selection)
         self.assertEqual(plan['order'], [ids[1], ids[2], ids[0]])
         operation = plan['request']['operation']
         commit = self.queue_commit(plan)
         self.cli(*commit[:-3], failure='Gentrix · local runtime')
         self.cli(*commit[:-1], 'f' * 32, failure='Stale')
         self.cli(*self.queue_commit(dict(plan, review='wrong')), failure='Stale')
+        private_move = ['gents', 'queue-move', '--stdin', plan['review'], *self.guard]
+        self.cli(*private_move, data=json.dumps(dict(plan['request'], destination=ids[1])).encode(), failure='Stale')
         self.cli('inspect', operation, failure='Missing')
         self.assertEqual(observe(), page)
-        output = json.loads(self.cli(*commit))
+        output = json.loads(self.cli(*private_move, data=json.dumps(plan['request']).encode()))
         receipt = output['gents_reordered']
         self.assertEqual(receipt['operation'], operation)
         self.assertRegex(receipt['commandDigest'], r'^sha256:[0-9a-f]{64}$')

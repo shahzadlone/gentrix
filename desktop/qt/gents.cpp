@@ -114,13 +114,8 @@ void readText(QWidget *owner, const QJsonObject &scope, const QStringList &guard
     box->addWidget(close, 0, Qt::AlignRight);
     QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
     dialog->open();
-    QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}};
-    const auto pin = QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact));
-    QStringList args{"gents", reply ? "reply" : "message", pin, id, created};
-    if (!document.isEmpty()) {
-        args << "--document" << document;
-        key["documentId"] = document;
-    }
+    const QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}, {"documentId", document}};
+    const QStringList args{"gents", reply ? "reply" : "message", "--stdin"};
     fetch(dialog, args + guard, [key, reply, origin, status, body](const QJsonObject &data) {
         const auto lifecycle = data["lifecycle"].toString();
         if (data["key"] != key || lifecycle.isEmpty() || (!reply && !data["content"].isString())) {
@@ -157,7 +152,7 @@ void readText(QWidget *owner, const QJsonObject &scope, const QStringList &guard
             " · Message #" + QString::number(message["sequence"].toInteger()) + " · " + message["createdAt"].toString() +
             (text.isEmpty() ? " · No visible text" : ""));
         body->setPlainText(visibleMessage(text));
-    });
+    }, QJsonDocument(key).toJson(QJsonDocument::Compact));
 }
 
 QString identity(const QJsonObject &scope)
@@ -332,13 +327,8 @@ void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &
     layout->addWidget(close, 0, Qt::AlignRight);
     QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
     dialog->open();
-    const auto pin = QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact));
-    QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}};
-    QStringList args{"gents", tools ? "tools" : "usage", pin, id, created};
-    if (!document.isEmpty()) {
-        args << "--document" << document;
-        key["documentId"] = document;
-    }
+    const QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}, {"documentId", document}};
+    const QStringList args{"gents", tools ? "tools" : "usage", "--stdin"};
     fetch(dialog, args + guard, [key, status, origin, calls, tools](const QJsonObject &data) {
         const auto records = data[tools ? "tools" : "calls"];
         bool valid = false;
@@ -371,7 +361,7 @@ void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &
             calls->setCurrentItem(calls->topLevelItem(0));
             calls->setFocus();
         }
-    });
+    }, QJsonDocument(key).toJson(QJsonDocument::Compact));
 }
 
 // Only the metadata already in this snapshot is searchable. A current
@@ -485,7 +475,7 @@ public:
         : QDialog(parent), instance(instance), scope(view == Linked ? source["scope"].toObject() : source),
           queued(view == Queue), record(record),
           guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
-          args(QStringList{"gents", queued ? "queue" : "updates", QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact))} + guard)
+          args(QStringList{"gents", queued ? "queue" : "updates", "--stdin"} + guard)
     {
         setWindowTitle(view == Linked ? "Linked request · Gents history · Read only" :
                        queued ? "Work · Pending Gents queue" : "Work · Physical Gents requests");
@@ -737,8 +727,8 @@ private:
         refresh->setEnabled(false);
         controls();
         status->setText("Rechecking the entire queue and session before review…");
-        const auto encoded = QString::fromUtf8(QJsonDocument(snapshot).toJson(QJsonDocument::Compact));
-        fetch(this, QStringList{"gents", "queue-review", encoded, source, destination} + guard,
+        const QJsonObject selection{{"queue", snapshot}, {"source", source}, {"destination", destination}};
+        fetch(this, QStringList{"gents", "queue-review", "--stdin"} + guard,
               [this, source, destination, order, change](const QJsonObject &data) {
             const auto request = data["request"].toObject();
             const auto operation = request["operation"].toString(), token = data["review"].toString();
@@ -758,7 +748,7 @@ private:
                 return;
             }
             confirm(request, token, change);
-        });
+        }, QJsonDocument(selection).toJson(QJsonDocument::Compact));
     }
 
     void cancelMove()
@@ -828,10 +818,9 @@ private:
         outcome->setText("Operation: " + operation);
         outcome->show();
         status->setText("Submitting this move once. Keep the operation ID until confirmed.");
-        const auto encoded = QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact));
-        fetch(this, QStringList{"gents", "queue-move", encoded, token} + guard, [this, operation, token](const QJsonObject &data) {
+        fetch(this, QStringList{"gents", "queue-move", "--stdin", token} + guard, [this, operation, token](const QJsonObject &data) {
             resolveMove(operation, token, data, false);
-        });
+        }, QJsonDocument(request).toJson(QJsonDocument::Compact));
     }
 
     void resolveMove(const QString &operation, const QString &token, const QJsonObject &data, bool inspected)
@@ -988,7 +977,7 @@ private:
                 rows->scrollTo(rows->indexFromItem(match, RequestMarks::State), QAbstractItemView::PositionAtCenter);
                 announce(status, "Linked request selected. No message opened.");
             } else place.restore(rows);
-        });
+        }, QJsonDocument(scope).toJson(QJsonDocument::Compact));
     }
 
     const QJsonObject instance, scope;
@@ -1518,7 +1507,7 @@ private:
         busy(true, true);
         status->setText(rows->topLevelItemCount() ? "Refreshing · Previous question list for reading only." :
                         inbox ? "Checking open questions across local Gents sessions…" : "Checking the session and open question metadata…");
-        const auto args = inbox ? QStringList{"gents", "inbox"} : QStringList{"gents", "questions", encoded(scope)};
+        const auto args = inbox ? QStringList{"gents", "inbox"} : QStringList{"gents", "questions", "--stdin"};
         fetch(this, args + guard, [this, opening, seeking](const QJsonObject &data) {
             if ((!inbox && data["scope"] != scope) || !data["questions"].isArray())
                 return failed(data);
@@ -1573,12 +1562,7 @@ private:
                 if (questions.isEmpty()) refresh->setFocus();
                 else rows->setFocus();
             }
-        });
-    }
-
-    static QString encoded(const QJsonObject &owner)
-    {
-        return QString::fromUtf8(QJsonDocument(owner).toJson(QJsonDocument::Compact));
+        }, inbox ? QByteArray{} : QJsonDocument(scope).toJson(QJsonDocument::Compact));
     }
 
     // Only the current visit may reveal a question or its links. Destroying
@@ -1634,8 +1618,8 @@ private:
         if (item.isEmpty())
             return;
         status->setText("Rechecking the exact question and reading its private text…");
-        inspect({"gents", "question", encoded(owner), item["documentId"].toString(), item["updatedAt"].toString()},
-                [this, owner, item](const QJsonObject &data) {
+        const QJsonObject key{{"scope", owner}, {"documentId", item["documentId"]}, {"updatedAt", item["updatedAt"]}};
+        inspect({"gents", "question", "--stdin"}, [this, owner, item](const QJsonObject &data) {
             const auto question = data["question"].toObject();
             if (data["scope"] != owner || data["item"] != item || !data["sourceHash"].toString().startsWith("sha256:") ||
                 !data["title"].isString() || !question["version"].isDouble() || !question["prompt"].isString() ||
@@ -1645,7 +1629,7 @@ private:
             controls();
             status->setText("Read-only snapshot. Refresh to check which questions are still open.");
             showQuestion(data, item, question);
-        });
+        }, QJsonDocument(key).toJson(QJsonDocument::Compact));
     }
 
     void showQuestion(const QJsonObject &data, const QJsonObject &item, const QJsonObject &question)
@@ -1963,7 +1947,7 @@ private:
     {
         QStringList args{"gents"};
         if (query == Query::Exact)
-            args << "show" << encoded();
+            args << "show" << "--stdin";
         else
             args << (query == Query::Runtime ? "runtime" : "list");
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
@@ -1994,7 +1978,7 @@ private:
             const auto place = query == Query::Sessions && !oldSource ? TreePlace::capture(rows) : TreePlace{};
             present(data, wanted, query == Query::Exact);
             place.restore(rows);
-        });
+        }, query == Query::Exact ? QJsonDocument(scope).toJson(QJsonDocument::Compact) : QByteArray{});
     }
 
     void presentRuntime(const QJsonObject &data, bool sameVisit)
