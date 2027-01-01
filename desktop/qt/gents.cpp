@@ -12,7 +12,7 @@
 #include "tree_place.h"
 #include "visible_choice.h"
 
-#include <QAccessible>
+#include "filtered_tree.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
@@ -369,7 +369,7 @@ void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &
 
 // Derive spoken metadata from the current cells, not a cached selection or
 // a private message. A filtered rank is not a new issuer queue position.
-class GentsRows final : public QTreeWidget {
+class GentsRows final : public FilteredTree {
 public:
     enum Kind { Session, History, Pending, Inbox, Question };
 
@@ -382,15 +382,7 @@ public:
             auto *row = static_cast<Row *>(topLevelItem(i));
             row->number = row->isHidden() ? 0 : ++shown;
         }
-        // Qt caches tree cells by visible slot, even when filtering hides
-        // the occupant without changing the model. Retire those identities
-        // before the next focus event, including for in-process readers.
-        executeDelayedItemsLayout();
-        QAccessibleTableModelChangeEvent reset(this, QAccessibleTableModelChangeEvent::ModelReset);
-        if (QAccessible::isActive())
-            QAccessible::updateAccessibility(&reset);
-        else if (auto *view = QAccessible::queryAccessibleInterface(this); view && view->tableInterface())
-            view->tableInterface()->modelChange(&reset);
+        publishOrder();
         return shown;
     }
 

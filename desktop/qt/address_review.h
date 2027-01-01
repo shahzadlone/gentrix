@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fetch.h"
+#include "filtered_tree.h"
 #include "visible_choice.h"
 
 #include <QClipboard>
@@ -124,6 +125,7 @@ private:
             item->setHidden(!item->data(0, Qt::AccessibleDescriptionRole).toString().contains(text, Qt::CaseInsensitive));
             if (!item->isHidden()) ++count;
         }
+        rows->publishOrder();
         status->setText(QString("%1 of %2 tasks · All spaces and states, including removed panes. No output read.")
                         .arg(count).arg(rows->topLevelItemCount()));
         filter->setAccessibleDescription(status->text() + (count ? " Down to choose." : ""));
@@ -143,7 +145,7 @@ private:
 
     QLabel *status = new QLabel("Checking the address on this desk…"), *hint = new QLabel;
     QLineEdit *filter = new QLineEdit;
-    QTreeWidget *rows = new QTreeWidget;
+    FilteredTree *rows = new FilteredTree;
     QPlainTextEdit *details = new QPlainTextEdit;
     QPushButton *copy = new QPushButton("Copy task address"), *choose = new QPushButton("Use in Search");
     ListActivation activation{this, rows, choose};

@@ -1,4 +1,5 @@
 #include "watch.h"
+#include "filtered_tree.h"
 #include "announce.h"
 #include "fetch.h"
 #include "list_activation.h"
@@ -212,6 +213,7 @@ private:
             item->setHidden(!keep);
             if (keep) ++shown;
         }
+        rows->publishOrder();
         updateCount();
         place.restore(rows);
     }
@@ -398,6 +400,7 @@ private:
                 ? TreePlace::capture(rows) : TreePlace{};
             for (int i = 0; i < events.size(); ++i)
                 append(events[i].toObject(), explanations[i].toObject());
+            if (!events.isEmpty() && trimmed) rows->publishOrder();
             updateCount();
             place.restore(rows);
             cursor = next;
@@ -466,7 +469,7 @@ private:
     QObject *subscription = nullptr;
     bool trimmed = false;
     QLabel *status = new QLabel;
-    QTreeWidget *rows = new QTreeWidget;
+    FilteredTree *rows = new FilteredTree;
     QPlainTextEdit *details = new QPlainTextEdit;
     QObject *checking = nullptr;
     QLineEdit *address = new QLineEdit;

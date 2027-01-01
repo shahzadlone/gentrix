@@ -1,13 +1,13 @@
 #pragma once
 
+#include "filtered_tree.h"
 #include <QResizeEvent>
 #include <QScrollBar>
-#include <QTreeWidget>
 
 // Files and Changes can lose the bottom of a row when a narrower or shorter
 // inspector gains a scrollbar. Follow only a visible, focused selection. A
 // user who scrolled elsewhere keeps that reading position, not the selection.
-class ProjectTree : public QTreeWidget {
+class ProjectTree : public FilteredTree {
 protected:
     void resizeEvent(QResizeEvent *event) override
     {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "projects.h"
+#include "filtered_tree.h"
 #include "announce.h"
 #include "fetch.h"
 #include "visible_choice.h"
@@ -22,7 +23,7 @@
 // catalog rows, so neither can become the destination of an Open shell.
 class ProjectOriginals final : public QWidget {
 public:
-    ProjectOriginals(QDialog *layer, QTreeWidget *catalog, QLabel *guide, ProjectVisit visit, const QJsonObject &instance,
+    ProjectOriginals(QDialog *layer, FilteredTree *catalog, QLabel *guide, ProjectVisit visit, const QJsonObject &instance,
                      std::function<void()> changed)
         : catalog(catalog), guide(guide), visit(std::move(visit)), instance(instance), changed(std::move(changed)), activation(layer, panes, go)
     {
@@ -480,6 +481,7 @@ private:
             if (id == scope) chosen = row;
         }
         if (!chosen && (scope != None || !counts.contains(None))) scope.clear();
+        catalog->publishOrder();
         catalog->setCurrentItem(chosen);
         unbound->setText(QString("No project · %1").arg(counts.value(None)));
         unbound->setEnabled(counts.contains(None));
@@ -508,6 +510,7 @@ private:
             visibleTabs.insert(tab);
         }
         if (!preserve && ((address && visible > 1) || named > 1)) first = nullptr;
+        panes->publishOrder();
         panes->setCurrentItem(first);
         coverage->setText(QString("Originals · %1 %2 · %3 %4 · Layout snapshot, not agent or request counts")
             .arg(visibleTabs.size()).arg(visibleTabs.size() == 1 ? "tab" : "tabs").arg(visible).arg(visible == 1 ? "pane" : "panes"));
@@ -553,7 +556,7 @@ private:
         detail->setPlainText(text);
     }
 
-    QTreeWidget *catalog;
+    FilteredTree *catalog;
     QLabel *guide;
     ProjectVisit visit;
     const QJsonObject instance;
@@ -569,7 +572,7 @@ private:
     quint64 generation = 0;
     bool loaded = false, initialized = false, composing = false, stale = false;
     QLineEdit *search = new QLineEdit;
-    QTreeWidget *panes = new QTreeWidget;
+    FilteredTree *panes = new FilteredTree;
     QPushButton *all = new QPushButton, *unbound = new QPushButton, *go = new QPushButton("Go to original");
     ListActivation activation;
     VisibleChoice paneChoice{panes, activation};

@@ -465,6 +465,16 @@ def actions_journey(screen, desk, bus, events, source, locations):
     assert prop(tree, 'Table', 'NSelectedRows') == 0
     choose('Down', 1)
     capture_desktop(screen, '.activity-list.png')
+    # The visible slot stays the same while the physical program changes.
+    for expected in reversed(locations):
+        type_keys(screen, ['Up'])
+        wait_for(lambda: read_node(bus, query).focused, 'return to program filter')
+        type_keys(screen, ['Control_L+a', *'task', 'Shift_L+semicolon', *expected['task']])
+        preview('Program 1 of 1')
+        cell = focused_cell(screen, bus, events, 'Down', 'No exit observed')
+        detail = description(cell)
+        assert 'task:' + expected['task'] in detail and expected['target']['pane'] in detail, detail
+        assert prop(tree, 'Table', 'NRows') == 1
     type_keys(screen, ['Escape'])
     desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
     screen.conn.sync()
@@ -556,6 +566,16 @@ def search_journey(screen, desk, bus, events, binary, source, locations, destina
     choose('Down', 1)
     type_keys(screen, ['Up'])
     wait_for(lambda: read_node(bus, query).focused, 'return to search field')
+    for expected in reversed(locations):
+        text = 'task:' + expected['task']
+        type_keys(screen, ['Control_L+a', *'task', 'Shift_L+semicolon', *expected['task']])
+        wait_for(lambda: read_node(bus, query).text == text and 'Result 1 of 1' in
+                 prop(read_node(bus, query).obj, 'Accessible', 'Description'), 'one exact twin')
+        cell = focused_cell(screen, bus, events, 'Down', 'Twin')
+        detail = prop(cell.obj, 'Accessible', 'Description')
+        assert text in detail and expected['target']['pane'] in detail, detail
+        type_keys(screen, ['Up'])
+        wait_for(lambda: read_node(bus, query).focused, 'return from exact twin')
     type_keys(screen, ['Control_L+a', *'label', 'Shift_L+semicolon', 'Shift_L+t', *'win'])
     wait_for(lambda: read_node(bus, query).text == 'label:Twin' and
              'No destination selected · Ambiguous purpose · 2 matches' in

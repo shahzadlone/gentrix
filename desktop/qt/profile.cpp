@@ -3,6 +3,7 @@
 #include "customize.h"
 #include "duration.h"
 #include "health.h"
+#include "filtered_tree.h"
 #include "profile_conflict.h"
 #include "profile_import.h"
 #include "keys.h"
@@ -15,7 +16,6 @@
 #include "visible_message.h"
 #include "workspace_settings.h"
 
-#include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
 #include <QDialog>
@@ -154,9 +154,9 @@ QLabel *label(const QString &id)
     return l;
 }
 
-QTreeWidget *table(const QString &id, const QString &name, const QStringList &columns)
+FilteredTree *table(const QString &id, const QString &name, const QStringList &columns)
 {
-    auto *tree = new QTreeWidget;
+    auto *tree = new FilteredTree;
     tree->setObjectName(id);
     tree->setAccessibleName(name);
     tree->setHeaderLabels(columns);
@@ -229,11 +229,9 @@ struct SettingsPlace {
     }
 };
 
-// These are flat result sets. Finish the filter before a selection can
-// publish a cell in the previous accessible row order.
-void filtered(QLineEdit *field, QTreeWidget *rows, int count, const QString &label)
+void filtered(QLineEdit *field, FilteredTree *rows, int count, const QString &label)
 {
-    if (QAccessible::isActive()) rows->doItemsLayout();
+    rows->publishOrder();
     field->setAccessibleDescription(count ? QString("%1 matching %2 · Down to review").arg(count).arg(label) : "No matches");
 }
 
@@ -965,7 +963,7 @@ private:
     QPlainTextEdit *previous = new QPlainTextEdit, *readiness = new QPlainTextEdit;
     QTabWidget *tabs = new QTabWidget;
     QLineEdit *search = new QLineEdit;
-    QTreeWidget *keys = table("profileKeys", "Effective settings", {"Key", "Value", "Origin"});
+    FilteredTree *keys = table("profileKeys", "Effective settings", {"Key", "Value", "Origin"});
     QLineEdit *shortcutSearch = new QLineEdit;
     QPushButton *editKeys = button("profileEditKeys", "Edit or import…");
     QPushButton *resetKey = button("profileResetKey", "Reset selected key…");
@@ -976,7 +974,7 @@ private:
     QPushButton *editTimers = button("editRecovery", "Recovery…");
     QPushButton *customize = button("customizeAppearance", "Customize…");
     QLabel *shortcutInfo = label("shortcutInfo");
-    QTreeWidget *shortcuts = table("profileShortcuts", "Linux desktop shortcuts",
+    FilteredTree *shortcuts = table("profileShortcuts", "Linux desktop shortcuts",
                                    {"Physical sequence", "Action", "Status", "Origin"});
     QTreeWidget *changes = table("profileChanges", "Reviewed changes", {"Key", "Before", "After"});
     QPushButton *inspect = button("profileWindow", "This window…");

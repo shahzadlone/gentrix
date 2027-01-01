@@ -1,4 +1,5 @@
 #include "tool_picker.h"
+#include "filtered_tree.h"
 #include "announce.h"
 #include "colors.h"
 #include "visible_choice.h"
@@ -147,6 +148,7 @@ private:
             row->setHidden(!show);
             if (show && !first) first = row;
         }
+        rows->publishOrder();
         rows->setCurrentItem(first, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         if (first) rows->scrollToItem(first);
         describe();
@@ -175,7 +177,7 @@ private:
     QPushButton *back = new QPushButton("All tools");
     QLabel *section = new QLabel;
     QLineEdit *query = new QLineEdit;
-    QTreeWidget *rows = new QTreeWidget;
+    FilteredTree *rows = new FilteredTree;
     QLabel *detail = new QLabel;
     QPushButton *proceed = new QPushButton;
     ListActivation activation{this, rows, proceed};

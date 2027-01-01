@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "activity.h"
+#include "filtered_tree.h"
 #include "park.h"
 #include "shelf.h"
 #include "recovery.h"
@@ -35,15 +36,8 @@ namespace {
 // neither the tab's placement nor its leader tells us what a child is doing.
 enum Group { Unavailable, ExitedOpen, Nonzero, Zero, NoExitDrained, NoExitOpen, GroupCount };
 
-class ProgramRows final : public QTreeWidget {
+class ProgramRows final : public FilteredTree {
 public:
-    void finishFilter(int count)
-    {
-        shown = count;
-        // Accessible row indices must describe the new filter already
-        // when announcing a selection, not after the next layout pass.
-        executeDelayedItemsLayout();
-    }
     int shown = 0;
 };
 
@@ -598,7 +592,8 @@ private:
             counts->setText(QString("Programs: %1 of %2 · Leader exits: %3 · Output still open after exit: %4 · No exit observed: %5")
                                 .arg(shown).arg(rows->topLevelItemCount()).arg(exits).arg(draining).arg(shown - exits));
         }
-        rows->finishFilter(shown);
+        rows->shown = shown;
+        rows->publishOrder();
         if (!pin && (field == "hold" || (shown > 1 && (exact || field == "task" || field == "pane" || field == "run" ||
                                                        field == "tab" || field == "space")))) match = nullptr;
         rows->setCurrentItem(match);

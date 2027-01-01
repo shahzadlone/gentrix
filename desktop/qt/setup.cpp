@@ -1,4 +1,5 @@
 #include "profile.h"
+#include "filtered_tree.h"
 #include "guide.h"
 #include "fetch.h"
 #include "confirm_choice.h"
@@ -38,9 +39,9 @@ QPushButton *action(const QString &name, const QString &text)
     return button;
 }
 
-QTreeWidget *table(const QString &name, const QStringList &columns, QWidget *parent = nullptr)
+FilteredTree *table(const QString &name, const QStringList &columns, QWidget *parent = nullptr)
 {
-    auto *tree = new QTreeWidget(parent);
+    auto *tree = new FilteredTree(parent);
     tree->setObjectName(name);
     tree->setRootIsDecorated(false);
     tree->setHeaderLabels(columns);
@@ -346,6 +347,7 @@ private:
             auto *row = diff->topLevelItem(i);
             row->setHidden(checksOnly->isEnabled() && checksOnly->isChecked() && row->data(0, Qt::UserRole).toString().isEmpty());
         }
+        diff->publishOrder();
         if (diff->currentItem() && diff->currentItem()->isHidden()) diff->setCurrentItem(nullptr);
         explain();
     }
@@ -452,7 +454,7 @@ private:
     bool busy = false, localA = true, observed = false;
     QLabel *identity = note(), *summary = note(), *status = note();
     QTreeWidget *routes = routeTable();
-    QTreeWidget *diff = table("setupDiff", {"Reported capability or route", "A", "B", "Review"});
+    FilteredTree *diff = table("setupDiff", {"Reported capability or route", "A", "B", "Review"});
     QCheckBox *checksOnly = new QCheckBox("Checks only");
     QLabel *advice = note();
     QLabel *reportNote = note("Report preview · Includes the profile fingerprint, time, default shell choice, layout support, route IDs "

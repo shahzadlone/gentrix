@@ -1,5 +1,7 @@
 #pragma once
 
+#include "filtered_tree.h"
+
 #include <QByteArray>
 #include <QStringList>
 #include <functional>
@@ -9,14 +11,13 @@ class QJsonObject;
 class QJsonValue;
 class QLabel;
 class QPushButton;
-class QTreeWidget;
 class QWidget;
 
 // Use the same controls and value notation in both stages of profile review.
 namespace ProfileUi {
 QPushButton *button(const QString &id, const QString &text);
 QLabel *label(const QString &id);
-QTreeWidget *table(const QString &id, const QString &name, const QStringList &columns);
+FilteredTree *table(const QString &id, const QString &name, const QStringList &columns);
 QString displayValue(const QJsonValue &value);
 QString localReadiness(const QJsonObject &appearance, const QJsonArray &notes);
 }

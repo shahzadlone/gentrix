@@ -1,4 +1,5 @@
 #include "palette.h"
+#include "filtered_tree.h"
 #include "fetch.h"
 #include "method_scope.h"
 #include "visible_choice.h"
@@ -407,6 +408,7 @@ private:
             if (!match && !row->isHidden() && (chooseFirst || row->text(0) == previous))
                 match = row;
         }
+        rows->publishOrder();
         rows->setCurrentItem(match);
         if (match) rows->scrollToItem(match);
         select();
@@ -492,7 +494,7 @@ private:
     QString command, scopeHint;
     QLabel *authority = new QLabel, *status = new QLabel;
     QLineEdit *query = new QLineEdit;
-    QTreeWidget *rows = new QTreeWidget;
+    FilteredTree *rows = new FilteredTree;
     VisibleChoice choice{rows, activation};
     QLabel *hint = choiceHint(rows);
     QPlainTextEdit *details = new QPlainTextEdit;

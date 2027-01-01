@@ -1509,7 +1509,7 @@ private:
     const QStringList guard;
     QStackedWidget *pages = new QStackedWidget;
     QWidget *form = new QWidget;
-    QTreeWidget *list = new QTreeWidget;
+    FilteredTree *list = new FilteredTree;
     ProjectOriginals *originals;
     QLineEdit *path = new QLineEdit;
     QPlainTextEdit *preview = new QPlainTextEdit;

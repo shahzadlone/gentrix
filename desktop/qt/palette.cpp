@@ -1,6 +1,7 @@
 #include "palette.h"
 #include "fetch.h"
 #include "keys.h"
+#include "filtered_tree.h"
 #include "announce.h"
 #include "visible_choice.h"
 
@@ -252,6 +253,7 @@ private:
         for (int i = 0; i < rows->topLevelItemCount(); ++i)
             static_cast<Choice *>(rows->topLevelItem(i))->match(text, terms);
         rows->sortItems(0, Qt::AscendingOrder);
+        rows->publishOrder();
         auto *first = rows->topLevelItem(0);
         auto *next = keep ? keep : !cleared && first && !first->isHidden() ? first : nullptr;
         rows->setCurrentItem(next, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
@@ -280,7 +282,7 @@ private:
     SettingsRoute settings;
     ExplainRoute explain;
     QLineEdit *query = new QLineEdit;
-    QTreeWidget *rows = new QTreeWidget;
+    FilteredTree *rows = new FilteredTree;
     QLabel *detail = new QLabel;
     QLabel *note = new QLabel;
     QString guidance;

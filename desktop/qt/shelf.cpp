@@ -1,4 +1,5 @@
 #include "boot_clock.h"
+#include "filtered_tree.h"
 #include "colors.h"
 #include "fetch.h"
 #include "search.h"
@@ -497,6 +498,7 @@ private:
             if (selectFirst && !row->isHidden() && (typed || exact || row->windowNames.contains(term, Qt::CaseInsensitive)))
                 ++choices;
         }
+        rows->publishOrder();
         // Program observations and deadlines only admit new matches. Do not
         // arm a late row or disturb the reader's existing preview.
         if (!selectFirst && selected()) return;
@@ -567,7 +569,7 @@ private:
     QString selectedPane, holdNotice = "Checking the original hold…";
     QLineEdit *query = new QLineEdit;
     QComboBox *scope = new QComboBox;
-    QTreeWidget *rows = new QTreeWidget;
+    FilteredTree *rows = new FilteredTree;
     QLabel *diagram = new QLabel;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QPushButton *review = new QPushButton("Review End now…"), *restore = new QPushButton("Recover");

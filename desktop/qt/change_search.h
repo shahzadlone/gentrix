@@ -24,7 +24,7 @@
 // items, so reading or comparing never resolves a path from the search text.
 class ChangeSearch final : public QWidget {
 public:
-    QTreeWidget *const rows = new ProjectTree;
+    ProjectTree *const rows = new ProjectTree;
     bool embedded() const { return saved != nullptr; }
     ReviewFolds &folds() { return saved ? saved->folds : localFolds; }
 
@@ -291,6 +291,7 @@ private:
             ++visible;
         }
         tree.updateFolders(!words.isEmpty());
+        rows->publishOrder();
         auto *current = rows->currentItem();
         if (!first) {
             rows->clearSelection();

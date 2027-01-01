@@ -1,4 +1,5 @@
 #include "resource_overview.h"
+#include "filtered_tree.h"
 #include "boot_clock.h"
 #include "fetch.h"
 #include "memory_strip.h"
@@ -244,6 +245,7 @@ private:
             if ((chooseFirst && !match) || (pin.task == row->ticket.task && pin.target == row->ticket.target))
                 match = row;
         }
+        rows->publishOrder();
         rows->setCurrentItem(match, Task, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         if (match) chooseFirst = false;
         describe();
@@ -335,7 +337,7 @@ private:
     MemoryStrip *memory = new MemoryStrip(instance);
     QLineEdit *filter = new QLineEdit;
     QLabel *status = new QLabel;
-    QTreeWidget *rows = new QTreeWidget;
+    FilteredTree *rows = new FilteredTree;
     QLabel *selection = new QLabel;
     QPushButton *refresh = new QPushButton("Refresh");
     QPushButton *details = new QPushButton("Details…");

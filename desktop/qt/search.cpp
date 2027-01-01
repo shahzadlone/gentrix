@@ -4,6 +4,7 @@
 #include "search.h"
 
 #include "address_review.h"
+#include "filtered_tree.h"
 #include "viewer_picker.h"
 #include "fetch.h"
 #include "find.h"
@@ -333,7 +334,7 @@ private:
     bool grouping = false, visited = false;
 };
 
-class Destinations final : public QTreeWidget {
+class Destinations final : public FilteredTree {
 public:
     Destinations()
     {
@@ -413,9 +414,7 @@ public:
             entry->number = ++number;
             entry->total = matches;
         }
-        // Qt's accessible tree uses the laid-out row order. Finish pending
-        // hides and moves before a selection event exposes the new ranks.
-        executeDelayedItemsLayout();
+        publishOrder();
         // A branch is neither a project nor a task identity. The same
         // label can describe unrelated roots and many panes in one root.
         auto *first = topLevelItem(0);
