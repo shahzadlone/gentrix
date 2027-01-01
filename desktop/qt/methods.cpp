@@ -221,7 +221,9 @@ private:
             const auto task = pin["task"].toObject(), space = pin["space"].toObject();
             const bool local = pin["host"] == instance;
             const auto tab = pin["tab"].toObject();
-            const bool original = !ticket.tab.isEmpty() && tab["id"] == ticket.tab && tab["instance"] == instance;
+            const auto preview = proposal["preview"].toObject();
+            const bool original = !ticket.tab.isEmpty() && tab["id"] == ticket.tab && tab["instance"] == instance &&
+                (!proposal.contains("preview") || (preview["revision"] == ticket.revision && !preview["kind"].toString().isEmpty()));
             const bool focused = !ticket.task.isEmpty() && task["id"] == ticket.task && task["target"] == ticket.target;
             const bool placed = !ticket.space.isEmpty() && space["id"] == ticket.space && space["instance"] == instance &&
                                 space["layoutRevision"] == scope["layoutRevision"];
@@ -230,7 +232,8 @@ private:
                 read = proposal;
                 request->setEnabled(true);
                 const auto destination = local ? "Whole host" : focused ? "Exact task" : original ? "Original tab · Does not follow a pane move" : "Space at this revision";
-                scopeHint = QString("JSON request · gentrix observe · ") + destination;
+                scopeHint = preview.isEmpty() ? QString("JSON request · gentrix observe · ") + destination :
+                    "Preview only · gentrix observe · Original tab at revision " + ticket.revision;
                 status->setText(scopeHint);
             }
         }

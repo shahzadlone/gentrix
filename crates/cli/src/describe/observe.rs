@@ -1,5 +1,6 @@
 //! Local reads only. No command strings, unpinned selectors, grants or
 //! provider calls. The same fixed routes drive discovery and dispatch.
+mod preview;
 mod wait;
 use super::*;
 use serde::Deserialize;
@@ -55,6 +56,12 @@ pub(crate) struct Request<'a> {
         skip_serializing_if = "Option::is_none"
     )]
     wait: Option<wait::Wait<'a>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    preview: Option<preview::Preview>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -82,6 +89,7 @@ pub(crate) fn continuation(
         scope: tab.map_or(Pin::Host(instance), |id| Pin::Tab { instance, id }),
         page: Some(Page { after, wait_ms }),
         wait: None,
+        preview: None,
     }
 }
 
@@ -330,10 +338,12 @@ pub(crate) fn receipt(instance: Instance, id: OperationId) -> Request<'static> {
         scope: Pin::Operation { instance, id },
         page: None,
         wait: None,
+        preview: None,
     }
 }
 
-pub(super) fn example(method: &str, instance: Instance, context: &Scope) -> Option<Example> {
+pub(super) fn example(method: &str, info: &Description, context: &Scope) -> Option<Example> {
+    let instance = info.instance;
     let host = Pin::Host(instance);
     let focus = match context {
         Scope::Operation { operation } => {
@@ -377,7 +387,13 @@ pub(super) fn example(method: &str, instance: Instance, context: &Scope) -> Opti
         .map(|r| (focus, r))
         .or_else(|| host.route(method).map(|r| (host, r)))
     else {
-        return wait::example(method, context);
+        return wait::example(method, context).or_else(|| {
+            if info.storage_fault.is_some() {
+                None
+            } else {
+                preview::example(method, context)
+            }
+        });
     };
     Some(Example {
         command: command(scope, scope.args(route)),
@@ -388,6 +404,7 @@ pub(super) fn example(method: &str, instance: Instance, context: &Scope) -> Opti
             scope,
             page: None,
             wait: None,
+            preview: None,
         }),
     })
 }
@@ -401,6 +418,14 @@ pub(crate) struct Observation {
 impl Observation {
     pub fn check(&self, client: &mut Client) -> io::Result<()> {
         let description = description(client)?;
+        // tab.inspect also covers plain reads during a storage fault. Its
+        // whole-tab Park preview needs a working journal and profile.
+        if self.capability == "tab.inspect" && description.storage_fault.is_some() {
+            return print_outcome(Outcome::Refused(Refusal::StorageBlocked));
+        }
+        if self.capability == "pane.arrange_history" && !client.supports("pane.arrange") {
+            return print_outcome(Outcome::Refused(Refusal::Unsupported));
+        }
         match description
             .methods
             .iter()
@@ -439,6 +464,16 @@ pub(crate) fn read(options: &[String]) -> Result<Observation, Refusal> {
         return Err(Refusal::Unsupported);
     }
     let instance = req.scope.instance();
+    if let Some(preview) = req.preview {
+        if req.page.is_some() || req.wait.is_some() || req.capability != preview.method() {
+            return Err(Refusal::Invalid);
+        }
+        return Ok(Observation {
+            args: preview.args(req.scope)?,
+            capability: preview.method(),
+            instance,
+        });
+    }
     if let Some(wait) = req.wait {
         if req.page.is_some() {
             return Err(Refusal::Invalid);
@@ -500,6 +535,7 @@ pub(super) fn schema(info: &Description) -> Value {
     let task = record(json!({"task":record(json!({"id":id,"target":target}))}));
     let tab = record(json!({"tab":record(json!({"instance":instance,"id":id}))}));
     wait::schemas(info, &task, &tab, &mut choices);
+    preview::schemas(info, &tab, &mut choices);
     for (scope, routes) in [
         (record(json!({"host":instance})), HOST),
         (

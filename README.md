@@ -328,9 +328,18 @@ In **Search → Actions**, select a command or setting and press **F1**, or righ
 
 **Search → Actions → Show operation** filters the negotiated methods by capability or syntax. Inspect the protocol, limits, storage status, effect, result and exact selected pane. **Copy scope JSON** copies context only, not a request. **Copy example** is available for pinned reads and previews, never an input, launch or layout change. Running a read can still disclose sensitive output.
 
-**Copy request** copies a local read for `gentrix observe`. Check **Whole host**, **Space at this revision**, **Original tab** or **Exact task** before sharing it. A task request follows the same occupant, not later work at the same position. A space request fails after the layout changes. No request grants control. Reads can expose private project paths, process details or terminal text. Provider queries, previews and changes are not JSON requests.
+**Copy request** copies a local read or layout preview for `gentrix observe`. Check **Whole host**, **Space at this revision**, **Original tab** or **Exact task** before sharing it. A task request follows the same occupant, not later work at the same position. A space request fails after the layout changes. No request grants control. Reads can expose private project paths, process details or terminal text. Provider queries and changes are not accepted.
 
 Use `gentrix describe --schema observe` for the currently available JSON Schema. Only examples with a `request` field can be used directly. For example, `gentrix describe --examples | jq -e '.examples["storage.stage"].request' | gentrix observe` reads the current storage fault on that keeper. Pass one request on stdin or use `gentrix observe --file PATH` with an owner-only, single-link regular file. Limit: 4096 bytes, UTF-8, unique keys. The result is the same as the corresponding CLI read. A failed file read never switches to stdin; a missing keeper is not started.
+
+For a layout preview, use `scope.tab` with the original `instance` and tab `id`. The `preview` object requires `kind` and the tab’s decimal-string `revision`. Use exact pane IDs, not labels. These requests **never apply the change**. A stale revision needs a new review. A move preview can return new proposed IDs each time; none are reserved.
+
+| Capability | Preview kind | Additional fields in `preview` |
+|---|---|---|
+| `tab.inspect` | `park` | None. Checks the whole tab, including running programs. |
+| `pane.arrange` | `rotate`, `swap` or `place` | None for rotation; `first` and `second` for a swap; `pane`, `anchor` and `side` for placement. |
+| `pane.arrange_history` | `undo` or `redo` | None. A missing step is not a successful undo. |
+| `pane.transfer` | `newTab` or `beside` | `pane` for either. For `beside` also include `destination` with `tab` and `revision`, plus `anchor` and `side`. |
 
 **Refresh** or **F5** keeps the selected method and reading position when available. Changing the selection or filter cancels a held copy. Refresh rejects a moved or changed tab. From an empty space, choose `space.list` for a check limited to that space. Other examples apply to the whole host. If a tab appears there, reopen Show operation to choose a fresh scope.
 

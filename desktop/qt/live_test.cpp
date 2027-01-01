@@ -8262,15 +8262,37 @@ private slots:
         query->setText("missing.method");
         QVERIFY(!copy->isEnabled() && !scope->isEnabled() && details->toPlainText().isEmpty());
         query->setText("tab.inspect");
-        QVERIFY(copy->isEnabled() && !request->isEnabled());
+        QVERIFY(copy->isEnabled() && request->isEnabled() && scopeNote->text().contains("Preview only"));
+        request->click();
+        const auto proposal = QApplication::clipboard()->text().toUtf8();
+        const auto pinned = QJsonDocument::fromJson(proposal).object();
+        QCOMPARE(pinned["scope"].toObject()["tab"].toObject(), original);
+        QCOMPARE(pinned["preview"].toObject()["kind"].toString(), "park");
+        QCOMPARE(pinned["preview"].toObject()["revision"].toString(), "1");
+        QVERIFY(!proposal.contains("my-private-purpose") && !proposal.contains("untouched"));
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".methods-preview.png", "PNG"));
+        const auto inspectTab = [&] {
+            read.start(QCoreApplication::applicationDirPath() + "/gentrix", {"observe"});
+            read.write(proposal);
+            read.closeWriteChannel();
+            QTRY_COMPARE(read.state(), QProcess::NotRunning);
+        };
+        inspectTab();
+        QCOMPARE(read.exitCode(), 0);
+        const auto park = QJsonDocument::fromJson(read.readAllStandardOutput()).object();
+        QCOMPARE(park["tab"], original["id"]);
+        QCOMPARE(park["members"].toArray().first().toObject()["pane"].toString(), panes[1]);
+        QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
         QProcess split;
         split.start(QCoreApplication::applicationDirPath() + "/gentrix", {"split", panes[1], "right", "1", "--", "/bin/cat"});
         QTRY_COMPARE(split.state(), QProcess::NotRunning);
         QCOMPARE(split.exitCode(), 0);
+        inspectTab();
+        QVERIFY(read.exitCode() != 0 && read.readAllStandardError().contains("Stale"));
         dialog->findChild<QPushButton *>("methodRefresh")->click();
         QTRY_VERIFY(authority->text().contains("unavailable"));
-        QVERIFY(!copy->isEnabled() && !scope->isEnabled() && details->toPlainText().isEmpty());
-        QCOMPARE(QApplication::clipboard()->text(), panes[2]);
+        QVERIFY(!copy->isEnabled() && !scope->isEnabled() && !request->isEnabled() && details->toPlainText().isEmpty());
+        QCOMPARE(QApplication::clipboard()->text().toUtf8(), proposal);
         QTest::keyClick(dialog, Qt::Key_Escape);
     }
 

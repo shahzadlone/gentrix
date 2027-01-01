@@ -123,6 +123,7 @@ pub(super) fn example(method: &str, context: &Scope) -> Option<Example> {
             scope,
             page: None,
             wait: Some(wait),
+            preview: None,
         }),
     })
 }

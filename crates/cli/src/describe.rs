@@ -172,17 +172,6 @@ fn example(method: &str, owner: &str, context: &Scope, pin: &str) -> Option<Exam
                     format!("gents linked task:{task} {pin} {owner}"),
                     "Shows the private saved session and request IDs. Does not contact Gents or read messages.",
                 ),
-                "tab.inspect" if s.active => (
-                    format!("park-review {} {} {owner}", s.tab, s.tab_revision.0),
-                    "Preview the whole tab at this revision. Does not park it.",
-                ),
-                "pane.transfer" if s.active && s.split => (
-                    format!(
-                        "move-pane-review {} {} {} new {owner}",
-                        s.tab, s.tab_revision.0, s.target.pane
-                    ),
-                    "Preview a new tab without moving this pane. May include private project paths.",
-                ),
                 _ => return None,
             }
         }
@@ -229,7 +218,7 @@ pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
     let mut examples = BTreeMap::new();
     for m in &info.methods {
         if !m.blocked
-            && let Some(sample) = observe::example(&m.capability, info.instance, &scope)
+            && let Some(sample) = observe::example(&m.capability, &info, &scope)
                 .or_else(|| example(&m.capability, &owner, &scope, &pin))
         {
             examples.insert(&m.capability, sample);
