@@ -75,6 +75,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix archive list | archive read|discard-review|discard ID  (offline)\n\
   gentrix archive export review|save ID DIRECTORY  (one encrypted copy; save takes review on stdin)\n\
   gentrix archive check-copy|read-copy FILE  (offline; read-copy takes review on stdin)\n\
+  gentrix archive restore review|save FILE  (stdin: check-copy review, then restore review; new encrypted slot only)\n\
       save and discard require the exact review on stdin\n\
   gentrix recovery-history SERIAL ORIGINAL_BOOT ORIGINAL_KEEPER [--remember] --instance BOOT KEEPER\n\
   gentrix recovery-find task:ID --instance BOOT KEEPER\n\

@@ -1,5 +1,5 @@
 //! One sealed snapshot, not a vault restore. Neither read operation opens the
-//! collection. A copy needs the original Secret Service entry, never a new key.
+//! collection. Only a separate approval can publish a new local snapshot.
 use super::*;
 use serde_json::Value;
 use std::{
@@ -64,7 +64,14 @@ pub(super) fn export(
     Err(absent)
 }
 
-pub(super) fn inspect(path: &str, approval: Option<String>) -> Result<Value, Refusal> {
+struct Checked {
+    id: OperationId,
+    saved: Saved,
+    bytes: usize,
+    review: String,
+}
+
+fn check(path: &str, approval: Option<&str>) -> Result<Checked, Refusal> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -93,7 +100,7 @@ pub(super) fn inspect(path: &str, approval: Option<String>) -> Result<Value, Ref
         .map_err(|_| Refusal::Invalid)?;
     hash.update(&body);
     let review = format!("{:x}", hash.finalize());
-    if approval.as_ref().is_some_and(|token| token != &review) {
+    if approval.is_some_and(|token| token != review) {
         return Err(Refusal::Stale);
     }
     let copy: CopyFile = serde_json::from_slice(&body).map_err(|_| Refusal::Invalid)?;
@@ -105,13 +112,89 @@ pub(super) fn inspect(path: &str, approval: Option<String>) -> Result<Value, Ref
     }
     let protection = Protection::unlock(&copy.header)?;
     let slot: Slot = protection.open(&copy.slot, &copy.record)?;
-    let saved = slot.saved.ok_or(Refusal::Missing)?;
+    Ok(Checked {
+        id: slot.revision,
+        saved: slot.saved.ok_or(Refusal::Missing)?,
+        bytes: body.len(),
+        review,
+    })
+}
+
+pub(super) fn inspect(path: &str, approval: Option<String>) -> Result<Value, Refusal> {
+    let Checked {
+        id,
+        saved,
+        bytes,
+        review,
+    } = check(path, approval.as_deref())?;
     if approval.is_some() {
-        Ok(json!({"id":slot.revision,"savedUnixMs":saved.saved_unix_ms,"text":saved.text}))
+        Ok(json!({"id":id,"savedUnixMs":saved.saved_unix_ms,"text":saved.text}))
     } else {
-        Ok(
-            json!({"id":slot.revision,"savedUnixMs":saved.saved_unix_ms,"cut":saved.text.cut,
-                  "bytes":body.len(),"review":review}),
-        )
+        let mut entry = saved.entry(id);
+        entry["bytes"] = json!(bytes);
+        entry["review"] = json!(review);
+        Ok(entry)
     }
+}
+
+pub(super) fn restore(path: &str, save: bool, approval: String) -> Result<Value, Refusal> {
+    // The first approval binds the user's check to this exact file. The
+    // second also binds the collection, all slot revisions and this action.
+    let Checked {
+        id,
+        mut saved,
+        review: file,
+        ..
+    } = check(path, (!save).then_some(approval.as_str()))?;
+    let mut archive = Archive::load()?;
+    // Publication owns staging names in the vault directory. A restore
+    // source must be separate, including through aliases of that directory.
+    let parent = std::path::Path::new(path)
+        .parent()
+        .ok_or(Refusal::Invalid)?;
+    let directory = storage(std::fs::metadata(if parent.as_os_str().is_empty() {
+        std::path::Path::new(".")
+    } else {
+        parent
+    }))?;
+    if (directory.dev(), directory.ino()) == storage(archive.record.identity())? {
+        return Err(Refusal::Denied);
+    }
+    archive.complete()?;
+    let original = saved.original(id);
+    for slot in archive.slots.iter().flatten() {
+        if let Some(prior) = &slot.saved
+            && prior.original(slot.revision) == original
+        {
+            return Err(Refusal::Conflict);
+        }
+    }
+    let index = archive.free()?;
+    let review = archive.review("restore", &(id, original, file))?;
+    if !save {
+        return Ok(
+            json!({"source":id,"original":original,"savedUnixMs":saved.saved_unix_ms,
+            "cut":saved.text.cut,"first":archive.protection.is_none(),"review":review}),
+        );
+    }
+    if approval != review {
+        return Err(Refusal::Stale);
+    }
+    let receipt = Restore {
+        source: id,
+        original,
+        restored_unix_ms: now_ms()?,
+    };
+    saved.restored = Some(receipt);
+    let revision = archive.write(index, Some(saved))?;
+    // Read back and authenticate the newly published slot under the same
+    // collection lock. A failed read is not permission to restore again.
+    let protection = archive.protection.as_ref().ok_or(Refusal::Unknown)?;
+    let (_, slot) =
+        read_slot(&mut archive.record, protection, SLOTS[index]).ok_or(Refusal::Unknown)?;
+    let restored = slot
+        .saved
+        .filter(|s| slot.revision == revision && s.restored == Some(receipt))
+        .ok_or(Refusal::Unknown)?;
+    Ok(restored.entry(revision))
 }

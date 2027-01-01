@@ -24826,7 +24826,7 @@ private slots:
             QCOMPARE(rows->topLevelItemCount(), 0);
             QVERIFY(!read->isEnabled());
         } else {
-            QTRY_COMPARE(rows->topLevelItemCount(), fromTree || mode == "read-copy" || mode == "salvage" ? 1 : 2);
+            QTRY_COMPARE(rows->topLevelItemCount(), fromTree || mode == "read-copy" || mode == "salvage" || mode.startsWith("restore") ? 1 : 2);
         }
         QVERIFY(!collection->findChild<QPlainTextEdit *>("snapshotScreen"));
         if (mode == "twins") {
@@ -24860,6 +24860,7 @@ private slots:
             auto *check = modal();
             QVERIFY(check && check->objectName() == "verifySnapshotCopy");
             QVERIFY(check->findChild<QLabel *>("copyWarning")->text().contains(task));
+            QVERIFY(!button(check, "restoreCopy"));
             auto *path = check->findChild<QLineEdit *>("copyFile");
             auto *status = check->findChild<QLabel *>("copyStatus");
             auto *inspect = button(check, "checkCopy"), *show = button(check, "readCopy");
@@ -24918,6 +24919,7 @@ private slots:
             QTest::keyClick(button(card, "checkRecoveryCopy"), Qt::Key_Space);
             check = modal();
             QVERIFY(check && check->objectName() == "verifySnapshotCopy");
+            QVERIFY(!button(check, "restoreCopy"));
             path = check->findChild<QLineEdit *>("copyFile");
             inspect = button(check, "checkCopy");
             show = button(check, "readCopy");
@@ -24954,6 +24956,71 @@ private slots:
             return;
         }
         const auto file = QDir::home().filePath("gentrix-saved-text.json");
+        if (mode.startsWith("restore")) {
+            const auto sibling = rows->currentItem()->text(4);
+            QTest::keyClick(checkCopy, Qt::Key_Space);
+            auto *check = modal();
+            QVERIFY(check && check->objectName() == "verifySnapshotCopy");
+            auto *path = check->findChild<QLineEdit *>("copyFile");
+            auto *status = check->findChild<QLabel *>("copyStatus");
+            auto *restore = button(check, "restoreCopy");
+            QVERIFY(restore && !restore->isEnabled());
+            path->setText(file);
+            QTest::keyClick(path, Qt::Key_Return);
+            QTRY_VERIFY(restore->isEnabled());
+            const auto source = status->text().section("Snapshot: ", 1).left(32);
+            QVERIFY(source.size() == 32 && source != sibling);
+            QTest::mousePress(restore, Qt::LeftButton);
+            path->clear();
+            path->setText(file);
+            QTest::mouseRelease(restore, Qt::LeftButton);
+            QVERIFY(!restore->isEnabled() && modal() == check);
+            QTest::keyClick(path, Qt::Key_Return);
+            QTRY_VERIFY(restore->isEnabled());
+            for (int pass = 0; pass < 2; ++pass) {
+                QTest::keyClick(restore, Qt::Key_Space);
+                QTRY_VERIFY(modal() && modal()->objectName() == "restoreTextReview");
+                auto *review = modal();
+                auto *proof = review->findChild<QPlainTextEdit *>("restoreTextProof");
+                QVERIFY(proof && proof->isReadOnly());
+                const auto text = proof->toPlainText();
+                QVERIFY(text.contains(source) && text.contains(task) && text.contains("Earlier history lost"));
+                QVERIFY(text.contains("one free slot") && !text.contains("private-screen"));
+                auto *approve = button(review, "restoreTextConfirm");
+                QVERIFY(!approve->isDefault());
+                if (!pass) {
+                    QTest::keyClick(review, Qt::Key_Escape);
+                    QTRY_COMPARE(modal(), check);
+                    QVERIFY(restore->isEnabled() && !holdClient(qApp, "archive"));
+                    continue;
+                }
+                if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".restore-text.png", "PNG"));
+                QTest::keyClick(approve, Qt::Key_Space);
+                auto *client = holdClient(qApp, "archive");
+                QVERIFY(client && client->arguments() == QStringList({"archive", "restore", "save", file}));
+                if (mode == "restore-lost") client->closeReadChannel(QProcess::StandardOutput);
+                QVERIFY(!restore->isEnabled() && !path->isEnabled());
+                QTest::keyClick(check, Qt::Key_Escape);
+                QCOMPARE(modal(), check);
+            }
+            QTRY_VERIFY(status->text().contains(mode == "restore-lost" ? "Restore not confirmed" : "Verified in Saved text"));
+            QVERIFY(status->text().contains(source) && !status->text().contains("private-screen"));
+            QVERIFY(!restore->isEnabled() && !button(check, "readCopy")->isEnabled());
+            QTest::keyClick(check, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), collection);
+            QTRY_COMPARE(rows->topLevelItemCount(), 2);
+            QCOMPARE(rows->currentItem()->text(4), sibling);
+            auto *restored = rows->topLevelItem(rows->indexOfTopLevelItem(rows->currentItem()) == 0 ? 1 : 0);
+            QVERIFY(restored->text(5).contains(source) && restored->text(4) != source);
+            rows->setCurrentItem(restored);
+            QTest::keyClick(read, Qt::Key_Space);
+            auto *snapshot = modal();
+            QVERIFY(snapshot && snapshot->objectName() == "outputSnapshot");
+            QVERIFY(snapshot->findChild<QLabel *>("snapshotScope")->text().contains(source));
+            QTRY_VERIFY(snapshot->findChild<QPlainTextEdit *>("snapshotScreen")->toPlainText().contains("private-screen"));
+            QCOMPARE(QApplication::clipboard()->text(), "untouched");
+            return;
+        }
         if (mode == "read-copy" || mode == "broken-vault") {
             if (mode == "read-copy") QVERIFY(rows->currentItem()->text(3) != task);
             checkCopy->click();

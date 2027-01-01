@@ -1,4 +1,5 @@
 #include "saved_output.h"
+#include "confirm_choice.h"
 #include "fetch.h"
 #include "find.h"
 #include "list_activation.h"
@@ -22,11 +23,20 @@
 #include <QVBoxLayout>
 
 namespace {
-QString when(const QJsonObject &entry)
+QString when(const QJsonObject &entry, const QString &field = "savedUnixMs")
 {
     bool ok;
-    auto ms = entry["savedUnixMs"].toString().toLongLong(&ok);
+    auto ms = entry[field].toString().toLongLong(&ok);
     return ok ? QDateTime::fromMSecsSinceEpoch(ms).toUTC().toString(Qt::ISODateWithMs) : "Unknown time";
+}
+
+QString provenance(const QJsonObject &entry)
+{
+    const auto restored = entry["restored"].toObject();
+    if (restored.isEmpty()) return {};
+    const auto source = restored["source"].toString(), original = restored["original"].toString();
+    return "Restored " + when(restored, "restoredUnixMs") + " · From " + source +
+           (source == original ? QString() : " · Original " + original);
 }
 
 QString failure(const QJsonObject &data, bool writing = false)
@@ -77,6 +87,7 @@ public:
         const auto target = cut["target"].toObject();
         scope->setText("task:" + cut["task"].toString() + "\nRun: " + target["run"].toString() +
                        (saving ? QString() : "\nSaved " + when(entry) + " · ID: " + id));
+        if (const auto from = provenance(entry); !from.isEmpty()) scope->setText(scope->text() + "\n" + from);
         box->addWidget(scope);
         auto *warning = note("snapshotWarning");
         warning->setText(saving ? "Check both tabs for secrets, commands and drafts. Save once, encrypted with a key in your login keyring. No automatic expiry or upload."
@@ -318,8 +329,8 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("verifySnapshotCopy");
-        setWindowTitle("Check encrypted copy · Read only");
-        resize(660, 300);
+        setWindowTitle(scope.task.isEmpty() ? "Check encrypted copy · This device" : "Check encrypted copy · Read only");
+        resize(700, 365);
         auto *box = new QVBoxLayout(this);
         auto *warning = note("copyWarning");
         warning->setText("Choose a private copy you trust. Checking requires the original login keyring. It does not change Saved text or verify that this is the latest copy.");
@@ -331,17 +342,22 @@ public:
         path->setAccessibleName("Encrypted snapshot file");
         path->setPlaceholderText("Absolute path to gentrix-saved-text.json");
         source->addWidget(path, 1);
-        auto *browse = new QPushButton("Browse…");
         source->addWidget(browse);
         box->addLayout(source);
         box->addWidget(status, 1);
         auto *bar = new QHBoxLayout;
-        auto *close = new QPushButton("Close");
         check->setObjectName("checkCopy");
         read->setObjectName("readCopy");
         for (auto *button : {browse, check, read, close}) button->setAutoDefault(false);
         bar->addWidget(check);
         bar->addStretch();
+        if (scope.task.isEmpty()) {
+            restore = new QPushButton("Review restore…");
+            restore->setObjectName("restoreCopy");
+            restore->setAutoDefault(false);
+            bar->addWidget(restore);
+            activation.bind(restore, [this] { reviewRestore(); });
+        }
         bar->addWidget(read);
         bar->addWidget(close);
         box->addLayout(bar);
@@ -383,6 +399,7 @@ public:
                                 "\nRun: " + cut["target"].toObject()["run"].toString() +
                                 "\nOpen only in private. This may contain secrets or drafts.");
                 read->setEnabled(true);
+                if (restore) restore->setEnabled(true);
             });
         });
         activation.bind(read, [this] { new Snapshot(this, verified, Snapshot::Copy, scope.anchor, path->text()); });
@@ -390,7 +407,65 @@ public:
         open();
         path->setFocus();
     }
+    bool attemptedRestore() const { return attempted; }
 private:
+    void reject() override
+    {
+        if (!writing) QDialog::reject();
+    }
+
+    void reviewRestore()
+    {
+        const auto issued = generation;
+        const auto summary = status->text();
+        restore->setEnabled(false);
+        read->setEnabled(false);
+        status->setText("Checking this copy and available space in Saved text…");
+        fetch(this, {"archive", "restore", "review", path->text()}, [this, issued, summary](const QJsonObject &plan) {
+            if (issued != generation || !isVisible()) return;
+            const auto token = plan["review"].toString().toLatin1();
+            if (token.size() != 64 || plan["source"] != verified["id"] || plan["cut"] != verified["cut"] ||
+                plan["savedUnixMs"] != verified["savedUnixMs"] || !plan["first"].isBool()) {
+                invalidate();
+                status->setText(plan["refused"] == "conflict" ? "This snapshot is already in Saved text. Refresh the list to inspect it." :
+                    plan["refused"] == "stale" ? "The copy changed. Check the file again." : failure(plan));
+                return;
+            }
+            status->setText(summary);
+            read->setEnabled(true);
+            restore->setEnabled(true);
+            const QString destination = plan["first"].toBool() ? "Create a collection with a new key in your login keyring." :
+                "Use one free slot in this device’s encrypted collection.";
+            confirmChoice(this, "restoreText", "Restore to Saved text", summary + "\n\n" + destination +
+                "\nKeep the original save time under a new snapshot ID. Nothing is replaced. The separate file stays unchanged."
+                "\nNo terminal, files or jobs will be restored. No commands will run.", "Restore snapshot",
+                [this, issued, token] {
+                    if (issued != generation) return;
+                    const auto source = verified;
+                    invalidate();
+                    attempted = writing = true;
+                    for (auto *button : {browse, check, close}) button->setEnabled(false);
+                    path->setEnabled(false);
+                    status->setText("Restoring and verifying the encrypted snapshot…");
+                    fetch(this, {"archive", "restore", "save", path->text()}, [this, source](const QJsonObject &result) {
+                        writing = false;
+                        close->setEnabled(true);
+                        close->setFocus();
+                        const auto from = result["restored"].toObject();
+                        if (result["id"].toString().size() == 32 && result["id"] != source["id"] &&
+                            from["source"] == source["id"] && result["savedUnixMs"] == source["savedUnixMs"] &&
+                            result["cut"] == source["cut"] && from["restoredUnixMs"].isString()) {
+                            status->setText("Verified in Saved text · ID: " + result["id"].toString() + "\n" + provenance(result) +
+                                            "\nOriginal save: " + when(result) + " · No commands run.");
+                        } else {
+                            status->setText("Restore not confirmed. Check Saved text before trying again.\nSource: " + source["id"].toString() +
+                                            "\n" + failure(result, true));
+                        }
+                    }, token);
+                });
+        }, verified["review"].toString().toLatin1());
+    }
+
     // A card may retain the observation, never the file path, review token
     // or authority to read the copy. Date the check separately from the cut.
     void publish(const QString &summary)
@@ -405,6 +480,7 @@ private:
         activation.cancel();
         verified = {};
         read->setEnabled(false);
+        if (restore) restore->setEnabled(false);
         check->setEnabled(QDir::isAbsolutePath(path->text()) && !path->text().contains(QChar::Null));
         status->setText("Check identity and readability before opening the text.");
     }
@@ -416,6 +492,8 @@ private:
     QLineEdit *path = new QLineEdit;
     QLabel *status = note("copyStatus");
     QPushButton *check = new QPushButton("Check file"), *read = new QPushButton("Read copy…");
+    QPushButton *restore = nullptr, *browse = new QPushButton("Browse…"), *close = new QPushButton("Close");
+    bool writing = false, attempted = false;
 };
 
 class Collection final : public QDialog {
@@ -438,7 +516,7 @@ public:
         rows->setRootIsDecorated(false);
         if (!scope.anchor.frame.isEmpty())
             about->setText(about->text() + "\nReturn point: frame " + scope.anchor.frame + ". Only the same frame can restore a position.");
-        rows->setHeaderLabels({"Saved (UTC)", "Frame", "History rows", "Task", "Snapshot ID"});
+        rows->setHeaderLabels({"Saved (UTC)", "Frame", "History rows", "Task", "Snapshot ID", "Restored from"});
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         box->addWidget(rows, 1);
@@ -451,7 +529,12 @@ public:
         check->setObjectName("checkOutputCopy");
         check->setAutoDefault(false);
         actions->addWidget(check);
-        activation.bind(check, [this] { new CheckCopy(this, scope); });
+        activation.bind(check, [this] {
+            auto *dialog = new CheckCopy(this, scope);
+            connect(dialog, &QDialog::finished, this, [this, dialog] {
+                if (dialog->attemptedRestore()) load(false);
+            });
+        });
         actions->addStretch();
         view->setObjectName("readOutput");
         view->setAutoDefault(false);
@@ -488,12 +571,14 @@ private:
         // timestamp and complete cut can retain the private read action.
         const auto *selected = rows->currentItem();
         const auto previous = selected && selected->isSelected() ? selected->data(0, Qt::UserRole).toJsonObject() : QJsonObject{};
+        const auto issued = ++generation;
         activation.cancel();
         refresh->setEnabled(false);
         rows->clear();
         view->setEnabled(false);
         status->setText("Checking this device’s saved text. The keyring may ask you to unlock it…");
-        fetch(this, {"archive", "list"}, [this, initial, previous](const QJsonObject &data) {
+        fetch(this, {"archive", "list"}, [this, initial, previous, issued](const QJsonObject &data) {
+            if (issued != generation) return;
             refresh->setEnabled(true);
             if (!data["entries"].isArray() || !data["unavailable"].isDouble()) {
                 status->setText(failure(data));
@@ -506,7 +591,7 @@ private:
                 const auto cut = entry["cut"].toObject();
                 if (!scope.matches(cut)) continue;
                 auto *row = new QTreeWidgetItem(rows, {when(entry), scope.frame(cut),
-                    QString::number(cut["savedRows"].toInt()), cut["task"].toString(), entry["id"].toString()});
+                    QString::number(cut["savedRows"].toInt()), cut["task"].toString(), entry["id"].toString(), provenance(entry)});
                 row->setData(0, Qt::UserRole, entry);
                 if (entry == previous) match = row;
             }
@@ -521,6 +606,7 @@ private:
     ButtonActivation activation{this};
     const SavedScope scope;
     bool complete = false;
+    quint64 generation = 0;
     QLabel *status = note("outputStatus");
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *refresh = new QPushButton("Refresh"), *view = new QPushButton("Read snapshot…");

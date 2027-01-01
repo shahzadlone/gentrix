@@ -20,6 +20,40 @@ const SLOTS: [&str; 8] = [
 struct Saved {
     saved_unix_ms: Revision,
     text: Text,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    restored: Option<Restore>,
+}
+
+// Keep the direct source for lost-reply inspection and the original ID
+// across export/restore cycles. Each publication has its own slot revision.
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Restore {
+    source: OperationId,
+    original: OperationId,
+    restored_unix_ms: Revision,
+}
+
+impl Saved {
+    fn entry(&self, id: OperationId) -> serde_json::Value {
+        let mut entry = json!({"id":id,"savedUnixMs":self.saved_unix_ms,"cut":self.text.cut});
+        if let Some(restored) = self.restored {
+            entry["restored"] = json!(restored);
+        }
+        entry
+    }
+
+    fn original(&self, id: OperationId) -> OperationId {
+        self.restored.map_or(id, |r| r.original)
+    }
+}
+
+fn now_ms() -> Result<Revision, Refusal> {
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| Refusal::Offline)?
+        .as_millis();
+    Ok(Revision(u64::try_from(ms).map_err(|_| Refusal::Offline)?))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -191,6 +225,9 @@ fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
             let id = id.parse().map_err(|_| Refusal::Invalid)?;
             copy::export(id, folder, (verb == "save").then(approval).transpose()?)
         }
+        [group, verb, file] if group == "restore" && matches!(verb.as_str(), "review" | "save") => {
+            copy::restore(file, verb == "save", approval()?)
+        }
         [verb, file] if matches!(verb.as_str(), "check-copy" | "read-copy") => {
             copy::inspect(file, (verb == "read-copy").then(approval).transpose()?)
         }
@@ -214,16 +251,13 @@ fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
             if approval != review {
                 return Err(Refusal::Stale);
             }
-            let ms = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|_| Refusal::Offline)?
-                .as_millis();
-            let saved_unix_ms = Revision(u64::try_from(ms).map_err(|_| Refusal::Offline)?);
+            let saved_unix_ms = now_ms()?;
             let id = archive.write(
                 index,
                 Some(Saved {
                     saved_unix_ms,
                     text,
+                    restored: None,
                 }),
             )?;
             Ok(json!({"id":id,"savedUnixMs":saved_unix_ms}))
@@ -233,7 +267,7 @@ fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
             let mut entries = Vec::new();
             for slot in archive.slots.iter().flatten() {
                 if let Some(saved) = &slot.saved {
-                    entries.push(json!({"id":slot.revision,"savedUnixMs":saved.saved_unix_ms,"cut":saved.text.cut}));
+                    entries.push(saved.entry(slot.revision));
                 }
             }
             let unavailable = archive.slots.iter().filter(|s| s.is_none()).count();

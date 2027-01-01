@@ -380,6 +380,148 @@ os.write(1, b'\r\nnew-cut')
         self.assertIsNotNone(self.keeper.poll())
         self.assertEqual(path.read_bytes(), body)
 
+    def test_offline_restore_preserves_cut_and_origin_but_never_resurrects_approvals(self):
+        first = self.save()
+        expected = self.archive('read', first)
+        path = self.export(first, self.root)
+        body = path.read_bytes()
+        check = self.archive('check-copy', path)['review']
+        self.archive('restore', 'review', path, review=check, failure='Conflict')
+        discard = self.archive('discard-review', first)['review']
+        self.archive('discard', first, review=discard)
+        old = self.files()
+        self.area.rename(self.root / 'old')
+        stop(self.node)
+        stop(self.keeper)
+        plan = self.archive('restore', 'review', path, review=check)
+        self.assertTrue(plan['first'])
+        self.assertEqual(self.files(), {})
+        self.assertNotIn('private-', str(plan))
+        self.assertEqual(plan['source'], first)
+        self.assertEqual(plan['cut'], expected['text']['cut'])
+        self.archive('restore', 'save', path, review=check, failure='Stale')
+        self.archive('read-copy', path, review=plan['review'], failure='Stale')
+        reply = self.archive('restore', 'save', path, review=plan['review'])
+        entry, = self.archive('list')['entries']
+        self.assertEqual(reply, entry)
+        new = entry['id']
+        self.assertNotEqual(first, new)
+        self.assertEqual(entry['restored']['source'], first)
+        self.assertEqual(entry['restored']['original'], first)
+        self.assertGreater(int(entry['restored']['restoredUnixMs']), 0)
+        self.assertEqual(self.archive('read', new), dict(expected, id=new))
+        self.archive('discard', new, review=discard, failure='Stale')
+        self.archive('read', first, failure='Missing')
+        self.assertNotEqual(json.loads(self.files()['vault'][32:])['vault'], json.loads(old['vault'][32:])['vault'])
+        for data in self.files().values():
+            for secret in (b'private-', first.encode(), new.encode(), self.pane.encode()):
+                self.assertNotIn(secret, data)
+        other = self.root / 'other'
+        other.mkdir()
+        copy = self.export(new, other)
+        token = self.archive('check-copy', copy)['review']
+        self.archive('discard', new, review=self.archive('discard-review', new)['review'])
+        plan = self.archive('restore', 'review', copy, review=token)
+        self.assertFalse(plan['first'])
+        third = self.archive('restore', 'save', copy, review=plan['review'])
+        self.assertEqual(third['restored']['source'], new)
+        self.assertEqual(third['restored']['original'], first)
+        self.assertEqual(self.archive('read', third['id']), dict(expected, id=third['id']))
+        self.archive('restore', 'review', path, review=check, failure='Conflict')
+        self.assertEqual(path.read_bytes(), body)
+
+    def test_restore_rechecks_file_and_collection_and_serializes_two_writers(self):
+        first = self.save()
+        path = self.export(first, self.root)
+        self.archive('discard', first, review=self.archive('discard-review', first)['review'])
+        check = self.archive('check-copy', path)['review']
+        token = self.archive('restore', 'review', path, review=check)['review']
+        old = path.rename(self.root / 'old')
+        path.write_bytes(old.read_bytes())
+        path.chmod(0o600)
+        self.archive('restore', 'review', path, review=check, failure='Stale')
+        self.archive('restore', 'save', path, review=token, failure='Stale')
+        path.unlink()
+        old.rename(path)
+        inside = self.area / 'text-1.stage'
+        inside.write_bytes(path.read_bytes())
+        inside.chmod(0o600)
+        alias = self.root / 'alias'
+        alias.symlink_to(self.area)
+        via = alias / inside.name
+        self.archive('restore', 'review', via, review=self.archive('check-copy', via)['review'], failure='Denied')
+        self.assertEqual(inside.read_bytes(), path.read_bytes())
+        inside.unlink()
+        sibling = self.save()  # identical frame, independently saved
+        self.archive('restore', 'save', path, review=token, failure='Stale')
+        token = self.archive('restore', 'review', path, review=check)['review']
+        def dispatch(_):
+            return sp.run([self.bin / 'gentrix', 'archive', 'restore', 'save', path], input=token.encode(),
+                          env=self.env, cwd=self.root, capture_output=True, timeout=12)
+        with ThreadPoolExecutor(2) as pool:
+            accepted, refused = sorted(pool.map(dispatch, range(2)), key=lambda r: r.returncode)
+        self.assertEqual(accepted.returncode, 0)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(json.loads(refused.stdout), {'refused': 'conflict'})
+        original, restored = self.archive('list')['entries']
+        self.assertEqual(original['id'], sibling)
+        self.assertEqual(restored['restored']['source'], first)
+        self.assertEqual(restored, json.loads(accepted.stdout))
+        self.assertEqual(original['cut'], restored['cut'])
+        self.archive('discard', restored['id'], review=self.archive('discard-review', restored['id'])['review'])
+        self.archive('restore', 'save', path, review=token, failure='Stale')
+
+    def test_restore_never_repairs_or_evicts_slots_or_replaces_an_unavailable_key(self):
+        first = self.save()
+        path = self.export(first, self.root)
+        self.archive('discard', first, review=self.archive('discard-review', first)['review'])
+        check = self.archive('check-copy', path)['review']
+        token = self.archive('restore', 'review', path, review=check)['review']
+        for _ in range(8):
+            self.save()
+        full = self.files()
+        self.archive('restore', 'review', path, review=check, failure='Exhausted')
+        self.archive('restore', 'save', path, review=token, failure='Exhausted')
+        self.assertEqual(full, self.files())
+        (self.area / 'text-1').write_bytes(b'torn')
+        damaged = self.files()
+        self.archive('restore', 'review', path, review=check, failure='StorageBlocked')
+        self.archive('restore', 'save', path, review=token, failure='StorageBlocked')
+        self.assertEqual(damaged, self.files())
+        self.area.rename(self.root / 'damaged')
+        token = self.archive('restore', 'review', path, review=check)['review']
+        reference = json.loads(full['vault'][32:])['vault']
+        sp.run(['secret-tool', 'clear', 'gentrix.output.v1', reference], cwd=self.root, env=self.env, timeout=5, check=True)
+        self.archive('restore', 'save', path, review=token, failure='Denied')
+        self.assertEqual(self.files(), {})
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
+    def test_keyboard_restore_reviews_and_reconciles_a_missing_reply_without_repeating(self):
+        first = self.save()
+        sibling = self.save()
+        text = self.archive('read', first)
+        path = self.export(first, self.root)
+        body = path.read_bytes()
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        discard = first
+        for mode in ['restore', 'restore-lost']:
+            self.archive('discard', discard, review=self.archive('discard-review', discard)['review'])
+            sp.run([self.bin / 'gentrix-qt-test', '--saved-output', mode, self.pane, self.scope[0][5:]],
+                   cwd=self.root, env=env, timeout=26, check=True)
+            restored, intact = self.archive('list')['entries']
+            self.assertEqual(intact['id'], sibling)
+            self.assertEqual(restored['restored']['source'], first)
+            discard = restored['id']
+            self.assertEqual(self.archive('read', discard), dict(text, id=discard))
+            self.assertEqual(path.read_bytes(), body)
+            self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_copy_destination_and_source_replacement_require_new_approval(self):
         first, second = self.save(), self.save()
         folder = self.root / 'copies'
