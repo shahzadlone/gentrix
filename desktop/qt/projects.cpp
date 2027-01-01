@@ -92,6 +92,33 @@ struct Reply {
     QString refusal;
 };
 
+class RootList final : public FilteredTree {
+public:
+    using FilteredTree::FilteredTree;
+    int shown = 0;
+};
+
+class RootRow final : public QTreeWidgetItem {
+public:
+    using QTreeWidgetItem::QTreeWidgetItem;
+    int number = 0;
+
+    // Focus lands on the first cell, which can be just a workspace row
+    // number or "Linked". Use displayed values, never the raw review object.
+    QVariant data(int column, int role) const override
+    {
+        if (column || role != Qt::AccessibleDescriptionRole) return QTreeWidgetItem::data(column, role);
+        if (!number || !treeWidget() || isHidden()) return {};
+        const auto *list = static_cast<RootList *>(treeWidget());
+        auto result = QString("Result %1 of %2").arg(number).arg(list->shown);
+        for (int i = 1; i < list->columnCount(); ++i) {
+            const auto value = text(i);
+            if (!value.isEmpty()) result += " · " + list->headerItem()->text(i) + ": " + value;
+        }
+        return result;
+    }
+};
+
 // Each source offers a directory, never permission to register or launch it.
 // A changed selection or covering dialog also invalidates an in-flight review.
 class RootPicker : public QDialog {
@@ -149,16 +176,17 @@ public:
         const auto term = query->text();
         int shown = 0;
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
-            auto *item = rows->topLevelItem(i);
+            auto *item = static_cast<RootRow *>(rows->topLevelItem(i));
             bool match = term.isEmpty();
             // Search only the displayed columns, not review pins, ignored
             // workspace data, private lock reasons or verification results.
             for (int col = 0; col < rows->columnCount() && !match; ++col)
                 match = item->text(col).contains(term, Qt::CaseInsensitive);
             if (!match && rows->currentItem() == item) rows->setCurrentItem(nullptr);
+            item->number = match ? ++shown : 0;
             item->setHidden(!match);
-            shown += match;
         }
+        rows->shown = shown;
         rows->publishOrder();
         count->setText(QString("%1 of %2").arg(shown).arg(rows->topLevelItemCount()));
         query->setAccessibleDescription(count->text() + (shown ? " · Down to review" : " · No matches"));
@@ -181,7 +209,7 @@ public:
         return (object == rows && activation.filter(object, event)) || QDialog::eventFilter(object, event);
     }
 
-    FilteredTree *rows = new FilteredTree(this);
+    RootList *rows = new RootList(this);
     QLineEdit *query = new QLineEdit;
     QLabel *count = new QLabel, *hint = choiceHint(rows);
     QPushButton *review = button("", "Review as project…");
@@ -296,7 +324,7 @@ public:
             for (const auto &value : data["receipts"].toArray()) {
                 const auto row = value.toObject();
                 const auto ms = row["startedUnixMs"].toString().toLongLong();
-                auto *item = new QTreeWidgetItem(rows, {ms ? QDateTime::fromMSecsSinceEpoch(ms).toString(Qt::ISODateWithMs) : "Not recorded",
+                auto *item = new RootRow(rows, {ms ? QDateTime::fromMSecsSinceEpoch(ms).toString(Qt::ISODateWithMs) : "Not recorded",
                     row["state"].toString(), row["checkable"].toBool() ? "Yes" : "No", row["operation"].toString()});
                 item->setData(0, Qt::UserRole, row);
             }
@@ -420,7 +448,7 @@ public:
                     (ignored.isEmpty() ? QString() : "\nIgnored fields: " + ignored.join(", ")));
                 for (const auto &v : data["folders"].toArray()) {
                     const auto row = v.toObject();
-                    auto *item = new QTreeWidgetItem(rows, {QString::number(row["row"].toInt()), visibleMessage(row["alias"].toString()),
+                    auto *item = new RootRow(rows, {QString::number(row["row"].toInt()), visibleMessage(row["alias"].toString()),
                         row["state"].toString() + (row["external"].toBool() ? " · external" : ""),
                         visibleMessage(row["path"].toString()), visibleMessage(row["root"].toString())});
                     item->setData(0, Qt::UserRole, row);
@@ -1204,7 +1232,7 @@ private:
                     return;
                 }
                 row["path"] = child;
-                auto *item = new QTreeWidgetItem(rows, {visibleMessage(name), row["marker"].toString(), row["state"].toString(), row["existing"].toString()});
+                auto *item = new RootRow(rows, {visibleMessage(name), row["marker"].toString(), row["state"].toString(), row["existing"].toString()});
                 item->setData(0, Qt::UserRole, row);
                 item->setToolTip(0, visibleMessage(child));
             }
@@ -1320,7 +1348,7 @@ private:
                 const auto row = entry.toObject();
                 const auto kind = row["bare"].toBool() ? QString("Bare") : row["main"].toBool() ? QString("Main") : QString("Linked");
                 const auto registration = row["prunable"].toBool() ? "Prunable" : row["locked"].toBool() ? "Locked" : "Registered";
-                auto *item = new QTreeWidgetItem(rows, {kind + (row["current"].toBool() ? " · Selected project" : ""),
+                auto *item = new RootRow(rows, {kind + (row["current"].toBool() ? " · Selected project" : ""),
                     row["state"].toString(), registration, visibleMessage(row["branch"].toString(row["bare"].toBool() ? "None" : "Detached")),
                     visibleMessage(row["path"].toString())});
                 item->setData(0, Qt::UserRole, row);

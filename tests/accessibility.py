@@ -148,6 +148,21 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         self.assertEqual(path.read_text(), text)
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
 
+    def test_workspace_reader_distinguishes_equal_names_and_returns_without_adopting(self):
+        for name in ('one', 'two'):
+            (self.root / name / 'same').mkdir(parents=True)
+        workspace = self.root / 'pair.code-workspace'
+        workspace.write_text(json.dumps({'folders': [{'path': name + '/same', 'name': 'Twin', 'ignored': 'not-for-review'}
+                                                     for name in ('one', 'two')],
+                                         'tasks': {'command': 'touch setup-ran'}}))
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.cli('projects')
+        run_reader(self, 'folders', pane)
+        self.assertEqual(self.cli('projects'), before)
+        self.assertFalse((self.root / 'setup-ran').exists())
+        self.assertEqual(self.cli('capture', pane), 'ab')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_large_map_announces_the_selected_duplicate_after_filter_and_return(self):
         source = self.cli('open', '--', '/bin/cat')
         path = self.root / 'library.json'
@@ -854,6 +869,50 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
     wait_for(lambda: current().focused and 'Input enabled' in mode(), 'writer ready')
     if journey == 'focus':
         return focus_journey(screen, bus, events, current, press, find, return_to_desk, announcements)
+    if journey == 'folders':
+        type_keys(screen, ['a'])
+        wait_for(lambda: 'a' in current().text, 'original draft')
+        press('Projects')
+        focus_window(screen, 'Projects')
+        press('Add project')
+        focus_window(screen, 'Add project')
+        press('Import workspace…')
+        focus_window(screen, 'Add project · Import workspace folders')
+        file = find('Workspace file')
+        wait_for(lambda: read_node(bus, file).focused, 'workspace file input')
+        path = str(Path.cwd() / 'pair.code-workspace')
+        keys = {'/': 'slash', '.': 'period', '-': 'minus', '_': 'Shift_L+minus'}
+        type_keys(screen, [keys.get(c, c) for c in path] + ['Return'])
+        query = find('Filter workspace folders by name, state or path')
+        def count(n):
+            return prop(read_node(bus, query).obj, 'Accessible', 'Description').startswith(f'{n} of 2')
+        wait_for(lambda: count(2), 'both roots loaded')
+        type_keys(screen, ['Control_L+f'])
+        for name, row in [('two', '2'), ('one', '1'), ('two', '2')]:
+            wait_for(lambda: read_node(bus, query).focused, 'workspace filter')
+            type_keys(screen, ['Control_L+a', *name, 'slash', *'same'])
+            wait_for(lambda: count(1) and read_node(bus, query).text == name + '/same', 'one matching folder')
+            cell = focused_cell(screen, bus, events, 'Down', row)
+            detail = prop(cell.obj, 'Accessible', 'Description')
+            assert detail.startswith('Result 1 of 1 · Workspace name: Twin · State: new'), detail
+            assert 'Original path: ' + name + '/same' in detail and 'not-for-review' not in detail, detail
+            tree = bus.get_object(*prop(cell.obj, 'Accessible', 'Parent'), introspect=False)
+            assert prop(tree, 'Table', 'NRows') == prop(tree, 'Table', 'NSelectedRows') == 1
+            type_keys(screen, ['Up'])
+        capture_desktop(screen, '.workspace-picker.png')
+        focused_cell(screen, bus, events, 'Down', '2')
+        type_keys(screen, ['Return'])
+        preview = find('Project review')
+        wait_for(lambda: str(Path.cwd() / 'two/same') in read_node(bus, preview).text, 'review only the second root')
+        focus_window(screen, 'Add project')
+        type_keys(screen, ['Escape'])
+        focus_window(screen, 'Projects')
+        type_keys(screen, ['Escape'])
+        return_to_desk()
+        wait_for(lambda: current().focused, 'return to original writer')
+        type_keys(screen, ['b'])
+        wait_for(lambda: 'ab' in current().text, 'returned input')
+        return
     if journey == 'panels':
         type_keys(screen, ['a'])
         wait_for(lambda: 'a' in current().text, 'initial draft')
@@ -1127,7 +1186,7 @@ def reader(binary, journey, source, tab=None, other=None):
                 return settings_journey(screen, window, bus, events, source)
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
-            if journey in ('park', 'end', 'focus', 'panels'):
+            if journey in ('park', 'end', 'focus', 'panels', 'folders'):
                 return review_journey(screen, window, bus, events, journey, source, tab, other)
             assert journey in ('split', 'pinyin', 'accent')
             names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']
