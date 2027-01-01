@@ -612,9 +612,17 @@ public:
         if (source == Originals) {
             all = inventoryButton(this, owner, preview, activation);
             scope->addWidget(all);
+        } else {
+            sampleQuestions = new QPushButton("Check questions");
+            sampleQuestions->setObjectName("gatherCheckQuestions");
+            sampleQuestions->setToolTip("Check active question counts for this listing once. Excludes snoozed revisions. No private text or delivery subscription.");
+            sampleQuestions->setAutoDefault(false);
+            scope->addWidget(sampleQuestions);
+            activation.bind(sampleQuestions, [this] { checkQuestions(); });
         }
-        if (counted) {
+        if (counted || sampleQuestions) {
             questions = new QPushButton("Matching questions…");
+            if (!counted) questions->hide();
             questions->setObjectName("gatherQuestions");
             questions->setAutoDefault(false);
             questions->setToolTip("Check the distinct questions counted for visible sessions. Use Chosen only to restrict the set. No private text opens.");
@@ -624,6 +632,13 @@ public:
             });
         }
         box->addLayout(scope);
+        if (sampleQuestions) {
+            questionNote = new QLabel;
+            questionNote->setObjectName("gatherQuestionStatus");
+            questionNote->setWordWrap(true);
+            questionNote->hide();
+            box->addWidget(questionNote);
+        }
         auto *filter = new QHBoxLayout;
         auto *hint = choiceHint(rows);
         find = new GentsFind(rows, refresh, hint, "gather", "Filter sessions, origins or state");
@@ -800,7 +815,7 @@ private:
         }
         chosen->setText(QString("Chosen only · %1").arg(selected));
         if (keep) {
-            keep->setEnabled(eligible > 0);
+            keep->setEnabled(eligible > 0 && !checkingQuestions);
             keep->setText(QString("Add to Focus · %1").arg(eligible));
         }
         if (entries.isEmpty()) {
@@ -812,7 +827,7 @@ private:
             (counted ? QString(" · Distinct questions at check: %1").arg(matchingQuestions.size()) : " · Questions not checked") +
             (visible ? QString() : " · No matches. Clear the filters to see all sources."));
         if (questions) {
-            questions->setEnabled(!matchingQuestions.isEmpty());
+            questions->setEnabled(!checkingQuestions && !matchingQuestions.isEmpty());
             questions->setAccessibleDescription(summary->text());
         }
     }
@@ -820,13 +835,56 @@ private:
     void project()
     {
         const QSignalBlocker block(rows);
+        if (!counted && !waiting->isChecked()) waiting->hide();
         find->apply();
         describe();
+    }
+
+    void checkQuestions()
+    {
+        activation.cancel();
+        checkingQuestions = true;
+        refresh->setEnabled(false);
+        sampleQuestions->setEnabled(false);
+        questions->setEnabled(false);
+        if (keep) keep->setEnabled(false);
+        questionNote->setText("Checking active questions once. Previous counts are not live.");
+        questionNote->show();
+        fetch(this, {"gents", "inbox", "--delivery", "--by-session", "--instance", owner["boot"].toString(), owner["keeper"].toString()},
+              [this](const QJsonObject &data) {
+            const auto sample = DeliverySample::parse(data, owner, true, DeliverySample::sourceFor(entries.first().scope));
+            const auto top = TreePlace::capture(rows);
+            const QSignalBlocker block(rows);
+            counted = sample.verified;
+            int outside = sample.active.size();
+            for (int i = 0; i < entries.size(); ++i) {
+                auto &entry = entries[i];
+                const auto group = sample.matches.constFind(AgentRail::sessionKey(entry.scope));
+                entry.questions = group == sample.matches.cend() ? QSet<QString>{} : group->keys;
+                outside -= entry.questions.size();
+                rows->topLevelItem(i)->setText(5, counted ? QString::number(entry.questions.size()) : "Unknown");
+            }
+            questionNote->setText(counted ? QString("Questions at %1 UTC · %2 active outside this listing · %3 snoozed across local Gents")
+                    .arg(QDateTime::currentDateTimeUtc().toString("HH:mm:ss")).arg(outside).arg(sample.snoozed) :
+                sample.replaced ? "Questions unknown. Gents identity changed. Release and reopen to check the new listing." :
+                    "Questions unknown. Check local Gents and snoozes, then retry.");
+            // A failed check must never broaden a Needs you selection.
+            waiting->setVisible(counted || waiting->isChecked());
+            questions->setVisible(counted);
+            rows->setColumnHidden(5, !counted);
+            checkingQuestions = false;
+            refresh->setEnabled(true);
+            sampleQuestions->setEnabled(true);
+            project();
+            top.restore(rows);
+            announce(questionNote, questionNote->text());
+        });
     }
 
     void check()
     {
         refresh->setEnabled(false);
+        if (sampleQuestions) sampleQuestions->setEnabled(false);
         if (all) all->setEnabled(false);
         status->setText("Checking the local Gents session list · Previous observations are not live status.");
         activation.cancel();
@@ -843,6 +901,7 @@ private:
                 populate();
             }
             if (all) all->setEnabled(true);
+            if (sampleQuestions) sampleQuestions->setEnabled(!entries.isEmpty());
             int found = 0;
             for (int i = 0; i < entries.size(); ++i) {
                 auto *row = rows->topLevelItem(i);
@@ -863,8 +922,9 @@ private:
     }
 
     QList<GatherSession> entries;
-    const bool counted;
-    bool loadingSet;
+    bool counted, loadingSet, checkingQuestions = false;
+    QPushButton *sampleQuestions = nullptr;
+    QLabel *questionNote = nullptr;
     FocusDesk *focus = nullptr;
     QPushButton *all = nullptr;
     const QJsonObject owner;

@@ -1100,6 +1100,8 @@ From **Agents**, press Space or right-click a pin and choose **Gather visible pi
 
 **Gather all sessions…** in Work or a scoped Gather opens a separate comparison across projects and unpinned sessions. It uses the first successful listing from local Gents, even when that listing is empty. Refresh checks those exact identities only. To include new arrivals, release and reopen the comparison. A failed listing is not an empty list. Your earlier filters and checked rows stay in place.
 
+In that comparison, **Check questions** samples active questions once. It doesn’t start notification delivery. **Needs you** excludes snoozed questions. Counts outside the listing are shown separately. If the check fails or the Gents identity changes, counts become unknown and an active **Needs you** filter stays narrow. Retry the check or clear the filter to see all listed sessions.
+
 **Preview original…** checks the current location of a linked task. Choose a path first when several panes refer to the same session. A pin offers **Saved tasks…** instead, even when Gents is offline. Escape returns to the comparison. **Jump** leaves it for the exact original; Back returns to the starting pane. There’s no automatic recovery of a parked tab.
 
 In Gather, press Space on rows to choose a set, then use **Chosen only**. If you checked questions, **Needs you** filters by that sample. **Matching questions…** rechecks only the distinct revisions counted for the visible sessions, not just the highlighted row. Escape returns to the comparison. F5 in Gather refreshes session metadata, not the original links or question counts.

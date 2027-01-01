@@ -13,6 +13,17 @@ struct SessionQuestions {
     bool operator==(const SessionQuestions &) const = default;
 };
 
+struct DeliverySample {
+    static QString sourceFor(const QJsonObject &scope);
+    static DeliverySample parse(const QJsonObject &data, const QJsonObject &owner, bool grouped, const QString &expected);
+
+    QString source;
+    QSet<QString> active;
+    QHash<QString, SessionQuestions> matches;
+    int snoozed = 0;
+    bool verified = false, replaced = false;
+};
+
 // Only revision and optional session fingerprints accompany counts. A badge is a
 // sample, never a source of routes or authority to read a question.
 class QuestionDelivery final : public QToolButton {

@@ -4,7 +4,9 @@
 #include "list_activation.h"
 #include "palette.h"
 
+#include <QCryptographicHash>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QRegularExpression>
 #include <QVBoxLayout>
 
@@ -101,45 +103,65 @@ void QuestionDelivery::check()
     });
 }
 
-void QuestionDelivery::receive(const QJsonObject &data, bool grouped)
+QString DeliverySample::sourceFor(const QJsonObject &scope)
+{
+    // Same ordered, ASCII-only issuer tuple as gentrix gents inbox --delivery.
+    QCryptographicHash digest(QCryptographicHash::Sha256);
+    digest.addData(QByteArrayLiteral("gentrix.v1.inbox-source\0"));
+    digest.addData(QJsonDocument(QJsonArray{scope["installation"], scope["nodeDid"]}).toJson(QJsonDocument::Compact));
+    return QString::fromLatin1(digest.result().toHex());
+}
+
+DeliverySample DeliverySample::parse(const QJsonObject &data, const QJsonObject &owner, bool grouped, const QString &expected)
 {
     static const QRegularExpression digest("\\A[0-9a-f]{64}\\z");
-    const auto issuer = data["source"].toString();
+    DeliverySample sample;
+    sample.source = data["source"].toString();
+    if (data["instance"] != owner || !digest.match(sample.source).hasMatch()) return {};
+    if (!expected.isEmpty() && expected != sample.source) {
+        sample.replaced = true;
+        return sample;
+    }
     const auto list = data["active"].toArray();
-    const int snoozed = data["snoozed"].toInt(-1);
-    const bool replaced = !source.isEmpty() && source != issuer && digest.match(issuer).hasMatch();
-    QSet<QString> current;
-    QHash<QString, SessionQuestions> matches;
+    sample.snoozed = data["snoozed"].toInt(-1);
+    if (!data["active"].isArray() || sample.snoozed < 0 || list.size() + sample.snoozed > 64) return {};
     for (const auto &value : list) {
         const auto entry = value.toObject();
         const auto key = grouped ? entry["key"].toString() : value.toString();
-        if (!digest.match(key).hasMatch()) break;
+        if (!digest.match(key).hasMatch() || sample.active.contains(key)) return {};
         if (grouped) {
             const auto session = entry["session"].toString();
-            if (!digest.match(session).hasMatch()) break;
-            auto &group = matches[session];
-            if (group.keys.isEmpty()) group.oldest = current.size() + 1;
+            if (!digest.match(session).hasMatch()) return {};
+            auto &group = sample.matches[session];
+            if (group.keys.isEmpty()) group.oldest = sample.active.size() + 1;
             group.keys.insert(key);
         }
-        current.insert(key);
+        sample.active.insert(key);
     }
-    if (replaced || data["instance"] != owner || !digest.match(issuer).hasMatch() || !data["active"].isArray() ||
-        snoozed < 0 || list.size() + snoozed > 64 || current.size() != list.size()) {
+    sample.verified = true;
+    return sample;
+}
+
+void QuestionDelivery::receive(const QJsonObject &data, bool grouped)
+{
+    auto sample = DeliverySample::parse(data, owner, grouped, source);
+    if (!sample.verified) {
         cancelSummary();
         verified = false;
         paused = true;
         emit sessions({}, false, true);
-        status = replaced ? "Gents identity changed. Stop checks and review the new Inbox before starting again." :
+        status = sample.replaced ? "Gents identity changed. Stop checks and review the new Inbox before starting again." :
             "Checks paused · Active count unknown. Check Gents, the local desk and snoozes before retrying.";
         render();
         return;
     }
     const bool baseline = !verified;
-    source = issuer;
+    source = std::move(sample.source);
+    auto &current = sample.active;
     verified = true;
     paused = false;
     status = QString("Checked %1 · Active: %2 · Snoozed: %3").arg(QTime::currentTime().toString("HH:mm:ss"))
-        .arg(current.size()).arg(snoozed);
+        .arg(current.size()).arg(sample.snoozed);
     if (baseline || muted()) {
         cancelSummary();
     } else {
@@ -149,7 +171,7 @@ void QuestionDelivery::receive(const QJsonObject &data, bool grouped)
             if (!active.contains(key)) pending.insert(key);
     }
     active = std::move(current);
-    emit sessions(matches, grouped, true);
+    emit sessions(sample.matches, grouped, true);
     next.start(30000);
     const int delay = policy["coalesceMs"].toInt(800);
     if (pending.isEmpty()) {

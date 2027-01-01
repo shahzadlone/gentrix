@@ -129,6 +129,12 @@ class Gents(runtime.LocalDesk):
         (self.root / 'first-arrival').touch()
         stage('holding-list')
         runtime.stop(self.server)
+        (self.root / 'source-stopped').touch()
+        stage('unknown-count')
+        self.start_server(0)
+        (self.root / 'source-returned').touch()
+        stage('verified-count')
+        runtime.stop(self.server)
         self.runtime.rename(self.root / 'previous-home')
         self.start_installation()
         other = create()
@@ -1508,6 +1514,7 @@ class Gents(runtime.LocalDesk):
         sp.run([self.bin / 'gentrix-qt-test', '--matching-questions', pane, *(r['item']['documentId'] for r in routes)],
                cwd=self.root, env=env, timeout=30, check=True)
         self.assertEqual(json.loads(self.cli('gents', 'inbox', *guard))['questions'], routes)
+        self.assertEqual(json.loads(self.cli('gents', 'attention', *guard, data=json.dumps(routes).encode()))['snoozed'], {})
         for page in pages:
             self.assertEqual(json.loads(self.cli('gents', 'read-state', data=json.dumps(page).encode()))['unread'], 1)
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
