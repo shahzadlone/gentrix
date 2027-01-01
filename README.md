@@ -1100,7 +1100,9 @@ From **Agents**, press Space or right-click a pin and choose **Gather visible pi
 
 **Preview original…** checks the current location of a linked task. Choose a path first when several panes refer to the same session. A pin offers **Saved tasks…** instead, even when Gents is offline. Escape returns to the comparison. **Jump** leaves it for the exact original; Back returns to the starting pane. There’s no automatic recovery of a parked tab.
 
-In Gather, press Space on rows to choose a set, then use **Chosen only**. If you checked questions, **Needs you** filters by that sample. F5 refreshes session metadata, not the original links or question counts. **Release** or Escape returns to the previous view. No terminal output, draft, message or question text opens. Nothing is started, marked read, answered or resized.
+In Gather, press Space on rows to choose a set, then use **Chosen only**. If you checked questions, **Needs you** filters by that sample. **Matching questions…** rechecks only the distinct revisions counted for the visible sessions, not just the highlighted row. Escape returns to the comparison. F5 in Gather refreshes session metadata, not the original links or question counts.
+
+**Release** or Escape returns to the previous view. No terminal output, draft, message or question text opens. Nothing is started, marked read, answered or resized.
 
 **Focus**, beside Projects, keeps read-only Gents links in this window. Check rows in Gather and choose **Add to Focus**. Only visible checked rows count. Adding a session twice keeps its existing view and reading position. From a pin’s menu, **Add to Focus** opens the desk directly. A link is independent of its pin. Neither path attaches a terminal or takes editing or resize control.
 

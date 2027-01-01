@@ -591,9 +591,21 @@ public:
         setWindowTitle("Gather · Local Gents · Read only");
         resize(960, 540);
         auto *box = new QVBoxLayout(this);
+        auto *scope = new QHBoxLayout;
         summary->setObjectName("gatherSummary");
         summary->setWordWrap(true);
-        box->addWidget(summary);
+        scope->addWidget(summary, 1);
+        if (counted) {
+            questions = new QPushButton("Matching questions…");
+            questions->setObjectName("gatherQuestions");
+            questions->setAutoDefault(false);
+            questions->setToolTip("Check the distinct questions counted for visible sessions. Use Chosen only to restrict the set. No private text opens.");
+            scope->addWidget(questions);
+            activation.bind(questions, [this, preview] {
+                showCountedQuestions(this, owner, preview, "the visible Gather sessions", matchingQuestions);
+            });
+        }
+        box->addLayout(scope);
         auto *filter = new QHBoxLayout;
         auto *hint = choiceHint(rows);
         find = new GentsFind(rows, refresh, hint, "gather", "Filter sessions, origins or state");
@@ -750,7 +762,7 @@ private:
             path->setEnabled(path->count() > 1);
         }
         int visible = 0, selected = 0, eligible = 0;
-        QSet<QString> keys;
+        matchingQuestions.clear();
         for (int i = 0; i < entries.size(); ++i) {
             const auto *item = rows->topLevelItem(i);
             const bool checked = item->checkState(0) == Qt::Checked;
@@ -758,7 +770,7 @@ private:
             if (item->isHidden()) continue;
             ++visible;
             eligible += checked;
-            if (counted) keys.unite(entries[i].questions);
+            if (counted) matchingQuestions.unite(entries[i].questions);
         }
         chosen->setText(QString("Chosen only · %1").arg(selected));
         if (keep) {
@@ -766,8 +778,12 @@ private:
             keep->setText(QString("Add to Focus · %1").arg(eligible));
         }
         summary->setText(QString("Read only · Local · %1 of %2 sessions").arg(visible).arg(entries.size()) +
-            (counted ? QString(" · Distinct questions at check: %1").arg(keys.size()) : " · Questions not checked") +
+            (counted ? QString(" · Distinct questions at check: %1").arg(matchingQuestions.size()) : " · Questions not checked") +
             (visible ? QString() : " · No matches. Clear the filters to see all sources."));
+        if (questions) {
+            questions->setEnabled(!matchingQuestions.isEmpty());
+            questions->setAccessibleDescription(summary->text());
+        }
     }
 
     void project()
@@ -814,6 +830,8 @@ private:
     QComboBox *path = new QComboBox;
     QPushButton *original = new QPushButton("Preview original…");
     QPushButton *keep = nullptr;
+    QPushButton *questions = nullptr;
+    QSet<QString> matchingQuestions;
     QLabel *receipt = nullptr;
     GentsFind *find;
     QLabel *summary = new QLabel, *status = new QLabel;
