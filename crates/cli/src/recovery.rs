@@ -399,6 +399,7 @@ fn prepare(
         placement: None,
         project,
         directory,
+        budget: None,
     };
     if request.validate().is_err()
         || request.launch.program.chars().any(|c| {

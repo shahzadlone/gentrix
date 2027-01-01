@@ -115,6 +115,7 @@ class Events(LocalDesk):
         self.assertTrue(methods['shell.first_slot']['blocked'])
         self.assertTrue(methods['layout.interrupted']['blocked'])
         self.assertTrue(methods['shell.split_directory']['blocked'])
+        self.assertTrue(methods['shell.managed']['blocked'])
         self.assertTrue(methods['gents.reorder']['blocked'])
         self.assertTrue(methods['gents.origin']['blocked'])
         self.assertTrue(methods['files.create']['blocked'])
@@ -757,6 +758,32 @@ assert os.read(0, 1) == b'q'
         self.cli('inspect', operation, failure='Missing')
         self.assertEqual(rpc(allocation=dict(request=request, check=False)), {'refused': 'launch_failed'})
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], live)
+
+    def test_managed_directory_cannot_drop_placement_or_budget_authority(self):
+        desk = json.loads(self.cli('tabs'))['layout']
+        launch = dict(operation=OP, instance=desk['instance'], program='/bin/sh', args=[],
+                      cwd=str(self.root), size=dict(cols=80, rows=24))
+        budget = dict(high=str(32 << 20), max=str(64 << 20), swap='0')
+        pin = dict(device='1', inode='2', createdSecs='3', createdNanos=0)
+        request = dict(launch=launch, origin='manual', space=desk['space'], layout=desk['revision'],
+                       project=None, placement=None, directory=pin, budget=budget)
+        methods = ['operation.finish', 'space.open', 'shell.directory', 'run.managed', 'shell.managed']
+        for missing in methods:
+            for check in (True, False):
+                rpc = self.connect([m for m in methods if m != missing])
+                with self.assertRaises(EOFError):
+                    rpc(allocation=dict(request=request, check=check))
+        rpc = self.connect(methods + ['space.initialize'])
+        for bad in [dict(request, directory=None), dict(request, origin='initial'),
+                    dict(request, budget=dict(budget, max=budget['high'])), dict(request, budget=dict(budget, swap='1'))]:
+            for check in (True, False):
+                self.assertEqual(rpc(allocation=dict(request=bad, check=check)), {'refused': 'invalid'})
+        self.assertEqual(rpc(allocation=dict(request=request, check=True)), {'refused': 'stale'})
+        self.cli('inspect', OP, failure='Missing')
+        self.assertEqual(rpc(allocation=dict(request=request, check=False)), {'refused': 'launch_failed'})
+        for altered in [dict(request, budget=None), dict(request, budget=dict(budget, high=str(31 << 20)))]:
+            self.assertEqual(rpc(allocation=dict(request=altered, check=False)), {'refused': 'conflict'})
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], desk)
 
     def test_negotiated_display_limits_before_launch(self):
         rpc = self.connect(['run.open', 'terminal.cell_pixels', 'describe'])

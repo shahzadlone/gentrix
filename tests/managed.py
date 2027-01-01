@@ -9,10 +9,38 @@ import unittest
 
 import events
 import layout
+from storage import interrupt_before_dispatch
 from runtime import BIN, LocalDesk, OP, stop, until
 
 
 class Placement(LocalDesk):
+    def test_directory_review_binds_limits_and_unavailable_scopes_never_open_an_ordinary_shell(self):
+        anchor = self.cli('open', '--', '/bin/cat')
+        desk = json.loads(self.cli('tabs'))['layout']
+        peer, space = desk['instance'], desk['space']
+        review = ('directory-review', space)
+        allocate = ('allocate', peer['boot'], peer['keeper'], space, desk['revision'])
+        source = ('--cwd', self.root)
+        cap = ('--managed', '64', '96', '0')
+        other = ('--managed', '64', '96', '1')
+        self.cli(*review, '--managed', '96', '96', '0', *source, failure='HIGH_MIB')
+        self.cli(*review, '--managed', '64', '96', '-1', *source, failure='whole MiB')
+        ordinary = json.loads(self.cli(*review, *source))
+        proposed = json.loads(self.cli(*review, *cap, *source))
+        self.assertEqual(proposed['budget'], dict(high=str(64 << 20), max=str(96 << 20), swap='0'))
+        for opts, token in [((), proposed), (other, proposed), (cap, ordinary), ((*cap, anchor, 'right', '1'), proposed)]:
+            self.cli(*allocate, *opts, *source, '--review', token['review'], failure='Review again')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self.cli(*allocate, *cap, *source, '--review', proposed['review'], failure='LaunchFailed')
+        ticket, = json.loads(self.cli('reminders'))['reminders']
+        self.assertEqual(ticket['budget'], proposed['budget'])
+        self.cli('inspect', ticket['operation'], failure='LaunchFailed')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], desk)
+        self.cli('space-new', 'Moved on')
+        self.cli(*allocate, *cap, *source, '--review', proposed['review'], failure='Stale desktop placement')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
     def test_no_implicit_program_or_unverified_fallback(self):
         cmd = ('--', '/bin/sh', '-c', 'touch ran')
         self.cli('managed', '64', '96', '0', failure='Gentrix · local runtime')
@@ -47,6 +75,68 @@ class Managed(LocalDesk):
 
     def launch(self, *args):
         return self.cli('managed', '64', '96', '0', *args)
+
+    def check_shell(self, target, folder):
+        status = self.status(target['pane'])
+        self.assertEqual(os.readlink(f"/proc/{status['pid']}/cwd"), str(folder))
+        sample = json.loads(self.cli('memory', target['pane']))
+        self.assertNotEqual(leaf(status['pid']), leaf(sample['managed']['ownerPid']))
+        expected = dict(high=str(64 << 20), max=str(96 << 20), swap='0')
+        self.assertEqual(sample['managed']['requested'], expected)
+        for key, value in expected.items():
+            self.assertEqual(sample['scope']['groups'][0]['swapMax' if key == 'swap' else key], {'bytes': value})
+
+    def test_reviewed_folder_and_split_start_only_the_capped_shell_from_the_desktop(self):
+        path = self.root / 'independent folder'
+        path.mkdir()
+        pane = self.cli('open', '--cwd', path, '--', '/bin/sh', '-i')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--split-folder', pane, path, 'managed'], cwd=self.root,
+               env=env, check=True, timeout=30)
+        tab, = layout.Layout.tabs(self)
+        split, = tab['splits']
+        self.assertEqual((split['anchor'], split['side']), (pane, 'right'))
+        self.assertEqual((path / 'new-tab').read_text(), str(path) + '\n')
+        self.assertIn('echo original-draft', self.cli('capture', pane))
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self.check_shell(split['target'], path)
+
+    def test_managed_folder_finish_preserves_budget_after_loss_before_dispatch(self):
+        anchor = self.cli('open', '--', '/bin/sh', '-i')
+        folder = self.root / 'private folder'
+        folder.mkdir()
+        desk = json.loads(self.cli('tabs'))['layout']
+        peer, space = desk['instance'], desk['space']
+        args = ('--managed', '64', '96', '0', '--cwd', folder)
+        review = json.loads(self.cli('directory-review', space, *args))
+        ticket = interrupt_before_dispatch(self, 'allocate', peer['boot'], peer['keeper'], space,
+                                           desk['revision'], *args, '--review', review['review'])
+        op = ticket['operation']
+        self.assertEqual(ticket['budget'], review['budget'])
+        self.assertTrue(ticket['needsDirectory'])
+        self.assertNotIn(bytes(folder), (self.root / 'state/gentrix-desktop/reminders').read_bytes())
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.cli('finish-review', op, failure='--cwd PATH')
+        self.cli('finish-review', op, '--cwd', self.root, failure='Stale')
+        plan = json.loads(self.cli('finish-review', op, '--cwd', folder))
+        self.assertEqual(plan['budget'], review['budget'])
+        self.cli('finish', op, review['review'], '--cwd', folder, failure='Stale')
+        self.cli('inspect', op, failure='Missing')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--finish', anchor, op, 'managed', folder], cwd=self.root,
+               env=env, timeout=30, check=True)
+        target = json.loads(self.cli('inspect', op))['opened']
+        self.assertEqual(self.status(target['pane'])['grants']['writer']['generation'], '0')
+        self.assertEqual((self.root / 'proof').read_text(), 'before-after\n')
+        self.check_shell(target, folder)
+        self.cli('finish', op, plan['review'], '--cwd', folder, failure='Conflict')
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
 
     def test_exec_failure_and_fast_exit(self):
         self.cli('managed', '64', '96', '0', '--operation', OP, '--', '/nonexistent/gentrix', failure='LaunchFailed')

@@ -434,11 +434,21 @@ pub struct Allocation {
     /// An explicit desktop folder is not an adoption or a project binding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub directory: Option<DirectoryIdentity>,
+    /// An explicitly reviewed managed shell. Omit on ordinary allocations
+    /// to preserve their wire identity and existing operation digests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<MemoryBudget>,
 }
 
 impl Allocation {
     pub fn validate(&self) -> Result<(), Refusal> {
         self.launch.validate()?;
+        if let Some(budget) = self.budget {
+            if self.origin != ShellOrigin::Manual || self.directory.is_none() {
+                return Err(Refusal::Invalid);
+            }
+            budget.validate()?;
+        }
         if !self.launch.args.is_empty()
             || self.launch.purpose.is_some()
             || self.launch.cell_pixels.is_some()

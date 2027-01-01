@@ -34,12 +34,29 @@ const DIRECTORY: &str = "directory:";
 // mistake an interrupted-layout review for an ordinary manual allocation.
 const RECOVERY: &str = "recovery:";
 const MANUAL: &str = "manual:";
+// Keep the v1 book readable by older clients. Their untagged fingerprint
+// check cannot complete a managed request as a plain shell.
+const MANAGED: &str = "managed:";
 
 impl Proof {
     fn scope(&self) -> &str {
         self.fingerprint
             .strip_prefix(DIRECTORY)
             .unwrap_or(&self.fingerprint)
+    }
+
+    fn budget(&self) -> io::Result<(Option<MemoryBudget>, &str)> {
+        let scope = self.scope();
+        let Some(tag) = scope.strip_prefix(MANAGED) else {
+            return Ok((None, scope));
+        };
+        let mut fields = tag.splitn(4, ':');
+        let [Some(high), Some(max), Some(swap), Some(digest)] =
+            [fields.next(), fields.next(), fields.next(), fields.next()]
+        else {
+            return Err(io::Error::other("Damaged managed launch reminder"));
+        };
+        Ok((Some(gentrix_local::scope::budget(high, max, swap)?), digest))
     }
 
     fn recovery(&self) -> Option<(TaskId, &str)> {
@@ -112,6 +129,9 @@ pub(super) fn local(args: &[String]) -> io::Result<()> {
                     let proof = reminder.proof.take();
                     let mut entry = serde_json::json!(reminder);
                     if let Some(proof) = proof {
+                        if let (Some(budget), _) = proof.budget()? {
+                            entry["budget"] = serde_json::json!(budget);
+                        }
                         if proof.fingerprint.starts_with(DIRECTORY) {
                             entry["needsDirectory"] = true.into();
                         }
@@ -119,9 +139,9 @@ pub(super) fn local(args: &[String]) -> io::Result<()> {
                             entry["recoveryTask"] = serde_json::json!(task);
                         }
                     }
-                    entry
+                    Ok(entry)
                 })
-                .collect::<Vec<_>>();
+                .collect::<io::Result<Vec<_>>>()?;
             println!("{}", serde_json::json!({"reminders":reminders}));
         }
         [command] if command == "count" => {
@@ -174,6 +194,14 @@ fn remember_as(
     request: Allocation,
     recovery: Option<(TaskId, &str)>,
 ) -> io::Result<Action> {
+    if request.budget.is_some() {
+        folder::require_managed(client)?;
+        if !client.supports("operation.finish") || recovery.is_some() {
+            return Err(io::Error::other(
+                "Unsupported managed request. No uncapped fallback.",
+            ));
+        }
+    }
     let proof = if client.supports("operation.finish") {
         let mut fingerprint = if let Some((task, token)) = recovery {
             format!("{RECOVERY}{task}:{token}")
@@ -187,6 +215,14 @@ fn remember_as(
             }
             digest
         };
+        if let Some(budget) = request.budget {
+            fingerprint = format!(
+                "{MANAGED}{}:{}:{}:{fingerprint}",
+                budget.high.0 >> 20,
+                budget.max.0 >> 20,
+                budget.swap.0 >> 20
+            );
+        }
         if request.directory.is_some() {
             fingerprint.insert_str(0, DIRECTORY);
         }
@@ -294,7 +330,10 @@ pub(super) fn finish(
         }
         (request, digest)
     } else {
-        let scope = proof.scope();
+        let (budget, scope) = proof.budget()?;
+        if budget.is_some() {
+            folder::require_managed(client)?;
+        }
         let expected = scope.strip_prefix(MANUAL);
         // Untagged project/directory reminders on an interrupted desk may
         // predate source binding. They cannot prove which review was used.
@@ -334,6 +373,7 @@ pub(super) fn finish(
             placement: ticket.placement,
             project,
             directory: folder.map(|f| f.identity),
+            budget,
         });
         let token = expected.unwrap_or(scope);
         if fingerprint(&request)? != token {
@@ -354,6 +394,9 @@ pub(super) fn finish(
         });
         if let Some((task, _)) = recovery {
             report["recoveryTask"] = serde_json::json!(task);
+        }
+        if let Some(budget) = request.budget {
+            report["budget"] = serde_json::json!(budget);
         }
         return print_private(&report);
     }
@@ -512,6 +555,7 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
             layout: layout.revision,
             placement,
             project: binding,
+            budget: folder.as_ref().and_then(|f| f.budget),
             directory: folder.map(|f| f.identity),
         },
         None,

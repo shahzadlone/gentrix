@@ -7823,6 +7823,7 @@ private slots:
             inspect("Anchor: Pane " + panes[1]);
             QVERIFY(!copy->isEnabled() && details->toPlainText().contains("pane.transfer"));
             QVERIFY(details->toPlainText().contains("pane.split") && details->toPlainText().contains("shell.split_directory"));
+            QVERIFY(details->toPlainText().contains("shell.managed") && details->toPlainText().contains("run.managed"));
             close();
             QCOMPARE(field->text(), "split ri");
             QCOMPARE(rows->currentItem()->text(0), "Split right");
@@ -23833,6 +23834,51 @@ private slots:
                 QVERIFY(!create->isEnabled());
                 path->setText(panes[2]);
             }
+            auto *managed = dialog->findChild<QCheckBox *>("folderManaged");
+            auto *high = dialog->findChild<QLineEdit *>("folderHigh");
+            auto *maximum = dialog->findChild<QLineEdit *>("folderMax");
+            auto *swap = dialog->findChild<QLineEdit *>("folderSwap");
+            QVERIFY(managed && !managed->isChecked() && high && maximum && swap);
+            if (cancel || panes[3] == "managed") {
+                QTest::keyClick(managed, Qt::Key_Space);
+                QVERIFY(high->isVisible() && !create->isEnabled());
+                high->setText("64");
+                maximum->setText("64");
+                QVERIFY(!review->isEnabled());
+                maximum->setText("96");
+                for (auto bad : {"-1", "", "01", "1.5", "18446744073709551615"}) {
+                    swap->setText(bad);
+                    QVERIFY(!review->isEnabled());
+                }
+                swap->setText("0");
+                QVERIFY(review->isEnabled());
+                review->click();
+                high->setText("63");
+                high->setText("64");
+                QVERIFY(!create->isEnabled());
+                review->click();
+                QTRY_VERIFY(create->isEnabled());
+                QVERIFY(details->toPlainText().contains("Reclaim 64 MiB · Limit 96 MiB · Swap limit 0 MiB"));
+                auto *warning = dialog->findChild<QLabel *>("folderBudgetWarning");
+                QTRY_VERIFY(warning && warning->height() >= warning->heightForWidth(warning->width()));
+                if (!capture.isEmpty() && !cancel) QVERIFY(dialog->grab().save(capture + ".managed-folder.png", "PNG"));
+                if (cancel) {
+                    dialog->resize(480, 360);
+                    high->setFocus();
+                    QTest::keyClick(high, Qt::Key_Tab);
+                    QTest::keyClick(maximum, Qt::Key_Tab);
+                    QTRY_VERIFY(swap->hasFocus() && swap->visibleRegion().contains(swap->rect().center()));
+                    QTRY_VERIFY(warning->height() >= warning->heightForWidth(warning->width()));
+                    QVERIFY(create->visibleRegion().contains(create->rect().center()));
+                }
+                QTest::mousePress(create, Qt::LeftButton);
+                swap->setText("1");
+                QVERIFY(!create->isEnabled() && !details->toPlainText().contains("Managed shell"));
+                swap->setText("0");
+                if (cancel) managed->click();
+                QTest::mouseRelease(create, Qt::LeftButton);
+                QVERIFY(!create->isEnabled());
+            }
             QTest::keyClick(review, Qt::Key_Space);
             QTRY_VERIFY(create->isEnabled());
             QVERIFY(details->isReadOnly() && details->toPlainText().contains(panes[2]));
@@ -24059,6 +24105,10 @@ private slots:
             QVERIFY(proof && proof->isReadOnly() && proof->toPlainText().contains(panes[2]));
             QVERIFY(proof->toPlainText().contains("startup files") && !proof->toPlainText().contains("echo before"));
             if (folder) QVERIFY(proof->toPlainText().contains(panes[4]));
+            if (mode == "managed") {
+                QVERIFY(proof->toPlainText().contains("Reclaim 64 MiB · Limit 96 MiB · Swap limit 0 MiB"));
+                QVERIFY(proof->toPlainText().contains("No uncapped fallback"));
+            }
             coverConfirmation(confirm, confirm->findChild<QPushButton *>("finishConfirm"));
             QVERIFY(!holdClient(qApp, "finish"));
             QTest::keyClick(confirm, Qt::Key_Return);
@@ -24100,7 +24150,7 @@ private slots:
             QVERIFY(launch && launch->arguments()[1] == panes[2]);
             const auto guard = launch->arguments().sliced(launch->arguments().size() - 3);
             QVERIFY(guard.first() == "--instance" && details->toPlainText().contains(guard[1]) && details->toPlainText().contains(guard[2]));
-            const bool lost = mode != "direct";
+            const bool lost = mode != "direct" && mode != "managed";
             QLineEdit other;
             bool inspected = false;
             if (lost) launch->closeReadChannel(QProcess::StandardOutput);

@@ -164,6 +164,7 @@ fn initialize(
             placement: None,
             project: None,
             directory: directory.map(|d| d.identity),
+            budget: None,
         };
         if remember {
             reminders::remember(client, request).map_err(|e| io::Error::other(format!("Cannot save private reminder. No shell requested. Refresh to inspect Operations. {e}")))?

@@ -892,9 +892,13 @@ For **Split**, select a side or **Window**, then **Open here… → Terminal →
 
 The current folder comes from the original process, not a foreground child, terminal title or escape sequence. It is checked again on confirmation. If the pane moved, exited or changed directory, review again. A changed folder never falls back to Home.
 
+In either folder review, **Limit memory for this shell and its children** opts into a separate terminal owner and a capped workload. Enter the reclaim threshold, hard memory limit and swap limit in whole MiB. Reclaim must be positive and below the hard limit. Zero swap disables swap for this workload. Exceeding a limit can end work. The review shows requested limits; the keeper must verify them before starting the shell. This requires user systemd and cgroup v2. Failure never starts an ordinary shell instead.
+
 For the CLI, use `gentrix directory-review SPACE --from task:ID --target JSON` with the exact address from `gentrix address PANE`, or `gentrix directory-review SPACE --cwd PATH`. Use the returned instance, space and layout revision with `gentrix allocate BOOT KEEPER SPACE LAYOUT_REV` followed by the same folder arguments and `--review TOKEN`. Directory review also accepts a trailing `--instance BOOT KEEPER`. For an interrupted request, Operations needs the reviewed folder, not a fresh lookup of the process.
 
 With `shell.split_directory`, include the same `PANE SIDE TAB_REV` before the folder arguments in both commands. The token only applies to this split, not another side, pane or new tab. For `--from`, use the anchor’s own task and target.
+
+With `shell.managed` and `run.managed`, put `--managed HIGH_MIB MAX_MIB SWAP_MIB` immediately after `SPACE` in `directory-review` and after `LAYOUT_REV` in `allocate`, before any split arguments. The review returns `budget` in bytes. Changing or omitting the limits invalidates the review. If interrupted, check **Operations**. A verified unreserved request can only finish with its original limits and starting folder.
 
 ```sh
 gentrix directory-review SPACE PANE right TAB_REV --cwd PATH --instance BOOT KEEPER

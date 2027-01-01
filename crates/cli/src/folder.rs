@@ -21,6 +21,7 @@ pub(super) struct Folder {
     root: String,
     pub identity: DirectoryIdentity,
     pub placement: Option<Placement>,
+    pub budget: Option<MemoryBudget>,
     leader: Option<Leader>,
 }
 
@@ -45,11 +46,30 @@ impl Folder {
             root: folder.root,
             identity,
             placement: None,
+            budget: None,
             leader: None,
         })
     }
 
     pub fn proposal(
+        client: &mut Client,
+        layout: &Layout,
+        space: SpaceId,
+        source: &[String],
+    ) -> io::Result<Self> {
+        let (budget, source) = match source {
+            [flag, high, max, swap, rest @ ..] if flag == "--managed" => {
+                require_managed(client)?;
+                (Some(gentrix_local::scope::budget(high, max, swap)?), rest)
+            }
+            _ => (None, source),
+        };
+        let mut directory = Self::placed(client, layout, space, source)?;
+        directory.budget = budget;
+        Ok(directory)
+    }
+
+    fn placed(
         client: &mut Client,
         layout: &Layout,
         space: SpaceId,
@@ -175,6 +195,9 @@ impl Folder {
         if let Some(placement) = self.placement {
             serde_json::to_writer(&mut hash, &placement)?;
         }
+        if let Some(budget) = self.budget {
+            serde_json::to_writer(&mut hash, &("shell.managed", budget))?;
+        }
         Ok(format!("{:x}", hash.finalize()))
     }
 
@@ -239,6 +262,16 @@ impl Folder {
     }
 }
 
+pub(super) fn require_managed(client: &Client) -> io::Result<()> {
+    if client.supports("shell.managed") && client.supports("run.managed") {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "Unsupported: reviewed managed shell. No uncapped fallback.",
+        ))
+    }
+}
+
 pub(super) fn review(client: &mut Client, args: &[String]) -> io::Result<()> {
     let [id, source @ ..] = args else {
         return Err(invalid());
@@ -264,6 +297,9 @@ pub(super) fn review(client: &mut Client, args: &[String]) -> io::Result<()> {
     });
     if let Some(placement) = directory.placement {
         preview["placement"] = json!(placement);
+    }
+    if let Some(budget) = directory.budget {
+        preview["budget"] = json!(budget);
     }
     println!("{preview}");
     Ok(())

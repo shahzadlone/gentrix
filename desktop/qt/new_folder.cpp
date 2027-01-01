@@ -3,11 +3,19 @@
 #include "arrange.h"
 #include "fetch.h"
 #include "search.h"
+#include "managed_budget.h"
+#include "visible_message.h"
+
+#include <QCheckBox>
 
 #include <QFileDialog>
+#include <QGridLayout>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QRadioButton>
+#include <QScreen>
+#include <QScrollArea>
+#include <limits>
 
 namespace {
 class NewFolder final : public QDialog {
@@ -22,9 +30,17 @@ public:
         setObjectName("newFolder");
         const bool split = !plan.anchor.isEmpty();
         setWindowTitle(split ? "Split pane in folder" : "New tab in folder");
-        resize(680, 470);
-        auto *box = new QVBoxLayout(this);
-        box->setContentsMargins(18, 16, 18, 16);
+        resize(680, qMin(screen()->availableGeometry().height() - 64, split ? 700 : 620));
+        auto *outer = new QVBoxLayout(this);
+        outer->setContentsMargins(18, 16, 18, 16);
+        auto *scroll = new QScrollArea;
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        auto *form = new QWidget;
+        auto *box = new QVBoxLayout(form);
+        scroll->setWidget(form);
+        outer->addWidget(scroll, 1);
+        box->setContentsMargins(0, 0, 0, 0);
         box->setSpacing(10);
         auto *label = new QLabel("Host · " + QSysInfo::machineHostName() + " · New plain shell");
         label->setTextFormat(Qt::PlainText);
@@ -55,10 +71,43 @@ public:
         pathLine->addWidget(path, 1);
         pathLine->addWidget(browse);
         box->addLayout(pathLine);
+        managed->setObjectName("folderManaged");
+        box->addWidget(managed);
+        auto *limits = new QWidget;
+        auto *grid = new QGridLayout(limits);
+        grid->setContentsMargins(0, 0, 0, 0);
+        int column = 0;
+        const auto field = [&](QLineEdit *entry, const QString &name, const QString &label) {
+            entry->setObjectName(name);
+            entry->setAccessibleName(label);
+            auto *title = new QLabel(label);
+            title->setBuddy(entry);
+            grid->addWidget(title, 0, column);
+            grid->addWidget(entry, 1, column++);
+            connect(entry, &QLineEdit::textChanged, this, &NewFolder::invalidate);
+            connect(entry, &QLineEdit::returnPressed, review, &QPushButton::click);
+        };
+        field(high, "folderHigh", "Reclaim at (MiB)");
+        field(maximum, "folderMax", "Memory limit (MiB)");
+        field(swap, "folderSwap", "Swap limit (MiB)");
+        auto *warning = new QLabel("The shell and its children share the limits. Hitting the cap can end work. "
+                                   "Zero disables swap. Requires user systemd and cgroup v2. No uncapped fallback.");
+        warning->setObjectName("folderBudgetWarning");
+        warning->setWordWrap(true);
+        grid->addWidget(warning, 2, 0, 1, 3);
+        limits->hide();
+        box->addWidget(limits);
+        connect(managed, &QCheckBox::toggled, this, [this, limits, split](bool enabled) {
+            limits->setVisible(enabled);
+            create->setText(split ? (enabled ? "&Open capped pane" : "&Open new pane")
+                                  : (enabled ? "&Open capped tab" : "&Open new tab"));
+            invalidate();
+        });
         details->setObjectName("newFolderDetails");
         details->setAccessibleName("Reviewed shell and directory");
         details->setTabChangesFocus(true);
         details->setReadOnly(true);
+        details->setMinimumHeight(7 * details->fontMetrics().lineSpacing() + 32);
         box->addWidget(details, 1);
         auto *note = new QLabel("Only the folder is reused. The new shell has no project binding and uses the host shell’s normal startup files. "
                                "No terminal input, program or project setup is copied.");
@@ -75,7 +124,7 @@ public:
         buttons->addStretch();
         buttons->addWidget(cancel);
         buttons->addWidget(create);
-        box->addLayout(buttons);
+        outer->addLayout(buttons);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         connect(inherit, &QRadioButton::toggled, this, [this, browse](bool current) {
             browse->setEnabled(!current);
@@ -95,6 +144,7 @@ public:
             dialog->open();
         });
         connect(review, &QPushButton::clicked, this, &NewFolder::inspect);
+        connect(review, &QPushButton::clicked, this, [this, scroll] { scroll->ensureWidgetVisible(details); });
         activation.bind(create, [this] {
             if (proposal.isEmpty())
                 return;
@@ -111,12 +161,32 @@ public:
     }
 
 private:
+    QJsonObject requestedBudget() const
+    {
+        if (!managed->isChecked()) return {};
+        const auto mib = [](QLineEdit *entry) -> qint64 {
+            bool ok = false;
+            const auto value = entry->text().toLongLong(&ok);
+            if (!ok || value < 0 || value > (std::numeric_limits<qint64>::max() >> 20) ||
+                QString::number(value) != entry->text()) return -1;
+            return value << 20;
+        };
+        const auto start = mib(high), cap = mib(maximum), swapCap = mib(swap);
+        if (start <= 0 || start >= cap || swapCap < 0) return {};
+        return {{"high", QString::number(start)}, {"max", QString::number(cap)}, {"swap", QString::number(swapCap)}};
+    }
+
     void invalidate()
     {
         activation.cancel();
         ++generation;
         proposal.clear();
         create->setEnabled(false);
+        if (managed->isChecked() && requestedBudget().isEmpty()) {
+            review->setEnabled(false);
+            details->setPlainText("Use whole MiB without leading zeros. Reclaim must be positive and below the memory limit. Swap may be zero.");
+            return;
+        }
         review->setEnabled(inherit->isChecked() || (!path->text().isEmpty() && !path->text().contains(QChar::Null)));
         details->setPlainText(inherit->isChecked()
             ? "Review the current directory of the pane’s original process. A running child may be in a different folder."
@@ -131,14 +201,22 @@ private:
         const auto source = inherit->isChecked()
             ? QStringList{"--from", "task:" + origin.task, "--target", QString::fromUtf8(QJsonDocument(origin.target).toJson(QJsonDocument::Compact))}
             : QStringList{"--cwd", path->text()};
-        const auto args = QStringList{"directory-review", space} + placement + source +
+        QStringList request;
+        if (managed->isChecked()) request << "--managed" << high->text() << maximum->text() << swap->text();
+        request << placement << source;
+        const auto args = QStringList{"directory-review", space} + request +
             QStringList{"--instance", owner["boot"].toString(), owner["keeper"].toString()};
-        fetch(this, args, [this, source, issued = generation](const QJsonObject &data) {
+        fetch(this, args, [this, request, issued = generation](const QJsonObject &data) {
             if (issued != generation || !isVisible()) return;
             review->setEnabled(true);
             const auto token = data["review"].toString();
             const auto leader = data["leader"].toObject();
             const bool current = inherit->isChecked();
+            const auto budget = requestedBudget();
+            if (managed->isChecked() ? data["budget"] != budget : data.contains("budget")) {
+                details->setPlainText("Cannot verify the requested limits on this desk. Check managed shell support and the starting folder. Nothing started.");
+                return;
+            }
             if (token.size() != 64 || data["instance"] != owner || data["layout"] != revision || data["space"] != space ||
                 (placement.isEmpty() ? data.contains("placement") : data["placement"] != expected) ||
                 !data["cwd"].toString().startsWith('/') || data["program"].toString().isEmpty() ||
@@ -147,13 +225,18 @@ private:
                 details->setPlainText("Cannot verify this directory on the original desk. Check the pane and Host settings, choose an accessible folder or refresh the desk. Nothing started.");
                 return;
             }
-            const auto quoted = QJsonDocument(QJsonArray{data["program"]}).toJson(QJsonDocument::Compact);
-            QString text = "Folder: " + data["cwd"].toString() + "\nShell: " + QString::fromUtf8(quoted.mid(1, quoted.size() - 2)) +
-                "\nSpace: " + data["spaceName"].toString() + " · " + space;
+            const auto quote = [](const QJsonValue &value) {
+                const auto encoded = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
+                return visibleMessage(QString::fromUtf8(encoded.mid(1, encoded.size() - 2)));
+            };
+            QString text;
+            if (!budget.isEmpty()) text = managedBudgetText(budget) + '\n';
+            text += "Folder: " + quote(data["cwd"]) + "\nShell: " + quote(data["program"]) +
+                "\nSpace: " + quote(data["spaceName"]) + " · " + space;
             if (current)
                 text += "\nOriginal process: PID " + QString::number(leader["pid"].toInteger()) + "\nPane: " + origin.pane() + "\nTask: " + origin.task;
             details->setPlainText(text);
-            proposal = placement + source + QStringList{"--review", token};
+            proposal = request + QStringList{"--review", token};
             create->setEnabled(true);
         });
     }
@@ -167,6 +250,8 @@ private:
     quint64 generation = 0;
     QRadioButton *inherit = new QRadioButton("Use the current &pane’s directory");
     QLineEdit *path = new QLineEdit;
+    QCheckBox *managed = new QCheckBox("Limit memory for this shell and its children");
+    QLineEdit *high = new QLineEdit("512"), *maximum = new QLineEdit("768"), *swap = new QLineEdit("64");
     QPlainTextEdit *details = new QPlainTextEdit;
     QPushButton *review = new QPushButton("&Review folder");
     QPushButton *create = new QPushButton("&Open new tab");

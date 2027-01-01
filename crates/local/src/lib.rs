@@ -757,6 +757,9 @@ impl Channel {
                     _ => "space.open",
                 };
                 self.methods.iter().any(|method| method == needs)
+                    && (request.budget.is_none()
+                        || self.methods.iter().any(|m| m == "shell.managed")
+                            && self.methods.iter().any(|m| m == "run.managed"))
                     && (request.directory.is_none()
                         || self.methods.iter().any(|m| m == "shell.directory")
                             && (request.placement.is_none()
@@ -1175,6 +1178,7 @@ impl Peer {
                         | "shell.first_slot"
                         | "shell.directory"
                         | "shell.split_directory"
+                        | "shell.managed"
                         | "tab.move_many"
                         | "tab.park_many"
                         | "pane.transfer"

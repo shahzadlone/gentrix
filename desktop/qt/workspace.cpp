@@ -2280,7 +2280,7 @@ private:
         }});
         add(create, "tab.picker", "Choose a Host shell or show a task view. Opening the picker starts nothing.", true);
         add(allTabs, "tab.all", "Search tabs across local spaces and preview a matching pane before jumping.", true);
-        items.append({"tab.folder", "New tab in folder", "Review the current pane’s working directory or choose another folder for a host shell.",
+        items.append({"tab.folder", "New tab in folder", "Review the current pane’s working directory or choose another folder and optional memory limits for a Host shell.",
                       {}, create->isEnabled() && !readOnly, false, [this, layout, ticket, space] {
             chooseFolder(layout, space, ticket);
         }});

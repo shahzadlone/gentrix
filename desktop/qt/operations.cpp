@@ -3,6 +3,7 @@
 #include "recovery.h"
 #include "fetch.h"
 #include "list_activation.h"
+#include "managed_budget.h"
 #include "private_watch.h"
 
 #include <QApplication>
@@ -395,6 +396,8 @@ private:
             }
             if (ticket["project"].isString())
                 authority += "Project: " + ticket["project"].toString() + "\n";
+            if (ticket["budget"].isObject())
+                authority += managedBudgetText(ticket["budget"].toObject()) + '\n';
             if (ticket["needsDirectory"].toBool())
                 authority += "Starting folder not saved. An unreserved launch requires the original folder.\n";
         }
@@ -472,6 +475,7 @@ private:
             if (operation != id->text() || plan["operation"] != operation || plan["instance"] != instance
                 || plan["space"] != ticket["space"] || plan["layout"] != ticket["layout"]
                 || plan["project"] != ticket["project"] || plan["placement"] != ticket["placement"]
+                || plan["budget"] != ticket["budget"]
                 || plan["recoveryTask"] != ticket["recoveryTask"] || plan["review"].toString().size() != 64) {
                 details->setPlainText(authority + "No reservation found here. The original launch could not be verified. "
                                       "Do not repeat it. Check the original desk, folder and current settings.");

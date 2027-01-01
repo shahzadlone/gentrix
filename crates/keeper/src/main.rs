@@ -93,11 +93,13 @@ impl Keeper {
         }
         let fingerprint = digest(&action);
         let initial = matches!(action, Action::Initialize(_));
-        let managed = if let Action::OpenManaged { budget, .. } = &action {
-            budget.validate()?;
-            Some(*budget)
-        } else {
-            None
+        let managed = match &action {
+            Action::OpenManaged { budget, .. } => {
+                budget.validate()?;
+                Some(*budget)
+            }
+            Action::Allocation { request, .. } => request.budget,
+            _ => None,
         };
         let (allocation, directory) = if let Action::Allocation { request, .. } = &action {
             (

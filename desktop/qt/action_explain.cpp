@@ -123,11 +123,11 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 "No event for browsing. Jump checks the selected pane and tab again. No input or size control requested.",
                 "Escape cancels. After a jump, use Back to return to the original location."};
     if (id == "tab.picker")
-        return {space + " · Choose a tool", {"space.open", "shell.directory", "project.open"},
+        return {space + " · Choose a tool", {"space.open", "shell.directory", "shell.managed", "run.managed", "project.open"},
                 "No event for browsing. Only a confirmed shell launch creates a tab and records opened.", launch};
     if (id == "tab.folder")
-        return {space + " · Host folder pending", {"shell.directory", "space.open", "operation.finish"},
-                "opened after the reviewed launch. The current pane can supply a folder; it is not replaced.", launch};
+        return {space + " · Host folder pending", {"shell.directory", "space.open", "operation.finish", "shell.managed", "run.managed"},
+                "opened after the reviewed launch. The current pane can supply a folder; it is not replaced. Optional memory limits apply only to the new workload.", launch};
     if (id == "tab.move")
         return {tab + " · Destination space pending", {"tab.move"}, "moved after review. All panes stay on this keeper.",
                 "Moving back needs a new review against current revisions."};
@@ -149,7 +149,7 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
     if (id.startsWith("split.")) {
         QStringList choices{"pane.transfer"};
         if (scope.project.isEmpty())
-            choices << "pane.split" << "shell.split_directory";
+            choices << "pane.split" << "shell.split_directory" << "shell.managed" << "run.managed";
         else
             choices << "project.open";
         return {"Anchor: " + pane + (scope.project.isEmpty() ? QString() : " · Project " + scope.project), choices,
