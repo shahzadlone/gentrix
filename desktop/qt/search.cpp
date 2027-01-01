@@ -741,15 +741,14 @@ public:
         connect(space, &QComboBox::currentIndexChanged, this, [this] {
             if (needsSample()) discardSample();
         });
+        connect(state, &QComboBox::currentIndexChanged, this, [this] {
+            if (checkingProcesses()) discardSample();
+        });
         for (auto *choice : {kind, space, state}) {
             filters->addWidget(choice, 1);
             choice->setEnabled(false);
             connect(choice, &QComboBox::currentIndexChanged, this, &Search::filterRows);
         }
-        scan->setObjectName("searchScan");
-        scan->setAutoDefault(false);
-        scan->hide();
-        filters->addWidget(scan);
         sample->setObjectName("searchSample");
         sample->setAutoDefault(false);
         sample->hide();
@@ -787,19 +786,10 @@ public:
             connect(refresh, &QPushButton::clicked, review, &QDialog::reject);
         });
         box->addLayout(filters);
-        coverage->setObjectName("searchCoverage");
-        coverage->setWordWrap(true);
-        coverage->hide();
-        box->addWidget(coverage);
         sampleCoverage->setObjectName("sampleCoverage");
         sampleCoverage->setWordWrap(true);
         sampleCoverage->hide();
         box->addWidget(sampleCoverage);
-        connect(scan, &QPushButton::clicked, this, &Search::readProcesses);
-        connect(kind, &QComboBox::currentIndexChanged, this, [this] {
-            if (loaded && kind->currentIndex() == SearchFilter::Processes && !requested)
-                readProcesses();
-        });
         hasNames = !names.tabs.isEmpty() || !names.panes.isEmpty();
         rows->setColumnHidden(5, !hasNames);
         box->addWidget(rows, 1);
@@ -952,7 +942,7 @@ private:
     {
         // Output search accepts one space, not an arbitrary set of tasks.
         // Never silently widen the user's intended read scope.
-        output->setEnabled(loaded && !needsSample() && !viewing() && kind->currentIndex() != SearchFilter::Recent &&
+        output->setEnabled(loaded && !checkingBlocks() && !checkingBranches() && !viewing() && kind->currentIndex() != SearchFilter::Recent &&
                            kind->currentIndex() != SearchFilter::Empty && state->currentData() != "Empty");
     }
 
@@ -963,18 +953,12 @@ private:
         if (explain->hasFocus()) query->setFocus();
         explain->hide();
         selector.clear();
-        if (refresh->hasFocus() || scan->hasFocus() || sample->hasFocus() || output->hasFocus() ||
+        if (refresh->hasFocus() || sample->hasFocus() || output->hasFocus() ||
             kind->hasFocus() || space->hasFocus() || state->hasFocus()) query->setFocus();
         refresh->setEnabled(false);
         for (auto *choice : {kind, space, state}) choice->setEnabled(false);
         allowOutput();
         discardSample();
-        delete processLookup;
-        processLookup = nullptr;
-        requested = false;
-        scan->setEnabled(false);
-        scan->setText("Read processes");
-        coverage->setText("Choose Read processes for a new observation. Previous results are not reused.");
         {
             const QSignalBlocker block(rows);
             rows->clear();
@@ -1038,7 +1022,6 @@ private:
             snapshot = data;
             loaded = true;
             for (auto *choice : {kind, space, state}) choice->setEnabled(true);
-            scan->setEnabled(true);
             discardSample();
             allowOutput();
             projectRows();
@@ -1126,7 +1109,8 @@ private:
     bool viewing() const { return kind->currentIndex() == SearchFilter::Viewers; }
     bool checkingBlocks() const { return kind->currentIndex() == SearchFilter::SpaceOrBlocked; }
     bool checkingBranches() const { return kind->currentIndex() == SearchFilter::Branches; }
-    bool needsSample() const { return checkingBlocks() || checkingBranches(); }
+    bool checkingProcesses() const { return kind->currentIndex() == SearchFilter::Processes; }
+    bool needsSample() const { return checkingProcesses() || checkingBlocks() || checkingBranches(); }
 
     void discardSample()
     {
@@ -1136,6 +1120,7 @@ private:
             for (auto *entry : std::as_const(tasks)) {
                 entry->inclusion = QJsonValue::Undefined;
                 entry->readers.clear();
+                entry->setProcesses({});
                 entry->setText(7, {});
             }
             sampled = false;
@@ -1154,6 +1139,15 @@ private:
                 entry->setText(7, numbers.join(", "));
             }
             sampled = true;
+        }
+        if (checkingProcesses()) {
+            const auto filter = state->currentData().toString();
+            const bool live = filter.isEmpty() || filter == "Open" || filter == "Parked";
+            sample->setEnabled(loaded && live);
+            sample->setText("Read processes");
+            sampleCoverage->setText(live ? "Choose Read processes to check names and PIDs in these spaces and tab states. Text filters matches after the read." :
+                "Ended tabs and empty spaces have no process list. Choose Open, Parked or All states.");
+            return;
         }
         sample->setEnabled(loaded && (checkingBranches() || (checkingBlocks() && space->currentIndex() > 0)));
         sample->setText(checkingBranches() ? "Check branches" : "Check reports");
@@ -1256,6 +1250,44 @@ private:
         return true;
     }
 
+    bool applyProcesses(const QJsonObject &data)
+    {
+        const auto here = space->currentData().toString(), filter = state->currentData().toString().toLower();
+        const int eligible = data["eligible"].toInt(-1), scanned = data["scanned"].toInt(-1);
+        const int observed = data["observed"].toInt(-1), unavailable = data["unavailable"].toArray().size();
+        if (data["instance"] != owner || data["revision"] != revision || !data["results"].isArray() ||
+            (here.isEmpty() ? !data["space"].isNull() : data["space"] != here) ||
+            (filter.isEmpty() ? !data["state"].isNull() : data["state"] != filter) ||
+            !data["limited"].isBool() || !data["incomplete"].isBool() || observed < 0 || eligible < 0 ||
+            scanned < 0 || scanned > eligible || unavailable > eligible - scanned ||
+            (!data["limited"].toBool() && unavailable != eligible - scanned)) return false;
+        const auto included = [&](const QJsonObject &r) {
+            return !r["ended"].toBool() && (here.isEmpty() || r["space"] == here) &&
+                (filter.isEmpty() || r["parked"].toBool() == (filter == "parked"));
+        };
+        int expected = 0;
+        for (const auto *entry : std::as_const(tasks)) expected += included(entry->record);
+        if (eligible != expected) return false;
+        const auto results = data["results"].toArray();
+        for (const auto &value : results) {
+            const auto group = value.toObject();
+            const auto *entry = tasks.value(group["task"].toString());
+            if (!entry || !included(entry->record) || !group["processes"].isArray()) return false;
+            for (const auto *key : {"target", "space", "tab", "parked"})
+                if (group[key] != entry->record[key]) return false;
+        }
+        for (const auto &value : results) {
+            const auto group = value.toObject();
+            tasks.value(group["task"].toString())->setProcesses(group);
+        }
+        QString message = QString("Tasks checked: %1/%2 · Processes observed: %3").arg(scanned).arg(eligible).arg(observed);
+        if (unavailable) message += QString(" · %1 unavailable").arg(unavailable);
+        if (data["limited"].toBool()) message += " · Scan limit reached";
+        else if (data["incomplete"].toBool()) message += " · Incomplete observation";
+        sampleCoverage->setText(message + " · Jump opens the task, not the sampled PID.");
+        return true;
+    }
+
     void readSample()
     {
         if (sampled) returning = position();
@@ -1263,7 +1295,12 @@ private:
         sample->setEnabled(false);
         const auto here = space->currentData().toString();
         QStringList request;
-        if (checkingBranches()) {
+        if (checkingProcesses()) {
+            sampleCoverage->setText("Reading local process names and PIDs in scope…");
+            request << "processes";
+            if (!here.isEmpty()) request << "--space" << here;
+            if (state->currentIndex()) request << "--state" << state->currentData().toString().toLower();
+        } else if (checkingBranches()) {
             sampleCoverage->setText("Checking local branch names…");
             request << "search-branches";
             if (!here.isEmpty()) request << "--space" << here;
@@ -1278,52 +1315,17 @@ private:
             sampleLookup->deleteLater();
             sampleLookup = nullptr;
             sample->setEnabled(true);
-            if (!(checkingBranches() ? applyBranches(data) : applyBlocks(data))) {
-                sampleCoverage->setText(checkingBranches() ? "No verified sample. Refresh the desk list, then check branches again." :
+            const bool ok = checkingProcesses() ? applyProcesses(data) : checkingBranches() ? applyBranches(data) : applyBlocks(data);
+            if (!ok) {
+                sampleCoverage->setText(checkingProcesses() ? "No verified process list. Refresh the desk list, then read processes again." :
+                    checkingBranches() ? "No verified sample. Refresh the desk list, then check branches again." :
                     data["refused"] == "unsupported" ? "This keeper cannot check counts without report text." :
                     "No verified sample. Refresh the desk list, then check reports again.");
                 return;
             }
             sampled = true;
-            sample->setText(checkingBranches() ? "Recheck branches" : "Recheck reports");
+            sample->setText(checkingProcesses() ? "Refresh processes" : checkingBranches() ? "Recheck branches" : "Recheck reports");
             projectRows();
-        });
-    }
-
-    void readProcesses()
-    {
-        if (rows->currentItem())
-            returning = position();
-        requested = true;
-        scan->setEnabled(false);
-        for (auto *entry : std::as_const(tasks))
-            entry->setProcesses({});
-        coverage->setText("Reading local process names and PIDs…");
-        projectRows();
-        processLookup = new QObject(this);
-        fetch(processLookup, {"processes", "--instance", owner["boot"].toString(), owner["keeper"].toString()},
-              [this](const QJsonObject &data) {
-            processLookup->deleteLater();
-            processLookup = nullptr;
-            scan->setEnabled(true);
-            scan->setText("Refresh processes");
-            if (data["instance"] != owner || data["revision"].toString() != revision || !data["results"].isArray()) {
-                coverage->setText("No verified process list. The desk may have changed. Refresh the list, then read processes again.");
-                // An unavailable sample cannot settle a pending return point.
-                return;
-            }
-            for (const auto &value : data["results"].toArray()) {
-                const auto group = value.toObject();
-                if (auto *entry = tasks.value(group["task"].toString()))
-                    entry->setProcesses(group);
-            }
-            coverage->setText(QString("%1 observed%2 · Jump opens the task, not the sampled PID.")
-                .arg(data["observed"].toInt())
-                .arg(data["limited"].toBool() ? " · Scan limit reached" :
-                     data["incomplete"].toBool() ? " · Incomplete observation" : ""));
-            // A late result cannot change a selection in another mode.
-            if (kind->currentIndex() == SearchFilter::Processes)
-                projectRows();
         });
     }
 
@@ -1346,7 +1348,7 @@ private:
             selection.query.remove(0, selection.query.indexOf(':') - 5);
         } else selection.query = trimmed;
         selector.clear();
-        if (!switching && linked.isEmpty() && !processes && !needsSample()) {
+        if (!switching && linked.isEmpty() && !needsSample()) {
             if (purpose) {
                 const auto label = QStringView(selection.query).sliced(6);
                 if (!label.isEmpty() && label.size() <= 256 && label == label.trimmed() &&
@@ -1367,10 +1369,10 @@ private:
         rows->headerItem()->setText(0, grouped ? "Name" : "Purpose");
         rows->headerItem()->setText(3, grouped ? "Matching panes" : "Pane");
         rows->headerItem()->setText(5, grouped ? "Project" : "Window name");
-        rows->setColumnHidden(5, processes || needsSample() || (!grouped && !hasNames));
+        rows->setColumnHidden(5, needsSample() || (!grouped && !hasNames));
         rows->setColumnHidden(6, !processes);
         rows->headerItem()->setText(7, viewing() ? "Viewers" : checkingBranches() ? "Branch" : "Included for");
-        rows->setColumnHidden(7, !needsSample() && !viewing());
+        rows->setColumnHidden(7, !checkingBranches() && !checkingBlocks() && !viewing());
         rows->setAccessibleName(viewing() ? "Tasks with read-only viewers in this app" : grouped ? "Tabs across spaces" : selection.kind == SearchFilter::Recent ?
                                 "Recent tasks in this window" : "Task destinations");
         query->setToolTip(processes ? QString("Match an executable or PID, not a task address.") :
@@ -1380,11 +1382,9 @@ private:
         query->setPlaceholderText(viewing() ? "viewer:number, task address or name" : checkingBranches() ? "Branch name or task address" :
                                   processes ? "Executable name or exact PID" : grouped ? "Tab, pane, space, project path or ID" :
                                   "Purpose, tab, title, machine, space, project path or ID");
-        scan->setVisible(processes);
-        coverage->setVisible(processes);
         sample->setVisible(needsSample());
         sampleCoverage->setVisible(needsSample());
-        const bool restore = returning && (!processes || (requested && scan->isEnabled())) && (!needsSample() || sampled);
+        const bool restore = returning && (!needsSample() || sampled);
         // A space filter, a tab group or a removed pane can hide a second
         // match. Count before filtering, never against the displayed rows.
         ambiguity.clear();
@@ -1445,7 +1445,7 @@ private:
     // Back/Forward. Only an explicit second action opens a returned cut.
     void missingTask()
     {
-        if (kind->currentIndex() == SearchFilter::Processes || needsSample()) return;
+        if (needsSample()) return;
         static const QRegularExpression address("^(task|pane|run):\\s*([0-9a-f]{32})$");
         const auto match = address.match(query->text().trimmed().toLower());
         if (!match.hasMatch()) return;
@@ -1723,9 +1723,6 @@ private:
     QComboBox *pane = new QComboBox;
     QPushButton *refresh = new QPushButton("Refresh");
     QPushButton *output = new QPushButton("Find in output…");
-    QPushButton *scan = new QPushButton("Read processes");
-    QLabel *coverage = new QLabel;
-    QObject *processLookup = nullptr;
     QPushButton *sample = new QPushButton("Check reports");
     QPushButton *explain = new QPushButton("Explain address…");
     QByteArray selector;
@@ -1733,7 +1730,7 @@ private:
     QObject *sampleLookup = nullptr;
     bool sampled = false;
     QString ambiguity;
-    bool requested = false, hasNames = false;
+    bool hasNames = false;
     std::optional<TreePlace> revealedFrom;
     std::optional<SearchFilter::QueryRange> blurredRange;
     std::optional<SearchFilter::Position> returning;

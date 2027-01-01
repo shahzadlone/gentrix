@@ -3723,7 +3723,8 @@ os.read(0, 1)
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([self.bin / 'gentrix-qt-test', '--processes', origin, target, duplicate, pids['cat'], pids['head']],
+        sp.run([self.bin / 'gentrix-qt-test', '--processes', origin, target, duplicate,
+                pids['cat'], pids['head'], str(len(jobs['processes']))],
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual((self.root / 'proof').read_text(), 'kept-draft\n')
         self.assertEqual(self.status(target)['grants'], status['grants'])

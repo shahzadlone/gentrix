@@ -507,7 +507,7 @@ private:
         toolState->setText(lastTools.isEmpty() ? "Checking local foreground tools…" : "Checking tools · Previous names still shown…");
         toolState->show();
         toolRead = new QObject(this);
-        fetch(toolRead, {"processes", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+        fetch(toolRead, {"processes", "--layout", revision, "--instance", instance["boot"].toString(), instance["keeper"].toString()},
               [this](const QJsonObject &data) {
             toolRead->deleteLater();
             toolRead = nullptr;

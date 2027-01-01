@@ -24739,6 +24739,7 @@ private slots:
         QTRY_VERIFY(kind->isEnabled());
         kind->setCurrentText("Processes");
         dialog->findChild<QLineEdit *>("searchQuery")->setText(panes[3]);
+        dialog->findChild<QPushButton *>("searchSample")->click();
         button = dialog->findChild<QPushButton *>("searchObserver");
         QTRY_VERIFY(button->isEnabled());
         QTest::mouseClick(button, Qt::LeftButton);
@@ -26989,27 +26990,58 @@ private slots:
         auto *preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
         auto *results = dialog->findChild<QTreeWidget *>("searchResults");
         auto *jump = dialog->findChild<QPushButton *>("searchJump");
-        auto *scan = dialog->findChild<QPushButton *>("searchScan");
-        auto *coverage = dialog->findChild<QLabel *>("searchCoverage");
+        auto *scan = dialog->findChild<QPushButton *>("searchSample");
+        auto *coverage = dialog->findChild<QLabel *>("sampleCoverage");
         QTRY_VERIFY(kind->isEnabled());
         kind->setCurrentText("Empty spaces");
         QVERIFY(preview->toPlainText().contains("Vacant"));
         kind->setCurrentText("Tasks");
         query->setText("cat");
         QVERIFY(preview->toPlainText().contains(panes[1]));
+        kind->setFocus();
+        QTest::keyClick(kind, Qt::Key_Down);
+        QTest::keyClick(kind, Qt::Key_Down);
+        QCOMPARE(kind->currentText(), "Processes");
+        QVERIFY(!jump->isEnabled() && scan->isEnabled() && !holdClient(qApp, "processes"));
+        QTest::keyClick(kind, Qt::Key_Down);
+        QVERIFY(!coverage->isVisible() && !holdClient(qApp, "processes"));
         kind->setCurrentText("Processes");
-        QVERIFY(!jump->isEnabled() && !scan->isEnabled());
+        scan->click();
+        QVERIFY(!scan->isEnabled() && holdClient(qApp, "processes"));
         kind->setCurrentText("Tasks");
-        QTRY_VERIFY(scan->isEnabled());
         QVERIFY(!coverage->isVisible() && preview->toPlainText().contains(panes[1]));
         kind->setCurrentText("Processes");
-        QVERIFY(coverage->isVisible() && coverage->text().contains("observed"));
+        QTRY_VERIFY(!holdClient(qApp, "processes"));
+        QVERIFY(!jump->isEnabled() && scan->isEnabled() && coverage->text().contains("Choose Read processes"));
+        state->setCurrentText("Ended");
+        QVERIFY(!scan->isEnabled() && coverage->text().contains("no process list"));
+        state->setCurrentText("Empty");
+        QVERIFY(!scan->isEnabled());
+        state->setCurrentText("All states");
+        QTest::mousePress(scan, Qt::LeftButton);
         place->setCurrentText("Home");
+        place->setCurrentText("All spaces");
+        QTest::mouseRelease(scan, Qt::LeftButton);
+        QVERIFY(scan->isEnabled() && !holdClient(qApp, "processes"));
+        place->setCurrentText("Home");
+        scan->click();
+        QTRY_VERIFY(coverage->text().contains("Tasks checked: 1/1 · Processes observed: 1"));
         QVERIFY(!jump->isEnabled() && !results->currentItem());
         place->setCurrentText("Group");
+        scan->click();
+        QVERIFY(!scan->isEnabled());
         state->setCurrentText("Parked");
-        QVERIFY(!jump->isEnabled() && preview->toPlainText().contains(panes[3]));
+        QVERIFY(scan->isEnabled() && !results->currentItem());
+        QTest::keyClick(scan, Qt::Key_Space);
+        QTRY_VERIFY(coverage->text().contains("Tasks checked: 1/1") && preview->toPlainText().contains(panes[3]));
+        QVERIFY(!jump->isEnabled());
         state->setCurrentText("Open");
+        QVERIFY(!jump->isEnabled() && !results->currentItem());
+        for (int i = 0; i < results->topLevelItemCount(); ++i) QVERIFY(results->topLevelItem(i)->text(6).isEmpty());
+        scan->click();
+        QTRY_VERIFY(scan->isEnabled());
+        QCOMPARE(coverage->text(), "Tasks checked: 1/1 · Processes observed: " + panes[6] +
+                 " · Jump opens the task, not the sampled PID.");
         QVERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[2]));
         query->setText(panes[5]);
         QVERIFY(preview->toPlainText().contains("Foreground: cat · PID " + panes[4]));
@@ -27048,13 +27080,13 @@ private slots:
         QCOMPARE(query->selectedText(), "EA");
         QCOMPARE(query->cursorPosition(), 3);
         QVERIFY(!dialog->findChild<QPushButton *>("searchJump")->isEnabled());
-        scan = dialog->findChild<QPushButton *>("searchScan");
+        scan = dialog->findChild<QPushButton *>("searchSample");
         QVERIFY(scan->isEnabled() && scan->text() == "Read processes");
         QProcess cli;
         cli.start(QCoreApplication::applicationDirPath() + "/gentrix", {"space-new", "Later"});
         QVERIFY(cli.waitForFinished(3000) && cli.exitCode() == 0);
         QTest::mouseClick(scan, Qt::LeftButton);
-        coverage = dialog->findChild<QLabel *>("searchCoverage");
+        coverage = dialog->findChild<QLabel *>("sampleCoverage");
         QTRY_VERIFY(coverage->text().contains("No verified process list"));
         jump = dialog->findChild<QPushButton *>("searchJump");
         QVERIFY(!jump->isEnabled());
@@ -36109,7 +36141,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "branchSearch"});
     if (test.panes.size() == 5 && test.panes.first() == "--blocked-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "blockedSearch"});
-    if (test.panes.size() == 6 && test.panes.first() == "--processes")
+    if (test.panes.size() == 7 && test.panes.first() == "--processes")
         return QTest::qExec(&test, QStringList{app.applicationName(), "processSearch"});
     if (test.panes.size() == 2 && test.panes.first() == "--plain-history")
         return QTest::qExec(&test, QStringList{app.applicationName(), "plainHistory"});

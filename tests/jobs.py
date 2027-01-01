@@ -212,6 +212,43 @@ exit 23
         self.cli('resources', '--instance', owner['boot'], '1' * 32, failure='Stale')
         self.assertEqual(self.status(other)['grants'], held['grants'])
 
+    def test_process_scope_counts_only_requested_trees_before_name_or_pid_filtering(self):
+        space = self.cli('space-new', 'Lab')
+        empty = self.cli('space-new', 'Vacant')
+        home = self.cli('open', '--', '/bin/cat')
+        first = self.cli('open', '--space', space, '--', '/bin/cat')
+        second = self.cli('split', first, 'right', '1', '--', '/bin/cat')
+        held = self.cli('open', '--space', space, '--', '/bin/cat')
+        place = json.loads(self.cli('address', held))
+        self.cli('park', place['tab'], '1', 'unlimited')
+        layout = json.loads(self.cli('tabs'))['layout']
+        before = [self.status(p)['grants'] for p in (home, first, second, held)]
+        def sample(query, where, state, expected, matched):
+            args = ['processes', query]
+            if where:
+                args += ['--space', where]
+            if state:
+                args += ['--state', state]
+            report = json.loads(self.cli(*args, '--layout', layout['revision']))
+            self.assertEqual((report['space'], report['state']), (where, state))
+            self.assertEqual((report['eligible'], report['scanned'], report['observed']), (expected,) * 3)
+            self.assertFalse(report['limited'] or report['incomplete'])
+            self.assertEqual([r['target']['pane'] for r in report['results']], matched)
+        sample('cat', space, 'open', 2, [first, second])
+        sample('cat', space, 'parked', 1, [held])
+        sample('cat', layout['space'], None, 1, [home])
+        sample(str(self.status(home)['pid']), space, None, 3, [])
+        sample(str(self.status(second)['pid']), None, 'open', 3, [second])
+        sample('cat', empty, None, 0, [])
+        self.assertFalse(json.loads(self.cli('processes', '--', '--state', '--space', space))['results'])
+        for bad in [('--space',), ('--state', 'ended'), ('--state', 'open', '--state', 'parked'),
+                    ('--space', space, '--space', empty), ('--layout', '01'), ('--spaces',)]:
+            self.cli('processes', *bad, failure='Gentrix · local runtime')
+        self.cli('processes', '--space', 'a' * 32, failure='Missing')
+        self.assertEqual([self.status(p)['grants'] for p in (home, first, second, held)], before)
+        self.cli('recover', place['tab'], '2', next(t['hold']['operation'] for t in layout['tabs'] if t['id'] == place['tab']))
+        self.cli('processes', '--space', space, '--state', 'parked', '--layout', layout['revision'], failure='Stale')
+
     def test_pressure_is_shared_even_without_viewers_and_never_rebinds_a_dead_leader(self):
         from events import Events
         panes = [self.cli('open', '--purpose', 'private-leader', '--', '/bin/cat') for _ in range(2)]

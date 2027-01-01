@@ -147,7 +147,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix search [QUERY] [--instance BOOT KEEPER]\n\
       search and browse: words, label:TEXT (exact purpose), name:TEXT (names and paths), or an ID prefix:\n\
       task:PREFIX | pane:PREFIX | run:PREFIX | tab:PREFIX | space:PREFIX | project:PREFIX\n\
-  gentrix processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
+  gentrix processes [QUERY] [--space ID] [--state open|parked] [--layout REV] [--instance BOOT KEEPER]\n\
+  gentrix evidence task:ID [--target JSON]\n\
   gentrix search-blocked SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix search-branches [--branch TEXT] [--space ID] [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix search-output [--space ID] [--state open|parked|ended] [--recent 1..64|--command] [--layout REV] [--instance BOOT KEEPER]\n\
@@ -1137,8 +1138,7 @@ fn run() -> io::Result<()> {
             }
             resources::alerts(&mut client, args)?;
         }
-        ("processes", []) => search::processes(&mut client, "")?,
-        ("processes", [query]) => search::processes(&mut client, query)?,
+        ("processes", args) => search::processes(&mut client, args)?,
         ("evidence", [task, args @ ..]) => search::evidence(&mut client, task, args)?,
         ("task-references", [id, flag, pin]) if flag == "--target" => {
             let Selector::Task(task) = selector(id, false)? else {

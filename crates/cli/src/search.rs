@@ -373,9 +373,13 @@ struct ProcessMatch {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ProcessSearch {
+struct ProcessSearch<'a> {
     instance: Instance,
     revision: Revision,
+    space: Option<SpaceId>,
+    state: Option<&'a str>,
+    eligible: usize,
+    scanned: usize,
     observed: usize,
     incomplete: bool,
     limited: bool,
@@ -413,29 +417,66 @@ pub(super) fn foreground(tree: &mut ProcessTree) {
 
 // An explicit process search is separate from the fast task index. Bound
 // both the walk and the result even if many tasks have large process trees.
-pub(super) fn processes(client: &mut Client, query: &str) -> io::Result<()> {
+pub(super) fn processes(client: &mut Client, args: &[String]) -> io::Result<()> {
     const LIMIT: usize = 1024;
+    let (query, args) = match args {
+        [flag, value, rest @ ..] if flag == "--" => (value.as_str(), rest),
+        [value, rest @ ..] if !value.starts_with("--") => (value.as_str(), rest),
+        _ => ("", args),
+    };
+    let (space, args) = match args {
+        [flag, value, rest @ ..] if flag == "--space" => {
+            (Some(value.parse().map_err(io::Error::other)?), rest)
+        }
+        _ => (None, args),
+    };
+    let (state, args) = match args {
+        [flag, value, rest @ ..] if flag == "--state" => match value.as_str() {
+            "open" | "parked" => (Some(value.as_str()), rest),
+            _ => return Err(invalid()),
+        },
+        _ => (None, args),
+    };
+    let revision = spaces::layout_pin(args)?;
     let (layout, _) = tabs::tabs(client)?;
+    if revision.is_some_and(|r| r != layout.revision) {
+        return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    if space.is_some_and(|id| !gentrix_core::layout::has_space(&layout, id)) {
+        return print_outcome(Outcome::Refused(Refusal::Missing));
+    }
     let tasks: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b.task)).collect();
     let query = query.trim().to_lowercase();
     let pid = query.parse::<u32>().ok();
     let mut report = ProcessSearch {
         instance: layout.instance,
         revision: layout.revision,
+        space,
+        state,
+        eligible: 0,
+        scanned: 0,
         observed: 0,
         incomplete: false,
         limited: false,
         unavailable: Vec::new(),
         results: Vec::new(),
     };
-    'tabs: for tab in &layout.tabs {
-        if tab.end.is_some() {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    for tab in &layout.tabs {
+        let place = tab.space.unwrap_or(layout.space);
+        if tab.end.is_some()
+            || space.is_some_and(|id| id != place)
+            || state.is_some_and(|s| (s == "parked") != tab.hold.is_some())
+        {
             continue;
         }
+        // Keep counting eligible tasks even after the observation budget
+        // runs out. Out-of-scope trees never consume any of that budget.
+        report.eligible += 1 + tab.splits.len();
         for target in tab.targets() {
-            if report.observed == LIMIT {
+            if report.observed == LIMIT || Instant::now() >= deadline {
                 report.limited = true;
-                break 'tabs;
+                break;
             }
             let task = *tasks.get(&target.run).ok_or_else(invalid)?;
             let mut tree = match client.request(Action::Processes { target })? {
@@ -451,6 +492,7 @@ pub(super) fn processes(client: &mut Client, query: &str) -> io::Result<()> {
             if tree.status.target != target {
                 return Err(invalid());
             }
+            report.scanned += 1;
             report.incomplete |= tree.incomplete;
             let remaining = LIMIT - report.observed;
             if tree.processes.len() > remaining {
@@ -489,7 +531,7 @@ pub(super) fn processes(client: &mut Client, query: &str) -> io::Result<()> {
                     task,
                     target,
                     tab: tab.id,
-                    space: tab.space.unwrap_or(layout.space),
+                    space: place,
                     parked: tab.hold.is_some(),
                     foreground: tree.status.foreground,
                     processes: tree.processes,
