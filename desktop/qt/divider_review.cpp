@@ -345,7 +345,7 @@ private:
         }
         if (!changed) note->setText(limited ? "Already at the limit. No divider will move." : "No visible divider needs to change.");
         else if (fits.isEmpty()) note->setText("This window only. No terminal resize. Undo sizes with F6, then Ctrl+Z.");
-        else note->setText("The layout changes here. Listed terminals fit automatically and may redraw for everyone. Undo sizes may resize them again.");
+        else note->setText("Listed terminals fit automatically and may redraw for everyone. Undo can resize only these terminals under the same size grants.");
         if (limited) note->setText(note->text() + " Enlarge the window for more room.");
         apply->setEnabled(changed);
     }

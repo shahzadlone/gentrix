@@ -369,17 +369,17 @@ public:
         balance = visibility("balanceSplits", "Balance visible splits…", Qt::Key_B, [this] { reviewSizes(DividerMode::Balance); });
         emphasize = visibility("emphasizePane", "Emphasize active pane…", Qt::Key_E, [this] { reviewSizes(DividerMode::Emphasize); });
         undoSizes = visibility("undoSizes", "Undo divider sizes", Qt::CTRL | Qt::Key_Z, [this] {
-            if (fence.composing || rebuilding || priorSizes.isEmpty())
+            if (fence.composing || rebuilding || undoCut.sizes.isEmpty())
                 return;
             if (!isVisible())
                 button->click();
             if (!single()) {
-                editDividers([this] {
-                    for (const auto &entry : std::as_const(priorSizes)) {
+                const auto restore = std::exchange(undoCut, {});
+                editDividers(restore.fits, [&] {
+                    for (const auto &entry : restore.sizes) {
                         entry.split->restoreState(entry.state);
                         if (!entry.docked.isEmpty()) savedSizes[entry.split] = entry.docked;
                     }
-                    priorSizes.clear();
                 });
                 setFocus();
             }
@@ -417,33 +417,34 @@ public:
             [this](const DividerSizes &proposed, const DividerFits &fits) {
                 if (rebuilding || single() || fence.composing)
                     return;
-                editDividers([&] {
-                    priorSizes.clear();
+                editDividers(fits, [&] {
+                    undoCut = {{}, fits};
                     for (const auto &entry : proposed) {
                         auto *split = entry.split.data();
                         if (split->sizes() == entry.sizes) continue;
                         // Undo must restore the preferred weights, not the
                         // temporary pixels at a narrow window's minimum.
-                        priorSizes.append({split, split->saveState(), savedSizes.value(split)});
+                        undoCut.sizes.append({split, split->saveState(), savedSizes.value(split)});
                         split->setSizes(entry.sizes);
                         if (!savedSizes.isEmpty()) savedSizes[split] = split->sizes();
                     }
-                }, &fits);
+                });
             });
     }
 
-    void editDividers(auto edit, const DividerFits *reviewed = nullptr)
+    void editDividers(const DividerFits &reviewed, auto edit)
     {
+        // An undo can restore local weights after a reader leaves Review
+        // or acquires a new size grant. Neither expands the reviewed set.
         QHash<QWidget *, QSize> before;
-        for (auto *pane : std::as_const(ordered))
-            if (!floats.contains(pane) && (!reviewed || reviewed->contains(pane)))
-                before.insert(pane, pane->size());
+        for (auto it = reviewed.cbegin(); it != reviewed.cend(); ++it)
+            before.insert(it.key(), it.key()->size());
         previousEdge.reset();
         edit();
         updateMap();
         // A leaf can change at every level; submit only its final geometry.
         for (auto it = before.cbegin(); it != before.cend(); ++it)
-            if (it.key()->size() != it.value() && (!reviewed || reviewed->value(it.key()) == paneDividerGrant(it.key())))
+            if (it.key()->size() != it.value() && reviewed.value(it.key()) == paneDividerGrant(it.key()))
                 commitPaneDivider(it.key());
     }
 
@@ -860,7 +861,7 @@ public:
         }
         const bool changed = tree.isEmpty() || rewrite || old.size() != branches.size();
         if (changed) {
-            priorSizes.clear();
+            undoCut = {};
             if (placement && placement->isVisible())
                 placement->reject();
         }
@@ -938,7 +939,7 @@ public:
                 [this](QSplitter *changed) {
                     if (rebuilding || single() || fence.composing)
                         return;
-                    priorSizes.clear();
+                    undoCut = {};
                     undoSizes->setEnabled(false);
                     if (!savedSizes.isEmpty())
                         savedSizes[changed] = changed->sizes();
@@ -1328,7 +1329,7 @@ private:
 
     void finishProjection()
     {
-        priorSizes.clear();
+        undoCut = {};
         measureVisible();
         explicitZoom = false;
         fit(true);
@@ -1654,7 +1655,7 @@ private:
         balance->setEnabled(visibleTiles > 1 && !single());
         sharePair->setEnabled(balance->isEnabled());
         emphasize->setEnabled(balance->isEnabled() && !floating);
-        undoSizes->setEnabled(!priorSizes.isEmpty() && !single());
+        undoSizes->setEnabled(!undoCut.sizes.isEmpty() && !single());
         const auto tip = "Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename · J to preview panes" +
                          "\nN minimizes one pane · Shift+N minimizes all · U restores all" +
                          (!readOnly ? QString("\nT moves a pane to another tab") : QString()) +
@@ -1695,7 +1696,10 @@ private:
         QByteArray state;
         QList<int> docked;
     };
-    QList<PriorDivider> priorSizes;
+    struct {
+        QList<PriorDivider> sizes;
+        DividerFits fits;
+    } undoCut;
     QWidget *canvas, *pager = nullptr;
     QVBoxLayout *box;
     QLabel *position = nullptr;

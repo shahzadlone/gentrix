@@ -1293,7 +1293,7 @@ gentrix window-share "$window" "$tab" "$rev" "$fork" top 60 < window.json
 
 Copy the resulting compact JSON unchanged. In the original window, open **Set divider share → Paste proposal**. Check the actual percentage after minimum sizes and any shared terminal effects before pressing **Apply share**. A different window, keeper, tab revision, divider position or minimum size requires a fresh proposal. The CLI runs offline. It never opens a window, sends terminal input or applies the change. The proposal identifies a destination, not a trusted sender.
 
-**May resize for everyone** lists the pane IDs and proposed tile sizes in pixels for terminals set to fit automatically. Only listed panes that actually change size can trigger a resize. The program may redraw on every viewer; undoing the divider change can resize it again. A pane in Review stays put on its held grid.
+**May resize for everyone** lists the pane IDs and proposed tile sizes in pixels for terminals set to fit automatically. Only listed panes that actually change size can trigger a resize. The program may redraw on every viewer. Undo can resize only those same panes while the original size grants and automatic fitting are active. Leaving Review or acquiring a new grant cannot add a pane to an earlier approval.
 
 **Apply share**, **Balance** and **Emphasize** check the original tab and listed size controllers before moving a divider. If another window changes that tab, a listed pane loses automatic fitting or the keeper can't verify the tab, close the review and start again. Changes to other tabs don't invalidate the proposal. Escape or editing the percentage during the check cancels it.
 

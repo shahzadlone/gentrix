@@ -176,7 +176,7 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 "Use Undo sizes before another divider, tiling or visibility change. Undo may resize again; it cannot undo a program’s response."};
     if (id == "pane.undoSizes")
         return {tab + " · This window", {"terminal.resize"},
-                "Restores previous divider sizes. A terminal set to fit here may resize for everyone and produce a program event.",
+                "Restores previous divider sizes. Only terminals listed in the original review with the same size grant and automatic fitting on may resize for everyone and produce a program event.",
                 "No redo. Adjust dividers again in this window."};
     if (id.startsWith("pane.")) {
         const bool all = id == "pane.restoreAll" || id == "pane.minimizeAll";

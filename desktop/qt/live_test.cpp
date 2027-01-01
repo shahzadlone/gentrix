@@ -5195,12 +5195,31 @@ private slots:
         preview = QApplication::activeModalWidget();
         QVERIFY(preview && !preview->findChild<QTreeWidget *>("dividerImpact"));
         QVERIFY(preview->findChild<QLabel *>("dividerStatus")->text().contains("No terminal resize"));
-        QTest::keyClick(preview, Qt::Key_Escape);
+        preview->findChild<QPushButton *>("dividerApply")->click();
+        QTRY_VERIFY(!QApplication::activeModalWidget());
         activate(desk.get());
+        auto *undo = desk->findChild<QAction *>("undoSizes");
+        QVERIFY(undo->isEnabled() && branch->sizes() != beforeBalance);
         screen->setFocus();
         QTRY_VERIFY(screen->hasFocus());
         QTest::keyClick(screen, Qt::Key_Escape);
         QTRY_VERIFY(!paneDividerGrant(leaf).isEmpty());
+        // The layout was reviewed while this terminal was held. Make the
+        // would-be fitted grid different, then undo with fitting active.
+        inspect(size);
+        dialog->findChild<QSpinBox *>("viewTextSize")->setValue(22);
+        fit->click();
+        QVERIFY(columns->value() < applied);
+        close();
+        activate(desk.get());
+        undo->trigger();
+        QCOMPARE(branch->sizes(), beforeBalance);
+        QVERIFY(size->text().contains("Fit"));
+        inspect(size);
+        QCOMPARE(columns->value(), applied);
+        dialog->findChild<QPushButton *>("resetViewText")->click();
+        close();
+        activate(desk.get());
         balance->trigger();
         QProcess peer;
         peer.setProgram(QCoreApplication::applicationDirPath() + "/gentrix");
@@ -5218,8 +5237,7 @@ private slots:
         QTRY_VERIFY(writer->toPlainText().contains(QString("winch %1x").arg(balanced)));
         close();
         activate(desk.get());
-        auto *undo = desk->findChild<QAction *>("undoSizes");
-        QVERIFY(undo && undo->isEnabled());
+        QVERIFY(undo->isEnabled());
         undo->trigger();
         QCOMPARE(branch->sizes(), beforeBalance);
         QTRY_COMPARE(writer->toPlainText().count(QString("winch %1x").arg(applied)), 2);
@@ -5273,6 +5291,24 @@ private slots:
         QTest::keyClick(seam, Qt::Key_Left);
         inspect(size);
         QVERIFY(release->isEnabled() && !fit->isEnabled() && !follow->isEnabled());
+        close();
+        activate(desk.get());
+        QTest::keyClick(screen, Qt::Key_Escape);
+        const auto oldGrant = paneDividerGrant(leaf);
+        QVERIFY(!oldGrant.isEmpty());
+        const auto oldPair = branch->sizes();
+        balance->trigger();
+        preview = QApplication::activeModalWidget();
+        QVERIFY(preview->findChild<QLabel *>("dividerStatus")->text().contains("same size grants"));
+        preview->findChild<QPushButton *>("dividerApply")->click();
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        activate(desk.get());
+        QTRY_VERIFY(size->text().contains("Fit"));
+        QTRY_COMPARE(writer->toPlainText().count(QString("winch %1x").arg(balanced)), 2);
+        QVERIFY(undo->isEnabled() && branch->sizes() != oldPair);
+        screen->setFocus();
+        QTest::keyClick(screen, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        inspect(size);
         QTest::mouseClick(release, Qt::LeftButton);
         QTRY_VERIFY(status->text().contains("Size control released"));
         QVERIFY(!follow->isChecked() && !apply->isEnabled());
@@ -5290,6 +5326,15 @@ private slots:
         inspect(size);
         QTest::mouseClick(request, Qt::LeftButton);
         QTRY_VERIFY(status->text().contains("Size control granted"));
+        follow->click();
+        close();
+        activate(desk.get());
+        QVERIFY(!paneDividerGrant(leaf).isEmpty() && paneDividerGrant(leaf) != oldGrant);
+        undo->trigger();
+        QCOMPARE(branch->sizes(), oldPair);
+        QVERIFY(size->text().contains("Fit"));
+        inspect(size);
+        QCOMPARE(columns->value(), balanced);
         notify.write("size-lost-ready\n");
         notify.flush();
         QTRY_VERIFY(QFile::exists("size-restart"));
@@ -9146,6 +9191,7 @@ private slots:
                 inspect("resize for everyone");
                 QVERIFY(!copy->isEnabled() && details->toPlainText().contains("terminal.resize"));
                 if (QString(command) != "pane.undoSizes") QVERIFY(details->toPlainText().contains("task.resolve"));
+                else QVERIFY(details->toPlainText().contains("same size grant"));
                 close();
             }
         }
