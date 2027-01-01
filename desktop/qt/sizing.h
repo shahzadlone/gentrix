@@ -19,6 +19,7 @@ public:
     ~SizeControl() override;
     void project(GxView *view, const GxFrame &frame, bool held);
     void displayGrid(QSize size);
+    QString dividerGrant() const { return canFitDivider() ? generation : QString(); }
     void commitDivider();
     void setType(const QFont &type);
     void stepText(int steps);

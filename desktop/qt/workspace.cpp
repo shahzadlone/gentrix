@@ -406,8 +406,15 @@ public:
         auto *leaf = leaves.value(current);
         if (single() || (mode == DividerMode::Emphasize && floats.contains(leaf)))
             return;
-        placement = reviewDividers(this, tree, box->itemAt(0)->widget(), leaf, mode, initial,
-            [this](const DividerSizes &proposed) {
+        DividerFits candidates;
+        for (auto *pane : std::as_const(ordered)) {
+            if (!floats.contains(pane)) {
+                const auto grant = paneDividerGrant(pane);
+                if (!grant.isEmpty()) candidates.insert(pane, grant);
+            }
+        }
+        placement = reviewDividers(this, tree, box->itemAt(0)->widget(), leaf, mode, initial, std::move(candidates),
+            [this](const DividerSizes &proposed, const DividerFits &fits) {
                 if (rebuilding || single() || fence.composing)
                     return;
                 editDividers([&] {
@@ -421,22 +428,22 @@ public:
                         split->setSizes(entry.sizes);
                         if (!savedSizes.isEmpty()) savedSizes[split] = split->sizes();
                     }
-                });
+                }, &fits);
             });
     }
 
-    void editDividers(auto edit)
+    void editDividers(auto edit, const DividerFits *reviewed = nullptr)
     {
         QHash<QWidget *, QSize> before;
         for (auto *pane : std::as_const(ordered))
-            if (!floats.contains(pane))
+            if (!floats.contains(pane) && (!reviewed || reviewed->contains(pane)))
                 before.insert(pane, pane->size());
         previousEdge.reset();
         edit();
         updateMap();
         // A leaf can change at every level; submit only its final geometry.
         for (auto it = before.cbegin(); it != before.cend(); ++it)
-            if (it.key()->size() != it.value())
+            if (it.key()->size() != it.value() && (!reviewed || reviewed->value(it.key()) == paneDividerGrant(it.key())))
                 commitPaneDivider(it.key());
     }
 

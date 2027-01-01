@@ -2261,6 +2261,11 @@ void drainPane(QWidget *pane, std::function<void(bool)> done)
     static_cast<Terminal *>(pane->focusProxy())->drain(std::move(done));
 }
 
+QString paneDividerGrant(QWidget *pane)
+{
+    return static_cast<Terminal *>(pane->focusProxy())->sizing->dividerGrant();
+}
+
 void commitPaneDivider(QWidget *pane)
 {
     static_cast<Terminal *>(pane->focusProxy())->sizing->commitDivider();

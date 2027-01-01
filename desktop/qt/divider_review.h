@@ -15,6 +15,8 @@ struct DividerSize {
 
 // Parent before descendant. Valid only for this projection of the tree.
 using DividerSizes = QList<DividerSize>;
+// Local grant generations, never included in the displayed proposal.
+using DividerFits = QHash<QWidget *, QString>;
 enum class DividerMode { Balance, Emphasize, Share };
 QDialog *reviewDividers(QWidget *page, const QJsonObject &tab, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
-                         std::function<void(const DividerSizes &)> apply);
+                         DividerFits candidates, std::function<void(const DividerSizes &, const DividerFits &)> apply);

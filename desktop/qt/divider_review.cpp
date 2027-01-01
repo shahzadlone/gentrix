@@ -3,6 +3,7 @@
 #include "announce.h"
 #include "fetch.h"
 #include "list_activation.h"
+#include "terminal.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -39,8 +40,8 @@ QString ratio(int first, int span)
 class Review final : public QDialog {
 public:
     Review(QWidget *page, const QJsonObject &tab, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
-           std::function<void(const DividerSizes &)> commit)
-        : QDialog(page->window()), root(root), active(active), mode(mode)
+           DividerFits candidates, std::function<void(const DividerSizes &, const DividerFits &)> commit)
+        : QDialog(page->window()), root(root), active(active), mode(mode), candidates(std::move(candidates))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -96,6 +97,18 @@ public:
         changes->header()->setStretchLastSection(false);
         for (int i : {1, 2, 3}) changes->header()->setSectionResizeMode(i, QHeaderView::ResizeToContents);
         box->addWidget(changes);
+        if (!this->candidates.isEmpty()) {
+            impact = new QTreeWidget;
+            impact->setObjectName("dividerImpact");
+            impact->setAccessibleName("Panes that may resize for everyone");
+            impact->setHeaderLabels({"May resize for everyone · Pane", "Now (px)", "After (px)"});
+            impact->setRootIsDecorated(false);
+            impact->setSelectionMode(QAbstractItemView::NoSelection);
+            impact->header()->setStretchLastSection(false);
+            impact->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+            for (int i : {1, 2}) impact->header()->setSectionResizeMode(i, QHeaderView::ResizeToContents);
+            box->addWidget(impact);
+        }
         note->setObjectName("dividerStatus");
         note->setWordWrap(true);
         box->addWidget(note);
@@ -135,7 +148,7 @@ public:
                     return;
                 }
                 // A close handler can open a different review synchronously.
-                if (acceptLayer(this) && owner && owner->isVisible() && valid()) commit(proposed);
+                if (acceptLayer(this) && owner && owner->isVisible() && valid()) commit(proposed, fits);
             });
         });
         capture(root, {}, initial);
@@ -159,7 +172,7 @@ public:
             }
             cancel->setFocus();
         }
-        if (limited || custom) resize(610, sizeHint().height());
+        if (limited || custom || impact) resize(610, sizeHint().height());
     }
 
 private:
@@ -173,6 +186,7 @@ private:
     void capture(QWidget *node, const QString &path, QSplitter *initial)
     {
         node->installEventFilter(this);
+        if (candidates.contains(node)) connect(node, &QObject::destroyed, this, &QDialog::reject);
         auto *split = qobject_cast<QSplitter *>(node);
         if (!split) return;
         if (!split->handle(1)->isVisible()) return capture(visibleChild(split), path, initial);
@@ -200,6 +214,15 @@ private:
                 stale = true;
                 note->setText("Pane sizes changed. Close and review again. No divider was moved.");
                 apply->setEnabled(false);
+                return false;
+            }
+        }
+        for (auto it = fits.cbegin(); it != fits.cend(); ++it) {
+            if (paneDividerGrant(it.key()) != it.value()) {
+                stale = true;
+                note->setText("Automatic fitting changed. Close and review again. No divider was moved.");
+                apply->setEnabled(false);
+                announce(note, note->text());
                 return false;
             }
         }
@@ -241,6 +264,8 @@ private:
         if (!valid()) return;
         changed = limited = false;
         changes->clear();
+        if (impact) impact->clear();
+        fits.clear();
         proposed.clear();
         before.fill(palette().base().color());
         after.fill(palette().base().color());
@@ -251,8 +276,14 @@ private:
         const int count = changes->topLevelItemCount();
         changes->setVisible(count > 0);
         if (count) changes->setFixedHeight(changes->header()->sizeHint().height() + changes->sizeHintForRow(0) * qMin(count, 5) + 6);
-        note->setText(changed ? "This window only. Terminals set to fit on divider moves will resize. Undo sizes with F6, then Ctrl+Z." :
-                      limited ? "Already at the limit. No divider will move." : "No visible divider needs to change.");
+        if (impact) {
+            impact->setVisible(changed && !fits.isEmpty());
+            if (!fits.isEmpty()) impact->setFixedHeight(impact->header()->sizeHint().height() +
+                impact->sizeHintForRow(0) * qMin(impact->topLevelItemCount(), 3) + 6);
+        }
+        if (!changed) note->setText(limited ? "Already at the limit. No divider will move." : "No visible divider needs to change.");
+        else if (fits.isEmpty()) note->setText("This window only. No terminal resize. Undo sizes with F6, then Ctrl+Z.");
+        else note->setText("The layout changes here. Listed terminals fit automatically and may redraw for everyone. Undo sizes may resize them again.");
         if (limited) note->setText(note->text() + " Enlarge the window for more room.");
         apply->setEnabled(changed);
     }
@@ -267,6 +298,12 @@ private:
     {
         auto *split = qobject_cast<QSplitter *>(node);
         if (!split) {
+            if (impact && node->size() != room && candidates.contains(node)) {
+                fits.insert(node, candidates.value(node));
+                const auto pixels = [](QSize s) { return QString("%1 × %2").arg(s.width()).arg(s.height()); };
+                auto *item = new QTreeWidgetItem(impact, {node->objectName(), pixels(node->size()), pixels(room)});
+                item->setToolTip(0, node->objectName());
+            }
             const auto color = node == active ? palette().link() : palette().shadow();
             QPainter(&before).fillRect(now.adjusted(1, 1, -1, -1), color);
             QPainter(&after).fillRect(next.adjusted(1, 1, -1, -1), color);
@@ -335,6 +372,9 @@ private:
     QWidget *root, *active;
     DividerMode mode;
     DividerSizes original, proposed;
+    const DividerFits candidates;
+    DividerFits fits;
+    QTreeWidget *impact = nullptr;
     QList<std::pair<int, int>> limits;
     QStringList captions;
     int selected = 0;
@@ -351,9 +391,9 @@ private:
 } // namespace
 
 QDialog *reviewDividers(QWidget *page, const QJsonObject &tab, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
-                         std::function<void(const DividerSizes &)> apply)
+                         DividerFits candidates, std::function<void(const DividerSizes &, const DividerFits &)> apply)
 {
-    auto *dialog = new Review(page, tab, root, active, mode, initial, std::move(apply));
+    auto *dialog = new Review(page, tab, root, active, mode, initial, std::move(candidates), std::move(apply));
     QObject::connect(dialog, &QDialog::finished, page, [page] {
         if (!QApplication::activeModalWidget() && page->isVisible()) page->setFocus();
     });
