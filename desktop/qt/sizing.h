@@ -17,6 +17,7 @@ public:
     SizeControl(QPlainTextEdit *screen, const QString &pane, bool observer);
     ~SizeControl() override;
     void project(GxView *view, const GxFrame &frame, bool held);
+    void displayGrid(QSize size);
     void commitDivider();
     void setType(const QFont &type);
     void stepText(int steps);
@@ -32,6 +33,8 @@ private:
     void createDialog();
     void refresh();
     void updateChoice();
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    void updateTextFit();
     void choose(QSize size);
     QSize estimate() const;
     void requestControl();
@@ -57,6 +60,10 @@ private:
     bool warning = false;
 
     QFont profileType;
+    QSize displayed; // Review can pin a different grid from the live PTY.
+    int fitPixels = 0;
+    QPushButton *fitText = nullptr;
+    QLabel *textHint = nullptr;
     int localPixels = 0; // Zero follows the profile, including subsequent changes.
     QSpinBox *textSize = nullptr;
     QPushButton *resetText = nullptr;

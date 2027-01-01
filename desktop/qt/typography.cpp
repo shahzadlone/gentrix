@@ -58,7 +58,7 @@ QLabel *note(const QString &text = {})
 // scalar separately misses composition, ligatures and fallback faces.
 class GlyphSample final : public QPlainTextEdit {
 public:
-    explicit GlyphSample(QLabel *label) : result(label)
+    GlyphSample(QLabel *label, QLabel *capacity) : result(label), capacity(capacity)
     {
         refresh.setSingleShot(true);
         connect(&refresh, &QTimer::timeout, this, [this] { result->setText(describe()); });
@@ -68,7 +68,18 @@ public:
 
     void inspect() { refresh.start(0); }
 
+    void measure()
+    {
+        const auto cells = textCapacity(*this, font());
+        capacity->setText(QString("Sample viewport · About %1 columns × %2 rows").arg(cells.width()).arg(cells.height()));
+    }
+
 private:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QPlainTextEdit::resizeEvent(event);
+        measure();
+    }
     void inputMethodEvent(QInputMethodEvent *event) override
     {
         QPlainTextEdit::inputMethodEvent(event);
@@ -117,9 +128,22 @@ private:
         return prefix + (primary ? "Primary: " : "Fallback: ") + faces.join(", ");
     }
 
-    QLabel *const result;
+    QLabel *const result, *const capacity;
     QTimer refresh;
 };
+}
+
+// Raw viewport capacity, before any PTY limits. A clipped view can fit
+// zero whole cells. Plain text blocks round their line boxes to pixels.
+QSize textCapacity(const QPlainTextEdit &view, const QFont &font)
+{
+    const auto area = view.viewport()->contentsRect().size();
+    const auto inset = 2 * view.document()->documentMargin();
+    const QFontMetricsF metrics(font, view.viewport());
+    const auto width = metrics.horizontalAdvance('M');
+    const int height = qCeil(qMax(metrics.lineSpacing(), metrics.height()));
+    return {width > 0 ? qMax(0, int((area.width() - inset) / width)) : 0,
+            height > 0 ? qMax(0, int((area.height() - inset) / height)) : 0};
 }
 
 TerminalType terminalType(const QJsonObject &appearance)
@@ -194,7 +218,10 @@ void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette 
     box->addWidget(warning);
     auto *rendered = note();
     rendered->setObjectName("typeRendered");
-    auto *sample = new GlyphSample(rendered);
+    auto *capacity = note();
+    capacity->setObjectName("typeCapacity");
+    box->addWidget(capacity);
+    auto *sample = new GlyphSample(rendered, capacity);
     sample->setObjectName("typeSample");
     sample->setAccessibleName("Isolated input method and glyph sample");
     sample->setLineWrapMode(QPlainTextEdit::NoWrap);
@@ -220,6 +247,7 @@ void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette 
     const auto update = [=] {
         const auto type = terminalType({{"font", family->currentText()}, {"size", size->value()}});
         sample->setFont(type.font);
+        sample->measure();
         const QFontMetricsF fm(type.font, sample->viewport());
         metrics->setText(QString("%1 · %2 px · M advance %3 px · Line spacing %4 px")
             .arg(QFontInfo(type.font).family()).arg(type.font.pixelSize()).arg(fm.horizontalAdvance('M'), 0, 'f', 2)

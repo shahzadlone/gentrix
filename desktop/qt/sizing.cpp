@@ -1,8 +1,10 @@
 #include "colors.h"
 #include "sizing.h"
+#include "typography.h"
 
 #include <QCheckBox>
 #include <QDialog>
+#include <QEvent>
 #include <QFontInfo>
 #include <QFontMetricsF>
 #include <QJsonDocument>
@@ -14,7 +16,6 @@
 #include <QSignalBlocker>
 #include <QSocketNotifier>
 #include <QSpinBox>
-#include <QTextDocument>
 #include <QVBoxLayout>
 #include <QtEndian>
 #include <cerrno>
@@ -142,7 +143,51 @@ void SizeControl::applyText(int pixels)
         textSize->setValue(QFontInfo(next).pixelSize());
         resetText->setText(QString("Use profile (%1 px)").arg(QFontInfo(profileType).pixelSize()));
         resetText->setEnabled(localPixels != 0);
+        if (dialog->isVisible()) updateTextFit();
     }
+}
+
+void SizeControl::displayGrid(QSize size)
+{
+    displayed = size;
+    if (dialog && dialog->isVisible()) updateTextFit();
+}
+
+bool SizeControl::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::Resize && dialog && dialog->isVisible() && watched == screen->viewport())
+        updateTextFit();
+    return QToolButton::eventFilter(watched, event);
+}
+
+void SizeControl::updateTextFit()
+{
+    // Measure candidates off-screen. Changing the actual font during the
+    // search would move the scroll anchor and could change the viewport.
+    int low = textSize->minimum(), high = textSize->maximum();
+    fitPixels = 0;
+    auto font = profileType;
+    if (!displayed.isEmpty()) {
+        while (low <= high) {
+            const int pixels = (low + high) / 2;
+            font.setPixelSize(pixels);
+            const auto cells = textCapacity(*screen, font);
+            if (cells.width() >= displayed.width() && cells.height() >= displayed.height()) {
+                fitPixels = pixels;
+                low = pixels + 1;
+            } else {
+                high = pixels - 1;
+            }
+        }
+    }
+    fitText->setEnabled(fitPixels > 0);
+    QString hint = "Waiting for a displayed grid.";
+    if (!displayed.isEmpty()) {
+        hint = "Displayed " + dimensions(displayed) + (fitPixels ? QString(" · Estimated fit: %1 px.").arg(fitPixels)
+                                                               : " · Too small to fit at 8 px. Enlarge the pane.");
+    }
+    textHint->setText(hint + " Text changes only this view, not the shared grid.");
+    fitText->setAccessibleDescription(textHint->text());
 }
 
 void SizeControl::openDialog()
@@ -152,6 +197,7 @@ void SizeControl::openDialog()
     if (supported(grid))
         choose(pending == Pending::Resize ? requested : confirmed.isValid() ? confirmed : grid);
     refresh();
+    updateTextFit();
     closeButton->setFocus();
     dialog->open();
 }
@@ -200,9 +246,14 @@ void SizeControl::createDialog()
     resetText = button("resetViewText", {});
     local->addWidget(caption);
     local->addWidget(textSize, 1);
+    fitText = button("fitViewText", "Fit text");
+    local->addWidget(fitText);
     local->addWidget(resetText);
     box->addLayout(local);
-    label("Text size changes only this view. It does not resize the shared grid below.");
+    textHint = label({});
+    textHint->setObjectName("viewTextHint");
+    screen->viewport()->installEventFilter(this);
+    connect(fitText, &QPushButton::clicked, this, [this] { applyText(fitPixels); });
     applyText(localPixels);
     connect(textSize, &QSpinBox::valueChanged, this, &SizeControl::applyText);
     connect(resetText, &QPushButton::clicked, this, [this] { applyText(0); });
@@ -333,11 +384,9 @@ void SizeControl::choose(QSize size)
 
 QSize SizeControl::estimate() const
 {
-    const auto area = screen->viewport()->contentsRect().size();
-    const auto inset = 2 * screen->document()->documentMargin();
-    const QFontMetricsF metrics(screen->font(), screen->viewport());
-    const int cols = qBound(1, int((area.width() - inset) / metrics.horizontalAdvance('M')), MaxColumns);
-    const int lines = qBound(1, int((area.height() - inset) / metrics.lineSpacing()), qMin(MaxRows, MaxCells / cols));
+    const auto cells = textCapacity(*screen, screen->font());
+    const int cols = qBound(1, cells.width(), MaxColumns);
+    const int lines = qBound(1, cells.height(), qMin(MaxRows, MaxCells / cols));
     return {cols, lines};
 }
 

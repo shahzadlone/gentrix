@@ -1092,8 +1092,11 @@ private:
                 imagesOmitted = frame.images_omitted;
                 setHint(hint);
             }
-            shownColumns = frame.cols;
-            shownRows = int(frame.count);
+            if (shownColumns != frame.cols || shownRows != int(frame.count)) {
+                shownColumns = frame.cols;
+                shownRows = int(frame.count);
+                sizing->displayGrid({shownColumns, shownRows});
+            }
             shownCursor = {frame.cursor_utf16, frame.cursor_y};
             alternate = frame.alternate;
         }

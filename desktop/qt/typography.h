@@ -5,6 +5,7 @@
 
 class QJsonObject;
 class QPalette;
+class QPlainTextEdit;
 class QWidget;
 
 struct TerminalType {
@@ -13,5 +14,6 @@ struct TerminalType {
 };
 
 TerminalType terminalType(const QJsonObject &appearance);
+QSize textCapacity(const QPlainTextEdit &view, const QFont &font);
 void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette &palette,
                  std::function<void(const QString &, int)> choose);
