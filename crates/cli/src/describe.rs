@@ -42,8 +42,12 @@ struct TaskScope {
 }
 
 fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
-    let (task, pin) = match args {
+    let (task, target) = match args {
         [] => return Ok(Scope::Host),
+        [flag] if flag == "--caller" => {
+            let location = placements::caller(client)?;
+            (location.task, location.target)
+        }
         [value] if value.starts_with("operation:") => {
             return Ok(Scope::Operation {
                 operation: value["operation:".len()..]
@@ -73,11 +77,13 @@ fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
         }
         [value, flag, pin] if flag == "--target" => {
             let id = value.strip_prefix("task:").ok_or_else(invalid)?;
-            (id.parse().map_err(io::Error::other)?, pin)
+            (
+                id.parse().map_err(io::Error::other)?,
+                serde_json::from_str(pin)?,
+            )
         }
         _ => return Err(invalid()),
     };
-    let target: Target = serde_json::from_str(pin)?;
     let (layout, _) = tabs::tabs(client)?;
     let stale = || io::Error::other("Stale operation scope; inspect the original task again");
     if target.instance != client.instance()

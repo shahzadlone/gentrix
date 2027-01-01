@@ -124,7 +124,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
   gentrix managed HIGH_MIB MAX_MIB SWAP_MIB [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] -- /absolute/program [ARGS...]\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
-  gentrix address PANE|task:ID|label:TEXT [--target JSON] [--instance BOOT KEEPER]\n\
+  gentrix address PANE|task:ID|label:TEXT|--caller [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix address --explain label:TEXT|task:PREFIX [--instance BOOT KEEPER]  (candidates only)\n\
   gentrix jobs PANE [--resources] [--target JSON]\n\
   gentrix resources [--instance BOOT KEEPER]  (compare local task samples without attaching)\n\
@@ -142,7 +142,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
       literal case-sensitive text on stdin, no newline; returns positions without text\n\
   gentrix tabs [--instance BOOT KEEPER] | parked [--instance BOOT KEEPER] | saved [--instance BOOT KEEPER]\n\
   gentrix storage [--explain] [--instance BOOT KEEPER] | journal [--instance BOOT KEEPER]\n\
-  gentrix describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]\n\
+  gentrix describe [--examples [task:ID --target JSON | space:ID | --caller]] [--instance BOOT KEEPER]\n\
   gentrix describe --examples operation:ID --instance BOOT KEEPER\n\
   gentrix describe --schema observe [--instance BOOT KEEPER]  (live JSON Schema for local reads)\n\
   gentrix observe [--file PATH]  (one pinned request; 4096 bytes, 16384 for moveTabs and parkTabs)\n\
@@ -1245,15 +1245,19 @@ fn run() -> io::Result<()> {
             placements::explain(&mut client, value)?
         }
         ("address", [value, args @ ..]) => {
-            let location = client.resolve(selector(value, true)?).map_err(|error| {
-                if value.starts_with("label:") {
-                    io::Error::other(format!(
-                        "{error}; inspect exact candidates with address --explain label:TEXT"
-                    ))
-                } else {
-                    error
-                }
-            })?;
+            let location = if value == "--caller" {
+                placements::caller(&mut client)?
+            } else {
+                client.resolve(selector(value, true)?).map_err(|error| {
+                    if value.starts_with("label:") {
+                        io::Error::other(format!(
+                            "{error}; inspect exact candidates with address --explain label:TEXT"
+                        ))
+                    } else {
+                        error
+                    }
+                })?
+            };
             if !pinned(location.target, args)?.is_empty() {
                 return Err(invalid());
             }

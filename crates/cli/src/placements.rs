@@ -2,6 +2,45 @@ use super::*;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
+pub(super) fn inherited_task() -> Option<TaskId> {
+    env::var("GENTRIX_TASK")
+        .ok()?
+        .strip_prefix("task:")?
+        .parse()
+        .ok()
+}
+
+// A copied task reference selects a candidate, not the caller. Redirected
+// descriptors and foreground process groups do not change a kernel session.
+pub(super) fn calling_session(target: Target, status: &Status) -> bool {
+    // SAFETY: getsid(0) queries this process's own kernel session.
+    let sid = unsafe { libc::getsid(0) };
+    sid > 0
+        && sid as u32 == status.pid
+        && status.target == target
+        && status.exit.is_none()
+        && !status.eof
+}
+
+pub(super) fn caller(client: &mut Client) -> io::Result<Location> {
+    let task = inherited_task().ok_or_else(|| {
+        io::Error::other("No calling Gentrix task; select an exact task explicitly")
+    })?;
+    let location = client.resolve(Selector::Task(task))?;
+    // A parked terminal may still run its own inspection. This is not
+    // permission to launch a build, take a writer or recover the tab.
+    if location.task != task
+        || location.ended
+        || location.closed.is_some()
+        || !calling_session(location.target, &client.wait(location.target, 0)?)
+    {
+        return Err(io::Error::other(
+            "Caller is not in the live task's terminal session",
+        ));
+    }
+    Ok(location)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct TaskPlacement {

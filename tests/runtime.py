@@ -238,6 +238,105 @@ class Runtime(LocalDesk):
         saved = json.loads(self.cli('saved'))['checkpoint']['layout']['tasks']
         self.assertIn(dict(task=one['task'], run=one['target']['run']), saved)
 
+    def test_caller_scope_follows_the_linux_session_not_copied_environment_or_focus(self):
+        self.cli('address', '--caller', failure='No calling Gentrix task')
+        self.cli('describe', '--examples', '--caller', failure='No calling Gentrix task')
+        dest = self.cli('space-new', 'Different place')
+        other = self.cli('open', '--purpose', 'same', '--', '/bin/cat')
+        foreign = json.loads(self.cli('address', other))
+        for name in ('instructions', 'complete'):
+            os.mkfifo(self.root / name, 0o600)
+        gate, complete = [os.open(self.root / name, os.O_RDWR | os.O_NONBLOCK) for name in ('instructions', 'complete')]
+        self.addCleanup(os.close, gate)
+        self.addCleanup(os.close, complete)
+        pane = self.cli('open', '--purpose', 'same', '--', '/usr/bin/python3', '-c', r'''
+import json, os, signal, subprocess, sys
+from pathlib import Path
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+with open('complete', 'wb', buffering=0) as done, open('instructions') as commands:
+    for raw in commands:
+        request = json.loads(raw)
+        if request == 'leave leader':
+            if os.fork(): os._exit(17)
+            done.write(b'next')
+            continue
+        if request == 'done': break
+        env = os.environ.copy()
+        if 'task' in request: env['GENTRIX_TASK'] = request['task']
+        result = subprocess.run([sys.argv[1], *request['args']], env=env, start_new_session=request.get('new', False),
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+        Path('reply').write_bytes(result.stdout)
+        Path('error').write_bytes(result.stderr)
+        done.write(b'fail' if result.returncode else b'pass')
+''', BIN / 'gentrix')
+        def send(instruction):
+            os.write(gate, json.dumps(instruction).encode() + b'\n')
+        def ask(*args, failure=None, **options):
+            send(dict(args=args, **options))
+            self.assertTrue(select.select([complete], [], [], 6)[0])
+            outcome = os.read(complete, 4)
+            error = (self.root / 'error').read_text()
+            raw = (self.root / 'reply').read_text()
+            self.assertEqual(outcome, b'fail' if failure else b'pass', error)
+            if failure:
+                self.assertIn(failure, error)
+                self.assertNotIn(foreign['task'], raw)
+            else:
+                return json.loads(raw)
+        original = json.loads(self.cli('address', pane))
+        before = self.status(pane)
+        target = original['target']
+        owner = target['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        self.assertEqual(ask('address', '--caller', '--target', json.dumps(target), *guard), original)
+        ask('address', '--caller', '--target', json.dumps(foreign['target']), failure='Stale')
+        ask('address', '--caller', *guard[:-1], '1'*32, failure='Stale')
+        for args in [('address', '--caller'), ('describe', '--examples', '--caller')]:
+            ask(*args, task='task:' + foreign['task'], failure='terminal session')
+            ask(*args, new=True, failure='terminal session')
+            ask(*args, task='label:same', failure='No calling Gentrix task')
+        report = ask('describe', '--examples', '--caller', *guard)
+        direct = self.cli('describe', '--examples', 'task:' + original['task'], '--target', json.dumps(target))
+        self.assertEqual(report, json.loads(direct))
+        request = report['examples']['task.resolve']['request']
+        self.assertEqual(request['scope'], dict(task=dict(id=original['task'], target=target)))
+        self.assertEqual(self.status(pane), before)
+        self.env['GENTRIX_TASK'] = 'task:' + original['task']
+        self.cli('address', '--caller', failure='terminal session')
+        self.cli('send', '--caller', data=b'wrong', failure='invalid PaneId')
+        self.env.pop('GENTRIX_TASK')
+        layout = json.loads(self.cli('tabs'))['layout']
+        self.cli('move', original['tab'], '1', original['space'], dest, layout['revision'])
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        moved = dict(original, space=dest, tabRevision='2')
+        self.assertEqual(ask('address', '--caller', *guard), moved)
+        self.assertEqual(json.loads(self.cli('observe', data=json.dumps(request).encode())), moved)
+        self.cli('park', original['tab'], '2', 'unlimited')
+        self.assertEqual(ask('address', '--caller'), dict(moved, parked=True, tabRevision='3'))
+        parked = ask('describe', '--examples', '--caller')
+        self.assertFalse(parked['scope']['active'])
+        self.assertEqual(parked['scope']['target'], target)
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+        self.assertEqual(self.cli('capture', other), '')
+        send('leave leader')
+        until(complete, b'next')
+        leader = json.loads(self.cli('wait', pane, '3', '--exit'))
+        self.assertEqual((leader['exit'], leader['eof']), (17, False))
+        ask('address', '--caller', failure='terminal session')
+        send('done')
+        self.cli('wait', pane, '3')
+
+    def test_session_leader_can_inspect_itself_but_cannot_become_its_own_capped_build(self):
+        cli = BIN / 'gentrix'
+        pane = self.cli('open', '--', cli, 'address', '--caller')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        self.assertEqual(json.loads(self.cli('capture', pane).replace('\n', '')), json.loads(self.cli('address', pane)))
+        builder = self.cli('open', '--', cli, 'build', '64', '96', '0', '--', '/bin/touch', 'forbidden')
+        self.assertNotEqual(json.loads(self.cli('wait', builder, '3'))['exit'], 0)
+        self.assertIn('requires a child', self.cli('capture', builder))
+        self.assertFalse((self.root / 'forbidden').exists())
+
     def test_explain_ambiguous_task_references_never_selects_or_falls_back_to_text(self):
         label = 'Private build Ω'
         group = self.cli('space-new', label)

@@ -11,17 +11,8 @@ fn origin(client: &mut Client, task: TaskId) -> io::Result<Target> {
     }
     let target = location.target;
     let status = client.wait(target, 0)?;
-    // A copied GENTRIX_TASK is not proof of origin. Only a child in the
-    // original terminal session may leave it for an independent scope.
-    // SAFETY: getsid(0) queries this process's own kernel session.
-    let sid = unsafe { libc::getsid(0) };
-    if sid <= 0
-        || sid as u32 != status.pid
-        || status.pid == std::process::id()
-        || status.target != target
-        || status.exit.is_some()
-        || status.eof
-    {
+    // Unlike a read, only a child may leave for an independent build scope.
+    if status.pid == std::process::id() || !placements::calling_session(target, &status) {
         return Err(io::Error::other(
             "Build requires a child of the live task's terminal session",
         ));
@@ -112,9 +103,7 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
     }
     let budget = scope::budget(high, max, swap)?;
     config::check_host(false)?;
-    let task = env::var("GENTRIX_TASK")
-        .ok()
-        .and_then(|s| s.strip_prefix("task:")?.parse().ok())
+    let task = placements::inherited_task()
         .ok_or_else(|| io::Error::other("Build must run inside a live Gentrix task"))?;
     let mut client = Client::connect()?;
     if !client.supports("run.memory") {
