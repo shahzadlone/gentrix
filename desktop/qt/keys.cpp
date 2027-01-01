@@ -268,12 +268,14 @@ void KeyTable::install(const QJsonObject &keyboard)
         return;
     reset();
     installed = keyboard;
+    // A modifier can outlive several reloads. Keep the first map until
+    // release so a removed binding cannot become input or a window action.
+    if (capOwner && !beforeReload) beforeReload = direct;
     direct.clear();
     leaves.clear();
     preferred.clear();
     positions.clear();
     keycaps.clear();
-    capOwner.clear();
     displayed = 0;
     entries.clear();
     inspectorEntries.clear();
@@ -399,7 +401,7 @@ void KeyTable::reset()
 {
     timer.stop();
     if (quoting || !panel->isHidden()) hint->setToolTip(terminalGuide);
-    quoting = false;
+    quoting = leaderOrderChanged = false;
     panel->hide();
     owner.clear();
     repeat.clear();
@@ -407,9 +409,26 @@ void KeyTable::reset()
     hint->setAccessibleDescription({});
 }
 
+void KeyTable::layoutChanged()
+{
+    // Keep listening for the final key. Cancelling the leader here would
+    // turn the intended position into ordinary input for the guest.
+    if (pending()) leaderOrderChanged = true;
+    if (!capOwner) return;
+    heldOrderChanged = true;
+    if (displayed) {
+        displayed = 0;
+        legends(positions, {});
+    }
+}
+
 void KeyTable::showModifiers(QWidget *widget, int modifiers)
 {
-    const int visible = keycaps.contains(modifiers) && !pending() ? modifiers : 0;
+    if (!modifiers || widget != capOwner) {
+        beforeReload.reset();
+        heldOrderChanged = false;
+    }
+    const int visible = !heldOrderChanged && !beforeReload && keycaps.contains(modifiers) && !pending() ? modifiers : 0;
     capOwner = modifiers ? widget : nullptr;
     if (displayed == visible)
         return;
@@ -537,7 +556,10 @@ void KeyTable::cancel(QWidget *widget)
 
 bool KeyTable::claims(const QKeyEvent &event) const
 {
-    return !composing(event) && (pending() || direct.contains(physical(event)));
+    if (composing(event)) return false;
+    if (pending()) return true;
+    const auto code = physical(event);
+    return direct.contains(code) || (capOwner && beforeReload && beforeReload->contains(code));
 }
 
 void KeyTable::release(QWidget *widget, const QKeyEvent &event)
@@ -632,10 +654,20 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
         message(scope == Scope::Inspector ? "Not an inspector shortcut · Nothing sent" : "Not a desk shortcut · Nothing sent");
         return Handled;
     }
+    if (!second && beforeReload && capOwner == widget && beforeReload->value(code).command != command) {
+        message("Shortcut changed · Release modifiers and try again · Nothing sent");
+        return Handled;
+    }
     if (!second && command.isEmpty())
         return Pass;
+    const bool staleOrder = second ? leaderOrderChanged : heldOrderChanged && widget == capOwner;
     if (second)
         reset();
+    if (staleOrder && (command.startsWith("tab.") || command.startsWith("task.")) &&
+        (command.back().isDigit() || command.endsWith(".next") || command.endsWith(".previous") || command == "tab.last")) {
+        message("Layout changed · Release and repeat the shortcut · Nothing sent");
+        return Handled;
+    }
     if (command == "leader" || command == "leader.alternate" || command == "terminal.quote") {
         if (command == "terminal.quote" && !writer) {
             message("Send one key requires a focused writer · Nothing sent");

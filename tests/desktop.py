@@ -1986,6 +1986,26 @@ os.write(1, b'\x1b]2;done\x07complete')
         for pane in panes:
             self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_held_position_keys_do_not_follow_replacements_after_peer_parks(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+1"="tab.1"\n"alt+2"="tab.2"\n'
+                           '"alt+3"="task.3"\n"leader 3"="task.3"\n')
+        first = self.cli('open', '--purpose', 'Twin', '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--held-positions', first],
+               cwd=self.root, env=env, timeout=25, check=True)
+        tabs = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual([bool(t.get('hold')) for t in tabs], [False, True, True, False, False])
+        self.assertEqual(self.cli('capture', first), 'beforeafter')
+        self.assertEqual(self.status(first)['grants']['writer']['generation'], '1')
+        for tab in tabs[1:]:
+            pane = tab['root']['pane']
+            self.assertEqual(self.cli('capture', pane), '')
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
+
     def test_tab_keycaps_follow_positions_but_rename_follows_identity(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

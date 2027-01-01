@@ -4093,6 +4093,7 @@ private:
             }
             const bool changed = next != revision;
             if (changed) {
+                fence.keys->layoutChanged();
                 list->settle();
                 if (receipt.operation.isEmpty()) motion->settle();
             }

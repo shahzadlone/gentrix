@@ -215,6 +215,16 @@ static void revealSelectedRow(QTreeWidget *rows, const QList<QPushButton *> &act
     }
 }
 
+// QTest::keyClick with modifiers also sends fresh modifier down/up events.
+// Here the modifier was pressed before the external change and stays down.
+static void whileAltHeld(QWidget *target, Qt::Key key)
+{
+    for (auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+        QKeyEvent event(type, key, Qt::AltModifier, QString(QChar(int(key))));
+        QApplication::sendEvent(target, &event);
+    }
+}
+
 class LiveTest final : public QObject {
     Q_OBJECT
 public:
@@ -2857,6 +2867,64 @@ private slots:
         QTRY_VERIFY(shell->toPlainText().contains("passed"));
     }
 
+    void heldPositions()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1420, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *row = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(row->count(), 1);
+        auto *screen = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *hint = desk->findChild<QLabel *>("keyboardHelp");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(screen, "before");
+        QTRY_VERIFY(screen->toPlainText().contains("before"));
+        // Only the initial tab should claim a writer. Siblings opened by
+        // the peer after attachment remain eligible for a peer park.
+        const auto cli = QCoreApplication::applicationDirPath() + "/gentrix";
+        QStringList siblings;
+        for (int i = 0; i < 4; ++i) {
+            QProcess peer;
+            peer.start(cli, {"open", "--purpose", "Twin", "--", "/bin/cat"});
+            QVERIFY2(peer.waitForFinished(3000) && !peer.exitCode(), peer.readAllStandardError().constData());
+            siblings.append(QString::fromUtf8(peer.readAllStandardOutput()).trimmed());
+        }
+        QTRY_COMPARE(row->count(), 5);
+        const auto park = [&](int i) {
+            QProcess peer;
+            auto *second = qobject_cast<QPushButton *>(row->itemAt(1)->widget());
+            peer.start(cli, {"park", tabId(second), "1", "unlimited"});
+            QVERIFY2(peer.waitForFinished(3000) && !peer.exitCode(), peer.readAllStandardError().constData());
+            QTRY_COMPARE(row->count(), 6 - i);
+        };
+        QTest::keyPress(screen, Qt::Key_Alt);
+        park(2);
+        whileAltHeld(screen, Qt::Key_2);
+        QVERIFY(screen->hasFocus() && hint->text().contains("Layout changed"));
+        whileAltHeld(screen, Qt::Key_3);
+        QVERIFY(screen->hasFocus() && !back->isEnabled());
+        QTest::keyRelease(screen, Qt::Key_Alt);
+        QTest::keyClick(screen, Qt::Key_Space, Qt::ControlModifier);
+        park(3);
+        QTest::keyClick(screen, Qt::Key_3);
+        QVERIFY(hint->text().contains("Layout changed") && screen->hasFocus() && !back->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".held-positions.png", "PNG"));
+        QTest::keyClicks(screen, "after");
+        QTRY_VERIFY(screen->toPlainText().contains("beforeafter"));
+        QTest::keyClick(screen, Qt::Key_2, Qt::AltModifier);
+        QTRY_VERIFY(desk->findChild<QWidget *>(siblings[2])->isAncestorOf(desk->focusWidget()));
+        QTest::keyClick(desk->focusWidget(), Qt::Key_1, Qt::AltModifier);
+        QTRY_VERIFY(screen->hasFocus());
+        QTest::keyClick(screen, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_3);
+        QTRY_VERIFY(desk->findChild<QWidget *>(siblings[3])->isAncestorOf(desk->focusWidget()));
+        back->click();
+        QTRY_VERIFY(screen->hasFocus());
+    }
+
     void tabPositions()
     {
         auto desk = makeDesk({}, false);
@@ -2905,11 +2973,14 @@ private slots:
         QTest::keyClicks(b, "b");
         twice(second);
         QTRY_VERIFY(QApplication::activeModalWidget());
-        auto *dialog = QApplication::activeModalWidget();
+        QPointer<QWidget> dialog = QApplication::activeModalWidget();
         auto *name = dialog->findChild<QLineEdit *>("tabName");
         QVERIFY(name);
         name->setText("Builder");
         dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+        // Finish the modal's posted focus transition before starting a
+        // continuous modifier gesture in the terminal.
+        QTRY_VERIFY(!dialog);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QVERIFY(second->text().startsWith("Builder") && !third->text().contains("Builder"));
@@ -2926,14 +2997,21 @@ private slots:
         QTest::keyPress(b, Qt::Key_Alt);
         QSaveFile profile(QDir::homePath() + "/.config/gentrix/gentrix.toml");
         QVERIFY(profile.open(QIODevice::WriteOnly));
-        QVERIFY(profile.write("schema=1\n[bindings]\n\"ctrl+8\"=\"tab.last\"\n") > 0);
+        QVERIFY(profile.write("schema=1\n[bindings]\n\"ctrl+8\"=\"tab.last\"\n\"alt+3\"=\"tab.1\"\n\"alt+9\"=\"tab.9\"\n") > 0);
         QVERIFY(profile.commit());
         QTRY_VERIFY(second->toolTip().contains("Ctrl+8"));
         QVERIFY(!second->toolTip().contains("Alt+0") && !first->toolTip().contains("Alt+1"));
         const auto cleared = second->grab().toImage();
+        auto *hint = desk->findChild<QLabel *>("keyboardHelp");
+        whileAltHeld(b, Qt::Key_0); // removed; must not become terminal input
+        QVERIFY(hint->text().contains("Shortcut changed"));
+        whileAltHeld(b, Qt::Key_3); // rebound; must not take us to the first tab
+        QVERIFY(b->hasFocus() && hint->text().contains("Shortcut changed"));
+        whileAltHeld(b, Qt::Key_9); // unchanged; normal unavailable feedback
+        QVERIFY(hint->text().contains("Unavailable here"));
         QTest::keyRelease(b, Qt::Key_Alt);
         QCOMPARE(second->grab().toImage(), cleared);
-        first->click();
+        QTest::keyClick(b, Qt::Key_3, Qt::AltModifier);
         QTRY_VERIFY(a->hasFocus());
         QTest::keyClick(a, Qt::Key_8, Qt::ControlModifier);
         QTRY_VERIFY(b->hasFocus());
@@ -30160,6 +30238,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabEditor"});
     if (test.panes.size() == 2 && test.panes.first() == "--tab-pins")
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabPins"});
+    if (test.panes.size() == 2 && test.panes.first() == "--held-positions")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "heldPositions"});
     if (test.panes.size() == 4 && test.panes.first() == "--tab-positions")
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabPositions"});
     if (test.panes.size() == 3 && test.panes.first() == "--changing-drag") {

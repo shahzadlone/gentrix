@@ -8,6 +8,7 @@
 #include <QTimer>
 #include <QWidget>
 #include <functional>
+#include <optional>
 
 class QKeyEvent;
 class QLabel;
@@ -49,6 +50,7 @@ public:
     enum class Scope { Terminal, Inspector, Desk };
     KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke, TabLegends legends);
     void install(const QJsonObject &keyboard);
+    void layoutChanged();
     void setLauncher(bool empty, bool canCreate, bool hostAllowed);
     bool claims(const QKeyEvent &event) const;
     Result press(QWidget *widget, const QKeyEvent &event, Scope scope, bool writer = false);
@@ -78,6 +80,8 @@ private:
         bool applies(Scope scope) const { return enabled && (scope == Scope::Inspector ? inspector : desk); }
     };
     QHash<int, Binding> direct, leaves;
+    std::optional<QHash<int, Binding>> beforeReload;
+    bool heldOrderChanged = false, leaderOrderChanged = false;
     QHash<QString, QString> preferred;
     QJsonObject installed;
     QPointer<QWidget> owner;
