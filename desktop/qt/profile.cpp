@@ -275,7 +275,7 @@ public:
         if (!parent) {
             health->hide();
             auto *device = button("deviceData", "Device data…");
-            device->setToolTip("Check private record sizes or open Saved text without starting a desk");
+            device->setToolTip("Check private record sizes, saved diagnostics or Saved text without starting a desk");
             connect(device, &QPushButton::clicked, this, [this] { inspectDeviceData(this); });
             header->addWidget(device);
         }

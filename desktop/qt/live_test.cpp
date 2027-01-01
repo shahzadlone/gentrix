@@ -11613,6 +11613,85 @@ private slots:
         QTRY_VERIFY(!window);
     }
 
+    void offlineDiagnostics()
+    {
+        auto window = startSettings();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *source = window->findChild<QPlainTextEdit *>("profileSource");
+        QTRY_VERIFY(!source->isReadOnly() && source->toPlainText().contains("schema"));
+        const QString draft = "schema=1\n# private draft\n";
+        source->setPlainText(draft);
+        QApplication::clipboard()->setText("unchanged");
+        window->findChild<QPushButton *>("deviceData")->click();
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *files = modal();
+        QVERIFY(files && files->objectName() == "deviceRecords");
+        QTRY_VERIFY(files->findChild<QPushButton *>("refreshDevice")->isEnabled());
+        auto *open = files->findChild<QPushButton *>("savedDiagnostics");
+        QVERIFY(open && open->isVisible());
+        QTest::keyClick(open, Qt::Key_Space);
+        QPointer<QWidget> dialog = modal();
+        QVERIFY(dialog && dialog->objectName() == "healthInvestigation");
+        auto *path = dialog->findChild<QLineEdit *>("diagnosticFile");
+        auto *check = dialog->findChild<QPushButton *>("checkDiagnostics");
+        auto *detail = dialog->findChild<QPlainTextEdit *>("healthFinding");
+        auto *preview = dialog->findChild<QPushButton *>("healthIssue");
+        QTRY_VERIFY(path->hasFocus());
+        const auto file = QDir::home().filePath("secret folder/gentrix-diagnostics.json");
+        const auto healthy = QDir::home().filePath("healthy.json");
+        path->setText("relative");
+        QVERIFY(!check->isEnabled() && !preview->isEnabled());
+        path->setText(file);
+        QTest::mousePress(check, Qt::LeftButton);
+        path->setText(healthy);
+        path->setText(file);
+        QTest::mouseRelease(check, Qt::LeftButton);
+        QVERIFY(!holdClient(qApp, "diagnostics") && !preview->isEnabled());
+        QTest::keyClick(path, Qt::Key_Return);
+        QVERIFY(holdClient(qApp, "diagnostics") && !check->isEnabled());
+        path->setText(healthy);
+        QTRY_VERIFY(!holdClient(qApp, "diagnostics"));
+        QVERIFY(!preview->isEnabled() && !detail->toPlainText().contains("permissions"));
+        check->click();
+        QTRY_VERIFY(detail->toPlainText().contains("No findings"));
+        QVERIFY(!preview->isEnabled());
+        path->setText(file);
+        QTest::keyClick(path, Qt::Key_Return);
+        QTRY_VERIFY(preview->isEnabled());
+        QVERIFY(detail->toPlainText().contains("permissions"));
+        QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".offline-diagnostics.png", "PNG"));
+        preview->click();
+        auto *issue = modal();
+        QVERIFY(issue && issue->objectName() == "issueDraftReview");
+        const auto body = issue->findChild<QPlainTextEdit *>("issueDraftProof")->toPlainText();
+        QVERIFY(body.contains("storage blocked (access") && !body.contains("secret") && !body.contains("permissions") && !body.contains("private draft"));
+        path->setText(healthy);
+        issue->findChild<QPushButton *>("issueDraftConfirm")->click();
+        QTRY_COMPARE(modal(), dialog.data());
+        QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+        QVERIFY(!preview->isEnabled());
+        path->setText(file + ".missing");
+        check->click();
+        QTRY_VERIFY(detail->toPlainText().contains("Cannot read"));
+        QVERIFY(!preview->isEnabled());
+        path->setText(file);
+        check->click();
+        QTRY_VERIFY(preview->isEnabled());
+        preview->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "issueDraftReview");
+        modal()->findChild<QPushButton *>("issueDraftConfirm")->click();
+        QTRY_COMPARE(QApplication::clipboard()->text(), body);
+        check->click();
+        QVERIFY(!preview->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!dialog && !holdClient(qApp, "diagnostics"));
+        QTest::keyClick(files, Qt::Key_Escape);
+        QCOMPARE(source->toPlainText(), draft);
+        QCOMPARE(QApplication::clipboard()->text(), body);
+    }
+
     void standaloneSettings()
     {
         const auto file = QDir::homePath() + "/.config/gentrix/gentrix.toml";
@@ -26640,6 +26719,8 @@ int main(int argc, char **argv)
     }
     if (test.panes == QStringList{"--retry-profile"} && !qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "retryProfile"});
+    if (test.panes == QStringList{"--offline-diagnostics"})
+        return QTest::qExec(&test, QStringList{app.applicationName(), "offlineDiagnostics"});
     if (test.panes == QStringList{"--standalone-settings"})
         return QTest::qExec(&test, QStringList{app.applicationName(), "standaloneSettings"});
     if (test.panes == QStringList{"--profile"} && !qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME"))

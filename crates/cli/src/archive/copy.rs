@@ -2,10 +2,7 @@
 //! collection. Only a separate approval can publish a new local snapshot.
 use super::*;
 use serde_json::Value;
-use std::{
-    fs::OpenOptions,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
-};
+use std::os::unix::fs::MetadataExt;
 
 const NAME: &str = "gentrix-saved-text.json";
 const LIMIT: u64 = 256 << 10;
@@ -72,28 +69,7 @@ struct Checked {
 }
 
 fn check(path: &str, approval: Option<&str>) -> Result<Checked, Refusal> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(|_| Refusal::Denied)?;
-    let meta = storage(file.metadata())?;
-    // SAFETY: geteuid has no preconditions.
-    if !meta.is_file()
-        || meta.uid() != unsafe { libc::geteuid() }
-        || meta.mode() & 0o077 != 0
-        || meta.nlink() != 1
-    {
-        return Err(Refusal::Denied);
-    }
-    if meta.len() > LIMIT {
-        return Err(Refusal::Exhausted);
-    }
-    let mut body = Vec::with_capacity(meta.len() as usize);
-    storage(file.take(LIMIT + 1).read_to_end(&mut body))?;
-    if body.len() as u64 != meta.len() {
-        return Err(Refusal::Stale);
-    }
+    let (body, meta) = private_copy::read(path, LIMIT)?;
     let mut hash = Sha256::new();
     hash.update(b"gentrix.output.read-copy.v1\0");
     serde_json::to_writer(&mut hash, &(path, meta.dev(), meta.ino()))

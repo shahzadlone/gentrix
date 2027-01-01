@@ -11,12 +11,22 @@ struct Finding {
     issue: String,
 }
 
-pub(super) fn run(limit: u64) -> io::Result<()> {
-    let mut input = Vec::new();
-    io::stdin().take(limit + 1).read_to_end(&mut input)?;
-    if input.len() as u64 > limit {
-        return print_outcome(Outcome::Refused(Refusal::Exhausted));
-    }
+pub(super) fn run(args: &[String], limit: u64) -> io::Result<()> {
+    let input = match args {
+        [] => {
+            let mut body = Vec::new();
+            io::stdin().take(limit + 1).read_to_end(&mut body)?;
+            if body.len() as u64 > limit {
+                return print_outcome(Outcome::Refused(Refusal::Exhausted));
+            }
+            body
+        }
+        [flag, path] if flag == "--file" => match private_copy::read(path, limit) {
+            Ok((body, _)) => body,
+            Err(reason) => return print_outcome(Outcome::Refused(reason)),
+        },
+        _ => return Err(invalid()),
+    };
     match export::report(&input).and_then(investigate) {
         Ok(findings) => print_private(&json!({"findings": findings})),
         Err(reason) => print_outcome(Outcome::Refused(reason)),

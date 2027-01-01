@@ -4152,6 +4152,31 @@ with open('typed', 'wb', buffering=0) as out:
             finally:
                 runtime.stop(self.node)
 
+    def test_standalone_saved_diagnostics_revoke_late_results_and_only_copy_reviewed_text(self):
+        self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
+        healthy = self.cli('health', '--redacted').encode()
+        (self.root / 'state/gentrix/layouts').chmod(0o750)
+        self.cli('saved', failure='StorageBlocked')
+        raw = self.cli('health', '--redacted').encode()
+        self.assertEqual(json.loads(raw)['storageFault'], 'access')
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        folder = self.root / 'secret folder'
+        folder.mkdir(mode=0o700)
+        review = json.loads(self.cli('diagnostics', 'review', folder, data=raw))
+        self.cli('diagnostics', 'save', folder, review['review'], data=raw)
+        original = self.root / 'healthy.json'
+        original.write_bytes(healthy)
+        original.chmod(0o600)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--offline-diagnostics'], cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(Path(review['path']).read_bytes(), raw)
+        self.assertEqual(original.read_bytes(), healthy)
+        self.assertFalse((self.root / '.config/gentrix/gentrix.toml').exists())
+        self.cli('list', failure='cannot connect to gentrix-node')
+
     def test_data_health_pins_diagnostics_and_preserves_input_across_storage_failure(self):
         pane = self.cli('open', '--purpose', 'secret-label', '--', '/bin/sh', '-i')
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')

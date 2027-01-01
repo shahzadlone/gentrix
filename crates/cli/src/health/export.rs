@@ -4,8 +4,10 @@ use serde_json::{Value, json};
 
 pub(crate) fn run(args: &[String]) -> io::Result<()> {
     const LIMIT: u64 = 16 * 1024;
-    if matches!(args, [verb] if verb == "investigate") {
-        return investigate::run(LIMIT);
+    if let [verb, rest @ ..] = args
+        && verb == "investigate"
+    {
+        return investigate::run(rest, LIMIT);
     }
     private_copy::run(
         args,

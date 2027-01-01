@@ -1,4 +1,4 @@
-//! Owner-only publication of one reviewed file. Callers validate their own
+//! Owner-only publication and reading of one file. Callers validate their own
 //! document type and choose a fixed, non-executable file name and domain.
 use super::*;
 use gentrix_local::project;
@@ -38,6 +38,43 @@ pub(super) fn run(
         }
         Err(reason) => print_outcome(Outcome::Refused(reason)),
     }
+}
+
+pub(super) fn read(path: &str, limit: u64) -> Result<(Vec<u8>, fs::Metadata), Refusal> {
+    // Pin the actual inode first. Even a nonblocking open of an arbitrary
+    // device can have side effects; don't open it for I/O just to check.
+    let pinned = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_PATH | libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(|_| Refusal::Denied)?;
+    let meta = pinned.metadata().map_err(|_| Refusal::StorageBlocked)?;
+    // SAFETY: geteuid has no preconditions.
+    if !meta.is_file()
+        || meta.uid() != unsafe { libc::geteuid() }
+        || meta.mode() & 0o077 != 0
+        || meta.nlink() != 1
+    {
+        return Err(Refusal::Denied);
+    }
+    if meta.len() > limit {
+        return Err(Refusal::Exhausted);
+    }
+    let mut file = File::open(project::descriptor(&pinned)).map_err(|_| Refusal::Denied)?;
+    let mut body = Vec::with_capacity(meta.len() as usize);
+    (&mut file)
+        .take(limit + 1)
+        .read_to_end(&mut body)
+        .map_err(|_| Refusal::StorageBlocked)?;
+    let after = file.metadata().map_err(|_| Refusal::StorageBlocked)?;
+    if body.len() as u64 != meta.len()
+        || after.len() != meta.len()
+        || after.ctime() != meta.ctime()
+        || after.ctime_nsec() != meta.ctime_nsec()
+    {
+        return Err(Refusal::Stale);
+    }
+    Ok((body, meta))
 }
 
 pub(super) fn publish(

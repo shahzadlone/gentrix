@@ -695,6 +695,47 @@ os.write(1, b'finished')
         self.assertIsNotNone(self.keeper.poll())
         self.assertFalse((self.root / 'gentrix-diagnostics.json').exists())
 
+    def test_saved_diagnostics_read_one_owner_only_copy_without_fallback_to_stdin(self):
+        pane = self.cli('open', '--purpose', 'secret-name', '--', '/bin/cat')
+        full = self.cli('health').encode()
+        raw = self.cli('health', '--redacted').encode()
+        stop(self.node)
+        stop(self.keeper)
+        path = self.root / 'private report'
+        path.mkdir(mode=0o700)
+        args = ['diagnostics', 'investigate', '--file']
+        def refused(file, why):
+            result = self.cli(*args, file, data=raw, failure=why)
+            self.assertEqual(json.loads(result), {'refused': why.lower()})
+        refused(path, 'Denied')
+        file = path / 'gentrix-diagnostics.json'
+        refused(file, 'Denied')
+        check = json.loads(self.cli('diagnostics', 'review', path, data=raw))
+        self.cli('diagnostics', 'save', path, check['review'], data=raw)
+        self.assertEqual(self.cli(*args, file, data=full), self.cli('diagnostics', 'investigate', data=raw))
+        alias = self.root / 'alias'
+        alias.symlink_to(file)
+        refused(alias, 'Denied')
+        alias.unlink()
+        alias.hardlink_to(file)
+        refused(file, 'Denied')
+        alias.unlink()
+        os.mkfifo(alias, 0o600)
+        refused(alias, 'Denied')
+        file.chmod(0o640)
+        refused(file, 'Denied')
+        file.chmod(0o600)
+        for data in [full, b'', b'broken', b'{"schema":1,' + raw[1:],
+                     json.dumps(dict(json.loads(raw), path=str(file), pane=pane)).encode()]:
+            file.write_bytes(data)
+            refused(file, 'Invalid')
+        file.write_bytes(raw.ljust(16384))
+        self.assertEqual(json.loads(self.cli(*args, file)), {'findings': []})
+        file.write_bytes(raw.ljust(16385))
+        refused(file, 'Exhausted')
+        self.assertEqual(file.read_bytes(), raw.ljust(16385))
+        self.assertEqual(list(path.iterdir()), [file])
+
     def test_offline_diagnostics_bind_report_and_folder_before_private_publication(self):
         self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
         raw = (self.cli('health', '--redacted') + '\n').encode()

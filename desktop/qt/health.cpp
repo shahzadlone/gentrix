@@ -12,6 +12,8 @@
 #include <QComboBox>
 #include <QJsonArray>
 #include <QDialog>
+#include <QFileDialog>
+#include <QLineEdit>
 #include <QFontDatabase>
 #include <QHeaderView>
 #include <QTreeWidget>
@@ -22,6 +24,7 @@
 #include <QShortcut>
 #include <QTabWidget>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace {
 QString counts(const QJsonObject &layout)
@@ -56,6 +59,8 @@ QString comparison(const QString &state)
         return "Different layout · Do not assume the checkpoint covers current changes.";
     return "Checkpoint unavailable · Saved state is unknown, not empty.";
 }
+
+void investigateFile(QWidget *parent);
 
 class DeviceData final : public QDialog {
 public:
@@ -94,6 +99,11 @@ public:
         saved->setAutoDefault(false);
         activation.bind(saved, [this] { manageSavedOutput(this); });
         bar->addWidget(saved);
+        auto *report = new QPushButton("Check saved diagnostics…");
+        report->setObjectName("savedDiagnostics");
+        report->setAutoDefault(false);
+        activation.bind(report, [this] { investigateFile(this); });
+        bar->addWidget(report);
         bar->addStretch();
         auto *close = new QPushButton("Close");
         close->setDefault(true);
@@ -163,12 +173,44 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("healthInvestigation");
-        setWindowTitle("Investigate locally · Redacted diagnostics");
-        resize(650, 410);
+        const bool saved = report.isEmpty();
+        setWindowTitle(saved ? "Check saved diagnostics · Offline" : "Investigate locally · Redacted diagnostics");
+        resize(650, saved ? 485 : 410);
         auto *box = new QVBoxLayout(this);
-        auto *intro = new QLabel("One frozen report. Nothing else is read or sent. Close and refresh Data health for a new observation.");
+        auto *intro = new QLabel(saved ? "Choose a private redacted report you trust. Findings describe only the checked copy, not current conditions. No desk is started and nothing is sent." :
+            "One frozen report. Nothing else is read or sent. Close and refresh Data health for a new observation.");
         intro->setWordWrap(true);
         box->addWidget(intro);
+        if (saved) {
+            auto *source = new QHBoxLayout;
+            path = new QLineEdit;
+            path->setObjectName("diagnosticFile");
+            path->setAccessibleName("Saved redacted report");
+            path->setPlaceholderText("Absolute path to gentrix-diagnostics.json");
+            path->setInputMethodHints(Qt::ImhSensitiveData | Qt::ImhNoPredictiveText);
+            source->addWidget(path, 1);
+            auto *browse = new QPushButton("Browse…");
+            browse->setAutoDefault(false);
+            source->addWidget(browse);
+            connect(browse, &QPushButton::clicked, this, [this] {
+                auto *picker = new QFileDialog(this, "Choose saved diagnostics", QDir::homePath());
+                picker->setAttribute(Qt::WA_DeleteOnClose);
+                picker->setFileMode(QFileDialog::ExistingFile);
+                picker->setSupportedSchemes({"file"});
+                picker->setOption(QFileDialog::ReadOnly);
+                picker->setOption(QFileDialog::DontResolveSymlinks);
+                connect(picker, &QFileDialog::fileSelected, path, &QLineEdit::setText);
+                picker->open();
+            });
+            check = new QPushButton("Check file");
+            check->setObjectName("checkDiagnostics");
+            check->setAutoDefault(false);
+            source->addWidget(check);
+            box->addLayout(source);
+            connect(path, &QLineEdit::textChanged, this, &Investigation::invalidate);
+            connect(path, &QLineEdit::returnPressed, check, &QPushButton::click);
+            activation.bind(check, [this] { investigate({}); });
+        }
         findings->setObjectName("healthFindings");
         findings->setAccessibleName("Finding from this report");
         findings->setEnabled(false);
@@ -177,14 +219,14 @@ public:
         detail->setAccessibleName("Evidence and local checks");
         detail->setTabChangesFocus(true);
         detail->setReadOnly(true);
-        detail->setPlainText("Checking the reviewed report…");
         box->addWidget(detail, 1);
         result->setWordWrap(true);
         result->setObjectName("issueStatus");
         box->addWidget(result);
         auto *bar = new QHBoxLayout;
         auto *close = new QPushButton("Close");
-        close->setDefault(true);
+        close->setAutoDefault(false);
+        close->setDefault(!saved);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         preview->setAutoDefault(false);
         preview->setObjectName("healthIssue");
@@ -196,6 +238,7 @@ public:
         connect(findings, &QComboBox::currentIndexChanged, this, [this] {
             activation.cancel();
             ++selection;
+            if (findings->currentIndex() < 0) return;
             const auto finding = findings->currentData().toJsonObject();
             detail->setPlainText("Observed\n" + finding["evidence"].toString() + "\n\nWhat to check\n" + finding["check"].toString());
             preview->setEnabled(!finding["issue"].toString().isEmpty());
@@ -211,10 +254,47 @@ public:
             });
         });
         open();
-        close->setFocus();
-        fetch(this, {"diagnostics", "investigate"}, [this](const QJsonObject &data) {
+        if (saved) {
+            invalidate();
+            path->setFocus();
+        } else {
+            close->setFocus();
+            investigate(report);
+        }
+    }
+private:
+    void invalidate()
+    {
+        activation.cancel();
+        delete std::exchange(request, nullptr);
+        findings->clear();
+        findings->setEnabled(false);
+        preview->setEnabled(false);
+        result->clear();
+        detail->setPlainText("Use an owner-only file up to 16 KiB from the same client and protocol version. Choose Check file to read it.");
+        check->setEnabled(QDir::isAbsolutePath(path->text()) && !path->text().contains(QChar::Null));
+    }
+
+    void investigate(const QByteArray &report)
+    {
+        QStringList args{"diagnostics", "investigate"};
+        if (path) {
+            invalidate();
+            check->setEnabled(false);
+            args << "--file" << path->text();
+        }
+        detail->setPlainText("Checking the redacted report…");
+        request = new QObject(this);
+        fetch(request, args, [this](const QJsonObject &data) {
+            std::exchange(request, nullptr)->deleteLater();
+            if (check) check->setEnabled(true);
             if (!data["findings"].isArray()) {
-                detail->setPlainText("Could not verify the redacted report. No findings inferred. Close and refresh Data health.");
+                const auto why = data["refused"].toString();
+                detail->setPlainText(!path ? "Could not verify the redacted report. No findings inferred. Close and refresh Data health." :
+                    why == "denied" ? "Cannot read this copy. Use an owner-only regular file you own, not a link." :
+                    why == "exhausted" ? "File exceeds 16 KiB. Choose a redacted report." :
+                    why == "stale" ? "File changed during the read. Check the original copy again." :
+                    "Could not verify a redacted report from this version. No findings inferred.");
                 return;
             }
             const auto list = data["findings"].toArray();
@@ -229,7 +309,9 @@ public:
             findings->setEnabled(true);
         }, report);
     }
-private:
+    QObject *request = nullptr;
+    QLineEdit *path = nullptr;
+    QPushButton *check = nullptr;
     ButtonActivation activation{this};
     quint64 selection = 0;
     QComboBox *findings = new QComboBox;
@@ -237,6 +319,11 @@ private:
     QLabel *result = new QLabel;
     QPushButton *preview = new QPushButton("Preview issue…");
 };
+
+void investigateFile(QWidget *parent)
+{
+    new Investigation(parent, {});
+}
 
 class Health final : public QDialog {
 public:
