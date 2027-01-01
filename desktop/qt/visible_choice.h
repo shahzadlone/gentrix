@@ -8,13 +8,13 @@
 
 // Keep the scope, verification result and any outstanding receipt visible
 // when revealing a choice. This hint belongs to one reading position only.
-inline QLabel *choiceHint(QTreeWidget *rows)
+template<class Rows> QLabel *choiceHint(Rows *rows)
 {
     auto *hint = new QLabel;
     hint->setObjectName("selectionHint");
     hint->setTextFormat(Qt::PlainText);
-    QObject::connect(rows, &QTreeWidget::itemSelectionChanged, hint, &QLabel::clear);
-    QObject::connect(rows, &QTreeWidget::currentItemChanged, hint, &QLabel::clear);
+    QObject::connect(rows, &Rows::itemSelectionChanged, hint, &QLabel::clear);
+    QObject::connect(rows, &Rows::currentItemChanged, hint, &QLabel::clear);
     QObject::connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, hint, &QLabel::clear);
     return hint;
 }
@@ -23,7 +23,7 @@ inline QLabel *choiceHint(QTreeWidget *rows)
 // not follow the selection out of view and back, even if its ID never changes.
 class VisibleChoice final : public QObject {
 public:
-    VisibleChoice(QTreeWidget *rows, ButtonActivation &activation) : rows(rows), activation(activation)
+    VisibleChoice(QAbstractItemView *rows, ButtonActivation &activation) : rows(rows), activation(activation)
     {
         rows->viewport()->installEventFilter(this);
         // A button press can also begin while the choice is offscreen.
@@ -42,9 +42,9 @@ public:
 
     bool review(QLabel *guide)
     {
-        const auto *item = rows->currentItem();
-        if (!item || !item->isSelected() || item->isHidden()) return false;
-        if (!reveal()) return true;
+        const auto current = rows->currentIndex();
+        if (!current.isValid() || !rows->selectionModel()->isSelected(current)) return false;
+        if (!reveal()) return !rows->visualRect(current).isEmpty();
         guide->setText("Selection shown · Check the preview and repeat the action.");
         announce(guide, guide->text());
         return false;
@@ -54,19 +54,19 @@ public:
     {
         if (!offscreen()) return false;
         activation.cancel();
-        rows->scrollToItem(rows->currentItem(), QAbstractItemView::PositionAtCenter);
+        rows->scrollTo(rows->currentIndex(), QAbstractItemView::PositionAtCenter);
         return true;
     }
 
 private:
     bool offscreen() const
     {
-        const auto *item = rows->currentItem();
-        if (!item || !item->isSelected() || item->isHidden()) return false;
-        const auto rect = rows->visualItemRect(item);
+        const auto current = rows->currentIndex();
+        if (!current.isValid() || !rows->selectionModel()->isSelected(current)) return false;
+        const auto rect = rows->visualRect(current);
         // A wide table can scroll horizontally. Its row center on the x
         // axis may never fit, even with the first column fully visible.
-        return rect.isEmpty() || !rows->viewport()->rect().contains(0, rect.center().y());
+        return !rect.isEmpty() && !rows->viewport()->rect().contains(0, rect.center().y());
     }
 
     bool eventFilter(QObject *, QEvent *event) override
@@ -75,6 +75,6 @@ private:
         return false;
     }
 
-    QTreeWidget *const rows;
+    QAbstractItemView *const rows;
     ButtonActivation &activation;
 };

@@ -2,7 +2,8 @@
 #include "confirm_choice.h"
 #include "recovery.h"
 #include "fetch.h"
-#include "list_activation.h"
+#include "tree_place.h"
+#include "visible_choice.h"
 #include "managed_budget.h"
 #include "private_watch.h"
 
@@ -231,8 +232,10 @@ public:
         title->addWidget(reload);
         box->addLayout(title);
         rows->setObjectName("pendingOperations");
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setAccessibleName("Private launch reminders, pending reservations and recent workspace and recovery requests");
         box->addWidget(rows, 1);
+        box->addWidget(hint);
         auto *note = new QLabel(readOnly ?
             "Read-only window. Enter reads the journal without recording a result or retrying the request." :
             "Enter reads the journal without changing it. Inspect receipt can record a confirmed result or offer a separate launch review. Neither retries the request.");
@@ -271,15 +274,14 @@ public:
         box->addLayout(footer);
         rows->installEventFilter(this);
         id->installEventFilter(this);
-        activation.bind(dismiss, [this] { forget(); });
-        activation.bind(finish, [this] { confirmFinish(); });
+        bind(dismiss, [this] { forget(); });
+        bind(finish, [this] { confirmFinish(); });
         connect(close, &QPushButton::clicked, this, &QDialog::accept);
-        connect(reload, &QPushButton::clicked, this, &Operations::load);
-        connect(rows, &QListWidget::currentTextChanged, this, [this] {
-            if (const auto *row = rows->currentItem())
-                id->setText(row->data(Qt::UserRole).toString());
+        activation.bind(reload, [this] { load(); });
+        connect(rows, &QListWidget::itemSelectionChanged, this, [this] {
+            activation.cancel();
+            if (const auto *row = rows->selectedItems().value(0)) id->setText(row->data(Qt::UserRole).toString());
         });
-        connect(rows, &QListWidget::itemSelectionChanged, this, [this] { activation.cancel(); });
         connect(id, &QLineEdit::textChanged, this, [this](const QString &text) {
             // Losing the original row on refresh is not permission to ask a
             // different keeper about the ID still shown in the field.
@@ -287,14 +289,26 @@ public:
             describe();
         });
         connect(id, &QLineEdit::textEdited, rows, [this] { rows->setCurrentRow(-1); });
-        activation.bind(copy, [this] { QApplication::clipboard()->setText(id->text()); });
-        activation.bind(read, [this] { lookup(false); });
-        if (!readOnly) activation.bind(inspect, [this] { lookup(true); });
+        bind(copy, [this] { QApplication::clipboard()->setText(id->text()); });
+        bind(read, [this] { lookup(false); });
+        if (!readOnly) bind(inspect, [this] { lookup(true); });
         open();
-        load();
+        load(true);
     }
 
 private:
+    template<class F> void bind(QPushButton *button, F run)
+    {
+        activation.bind(button, [this, run = std::move(run)] {
+            // An independently entered ID, including a reminder no longer
+            // listed, still refers to the keeper shown in the details.
+            const auto *row = rows->currentItem();
+            if (row && row->isSelected() && !choice.review(hint)) return;
+            hint->clear();
+            run();
+        });
+    }
+
     bool eventFilter(QObject *object, QEvent *event) override
     {
         return activation.filter(object, event, object == id ? read : nullptr);
@@ -313,9 +327,12 @@ private:
         describe();
     }
 
-    void load()
+    void load(bool initial = false)
     {
         busy(true);
+        hint->clear();
+        initialFocus = initial;
+        if (initial) reloadFocus = focusWidget();
         summary->setText("Reading private reminders and reservations…");
         fetch(this, {"reminders"}, [this](const QJsonObject &local) {
             if (blocked)
@@ -328,6 +345,9 @@ private:
 
     void populate(const QJsonObject &local, const QJsonObject &data)
     {
+        const auto place = TreePlace::capture(rows);
+        const auto *selected = rows->currentItem();
+        const auto previous = selected && selected->isSelected() ? selected->data(Qt::UserRole).toString() : QString();
         const bool known = local["reminders"].isArray();
         const bool live = data["pending"].isArray();
         if (known)
@@ -342,7 +362,7 @@ private:
             const auto entry = value.toObject();
             tickets.insert(entry["operation"].toString(), entry);
         }
-        const auto add = [this](const QJsonObject &entry, bool reserved) {
+        const auto add = [this, &previous](const QJsonObject &entry, bool reserved) {
             const auto operation = entry["operation"].toString();
             const auto owner = entry["instance"].toObject();
             if (owners.contains(operation))
@@ -356,8 +376,7 @@ private:
             const QString origin = owner == instance ? "Current keeper" : "Earlier keeper · " + bootComparison(owner, instance);
             auto *row = new QListWidgetItem(operation + "   ·   " + kind + "   ·   " + origin, rows);
             row->setData(Qt::UserRole, operation);
-            if (id->text() == operation)
-                rows->setCurrentItem(row);
+            if (previous == operation && selectedOwner == owner) rows->setCurrentItem(row);
         };
         for (const auto &value : pending)
             add(value.toObject(), true);
@@ -367,7 +386,7 @@ private:
             if (owners.contains(operation)) continue;
             auto *row = new QListWidgetItem(operation + "   ·   " + action + " requested in this window", rows);
             row->setData(Qt::UserRole, operation);
-            if (id->text() == operation) rows->setCurrentItem(row);
+            if (previous == operation && selectedOwner == instance) rows->setCurrentItem(row);
         }
         const auto saved = known ? QString("Private reminders: %1").arg(reminders.size()) :
                                    QString("Private reminders unavailable");
@@ -378,13 +397,14 @@ private:
         summary->setText(saved + "   ·   " + catalog);
         // Local history alone isn't a pending request. Keep the lookup field
         // empty and ready for a pasted operation from a different window.
-        if (id->text().isEmpty() && !owners.isEmpty())
-            rows->setCurrentRow(0);
+        const bool focus = initialFocus && focusWidget() == reloadFocus && QApplication::activeModalWidget() == this;
+        if (initialFocus && id->text().isEmpty() && !owners.isEmpty()) rows->setCurrentRow(0);
         busy(false);
-        if (rows->currentItem())
-            rows->setFocus();
-        else
-            id->setFocus();
+        if (focus) {
+            if (rows->currentItem()) rows->setFocus();
+            else id->setFocus();
+        }
+        place.restore(rows);
     }
 
     void describe()
@@ -585,6 +605,10 @@ private:
     QPushButton *inspect = new QPushButton("Inspect receipt");
     QPushButton *copy = new QPushButton("Copy ID");
     ListActivation activation{this, rows, read};
+    VisibleChoice choice{rows, activation};
+    QLabel *hint = choiceHint(rows);
+    bool initialFocus = false;
+    QWidget *reloadFocus = nullptr;
 };
 } // namespace
 

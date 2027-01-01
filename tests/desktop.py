@@ -305,6 +305,23 @@ class OperationDesk(ReceiptDesk):
     def test_receipt_does_not_take_another_tasks_input(self):
         self.exercise('warm')
 
+    def test_private_reminder_refresh_preserves_the_reading_anchor_and_never_fills_an_empty_lookup(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        args = ('allocate', owner['boot'], owner['keeper'], layout['space'], layout['revision'])
+        reminders = [interrupt_before_dispatch(self, *args) for _ in range(16)]
+        journal = self.cli('journal')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--reminder-reading', reminders[0]['operation'],
+                reminders[-1]['operation'], owner['boot'], owner['keeper']], cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], reminders[1:])
+        self.assertEqual(self.cli('journal'), journal)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.assertEqual(self.cli('capture', pane), '')
+
     def test_disappearing_reminder_keeps_the_earlier_keeper_until_an_explicit_new_choice(self):
         self.cli('open', '--', '/bin/cat')
         layout = json.loads(self.cli('tabs'))['layout']

@@ -24949,6 +24949,97 @@ private slots:
         }
     }
 
+    void reminderReading()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *show = desk->findChild<QPushButton *>("operations");
+        QTRY_VERIFY(show->isEnabled());
+        show->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        auto *rows = dialog->findChild<QListWidget *>("pendingOperations");
+        auto *id = dialog->findChild<QLineEdit *>("operationId");
+        auto *details = dialog->findChild<QPlainTextEdit *>("operationDetails");
+        auto *inspect = dialog->findChild<QPushButton *>("inspectOperation");
+        auto *reload = dialog->findChild<QPushButton *>("refreshOperations");
+        auto *copy = dialog->findChild<QPushButton *>("copyOperation");
+        auto *forget = dialog->findChild<QPushButton *>("dismissReminder");
+        auto *finish = dialog->findChild<QPushButton *>("finishRequest");
+        auto *read = dialog->findChild<QPushButton *>("readOperation");
+        auto *hint = dialog->findChild<QLabel *>("selectionHint");
+        QTRY_VERIFY(rows->count() == 16 && rows->isEnabled() && inspect->isEnabled());
+        QCOMPARE(id->text(), panes[1]);
+        rows->setCurrentRow(15);
+        QCOMPARE(id->text(), panes[2]);
+        rows->scrollToItem(rows->item(5), QAbstractItemView::PositionAtTop);
+        auto *bar = rows->verticalScrollBar();
+        bar->setValue(bar->value() + 6);
+        const auto place = TreePlace::capture(rows);
+        QVERIFY(place.key == rows->item(5)->data(Qt::UserRole) && place.offset > 0);
+        QProcess other;
+        other.start(QCoreApplication::applicationDirPath() + "/gentrix", {"reminders", "dismiss", panes[1], panes[3], panes[4]});
+        QVERIFY(other.waitForFinished(3000) && !other.exitCode());
+        reload->click();
+        QVERIFY(holdClient(qApp, "reminders"));
+        details->setFocus();
+        QTRY_VERIFY(reload->isEnabled() && rows->count() == 15);
+        QVERIFY(details->hasFocus());
+        QCOMPARE(id->text(), panes[2]);
+        QCOMPARE(rows->currentRow(), 14);
+        QCOMPARE(TreePlace::capture(rows).key, place.key);
+        QCOMPARE(TreePlace::capture(rows).offset, place.offset);
+        QApplication::clipboard()->setText("retained");
+        for (auto *button : {copy, read, inspect, forget}) {
+            bar->setValue(0);
+            QVERIFY(!rows->viewport()->rect().intersects(rows->visualItemRect(rows->currentItem())));
+            button->click();
+            QVERIFY(hint->text().contains("Selection shown") && rows->isEnabled());
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+            QCOMPARE(QApplication::clipboard()->text(), "retained");
+            QVERIFY(!holdClient(qApp, "receipt") && !holdClient(qApp, "inspect"));
+            QTest::mousePress(button, Qt::LeftButton);
+            bar->setValue(0);
+            bar->setValue(bar->maximum());
+            QTest::mouseRelease(button, Qt::LeftButton);
+            QVERIFY(rows->isEnabled() && hint->text().isEmpty());
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+            QCOMPARE(QApplication::clipboard()->text(), "retained");
+        }
+        rows->setFocus();
+        bar->setValue(0);
+        QTest::keyClick(rows, Qt::Key_Return);
+        QVERIFY(hint->text().contains("Selection shown") && !holdClient(qApp, "receipt"));
+        QTest::keyClick(rows, Qt::Key_Return);
+        QVERIFY(holdClient(qApp, "receipt") && !holdClient(qApp, "inspect"));
+        QTRY_VERIFY(read->isEnabled() && !finish->isVisible());
+        inspect->click();
+        QTRY_VERIFY(finish->isVisible() && finish->isEnabled());
+        bar->setValue(0);
+        finish->click();
+        QVERIFY(hint->text().contains("Selection shown") && QApplication::activeModalWidget() == dialog);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".reminder-reveal.png", "PNG"));
+        id->setFocus();
+        id->selectAll();
+        QTest::keyClick(id, Qt::Key_Backspace);
+        reload->click();
+        QTRY_VERIFY(reload->isEnabled());
+        QVERIFY(!rows->currentItem() && id->text().isEmpty() && !inspect->isEnabled() && !copy->isEnabled());
+        id->setFocus();
+        QTest::keyClicks(id, panes[2]);
+        reload->click();
+        QTRY_VERIFY(reload->isEnabled());
+        QCOMPARE(id->text(), panes[2]);
+        QVERIFY(!rows->currentItem() && !finish->isVisible());
+        bar->setValue(0);
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), panes[2]);
+        QCOMPARE(bar->value(), 0);
+    }
+
     void operationScope()
     {
         auto desk = makeDesk({}, false);
@@ -27422,6 +27513,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "startingFolder"});
     if ((test.panes.size() == 4 || test.panes.size() == 5) && test.panes.first() == "--finish")
         return QTest::qExec(&test, QStringList{app.applicationName(), "finishRequest"});
+    if (test.panes.size() == 5 && test.panes.first() == "--reminder-reading")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "reminderReading"});
     if (test.panes.size() == 7 && test.panes.first() == "--operation-scope")
         return QTest::qExec(&test, QStringList{app.applicationName(), "operationScope"});
     if (test.panes.size() == 6 && test.panes.first() == "--operations") {
