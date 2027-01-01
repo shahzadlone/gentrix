@@ -10,6 +10,8 @@ enum Until {
     Pane,
     Tab,
     Bytes,
+    Screen,
+    Recent,
 }
 
 impl Until {
@@ -18,9 +20,24 @@ impl Until {
             Self::Exit => "program.exit",
             Self::Drain => "program.wait",
             Self::Pane | Self::Tab => EVENTS.0,
-            Self::Bytes => "output.wait",
+            Self::Bytes | Self::Screen | Self::Recent => "output.wait",
         }
     }
+}
+
+// Only the matching rules are transferable. Never put a pattern or its
+// location in a request; the caller supplies the actual bytes separately.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextOptions {
+    line: bool,
+    physical: bool,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    rows: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -35,11 +52,21 @@ pub(super) struct Wait<'a> {
         skip_serializing_if = "Option::is_none"
     )]
     after: Option<&'a str>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    stdin: Option<TextOptions>,
 }
 
 impl Wait<'_> {
     pub(super) fn method(&self) -> &'static str {
         self.until.method()
+    }
+
+    pub(super) fn needs_pattern(&self) -> bool {
+        matches!(self.until, Until::Screen | Until::Recent)
     }
 
     pub(super) fn args(&self, capability: &str, scope: Pin) -> Result<Vec<String>, Refusal> {
@@ -52,6 +79,7 @@ impl Wait<'_> {
         if self.until.method() != capability
             || self.seconds > MAX_SECONDS
             || (self.until == Until::Bytes) != self.after.is_some()
+            || self.needs_pattern() != self.stdin.is_some()
         {
             return Err(Refusal::Invalid);
         }
@@ -71,7 +99,9 @@ impl Wait<'_> {
         };
         let mut args = match self.until {
             Until::Pane => vec!["wait-close".into(), "--observe".into(), "--pane".into()],
-            Until::Bytes => vec!["wait-output".into(), "--observe".into()],
+            Until::Bytes | Until::Screen | Until::Recent => {
+                vec!["wait-output".into(), "--observe".into()]
+            }
             _ => vec!["wait".into(), "--observe".into()],
         };
         args.extend([format!("task:{id}"), seconds]);
@@ -82,6 +112,22 @@ impl Wait<'_> {
             // The normal byte-wait handler checks the target and canonical
             // counter before sending anything to the output service.
             args.extend(["--after".into(), after.into()]);
+        }
+        if let Some(options) = &self.stdin {
+            args.push("--stdin".into());
+            match (self.until, options.rows) {
+                (Until::Screen, None) => args.push("--screen".into()),
+                (Until::Recent, Some(rows @ 1..=64)) => {
+                    args.extend(["--recent".into(), rows.to_string()])
+                }
+                _ => return Err(Refusal::Invalid),
+            }
+            if options.line {
+                args.push("--line".into());
+            }
+            if options.physical {
+                args.push("--physical".into());
+            }
         }
         args.extend(["--target".into(), serde_json::to_string(&target).unwrap()]);
         Ok(args)
@@ -111,6 +157,7 @@ pub(super) fn example(method: &str, context: &Scope) -> Option<Example> {
         until,
         seconds: 0,
         after: None,
+        stdin: None,
     };
     let capability = until.method();
     let args = wait.args(capability, scope).ok()?;
@@ -135,6 +182,8 @@ pub(super) fn schemas(info: &Description, task: &Value, tab: &Value, choices: &m
         Until::Pane,
         Until::Tab,
         Until::Bytes,
+        Until::Screen,
+        Until::Recent,
     ] {
         let capability = until.method();
         if !info
@@ -149,6 +198,16 @@ pub(super) fn schemas(info: &Description, task: &Value, tab: &Value, choices: &m
         if until == Until::Bytes {
             fields["after"] = json!({"type":"string","description":"Exact resume mark from output.wait for this occupant",
                 "pattern":"^([a-f0-9]{32}:){3}(0|[1-9][0-9]{0,19}):([a-f0-9]{32}:){2}(0|[1-9][0-9]{0,19})$"});
+        }
+        if matches!(until, Until::Screen | Until::Recent) {
+            let mut options = json!({"line":{"type":"boolean"},"physical":{"type":"boolean"}});
+            if until == Until::Recent {
+                options["rows"] = json!({"type":"integer","minimum":1,"maximum":64});
+            }
+            fields["stdin"] = record(options);
+            fields["stdin"]["description"] = json!(
+                "Use observe --file PATH --pattern-stdin. Supply 1–4096 literal UTF-8 bytes on stdin without controls or trailing newline, never in the request."
+            );
         }
         let scope = if until == Until::Tab { tab } else { task };
         choices.push(record(json!({"version":{"const":VERSION},"capability":{"enum":[capability]},"scope":scope,"wait":record(fields)})));

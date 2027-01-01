@@ -441,6 +441,11 @@ impl Observation {
 }
 
 pub(crate) fn read(options: &[String]) -> Result<Observation, Refusal> {
+    // A request file must never be able to redirect stdin on its own.
+    let (options, pattern) = match options {
+        [file, _, flag] if file == "--file" && flag == "--pattern-stdin" => (&options[..2], true),
+        _ => (options, false),
+    };
     let bytes = match options {
         [] => {
             let mut bytes = Vec::new();
@@ -471,6 +476,9 @@ pub(crate) fn read(options: &[String]) -> Result<Observation, Refusal> {
     }
     if req.version != VERSION {
         return Err(Refusal::Unsupported);
+    }
+    if pattern != req.wait.as_ref().is_some_and(wait::Wait::needs_pattern) {
+        return Err(Refusal::Invalid);
     }
     let instance = req.scope.instance();
     if let Some(preview) = req.preview {

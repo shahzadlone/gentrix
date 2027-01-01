@@ -526,6 +526,77 @@ class Events(LocalDesk):
         self.assertEqual(self.status(pane), before)
         self.assertEqual(len(json.loads(self.cli('list'))), 2)
 
+    def test_json_text_wait_requires_explicit_private_input_after_checking_the_entire_pin(self):
+        pane = self.cli('open', '--grid', '16x2', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, 'private  pattern界\r\n--stdin'.encode())
+assert os.read(0, 1) == b'!'
+os.write(1, b'\r\nclosed')
+''')
+        self.cli('wait-output', pane, '3', '--screen', '--stdin')
+        before = self.status(pane)
+        addr = json.loads(self.cli('address', pane))
+        task = dict(id=addr['task'], target=addr['target'])
+        options = dict(line=True, physical=False)
+        screen = dict(until='screen', seconds=0, stdin=options)
+        request = dict(version=1, capability='output.wait', scope=dict(task=task), wait=screen)
+        path = self.root / 'wait request.json'
+        path.touch(mode=0o600)
+        def save(req):
+            path.write_text(json.dumps(req))
+        args = ['observe', '--file', path, '--pattern-stdin']
+        def refuse_without_input(req, reason='Invalid', command=args):
+            save(req)
+            with sp.Popen([BIN / 'gentrix', *command], cwd=self.root, env=self.env, stdin=sp.PIPE,
+                          stdout=sp.PIPE, stderr=sp.PIPE) as reader:
+                try:
+                    self.assertNotEqual(reader.wait(timeout=3), 0)
+                finally:
+                    if reader.poll() is None:
+                        reader.kill()
+                self.assertIn(reason, reader.stderr.read().decode())
+                self.assertEqual(json.load(reader.stdout), {'refused': reason.lower()})
+        refuse_without_input(request, command=args[:-1])
+        refuse_without_input(request, command=['observe', '--pattern-stdin'])
+        self.cli('observe', data=json.dumps(request).encode(), failure='Invalid')
+        for bad in [dict(request, capability='program.exit'), dict(request, scope=dict(host=addr['target']['instance'])),
+                    dict(request, page=dict(waitMs=0, after='x')), dict(request, wait=dict(until='exit', seconds=0), capability='program.exit'),
+                    {k:v for k,v in request.items() if k != 'wait'}]:
+            refuse_without_input(bad)
+        for bad in [dict(screen, stdin=None), dict(screen, stdin=[True, False]), dict(screen, text='secret'),
+                    dict(screen, after='unused'), dict(screen, seconds=86401), dict(screen, stdin=dict(line=True)),
+                    dict(screen, stdin=dict(options, text='secret')), dict(screen, stdin=dict(options, rows=1)),
+                    dict(screen, stdin=dict(options, rows=None)), dict(screen, stdin=dict(options, physical=0)),
+                    dict(screen, until='recent'), *[dict(screen, until='recent', stdin=dict(options, rows=n))
+                                                   for n in (0, 65, -1, '1', None)]]:
+            refuse_without_input(dict(request, wait=bad))
+        for wrong in [dict(addr['target'], occupant='2'), dict(addr['target'], instance=dict(addr['target']['instance'], keeper='b'*32))]:
+            refuse_without_input(dict(request, scope=dict(task=dict(task, target=wrong))), 'Stale')
+        path.chmod(0o640)
+        refuse_without_input(request, 'Denied')
+        path.chmod(0o600)
+        save(request)
+        for data, reason in [(b'', '1..4096'), (b'x'*4097, '1..4096'), (b'word\n', '1..4096'),
+                             (b'\x1b', '1..4096'), (b'\xff', 'UTF-8')]:
+            self.cli(*args, data=data, failure=reason)
+        self.assertEqual(json.loads(self.cli(*args, data=b'x'*4096))['outcome'], 'deadline')
+        self.assertTrue(json.loads(self.cli(*args, data=b'--stdin'))['observed'])
+        pattern = 'private  pattern界'.encode()
+        self.assertFalse(json.loads(self.cli(*args, data=pattern))['observed'])
+        for rows, physical in [(1, False), (64, True)]:
+            save(dict(request, wait=dict(screen, until='recent', stdin=dict(options, rows=rows, physical=physical))))
+            reply = self.cli(*args, data=pattern)
+            self.assertNotIn('private', reply)
+            observed = json.loads(reply)
+            self.assertEqual((observed['observed'], observed['physical'], observed['line']), (not physical, physical, True))
+        self.assertEqual(self.status(pane), before)
+        self.cli('send', pane, data=b'!')
+        self.cli('wait', pane, '3')
+        save(request)
+        self.assertEqual(json.loads(self.cli(*args, data=b'closed'))['outcome'], 'match')
+        self.assertEqual(json.loads(self.cli(*args, data=b'missing'))['outcome'], 'eof')
+
     def test_json_event_pages_never_widen_an_empty_interval_or_lose_their_issuer(self):
         pane = self.cli('open', '--', '/bin/cat')
         other = self.cli('open', '--', '/bin/cat')

@@ -3043,6 +3043,15 @@ with open('gate') as f:
         private = json.loads(self.cli(*args, data=b'last bytes'))
         self.assertEqual((private['observed'], private['until'], private['target'], private['physical'], private['line']),
                          (True, 'recent', leader['target'], True, True))
+        for kind, options in [('screen', dict(line=False, physical=False)), ('recent', dict(line=True, physical=True, rows=13))]:
+            template = self.root / ('read-' + kind)
+            template.chmod(0o600)
+            self.assertEqual(json.loads(template.read_bytes())['wait'], dict(until=kind, seconds=0, stdin=options))
+            replay = json.loads(self.cli('observe', '--file', template, '--pattern-stdin', data=b'last bytes'))
+            self.assertEqual((replay['observed'], replay['until'], replay['target']), (True, kind, leader['target']))
+            self.assertNotIn('last bytes', str(replay))
+            if kind == 'recent':
+                self.assertEqual(replay, private)
         self.cli('park', tab, '1', 'unlimited')
         held, = json.loads(self.cli('parked'))['layout']['tabs']
         fd, end, _ = Layout.review(self, held, held['hold']['operation'], options=['--operation', runtime.OP])

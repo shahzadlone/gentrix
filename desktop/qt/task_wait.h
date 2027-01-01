@@ -110,15 +110,21 @@ public:
         activation.bind(copyRequest, [this] {
             const auto until = condition->currentData().toString();
             const auto method = until == "exit" ? "program.exit" : until == "drain" ? "program.wait" :
-                                until == "bytes" ? "output.wait" : "events.subscribe";
+                                (until == "bytes" || textWait()) ? "output.wait" : "events.subscribe";
             QJsonObject wait{{"until", until}, {"seconds", seconds->value()}};
             if (until == "bytes") wait["after"] = cursor;
+            if (textWait()) {
+                QJsonObject options{{"line", line->isChecked()}, {"physical", physical->isChecked()}};
+                if (until == "recent") options["rows"] = recent->value();
+                wait["stdin"] = options;
+            }
             const QJsonObject scope = until == "tab"
                 ? QJsonObject{{"tab", QJsonObject{{"instance", owner}, {"id", ticket.tab}}}}
                 : QJsonObject{{"task", QJsonObject{{"id", ticket.task}, {"target", ticket.target}}}};
             const QJsonObject read{{"version", 1}, {"capability", method}, {"scope", scope}, {"wait", wait}};
             QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(read).toJson(QJsonDocument::Compact)));
-            announce(result, "Request copied for gentrix observe. Not run.");
+            announce(result, textWait() ? "Request copied without the pattern. Use gentrix observe --file PATH --pattern-stdin."
+                                        : "Request copied for gentrix observe. Not run.");
         });
         activation.bind(copy, [this] {
             auto args = arguments();
@@ -150,7 +156,7 @@ private:
         const auto until = condition->currentData().toString();
         mark->setVisible(until == "bytes");
         match->setVisible(textWait());
-        copyRequest->setEnabled(!textWait() && (until != "bytes" || !cursor.isEmpty()));
+        copyRequest->setEnabled(until != "bytes" || !cursor.isEmpty());
         recent->setVisible(until == "recent");
         if (textWait()) {
             const auto text = literal->text();
@@ -159,7 +165,7 @@ private:
             });
             start->setEnabled(!text.isEmpty() && !invalid);
             copy->setEnabled(true);
-            explanation->setText("Checks the current frame first. A quick redraw can hide a match. Matching text does not prove success. Copy command omits the pattern.");
+            explanation->setText("A quick redraw can hide a match. Matching text does not prove success. Neither copy includes the pattern. For JSON use gentrix observe --file PATH --pattern-stdin.");
             result->setText(invalid ? "Use up to 4096 UTF-8 bytes without controls or a trailing newline." :
                 "Read-only. The pattern goes to the local client on stdin, not the task or clipboard.");
             return;
