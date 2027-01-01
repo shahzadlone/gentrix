@@ -14,6 +14,7 @@ mod gents_link;
 mod gents_move;
 mod guide;
 mod health;
+mod import_json;
 mod map;
 mod output;
 mod placements;
@@ -88,6 +89,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (both accept --instance BOOT KEEPER)\n\
   gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
   gentrix project-discover PATH [--review NAME PIN] [--instance BOOT KEEPER]  (direct child checkout markers only)\n\
+  gentrix project-import FILE [--review ROW PIN [--locate DIRECTORY]] [--instance BOOT KEEPER]  (local .code-workspace folders only)\n\
   gentrix files PROJECT_ID [--instance BOOT KEEPER]  (directory request on stdin; {} for root)\n\
   gentrix files-find PROJECT_ID [--instance BOOT KEEPER]  (query and hidden on stdin; file names only)\n\
   gentrix files-check PROJECT_ID [--instance BOOT KEEPER]  (path and version on stdin; metadata only)\n\
@@ -500,6 +502,7 @@ fn run() -> io::Result<()> {
             | "checkout"
             | "project-review"
             | "project-discover"
+            | "project-import"
             | "project-repair"
             | "project-add"
             | "processes"
@@ -966,6 +969,9 @@ fn run() -> io::Result<()> {
         ("project-repair", args) if expected.is_some() => projects::repair(&mut client, args)?,
         ("project-discover", [path, options @ ..]) => {
             projects::discover::run(&mut client, path, options)?
+        }
+        ("project-import", [path, options @ ..]) => {
+            projects::workspace::run(&mut client, path, options)?
         }
         ("project-add", [path, review, options @ ..]) => {
             projects::add(&mut client, path, review, options)?

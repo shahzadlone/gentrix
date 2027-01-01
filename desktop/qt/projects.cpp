@@ -82,9 +82,9 @@ struct Reply {
     QString refusal;
 };
 
-// Both sources offer a directory, never permission to register or launch it.
+// Each source offers a directory, never permission to register or launch it.
 // A changed selection or covering dialog also invalidates an in-flight review.
-class RootPicker final : public QDialog {
+class RootPicker : public QDialog {
 public:
     explicit RootPicker(QWidget *parent) : QDialog(parent)
     {
@@ -113,6 +113,193 @@ public:
     QPushButton *review = button("", "Review as project…");
     ListActivation activation{this, rows, review};
     quint64 choice = 0;
+};
+
+class WorkspacePicker final : public RootPicker {
+public:
+    WorkspacePicker(QDialog *parent, const QStringList &guard, QString &lastFile,
+                    std::function<void(const QJsonObject &, const QString &)> offer)
+        : RootPicker(parent), guard(guard)
+    {
+        setObjectName("workspaceImport");
+        setWindowTitle("Add project · Import workspace folders");
+        resize(820, 490);
+        auto *box = new QVBoxLayout(this);
+        box->addWidget(note("Preview local folders in a .code-workspace file. Tasks, extensions and settings are ignored. "
+                            "Review one folder at a time. Saving is separate."));
+        auto *bar = new QHBoxLayout;
+        file->setObjectName("workspaceFile");
+        file->setAccessibleName("Workspace file");
+        file->setPlaceholderText("Absolute path to a .code-workspace file");
+        file->setText(lastFile);
+        auto *browse = button("workspaceBrowse", "Browse…");
+        bar->addWidget(file, 1);
+        bar->addWidget(browse);
+        bar->addWidget(load);
+        box->addLayout(bar);
+        box->addWidget(summary);
+        rows->setObjectName("workspaceRows");
+        rows->setAccessibleName("Workspace folders in source order");
+        rows->setHeaderLabels({"Row", "Workspace name", "State", "Original path", "Resolved folder"});
+        box->addWidget(rows, 1);
+        box->addWidget(detail);
+        replacement->setObjectName("workspaceLocate");
+        replacement->setAccessibleName("Replacement for this missing folder");
+        replacement->setPlaceholderText("Enter the absolute path of an existing local folder");
+        box->addWidget(replacement);
+        status->setObjectName("workspaceStatus");
+        box->addWidget(status);
+        auto *actions = new QHBoxLayout;
+        actions->addStretch();
+        auto *close = button("workspaceCancel", "Cancel");
+        review->setObjectName("workspaceReview");
+        actions->addWidget(close);
+        actions->addWidget(review);
+        box->addLayout(actions);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        activation.bind(browse, [this] {
+            auto *pick = new QFileDialog(this, "Select workspace file", QDir::homePath(), "Code workspace (*.code-workspace)");
+            pick->setAttribute(Qt::WA_DeleteOnClose);
+            pick->setFileMode(QFileDialog::ExistingFile);
+            pick->setOption(QFileDialog::ReadOnly);
+            pick->setOption(QFileDialog::DontResolveSymlinks);
+            connect(pick, &QFileDialog::fileSelected, file, &QLineEdit::setText);
+            pick->open();
+        });
+        file->installEventFilter(this);
+        replacement->installEventFilter(this);
+        connect(file, &QLineEdit::textChanged, this, &WorkspacePicker::reset);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &WorkspacePicker::describe);
+        connect(rows, &QTreeWidget::currentItemChanged, this, &WorkspacePicker::describe);
+        connect(replacement, &QLineEdit::textChanged, this, [this] {
+            changed();
+            review->setEnabled(!pending && selected()["state"] == "missing" && replacement->text().startsWith('/') &&
+                               !replacement->text().contains(QChar::Null));
+        });
+        activation.bind(load, [this, &lastFile] {
+            reset();
+            lastFile = file->text();
+            load->setEnabled(false);
+            status->setText("Checking the file and local folder identities…");
+            pending = new QObject(this);
+            fetch(pending, QStringList{"project-import", file->text()} + this->guard, [this](const QJsonObject &data) {
+                pending->deleteLater();
+                pending = nullptr;
+                if (!isVisible()) return;
+                load->setEnabled(true);
+                if (components(data["source"].toString()) != components(file->text()) || !data["folders"].isArray()) {
+                    status->setText(data["refused"] == "exhausted" ? "Choose a file up to 256 KiB with at most 128 folders." :
+                        data["refused"] == "unsupported" ? "Remote workspaces are not local folder lists." :
+                        "No verified preview. Check the file, path, unique JSON keys and original desk.");
+                    return;
+                }
+                QStringList ignored;
+                for (const auto &v : data["ignored"].toArray()) ignored << visibleMessage(v.toString());
+                if (data["other"].toInt()) ignored << QString("%1 other").arg(data["other"].toInt());
+                summary->setText("Relative to: " + visibleMessage(data["base"].toString()) +
+                    (ignored.isEmpty() ? QString() : "\nIgnored fields: " + ignored.join(", ")));
+                for (const auto &v : data["folders"].toArray()) {
+                    const auto row = v.toObject();
+                    auto *item = new QTreeWidgetItem(rows, {QString::number(row["row"].toInt()), visibleMessage(row["alias"].toString()),
+                        row["state"].toString() + (row["external"].toBool() ? " · external" : ""),
+                        visibleMessage(row["path"].toString()), visibleMessage(row["root"].toString())});
+                    item->setData(0, Qt::UserRole, row);
+                }
+                rows->setCurrentItem(nullptr);
+                status->setText(rows->topLevelItemCount() ? "Select a folder. A workspace name is not the saved project name." : "No folders listed.");
+                if (rows->topLevelItemCount() && QApplication::activeModalWidget() == this && (file->hasFocus() || load->hasFocus()))
+                    rows->setFocus();
+            });
+        });
+        activation.bind(review, [this, parent, offer = std::move(offer)] {
+            const auto row = selected();
+            const auto pin = row["pin"].toString();
+            if (pin.isEmpty() || pending) return;
+            QStringList args{"project-import", file->text(), "--review", QString::number(row["row"].toInt()), pin};
+            const bool locate = row["state"] == "missing";
+            if (locate) args << "--locate" << replacement->text();
+            review->setEnabled(false);
+            status->setText("Rechecking the workspace and selected folder…");
+            pending = new QObject(this);
+            fetch(pending, args + this->guard, [this, parent, row, locate, offer, visit = choice](const QJsonObject &data) {
+                pending->deleteLater();
+                pending = nullptr;
+                if (!isVisible()) return;
+                if (visit != choice || QApplication::activeModalWidget() != this) {
+                    describe();
+                    status->setText("Review interrupted. Select the intended folder again.");
+                    return;
+                }
+                const auto source = data["source"].toString();
+                if (!source.startsWith('/') || !data["existing"].isNull() || (locate ? components(source) != components(replacement->text()) :
+                    data["root"] != row["root"])) {
+                    status->setText(data["refused"] == "conflict" ? "Already saved or in conflict. Check Projects." :
+                        "File or folder not verified. Preview the file again or check the replacement path.");
+                    return;
+                }
+                const auto provenance = "Workspace: " + visibleMessage(file->text()) + "\nOriginal path: " + visibleMessage(row["path"].toString());
+                if (acceptLayer(this, parent) && visit == choice) offer(data, provenance);
+            });
+        });
+        reset();
+        open();
+        file->setFocus();
+    }
+
+private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == file || object == replacement)
+            return activation.filter(object, event, object == file ? load : review) || QDialog::eventFilter(object, event);
+        return RootPicker::eventFilter(object, event);
+    }
+
+    QJsonObject selected() const
+    {
+        auto *item = rows->currentItem();
+        return item && item->isSelected() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
+    }
+
+    void reset()
+    {
+        changed();
+        delete std::exchange(pending, nullptr);
+        rows->clear();
+        summary->clear();
+        detail->clear();
+        replacement->clear();
+        replacement->hide();
+        review->setEnabled(false);
+        load->setEnabled(file->text().startsWith('/') && !file->text().contains(QChar::Null));
+        status->setText("Choose Preview file to check this workspace. Nothing saved.");
+    }
+
+    void describe()
+    {
+        const auto row = selected();
+        const auto state = row["state"].toString();
+        replacement->clear();
+        replacement->setVisible(state == "missing");
+        review->setEnabled(!pending && state == "new" && !row["pin"].toString().isEmpty());
+        const auto root = row["root"].toString();
+        QString text;
+        if (!root.isEmpty()) text = "Project: " + visibleMessage(root == "/" ? root : root.section('/', -1)) + " · " + visibleMessage(root);
+        if (row["ignored"].toInt()) text += QString(" · %1 folder fields ignored").arg(row["ignored"].toInt());
+        detail->setText(text);
+        if (row.isEmpty()) status->setText("Select a folder to review.");
+        else if (state == "new") status->setText("Review this folder before saving. No setup will run.");
+        else if (state == "missing") status->setText("Missing folder. Enter a replacement to review it separately. The file will not change.");
+        else if (state == "duplicate") status->setText(QString("Same directory as row %1. Choose that row.").arg(row["duplicate"].toInt()));
+        else if (state == "saved") status->setText("Already saved · " + row["existing"].toString());
+        else if (state == "conflict") status->setText("Saved identity or path in conflict. Check Projects.");
+        else status->setText("Not a supported, available local directory. No folder selected for import.");
+    }
+
+    const QStringList guard;
+    QLineEdit *file = new QLineEdit, *replacement = new QLineEdit;
+    QLabel *summary = note({}), *detail = note({}), *status = note({});
+    QPushButton *load = button("workspacePreview", "Preview file");
+    QObject *pending = nullptr;
 };
 
 class ProjectsDialog final : public QDialog {
@@ -172,6 +359,7 @@ public:
         auto *browse = button("projectBrowse", "Browse…");
         input->addWidget(browse);
         input->addWidget(discover);
+        input->addWidget(importFile);
         input->addWidget(review);
         discover->setToolTip("Check direct child folders for a .git directory or file. No Git commands or setup.");
         fields->addLayout(input);
@@ -233,6 +421,19 @@ public:
         connect(path, &QLineEdit::textChanged, this, &ProjectsDialog::invalidateReview);
         activation.bind(review, [this] { reviewPath(); });
         activation.bind(discover, [this] { findCheckouts(); });
+        activation.bind(importFile, [this] {
+            invalidateReview();
+            auto *picker = new WorkspacePicker(this, guard, lastWorkspace, [this](const QJsonObject &data, const QString &origin) {
+                const auto source = data["source"].toString();
+                path->setText(source);
+                presentReview(source, data, {});
+                if (save->isEnabled()) {
+                    preview->appendPlainText(origin);
+                    preview->setFocus();
+                }
+            });
+            connect(path, &QLineEdit::textChanged, picker, [picker] { if (picker->isVisible()) picker->reject(); });
+        });
         activation.bind(save, [this] { adopt(); });
         connect(list, &QTreeWidget::currentItemChanged, this, &ProjectsDialog::selectionChanged);
         activation.bind(launch, [this, openShell = std::move(openShell)] {
@@ -725,6 +926,7 @@ private:
         save->setText(moving ? "Update path" : "Save project");
         repair->hide();
         discover->setVisible(!moving);
+        importFile->setVisible(!moving && writable);
         launch->setEnabled(false);
         save->setEnabled(false);
         pages->setCurrentIndex(adding ? 1 : 0);
@@ -1093,6 +1295,8 @@ private:
     QPushButton *add = button("projectAdd", "Add project");
     QPushButton *repair = button("projectRepair", "Repair path…");
     QPushButton *discover = button("projectDiscover", "Find checkouts…");
+    QPushButton *importFile = button("projectImport", "Import workspace…");
+    QString lastWorkspace;
     QPushButton *review = button("projectReview", "Review");
     QPushButton *save = button("projectSave", "Save project");
     QPushButton *checkout = button("projectCheckout", "Inspect checkout…");

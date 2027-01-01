@@ -21363,6 +21363,108 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
     }
 
+    void importWorkspace()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1270, 725);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *projects = desk->findChild<QPushButton *>("projects");
+        QTRY_VERIFY(projects->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        projects->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "projectsDialog");
+        auto *dialog = modal();
+        auto *add = dialog->findChild<QPushButton *>("projectAdd");
+        auto *importFile = dialog->findChild<QPushButton *>("projectImport");
+        auto *save = dialog->findChild<QPushButton *>("projectSave");
+        auto *path = dialog->findChild<QLineEdit *>("projectPath");
+        auto *list = dialog->findChild<QTreeWidget *>("projectList");
+        QTRY_COMPARE(list->topLevelItemCount(), 1);
+        add->click();
+        path->setText("unfinished");
+        for (int pass = 0; pass <= 3; ++pass) {
+            QTest::keyClick(importFile, Qt::Key_Space);
+            auto *picker = modal();
+            QVERIFY(picker && picker->objectName() == "workspaceImport");
+            auto *file = picker->findChild<QLineEdit *>("workspaceFile");
+            auto *rows = picker->findChild<QTreeWidget *>("workspaceRows");
+            auto *choose = picker->findChild<QPushButton *>("workspaceReview");
+            auto *locate = picker->findChild<QLineEdit *>("workspaceLocate");
+            auto *state = picker->findChild<QLabel *>("workspaceStatus");
+            QVERIFY(!save->isEnabled() && !choose->isEnabled() && !rows->topLevelItemCount());
+            if (pass == 0) file->setText(panes[2]);
+            QCOMPARE(file->text(), panes[2]);
+            QTest::keyClick(file, Qt::Key_Return);
+            QTRY_COMPARE(rows->topLevelItemCount(), 6);
+            QVERIFY(rows->selectedItems().isEmpty() && !choose->isEnabled());
+            QTest::keyClick(rows, Qt::Key_Home);
+            QVERIFY(!choose->isEnabled() && state->text().contains("Already saved"));
+            QTest::keyClick(rows, Qt::Key_Down);
+            QVERIFY(choose->isEnabled() && rows->currentItem()->text(1) == "API");
+            if (pass == 0) {
+                QTest::keyPress(rows, Qt::Key_Return);
+                QTest::keyClick(rows, Qt::Key_Down);
+                QVERIFY(!choose->isEnabled() && state->text().contains("row 2"));
+                QTest::keyClick(rows, Qt::Key_Up);
+                QTest::keyRelease(rows, Qt::Key_Return);
+                QVERIFY(!holdClient(qApp, "project-import"));
+                choose->click();
+                QVERIFY(holdClient(qApp, "project-import"));
+                QTest::keyClick(rows, Qt::Key_Down);
+                QTRY_VERIFY(state->text().contains("interrupted"));
+                file->setText(panes[2] + ".new");
+                QVERIFY(!rows->topLevelItemCount() && !choose->isEnabled());
+                QTest::keyClick(file, Qt::Key_Escape);
+                QTRY_COMPARE(modal(), dialog);
+                QCOMPARE(path->text(), "unfinished");
+                QVERIFY(!save->isEnabled());
+            } else if (pass == 1) {
+                QTest::keyClick(rows, Qt::Key_Return);
+                QTRY_COMPARE(modal(), dialog);
+                QVERIFY(path->text().endsWith("/local") && save->isEnabled());
+                QCOMPARE(list->topLevelItemCount(), 1);
+            } else if (pass == 2) {
+                rows->setCurrentItem(rows->topLevelItem(3));
+                QVERIFY(locate->isVisible() && !choose->isEnabled());
+                locate->setText("relative");
+                QVERIFY(!choose->isEnabled());
+                locate->setText(panes[3]);
+                QVERIFY(choose->isEnabled());
+                locate->setFocus();
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(picker->grab().save(capture + ".workspace.png", "PNG"));
+                QTest::keyClick(locate, Qt::Key_Return);
+                QTRY_COMPARE(modal(), dialog);
+                QCOMPARE(path->text(), panes[3]);
+                QVERIFY(save->isEnabled());
+                QVERIFY(dialog->findChild<QPlainTextEdit *>("projectPreview")->toPlainText().contains("Original path: missing"));
+                QCOMPARE(list->topLevelItemCount(), 1);
+                QTest::keyClick(save, Qt::Key_Space);
+                QTRY_COMPARE(list->topLevelItemCount(), 2);
+                QCOMPARE(list->currentItem()->text(1), panes[3]);
+                add->click();
+            } else {
+                rows->setCurrentItem(rows->topLevelItem(5));
+                QVERIFY(!choose->isEnabled() && state->text().contains("Already saved"));
+                QTest::keyClick(rows, Qt::Key_Escape);
+                QTRY_COMPARE(modal(), dialog);
+                QTest::keyClick(dialog, Qt::Key_Escape);
+                QTRY_VERIFY(add->isEnabled() && add->isVisible());
+            }
+        }
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void discoverProjects()
     {
         auto desk = makeDesk({}, false);
@@ -25654,6 +25756,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "registeredWorktrees"});
     if (test.panes.size() == 5 && test.panes.first() == "--repair-project")
         return QTest::qExec(&test, QStringList{app.applicationName(), "repairProject"});
+    if (test.panes.size() == 4 && test.panes.first() == "--workspace-import")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "importWorkspace"});
     if (test.panes.size() == 3 && test.panes.first() == "--discover-projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "discoverProjects"});
     if (test.panes.size() == 2 && test.panes.first() == "--projects")

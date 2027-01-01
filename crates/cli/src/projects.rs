@@ -1,4 +1,5 @@
 pub(super) mod discover;
+pub(super) mod workspace;
 use super::*;
 use gentrix_local::project;
 use serde::Serializer;

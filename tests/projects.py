@@ -1327,6 +1327,149 @@ class Projects(LocalDesk):
         (repo / '.git').chmod(0o777)
         self.cli('checkout', root_id, failure='Denied')
 
+    def test_workspace_preview_discloses_locations_not_settings_and_never_runs_setup(self):
+        original = self.layout()
+        base, other = self.root / 'teams', self.root / 'outside'
+        local = base / 'one'
+        local.mkdir(parents=True)
+        other.mkdir()
+        (base / 'alias').symlink_to(local)
+        (self.root / 'link').symlink_to(base)
+        workspace = base / 'team.code-workspace'
+        workspace.write_text('\ufeff' + r'''// two real folders, two aliases
+        {"folders": [
+          {"path": "one", "name": "Dev // \"test\" /* α */", "extra": "private-marker",},
+          {"path":"alias"}, {"path":"../outside"},
+          {"path": "''' + str(other) + '''"},
+          {"path":"gone"}, {"uri":"ssh://private-marker", "path":"one"},
+          {"path":"$HOME"}, {"path":"C:/Users"}, {"path":"~"},
+          {"path":"a/${workspaceFolder}"}, {"path":"bad\\u202e"}, 42, // malformed
+        ], /* setup is ignored */ "settings": {"token":"private-marker"},
+        "tasks":{"command":"touch setup-ran"},"launch":{}, "extensions": [],
+        "private-marker":"never-return-this", /* ok */ }''')
+        args = ('project-import', 'link/team.code-workspace')
+        raw = self.cli(*args)
+        for secret in ['private-marker', 'never-return-this', 'touch setup-ran']:
+            self.assertNotIn(secret, raw)
+        data = json.loads(raw)
+        self.assertEqual((data['base'], data['source']), (str(base), str(self.root / args[1])))
+        self.assertEqual((data['ignored'], data['other']), (['settings', 'tasks', 'launch', 'extensions'], 1))
+        rows = data['folders']
+        self.assertEqual([r['state'] for r in rows], ['new', 'duplicate', 'new', 'duplicate', 'missing'] + ['unsupported'] * 7)
+        self.assertEqual((rows[0]['alias'], rows[0]['root'], rows[0]['ignored']), ('Dev // "test" /* α */', str(local), 1))
+        self.assertEqual([r['external'] for r in rows[:4]], [False, False, True, True])
+        self.assertEqual([r['duplicate'] for r in rows[:4]], [None, 1, None, 3])
+        self.assertTrue(all(r['pin'] is None for r in rows[5:]))
+        self.assertEqual(self.projects(), [])
+        review = json.loads(self.cli(*args, '--review', '3', rows[2]['pin']))
+        self.assertEqual(review, self.review(base / '../outside'))
+        saved = self.cli('project-add', review['source'], review['review'])
+        self.cli(*args, '--review', '3', rows[2]['pin'], failure='Stale')
+        self.assertEqual([(r['state'], r['existing']) for r in json.loads(self.cli(*args))['folders'][2:4]],
+                         [('saved', saved)] * 2)
+        other.rename(self.root / 'old')
+        other.mkdir()
+        self.assertEqual(json.loads(self.cli(*args))['folders'][2]['state'], 'conflict')
+        self.assertFalse((self.root / 'setup-ran').exists())
+        self.assertEqual(self.layout(), original)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_workspace_review_binds_row_file_keeper_missing_state_and_physical_folder(self):
+        doc = self.root / 'pair.code-workspace'
+        one, two, absent = [self.root / d for d in ['a', 'b', 'gone']]
+        one.mkdir()
+        two.mkdir()
+        doc.write_text('{"folders":[{"path":"a"},{"path":"b"},{"path":"gone"}]}')
+        args = ('project-import', doc)
+        def pins():
+            return [r['pin'] for r in json.loads(self.cli(*args))['folders']]
+        def verify(n, pin, *extra, failure='Stale'):
+            return self.cli(*args, '--review', str(n), pin, *extra, failure=failure)
+        p, q, missing = pins()
+        verify(1, q)
+        verify(4, p)
+        verify(1, p, '--locate', two, failure='Invalid')
+        verify(3, missing)
+        verify(3, missing, '--locate', 'a', failure='Invalid')
+        fixed = json.loads(verify(3, missing, '--locate', one, failure=None))
+        self.assertEqual(fixed, self.review(one))
+        absent.mkdir()
+        verify(3, missing, '--locate', one)
+        absent.rmdir()
+        doc.rename(self.root / 'original')
+        doc.write_bytes((self.root / 'original').read_bytes())
+        verify(1, p)
+        p, q, missing = pins()
+        doc.write_text(doc.read_text() + '// settings changed')
+        verify(2, q)
+        p, q, missing = pins()
+        one.rename(self.root / 'moved')
+        one.mkdir()
+        verify(1, p)
+        self.cli('project-add', one, fixed['review'], failure='Stale')
+        self.add(two)
+        verify(3, missing, '--locate', two, failure='Conflict')
+        p = pins()[0]
+        self.restart(cold=True)
+        verify(1, p)
+        self.assertEqual([r['root'] for r in self.projects()], [str(two)])
+
+    def test_workspace_parser_fails_closed_without_partial_results(self):
+        doc = self.root / 'broken.code-workspace'
+        for text in ['{"folders": [ , ]}', '{"folders":[{"path":"."},,]}', '{"folders":[] /*',
+                     '{"folders": [], "settings":{,}}', '{"folders":[{"path":"x","p\\u0061th":"y"}]}',
+                     '{"folders":[],"folders":[]}', '{"folders":[],"settings":{"a":1/*comment*/2}}',
+                     '{"folders":"."}', '[]', '{"folders":[],"a":"private-marker}']:
+            doc.write_text(text)
+            self.cli('project-import', doc, failure='Invalid')
+        doc.write_bytes(b'{"folders":[]} // \xff')
+        self.cli('project-import', doc, failure='Invalid')
+        doc.write_text('{"folders":[{"path":"."}],"remoteAuthority":"remote"}')
+        self.cli('project-import', doc, failure='Unsupported')
+        doc.write_text(json.dumps({'folders': [{'path': '.'}] * 129}))
+        self.cli('project-import', doc, failure='Exhausted')
+        doc.write_text(json.dumps({'folders': [{'path': '.'}] * 128}).ljust(256 << 10))
+        rows = json.loads(self.cli('project-import', doc))['folders']
+        self.assertEqual((len(rows), rows[-1]['duplicate']), (128, 1))
+        doc.write_text(doc.read_text() + ' ')
+        self.cli('project-import', doc, failure='Exhausted')
+        doc.unlink()
+        os.mkfifo(doc)
+        self.cli('project-import', doc, failure='Denied')
+        doc.unlink()
+        target = self.root / 'raw.json'
+        target.write_text('{"folders":[]}')
+        self.cli('project-import', target, failure='Invalid')
+        doc.symlink_to(target)
+        self.assertNotEqual(self.invoke('project-import', doc).returncode, 0)
+        self.assertEqual(self.projects(), [])
+
+    def test_workspace_native_preview_relocate_cancel_and_save_keep_terminal_input(self):
+        root = self.root / 'team'
+        (root / 'saved').mkdir(parents=True)
+        (root / 'local').mkdir()
+        replacement = self.root / 'renamed'
+        replacement.mkdir()
+        self.add(root / 'saved')
+        doc = root / 'team.code-workspace'
+        doc.write_text(json.dumps({'folders': [{'path':'saved'}, {'path':'local','name':'API'},
+            {'path':'./local'}, {'path':'missing'}, {'uri':'private-remote'}, {'path':'../renamed'}],
+            'settings': {'password':'not-for-preview'}, 'tasks': {'command':'touch setup-ran'}}))
+        before = doc.read_bytes()
+        origin = self.cli('open', '--', '/bin/cat')
+        layout = self.layout()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--workspace-import', origin, doc, replacement],
+               env=env, cwd=self.root, timeout=30, check=True)
+        self.assertEqual({p['root'] for p in self.projects()}, {str(root / 'saved'), str(replacement)})
+        self.assertEqual(doc.read_bytes(), before)
+        self.assertFalse((self.root / 'setup-ran').exists())
+        self.assertEqual(self.layout(), layout)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
     def test_discovery_reads_only_direct_markers_and_pins_the_review_not_the_name(self):
         base = self.root / 'collections'
         base.mkdir()
