@@ -8566,6 +8566,7 @@ private slots:
             QCOMPARE(wrapped.at(1).toObject()["anchorPanes"].toInt(), 2);
             QCOMPARE(wrapped.at(1).toObject()["incomingPanes"].toInt(), 1);
             QVERIFY(wrapped.at(1).toObject()["weights"].isNull());
+            QVERIFY(wrapped.at(1).toObject()["visibleDivider"].isNull());
             QCOMPARE(wrapped.at(2).toObject()["fork"].toString(), "3");
             QVERIFY(tree->toPlainText().contains("Divider 4 · 3 panes · 1 on incoming side"));
             QCOMPARE(root["target"].toObject(), pin.target);
@@ -8585,6 +8586,8 @@ private slots:
             QVERIFY(entries.at(1).toObject()["panes"].toArray().first().toObject()["view"].toObject()["controls"].isNull());
             if (reader) {
                 QCOMPARE(root["viewers"].toArray(), QJsonArray{number});
+                QVERIFY(split["visibleDivider"].isNull() && above["visibleDivider"].isNull());
+                QVERIFY(!tree->toPlainText().contains("Now · "));
                 const auto rightWeights = split["weights"].toObject(), topWeights = above["weights"].toObject();
                 QCOMPARE(rightWeights["anchor"].toInt(), across[0]);
                 QCOMPARE(rightWeights["incoming"].toInt(), across[1]);
@@ -8604,11 +8607,40 @@ private slots:
                 QCOMPARE(QApplication::clipboard()->text(), "unchanged");
             } else {
                 QVERIFY(root["viewers"].toArray().isEmpty());
+                auto *left = owner->findChild<QWidget *>(pin.pane());
+                auto *bottom = owner->findChild<QWidget *>(panes[2]);
+                auto *column = qobject_cast<QSplitter *>(bottom->parentWidget());
+                QVERIFY(column && column->widget(1) == bottom);
+                const auto columns = split["visibleDivider"].toObject(), rows = above["visibleDivider"].toObject();
+                QCOMPARE(columns["left"].toObject()["pixels"].toInt(), left->width());
+                QCOMPARE(columns["right"].toObject()["pixels"].toInt(), column->width());
+                QCOMPARE(columns["left"].toObject()["minimum"].toInt(), left->minimumWidth());
+                QCOMPARE(rows["top"].toObject()["pixels"].toInt(), column->widget(0)->height());
+                QCOMPARE(rows["bottom"].toObject()["pixels"].toInt(), bottom->height());
+                QVERIFY(rows["top"].toObject()["minimum"].toInt() > 0);
+                QVERIFY(tree->toPlainText().contains(QString("Now · left %1 px (min %2)").arg(left->width()).arg(left->minimumWidth())));
+                QVERIFY(tree->toPlainText().contains(QString("Now · top %1 px").arg(column->widget(0)->height())));
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(window->grab().save(capture + ".divider-pixels.png", "PNG"));
                 const auto weights = above["weights"].toObject();
                 QVERIFY(!weights.isEmpty() && qAbs(weights["anchor"].toInt() - weights["incoming"].toInt()) <= 1);
                 QApplication::clipboard()->setText("closing");
                 copy->click();
                 QVERIFY(receipt->text().startsWith("Checking"));
+                // A new floor alone invalidates the snapshot, even when no
+                // pane rectangle or underlying keeper revision has changed.
+                const auto before = left->geometry();
+                left->setMinimumWidth(left->minimumWidth() + 1);
+                QCOMPARE(left->geometry(), before);
+                QTRY_VERIFY(!copy->isEnabled() && receipt->text().contains("Nothing copied"));
+                QCOMPARE(left->geometry(), before);
+                QTest::keyClick(window, Qt::Key_Escape);
+                QTRY_COMPARE(modal(), methods);
+                map->click();
+                QTRY_VERIFY(modal() && modal()->objectName() == "operationWindowMap");
+                window = modal();
+                window->findChild<QPushButton *>("copyWindowMap")->click();
+                QVERIFY(window->findChild<QLabel *>("windowReceipt")->text().startsWith("Checking"));
             }
             QTest::keyClick(window, Qt::Key_Escape);
             QTRY_COMPARE(modal(), methods);
@@ -8632,6 +8664,8 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(other.get()));
         QTRY_VERIFY(other->findChild<QWidget *>(pin.pane()));
         QTRY_VERIFY(other->findChild<QWidget *>(pin.pane())->findChild<QPlainTextEdit *>()->toPlainText().contains("private-draft"));
+        auto *otherLeft = other->findChild<QWidget *>(pin.pane());
+        otherLeft->setMinimumWidth(otherLeft->width() - 20);
         inspect(other.get(), second);
         QVERIFY(first["window"] != second["window"]);
         QCOMPARE(first["layoutRevision"], second["layoutRevision"]);

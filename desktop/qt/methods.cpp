@@ -80,6 +80,15 @@ QString mapSummary(const QJsonObject &data, int &current)
                         text += QString(" · %1% on this side when docked").arg(share);
                     }
                     text += '\n';
+                    const auto visible = pane["visibleDivider"].toObject();
+                    if (!visible.isEmpty()) {
+                        const auto span = [&visible](const QString &side) {
+                            const auto branch = visible[side].toObject();
+                            return QString("%1 %2 px (min %3)").arg(side).arg(branch["pixels"].toInt()).arg(branch["minimum"].toInt());
+                        };
+                        const bool columns = visible.contains("left");
+                        text += "      Now · " + span(columns ? "left" : "top") + " · " + span(columns ? "right" : "bottom") + '\n';
+                    }
                 }
                 text += "      task:" + pane["task"].toString() + '\n';
                 if (!view.isEmpty()) {

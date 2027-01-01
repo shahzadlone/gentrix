@@ -17,6 +17,16 @@
 #include <QVBoxLayout>
 #include <utility>
 
+std::pair<int, int> dividerMinimums(const QSplitter *split)
+{
+    const auto minimum = [split](int index) {
+        auto *child = split->widget(index);
+        const auto size = child->minimumSizeHint().expandedTo(child->minimumSize());
+        return split->orientation() == Qt::Horizontal ? size.width() : size.height();
+    };
+    return {minimum(0), minimum(1)};
+}
+
 namespace {
 QString ratio(int first, int span)
 {
@@ -129,16 +139,6 @@ public:
     }
 
 private:
-    static std::pair<int, int> minimums(QSplitter *split)
-    {
-        const auto minimum = [split](int index) {
-            auto *child = split->widget(index);
-            const auto size = child->minimumSizeHint().expandedTo(child->minimumSize());
-            return split->orientation() == Qt::Horizontal ? size.width() : size.height();
-        };
-        return {minimum(0), minimum(1)};
-    }
-
     static QWidget *visibleChild(QSplitter *split)
     {
         return split->widget(split->widget(0)->isHidden() ? 1 : 0);
@@ -160,7 +160,7 @@ private:
             selector->addItem("Divider " + fork + " · " + caption, fork);
         }
         original.append({split, split->sizes()});
-        limits.append(minimums(split));
+        limits.append(dividerMinimums(split));
         captions.append(caption);
         capture(split->widget(0), path + (columns ? "Left › " : "Top › "), initial);
         capture(split->widget(1), path + (columns ? "Right › " : "Bottom › "), initial);
@@ -172,7 +172,7 @@ private:
         for (qsizetype i = 0; i < original.size(); ++i) {
             const auto &entry = original[i];
             if (!entry.split || entry.split->count() != 2 || !entry.split->handle(1)->isVisible() ||
-                entry.split->sizes() != entry.sizes || minimums(entry.split) != limits[i]) {
+                entry.split->sizes() != entry.sizes || dividerMinimums(entry.split) != limits[i]) {
                 stale = true;
                 note->setText("Pane sizes changed. Close and review again. No divider was moved.");
                 apply->setEnabled(false);

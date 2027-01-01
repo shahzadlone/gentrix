@@ -3,6 +3,10 @@
 #include <QPointer>
 #include <QSplitter>
 #include <functional>
+#include <utility>
+
+// Physical left/right or top/bottom, independent of incoming side.
+std::pair<int, int> dividerMinimums(const QSplitter *split);
 
 struct DividerSize {
     QPointer<QSplitter> split;

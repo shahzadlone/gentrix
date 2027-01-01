@@ -420,6 +420,21 @@ public:
         return QJsonObject{{"anchor", sizes[0]}, {"incoming", sizes[1]}};
     }
 
+    QJsonValue visibleDivider(const QString &fork) const
+    {
+        const auto *split = dividers.value(fork);
+        // A hidden branch can have both a saved weight and a nonzero Qt
+        // geometry. Neither is evidence of a currently usable divider.
+        if (!split || !split->handle(1)->isVisible()) return QJsonValue::Null;
+        const auto [first, second] = dividerMinimums(split);
+        const bool columns = split->orientation() == Qt::Horizontal;
+        const auto span = [split, columns](int index, int minimum) {
+            const auto *branch = split->widget(index);
+            return QJsonObject{{"pixels", columns ? branch->width() : branch->height()}, {"minimum", minimum}};
+        };
+        return QJsonObject{{columns ? "left" : "top", span(0, first)}, {columns ? "right" : "bottom", span(1, second)}};
+    }
+
     QJsonObject tabProjection() const
     {
         return {{"zoomed", explicitZoom}, {"compact", compact}, {"selectedPane", current}};
@@ -2433,6 +2448,7 @@ private:
                     member["anchorPanes"] = extent.anchor.count;
                     member["incomingPanes"] = extent.incoming.count;
                     member["weights"] = page ? page->dividerWeights(fork) : QJsonValue::Null;
+                    member["visibleDivider"] = page ? page->visibleDivider(fork) : QJsonValue::Null;
                 }
                 members.append(member);
             };
