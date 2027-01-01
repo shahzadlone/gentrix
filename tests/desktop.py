@@ -1495,7 +1495,7 @@ red, green, blue, clear = (bytes.fromhex(c) for c in ('f34f6aff', '41d69dff', '3
 def grid(title, a, b, c):
     rgba = (a*2 + b*2)*2 + (c*2 + clear*2)*2
     os.write(1, b'\x1b[2;5H\x1b_Ga=T,f=32,s=4,v=4,i=7,p=1,c=16,r=4,C=1,q=2;' +
-             b64encode(rgba) + b'\x1b\\\x1b[H' + title)
+             b64encode(rgba) + b'\x1b\\\x1b[6;24H\x1b_Ga=p,i=7,p=2,c=1,r=1,C=1,q=2;\x1b\\\x1b[H' + title)
 os.write(1, b'\x1b[2;5H\x1b_Ga=T,f=100,i=7,p=1,c=16,r=4,C=1,q=2;' + ORIGINAL +
          b'\x1b\\\x1b[HOriginal color grid')
 assert os.read(gate, 1) == b'a'

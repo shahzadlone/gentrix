@@ -13,7 +13,7 @@ use gentrix_protocol::{
 use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 16;
+const GX_ABI: u32 = 17;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -80,6 +80,7 @@ pub struct GxFrame {
     canonical_echo: bool,
     images: *const GxImage,
     image_count: usize,
+    image_revision: u64,
     cell_width: u16,
     cell_height: u16,
     images_omitted: bool,
@@ -91,6 +92,7 @@ pub struct GxView {
     screen: Option<Arc<Grid>>,
     rows: Vec<GxRow>,
     images: Vec<GxImage>,
+    image_revision: u64,
     reason: String,
     mode: u32,
     observer: bool,
@@ -109,11 +111,45 @@ impl GxView {
             screen: None,
             rows: Vec::new(),
             images: Vec::new(),
+            image_revision: 0,
             reason: String::new(),
             mode: GX_VIEW,
             observer: false,
             uncertain: false,
         }
+    }
+
+    fn project_images(&mut self, screen: &Grid) {
+        // Both cuts are live here. Reuse keeps the Arc (and all borrowed
+        // pixels) alive. Never ask Qt to compare an expired pointer: it may
+        // have skipped any number of deliveries while holding Review.
+        let previous = self.screen.as_ref().and_then(|s| s.images.as_ref());
+        if previous.map(Arc::as_ptr) == screen.images.as_ref().map(Arc::as_ptr) {
+            return;
+        }
+        self.image_revision += 1;
+        self.images.clear();
+        let Some(ImageUpdate::Draw(scene)) = screen.images.as_deref() else {
+            return;
+        };
+        self.images.extend(scene.placements.iter().map(|p| {
+            let s = &scene.sources[usize::from(p.source)];
+            GxImage {
+                pixels: s.pixels.as_ptr(),
+                width: s.width,
+                height: s.height,
+                channels: u32::from(s.channels),
+                x: p.x,
+                y: p.y,
+                w: p.w,
+                h: p.h,
+                sx: p.sx,
+                sy: p.sy,
+                sw: p.sw,
+                sh: p.sh,
+                layer: p.layer,
+            }
+        }));
     }
 
     fn take(&mut self) -> Option<GxFrame> {
@@ -131,27 +167,7 @@ impl GxView {
                 changed: row.changed.0,
                 wrapped: row.wrapped,
             }));
-            self.images.clear();
-            if let Some(ImageUpdate::Draw(scene)) = screen.images.as_deref() {
-                self.images.extend(scene.placements.iter().map(|p| {
-                    let s = &scene.sources[usize::from(p.source)];
-                    GxImage {
-                        pixels: s.pixels.as_ptr(),
-                        width: s.width,
-                        height: s.height,
-                        channels: u32::from(s.channels),
-                        x: p.x,
-                        y: p.y,
-                        w: p.w,
-                        h: p.h,
-                        sx: p.sx,
-                        sy: p.sy,
-                        sw: p.sw,
-                        sh: p.sh,
-                        layer: p.layer,
-                    }
-                }));
-            }
+            self.project_images(&screen);
             self.screen = Some(screen);
         }
         if let Some(reason) = update.reason {
@@ -193,6 +209,7 @@ impl GxView {
             canonical_echo: screen.is_some_and(|s| s.canonical_echo),
             images: self.images.as_ptr(),
             image_count: self.images.len(),
+            image_revision: self.image_revision,
             cell_width,
             cell_height,
             images_omitted,

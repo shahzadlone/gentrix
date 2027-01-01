@@ -895,7 +895,11 @@ private:
             message = QString("Cached frame %1 · ").arg(*trail.displayed) + trail.firstShown() + " · " + message;
         if (imagesOmitted) message += " · Terminal images omitted (display limit)";
         reason->setText(message);
-        setAccessibleDescription(status->text() + ". " + reason->text());
+        auto description = status->text() + ". " + reason->text();
+        if (!images.empty())
+            description += images.count() == 1 ? ". 1 inline image placement"
+                                               : QString(". %1 inline image placements").arg(images.count());
+        setAccessibleDescription(description);
     }
 
     void updateMode()
@@ -1077,17 +1081,17 @@ private:
             }
             // An image-only change has no dirty blocks. A grid resize also
             // moves the clip boundary, even if the placements did not change.
+            const auto oldCount = images.count();
             if (frame.image_count || !images.empty()) {
                 if (images.project(frame) || reset || shownColumns != frame.cols)
                     viewport()->update();
             }
-            if (imagesOmitted != frame.images_omitted) {
+            shown = frame.frame;
+            trail.display(frame.frame);
+            if (oldCount != images.count() || imagesOmitted != frame.images_omitted || cachedScreen()) {
                 imagesOmitted = frame.images_omitted;
                 setHint(hint);
             }
-            shown = frame.frame;
-            trail.display(frame.frame);
-            if (cachedScreen()) setHint(hint);
             shownColumns = frame.cols;
             shownRows = int(frame.count);
             shownCursor = {frame.cursor_utf16, frame.cursor_y};

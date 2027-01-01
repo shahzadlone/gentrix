@@ -29,7 +29,9 @@ with open('delivered', 'wb', buffering=0) as record:
     while True:
         data = os.read(0, 256)
         record.write(data)
-        os.write(1, '\x1b]2;⠋ Build & Test: final verification across two terminals\x07'.encode() + data)
+        layer = (b'\x1b_Ga=T,f=24,s=1,v=1,i=7,c=1,r=1,C=1,q=2;809q\x1b\\' if data == b'a'
+                 else b'\x1b_Ga=d,d=I,i=7,q=2;\x1b\\')
+        os.write(1, '\x1b]2;⠋ Build & Test: final verification across two terminals\x07'.encode() + data + layer)
 ''')
         other = self.cli('split', source, 'right', '1', '--', '/bin/cat')
         self.cli('wait-output', source, '3', '--screen', 'ready')
@@ -1019,6 +1021,10 @@ def reader(binary, journey, source, tab=None, other=None):
             type_keys(screen, ['a'])
             wait_for(lambda: (button, 'name') in events.drain(), 'reported title change on original tab object')
             wait_for(lambda: 'readya' in read_node(bus, original).text, 'first PTY echo')
+            def description():
+                return prop(read_node(bus, original).obj, 'Accessible', 'Description')
+            wait_for(lambda: '1 inline image placement' in description(), 'inline image on the original terminal')
+            assert 'inline image' not in read_node(bus, original).text
             active = key('F6', button)
             assert active.name == 'App · Build & Test: final verification across two terminals · ' + tab[:6], active.name
             detail = prop(active.obj, 'Accessible', 'Description')
@@ -1085,6 +1091,7 @@ def reader(binary, journey, source, tab=None, other=None):
             key('Escape', original)
             type_keys(screen, ['b'])
             wait_for(lambda: 'readyab' in read_node(bus, original).text, 'returned PTY echo')
+            wait_for(lambda: 'inline image' not in description(), 'removed image on the original terminal')
 
 
 if __name__ == '__main__':

@@ -15,20 +15,25 @@ class InlineImages {
         uint8_t layer = 0;
     };
     QList<Placement> placements;
+    uint64_t revision = 0;
 
 public:
     bool empty() const { return placements.isEmpty(); }
+    qsizetype count() const { return placements.size(); }
 
     bool project(const GxFrame &frame)
     {
+        if (revision == frame.image_revision)
+            return false;
+        revision = frame.image_revision;
         const auto count = qsizetype(frame.image_count);
         bool changed = placements.size() != count;
         placements.resize(count);
         for (qsizetype i = 0; i < count; ++i) {
             const auto &src = frame.images[i];
             auto &item = placements[i];
-            // Pointers identify shared sources only *within* this take. Keep
-            // one owned copy per distinct raster; reuse it on text-only deltas.
+            // Pointers identify shared sources only *within* this take.
+            // Keep one owned copy per distinct raster for the displayed cut.
             qsizetype first = 0;
             while (frame.images[first].pixels != src.pixels)
                 ++first;

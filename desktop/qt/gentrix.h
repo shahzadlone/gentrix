@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 16, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6,
+enum { GX_ABI = 17, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6,
        GX_SELECTED = 7, GX_TEMP_VIEW = 8, GX_TEMP_WRITER = 9, GX_COLD_VIEW = 10, GX_COLD_IDLE = 11 };
 enum { GX_CLEAR = 1, GX_PURGE = 2, GX_RESET = 3, GX_CLEAR_ABOVE = 4 };
 typedef struct GxView GxView;
@@ -61,6 +61,7 @@ typedef struct {
     bool canonical_echo;
     const GxImage *images;
     size_t image_count;
+    uint64_t image_revision; // per handle, stable on reuse even across skipped presentations
     uint16_t cell_width, cell_height;
     bool images_omitted;
 } GxFrame;

@@ -326,19 +326,25 @@ fn coalescing_preserves_borrow_and_independent_reason_changes() {
             layer: 2,
         }],
     })));
+    let mut reused = screen(1);
+    Arc::get_mut(&mut reused).unwrap().images = initial.images.clone();
     mailbox.publish(Some(initial), Some((GX_VIEW, "busy".into())));
+    let original = take(&mut view);
+    assert_ne!(original.image_revision, 0);
+    mailbox.publish(Some(reused), None);
     let first = take(&mut view);
     assert_eq!(first.image_count, 1);
+    assert_eq!(first.image_revision, original.image_revision);
     assert!(!readable(&view));
     assert!(!send(&mut view, b"x"));
-    mailbox.publish(Some(screen(1)), None);
     mailbox.publish(Some(screen(2)), None);
+    mailbox.publish(Some(screen(3)), None);
     mailbox.publish(None, Some((GX_ERROR, "offline".into())));
     // SAFETY: no further take or close since first. Publishing, including a
     // terminal transition, must not free either borrowed buffer.
     unsafe {
         let row = &*first.rows;
-        assert_eq!(slice::from_raw_parts(row.text, row.len), b"row 0");
+        assert_eq!(slice::from_raw_parts(row.text, row.len), b"row 1");
         let image = &*first.images;
         assert_eq!(slice::from_raw_parts(image.pixels, 3), &[210, 120, 85]);
         assert_eq!((image.x, image.w, image.h), (16, 24, 16));
@@ -349,12 +355,13 @@ fn coalescing_preserves_borrow_and_independent_reason_changes() {
     }
     assert!(readable(&view));
     let last = take(&mut view);
-    assert_eq!((last.frame, last.state), (2, GX_ERROR));
+    assert_eq!((last.frame, last.state), (3, GX_ERROR));
     assert_eq!(last.image_count, 0);
+    assert_ne!(last.image_revision, first.image_revision);
     // SAFETY: last is the current frame on the live handle.
     unsafe {
         let row = &*last.rows;
-        assert_eq!(slice::from_raw_parts(row.text, row.len), b"row 2");
+        assert_eq!(slice::from_raw_parts(row.text, row.len), b"row 3");
         assert_eq!(
             slice::from_raw_parts(last.reason, last.reason_len),
             b"offline"

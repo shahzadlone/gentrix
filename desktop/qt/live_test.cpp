@@ -9488,6 +9488,7 @@ private slots:
         auto *hint = desk->findChild<QLabel *>("hint");
         QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
         QTRY_COMPARE(screen->document()->firstBlock().text(), "Original color grid");
+        QVERIFY(screen->accessibleDescription().contains("1 inline image placement"));
         screen->setFocus();
 
         // Sample quadrant interiors of a 16x4-cell image at (4,1). The ASCII
@@ -9530,15 +9531,19 @@ private slots:
         advance.close();
         QTRY_VERIFY(hint->text().contains("New output"));
         QCOMPARE(screen->document()->firstBlock().text(), "Original color grid");
+        QVERIFY(screen->accessibleDescription().contains("1 inline image placement"));
         checkGrid(red, green, blue);
 
         QTest::keyClick(screen, Qt::Key_Escape);
         QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
         QTRY_COMPARE(screen->document()->firstBlock().text(), "Replaced color grid");
+        QVERIFY(screen->accessibleDescription().contains("2 inline image placements"));
         checkGrid(green, blue, red);
         QTest::keyClicks(screen, "!");
         QTRY_COMPARE(screen->document()->firstBlock().text(), "Over limit on images");
         QVERIFY(hint->text().contains("images omitted"));
+        QVERIFY(screen->accessibleDescription().contains("images omitted"));
+        QVERIFY(!screen->accessibleDescription().contains("placement"));
         checkGrid({}, {}, {});
         QVERIFY(advance.open(QIODevice::WriteOnly | QIODevice::Unbuffered));
         QCOMPARE(advance.write("b"), 1);
@@ -9546,6 +9551,7 @@ private slots:
         QTRY_COMPARE(screen->document()->firstBlock().text(), "Cleared color grid");
         checkGrid({}, {}, {});
         QVERIFY(!hint->text().contains("images omitted"));
+        QVERIFY(!screen->accessibleDescription().contains("image"));
     }
 
     void terminalMaintenance()
