@@ -38,7 +38,7 @@ constexpr const char *backgrounds[] = {"Matrix", "Aurora", "Constellation", "Rip
 
 class MotionSample final : public QWidget {
 public:
-    enum Kind { Cursor, Space, Park, Recover, End };
+    enum Kind { Cursor, Space, Park, Recover, End, Balance };
 
     MotionSample(QWidget *parent, DeskScene *scene) : QWidget(parent), scene(scene)
     {
@@ -80,6 +80,8 @@ public:
             playSpaceEntry(clock, subtle);
         } else if (kind == End) {
             playRemoval(clock, subtle);
+        } else if (kind == Balance) {
+            DividerShape::play(clock, subtle);
         } else {
             shape.regions = subtle ? QList<QRectF>{} : panes;
             shape.play(clock, subtle, kind == Recover, kind == Recover ? 1. : 0.);
@@ -145,6 +147,12 @@ private:
                 paintSpaceEntry(p, row, ink, clock.currentValue().toDouble(), scene->effectiveMotion() == "Subtle", isRightToLeft());
             return;
         }
+        if (kind == Balance) {
+            const auto phase = !after ? 0. : playing ? clock.currentValue().toDouble() : 1.;
+            balance.paint(p, colors, phase, playing && scene->effectiveMotion() == "Subtle");
+            label({170, 9, 86, 64}, !after ? "Before" : playing ? "Balance" : "After", false);
+            return;
+        }
         if (kind == End) {
             label({170, 9, 86, 64}, after ? "Ended" : "Parked", false);
             const auto phase = !after ? 0. : playing ? clock.currentValue().toDouble() : 1.;
@@ -204,6 +212,9 @@ private:
     QVariantAnimation clock{this};
     const QList<QRectF> panes{{0, 0, .56, 1}, {.56, 0, .44, 1}};
     ShelfShape shape{{10, 9, 152, 64}, {170, 43, 86, 30}, {}};
+    const DividerShape balance{{{{10, 9, 48, 64}, {10, 9, 76, 64}, false},
+                                {{58, 9, 104, 44}, {86, 9, 76, 32}, true},
+                                {{58, 53, 104, 20}, {86, 41, 76, 32}, false}}, {}, {}};
 };
 
 // Draw an isolated example, never a view of a user's shell. The scene and
@@ -230,6 +241,7 @@ public:
         case MotionSample::Park: setAccessibleDescription("Left: one split tab. Right: both panes parked together."); break;
         case MotionSample::Recover: setAccessibleDescription("Left: a parked tab. Right: both panes restored together."); break;
         case MotionSample::End: setAccessibleDescription("Left: a parked tab. Right: its layout has ended. No jobs are signaled."); break;
+        case MotionSample::Balance: setAccessibleDescription("Left: three uneven tiles. Right: both dividers centered. No terminals resize."); break;
         }
     }
 
@@ -441,7 +453,7 @@ public:
         auto *example = new QComboBox;
         example->setObjectName("motionExample");
         example->setAccessibleName("Motion example");
-        example->addItems({"Cursor", "Enter space", "Park tab", "Recover tab", "End tab"});
+        example->addItems({"Cursor", "Enter space", "Park tab", "Recover tab", "End tab", "Balance splits"});
         connect(example, &QComboBox::currentIndexChanged, sample, &Sample::choose);
         actions->addWidget(example);
         action("sampleLeft", "←", "Move left or show before", [this] { sample->advance(-1); });

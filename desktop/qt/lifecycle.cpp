@@ -221,6 +221,36 @@ bool ShelfMotion::eventFilter(QObject *object, QEvent *event)
     return false;
 }
 
+void DividerShape::play(QVariantAnimation &clock, bool subtle)
+{
+    clock.setDuration(subtle ? 95 : 360);
+    clock.setStartValue(0.);
+    clock.setEndValue(1.);
+    clock.setEasingCurve(subtle ? QEasingCurve::Linear : QEasingCurve::InOutCubic);
+    clock.start();
+}
+
+void DividerShape::paint(QPainter &p, const QPalette &colors, double phase, bool subtle) const
+{
+    p.save();
+    if (subtle) {
+        p.setOpacity(.5 + .5 * phase);
+        phase = 1.;
+    }
+    const auto point = [phase](QPointF a, QPointF b) { return a + (b - a) * phase; };
+    for (const auto &tile : tiles) {
+        const QRectF cell(point(tile.before.topLeft(), tile.after.topLeft()),
+                          point(tile.before.bottomRight(), tile.after.bottomRight()));
+        if (cell.width() > 2 && cell.height() > 2)
+            p.fillRect(cell.adjusted(1, 1, -1, -1), tile.active ? colors.link() : colors.shadow());
+    }
+    if (!beforeLine.isNull()) {
+        p.setPen(QPen(colors.linkVisited().color(), 2));
+        p.drawLine(point(beforeLine.p1(), afterLine.p1()), point(beforeLine.p2(), afterLine.p2()));
+    }
+    p.restore();
+}
+
 void playRemoval(QVariantAnimation &clock, bool subtle)
 {
     clock.setDuration(subtle ? 95 : 260);

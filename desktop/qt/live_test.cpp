@@ -5225,6 +5225,16 @@ private slots:
         const auto afterFit = candidate->text(2);
         QVERIFY(afterFit != pixels());
         if (!capture.isEmpty()) QVERIFY(preview->grab().save(capture + ".divider-impact.png", "PNG"));
+        auto *play = preview->findChild<QPushButton *>("dividerReplay");
+        auto *clock = preview->findChild<QVariantAnimation *>("dividerTransition");
+        QVERIFY(play && play->isEnabled() && clock);
+        play->click();
+        QCOMPARE(clock->state(), QAbstractAnimation::Running);
+        clock->pause();
+        clock->setCurrentTime(clock->duration() / 2);
+        QCOMPARE(branch->sizes(), beforeBalance);
+        QCOMPARE(candidate->text(1), pixels());
+        QCOMPARE(candidate->text(2), afterFit);
         // Holding a selection after seeing the preview suspends the listed fit.
         screen->setTextCursor(screen->document()->find("winch"));
         QTRY_VERIFY(paneDividerGrant(leaf).isEmpty());
@@ -5232,6 +5242,8 @@ private slots:
         applyBalance->click();
         QVERIFY(!applyBalance->isEnabled());
         QVERIFY(preview->findChild<QLabel *>("dividerStatus")->text().contains("Automatic fitting changed"));
+        QCOMPARE(clock->state(), QAbstractAnimation::Stopped);
+        QVERIFY(!play->isEnabled());
         QTest::keyClick(preview, Qt::Key_Escape);
         activate(desk.get());
         QCOMPARE(branch->sizes(), beforeBalance);
@@ -11312,8 +11324,14 @@ private slots:
         QCOMPARE(share->accessibleName(), "Top share");
         share->setValue(60);
         QVERIFY(share->accessibleDescription().contains("60% / 40%"));
+        auto *replayChange = dialog->findChild<QPushButton *>("dividerReplay");
+        auto *replayClock = dialog->findChild<QVariantAnimation *>("dividerTransition");
+        QVERIFY(replayChange && replayChange->isEnabled() && replayClock);
+        QTest::keyClick(replayChange, Qt::Key_Space);
+        QCOMPARE(replayClock->state(), QAbstractAnimation::Running);
         QTest::mousePress(commit, Qt::LeftButton);
         share->setValue(61);
+        QCOMPARE(replayClock->state(), QAbstractAnimation::Stopped);
         share->setValue(60);
         QTest::mouseRelease(commit, Qt::LeftButton);
         QCOMPARE(QApplication::activeModalWidget(), dialog);
@@ -11337,8 +11355,10 @@ private slots:
         QTRY_VERIFY(summary->viewport()->rect().contains(summary->visualItemRect(summary->topLevelItem(0))));
         QCOMPARE(summary->topLevelItem(0)->text(2), "54% / 46%");
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".divider-share.png", "PNG"));
+        replayChange->click();
         QTest::keyClick(commit, Qt::Key_Space);
-        QVERIFY(!commit->isEnabled());
+        QCOMPARE(replayClock->state(), QAbstractAnimation::Stopped);
+        QVERIFY(!commit->isEnabled() && !replayChange->isEnabled());
         share->setValue(55);
         share->setValue(54);
         QVERIFY(commit->isEnabled());
@@ -11405,6 +11425,49 @@ private slots:
         QCOMPARE(railMap(), fullMap);
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".balance.png", "PNG"));
+        auto *now = dialog->findChild<QWidget *>("dividerNow");
+        auto *after = dialog->findChild<QWidget *>("dividerAfter");
+        replayChange = dialog->findChild<QPushButton *>("dividerReplay");
+        replayClock = dialog->findChild<QVariantAnimation *>("dividerTransition");
+        QVERIFY(now && after && replayClock && replayChange && replayChange->isEnabled());
+        const auto from = now->grab().toImage(), to = after->grab().toImage();
+        QVERIFY(from != to);
+        replayChange->setFocus();
+        QTRY_VERIFY(replayChange->hasFocus());
+        QTest::keyClick(replayChange, Qt::Key_Space);
+        replayClock->pause();
+        replayClock->setCurrentTime(0);
+        QCOMPARE(after->grab().toImage(), from);
+        replayClock->setCurrentTime(replayClock->duration() / 2);
+        // The selected tile and both seams must move together.
+        const auto activeBounds = [after](const QImage &frame) {
+            QRect box;
+            const auto ink = after->palette().link().color();
+            for (int y = 0; y < frame.height(); ++y)
+                for (int x = 0; x < frame.width(); ++x)
+                    if (frame.pixelColor(x, y) == ink) box |= QRect(x, y, 1, 1);
+            return box;
+        };
+        const auto startBox = activeBounds(from), endBox = activeBounds(to), midBox = activeBounds(after->grab().toImage());
+        QVERIFY(!midBox.isEmpty() && midBox != startBox && midBox != endBox);
+        QVERIFY(qAbs(midBox.left() * 2 - startBox.left() - endBox.left()) <= 1);
+        QVERIFY(qAbs(midBox.top() * 2 - startBox.top() - endBox.top()) <= 1);
+        QVERIFY(qAbs(midBox.bottom() * 2 - startBox.bottom() - endBox.bottom()) <= 1);
+        QCOMPARE(now->grab().toImage(), from);
+        QCOMPARE(railMap(), fullMap);
+        QCOMPARE(split->sizes(), resized);
+        QCOMPARE(nested->sizes(), vertical);
+        QVERIFY(replayChange->hasFocus() && !undo->isEnabled());
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".balance-replay.png", "PNG"));
+        replayChange->click();
+        QCOMPARE(after->grab().toImage(), from);
+        auto *deskScene = desk->findChild<DeskScene *>("deskScene");
+        deskScene->setMemoryPressure(true);
+        QCOMPARE(replayClock->state(), QAbstractAnimation::Stopped);
+        QCOMPARE(after->grab().toImage(), to);
+        QVERIFY(!replayChange->isEnabled());
+        deskScene->setMemoryPressure(false);
+        QVERIFY(replayChange->isEnabled());
         dialog->findChild<QPushButton *>("dividerApply")->click();
         QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
@@ -11465,6 +11528,7 @@ private slots:
         emphasize();
         QVERIFY(!dialog->findChild<QPushButton *>("dividerApply"));
         QVERIFY(dialog->findChild<QLabel *>("dividerStatus")->text().contains("Already at the limit"));
+        QVERIFY(!dialog->findChild<QPushButton *>("dividerReplay")->isEnabled());
         QTest::keyClick(dialog, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -12927,7 +12991,7 @@ private slots:
         connect(transition, &QAbstractAnimation::stateChanged, transition, [transition](auto state) {
             if (state == QAbstractAnimation::Running) transition->pause();
         });
-        for (const auto &name : {"Enter space", "Park tab", "Recover tab", "End tab"}) {
+        for (const auto &name : {"Enter space", "Park tab", "Recover tab", "End tab", "Balance splits"}) {
             kind->setCurrentText(name);
             QCOMPARE(transition->state(), QAbstractAnimation::Paused);
             QCOMPARE(transition->startValue().toDouble(), name == QString("Recover tab") ? 1. : 0.);
@@ -12935,6 +12999,8 @@ private slots:
             const auto halfway = example->grab().toImage();
             if (!capture.isEmpty() && name == QString("Park tab"))
                 QVERIFY(dialog->grab().save(capture + ".park-preview.png", "PNG"));
+            if (!capture.isEmpty() && name == QString("Balance splits"))
+                QVERIFY(dialog->grab().save(capture + ".balance-preview.png", "PNG"));
             still->click();
             QCOMPARE(transition->state(), QAbstractAnimation::Stopped);
             QVERIFY(!stage->isEnabled() && !scene->running());
@@ -14624,6 +14690,35 @@ private slots:
         QTest::keyClicks(screen, "private-draft");
         QCOMPARE(entry->state(), QAbstractAnimation::Stopped);
         QTRY_VERIFY(screen->toPlainText().contains("private-draft"));
+        desk->findChild<QAction *>("balanceSplits")->trigger();
+        auto *review = QApplication::activeModalWidget();
+        QVERIFY(review && review->objectName() == "dividerReview");
+        auto *play = review->findChild<QPushButton *>("dividerReplay");
+        auto *motion = review->findChild<QVariantAnimation *>("dividerTransition");
+        auto *proposal = review->findChild<QWidget *>("dividerAfter");
+        QVERIFY(play && motion && proposal);
+        QCOMPARE(play->isEnabled(), mode != "Still");
+        const auto destination = proposal->grab().toImage();
+        connect(motion, &QAbstractAnimation::stateChanged, motion, [motion](auto state) {
+            if (state == QAbstractAnimation::Running) motion->pause();
+        });
+        play->click();
+        QCOMPARE(motion->state(), expected);
+        if (mode == "Subtle") {
+            QCOMPARE(motion->duration(), 95);
+            motion->setCurrentTime(48);
+            const auto faded = proposal->grab().toImage();
+            QVERIFY(faded != destination);
+            // Fading must leave the center seam in place for the entire replay.
+            QCOMPARE(faded.pixelColor(faded.width() / 2, 8), proposal->palette().base().color());
+        }
+        if (mode != "Still") motion->setCurrentTime(motion->duration());
+        QCOMPARE(proposal->grab().toImage(), destination);
+        QCOMPARE(split->sizes(), sizes);
+        QTest::keyClick(review, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(screen->hasFocus());
         // Drive the actual Qt clock to exact samples, not a wall-clock race.
         connect(animation, &QVariantAnimation::stateChanged, animation, [animation](QAbstractAnimation::State state) {
             if (state == QAbstractAnimation::Running)

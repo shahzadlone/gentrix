@@ -2,6 +2,7 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLineF>
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QWidget>
@@ -34,6 +35,17 @@ struct ShelfShape {
     void play(QVariantAnimation &clock, bool subtle, bool returning, double start) const;
     QRectF bounds() const;
     void paint(QPainter &p, const QColor &ink, double phase) const;
+};
+
+// Both endpoints are already constrained by the review. One phase for all
+// edges keeps nested pairs together without touching a live splitter.
+struct DividerShape {
+    struct Tile { QRectF before, after; bool active; };
+    QList<Tile> tiles;
+    QLineF beforeLine, afterLine;
+
+    static void play(QVariantAnimation &clock, bool subtle);
+    void paint(QPainter &p, const QPalette &colors, double phase, bool subtle = false) const;
 };
 
 void playRemoval(QVariantAnimation &clock, bool subtle);

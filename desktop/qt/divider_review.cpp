@@ -3,6 +3,8 @@
 #include "announce.h"
 #include "fetch.h"
 #include "list_activation.h"
+#include "lifecycle.h"
+#include "scene.h"
 #include "terminal.h"
 
 #include <QClipboard>
@@ -52,6 +54,32 @@ QString ratio(int first, int span)
     return QString("%1% / %2%").arg(percent).arg(100 - percent);
 }
 
+class DividerMap final : public QWidget {
+public:
+    DividerMap(const DividerShape &shape, double endpoint) : shape(shape), phase(endpoint)
+    {
+        setFixedSize(208, 112);
+    }
+
+    void showPhase(double value, bool fade)
+    {
+        phase = value;
+        subtle = fade;
+        update();
+    }
+
+private:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.fillRect(rect(), palette().base());
+        shape.paint(painter, palette(), phase, subtle);
+    }
+    const DividerShape &shape;
+    double phase;
+    bool subtle = false;
+};
+
 class Review final : public QDialog {
 public:
     Review(QWidget *page, const QString &windowId, const QJsonObject &tab, QWidget *root, QWidget *active,
@@ -97,13 +125,22 @@ public:
         }
         auto *maps = new QGridLayout;
         box->addLayout(maps);
-        const auto preview = [maps](int column, const QString &name, QLabel *image) {
-            image->setAccessibleName(name + " · Visible tiles");
-            maps->addWidget(new QLabel(name), 0, column, Qt::AlignCenter);
-            maps->addWidget(image, 1, column, Qt::AlignCenter);
-        };
-        preview(0, "Now", beforeMap);
-        preview(1, "After", afterMap);
+        beforeMap->setObjectName("dividerNow");
+        afterMap->setObjectName("dividerAfter");
+        beforeMap->setAccessibleName("Now · Visible tiles");
+        afterMap->setAccessibleName("After · Visible tiles");
+        maps->addWidget(new QLabel("Now"), 0, 0, Qt::AlignCenter);
+        afterTitle->setAlignment(Qt::AlignCenter);
+        maps->addWidget(afterTitle, 0, 1);
+        maps->addWidget(beforeMap, 1, 0, Qt::AlignCenter);
+        maps->addWidget(afterMap, 1, 1, Qt::AlignCenter);
+        scene = page->window()->findChild<DeskScene *>("deskScene");
+        clock.setObjectName("dividerTransition");
+        connect(scene, &DeskScene::motionChanged, this, &Review::settle);
+        connect(&clock, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+            afterMap->showPhase(value.toDouble(), scene->effectiveMotion() == "Subtle");
+        });
+        connect(&clock, &QVariantAnimation::finished, this, &Review::settle);
         changes->setObjectName("dividerChanges");
         changes->setRootIsDecorated(false);
         changes->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -142,6 +179,18 @@ public:
                 loadProposal(windowId, id, revision, instance);
             });
         }
+        replay->setObjectName("dividerReplay");
+        replay->setAutoDefault(false);
+        replay->setAccessibleDescription("Replay the proposed change in the After map only. No panes or terminals resize.");
+        replay->setToolTip(replay->accessibleDescription());
+        actions->addWidget(replay);
+        activation.bind(replay, [this] {
+            if (!valid()) return;
+            clock.stop();
+            afterTitle->setText("Replaying…");
+            DividerShape::play(clock, scene->effectiveMotion() == "Subtle");
+            afterMap->showPhase(0., scene->effectiveMotion() == "Subtle");
+        });
         actions->addStretch();
         auto *cancel = new QPushButton("Cancel");
         cancel->setAutoDefault(!custom);
@@ -159,6 +208,7 @@ public:
                                 id = tab["id"].toString(), revision = tab["revision"].toString(), commit = std::move(commit)] {
             if (checking || !valid()) return;
             checking = new QObject(this);
+            settle();
             apply->setEnabled(false);
             note->setText("Checking the original tab and pane before moving dividers…");
             const auto instance = target["instance"].toObject();
@@ -171,6 +221,7 @@ public:
                 if (place["target"] != target || place["tab"] != id || place["tabRevision"] != revision ||
                     place["parked"] != false || place["ended"] != false || place.contains("closed")) {
                     stale = true;
+                    settle();
                     note->setText("Original tab changed or unavailable. Close and review again. No divider was moved.");
                     announce(note, note->text());
                     return;
@@ -188,6 +239,7 @@ public:
             connect(share->findChild<QLineEdit *>(), &QLineEdit::textChanged, this, [this] {
                 activation.cancel();
                 cancelCheck();
+                settle();
                 apply->setEnabled(changed && share->hasAcceptableInput() && !stale && !rejectedProposal);
             });
             share->setFocus();
@@ -232,6 +284,15 @@ private:
         capture(split->widget(1), path + (columns ? "Right › " : "Bottom › "), initial);
     }
 
+    void settle()
+    {
+        clock.stop();
+        afterTitle->setText("After");
+        afterMap->showPhase(1., false);
+        replay->setEnabled(changed && !checking && !stale && !rejectedProposal &&
+                           (!share || share->hasAcceptableInput()) && scene->effectiveMotion() != "Still");
+    }
+
     bool valid()
     {
         if (stale) return false;
@@ -240,6 +301,7 @@ private:
             if (!entry.split || entry.split->count() != 2 || !entry.split->handle(1)->isVisible() ||
                 entry.split->sizes() != entry.sizes || dividerMinimums(entry.split) != limits[i]) {
                 stale = true;
+                settle();
                 note->setText("Pane sizes changed. Close and review again. No divider was moved.");
                 apply->setEnabled(false);
                 return false;
@@ -248,6 +310,7 @@ private:
         for (auto it = fits.cbegin(); it != fits.cend(); ++it) {
             if (paneDividerGrant(it.key()) != it.value()) {
                 stale = true;
+                settle();
                 note->setText("Automatic fitting changed. Close and review again. No divider was moved.");
                 apply->setEnabled(false);
                 announce(note, note->text());
@@ -274,6 +337,7 @@ private:
     {
         cancelCheck();
         rejectedProposal = true;
+        settle();
         apply->setEnabled(false);
         QPointer<Review> self(this);
         const auto input = QApplication::clipboard()->text();
@@ -313,8 +377,10 @@ private:
 
     bool event(QEvent *event) override
     {
-        if (event->type() == QEvent::WindowBlocked || event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide)
+        if (event->type() == QEvent::WindowBlocked || event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide) {
             cancelCheck();
+            settle();
+        }
         return QDialog::event(event);
     }
 
@@ -329,11 +395,10 @@ private:
         if (impact) impact->clear();
         fits.clear();
         proposed.clear();
-        before.fill(palette().base().color());
-        after.fill(palette().base().color());
-        draw(root, before.rect(), after.rect(), root->size());
-        beforeMap->setPixmap(before);
-        afterMap->setPixmap(after);
+        shape.tiles.clear();
+        draw(root, beforeMap->rect(), afterMap->rect(), root->size());
+        beforeMap->update();
+        settle();
         changes->setColumnHidden(3, !limited);
         const int count = changes->topLevelItemCount();
         changes->setVisible(count > 0);
@@ -366,9 +431,7 @@ private:
                 auto *item = new QTreeWidgetItem(impact, {node->objectName(), pixels(node->size()), pixels(room)});
                 item->setToolTip(0, node->objectName());
             }
-            const auto color = node == active ? palette().link() : palette().shadow();
-            QPainter(&before).fillRect(now.adjusted(1, 1, -1, -1), color);
-            QPainter(&after).fillRect(next.adjusted(1, 1, -1, -1), color);
+            shape.tiles.append({now, next, node == active});
             return;
         }
         if (!split->handle(1)->isVisible()) return draw(visibleChild(split), now, next, room);
@@ -421,13 +484,11 @@ private:
             draw(split->widget(i), part(now, prior, i), part(next, double(first) / span, i), child);
         }
         if (chosen) {
-            const auto mark = [&](QPixmap &map, const QRectF &rect) {
-                QPainter painter(&map);
-                painter.setPen(QPen(palette().linkVisited().color(), 2));
-                painter.drawLine(columns ? rect.topRight() : rect.bottomLeft(), rect.bottomRight());
+            const auto mark = [columns](const QRectF &rect) {
+                return QLineF(columns ? rect.topRight() : rect.bottomLeft(), rect.bottomRight());
             };
-            mark(before, part(now, prior, 0));
-            mark(after, part(next, double(first) / span, 0));
+            shape.beforeLine = mark(part(now, prior, 0));
+            shape.afterLine = mark(part(next, double(first) / span, 0));
         }
     }
 
@@ -443,9 +504,12 @@ private:
     bool changed = false, limited = false, stale = false, rejectedProposal = false;
     QComboBox *selector = nullptr;
     QSpinBox *share = nullptr;
-    QLabel *side = nullptr, *note = new QLabel, *beforeMap = new QLabel, *afterMap = new QLabel;
-    QPushButton *apply = nullptr;
-    QPixmap before{208, 112}, after{208, 112};
+    QLabel *side = nullptr, *note = new QLabel, *afterTitle = new QLabel("After");
+    QPushButton *apply = nullptr, *replay = new QPushButton("Replay change");
+    DeskScene *scene;
+    DividerShape shape;
+    DividerMap *beforeMap = new DividerMap(shape, 0.), *afterMap = new DividerMap(shape, 1.);
+    QVariantAnimation clock{this};
     QTreeWidget *changes = new QTreeWidget(this);
     ButtonActivation activation{this};
     QObject *checking = nullptr;

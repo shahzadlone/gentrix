@@ -334,6 +334,15 @@ def group_journey(screen, desk, bus, source, right, bottom):
     assert 'Divider 2' in outcome() and 'Left / Right' in outcome(), outcome()
     type_keys(screen, ['Control_L+a', '5', '6'])
     wait_for(lambda: '56% / 44%' in outcome(), 'percentage preview on physical left')
+    import dbus
+    from input.probe import AT
+    replay = wait_for(lambda: next((n for n in scan(bus)[0].values() if n.showing and n.name == 'Replay change'), None),
+                      'replay preview without applying')
+    assert 'No panes or terminals resize' in prop(replay.obj, 'Accessible', 'Description')
+    actions = dbus.Interface(replay.obj, AT + 'Action')
+    press = [a[0].lower() for a in actions.GetActions(timeout=1)].index('press')
+    assert actions.DoAction(press, timeout=1)
+    assert read_node(bus, share).focused and '56% / 44%' in outcome()
     type_keys(screen, ['Shift_L+Tab'])
     focused('Divider 2 · Left / Right', 'combo-box')
     type_keys(screen, ['Down', 'Tab'])

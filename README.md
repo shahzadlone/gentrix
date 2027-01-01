@@ -169,7 +169,7 @@ The background pauses while you type, compose text, scroll or drag, and while an
 
 In **Expressive**, toggle **Pointer shadow** and **Caret echo** independently (`pointer_shadow` and `caret_echo`, both on by default). Subtle, Still and reduced motion suppress both effects without erasing your choices.
 
-In the appearance sample, choose **Cursor**, **Enter space**, **Park tab**, **Recover tab** or **End tab**. Use the arrows to move the cursor or compare before and after. **Replay** uses the selected motion preference. **Still** freezes only the example. These are sample shapes, not live tabs: no input is sent and no work is parked, recovered or ended.
+In the appearance sample, choose **Cursor**, **Enter space**, **Park tab**, **Recover tab**, **End tab** or **Balance splits**. Use the arrows to move the cursor or compare before and after. **Replay** uses the selected motion preference. **Still** freezes only the example. These are sample shapes, not live tabs: no input is sent and no work is parked, recovered, ended or resized.
 
 Traces use geometry only, in a focused terminal with input control. They require a live report of canonical PTY echo (`viewport.echo`). They stay off in raw or no-echo modes, including many interactive editors and shells, and with older hosts. Selection, composition, program mouse tracking and focus loss clear them. The PTY report is a snapshot, not a way to identify passwords.
 
@@ -1286,6 +1286,8 @@ Dividers expose their current position and reachable limits in pixels from the l
 On the focused tab, press `B` for **Balance visible splits** or `E` for **Emphasize active pane**. Review each affected pair before applying. Balance centers visible dividers. Emphasize grows the active tile toward two thirds of each pair along its path without hiding its neighbors. If a pane needs more room, **Minimum size** identifies the side and its limit in pixels. Enlarge the window and review again for more room. A change to pane sizes or limits invalidates the old review.
 
 Right-click a divider and choose **Set divider share…**, press `F6` then `Shift+R` or bind `pane.share`. Pick a visible divider by its ID and path. Set the **Left share** for columns or **Top share** for rows (10–90%). This is a share of that pair, not the whole tab. The preview shows the actual split after minimum sizes are applied. The sides stay physical even in a right-to-left window. Hidden dividers aren’t available until their panes are visible again.
+
+Choose **Replay change** to see all affected tiles move together in the **After** map. **Now** stays fixed. Editing the proposal or starting the check stops playback. Replay never moves a real divider or resizes a terminal. **Subtle** fades the final layout in place. **Still** and reduced motion keep both maps and the percentage table without playback.
 
 To propose a change from a script, use **Show operation → Window → Copy window JSON**. Pass the snapshot (up to 1 MiB) on standard input and name the window, selected tab, tab revision and visible divider. Use `left` for columns and `top` for rows, even when the incoming branch is on the other side.
 
