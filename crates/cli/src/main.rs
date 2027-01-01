@@ -941,7 +941,7 @@ fn run() -> io::Result<()> {
                 _ => return Err(invalid()),
             }
         }
-        ("events", args) => events::read(&mut client, args)?,
+        ("events", args) => events::read(&mut client, args, observation.is_some())?,
         ("wait-close", args) => events::wait_close(&mut client, args, observe_wait)?,
         ("tabs", []) => tabs::list(&mut client, tabs::Listing::Tabs, presentation)?,
         ("parked", []) => tabs::list(

@@ -7984,7 +7984,8 @@ private slots:
         auto *copy = dialog->findChild<QPushButton *>("methodCopy");
         auto *scope = dialog->findChild<QPushButton *>("methodScope");
         auto *request = dialog->findChild<QPushButton *>("methodRequest");
-        QVERIFY(request);
+        auto *scopeNote = dialog->findChild<QLabel *>("methodStatus");
+        QVERIFY(request && scopeNote);
         auto *details = dialog->findChild<QPlainTextEdit *>("methodDetails");
         auto *authority = dialog->findChild<QLabel *>("methodAuthority");
         auto *rows = dialog->findChild<QTreeWidget *>("methodRows");
@@ -8113,7 +8114,7 @@ private slots:
         QVERIFY(copy->isEnabled());
         copy->click();
         QCOMPARE(QApplication::clipboard()->text(), "gentrix storage --explain " + pin);
-        QVERIFY(request->isEnabled() && details->toPlainText().contains("Whole host"));
+        QVERIFY(request->isEnabled() && scopeNote->text().contains("Whole host"));
         request->click();
         QCOMPARE(QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object()["scope"].toObject()["host"].toObject(), owner);
         if (!capture.isEmpty())
@@ -8126,7 +8127,7 @@ private slots:
         const auto json = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
         QCOMPARE(json["scope"].toObject()["target"].toObject()["pane"].toString(), panes[1]);
         QCOMPARE(json["capability"].toString(), QString("run.resources"));
-        QVERIFY(request->isEnabled() && details->toPlainText().contains("Exact task"));
+        QVERIFY(request->isEnabled() && scopeNote->text().contains("Exact task"));
         dialog->resize(555, 505);
         QTest::keyClick(request, Qt::Key_Space);
         const auto raw = QApplication::clipboard()->text().toUtf8();
@@ -8143,6 +8144,17 @@ private slots:
         QCOMPARE(result["status"].toObject()["target"], json["scope"].toObject()["target"]);
         QVERIFY(result["sample"].isObject());
         QTRY_VERIFY(copy->isVisibleTo(dialog));
+        query->setText("events.subscribe");
+        QVERIFY(request->isEnabled() && scopeNote->text().contains("Original tab"));
+        QVERIFY(scopeNote->visibleRegion().contains(scopeNote->rect().center()));
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".methods-events.png", "PNG"));
+        request->click();
+        const auto events = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
+        const auto original = events["scope"].toObject()["tab"].toObject();
+        QCOMPARE(original["instance"].toObject(), owner);
+        QCOMPARE(original["id"], json["scope"].toObject()["tab"]);
+        QVERIFY(!events.contains("page"));
+        query->setText("run.resources");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".methods.png", "PNG"));
         copy->click();

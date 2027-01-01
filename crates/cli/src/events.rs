@@ -1,7 +1,7 @@
 mod explain;
 use super::*;
 
-fn cursor(value: &str) -> io::Result<EventCursor> {
+pub(super) fn cursor(value: &str) -> io::Result<EventCursor> {
     let mut fields = value.split(':');
     let keeper = fields
         .next()
@@ -105,7 +105,7 @@ fn next(
     Err(io::Error::other(format!("{refusal:?}")))
 }
 
-pub fn read(client: &mut Client, args: &[String]) -> io::Result<()> {
+pub fn read(client: &mut Client, args: &[String], typed: bool) -> io::Result<()> {
     let (args, explain) = match args {
         [args @ .., flag]
             if flag == "--explain" && args.first().is_some_and(|a| a == "--after") =>
@@ -114,13 +114,20 @@ pub fn read(client: &mut Client, args: &[String]) -> io::Result<()> {
         }
         _ => (args, false),
     };
+    let mut wait_ms = 0;
     let (cursor, snapshot, events) = match args {
         [] => {
             let cut = observe(client, None)?;
             (cut.cursor, Some(cut), Vec::new())
         }
         [flag, id] if flag == "--tab" => {
-            let cut = observe(client, Some(id.parse().map_err(io::Error::other)?))?;
+            let cut = observe(client, Some(id.parse().map_err(io::Error::other)?)).inspect_err(
+                |err| {
+                    if typed && err.kind() == io::ErrorKind::NotFound {
+                        report_refusal(Refusal::Missing);
+                    }
+                },
+            )?;
             (cut.cursor, Some(cut), Vec::new())
         }
         [flag, key, rest @ ..] if flag == "--after" => {
@@ -132,6 +139,7 @@ pub fn read(client: &mut Client, args: &[String]) -> io::Result<()> {
                 [option] if option == "--wait-change" => None,
                 _ => return Err(invalid()),
             };
+            wait_ms = millis.unwrap_or_default();
             let (cursor, events) = next(client, cursor(key)?, millis, explain)?;
             (cursor, None, events)
         }
@@ -143,8 +151,10 @@ pub fn read(client: &mut Client, args: &[String]) -> io::Result<()> {
         resume.push_str(&tab.to_string());
     }
     #[derive(serde::Serialize)]
-    struct Page {
-        resume: String,
+    struct Page<'a> {
+        resume: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        next: Option<describe::observe::Request<'a>>,
         snapshot: Option<Box<Observation>>,
         events: Vec<Event>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -160,7 +170,10 @@ pub fn read(client: &mut Client, args: &[String]) -> io::Result<()> {
     serde_json::to_writer(
         &mut out,
         &Page {
-            resume,
+            resume: &resume,
+            next: typed.then(|| {
+                describe::observe::continuation(client.instance(), cursor.tab, &resume, wait_ms)
+            }),
             snapshot,
             events,
             explanations,

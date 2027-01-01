@@ -149,18 +149,6 @@ fn example(method: &str, owner: &str, context: &Scope, pin: &str) -> Option<Exam
             format!("gents list {owner}"),
             "Contacts the configured local Gents runtime. Private session metadata, not messages. No session selected.",
         ),
-        "events.subscribe" => {
-            // The original tab may no longer exist. Never widen to a
-            // keeper-wide subscription or watch an unrelated survivor.
-            if scope.is_some_and(|s| matches!(s.inactive, Some(Inactive::Removed(_)))) {
-                return None;
-            }
-            let filter = scope.map_or_else(String::new, |s| format!("--tab {} ", s.tab));
-            (
-                format!("events {filter}{owner}"),
-                "Snapshot at execution time. Use its resume cursor; refresh after a gap.",
-            )
-        }
         _ => {
             let s = scope?;
             let task = s.task;

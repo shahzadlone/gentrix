@@ -14,6 +14,10 @@ const LIMIT: u64 = 4096;
 )]
 enum Pin {
     Host(Instance),
+    Tab {
+        instance: Instance,
+        id: TabId,
+    },
     Space {
         instance: Instance,
         id: SpaceId,
@@ -27,16 +31,57 @@ enum Pin {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Request<'a> {
+pub(crate) struct Request<'a> {
     version: u16,
     capability: &'a str,
     scope: Pin,
+    // Null must not turn an invalid continuation into a fresh snapshot.
+    #[serde(
+        default,
+        borrow,
+        deserialize_with = "page",
+        skip_serializing_if = "Option::is_none"
+    )]
+    page: Option<Page<'a>>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Page<'a> {
+    after: &'a str,
+    wait_ms: u32,
+}
+
+fn page<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Page<'de>>, D::Error> {
+    Page::deserialize(input).map(Some)
+}
+
+pub(crate) fn continuation(
+    instance: Instance,
+    tab: Option<TabId>,
+    after: &str,
+    wait_ms: u32,
+) -> Request<'_> {
+    Request {
+        version: VERSION,
+        capability: EVENTS.0,
+        scope: tab.map_or(Pin::Host(instance), |id| Pin::Tab { instance, id }),
+        page: Some(Page { after, wait_ms }),
+    }
 }
 
 // Only literal verbs and switches belong here. The caller supplies typed
 // IDs and revisions, never an argument vector or text to be interpreted.
 struct Route(&'static str, &'static str, &'static str, &'static str);
+const EVENTS: Route = Route(
+    "events.subscribe",
+    "events",
+    "",
+    "Snapshot at execution time. Use its resume cursor; refresh after a gap.",
+);
+const TAB: &[Route] = &[EVENTS];
 const HOST: &[Route] = &[
+    EVENTS,
     Route(
         "storage.status",
         "health",
@@ -188,7 +233,9 @@ const TASK: &[Route] = &[
 impl Pin {
     fn instance(self) -> Instance {
         match self {
-            Self::Host(instance) | Self::Space { instance, .. } => instance,
+            Self::Host(instance) | Self::Space { instance, .. } | Self::Tab { instance, .. } => {
+                instance
+            }
             Self::Task { target, .. } => target.instance,
         }
     }
@@ -196,6 +243,7 @@ impl Pin {
     fn route(self, method: &str) -> Option<&'static Route> {
         let routes = match self {
             Self::Host(_) => HOST,
+            Self::Tab { .. } => TAB,
             Self::Space { .. } => SPACE,
             Self::Task { .. } => TASK,
         };
@@ -206,6 +254,9 @@ impl Pin {
         let mut args = vec![route.1.to_owned()];
         if let Self::Task { id, .. } = self {
             args.push(format!("task:{id}"));
+        }
+        if let Self::Tab { id, .. } = self {
+            args.extend(["--tab".into(), id.to_string()]);
         }
         if !route.2.is_empty() {
             args.push(route.2.to_owned());
@@ -240,6 +291,17 @@ pub(super) fn example(method: &str, instance: Instance, context: &Scope) -> Opti
     let host = Pin::Host(instance);
     let focus = match context {
         Scope::Task(_) if method == "build.gate" => return None,
+        Scope::Task(s) if method == EVENTS.0 => {
+            // A removal record must not subscribe to an unrelated survivor
+            // or widen an unavailable original tab to the entire keeper.
+            if matches!(s.inactive, Some(Inactive::Removed(_))) {
+                return None;
+            }
+            Pin::Tab {
+                instance,
+                id: s.tab,
+            }
+        }
         Scope::Task(s) => Pin::Task {
             id: s.task,
             target: s.target,
@@ -272,6 +334,7 @@ pub(super) fn example(method: &str, instance: Instance, context: &Scope) -> Opti
             version: VERSION,
             capability: route.0,
             scope,
+            page: None,
         }),
     })
 }
@@ -326,9 +389,34 @@ pub(crate) fn read(options: &[String]) -> Result<Observation, Refusal> {
         .scope
         .route(req.capability)
         .ok_or(Refusal::Unsupported)?;
+    let instance = req.scope.instance();
+    let args = if let Some(page) = req.page {
+        if route.0 != EVENTS.0 || page.wait_ms > 5000 {
+            return Err(Refusal::Invalid);
+        }
+        let cursor = events::cursor(page.after).map_err(|_| Refusal::Invalid)?;
+        let tab = match req.scope {
+            Pin::Host(_) => None,
+            Pin::Tab { id, .. } => Some(id),
+            _ => return Err(Refusal::Invalid),
+        };
+        if cursor.keeper != instance.keeper || cursor.tab != tab {
+            return Err(Refusal::Stale);
+        }
+        vec![
+            route.1.into(),
+            "--after".into(),
+            page.after.into(),
+            "--wait".into(),
+            page.wait_ms.to_string(),
+            "--explain".into(),
+        ]
+    } else {
+        req.scope.args(route)
+    };
     Ok(Observation {
-        args: req.scope.args(route),
-        instance: req.scope.instance(),
+        args,
+        instance,
         capability: route.0,
     })
 }
@@ -349,6 +437,10 @@ pub(super) fn schema(info: &Description) -> Value {
     for (scope, routes) in [
         (json!({"host":instance}), HOST),
         (
+            json!({"tab":record(json!({"instance":instance,"id":id}))}),
+            TAB,
+        ),
+        (
             json!({"space":record(json!({"instance":instance,"id":id,"layoutRevision":revision}))}),
             SPACE,
         ),
@@ -367,7 +459,21 @@ pub(super) fn schema(info: &Description) -> Value {
             })
             .collect();
         if !methods.is_empty() {
-            choices.push(record(json!({"version":{"const":VERSION},"capability":{"enum":methods},"scope":record(scope)})));
+            let tab = scope.get("tab").is_some();
+            let mut request = record(
+                json!({"version":{"const":VERSION},"capability":{"enum":methods},"scope":record(scope)}),
+            );
+            if methods.contains(&EVENTS.0) {
+                let suffix = if tab { ":[a-f0-9]{32}" } else { "" };
+                let pattern = format!("^[a-f0-9]{{32}}:(0|[1-9][0-9]{{0,19}}){suffix}$");
+                request["properties"]["page"] = record(json!({
+                    "after":{"type":"string", "pattern":pattern, "description":"Use the resume cursor for this exact keeper and tab"},
+                    "waitMs":{"type":"integer","minimum":0,"maximum":5000}
+                }));
+                request["if"] = json!({"required":["page"]});
+                request["then"] = json!({"properties":{"capability":{"const":EVENTS.0}}});
+            }
+            choices.push(request);
         }
     }
     if choices.is_empty() {

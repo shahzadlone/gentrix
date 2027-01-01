@@ -104,15 +104,15 @@ public:
         activation.bind(refresh, [this] { load(); });
         activation.bind(copy, [this] {
             QApplication::clipboard()->setText(command);
-            status->setText("Example copied. Not run.");
+            copied("Example copied. Not run.");
         });
         activation.bind(request, [this] {
             QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(read).toJson(QJsonDocument::Compact)));
-            status->setText("Request copied. Not run. Pass it to gentrix observe on this machine.");
+            copied("Request copied. Not run.");
         });
         activation.bind(json, [this] {
             QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(context).toJson(QJsonDocument::Compact)));
-            status->setText("Scope copied. Not a request.");
+            copied("Scope copied. Not a request.");
         });
         open();
         query->setFocus();
@@ -120,6 +120,11 @@ public:
     }
 
 private:
+    void copied(const QString &receipt)
+    {
+        status->setText(scopeHint.isEmpty() ? receipt : scopeHint + "\n" + receipt);
+    }
+
     void load()
     {
         const auto place = TreePlace::capture(rows);
@@ -186,6 +191,7 @@ private:
         const auto *row = rows->currentItem();
         const bool selected = row && row->isSelected() && !row->isHidden();
         command.clear();
+        scopeHint.clear();
         read = {};
         request->setEnabled(false);
         status->clear();
@@ -214,14 +220,18 @@ private:
             const auto pin = proposal["scope"].toObject();
             const auto task = pin["task"].toObject(), space = pin["space"].toObject();
             const bool local = pin["host"] == instance;
+            const auto tab = pin["tab"].toObject();
+            const bool original = !ticket.tab.isEmpty() && tab["id"] == ticket.tab && tab["instance"] == instance;
             const bool focused = !ticket.task.isEmpty() && task["id"] == ticket.task && task["target"] == ticket.target;
             const bool placed = !ticket.space.isEmpty() && space["id"] == ticket.space && space["instance"] == instance &&
                                 space["layoutRevision"] == scope["layoutRevision"];
             if (!method["blocked"].toBool() && proposal["version"] == 1 && proposal["capability"] == name &&
-                pin.size() == 1 && (local || focused || placed)) {
+                pin.size() == 1 && (local || focused || placed || original)) {
                 read = proposal;
                 request->setEnabled(true);
-                text += QString("JSON request · gentrix observe · ") + (local ? "Whole host" : focused ? "Exact task" : "Space at this revision") + "\n";
+                const auto destination = local ? "Whole host" : focused ? "Exact task" : original ? "Original tab · Does not follow a pane move" : "Space at this revision";
+                scopeHint = QString("JSON request · gentrix observe · ") + destination;
+                status->setText(scopeHint);
             }
         }
         text += "\nObserved context · Not a window or input grant\nBoot " + instance["boot"].toString();
@@ -243,7 +253,7 @@ private:
     ButtonActivation activation{this};
     QJsonObject instance, context, examples, read;
     Ticket ticket;
-    QString command;
+    QString command, scopeHint;
     QLabel *authority = new QLabel, *status = new QLabel;
     QLineEdit *query = new QLineEdit;
     QTreeWidget *rows = new QTreeWidget;
