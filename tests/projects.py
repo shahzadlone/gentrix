@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import base64
 import ctypes
+import fcntl
 import hashlib
 import json
 import os
@@ -2121,6 +2122,110 @@ done
         self.assertEqual(self.layout(), before)
         self.assertEqual(self.cli('capture', origin), 'draft-kept')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
+    def test_private_project_details_follow_identity_not_root_and_never_change_approvals(self):
+        for parent in ('one', 'two'):
+            (self.root / parent / 'work').mkdir(parents=True)
+            self.add(self.root / parent / 'work')
+        before = self.projects()
+        first, last = before
+        layout = self.layout()
+        guard = ['--instance', layout['instance']['boot'], layout['instance']['keeper']]
+        def read():
+            return json.loads(self.cli('projects', '--personal', *guard))
+        def save(rev, data, root=last, failure=None):
+            body = dict(root=root['root'], details=data)
+            return json.loads(self.cli('project-organize', last['id'], rev or 'none', *guard,
+                                       data=json.dumps(body).encode(), failure=failure))
+        clean = dict(alias='', pinned=False, goal='', tags=[])
+        details = dict(alias='nightly review', pinned=True, goal='private objective', tags=['en progrès', 'v3'])
+        self.assertIsNone(read()['organization']['revision'])
+        save(None, details, first, 'Stale')
+        for edit in [dict(goal='bad\nline'), dict(alias='invisible\u202e'), dict(tags=['x', 'x']),
+                     dict(tags=['a,b']), dict(tags=['x'] * 9), dict(alias='é' * 41), dict(tags=[' ']),
+                     dict(goal='X' * 257), dict(tags=['z' * 33]), dict(root=first['root'])]:
+            save(None, dict(details, **edit), failure='Invalid')
+        revision = save(None, details)['revision']
+        self.assertFalse(save(revision, details)['changed'])
+        self.assertEqual(read()['projects'], [last, first])
+        self.assertEqual(read()['organization'], dict(revision=revision, v1={last['id']: details}))
+        self.assertEqual(self.projects(), before)
+        self.assertEqual(self.layout(), layout)
+        self.assertEqual(self.cli('list'), '[]')
+        for command in [('projects', '--branches'), ('search',), ('footprint', '--device'), ('config', 'show')]:
+            self.assertNotIn('private objective', self.cli(*command))
+        self.restart()
+        self.assertEqual(read()['organization']['v1'][last['id']], details)
+        moved = (self.root / last['root']).rename(self.root / 'new path')
+        self.repair_apply(self.repair_review(last['id'], moved))
+        save(revision, clean, failure='Stale')
+        current = read()['projects'][0]
+        self.assertEqual((current['id'], current['root']), (last['id'], str(moved)))
+        self.assertEqual(read()['organization']['v1'][last['id']], details)
+        cleared = save(revision, clean, current)
+        self.assertNotEqual(revision, cleared['revision'])
+        self.assertEqual(read()['organization'], dict(revision=cleared['revision'], v1={}))
+        save(None, details, current, 'Stale')
+        self.assertEqual(list(moved.iterdir()), [])
+
+    def test_busy_damaged_and_competing_project_edits_do_not_displace_the_catalog(self):
+        project = self.add(self.root)
+        before = self.projects()
+        def write(alias):
+            data = dict(root=str(self.root), details=dict(alias=alias, goal='', tags=[], pinned=False))
+            return sp.run([BIN / 'gentrix', 'project-organize', project, 'none'], cwd=self.root,
+                          env=self.env, input=json.dumps(data).encode(), capture_output=True, timeout=4)
+        def read():
+            result = json.loads(self.cli('projects', '--personal'))
+            self.assertEqual(result['projects'], before)
+            return result['organization']
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            replies = list(pool.map(write, ['alpha', 'bravo']))
+        winner, = [i for i, reply in enumerate(replies) if not reply.returncode]
+        self.assertIn(json.loads(replies[1 - winner].stdout)['refused'], ('stale', 'busy'))
+        self.assertEqual(read()['v1'][project]['alias'], ['alpha', 'bravo'][winner])
+        record = self.root / 'state/gentrix-desktop/project-organization'
+        self.assertEqual(record.stat().st_mode & 0o777, 0o600)
+        saved = record.read_bytes()
+        lock = os.open(record.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertIsNone(read())
+            self.assertEqual(json.loads(write('new').stdout)['refused'], 'busy')
+        finally:
+            os.close(lock)
+        self.assertEqual(record.read_bytes(), saved)
+        record.write_bytes(saved[:-1])
+        self.assertIsNone(read())
+        self.assertEqual(json.loads(write('new').stdout)['refused'], 'storage_blocked')
+        self.assertEqual(record.read_bytes(), saved[:-1])
+        self.assertEqual(self.projects(), before)
+        self.assertEqual(self.cli('list'), '[]')
+
+    def test_organize_filters_originals_without_redirecting_launch_or_losing_a_conflicting_draft(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        space = self.cli('space-new', 'Other')
+        for parent in ('one', 'two'):
+            folder = self.root / parent / 'work'
+            folder.mkdir(parents=True)
+            self.add(folder)
+        first, last = self.projects()
+        target = self.cli('project-open', last['id'], space)
+        other = self.cli('project-open', first['id'], space)
+        before = self.layout()
+        grants = [self.status(p)['grants'] for p in (target, other)]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--organize-project', origin, last['id'], target, first['id']],
+               cwd=self.root, env=env, check=True, timeout=25)
+        self.assertEqual(self.layout(), before)
+        self.assertEqual([self.status(p)['grants'] for p in (target, other)], grants)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.projects(), [first, last])
+        self.assertEqual(json.loads(self.cli('projects', '--personal'))['organization']['v1'], {
+            last['id']: dict(alias='Red team', pinned=True, goal='Ship parser', tags=['compiler', 'review']),
+            first['id']: dict(alias='Red team', pinned=False, goal='', tags=[])})
 
     def test_review_adopt_alias_duplicate_names_and_durable_catalog(self):
         initial = self.layout()

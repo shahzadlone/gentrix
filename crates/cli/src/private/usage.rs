@@ -121,7 +121,17 @@ fn sample(area: &str, kinds: impl IntoIterator<Item = Kind>) -> Area {
 pub(crate) fn show() -> io::Result<()> {
     let desktop = sample(
         DESKTOP,
-        [REMINDERS, FOCUS, ROUTES, GUIDE, MAP, READS, SNOOZES, CLONES],
+        [
+            REMINDERS,
+            FOCUS,
+            ROUTES,
+            GUIDE,
+            MAP,
+            READS,
+            SNOOZES,
+            CLONES,
+            ORGANIZATION,
+        ],
     );
     let encrypted = std::iter::once("vault").chain(SLOTS).map(|name| Kind {
         name,

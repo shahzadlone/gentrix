@@ -20,6 +20,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileDialog>
+#include <QFormLayout>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -458,6 +459,109 @@ private:
     QObject *pending = nullptr;
 };
 
+// A private label is never used to reconstruct a path or select a project.
+class ProjectEditor final : public QDialog {
+public:
+    ProjectEditor(QWidget *parent, const QString &id, const QString &root, const QJsonObject &before,
+                  std::function<void(QJsonObject)> save) : QDialog(parent)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("projectEditor");
+        setWindowTitle("Organize project");
+        resize(560, 360);
+        auto *box = new QVBoxLayout(this);
+        box->addWidget(note("This device only · Project " + id));
+        auto *location = new QPlainTextEdit(visibleMessage(root));
+        location->setReadOnly(true);
+        location->setTabChangesFocus(true);
+        location->setAccessibleName("Saved root");
+        location->setMaximumHeight(70);
+        box->addWidget(location);
+        auto *form = new QFormLayout;
+        box->addLayout(form);
+        pinned->setObjectName("projectPinned");
+        pinned->setChecked(before["pinned"].toBool());
+        form->addRow(pinned);
+        alias->setObjectName("projectAlias");
+        alias->setText(before["alias"].toString());
+        form->addRow("&Alias", alias);
+        goal->setObjectName("projectGoal");
+        goal->setText(before["goal"].toString());
+        form->addRow("&Goal", goal);
+        tags->setObjectName("projectTags");
+        QStringList labels;
+        for (const auto &tag : before["tags"].toArray()) labels << tag.toString();
+        tags->setText(labels.join(", "));
+        tags->setPlaceholderText("Comma-separated, up to 8 tags");
+        form->addRow("&Tags", tags);
+        hint->setObjectName("projectEditStatus");
+        box->addWidget(hint, 1);
+        auto *row = new QHBoxLayout;
+        box->addLayout(row);
+        auto *reset = button("projectClear", "Clear fields");
+        auto *cancel = button("projectCancelEdit", "Cancel");
+        row->addWidget(reset);
+        row->addStretch();
+        row->addWidget(cancel);
+        row->addWidget(apply);
+        connect(cancel, &QPushButton::clicked, this, &ProjectEditor::reject);
+        connect(reset, &QPushButton::clicked, this, [this] {
+            pinned->setChecked(false);
+            alias->clear();
+            goal->clear();
+            tags->clear();
+            alias->setFocus();
+        });
+        const auto changed = [this] {
+            activation.cancel();
+            if (reviewAgain) return;
+            hint->setText("Search Projects by these fields. Clearing all fields and the pin removes the saved details. No changes to the folder or running work.");
+            apply->setEnabled(true);
+        };
+        for (auto *field : {alias, goal, tags}) connect(field, &QLineEdit::textChanged, this, changed);
+        connect(pinned, &QCheckBox::toggled, this, changed);
+        changed();
+        activation.bind(apply, [this, save = std::move(save)] {
+            if (pending || reviewAgain) return;
+            QJsonArray labels;
+            if (!tags->text().trimmed().isEmpty()) {
+                for (const auto &tag : tags->text().split(',')) labels.append(tag.trimmed());
+            }
+            pending = true;
+            hint->setText("Saving on this device…");
+            setEnabled(false);
+            save({{"alias", alias->text().trimmed()}, {"goal", goal->text().trimmed()},
+                  {"pinned", pinned->isChecked()}, {"tags", labels}});
+        });
+        open();
+        alias->setFocus();
+    }
+
+    void refused(const QString &reason)
+    {
+        pending = false;
+        reviewAgain = reason != "invalid" && reason != "busy";
+        setEnabled(true);
+        apply->setEnabled(!reviewAgain);
+        const auto message = reason == "invalid" ? "Check single-line text and distinct, nonempty tags. UTF-8 limits: alias 80 bytes, goal 256, up to 8 tags of 32 each." :
+            reason == "busy" ? "Private records are busy. Try again." :
+            reason == "stale" ? "Project or saved details changed. Nothing overwritten. Copy any edits you need, then cancel and refresh Projects." :
+            "Save not confirmed. Copy any edits you need, then cancel and refresh Projects before editing again.";
+        hint->setText(message);
+        announce(hint, message);
+        alias->setFocus();
+    }
+
+private:
+    void reject() override { if (!pending) QDialog::reject(); }
+    QLineEdit *alias = new QLineEdit, *goal = new QLineEdit, *tags = new QLineEdit;
+    QCheckBox *pinned = new QCheckBox("Pin to top of Projects");
+    QLabel *hint = note({});
+    QPushButton *apply = button("projectApply", "Save details");
+    ButtonActivation activation{this};
+    bool pending = false, reviewAgain = false;
+};
+
 class ProjectsDialog final : public QDialog {
 public:
     ProjectsDialog(QWidget *parent, const QString &space, const QString &spaceName,
@@ -480,7 +584,12 @@ public:
         box->setContentsMargins(16, 14, 16, 14);
         auto *machine = note("Machine: Local · " + QSysInfo::machineHostName());
         machine->setObjectName("projectsMachine");
-        box->addWidget(machine);
+        auto *heading = new QHBoxLayout;
+        heading->addWidget(machine, 1);
+        heading->addWidget(personalState);
+        heading->addWidget(organize);
+        personalState->setObjectName("projectPersonalStatus");
+        box->addLayout(heading);
         box->addWidget(pages, 1);
         auto *catalog = new QWidget;
         pages->addWidget(catalog);
@@ -558,6 +667,7 @@ public:
         reload->setAutoRepeat(false);
         catalogChoice.bind(checkout, guide, [this] { inspectCheckout(); });
         catalogChoice.bind(worktrees, guide, [this] { listWorktrees(); });
+        catalogChoice.bind(organize, guide, [this] { editProject(); });
         connect(list, &QTreeWidget::itemSelectionChanged, this, &ProjectsDialog::selectionChanged);
         catalogChoice.bind(repair, guide, [this] {
             repairId = selectedId();
@@ -1146,6 +1256,8 @@ private:
         pages->setCurrentIndex(adding ? 1 : 0);
         add->setVisible(!adding);
         refresh->setVisible(!adding);
+        organize->setVisible(!adding);
+        personalState->setVisible(!adding);
         launch->setVisible(!adding);
         checkout->setVisible(!adding);
         worktrees->setVisible(!adding);
@@ -1183,6 +1295,7 @@ private:
         const bool moved = selected && !available && list->currentItem()->text(2) != "unavailable";
         repair->setVisible(writable && moved && pages->currentWidget() != form);
         repair->setEnabled(writable && moved);
+        organize->setEnabled(writable && selected && !personal.isEmpty());
         launch->setEnabled(writable && validId(space) && available);
         capped->setEnabled(launch->isEnabled());
         capped->setAccessibleDescription({});
@@ -1212,13 +1325,38 @@ private:
         }
     }
 
+    void editProject()
+    {
+        const auto id = selectedId();
+        if (!validId(id) || !catalogAvailable || personal.isEmpty() || active) return;
+        const auto root = list->currentItem()->text(1);
+        const auto revision = personal["revision"].toString("none");
+        editor = new ProjectEditor(this, id, root, personal["v1"].toObject()[id].toObject(),
+            [this, id, root, revision](QJsonObject details) {
+                const QJsonDocument body(QJsonObject{{"root", root}, {"details", details}});
+                run({"project-organize", id, revision}, [this, id](const Reply &reply) {
+                    if (!editor) return;
+                    const auto result = QJsonDocument::fromJson(reply.output).object();
+                    if (!reply.success || result["project"] != id || !result["changed"].isBool())
+                        return editor->refused(result["refused"].toString());
+                    if (acceptLayer(editor, this)) refreshCatalog();
+                }, body.toJson(QJsonDocument::Compact));
+            });
+    }
+
     bool present(const QJsonDocument &data, const QString &selection)
     {
-        if (!data.isArray())
-            return false;
+        const auto report = data.object();
+        const auto instance = report["instance"].toObject();
+        if (!report["projects"].isArray() || instance["boot"] != guard[1] || instance["keeper"] != guard[2]) return false;
+        personal = report["organization"].toObject();
+        if (!personal["v1"].isObject() || (!personal["revision"].isNull() && !validId(personal["revision"].toString()))) personal = {};
+        personalState->setText(personal.isEmpty() ? "Personal details unavailable · Refresh to check again" : QString());
+        const auto labels = personal.value("v1").toObject();
         QSet<QString> ids;
         QTreeWidgetItem *selected = nullptr;
-        for (const auto &value : data.array()) {
+        bool descriptions = false;
+        for (const auto &value : report["projects"].toArray()) {
             const auto entry = value.toObject();
             const auto id = entry["id"].toString(), root = entry["root"].toString();
             const auto name = entry["name"].toString(), state = entry["state"].toString();
@@ -1226,11 +1364,22 @@ private:
                 || (state != "available" && state != "missing" && state != "changed" && state != "unavailable"))
                 return false;
             ids.insert(id);
-            auto *item = new QTreeWidgetItem(list, {name, root, state, id});
+            const auto details = labels[id].toObject();
+            const auto alias = details["alias"].toString();
+            const auto title = (details["pinned"].toBool() ? QStringLiteral("Pinned · ") : QString()) +
+                               (alias.isEmpty() ? name : alias + " · " + name);
+            auto *item = new QTreeWidgetItem(list, {title, root, state, id});
             item->setData(0, Qt::UserRole, id);
+            item->setData(0, Qt::UserRole + 1, alias);
+            QStringList description;
+            for (const auto &tag : details["tags"].toArray()) description << tag.toString();
+            if (!details["goal"].toString().isEmpty()) description << details["goal"].toString();
+            item->setText(8, description.join(" · "));
+            descriptions |= !description.isEmpty();
             if (id == selection)
                 selected = item;
         }
+        list->setColumnHidden(8, !descriptions);
         if (selected)
             list->setCurrentItem(selected);
         return true;
@@ -1241,7 +1390,7 @@ private:
         if (!originals->freeze()) return load(selectedId());
         activation.cancel();
         catalogAvailable = false;
-        for (auto *button : {refresh, add, launch, capped, checkout, worktrees, repair}) button->setEnabled(false);
+        for (auto *button : {refresh, add, launch, capped, checkout, worktrees, repair, organize}) button->setEnabled(false);
         launch->setAccessibleDescription({});
         launch->setToolTip({});
         status->setText("Refreshing projects and original panes · Showing the previous list…");
@@ -1250,10 +1399,10 @@ private:
             add->setEnabled(writable);
             status->setText("Refresh unavailable. Previous pane list only. Refresh before opening a project or visiting a pane.");
         };
-        run({"projects"}, [this, unavailable](const Reply &reply) {
+        run({"projects", "--personal"}, [this, unavailable](const Reply &reply) {
             if (!reply.success) return unavailable();
             const auto catalog = QJsonDocument::fromJson(reply.output);
-            if (!catalog.isArray()) return unavailable();
+            if (!catalog.object()["projects"].isArray()) return unavailable();
             originals->read([this, catalog, unavailable](const QJsonObject &data) {
                 if (data.isEmpty()) return unavailable();
                 const auto place = TreePlace::capture(list);
@@ -1285,7 +1434,9 @@ private:
         add->setEnabled(writable);
         refresh->setEnabled(false);
         status->setText(receipt + "Checking local project roots…");
-        run({"projects"}, [this, selection, receipt](const Reply &reply) {
+        organize->setEnabled(false);
+        personalState->clear();
+        run({"projects", "--personal"}, [this, selection, receipt](const Reply &reply) {
             refresh->setEnabled(true);
             if (!reply.success || !present(QJsonDocument::fromJson(reply.output), selection)) {
                 list->clear();
@@ -1515,6 +1666,10 @@ private:
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *status = note({});
     QPushButton *refresh = button("projectsRefresh", "Refresh");
+    QPushButton *organize = button("projectOrganize", "Organize…");
+    QLabel *personalState = note({});
+    QJsonObject personal;
+    QPointer<ProjectEditor> editor;
     QPushButton *add = button("projectAdd", "Add project");
     QPushButton *repair = button("projectRepair", "Repair path…");
     QPushButton *discover = button("projectDiscover", "Find checkouts…");

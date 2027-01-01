@@ -78,12 +78,16 @@ public:
         activation.bind(choose, [this] { chooseGroups(); });
         attention->addWidget(choose);
         box->addLayout(attention);
-        catalog->setHeaderLabels({"Name", "Root", "Status", "Project ID", "Tabs", "Panes", "Branch at check", "Needs you"});
+        catalog->setHeaderLabels({"Name", "Root", "Status", "Project ID", "Tabs", "Panes", "Branch at check", "Needs you", "Tags / goal"});
+        catalog->header()->setSectionResizeMode(8, QHeaderView::Interactive);
+        catalog->setColumnWidth(8, 200);
+        catalog->hideColumn(8);
         catalog->hideColumn(7);
         catalog->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         catalog->header()->moveSection(4, 1);
         catalog->header()->moveSection(5, 2);
         catalog->header()->moveSection(6, 3);
+        catalog->header()->moveSection(8, 4);
         catalog->hideColumn(6);
         box->addWidget(catalog, 2);
         branchState->setObjectName("projectBranchState");
@@ -276,6 +280,15 @@ public:
             panes->clear();
             tabs.clear();
         }
+        projectTerms.clear();
+        projectAliases.clear();
+        for (int i = 0; i < catalog->topLevelItemCount(); ++i) {
+            const auto *item = catalog->topLevelItem(i);
+            const auto id = item->text(3);
+            projectTerms.insert(id, item->text(0) + " " + item->text(8));
+            const auto alias = item->data(0, Qt::UserRole + 1).toString();
+            if (!alias.isEmpty()) projectAliases.insert(id, alias);
+        }
         revision = data["layout"].toObject()["revision"].toString();
         for (const auto &value : data["layout"].toObject()["tabs"].toArray()) {
             const auto tab = value.toObject();
@@ -290,7 +303,7 @@ public:
             const auto pane = r["target"].toObject()["pane"].toString();
             QString state = r["ended"].toBool() ? "Ended" : r["parked"].toBool() ? "Parked" : "Open";
             if (r["ownerUnavailable"].toBool()) state += " · Owner unavailable";
-            const auto name = project == None ? "No project" : root.isEmpty() ? "Root unavailable" : root == "/" ? root : root.section('/', -1);
+            const auto name = projectAliases.value(project, project == None ? "No project" : root.isEmpty() ? "Root unavailable" : root == "/" ? root : root.section('/', -1));
             const auto *report = visit.names.report(r["target"].toObject());
             auto purpose = r["purpose"].toString("Terminal");
             if (report && !report->alias.isEmpty()) purpose += " · " + report->alias;
@@ -328,7 +341,7 @@ public:
 
 private:
     static inline const QString None = QStringLiteral("unbound");
-    static inline const QString filterHint = QStringLiteral("Filter by folder, space, purpose, alias, tab name, state or ID");
+    static inline const QString filterHint = QStringLiteral("Folder, tag, goal, space, purpose, alias, tab name, state or ID");
 
     void restoreOriginal(bool checked)
     {
@@ -651,7 +664,7 @@ private:
             if (!address && !keep) {
                 const auto tab = r["tab"].toString();
                 QStringList fields{row->text(0), row->text(1), row->text(2), visit.names.tabs.value(tab), row->text(5),
-                                   r["root"].toString(), names.value(id)};
+                                   r["root"].toString(), names.value(id), projectTerms.value(id)};
                 if (!namesOnly) {
                     const auto target = r["target"].toObject();
                     fields << r["task"].toString() << tab << r["space"].toString() << target["pane"].toString()
@@ -678,7 +691,7 @@ private:
             row->setText(5, QString::number(counts.value(id)));
             row->setText(7, sampled ? QString::number(projectQuestions.value(id).size()) : QString());
             const bool matchesRoot = !needs->isChecked() && (address ? address->matchesProject(id) :
-                matches(host + row->text(1) + ' ' + row->text(2) + ' ' + (namesOnly ? QString{} : id) + ' ' + names.value(id)));
+                matches(host + row->text(1) + ' ' + row->text(2) + ' ' + (namesOnly ? QString{} : id) + ' ' + names.value(id) + ' ' + projectTerms.value(id)));
             row->setHidden((!subset.isEmpty() && !subset.contains(id)) || (!counts.contains(id) && !matchesRoot));
             if (row->isHidden()) continue;
             ++groups;
@@ -712,7 +725,8 @@ private:
             if (!preserve && !address && !text.isEmpty()) {
                 const auto *report = visit.names.report(r["target"].toObject());
                 if ((report && !report->alias.compare(text, Qt::CaseInsensitive)) ||
-                    !visit.names.tabs.value(tab).compare(text, Qt::CaseInsensitive)) ++named;
+                    !visit.names.tabs.value(tab).compare(text, Qt::CaseInsensitive) ||
+                    !projectAliases.value(id).compare(text, Qt::CaseInsensitive)) ++named;
             }
             ++visible;
             visibleTabs.insert(tab);
@@ -791,6 +805,7 @@ private:
     QPushButton *choose = new QPushButton("Choose groups…");
     QHash<QString, QJsonObject> tabs;
     QHash<QString, QString> names;
+    QHash<QString, QString> projectTerms, projectAliases;
     QPushButton *branches = new QPushButton("Check branches");
     QLabel *branchState = new QLabel;
     QObject *check = nullptr;

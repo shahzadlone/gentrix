@@ -1,4 +1,5 @@
 pub(super) mod discover;
+pub(super) mod organization;
 pub(super) mod workspace;
 use super::*;
 use gentrix_local::project;
@@ -109,21 +110,28 @@ pub(super) fn catalog(client: &mut Client) -> io::Result<Vec<Project>> {
     Ok(projects)
 }
 
-pub fn list(client: &mut Client) -> io::Result<()> {
-    #[derive(serde::Serialize)]
-    struct Entry<'a> {
-        id: ProjectId,
-        root: &'a str,
-        name: &'a str,
-        state: &'static str,
+#[derive(serde::Serialize)]
+struct Entry<'a> {
+    id: ProjectId,
+    root: &'a str,
+    name: &'a str,
+    state: &'static str,
+}
+
+impl<'a> From<&'a Project> for Entry<'a> {
+    fn from(p: &'a Project) -> Self {
+        Self {
+            id: p.id,
+            root: &p.root,
+            name: project::name(&p.root),
+            state: project::state(p),
+        }
     }
+}
+
+pub fn list(client: &mut Client) -> io::Result<()> {
     let projects = catalog(client)?;
-    let entries = projects.iter().map(|p| Entry {
-        id: p.id,
-        root: &p.root,
-        name: project::name(&p.root),
-        state: project::state(p),
-    });
+    let entries = projects.iter().map(Entry::from);
     let mut out = io::stdout().lock();
     serde_json::Serializer::new(&mut out).collect_seq(entries)?;
     writeln!(out)

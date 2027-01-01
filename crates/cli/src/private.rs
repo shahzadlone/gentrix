@@ -36,6 +36,10 @@ pub(super) const CLONES: Kind = Kind {
     name: "project-clones",
     limit: 48 << 10,
 };
+pub(super) const ORGANIZATION: Kind = Kind {
+    name: "project-organization",
+    limit: 128 << 10,
+};
 pub(super) const ROUTES: Kind = Kind {
     name: "route-bindings",
     limit: 128 * 1024,
@@ -60,7 +64,11 @@ pub(super) const REMINDERS: Kind = Kind {
 
 impl Kind {
     pub fn open(self) -> io::Result<Record> {
-        Record::in_area(DESKTOP, self.name, self.limit)
+        Record::in_area(DESKTOP, self.name, self.limit, true)
+    }
+
+    pub fn try_open(self) -> io::Result<Record> {
+        Record::in_area(DESKTOP, self.name, self.limit, false)
     }
 }
 
@@ -83,17 +91,21 @@ pub(super) struct Record {
 impl Record {
     // Never hold the desktop metadata lock while waiting for Secret Service.
     pub fn output() -> io::Result<Self> {
-        Self::in_area(OUTPUT, "vault", OUTPUT_LIMIT)
+        Self::in_area(OUTPUT, "vault", OUTPUT_LIMIT, true)
     }
 
-    fn in_area(area: &str, name: &'static str, limit: u64) -> io::Result<Self> {
+    fn in_area(area: &str, name: &'static str, limit: u64, wait: bool) -> io::Result<Self> {
         let path = area_path(area)?;
         gentrix_local::private_dir(&path)?;
         let dir = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
             .open(path)?;
-        dir.lock()?;
+        if wait {
+            dir.lock()?;
+        } else {
+            dir.try_lock()?;
+        }
         let root = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
         let meta = dir.metadata()?;
         // SAFETY: geteuid has no preconditions.

@@ -26189,6 +26189,102 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
     }
 
+    void organizeProject()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        desk->findChild<QPushButton *>("projects")->click();
+        auto *dialog = modal();
+        QVERIFY(dialog && dialog->objectName() == "projectsDialog");
+        auto *roots = dialog->findChild<QTreeWidget *>("projectList");
+        auto *rows = dialog->findChild<QTreeWidget *>("projectPanes");
+        auto *query = dialog->findChild<QLineEdit *>("projectFilter");
+        auto *open = dialog->findChild<QPushButton *>("projectOpen");
+        auto *go = dialog->findChild<QPushButton *>("projectVisit");
+        auto *organize = dialog->findChild<QPushButton *>("projectOrganize");
+        auto *refresh = dialog->findChild<QPushButton *>("projectsRefresh");
+        QTRY_VERIFY(query->isEnabled() && rows->topLevelItemCount() == 3);
+        auto *last = roots->topLevelItem(1);
+        QCOMPARE(last->text(3), panes[2]);
+        const auto folder = last->text(1);
+        const auto peer = roots->topLevelItem(0)->text(1);
+        roots->setCurrentItem(last);
+        organize->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "projectEditor");
+        auto *editor = modal();
+        auto *alias = editor->findChild<QLineEdit *>("projectAlias");
+        auto *apply = editor->findChild<QPushButton *>("projectApply");
+        alias->setText("Red team");
+        editor->findChild<QLineEdit *>("projectGoal")->setText("Ship parser");
+        editor->findChild<QCheckBox *>("projectPinned")->click();
+        auto *tags = editor->findChild<QLineEdit *>("projectTags");
+        tags->setText("review, review");
+        apply->click();
+        QTRY_VERIFY(apply->isEnabled() && editor->findChild<QLabel *>("projectEditStatus")->text().contains("distinct"));
+        tags->setText("compiler, review");
+        if (!capture.isEmpty()) QVERIFY(editor->grab().save(capture + ".project-edit.png", "PNG"));
+        apply->click();
+        QTRY_VERIFY(modal() == dialog && refresh->isEnabled());
+        auto *primary = roots->topLevelItem(0);
+        QVERIFY(roots->currentItem() == primary && open->isEnabled());
+        QCOMPARE(primary->text(3), panes[2]);
+        QCOMPARE(primary->text(1), folder);
+        QVERIFY(primary->text(0).contains("Pinned") && primary->text(0).contains("Red team"));
+        QVERIFY(!roots->isColumnHidden(8) && primary->text(8).contains("Ship parser"));
+        QVERIFY(open->accessibleDescription().contains(folder));
+        query->setText("red compiler parser");
+        QVERIFY(roots->topLevelItem(1)->isHidden() && rows->currentItem() && rows->currentItem()->text(1) == "Red team");
+        QVERIFY(go->isEnabled() && dialog->findChild<QPlainTextEdit *>("projectOriginal")->toPlainText().contains(panes[3]));
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".project-organized.png", "PNG"));
+        organize->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "projectEditor");
+        editor = modal();
+        alias = editor->findChild<QLineEdit *>("projectAlias");
+        QCOMPARE(alias->text(), "Red team");
+        editor->findChild<QPushButton *>("projectClear")->click();
+        QVERIFY(alias->text().isEmpty() && !editor->findChild<QCheckBox *>("projectPinned")->isChecked());
+        alias->setText("Unpublished changes");
+        const auto binary = QCoreApplication::applicationDirPath() + "/gentrix";
+        QProcess second;
+        second.start(binary, {"projects", "--personal"});
+        QVERIFY(second.waitForFinished(3000) && !second.exitCode());
+        auto book = QJsonDocument::fromJson(second.readAllStandardOutput()).object()["organization"].toObject();
+        second.start(binary, {"project-organize", panes[4], book["revision"].toString()});
+        QJsonObject details{{"alias", "Red team"}, {"pinned", false}, {"goal", ""}, {"tags", QJsonArray{}}};
+        second.write(QJsonDocument(QJsonObject{{"root", peer}, {"details", details}}).toJson());
+        second.closeWriteChannel();
+        QVERIFY(second.waitForFinished(3000) && !second.exitCode());
+        apply = editor->findChild<QPushButton *>("projectApply");
+        apply->click();
+        QTRY_VERIFY(editor->isEnabled() && editor->findChild<QLabel *>("projectEditStatus")->text().contains("Nothing overwritten"));
+        QVERIFY(!apply->isEnabled() && alias->text() == "Unpublished changes");
+        QTest::keyClick(editor, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        query->clear();
+        dialog->findChild<QPushButton *>("projectAll")->click();
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        query->setText("Red team");
+        QVERIFY(!roots->topLevelItem(1)->isHidden() && !roots->topLevelItem(0)->isHidden());
+        QVERIFY(!rows->currentItem() && !go->isEnabled() && !open->isEnabled());
+        query->clear();
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void projectVisits()
     {
         auto desk = makeDesk({}, false);
@@ -32554,6 +32650,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectOriginals"});
     if (test.panes.size() == 8 && test.panes.first() == "--project-branches")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectBranches"});
+    if (test.panes.size() == 5 && test.panes.first() == "--organize-project")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "organizeProject"});
     if (test.panes.size() == 6 && test.panes.first() == "--project-visits")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectVisits"});
     if (test.panes.size() == 8 && test.panes.first() == "--refresh-projects")
