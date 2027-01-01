@@ -6,6 +6,7 @@
 #include "list_activation.h"
 #include "visible_message.h"
 #include "private_watch.h"
+#include "question_delivery.h"
 #include "request_marks.h"
 #include "recovery.h"
 #include "search.h"
@@ -1512,7 +1513,7 @@ public:
                            "\nTo requester: " + scope["requesterDid"].toString());
         auto source = origin;
         if (counted) {
-            setWindowTitle("Inbox · Questions linked at check");
+            setWindowTitle("Inbox · Questions at check");
             source = "Questions counted for " + address + "\nRefresh checks only those revisions. Go back and check questions again for a new count.";
             QJsonArray selected;
             for (const auto &key : keys) selected.append(key);
@@ -1554,6 +1555,21 @@ public:
         originTasks->setObjectName("gentsOriginTasks");
         refresh->setObjectName("gentsQuestionRefresh");
         if (!inbox) bar->addWidget(hint);
+        if (inbox && !counted) {
+            // The Inbox also opens from a nested session picker. Only the
+            // owning desk can host delivery after these dialogs close.
+            auto *desk = parent->window();
+            while (desk->isWindow() && desk->parentWidget()) desk = desk->parentWidget()->window();
+            if (auto *delivery = desk->findChild<QuestionDelivery *>()) {
+                auto *settings = new QPushButton("Delivery…");
+                settings->setObjectName("gentsDelivery");
+                settings->setAutoDefault(false);
+                connect(settings, &QPushButton::clicked, this, [this, delivery, instance, preview] {
+                    delivery->inspect(this, instance, preview);
+                });
+                bar->addWidget(settings);
+            }
+        }
         bar->addStretch();
         for (auto *button : {originTasks, read, refresh, close}) {
             button->setAutoDefault(false);

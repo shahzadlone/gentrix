@@ -20,6 +20,7 @@
 #include "park.h"
 #include "pressure.h"
 #include "profile.h"
+#include "question_delivery.h"
 #include "projects.h"
 #include "rail_width.h"
 #include "rearrange.h"
@@ -2092,6 +2093,16 @@ public:
                 return false;
             };
         }
+        delivery = new QuestionDelivery;
+        place->addWidget(delivery);
+        connect(delivery, &QToolButton::clicked, this, [this] {
+            if (this->fence.composing || QApplication::activeModalWidget()) return;
+            const auto layout = snapshot["layout"].toObject();
+            const auto ticket = active() ? locate(layout, active()->current) : Ticket{};
+            delivery->inspect(delivery->window(), layout["instance"].toObject(), linkedPreview([this, ticket] {
+                return currentTarget(ticket.space, ticket);
+            }));
+        });
         place->addWidget(pressure);
         connect(pressure, &QToolButton::clicked, this, [this] {
             if (!this->fence.composing) pressure->inspect(this->pages->window());
@@ -2918,6 +2929,7 @@ private:
     void applyDesktop(const QJsonObject &data, bool verified = true)
     {
         allowHost(verified && !data["profileRejected"].toBool() && data["hostAllowed"].toBool());
+        delivery->configure(data["questionDelivery"].toObject());
         applyPresentation(data["tabStyle"].toString(), data["tabWheel"].toString(), data["keyboard"].toObject(),
                           data["appearance"].toObject(), data["tabDisplay"].toObject());
     }
@@ -4707,6 +4719,7 @@ private:
     QLabel *compactPlace;
     SpaceStatus *spaceStatus;
     PressureNotice *pressure;
+    QuestionDelivery *delivery;
     QToolButton *reviewReminders;
     WorkspaceActions *actions;
     ShelfMotion *motion;

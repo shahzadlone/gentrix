@@ -1402,6 +1402,13 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(len({entry['key'] for entry in unanswered['active']}), 2)
         self.assertTrue(all(not entry['tasks'] for entry in unanswered['active']))
         fingerprints = [entry['key'] for entry in unanswered['active']]
+        delivery = ('gents', 'inbox', '--delivery', *guard)
+        burst = json.loads(self.cli(*delivery))
+        self.assertRegex(burst['source'], r'^[a-f0-9]{64}$')
+        self.assertEqual(burst, dict(instance=owner, active=fingerprints, source=burst['source'], snoozed=0))
+        self.assertEqual(json.loads(self.cli(*delivery)), burst)
+        self.cli('gents', 'inbox', '--delivery', failure='Gentrix')
+        self.cli('gents', 'inbox', '--delivery', '--instance', owner['boot'], 'f' * 32, failure='Stale')
         selection = ('gents', 'inbox', '--selected')
         def selected(values):
             return json.loads(self.cli(*selection, *guard, data=json.dumps(values).encode()))
@@ -1437,6 +1444,13 @@ class Gents(runtime.LocalDesk):
         profile.write_text('schema=1\n[bindings]\n"primary+shift+n"="attention.next"\n"leader n"="attention.next"\n')
         marks = self.root / 'state/gentrix-desktop/request-reads'
         unchanged = marks.read_bytes()
+        with profile.open('a') as settings:
+            settings.write('[navigation]\nalerts="grouped"\n[attention]\ncoalesce_ms=100\n')
+        sp.run([self.bin / 'gentrix-qt-test', '--gents-delivery', pane, first['_docID'], second['_docID']],
+               cwd=self.root, env=env, timeout=55, check=True)
+        self.assertEqual((self.root / 'delivery-proof').read_text(), 'draft\n')
+        self.assertEqual(marks.read_bytes(), unchanged)
+        self.assertEqual(json.loads(self.cli(*delivery)), burst)
         sp.run([self.bin / 'gentrix-qt-test', '--gents-oldest', pane, first['_docID'], second['_docID']],
                cwd=self.root, env=env, timeout=45, check=True)
         self.assertEqual((self.root / 'oldest-proof').read_text(), 'still-here\n')
@@ -1450,6 +1464,7 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('gents', 'inbox'))['questions'], entries[1:])
         self.assertEqual(selected(fingerprints[:1]), dict(inbox, questions=[]))
         self.assertEqual(selected(fingerprints), dict(inbox, questions=entries[1:]))
+        self.assertEqual(json.loads(self.cli(*delivery)), dict(burst, active=fingerprints[1:]))
         def local():
             return json.loads(self.cli('gents', 'attention', *guard, data=json.dumps(entries).encode()))
         def edit(entry, rev, *args, failure=None):
@@ -1470,6 +1485,7 @@ class Gents(runtime.LocalDesk):
             self.assertNotIn(value.encode(), content)
         observed = local()
         self.assertEqual(observed['snoozed'], {second['_docID']: saved['untilMs']})
+        self.assertEqual(json.loads(self.cli(*delivery)), dict(burst, active=[], snoozed=1))
         self.assertEqual(observed['active'], 1)
         self.assertEqual(json.loads(self.cli('gents', 'attention', data=json.dumps([changed]).encode()))['snoozed'], {})
         edit(entries[1], original, 'restore-question', failure='Stale')
@@ -1483,6 +1499,7 @@ class Gents(runtime.LocalDesk):
         record.write_bytes(content[:-1])
         self.cli('gents', 'attention', data=b'[]', failure='damaged')
         self.assertEqual(self.cli(*task_check, failure='damaged'), '')
+        self.assertEqual(self.cli(*delivery, failure='damaged'), '')
         edit(entries[1], saved['revision'], 'snooze', '60', failure='damaged')
         self.assertEqual(record.read_bytes(), content[:-1])
         self.assertEqual(json.loads(self.cli('gents', 'inbox'))['questions'], entries[1:])
@@ -1491,6 +1508,7 @@ class Gents(runtime.LocalDesk):
             self.assertEqual(self.query('sessions', 'show', name)['request_count'], 1)
         runtime.stop(self.server)
         self.assertEqual(json.loads(self.cli('gents', 'inbox', failure='RuntimeUnavailable')), {'refused': 'runtime_unavailable'})
+        self.assertEqual(json.loads(self.cli(*delivery, failure='RuntimeUnavailable')), {'refused': 'runtime_unavailable'})
         self.assertEqual(local()['active'], 2)
         edit(entries[1], saved['revision'], 'snooze', '60', failure='RuntimeUnavailable')
         self.assertEqual(record.read_bytes(), content)

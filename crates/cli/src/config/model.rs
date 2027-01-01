@@ -550,7 +550,7 @@ fn readiness(intent: &Value) -> Vec<String> {
             appearance["font"], appearance["size"]),
         "The desktop uses the chosen palette, panel finish, scene, motion and row density. Leading view is unavailable.".into(),
         "Bay defaults and the empty Bay timer are unavailable.".into(),
-        "Agent views, grouping, sorting, pins, empty-space visibility, alerts and attention rules are unavailable.".into(),
+        "Question delivery uses alerts, quiet hours and grouping only after Start in the desktop Inbox. Approval and failure alerts, agent views, order, pins and empty-space visibility are unavailable.".into(),
         "Desktop terminal bindings use Ctrl+Shift for Primary. Review system, input method and nested terminal conflicts. Unavailable actions send no input.".into(),
     ]);
     if intent.get("layout").is_some() {

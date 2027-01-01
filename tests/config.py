@@ -1502,6 +1502,22 @@ layout="test"
 
 
 class RuntimeConfig(LocalDesk):
+    def test_delivery_preferences_are_private_and_question_routing_is_explicit(self):
+        self.cli('open', '--', '/bin/cat')
+        self.assertNotIn('questionDelivery', json.loads(self.cli('tabs')))
+        self.assertNotIn('questionDelivery', json.loads(self.cli('config', 'desktop')))
+        self.assertEqual(json.loads(self.cli('desk', '--workspace-ui'))['questionDelivery'],
+                         dict(grouped=False, quietHours=None, coalesceMs=800))
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for notify, grouped in (('failure', False), ('question', True)):
+            path.write_text('schema=1\n[navigation]\nalerts="grouped"\n[attention]\nquiet_hours="22:00-07:30"\n'
+                            f'coalesce_ms=0\nnotify=["{notify}"]\n')
+            for command in [('config', 'desktop', '--local-font'), ('tabs', '--workspace-ui')]:
+                self.assertEqual(json.loads(self.cli(*command))['questionDelivery'],
+                                 dict(grouped=grouped, quietHours='22:00-07:30', coalesceMs=0))
+            self.assertNotIn('22:00', self.cli('tabs'))
+
     def test_safe_keyboard_is_independent_of_custom_lists_and_rejected_source(self):
         self.cli('open', '--', '/bin/cat')
         defaults = json.loads(self.cli('config', 'desktop'))['keyboard']

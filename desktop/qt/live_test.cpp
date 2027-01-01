@@ -9,6 +9,7 @@
 #include "pressure.h"
 #include "palette.h"
 #include "private_json.h"
+#include "question_delivery.h"
 #include "profile.h"
 #include "recovery.h"
 #include "rectangle.h"
@@ -7494,6 +7495,127 @@ private slots:
         QTest::keyClicks(terminal, "-draft > origin-proof");
         QTest::keyClick(terminal, Qt::Key_Return);
         QTRY_VERIFY(QFile::exists("origin-proof"));
+    }
+
+    void questionDelivery()
+    {
+        for (const auto &from : {QTime(8, 0), QTime(22, 0)}) {
+            const auto end = from.addSecs(8 * 3600);
+            QVERIFY(!QuestionDelivery::quietAt(from.addSecs(-1), from, end));
+            QVERIFY(QuestionDelivery::quietAt(from, from, end));
+            QVERIFY(QuestionDelivery::quietAt(end.addSecs(-1), from, end));
+            QVERIFY(!QuestionDelivery::quietAt(end, from, end));
+        }
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 790);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        auto *badge = desk->findChild<QuestionDelivery *>();
+        QVERIFY(badge && !badge->isVisible());
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo dra");
+        QTest::keyClick(terminal, Qt::Key_N, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsInbox");
+        auto *inbox = modal();
+        auto *rows = inbox->findChild<QTreeWidget *>("gentsQuestionRows");
+        auto *snooze = inbox->findChild<QPushButton *>("gentsSnooze");
+        auto *restore = inbox->findChild<QPushButton *>("gentsRestore");
+        auto *open = inbox->findChild<QPushButton *>("gentsDelivery");
+        QTRY_VERIFY_WITH_TIMEOUT(rows->topLevelItemCount() == 2 && snooze->isEnabled(), 9000);
+        rows->setCurrentItem(rows->topLevelItem(1));
+        snooze->click();
+        QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
+        QWidget *panel = nullptr;
+        QPushButton *check = nullptr, *recent = nullptr, *all = nullptr;
+        QLabel *status = nullptr;
+        const auto inspect = [&] {
+            if (modal() == inbox) open->click();
+            else badge->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "questionDelivery" && modal()->isActiveWindow());
+            panel = modal();
+            check = panel->findChild<QPushButton *>("deliveryCheck");
+            recent = panel->findChild<QPushButton *>("deliveryNew");
+            all = panel->findChild<QPushButton *>("deliveryActive");
+            status = panel->findChild<QLabel *>("deliveryStatus");
+        };
+        const auto close = [&](QWidget *parent) {
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_COMPARE(modal(), parent == desk.get() ? nullptr : parent);
+            parent->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(parent));
+        };
+        inspect();
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(!check->isEnabled() && !all->isEnabled() && !recent->isEnabled());
+        QVERIFY(panel->findChild<QLabel *>("deliveryRules")->text().contains("100 ms"));
+        panel->findChild<QPushButton *>("deliveryTest")->click();
+        QVERIFY(panel->findChild<QLabel *>("deliveryExample")->isVisible() && !badge->isVisible());
+        panel->findChild<QPushButton *>("deliveryStart")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(all->isEnabled() && status->text().contains("Active: 1 · Snoozed: 1"), 9000);
+        QCOMPARE(badge->text(), "Questions · 1");
+        QVERIFY(!recent->isEnabled());
+        close(inbox);
+        restore->click();
+        QTRY_VERIFY_WITH_TIMEOUT(snooze->isEnabled(), 9000);
+        // A change first seen in the Inbox must not alert after leaving it.
+        inspect();
+        check->click();
+        QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled() && status->text().contains("Active: 2"), 9000);
+        QVERIFY(!recent->isEnabled());
+        close(inbox);
+        snooze->click();
+        QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
+        inspect();
+        check->click();
+        QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled() && status->text().contains("Active: 1"), 9000);
+        close(inbox);
+        restore->click();
+        QTRY_VERIFY_WITH_TIMEOUT(snooze->isEnabled(), 9000);
+        close(desk.get());
+        QTRY_VERIFY(terminal->hasFocus());
+        inspect();
+        check->click();
+        QTRY_VERIFY_WITH_TIMEOUT(recent->isEnabled(), 10000);
+        QCOMPARE(badge->text(), "Questions · 2 · 1 new");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) {
+            QVERIFY(panel->grab().save(capture + ".question-delivery.png", "PNG"));
+            QVERIFY(desk->grab().save(capture + ".question-badge.png", "PNG"));
+        }
+        recent->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsInbox");
+        auto *matches = modal()->findChild<QTreeWidget *>("gentsQuestionRows");
+        QTRY_COMPARE_WITH_TIMEOUT(matches->topLevelItemCount(), 1, 9000);
+        QCOMPARE(matches->topLevelItem(0)->data(0, Qt::UserRole).toJsonObject()["item"].toObject()["documentId"].toString(), panes[3]);
+        QVERIFY(!matches->currentItem() && !modal()->findChild<QPlainTextEdit *>("gentsQuestionBody"));
+        close(panel);
+        check->click();
+        QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled() && all->isEnabled(), 9000);
+        QVERIFY(!recent->isEnabled() && badge->text() == "Questions · 2");
+        const auto record = qEnvironmentVariable("XDG_STATE_HOME") + "/gentrix-desktop/question-snoozes";
+        const auto mode = QFile::permissions(record);
+        QVERIFY(QFile::setPermissions(record, mode | QFile::ReadGroup));
+        check->click();
+        QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled() && status->text().contains("paused"), 9000);
+        QVERIFY(!all->isEnabled() && !recent->isEnabled() && badge->text().contains("Unknown"));
+        QVERIFY(QFile::setPermissions(record, mode));
+        check->click();
+        QTRY_VERIFY_WITH_TIMEOUT(all->isEnabled() && badge->text() == "Questions · 2", 9000);
+        QVERIFY(!recent->isEnabled());
+        check->click();
+        QVERIFY(!check->isEnabled());
+        panel->findChild<QPushButton *>("deliveryStop")->click();
+        QVERIFY(!badge->isVisible() && !check->isEnabled() && !all->isEnabled());
+        close(desk.get());
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "ft > delivery-proof");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(QFileInfo::exists("delivery-proof"));
+        QVERIFY(!badge->isVisible());
     }
 
     void gentsOldest()
@@ -33410,6 +33532,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsReply"});
     if (test.panes.size() == 8 && test.panes.first() == "--gents-origin")
         return QTest::qExec(&test, QStringList{app.applicationName(), "questionTasks"});
+    if (test.panes.size() == 4 && test.panes.first() == "--gents-delivery")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "questionDelivery"});
     if (test.panes.size() == 4 && test.panes.first() == "--gents-oldest")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsOldest"});
     if (test.panes.size() == 6 && test.panes.first() == "--gents-inbox")

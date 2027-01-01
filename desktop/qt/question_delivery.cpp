@@ -1,0 +1,241 @@
+#include "question_delivery.h"
+#include "announce.h"
+#include "fetch.h"
+#include "list_activation.h"
+#include "palette.h"
+
+#include <QJsonArray>
+#include <QRegularExpression>
+#include <QVBoxLayout>
+
+namespace {
+
+bool reviewingInbox()
+{
+    for (auto *layer = QApplication::activeModalWidget(); layer; layer = layer->parentWidget()) {
+        if (layer->objectName() == "gentsInbox" || layer->objectName() == "gentsQuestions") return true;
+    }
+    return false;
+}
+
+} // namespace
+
+QuestionDelivery::QuestionDelivery()
+{
+    setObjectName("questionBadge");
+    setFocusPolicy(Qt::TabFocus);
+    hide();
+    for (auto *timer : {&next, &group, &expire}) timer->setSingleShot(true);
+    connect(&next, &QTimer::timeout, this, &QuestionDelivery::check);
+    connect(&expire, &QTimer::timeout, this, [this] { shown.clear(); render(); });
+    connect(&group, &QTimer::timeout, this, [this] {
+        // A long grouping interval, snooze or suspension can invalidate
+        // every pending route. Recheck before announcing even a count.
+        due = true;
+        if (!reader) check();
+    });
+    connect(qApp, &QApplication::focusChanged, this, [this] {
+        if ((!pending.isEmpty() || !shown.isEmpty()) && reviewingInbox()) {
+            cancelSummary();
+            render();
+        }
+    });
+}
+
+bool QuestionDelivery::quietAt(QTime now, QTime from, QTime until)
+{
+    if (!from.isValid() || !until.isValid()) return false;
+    return from < until ? now >= from && now < until : now >= from || now < until;
+}
+
+bool QuestionDelivery::muted() const
+{
+    const auto hours = policy["quietHours"].toString();
+    return !policy["grouped"].toBool() || reviewingInbox() ||
+        quietAt(QTime::currentTime(), QTime::fromString(hours.left(5), "HH:mm"), QTime::fromString(hours.mid(6), "HH:mm"));
+}
+
+void QuestionDelivery::configure(const QJsonObject &profile)
+{
+    if (policy == profile) return;
+    policy = profile;
+    cancelSummary();
+    render();
+}
+
+void QuestionDelivery::cancelSummary()
+{
+    group.stop();
+    expire.stop();
+    due = false;
+    pending.clear();
+    shown.clear();
+}
+
+void QuestionDelivery::stop()
+{
+    next.stop();
+    cancelSummary();
+    delete std::exchange(reader, nullptr);
+    owner = {};
+    source.clear();
+    active.clear();
+    status.clear();
+    verified = paused = false;
+    render();
+}
+
+void QuestionDelivery::check()
+{
+    if (reader || owner.isEmpty()) return;
+    next.stop();
+    reader = new QObject(this);
+    render();
+    fetch(reader, {"gents", "inbox", "--delivery", "--instance", owner["boot"].toString(), owner["keeper"].toString()},
+          [this](const QJsonObject &data) {
+        std::exchange(reader, nullptr)->deleteLater();
+        receive(data);
+    });
+}
+
+void QuestionDelivery::receive(const QJsonObject &data)
+{
+    static const QRegularExpression digest("\\A[0-9a-f]{64}\\z");
+    const auto issuer = data["source"].toString();
+    const auto list = data["active"].toArray();
+    const int snoozed = data["snoozed"].toInt(-1);
+    const bool replaced = !source.isEmpty() && source != issuer && digest.match(issuer).hasMatch();
+    QSet<QString> current;
+    for (const auto &key : list)
+        if (digest.match(key.toString()).hasMatch()) current.insert(key.toString());
+    if (replaced || data["instance"] != owner || !digest.match(issuer).hasMatch() || !data["active"].isArray() ||
+        snoozed < 0 || list.size() + snoozed > 64 || current.size() != list.size()) {
+        cancelSummary();
+        verified = false;
+        paused = true;
+        status = replaced ? "Gents identity changed. Stop checks and review the new Inbox before starting again." :
+            "Checks paused · Active count unknown. Check Gents, the local desk and snoozes before retrying.";
+        render();
+        return;
+    }
+    const bool baseline = !verified;
+    source = issuer;
+    verified = true;
+    paused = false;
+    status = QString("Checked %1 · Active: %2 · Snoozed: %3").arg(QTime::currentTime().toString("HH:mm:ss"))
+        .arg(current.size()).arg(snoozed);
+    if (baseline || muted()) {
+        cancelSummary();
+    } else {
+        pending.intersect(current);
+        shown.intersect(current);
+        for (const auto &key : std::as_const(current))
+            if (!active.contains(key)) pending.insert(key);
+    }
+    active = std::move(current);
+    next.start(30000);
+    const int delay = policy["coalesceMs"].toInt(800);
+    if (pending.isEmpty()) {
+        group.stop();
+        due = false;
+    } else if (due || !delay) {
+        return publish();
+    } else if (!group.isActive()) {
+        group.start(delay);
+    }
+    render();
+}
+
+void QuestionDelivery::publish()
+{
+    due = false;
+    shown = std::exchange(pending, {});
+    expire.start(8000);
+    render();
+    announce(this, QString("%1 newly active Gents questions. Review in question delivery.").arg(shown.size()));
+}
+
+void QuestionDelivery::render()
+{
+    setVisible(!owner.isEmpty());
+    setText(!verified ? (paused ? "Questions · Unknown" : "Questions · Checking…") :
+        QString("Questions · %1").arg(active.size()) + (shown.isEmpty() ? QString() : QString(" · %1 new").arg(shown.size())));
+    setToolTip(status + "\nReview the counted questions or stop checks in this window.");
+    emit changed();
+}
+
+void QuestionDelivery::inspect(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview)
+{
+    auto *dialog = new QDialog(parent);
+    dialog->setWindowTitle("Question delivery · This window");
+    dialog->setObjectName("questionDelivery");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto *box = new QVBoxLayout(dialog);
+    auto label = [&](const QString &text, const QString &name) {
+        auto *line = new QLabel(text);
+        line->setTextFormat(Qt::PlainText);
+        line->setWordWrap(true);
+        line->setObjectName(name);
+        box->addWidget(line);
+        return line;
+    };
+    label("Start checks local Gents question metadata every 30 seconds until you stop or close this window. "
+          "No question text, answers, read marks or system notifications. The first count is silent.", "deliveryScope");
+    auto *rules = label({}, "deliveryRules");
+    auto *result = label({}, "deliveryStatus");
+    auto *example = label({}, "deliveryExample");
+    example->hide();
+    auto *hideExample = new QTimer(dialog);
+    hideExample->setSingleShot(true);
+    connect(hideExample, &QTimer::timeout, example, &QWidget::hide);
+    auto *bar = new QHBoxLayout;
+    box->addLayout(bar);
+    auto button = [&](const QString &text, const QString &name) {
+        auto *item = new QPushButton(text);
+        item->setObjectName(name);
+        item->setAutoDefault(false);
+        bar->addWidget(item);
+        return item;
+    };
+    auto *start = button("Start", "deliveryStart");
+    auto *stopChecks = button("Stop", "deliveryStop");
+    auto *now = button("Check now", "deliveryCheck");
+    auto *test = button("Test summary", "deliveryTest");
+    connect(test, &QPushButton::clicked, dialog, [example, hideExample] {
+        example->setText("Example only · 2 newly active Gents questions. No Inbox check.");
+        example->show();
+        announce(example, example->text());
+        hideExample->start(8000);
+    });
+    auto *all = button("Review active…", "deliveryActive");
+    auto *recent = button("Review new…", "deliveryNew");
+    bar->addStretch();
+    auto *close = button("Close", "deliveryClose");
+    auto *activation = new ButtonActivation(dialog);
+    activation->setParent(dialog);
+    const auto update = [=, this] {
+        activation->cancel();
+        const auto hours = policy["quietHours"].toString();
+        rules->setText(policy["grouped"].toBool() ?
+            QString("Grouped summaries · %1 ms · %2. No summary while reviewing questions. Counts stay visible.")
+                .arg(policy["coalesceMs"].toInt(800)).arg(hours.isEmpty() ? "No quiet hours" : "Quiet " + hours + " local time") :
+            "Quiet badge only · Set navigation.alerts to grouped and include question in attention.notify for brief summaries.");
+        result->setText((reader ? "Checking… " : "") + (owner.isEmpty() ? QString("Off · No background checks.") : status));
+        start->setVisible(owner.isEmpty());
+        stopChecks->setVisible(!owner.isEmpty());
+        now->setEnabled(!owner.isEmpty() && !reader);
+        all->setEnabled(verified && !reader && !active.isEmpty());
+        recent->setEnabled(verified && !reader && !shown.isEmpty());
+    };
+    connect(this, &QuestionDelivery::changed, dialog, update);
+    activation->bind(start, [this, instance] { owner = instance; check(); });
+    connect(stopChecks, &QPushButton::clicked, this, &QuestionDelivery::stop);
+    activation->bind(now, [this] { check(); });
+    activation->bind(all, [this, dialog, preview] { showCountedQuestions(dialog, owner, preview, "the active badge", active); });
+    activation->bind(recent, [this, dialog, preview] { showCountedQuestions(dialog, owner, preview, "the latest summary", shown); });
+    connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+    update();
+    dialog->resize(660, 230);
+    close->setFocus();
+    dialog->open();
+}
