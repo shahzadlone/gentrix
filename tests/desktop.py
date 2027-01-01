@@ -318,6 +318,14 @@ class OperationDesk(ReceiptDesk):
         pending, = json.loads(self.cli('pending'))['pending']
         self.assertEqual(pending['operation'], runtime.OP)
         self.assertEqual(pending['sameKeeper'], mode != 'cold')
+        if mode != 'cold':
+            request = (self.root / 'operation-request').read_bytes()
+            owner = job['target']['instance']
+            self.assertEqual(json.loads(request), dict(version=1, capability='operation.receipt',
+                                                       scope=dict(operation=dict(instance=owner, id=runtime.OP))))
+            self.assertEqual(json.loads(self.cli('observe', data=request)),
+                             dict(instance=owner, operation=runtime.OP, state='unpublished', outcome=None))
+            self.assertEqual(json.loads(self.cli('pending'))['pending'], [pending])
         if mode == 'offline':
             runtime.stop(self.node)
         (self.root / 'inspect-ready').touch()

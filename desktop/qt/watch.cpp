@@ -3,6 +3,7 @@
 #include "announce.h"
 #include "fetch.h"
 #include "list_activation.h"
+#include "method_scope.h"
 #include "shelf.h"
 #include "tree_place.h"
 #include "visible_choice.h"
@@ -491,9 +492,7 @@ private:
         }
         item->setData(0, Lookup, lookup);
         const auto request = explanation["receipt"].toObject();
-        const auto pin = request["scope"].toObject()["operation"].toObject();
-        if (request["capability"] == "operation.receipt" && pin["instance"] == instance &&
-            facts["operation"].isString() && pin["id"] == facts["operation"])
+        if (exactReceipt(request, instance, facts["operation"].toString()))
             item->setData(0, Receipt, request);
         rows->addTopLevelItem(item);
         if (matches(item)) ++shown;

@@ -31851,6 +31851,15 @@ private slots:
             auto *dismiss = dialog->findChild<QPushButton *>("dismissReminder");
             auto *read = dialog->findChild<QPushButton *>("readOperation");
             QVERIFY(!dialog->findChild<QPushButton *>("inspectOperation")->isVisible());
+            auto *handoff = dialog->findChild<QPushButton *>("operationRequest");
+            QVERIFY(handoff && handoff->isEnabled());
+            handoff->click();
+            auto *review = QApplication::activeModalWidget();
+            QVERIFY(review && review->objectName() == "receiptRequest");
+            QTRY_VERIFY(review->findChild<QPushButton *>("copyReceiptJson")->isEnabled());
+            QVERIFY(!review->findChild<QPlainTextEdit *>()->toPlainText().contains(panes[2]));
+            QTest::keyClick(review, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
             const auto original = project ? "Project: " + panes[2] :
                                   startup ? "Original space: " + panes[2] : "Anchor: " + panes[1];
             QVERIFY(rows->item(0)->text().contains(project || startup ? "New tab reminder" : "Split reminder"));
@@ -32602,7 +32611,8 @@ private slots:
         QCOMPARE(TreePlace::capture(rows).key, place.key);
         QCOMPARE(TreePlace::capture(rows).offset, place.offset);
         QApplication::clipboard()->setText("retained");
-        for (auto *button : {copy, read, inspect, forget}) {
+        auto *handoff = dialog->findChild<QPushButton *>("operationRequest");
+        for (auto *button : {copy, handoff, read, inspect, forget}) {
             bar->setValue(0);
             QVERIFY(!rows->viewport()->rect().intersects(rows->visualItemRect(rows->currentItem())));
             button->click();
@@ -32710,6 +32720,8 @@ private slots:
         QCOMPARE(rows->item(0)->data(Qt::UserRole).toString(), panes[2]);
         QCOMPARE(id->text(), panes[1]);
         QVERIFY(!inspect->isEnabled() && !forget->isEnabled() && !rows->currentItem());
+        auto *handoff = dialog->findChild<QPushButton *>("operationRequest");
+        QVERIFY(handoff && !handoff->isEnabled());
         QVERIFY(details->toPlainText().contains("Earlier keeper") && details->toPlainText().contains(panes[4]));
         auto *read = dialog->findChild<QPushButton *>("readOperation");
         QVERIFY(!read->isEnabled());
@@ -32729,11 +32741,15 @@ private slots:
         QVERIFY(!inspect->isEnabled() && forget->isEnabled());
         id->selectAll();
         QTest::keyClicks(id, panes[5]);
-        QTest::mousePress(read, Qt::LeftButton);
-        id->setText(panes[2]);
-        id->setText(panes[5]);
-        QTest::mouseRelease(read, Qt::LeftButton);
-        QVERIFY(!holdClient(qApp, "receipt"));
+        for (auto *action : {handoff, read}) {
+            QVERIFY(action->isEnabled());
+            QTest::mousePress(action, Qt::LeftButton);
+            id->setText(panes[2]);
+            id->setText(panes[5]);
+            QTest::mouseRelease(action, Qt::LeftButton);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+            QVERIFY(!holdClient(qApp, "receipt") && !holdClient(qApp, "describe"));
+        }
         read->click();
         QVERIFY(holdClient(qApp, "receipt"));
         id->setText(panes[2]);
@@ -32779,6 +32795,8 @@ private slots:
         QCOMPARE(inspect->isEnabled(), !cold);
         auto *read = dialog->findChild<QPushButton *>("readOperation");
         QCOMPARE(read->isEnabled(), !cold);
+        auto *handoff = dialog->findChild<QPushButton *>("operationRequest");
+        QCOMPARE(handoff->isEnabled(), !cold);
         if (!cold) {
             rows->setFocus();
             QTest::keyClick(rows, Qt::Key_Return);
@@ -32788,6 +32806,35 @@ private slots:
             QVERIFY(!details->toPlainText().contains(panes[3]));
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
             if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".operations-pending.png", "PNG"));
+            const auto previous = details->toPlainText();
+            QApplication::clipboard()->setText("retained");
+            handoff->setFocus();
+            QTest::keyClick(handoff, Qt::Key_Space);
+            auto *review = QApplication::activeModalWidget();
+            QVERIFY(review && review->objectName() == "receiptRequest");
+            QVERIFY(holdClient(qApp, "describe") && !holdClient(qApp, "receipt") && !holdClient(qApp, "inspect"));
+            auto *json = review->findChild<QPushButton *>("copyReceiptJson");
+            auto *command = review->findChild<QPushButton *>("copyReceiptCommand");
+            auto *preview = review->findChild<QPlainTextEdit *>("receiptPreview");
+            auto *status = review->findChild<QLabel *>("receiptStatus");
+            QTRY_VERIFY(json->isEnabled() && command->isEnabled());
+            QCOMPARE(QApplication::clipboard()->text(), "retained");
+            QVERIFY(status->text().contains("Journal not read") && preview->isReadOnly());
+            QVERIFY(!preview->toPlainText().contains(panes[3]) && !preview->toPlainText().contains("private purpose"));
+            if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".receipt-request.png", "PNG"));
+            command->click();
+            const auto line = QApplication::clipboard()->text();
+            QVERIFY(line.startsWith("gentrix receipt " + panes[2] + " --instance ") && line.endsWith(" " + panes[4]));
+            QVERIFY(preview->toPlainText().startsWith(line));
+            json->click();
+            QVERIFY(status->text().contains("JSON copied"));
+            QFile payload("operation-request");
+            QVERIFY(payload.open(QIODevice::WriteOnly));
+            QVERIFY(payload.write(QApplication::clipboard()->text().toUtf8()) > 0);
+            payload.close();
+            QTest::keyClick(review, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            QCOMPARE(details->toPlainText(), previous);
         }
         QTest::mouseClick(dialog->findChild<QPushButton *>("copyOperation"), Qt::LeftButton);
         QCOMPARE(QApplication::clipboard()->text(), panes[2]);
@@ -32800,6 +32847,15 @@ private slots:
             QVERIFY(!inspect->isEnabled());
         } else {
             if (offline) {
+                handoff->click();
+                auto *review = QApplication::activeModalWidget();
+                QVERIFY(review && review->objectName() == "receiptRequest");
+                QTRY_VERIFY(review->findChild<QLabel *>("receiptStatus")->text().contains("Request unavailable"));
+                QVERIFY(!review->findChild<QPushButton *>("copyReceiptJson")->isEnabled());
+                QVERIFY(!review->findChild<QPushButton *>("copyReceiptCommand")->isEnabled());
+                QCOMPARE(QApplication::clipboard()->text(), panes[2]);
+                QTest::keyClick(review, Qt::Key_Escape);
+                QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
                 read->click();
                 QTRY_VERIFY(read->isEnabled() && details->toPlainText().contains("No confirmed result"));
                 QVERIFY(!holdClient(qApp, "inspect"));

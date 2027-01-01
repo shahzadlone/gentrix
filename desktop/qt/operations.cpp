@@ -5,6 +5,8 @@
 #include "tree_place.h"
 #include "visible_choice.h"
 #include "managed_budget.h"
+#include "method_scope.h"
+#include "announce.h"
 #include "private_watch.h"
 
 #include <QApplication>
@@ -13,6 +15,7 @@
 #include <QInputDialog>
 #include <QHash>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -206,6 +209,83 @@ QString journalEntry(const QJsonObject &data, const QJsonObject &instance, const
     return "Could not verify the journal entry for this operation. Nothing retried.";
 }
 
+// Discovery is the only request made here. Keep this review independent of
+// the caller's last journal observation and any outstanding launch proposal.
+class ReceiptRequest final : public QDialog {
+public:
+    ReceiptRequest(QWidget *parent, const QJsonObject &instance, const QString &operation)
+        : QDialog(parent)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setObjectName("receiptRequest");
+        setWindowTitle("Receipt request · Local · Read only");
+        resize(650, 455);
+        auto *box = new QVBoxLayout(this);
+        auto *note = new QLabel("Use the command directly or pass the JSON to gentrix observe. Both read the original keeper’s journal without reconciling or retrying. Results can include private paths and history references.");
+        note->setWordWrap(true);
+        box->addWidget(note);
+        auto *preview = new QPlainTextEdit;
+        preview->setObjectName("receiptPreview");
+        preview->setAccessibleName("Command and JSON for one journal read");
+        preview->setReadOnly(true);
+        preview->setTabChangesFocus(true);
+        preview->setPlainText("Operation " + operation + "\nBoot " + instance["boot"].toString() + "\nKeeper " + instance["keeper"].toString());
+        box->addWidget(preview, 1);
+        auto *status = new QLabel("Checking the original keeper’s supported methods…");
+        status->setObjectName("receiptStatus");
+        status->setWordWrap(true);
+        box->addWidget(status);
+        auto *bar = new QHBoxLayout;
+        box->addLayout(bar);
+        bar->addStretch();
+        auto *command = new QPushButton("Copy command"), *request = new QPushButton("Copy JSON");
+        command->setObjectName("copyReceiptCommand");
+        request->setObjectName("copyReceiptJson");
+        for (auto *button : {command, request}) {
+            button->setAutoDefault(false);
+            button->setEnabled(false);
+            bar->addWidget(button);
+        }
+        auto *close = new QPushButton("Close");
+        close->setDefault(true);
+        bar->addWidget(close);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        open();
+        preview->setFocus();
+        const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
+        fetch(this, QStringList{"describe", "--examples", "operation:" + operation} + guard,
+              [this, instance, operation, guard, preview, command, request, status](const QJsonObject &data) {
+            const auto info = data["description"].toObject();
+            const auto sample = data["examples"].toObject()["operation.receipt"].toObject();
+            const auto read = sample["request"].toObject();
+            const auto line = "gentrix receipt " + operation + " " + guard.join(' ');
+            if (info["version"] != 1 || info["instance"] != instance || info["storageFault"].isString() ||
+                data["scope"].toObject()["operation"] != operation || sample["command"] != line || !exactReceipt(read, instance, operation)) {
+                status->setText("Request unavailable. Could not verify journal access on the original keeper. Nothing copied.");
+            } else {
+                const QJsonDocument json(read);
+                preview->setPlainText(line + "\n\n" + QString::fromUtf8(json.toJson()));
+                status->setText("Request only · Journal not read. Missing or unpublished entries do not make a retry safe.");
+                auto offer = [this, status](QPushButton *button, const QString &value, const QString &message) {
+                    activation.bind(button, [status, value, message] {
+                        QApplication::clipboard()->setText(value);
+                        status->setText(message);
+                        announce(status, message);
+                    });
+                    button->setEnabled(true);
+                };
+                offer(command, line, "Command copied · Not run.");
+                offer(request, QString::fromUtf8(json.toJson(QJsonDocument::Compact)), "JSON copied · Not run.");
+            }
+            announce(status, status->text());
+        });
+    }
+
+private:
+    ButtonActivation activation{this};
+};
+
 class Operations final : public QDialog {
 public:
     Operations(QWidget *parent, QJsonObject instance, bool blocked, bool readOnly, const QList<LayoutRequest> &recent)
@@ -247,10 +327,12 @@ public:
         id->setPlaceholderText("Select a reservation or enter an operation ID");
         line->addWidget(id, 1);
         copy->setObjectName("copyOperation");
+        handoff->setObjectName("operationRequest");
+        handoff->setToolTip("Preview a command and JSON for a passive lookup. Does not read the journal.");
         read->setObjectName("readOperation");
         inspect->setObjectName("inspectOperation");
         inspect->setVisible(!readOnly);
-        for (auto *button : {copy, read, inspect}) {
+        for (auto *button : {copy, handoff, read, inspect}) {
             line->addWidget(button);
             button->setAutoDefault(false);
         }
@@ -290,6 +372,7 @@ public:
         });
         connect(id, &QLineEdit::textEdited, rows, [this] { rows->setCurrentRow(-1); });
         bind(copy, [this] { QApplication::clipboard()->setText(id->text()); });
+        bind(handoff, [this] { new ReceiptRequest(this, this->instance, id->text()); });
         bind(read, [this] { lookup(false); });
         if (!readOnly) bind(inspect, [this] { lookup(true); });
         open();
@@ -421,6 +504,7 @@ private:
                               (!ticket.isEmpty() && ticket["instance"] != owner);
         read->setEnabled(valid && !blocked && !conflict && owner == instance && id->isEnabled());
         inspect->setEnabled(read->isEnabled() && !inspect->isHidden());
+        handoff->setEnabled(read->isEnabled());
         copy->setEnabled(valid);
         dismiss->setEnabled(!ticket.isEmpty() && !conflict && id->isEnabled());
         authority = "Keeper: " + owner["keeper"].toString() + "\nBoot: " + owner["boot"].toString() + "\n";
@@ -604,6 +688,7 @@ private:
     QPushButton *read = new QPushButton("Read journal");
     QPushButton *inspect = new QPushButton("Inspect receipt");
     QPushButton *copy = new QPushButton("Copy ID");
+    QPushButton *handoff = new QPushButton("Receipt request…");
     ListActivation activation{this, rows, read};
     VisibleChoice choice{rows, activation};
     QLabel *hint = choiceHint(rows);

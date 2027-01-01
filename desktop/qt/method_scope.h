@@ -19,6 +19,13 @@ inline bool exactReference(const QJsonObject &read, const QString &name, const Q
     return read == QJsonObject{{"version", 1}, {"capability", name}, {"scope", QJsonObject{{"reference", pin}}}};
 }
 
+inline bool exactReceipt(const QJsonObject &read, const QJsonObject &instance, const QString &id)
+{
+    if (id.isEmpty() || instance.isEmpty()) return false;
+    const QJsonObject pin{{"instance", instance}, {"id", id}};
+    return read == QJsonObject{{"version", 1}, {"capability", "operation.receipt"}, {"scope", QJsonObject{{"operation", pin}}}};
+}
+
 struct ActionScope {
     QJsonObject instance;
     QString layoutRevision;
