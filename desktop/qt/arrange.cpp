@@ -321,7 +321,7 @@ public:
         setLayoutDirection(Qt::LeftToRight);
         setAccessibleName(axis == Qt::Horizontal ? "Horizontal split" : "Vertical split");
         setChildrenCollapsible(false);
-        setHandleWidth(8);
+        setHandleWidth(dividerWidth);
     }
 private:
     QSplitterHandle *createHandle() override { return new Seam(orientation(), this, page, committed); }

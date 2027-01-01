@@ -2829,6 +2829,26 @@ with open('typed', 'wb', buffering=0) as record:
             self.assertEqual(live['grants']['writer']['generation'], '1')
             self.assertEqual(self.cli('capture', pane), text)
 
+    def test_arrangement_fit_uses_local_canvas_zoom_floats_and_minimized_strip(self):
+        a = self.cli('open', '--', '/bin/cat')
+        b = self.cli('split', a, 'below', '1', '--', '/bin/cat')
+        c = self.cli('split', b, 'below', '2', '--', '/bin/cat')
+        before, = json.loads(self.cli('tabs'))['layout']['tabs']
+        original = json.loads(self.cli('list'))
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--arrange-fit', a, b, c], cwd=self.root, env=env, timeout=30, check=True)
+        after, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(after, dict(before, revision='5', splits=[dict(s, fork=str(i)) for i, s in enumerate(before['splits'], 2)]))
+        for old in original:
+            pane = old['target']['pane']
+            current = self.status(pane)
+            self.assertEqual((current['target'], current['pid'], current['grants']['size']),
+                             (old['target'], old['pid'], old['grants']['size']))
+            self.assertEqual(current['grants']['writer']['generation'], '1')
+            self.assertEqual(self.cli('capture', pane), 'draft-kept' if pane == a else '')
+
     def test_group_picker_preserves_nested_dividers_draft_and_stale_review_boundary(self):
         a = self.cli('open', '--', '/bin/sh', '-i')
         b = self.cli('split', a, 'right', '1', '--', '/bin/cat')

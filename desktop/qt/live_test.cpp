@@ -15171,6 +15171,110 @@ private slots:
         }
     }
 
+    void arrangementFit()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(2100, 1140);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *a = desk->findChild<QWidget *>(panes[0]), *b = desk->findChild<QWidget *>(panes[1]);
+        auto *c = desk->findChild<QWidget *>(panes[2]);
+        auto *screen = a->findChild<QPlainTextEdit *>();
+        auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        auto *page = desk->findChild<QWidget *>(tabId(tab));
+        auto *action = tab->findChild<QAction *>("arrangePanes");
+        QTRY_VERIFY(action->isEnabled() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        screen->setFocus();
+        QTest::keyClicks(screen, "draft");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "draft");
+        QWidget *dialog = nullptr;
+        QLabel *fit = nullptr;
+        QPushButton *apply = nullptr;
+        const auto review = [&](const QString &kind) {
+            action->trigger();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            dialog = QApplication::activeModalWidget();
+            auto *choice = dialog->findChild<QComboBox *>("arrangeChoice");
+            choice->setCurrentIndex(choice->findData(kind));
+            fit = dialog->findChild<QLabel *>("arrangeFit");
+            apply = dialog->findChild<QPushButton *>("arrangeApply");
+            QTRY_VERIFY(apply->isEnabled() && !fit->text().isEmpty());
+            QVERIFY(fit->geometry().top() > dialog->findChild<QLabel *>("arrangeBefore")->geometry().bottom());
+            QVERIFY(fit->width() >= fit->fontMetrics().horizontalAdvance(fit->text()));
+        };
+        const auto back = [&] {
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(!QApplication::activeModalWidget() && action->isEnabled());
+        };
+        const auto cancel = [&] { QTest::keyClick(dialog, Qt::Key_Escape); back(); };
+        // Before is three rows; after is three columns. Resize by exactly
+        // one pixel at the proposed boundary while the old tree still fits.
+        const int seam = qobject_cast<QSplitter *>(a->parentWidget())->handleWidth();
+        int minimum = 2 * seam;
+        for (auto *leaf : {a, b, c}) minimum += qMax(340, leaf->minimumSizeHint().width());
+        desk->resize(desk->width() - page->width() + minimum, desk->height());
+        QTRY_COMPARE(page->width(), minimum);
+        review("rotate");
+        QVERIFY(fit->text().contains("layout fits") && fit->text().contains(QString::number(minimum) + " ×"));
+        QJsonObject result;
+        copiedPaneReview(dialog, tabId(tab), "pane.arrange", {{"kind", "rotate"}, {"revision", "3"}}, result);
+        const auto request = QApplication::clipboard()->text();
+        QTest::mousePress(apply, Qt::LeftButton);
+        desk->resize(desk->width() - 1, desk->height());
+        QTest::mouseRelease(apply, Qt::LeftButton);
+        back();
+        QVERIFY(!holdClient(desk.get(), "arrange"));
+        QVERIFY(a->isVisible() && b->isVisible() && c->isVisible());
+        review("rotate");
+        QVERIFY(fit->text().contains("one pane at a time"));
+        copiedPaneReview(dialog, tabId(tab), "pane.arrange", {{"kind", "rotate"}, {"revision", "3"}}, result);
+        QCOMPARE(QApplication::clipboard()->text(), request);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".arrange-compact.png", "PNG"));
+        apply->click();
+        back();
+        QTRY_VERIFY(screen->hasFocus() && !b->isVisible() && !c->isVisible());
+        QTRY_VERIFY(page->findChild<QWidget *>("panePager")->isVisible());
+        review("undo");
+        QVERIFY(fit->text().contains("layout fits"));
+        apply->click();
+        back();
+        QTRY_VERIFY(screen->hasFocus() && b->isVisible() && c->isVisible());
+        QTest::keyClick(screen, Qt::Key_F6);
+        QTest::keyClick(tab, Qt::Key_Z);
+        QTRY_VERIFY(screen->hasFocus() && !b->isVisible() && !c->isVisible());
+        review("redo");
+        QVERIFY(fit->text().contains("Zoom stays on") && fit->text().contains("one pane at a time"));
+        cancel();
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_VERIFY(b->isVisible() && c->isVisible());
+        tab->findChild<QAction *>("toggleFloat")->trigger();
+        QTRY_COMPARE(a->parentWidget()->objectName(), "paneFloat");
+        review("rotate");
+        QVERIFY(fit->text().contains("layout fits"));
+        cancel();
+        c->findChild<QPlainTextEdit *>()->setFocus();
+        tab->findChild<QAction *>("minimizeActive")->trigger();
+        auto *tray = page->findChild<QWidget *>("minimizedPanes");
+        QTRY_VERIFY(tray && tray->isVisible() && !c->isVisible());
+        review("rotate");
+        QVERIFY(fit->text().contains("layout fits"));
+        const int wanted = qMax(350, b->minimumSizeHint().height()) + tray->height() + 6;
+        QVERIFY2(fit->text().contains(QString("× %1 px").arg(wanted)), qPrintable(fit->text()));
+        cancel();
+        b->findChild<QPlainTextEdit *>()->setFocus();
+        tab->findChild<QAction *>("minimizeActive")->trigger();
+        QTRY_VERIFY(a->isVisible() && !b->isVisible() && !c->isVisible());
+        review("rotate");
+        QVERIFY(fit->text().contains("other panes stay minimized"));
+        cancel();
+        QTRY_VERIFY(screen->hasFocus());
+        QTest::keyClicks(screen, "-kept");
+        QTRY_COMPARE(screen->document()->firstBlock().text(), "draft-kept");
+    }
+
     void rearrangeGroup()
     {
         auto desk = makeDesk({}, false);
@@ -28638,6 +28742,10 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 5 && test.panes.first() == "--lost-arrange")
         return QTest::qExec(&test, QStringList{app.applicationName(), "lostArrangement"});
+    if (test.panes.size() == 4 && test.panes.first() == "--arrange-fit") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "arrangementFit"});
+    }
     if (test.panes.size() == 5 && test.panes.first() == "--arrange-group") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "rearrangeGroup"});

@@ -426,7 +426,7 @@ public:
         placement = reviewArrangement(this, tree, current, initial, [this](const QJsonObject &tab, const QString &pane,
                                                                          const QSet<QString> &group) {
             return diagram(window()->palette(), tab, true, this, pane, {}, QSize(216, 128), 50, group);
-        }, commit);
+        }, [this](const QJsonObject &after) { return arrangementFit(after); }, commit);
     }
 
     bool zoomed() const { return explicitZoom; }
@@ -1141,13 +1141,11 @@ private:
     {
         ordered.clear();
         visibleTiles = 0;
-        required = measure(box->itemAt(0)->widget());
+        required = withFloats(measure(box->itemAt(0)->widget()));
         for (auto *link : std::as_const(links)) {
             const bool lifted = floats.contains(link->leaf);
             link->lift->setText(lifted ? "Dock this pane" : "Float this pane");
         }
-        if (visibleTiles < ordered.size() && ordered.size() > 1)
-            required = required.expandedTo(QSize(680, 350));
         if (ordered.isEmpty()) {
             if (!empty) {
                 empty = new QLabel("All panes minimized in this window. Minimizing doesn’t stop jobs.\nChoose a pane or press F6 then U to restore all.", canvas);
@@ -1169,6 +1167,54 @@ private:
 
     static constexpr QSize tileMinimum{340, 156};
 
+    QSize withFloats(QSize minimum) const
+    {
+        if (visibleTiles < ordered.size() && ordered.size() > 1)
+            return minimum.expandedTo(QSize(680, 350));
+        return minimum;
+    }
+
+    static QSize pairMinimum(QSize a, QSize b, bool horizontal)
+    {
+        if (a.isEmpty()) return b;
+        if (b.isEmpty()) return a;
+        if (horizontal)
+            return {a.width() + b.width() + dividerWidth, qMax(a.height(), b.height())};
+        return {qMax(a.width(), b.width()), a.height() + b.height() + dividerWidth};
+    }
+
+    bool stacks(QSize minimum, int reserved) const
+    {
+        return ordered.size() > 1 && (width() < minimum.width() || height() - reserved < minimum.height());
+    }
+
+    QString arrangementFit(const QJsonObject &after) const
+    {
+        // An arrangement changes neither membership nor this window's tray,
+        // floating frames or zoom. Fold the verified replay backwards without
+        // moving a widget or assuming the new shape fits the old dock cell.
+        const QString prefix = explicitZoom ? "Zoom stays on · Restore: " : "Here: ";
+        if (ordered.size() == 1) return prefix + "other panes stay minimized";
+        QHash<QString, QSize> sizes;
+        sizes.reserve(leaves.size());
+        for (auto it = leaves.cbegin(); it != leaves.cend(); ++it) {
+            auto *leaf = it.value();
+            const bool out = floats.contains(leaf) || (tray && tray->contains(leaf));
+            sizes.insert(it.key(), out ? QSize() : leaf->minimumSizeHint().expandedTo(tileMinimum));
+        }
+        const auto branches = after["splits"].toArray();
+        for (int i = branches.size() - 1; i >= 0; --i) {
+            const auto branch = branches.at(i).toObject();
+            const auto anchor = branch["anchor"].toString(), side = branch["side"].toString();
+            const auto other = sizes.take(paneId(branch["target"]));
+            sizes[anchor] = pairMinimum(sizes.value(anchor), other, side == "left" || side == "right");
+        }
+        const auto minimum = withFloats(sizes.value(paneId(after["root"])));
+        const int reserved = tray ? tray->stripHeight() : 0;
+        const auto mode = stacks(minimum, reserved) ? "one pane at a time" : "layout fits";
+        return prefix + QString("%1 · minimum %2 × %3 px").arg(mode).arg(minimum.width()).arg(minimum.height() + reserved);
+    }
+
     QSize measure(QWidget *node)
     {
         auto *split = qobject_cast<QSplitter *>(node);
@@ -1184,13 +1230,7 @@ private:
             return node->minimumSizeHint().expandedTo(tileMinimum);
         }
         const auto a = measure(split->widget(0)), b = measure(split->widget(1));
-        if (a.isEmpty())
-            return b;
-        if (b.isEmpty())
-            return a;
-        if (split->orientation() == Qt::Horizontal)
-            return {a.width() + b.width() + split->handleWidth(), qMax(a.height(), b.height())};
-        return {qMax(a.width(), b.width()), a.height() + b.height() + split->handleWidth()};
+        return pairMinimum(a, b, split->orientation() == Qt::Horizontal);
     }
 
     void isolate(QWidget *child)
@@ -1226,7 +1266,7 @@ private:
     void fit(bool reflow = false)
     {
         const int reserved = tray ? tray->stripHeight() : 0;
-        const bool next = ordered.size() > 1 && (width() < required.width() || height() - reserved < required.height());
+        const bool next = stacks(required, reserved);
         const bool transition = next != compact;
         compact = next;
         if (transition && placement)

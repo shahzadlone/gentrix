@@ -4,6 +4,7 @@
 #include <QSplitter>
 #include <functional>
 
+inline constexpr int dividerWidth = 8;
 QSplitter *makeDivider(Qt::Orientation axis, QWidget *page, std::function<void(QSplitter *)> committed);
 void moveDivider(QSplitter *branch, int percent);
 class QDialog;

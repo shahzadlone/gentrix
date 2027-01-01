@@ -33,9 +33,9 @@ QLabel *note(const QString &text)
 class ArrangementDialog final : public QDialog {
 public:
     ArrangementDialog(QWidget *parent, const QJsonObject &tab, const QString &pane, const QString &initial,
-                      const ArrangementMap &diagram,
+                      const ArrangementMap &diagram, std::function<QString(const QJsonObject &)> fit,
                       std::function<void(QStringList)> apply)
-        : QDialog(parent), tab(tab), pane(pane), diagram(diagram)
+        : QDialog(parent), tab(tab), pane(pane), diagram(diagram), fit(std::move(fit))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("arrangeDialog");
@@ -49,8 +49,8 @@ public:
             QPushButton:focus { border: 2px solid white; }
         )");
         auto *box = new QVBoxLayout(this);
-        box->setContentsMargins(18, 16, 18, 16);
-        box->setSpacing(10);
+        box->setContentsMargins(18, 12, 18, 12);
+        box->setSpacing(8);
         box->addWidget(note(QString("Tab %1 · Revision %2").arg(tab["id"].toString(), tab["revision"].toString())));
         box->addWidget(note("Highlighted pane · " + pane));
 
@@ -109,6 +109,10 @@ public:
         drawing(0, "arrangeBefore", "Before", before);
         drawing(1, "arrangePreview", "After", preview);
         before->setPixmap(diagram(tab, pane, {}).pixmap(before->size()));
+        forecast->setObjectName("arrangeFit");
+        forecast->setMinimumHeight(forecast->fontMetrics().height());
+        forecast->setAlignment(Qt::AlignCenter);
+        box->addWidget(forecast);
         status->setObjectName("arrangeStatus");
         // Allow the three-line history receipt without shrinking the maps
         // when a shorter progress message is replaced asynchronously.
@@ -133,12 +137,24 @@ public:
         });
         for (auto *control : {choice, side, target, group})
             connect(control, &QComboBox::currentIndexChanged, this, &ArrangementDialog::review);
+        parent->installEventFilter(this);
         cancel->setFocus();
         open();
         review();
     }
 
 private:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        // The proposal can cross the one-pane threshold even when the
+        // current tree still fits. Never apply a review of the old canvas.
+        if (watched == parentWidget() && event->type() == QEvent::Resize && isVisible()) {
+            activation.cancel();
+            reject();
+        }
+        return QDialog::eventFilter(watched, event);
+    }
+
     // Undo the splits in reverse replay order. At each anchor the two
     // children are complete, even when other branches were interleaved.
     void collectGroups()
@@ -243,6 +259,7 @@ private:
         confirm->setEnabled(false);
         reviewed.clear();
         preview->clear();
+        forecast->clear();
         if (auto *old = std::exchange(active, nullptr))
             old->kill();
         const auto action = choice->currentData().toString();
@@ -367,6 +384,7 @@ private:
                 status->setText("Apply changes only this tab’s layout. No programs will start or stop.");
             }
             preview->setPixmap(diagram(after, pane, outlined).pixmap(preview->size()));
+            forecast->setText(fit(after));
             copy->verified(read);
             reviewed = std::move(args);
             confirm->setEnabled(true);
@@ -380,6 +398,8 @@ private:
     const QJsonObject tab;
     const QString pane;
     const ArrangementMap diagram;
+    const std::function<QString(const QJsonObject &)> fit;
+    QLabel *forecast = new QLabel;
     QHash<QString, QJsonObject> members;
     QComboBox *choice = new QComboBox, *side = new QComboBox, *target = new QComboBox;
     QComboBox *group = new QComboBox;
@@ -398,7 +418,8 @@ private:
 } // namespace
 
 QDialog *reviewArrangement(QWidget *parent, const QJsonObject &tab, const QString &pane, const QString &initial,
-                           const ArrangementMap &diagram, std::function<void(QStringList)> apply)
+                           const ArrangementMap &diagram, std::function<QString(const QJsonObject &)> fit,
+                           std::function<void(QStringList)> apply)
 {
-    return new ArrangementDialog(parent, tab, pane, initial, diagram, std::move(apply));
+    return new ArrangementDialog(parent, tab, pane, initial, diagram, std::move(fit), std::move(apply));
 }

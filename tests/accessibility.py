@@ -311,6 +311,8 @@ def group_journey(screen, desk, bus, source, right, bottom):
     detail = prop(read_node(bus, group).obj, 'Accessible', 'Description')
     assert 'Divider 3' in detail and '2 panes' in detail and right in detail and bottom in detail and source not in detail, detail
     wait_for(lambda: any(n.showing and 'outlined group' in n.name for n in scan(bus)[0].values()), 'group preview')
+    wait_for(lambda: any(n.showing and 'layout fits' in n.name and 'minimum' in n.name and 'px' in n.name
+                         for n in scan(bus)[0].values()), 'local fit visible to the reader')
     capture_desktop(screen, '.group.png')
     type_keys(screen, ['Escape'])
     desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
