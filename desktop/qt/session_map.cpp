@@ -62,10 +62,13 @@ QString destinationText(const QJsonObject &binding)
 {
     if (binding.isEmpty())
         return "None";
-    const auto gents = binding["gents"].toObject();
+    const auto gents = binding[binding.contains("request") ? "request" : "gents"].toObject();
     if (!gents.isEmpty()) {
-        const auto scope = gents["scope"].toObject();
-        return "Gents session: " + scope["sessionId"].toString() + " · Created " + scope["createdAt"].toString() +
+        const auto key = gents["entry"].toObject();
+        const auto scope = (key.isEmpty() ? gents : key)["scope"].toObject();
+        const auto request = key.isEmpty() ? QString() : "Request: " + key["requestId"].toString() +
+            " · Created " + key["createdAt"].toString() + "\nDocument: " + key["documentId"].toString() + "\n";
+        return request + "Gents session: " + scope["sessionId"].toString() + " · Created " + scope["createdAt"].toString() +
             "\nWorkspace: " + gents["space"].toString() + "\nAgent: " + scope["agentDid"].toString() +
             "\nRequester: " + scope["requesterDid"].toString() + "\nNode: " + scope["nodeDid"].toString() +
             "\nInstallation: " + scope["installation"].toString();
@@ -122,7 +125,7 @@ public:
         box->addLayout(actions);
         auto *paste = new QHBoxLayout;
         scope->setReadOnly(false);
-        scope->setPlaceholderText("Paste private scope JSON from Work → Gents sessions → Copy scope JSON");
+        scope->setPlaceholderText("Paste private Gents session scope or physical request JSON");
         scope->setMaximumHeight(64);
         choose->setToolTip("Inspect a session without copying or replacing a pasted scope. Review before saving.");
         paste->addWidget(choose);
@@ -223,7 +226,8 @@ private:
         gents->setEnabled(scope->isEnabled() && !scope->document()->isEmpty());
         forget->setEnabled(local && !binding.isEmpty());
         focus->setEnabled(live && binding.contains("terminal"));
-        inspect->setEnabled(live && binding.contains("gents"));
+        inspect->setText(binding.contains("request") ? "Check request" : "Inspect Gents");
+        inspect->setEnabled(live && (binding.contains("gents") || binding.contains("request")));
     }
 
     void failed(const QJsonObject &data, const QString &repair)
@@ -339,28 +343,30 @@ private:
         });
     }
 
-    void review(bool session, const QByteArray &input)
+    void review(bool native, const QByteArray &input)
     {
-        QStringList args{"map", "review", id(), revision, session ? "gents" : "terminal",
-                         session ? current.space : current.task, "--stdin"};
         QJsonObject expected;
-        if (session) {
+        if (native) {
             if (input.size() <= 8192) expected = QJsonDocument::fromJson(input).object();
             if (expected.isEmpty() || input.contains('\0')) {
-                status->setText("Use a complete private Gents scope object, up to 8192 bytes.");
+                status->setText("Use a complete Gents scope or request object, up to 8192 bytes.");
                 return;
             }
         }
-        request(args + guard, session ? "Checking the exact Gents session…" : "Checking the current pane…",
-                [this, args, session, expected, input](const QJsonObject &data) mutable {
+        const bool physical = expected.contains("scope");
+        const QString kind = physical ? "request" : native ? "gents" : "terminal";
+        QStringList args{"map", "review", id(), revision, kind, native ? current.space : current.task, "--stdin"};
+        request(args + guard, physical ? "Checking the exact Gents request…" :
+                native ? "Checking the exact Gents session…" : "Checking the current pane…",
+                [this, args, native, physical, kind, expected, input](const QJsonObject &data) mutable {
             const auto token = data["review"].toString();
-            const auto proposed = data["binding"].toObject(), pane = proposed["terminal"].toObject();
-            const auto conversation = proposed["gents"].toObject();
-            const bool matches = session ? conversation["space"] == current.space && conversation["scope"] == expected
-                : pane["task"] == current.task && pane["target"] == current.target && pane["space"] == current.space;
+            const auto proposed = data["binding"].toObject(), destination = proposed[kind].toObject();
+            const bool matches = proposed.size() == 1 && destination["space"] == current.space &&
+                (native ? destination[physical ? "entry" : "scope"] == expected
+                        : destination["task"] == current.task && destination["target"] == current.target);
             if (!matches || token.size() != 64 || data["entry"] != entry ||
                 (binding.isEmpty() ? !data["previous"].isNull() : data["previous"] != binding))
-                return failed(data, "Cannot verify this match. Refresh and review the exact pane or copy a fresh Gents scope.");
+                return failed(data, "Cannot verify this match. Refresh and choose the exact pane, session or request again.");
             args[1] = "bind";
             args << token;
             confirm(binding.isEmpty() ? "Save bookmark" : "Replace bookmark",
@@ -438,7 +444,14 @@ private:
     void resolve()
     {
         request(QStringList{"map", "resolve", id(), revision} + guard, "Verifying this exact bookmark…", [this](const QJsonObject &data) {
-            if (binding.contains("gents")) {
+            if (binding.contains("request")) {
+                const auto destination = binding["request"].toObject();
+                if (data["request"] == destination && showGentsBookmark(this, instance, destination["entry"].toObject(),
+                        data["status"].toObject(), destinationText(binding) + "\n\n" + routeText(entry))) {
+                    status->setText("Exact Gents request verified. No message opened.");
+                    return;
+                }
+            } else if (binding.contains("gents")) {
                 const auto result = data["gents"].toObject();
                 const auto sessions = result["sessions"].toArray();
                 if (result["exact"].toBool() && sessions.size() == 1 &&
@@ -477,7 +490,7 @@ private:
     QLineEdit *path = new QLineEdit;
     MapBrowser *rows = new MapBrowser("mapTree", "Session Map library on this device");
     QPlainTextEdit *details = plain("mapDetails", "Portable entry and private bookmark");
-    QPlainTextEdit *scope = plain("mapScope", "Private Gents session scope JSON");
+    QPlainTextEdit *scope = plain("mapScope", "Private Gents session scope or request JSON");
     QLabel *status = note();
     QPushButton *browse = button("mapBrowse", "Browse…"), *preview = button("mapPreview", "Preview file…");
     QPushButton *terminal = button("mapTerminal", "Review current pane…"), *gents = button("mapGents", "Review Gents…");

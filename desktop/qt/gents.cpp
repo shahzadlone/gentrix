@@ -158,6 +158,18 @@ void readText(QWidget *owner, const QJsonObject &scope, const QStringList &guard
     }, QJsonDocument(key).toJson(QJsonDocument::Compact));
 }
 
+void bindRequestText(ButtonActivation *activation, QDialog *dialog, const QStringList &guard,
+                     const QJsonObject &entry, QPushButton *message, QPushButton *reply)
+{
+    for (auto *button : {message, reply}) {
+        button->setEnabled(true);
+        activation->bind(button, [dialog, guard, entry, input = button == message] {
+            readText(dialog, entry["scope"].toObject(), guard, entry["requestId"].toString(), entry["createdAt"].toString(),
+                     entry["documentId"].toString(), input ? RequestText::Input : RequestText::Reply);
+        });
+    }
+}
+
 QString identity(const QJsonObject &scope)
 {
     return "Session: " + scope["sessionId"].toString() + "\nNode: " + scope["nodeDid"].toString() +
@@ -405,7 +417,8 @@ private:
                        visibleMessage(data(0, Qt::UserRole).toJsonObject()["requesterDid"].toString()) + " · Created: " + text(4);
             case History:
                 return (text(RequestMarks::State) == "Saved" ? "Linked request" : "Request") + position + text(1) +
-                       " · " + text(RequestMarks::State) + " · ID: " + text(4) + " · Document: " + text(RequestMarks::Document);
+                       (text(RequestMarks::State).isEmpty() ? QString() : " · " + text(RequestMarks::State)) +
+                       " · ID: " + text(4) + " · Document: " + text(RequestMarks::Document);
             case Pending:
                 return "Pending" + position + "Queue position: " + text(1) + " · Group: " + text(2) +
                        " · Request: " + text(4) + " · Document: " + text(3);
@@ -525,20 +538,22 @@ class Requests final : public QDialog {
 public:
     enum View { History, Queue, Linked };
     Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &source, View view, bool writable,
-             const Ticket &origin = {}, const ReviewLog &record = {})
+             const Ticket &origin = {}, const ReviewLog &record = {}, std::function<void(const QJsonObject &)> pick = {})
         : QDialog(parent), instance(instance), scope(view == Linked ? source["scope"].toObject() : source),
           queued(view == Queue), record(record),
           guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
           args(QStringList{"gents", queued ? "queue" : "updates", "--stdin"} + guard)
     {
-        setWindowTitle(view == Linked ? "Linked request · Gents history · Read only" :
+        setWindowTitle(pick ? "Session Map · Choose a physical request" :
+                       view == Linked ? "Linked request · Gents history · Read only" :
                        queued ? "Work · Pending Gents queue" : "Work · Physical Gents requests");
         setObjectName(queued ? "gentsQueue" : "gentsRequests");
         setAttribute(Qt::WA_DeleteOnClose);
         resize(910, 440);
         auto *box = new QVBoxLayout(this);
         auto *note = new QLabel("Session: " + scope["sessionId"].toString() +
-            (view == Linked ? "\nSaved marks the linked request. No conversation resumed, messages read or updates marked."
+            (pick ? "\nChoose one request to bookmark. Only metadata is shown. No message opened or update marked."
+             : view == Linked ? "\nSaved marks the linked request. No conversation resumed, messages read or updates marked."
              : queued ? "\nPending user messages in Gents order. Groups show compatible neighbors. Running turns and approvals are excluded."
                     : " · Newest requests first, not queue order\nUpdates count unread activity in this snapshot. Marking one doesn’t answer a question or read a message."));
         note->setTextFormat(Qt::PlainText);
@@ -563,7 +578,8 @@ public:
             rows->header()->moveSection(2, 1);
         } else {
             rows->setHeaderLabels({"Created", "Lifecycle", "Admission", "Origin", "Request ID", "Claimed", "Retries", "Update", "Finished", "Document ID"});
-            rows->header()->moveSection(RequestMarks::State, 0);
+            if (pick) rows->hideColumn(RequestMarks::State);
+            else rows->header()->moveSection(RequestMarks::State, 0);
         }
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
@@ -593,7 +609,7 @@ public:
                 rows->setFocus();
             });
         }
-        if (view == History && writable && record && !origin.task.isEmpty()) {
+        if (!pick && view == History && writable && record && !origin.task.isEmpty()) {
             link = new QPushButton("Link to task…");
             link->setObjectName("gentsLink");
             link->setAutoDefault(false);
@@ -601,11 +617,8 @@ public:
             link->setToolTip("Review a private reference from task:" + origin.task + " to this request. No message sent.");
             selection->addWidget(link);
             choice.bind(link, hint, [this, origin] {
-                if (const auto *row = find->selected()) {
-                    const QJsonObject entry{{"scope", this->scope}, {"requestId", row->text(4)}, {"createdAt", row->text(0)},
-                                            {"documentId", row->text(RequestMarks::Document)}};
-                    new LinkReview(this, origin, guard, entry, this->record);
-                }
+                if (const auto *row = find->selected())
+                    new LinkReview(this, origin, guard, physicalKey(row), this->record);
             });
         }
         box->addLayout(selection);
@@ -615,7 +628,7 @@ public:
                 rows->setFocus();
             }
         });
-        if (view == History) {
+        if (!pick && view == History) {
             marks = new RequestMarks(rows, hint, guard, [this](bool active) {
                 writing = active;
                 rows->setEnabled(!active);
@@ -652,9 +665,10 @@ public:
         }
         bar->addStretch();
         refresh->setObjectName("gentsRequestRefresh");
-        message->setObjectName("gentsReadMessage");
-        message->setEnabled(false);
-        if (!queued) {
+        primary->setObjectName(pick ? "gentsUseRequest" : "gentsReadMessage");
+        primary->setText(pick ? "Review bookmark…" : "Read private message");
+        primary->setEnabled(false);
+        if (!queued && !pick) {
             const auto activity = [this, bar, hint](const QString &label, const QString &name, Activity kind) {
                 auto *button = new QPushButton(label);
                 button->setObjectName(name);
@@ -676,7 +690,7 @@ public:
             bar->addWidget(reply);
             choice.bind(reply, hint, [this] { showText(RequestText::Reply); });
         }
-        for (auto *b : {message, refresh, close}) {
+        for (auto *b : {primary, refresh, close}) {
             b->setAutoDefault(false);
             bar->addWidget(b);
         }
@@ -685,12 +699,24 @@ public:
         connect(refresh, &QPushButton::clicked, this, &Requests::load);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Requests::controls);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Requests::controls);
-        choice.bind(message, hint, [this] { showText(RequestText::Input); });
+        choice.bind(primary, hint, [this, pick = std::move(pick)] {
+            if (!pick) return showText(RequestText::Input);
+            if (const auto *row = find->selected()) {
+                const auto key = physicalKey(row);
+                if (acceptLayer(this, qobject_cast<QDialog *>(parentWidget()))) pick(key);
+            }
+        });
         open();
         load();
     }
 
 private:
+    QJsonObject physicalKey(const QTreeWidgetItem *row) const
+    {
+        return {{"scope", scope}, {"requestId", row->text(4)}, {"createdAt", row->text(0)},
+                {"documentId", row->text(RequestMarks::Document)}};
+    }
+
     void showText(RequestText field)
     {
         if (const auto *row = find->selected())
@@ -722,8 +748,9 @@ private:
         activation.cancel();
         find->setEnabled(rows->isEnabled() && rows->topLevelItemCount());
         const auto *row = find->selected();
-        message->setEnabled(verified && rows->isEnabled() && row);
-        reveal->setEnabled(message->isEnabled());
+        const bool ready = verified && rows->isEnabled() && row;
+        primary->setEnabled(ready);
+        reveal->setEnabled(ready);
         const auto key = row ? row->data(0, Qt::UserRole) : QVariant{};
         if (key != shown) {
             shown = key;
@@ -738,10 +765,8 @@ private:
             marks->select();
         }
         if (returnToLink) returnToLink->setEnabled(verified && linkedRow && !linkedRow->isHidden());
-        if (link) link->setEnabled(message->isEnabled());
-        if (reply) reply->setEnabled(message->isEnabled());
-        if (usage) usage->setEnabled(message->isEnabled());
-        if (tools) tools->setEnabled(message->isEnabled());
+        for (auto *button : {link, reply, usage, tools})
+            if (button) button->setEnabled(ready);
         if (earlier) {
             const auto hint = find->filtered() ? "Clear the filter and select a message in the full queue to review a move." : "Move one position within a compatible group.";
             earlier->setToolTip(hint);
@@ -1017,7 +1042,7 @@ private:
                 summary += snapshot.isEmpty() ? " Read-only snapshot." :
                     " Select a message to review a move by one position within its group.";
             } else {
-                summary = requests.isEmpty() ? QString("No matching physical requests returned.") : QString("Physical requests shown: %1.").arg(requests.size());
+                summary = requests.isEmpty() ? QString("No matching physical requests returned.") : QString("Physical requests in snapshot: %1.").arg(requests.size());
                 if (data["limited"].toBool())
                     summary += " Older requests omitted.";
                 summary += " Separate session count: " + data["sessionCount"].toString() + ". These observations are not a transcript or a delivery receipt.";
@@ -1049,12 +1074,12 @@ private:
     QVariant shown;
     QLineEdit *target = new QLineEdit;
     QPushButton *reveal = new QPushButton("Show selected");
-    QPushButton *message = new QPushButton("Read private message");
+    QPushButton *primary = new QPushButton;
     QPushButton *reply = nullptr;
     QPushButton *usage = nullptr;
     QPushButton *tools = nullptr;
     GentsRows *rows = new GentsRows;
-    ListActivation activation{this, rows, message};
+    ListActivation activation{this, rows, primary};
     VisibleChoice choice{rows, activation};
     QPushButton *refresh = new QPushButton("Refresh");
     QLabel *status = new QLabel;
@@ -1925,7 +1950,7 @@ public:
         note->setTextFormat(Qt::PlainText);
         if (selected) {
             setWindowTitle("Session Map · Choose a Gents session");
-            note->setText("Map entry: " + entry + "\nRead sessions and inspect the exact session, then review the bookmark. "
+            note->setText("Map entry: " + entry + "\nRead sessions and inspect one, then bookmark the session or choose a request. "
                           "Nothing is copied or resumed. The map changes only after confirmation.");
         } else {
             note->setText("Session inspection is read-only and uses the configured local Gents rc8 CLI. "
@@ -1964,7 +1989,7 @@ public:
         list->setObjectName("gentsList");
         inspect->setObjectName("gentsInspect");
         scopeAction->setObjectName(selected ? "gentsUseForMap" : "gentsCopy");
-        scopeAction->setText(selected ? "Review bookmark…" : "Copy scope JSON");
+        scopeAction->setText(selected ? "Review session bookmark…" : "Copy scope JSON");
         auto *close = new QPushButton("Close");
         history->setObjectName("gentsHistory");
         queue->setObjectName("gentsPending");
@@ -1984,7 +2009,9 @@ public:
         }
         actions->insertStretch(3);
         if (selected) {
-            for (auto *button : {inbox, history, queue, questions}) button->hide();
+            for (auto *button : {inbox, queue, questions}) button->hide();
+            history->setText("Choose a request…");
+            history->setToolTip("Bookmark one physical request instead of the whole session. No message text or read marks.");
         }
         if (!origin.task.isEmpty()) {
             auto *linked = new QPushButton("Linked history…");
@@ -2001,8 +2028,19 @@ public:
         connect(runtime, &QPushButton::clicked, this, [this] { read(Query::Runtime); });
         connect(list, &QPushButton::clicked, this, [this] { read(Query::Sessions); });
         choice.bind(inspect, hint, [this] { read(Query::Exact); });
-        choice.bind(history, hint, [this, writable, origin, record] {
-            new Requests(this, instance, scope, Requests::History, writable, origin, record);
+        choice.bind(history, hint, [this, writable, origin, record, selected] {
+            if (!selected) {
+                new Requests(this, instance, scope, Requests::History, writable, origin, record);
+                return;
+            }
+            new Requests(this, instance, scope, Requests::History, false, {}, {},
+                [this, at = visit, selected](const QJsonObject &key) {
+                    if (at != visit || !history->isEnabled() || key["scope"] != scope) {
+                        status->setText("Session changed. Inspect the session and choose a request again.");
+                        return;
+                    }
+                    if (acceptLayer(this, qobject_cast<QDialog *>(parentWidget()))) selected(key);
+                });
         });
         choice.bind(queue, hint, [this, writable, record] { new Requests(this, instance, scope, Requests::Queue, writable, {}, record); });
         choice.bind(questions, hint, [this, preview] { new Questions(this, instance, scope, preview); });
@@ -2284,6 +2322,71 @@ void chooseGentsForMap(QDialog *parent, const QJsonObject &instance, const QStri
     new Work(parent, instance, {}, false, {}, {}, {}, entry, std::move(selected));
 }
 
+static QString requestObservation(const QJsonObject &sample)
+{
+    bool valid = false;
+    const auto observed = sample["observedUnixMs"].toString().toLongLong(&valid);
+    if (!valid || observed <= 0 || sample["lifecycle"].toString().isEmpty() || !sample["terminal"].isBool()) return {};
+    const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);
+    const auto finish = sample["terminal"].toBool()
+        ? "Ended · " + sample["terminalizedAt"].toString("Time not recorded")
+        : QString("Not finished at last check. Do not resubmit based on a lost terminal.");
+    return "Request: " + sample["lifecycle"].toString() + " · Observed: " + when + "\n" + finish;
+}
+
+bool showGentsBookmark(QWidget *parent, const QJsonObject &instance, const QJsonObject &entry,
+                       const QJsonObject &sample, const QString &description)
+{
+    const auto observed = requestObservation(sample);
+    if (observed.isEmpty()) return false;
+    auto *dialog = new QDialog(parent);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle("Session Map · Verified Gents request");
+    dialog->setObjectName("mapRequest");
+    dialog->resize(740, 420);
+    auto *box = new QVBoxLayout(dialog);
+    auto *status = new QLabel(observed);
+    status->setTextFormat(Qt::PlainText);
+    status->setObjectName("mapRequestStatus");
+    status->setWordWrap(true);
+    box->addWidget(status);
+    auto *details = new QPlainTextEdit;
+    details->setObjectName("mapRequestDetails");
+    details->setAccessibleName("Exact request and private bookmark");
+    details->setReadOnly(true);
+    details->setTabChangesFocus(true);
+    details->setPlainText(description);
+    box->addWidget(details, 1);
+    auto *note = new QLabel("Snapshot only. Nothing resumed, delivered or marked read. Recent history may not include older requests.");
+    note->setWordWrap(true);
+    box->addWidget(note);
+    auto *bar = new QHBoxLayout;
+    auto *context = new QPushButton("Show in recent history…");
+    context->setObjectName("mapRequestHistory");
+    auto *message = new QPushButton("Read private message");
+    auto *reply = new QPushButton("Read private reply");
+    message->setObjectName("gentsReadMessage");
+    reply->setObjectName("gentsReadReply");
+    auto *close = new QPushButton("Close");
+    for (auto *button : {context, message, reply, close}) {
+        button->setAutoDefault(false);
+        bar->addWidget(button);
+    }
+    bar->insertStretch(3);
+    box->addLayout(bar);
+    auto *activation = new ButtonActivation(dialog);
+    activation->setParent(dialog);
+    const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
+    bindRequestText(activation, dialog, guard, entry, message, reply);
+    activation->bind(context, [dialog, instance, entry] {
+        new Requests(dialog, instance, entry, Requests::Linked, false);
+    });
+    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+    dialog->open();
+    close->setFocus();
+    return true;
+}
+
 void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QString &task, const QJsonObject &target)
 {
     auto *dialog = new QDialog(parent);
@@ -2358,26 +2461,11 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
             status->setText("Checking the saved request with Gents…");
             fetch(dialog, linkCommand("link-check", task, target) + guard, [status, check, message, reply, link, context](const QJsonObject &data) {
                 for (auto *button : {check, context, message, reply}) button->setEnabled(true);
-                const auto sample = data["status"].toObject();
-                bool valid = false;
-                const auto observed = sample["observedUnixMs"].toString().toLongLong(&valid);
-                if (data["link"] != link || !valid || sample["lifecycle"].toString().isEmpty() || !sample["terminal"].isBool()) {
-                    status->setText("Request status unknown. " + gentsRepair(data["refused"].toString()));
-                    return;
-                }
-                const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);
-                const auto finish = sample["terminal"].toBool()
-                    ? "Ended · " + sample["terminalizedAt"].toString("Time not recorded")
-                    : QString("Not finished at last check. Do not resubmit based on a lost terminal.");
-                status->setText("Request: " + sample["lifecycle"].toString() + " · Observed: " + when + "\n" + finish);
+                const auto observed = requestObservation(data["status"].toObject());
+                status->setText(data["link"] == link && !observed.isEmpty() ? observed
+                    : "Request status unknown. " + gentsRepair(data["refused"].toString()));
             });
         });
-        for (auto *button : {message, reply}) {
-            button->setEnabled(true);
-            activation->bind(button, [dialog, guard, entry, input = button == message] {
-                readText(dialog, entry["scope"].toObject(), guard, entry["requestId"].toString(), entry["createdAt"].toString(),
-                         entry["documentId"].toString(), input ? RequestText::Input : RequestText::Reply);
-            });
-        }
+        bindRequestText(activation, dialog, guard, entry, message, reply);
     });
 }

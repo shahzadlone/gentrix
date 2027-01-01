@@ -22,6 +22,8 @@ void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &
                const Ticket *origin = nullptr, const LinkedPreview &preview = {}, const ReviewLog &record = {});
 void chooseGentsForMap(QDialog *parent, const QJsonObject &instance, const QString &entry,
                        std::function<void(const QJsonObject &)> selected);
+bool showGentsBookmark(QWidget *parent, const QJsonObject &instance, const QJsonObject &entry,
+                       const QJsonObject &sample, const QString &description);
 QString gentsRepair(const QString &issue);
 void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QString &task, const QJsonObject &target);
 enum class InboxSelection { None, OldestActive };

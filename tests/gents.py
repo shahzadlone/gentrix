@@ -489,6 +489,36 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('list')), [])
         self.assertEqual(self.cli('journal'), after_edits)
 
+    def test_desktop_map_request_picker_checks_older_document_without_marking_or_pairing(self):
+        import bookmarks
+        self.configure(CLI)
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        space = json.loads(self.cli('address', pane))['space']
+        for _ in range(2):
+            self.query('utils', 'debug', 'request', 'submit', '--content', 'never-in-the-picker',
+                       '--no-wait', '--session-id', 'first')
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        scope = session['scope']
+        page = json.loads(self.cli('gents', 'updates', json.dumps(scope)))
+        newest, older = page['requests']
+        expected = dict(scope=scope, requestId=older['requestId'], createdAt=older['createdAt'],
+                        documentId=older['update']['documentId'])
+        self.assertNotEqual(newest['requestId'], older['requestId'])
+        bookmarks.imported(self)
+        before = self.cli('journal')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--map-request', pane, older['requestId']], cwd=self.root,
+               env=env, check=True, timeout=45)
+        library = json.loads(self.cli('map', 'list'))
+        self.assertEqual(library['bindings'], {bookmarks.FIRST: 'request'})
+        self.assertEqual(json.loads(self.cli('map', 'inspect', bookmarks.FIRST, library['revision']))['binding'],
+                         dict(request=dict(space=space, entry=expected)))
+        self.assertEqual(json.loads(self.cli('gents', 'updates', json.dumps(scope))), page)
+        self.assertEqual(self.cli('journal'), before)
+        self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
+
     def test_private_map_request_is_one_physical_document_not_a_session_or_task_link(self):
         import bookmarks
         self.configure(CLI)
@@ -875,7 +905,8 @@ class Gents(runtime.LocalDesk):
             return self.query('utils', 'debug', 'request', 'submit', '--session-id', session, '--no-wait',
                               '--content', 'private-dupe')['request_id']
         single = send('other')
-        first = send('queue')
+        first = self.query('utils', 'debug', 'request', 'submit', '--session-id', 'queue', '--no-wait',
+                           '--content', 'private-dupe-original')['request_id']
         scopes = {s['scope']['sessionId']: s['scope'] for s in json.loads(self.cli('gents', 'list'))['sessions']}
         a, b = scopes['queue'], scopes['other']
         def observe(scope, **kw):
@@ -892,7 +923,7 @@ class Gents(runtime.LocalDesk):
         message = ('gents', 'message', json.dumps(a), first, row['createdAt'], '--document')
         self.assertEqual(json.loads(self.cli(*message, other['documentId'], failure='IdentityChanged')),
                          {'refused': 'identity_changed'})
-        self.assertEqual(json.loads(self.cli(*message, row['documentId']))['content'], 'private-dupe')
+        self.assertEqual(json.loads(self.cli(*message, row['documentId']))['content'], 'private-dupe-original')
         pane = self.cli('open', '--', '/bin/cat')
         location = json.loads(self.cli('address', pane))
         owner = location['target']['instance']
@@ -930,6 +961,8 @@ class Gents(runtime.LocalDesk):
         before = self.cli('journal'), self.status(pane)
         sp.run([self.bin / 'gentrix-qt-test', '--linked-activity', 'limited', json.dumps(ref)],
                cwd=self.root, env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=20, check=True)
+        sp.run([self.bin / 'gentrix-qt-test', '--map-older', pane, first], cwd=self.root,
+               env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=30, check=True)
         self.assertEqual((self.cli('journal'), self.status(pane)), before)
         self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
 

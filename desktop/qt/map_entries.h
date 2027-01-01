@@ -98,6 +98,7 @@ public:
             const auto bookmark = bindings[n.id].toString();
             n.state = preview ? (additions.contains(n.id) ? "Add" : "Unchanged") : n.kind == "group" ? "Group"
                 : bookmark == "terminal" ? "Terminal bookmark" : bookmark == "gents" ? "Gents bookmark"
+                : bookmark == "request" ? "Gents request bookmark"
                 : n.kind == "local" ? "Unresolved · no bookmark" : "Unresolved · reference only";
             ids.insert(n.id, index);
             order.append(index);
