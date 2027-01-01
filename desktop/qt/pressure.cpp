@@ -1,4 +1,7 @@
 #include "pressure.h"
+#include "announce.h"
+#include "list_activation.h"
+#include "search.h"
 #include "colors.h"
 #include "fetch.h"
 #include "memory_strip.h"
@@ -121,27 +124,8 @@ public:
         buttons->addWidget(close);
         box->addLayout(buttons);
         connect(compare, &QPushButton::clicked, this, [this] { showResourceOverview(this, instance()); });
-        connect(inspect, &QPushButton::clicked, this, [this] {
-            if (!this->feed->current() || runs->currentIndex() < 0) return;
-            const auto build = runs->currentData().toJsonObject();
-            if (build.isEmpty()) {
-                showResourceOverview(this, instance(), runs->currentText());
-                return;
-            }
-            const auto owner = instance();
-            const auto group = rows->currentItem()->data(0, Qt::UserRole + 1).toJsonObject();
-            reading = true;
-            controls();
-            fetch(this, {"memory", "--instance", owner["boot"].toString(), owner["keeper"].toString()},
-                  [this, owner, group, build, generation = choice](const QJsonObject &sample) {
-                reading = false;
-                controls();
-                if (!isVisible() || generation != choice || !this->feed->current()) return;
-                if (sample["instance"] != owner || !MemoryStrip::inspectBuild(this, sample, build, group))
-                    status->setText("This build group could not be verified again. No other build was selected.");
-            });
-        });
-        connect(review, &QPushButton::clicked, this, [this] {
+        activation.bind(inspect, [this] { inspectMember(); });
+        activation.bind(review, [this] {
             const auto run = runs->currentText();
             if (!this->feed->reviewStop || !this->feed->current() || run.isEmpty() || runs->currentData().isValid()) return;
             auto current = [this, generation = choice, run] {
@@ -153,6 +137,7 @@ public:
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(runs, &QComboBox::currentIndexChanged, this, [this] {
             ++choice;
+            cancelInspection();
             controls();
         });
         connect(rows, &QTreeWidget::itemSelectionChanged, this, [this] { select(false); });
@@ -163,6 +148,63 @@ public:
 
 private:
     QJsonObject instance() const { return feed->report()["instance"].toObject(); }
+
+    void cancelInspection()
+    {
+        activation.cancel();
+        delete std::exchange(reading, nullptr);
+        status->setText(watchState);
+    }
+
+    bool event(QEvent *event) override
+    {
+        if (reading && (event->type() == QEvent::WindowBlocked || event->type() == QEvent::WindowDeactivate ||
+                        event->type() == QEvent::Hide)) {
+            cancelInspection();
+            controls();
+        }
+        return QDialog::event(event);
+    }
+
+    void inspectMember()
+    {
+        if (!feed->current() || runs->currentIndex() < 0 || reading) return;
+        const auto owner = instance(), build = runs->currentData().toJsonObject();
+        const auto group = rows->currentItem()->data(0, Qt::UserRole + 1).toJsonObject();
+        const auto run = runs->currentText();
+        const bool task = build.isEmpty();
+        if (task && !destinationId(run)) return;
+        // Resolve the warning's run without sampling every task on an
+        // already pressured machine. Only the exact target can be inspected.
+        QStringList args = task ? QStringList{"address", "--explain", "--stdin"} : QStringList{"memory"};
+        args << "--instance" << owner["boot"].toString() << owner["keeper"].toString();
+        reading = new QObject(this);
+        controls();
+        status->setText(task ? "Checking the affected run…" : "Checking the affected build…");
+        fetch(reading, args, [this, owner, group, build, run](const QJsonObject &sample) {
+            std::exchange(reading, nullptr)->deleteLater();
+            controls();
+            status->setText(watchState);
+            if (QApplication::activeModalWidget() != this || !feed->current()) return;
+            if (build.isEmpty()) {
+                const auto matches = sample["candidates"].toArray();
+                if (sample["instance"] == owner && sample["status"] == "unique" && matches.size() == 1) {
+                    const auto record = matches.first().toObject();
+                    const auto target = record["target"].toObject();
+                    if (target["instance"] == owner && target["run"] == run && destinationId(record["task"].toString())) {
+                        showTaskResources(this, {record["space"].toString(), record["tab"].toString(), record["task"].toString(),
+                                                 target, record["tabRevision"].toString()});
+                        return;
+                    }
+                }
+                status->setText("This run could not be verified on the original desk. No other task was sampled.");
+            } else {
+                if (sample["instance"] == owner && MemoryStrip::inspectBuild(this, sample, build, group)) return;
+                status->setText("This build group could not be verified again. No other build was selected.");
+            }
+            announce(status, status->text());
+        }, task ? "run:" + run.toUtf8() : QByteArray());
+    }
 
     void displayGate()
     {
@@ -213,7 +255,7 @@ private:
         const bool build = runs->currentData().isValid();
         inspect->setText(build ? "Inspect build…" : "Inspect run…");
         inspect->setEnabled(selected && !reading);
-        review->setEnabled(selected && !build && bool(feed->reviewStop));
+        review->setEnabled(selected && !reading && !build && bool(feed->reviewStop));
     }
 
     void select(bool returning)
@@ -221,8 +263,7 @@ private:
         const auto previous = runs->currentText();
         const auto build = runs->currentData();
         const QSignalBlocker block(runs);
-        inspect->setDown(false);
-        review->setDown(false);
+        cancelInspection();
         runs->hidePopup();
         runs->clear();
         auto *row = rows->currentItem();
@@ -252,9 +293,9 @@ private:
         verified = feed->current();
         evidence->setVisible(!alerts.isEmpty());
         const auto sampled = report["sampledMs"].toString().toULongLong();
-        status->setText(!feed->current() ? "Watch paused · Earlier warnings only. Refresh the workspace to check the original keeper." :
+        watchState = !feed->current() ? "Watch paused · Earlier warnings only. Refresh the workspace to check the original keeper." :
             alerts.isEmpty() ? "No current warnings. Missing coverage or a departed group is not proof of recovery." :
-            "Watching for changes · Duration runs from signal onset to the last warning update.");
+            "Watching for changes · Duration runs from signal onset to the last warning update.";
         const auto place = TreePlace::capture(rows);
         const QSignalBlocker block(rows);
         const auto *current = rows->currentItem();
@@ -294,7 +335,9 @@ private:
     QWidget *evidence = new QWidget;
     QJsonArray previous;
     bool verified = false;
-    bool reading = false;
+    ButtonActivation activation{this};
+    QObject *reading = nullptr;
+    QString watchState;
     QLabel *status = new QLabel;
     QTreeWidget *rows = new QTreeWidget;
     QComboBox *runs = new QComboBox;

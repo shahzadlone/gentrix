@@ -467,7 +467,10 @@ public:
         setWindowTitle("Resources · Local · " + QSysInfo::machineHostName());
         resize(840, 580);
         auto *box = new QVBoxLayout(this);
-        auto *scope = new QLabel("task:" + this->ticket.task + "\nPane: " + this->ticket.pane());
+        auto *scope = new QLabel("task:" + this->ticket.task + "\nPane: " + this->ticket.pane() +
+                                 " · Run: " + this->ticket.target["run"].toString());
+        scope->setObjectName("resourceScope");
+        scope->setWordWrap(true);
         scope->setTextFormat(Qt::PlainText);
         scope->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
         box->addWidget(scope);

@@ -120,7 +120,7 @@ private:
 
 class Overview final : public QDialog {
 public:
-    Overview(QWidget *parent, const QJsonObject &owner, const QString &run) : QDialog(parent), instance(owner)
+    Overview(QWidget *parent, const QJsonObject &owner) : QDialog(parent), instance(owner)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -132,7 +132,6 @@ public:
         filter->setAccessibleName("Filter resources by ID, state or observation");
         filter->setPlaceholderText("Filter by task, space, tab, pane, run or state");
         filter->setClearButtonEnabled(true);
-        if (!run.isEmpty()) filter->setText("run:" + run);
         box->addWidget(filter);
         status->setObjectName("overviewStatus");
         status->setAccessibleName("Resource sample status");
@@ -349,7 +348,7 @@ private:
 };
 } // namespace
 
-void showResourceOverview(QWidget *parent, const QJsonObject &instance, const QString &run)
+void showResourceOverview(QWidget *parent, const QJsonObject &instance)
 {
-    new Overview(parent, instance, run);
+    new Overview(parent, instance);
 }
