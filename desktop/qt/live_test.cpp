@@ -29037,7 +29037,8 @@ private slots:
         const auto mode = panes[1], pane = panes[2], task = panes[3];
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         auto desk = makeDesk({}, false);
-        desk->resize(1540, 780);
+        const bool narrow = mode == "compact-shares";
+        desk->resize(narrow ? QSize(420, 480) : QSize(1540, 780));
         desk->show();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         auto *notice = desk->findChild<QLabel *>("workspaceNotice");
@@ -29114,16 +29115,21 @@ private slots:
         QTRY_VERIFY(desk->findChild<QWidget *>(pane));
         auto *leaf = desk->findChild<QWidget *>(pane);
         auto *terminal = leaf->findChild<QPlainTextEdit *>();
-        if (mode == "save-shares" || mode == "warm-shares") {
+        if (mode == "save-shares" || mode == "warm-shares" || narrow) {
             auto *rows = qobject_cast<QSplitter *>(leaf->parentWidget());
             QVERIFY(rows && rows->widget(0) == leaf);
             auto *columns = qobject_cast<QSplitter *>(rows->parentWidget());
             QVERIFY(columns && columns->widget(0) == rows);
-            if (mode == "warm-shares") {
+            if (mode == "warm-shares" || narrow) {
                 QTRY_VERIFY(terminal->hasFocus() && notice->text().contains("Saved divider proportions applied"));
                 QTRY_VERIFY(leaf->findChild<QPushButton *>("resumeInput")->isVisible());
                 QVERIFY(!terminal->testAttribute(Qt::WA_InputMethodEnabled));
+                if (narrow) {
+                    QTRY_VERIFY(leaf->isVisible() && !columns->widget(1)->isVisible() && !rows->widget(1)->isVisible());
+                    if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".compact-shares.png", "PNG"));
+                }
                 desk->resize(1350, 850);
+                QTRY_VERIFY(columns->widget(1)->isVisible() && rows->widget(1)->isVisible() && terminal->hasFocus());
                 const auto portion = [](QSplitter *s) {
                     const auto sizes = s->sizes();
                     return double(sizes[0]) / (sizes[0] + sizes[1]);
@@ -29152,6 +29158,16 @@ private slots:
             QTest::keyClick(choice, Qt::Key_Down);
             auto *detail = review->findChild<QPlainTextEdit *>("focusDividerPreview");
             QTRY_VERIFY(detail->isVisible() && detail->toPlainText().contains("Divider 3"));
+            const auto percent = [](QSplitter *split, bool first) {
+                const auto sizes = split->sizes();
+                const int share = qRound(10000.0 * sizes[0] / (sizes[0] + sizes[1]));
+                return QString::number((first ? share : 10000 - share) / 100.0, 'f', 2);
+            };
+            QCOMPARE(detail->toPlainText(),
+                     QString("Divider 2 · Left %1% (2 panes) · Right %2% (1 pane)\n"
+                             "Divider 3 · Top %3% (1 pane) · Bottom %4% (1 pane)")
+                         .arg(percent(columns, true), percent(columns, false), percent(rows, true), percent(rows, false)));
+            QTRY_COMPARE(detail->horizontalScrollBar()->maximum(), 0);
             QTRY_VERIFY(detail->geometry().bottom() < save->y());
             QTRY_COMPARE(detail->verticalScrollBar()->maximum(), 0);
             if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".focus-shares.png", "PNG"));

@@ -500,20 +500,20 @@ public:
         return QJsonObject{{"anchor", sizes[0]}, {"incoming", sizes[1]}};
     }
 
-    QJsonObject recoveryDividers() const
+    DockedProportions recoveryDividers() const
     {
-        if (!isVisible() || rebuilding || dividers.isEmpty() || QApplication::mouseButtons()) return {};
-        QJsonArray pairs;
         const auto branches = tree["splits"].toArray();
+        if (!isVisible() || rebuilding || dividers.isEmpty() || QApplication::mouseButtons()) return {{}, branches};
+        QJsonArray pairs;
         for (int i = 0; i < branches.size(); ++i) {
             const auto fork = forkId(branches[i].toObject(), i);
             const auto sizes = dividerWeights(fork).toObject();
-            if (sizes.isEmpty()) return {};
+            if (sizes.isEmpty()) return {{}, branches};
             const double incoming = sizes["incoming"].toDouble();
             const auto share = qBound(1, qRound(10000 * incoming / (incoming + sizes["anchor"].toDouble())), 9999);
             pairs.append(QJsonObject{{"fork", fork}, {"incoming", share}});
         }
-        return {{"tab", id}, {"revision", revision}, {"pairs", pairs}};
+        return {{{"tab", id}, {"revision", revision}, {"pairs", pairs}}, branches};
     }
 
     QJsonValue visibleDivider(const QString &fork) const
@@ -1003,10 +1003,9 @@ public:
             }
             const QList<int> sizes{weights[0] * scale, weights[1] * scale};
             split->setSizes(sizes);
-            // Zoom hides siblings before Qt lays out newly nested splitters.
-            // Keep their actual weights, not an intermediate equal division
-            // of their minimum size, for the first unzoom.
-            if (rewrite && explicitZoom)
+            // A zoomed rewrite or a compact first frame can hide siblings
+            // before Qt has room to distribute the intended proportions.
+            if ((rewrite && explicitZoom) || !remembered.isEmpty())
                 savedSizes.insert(split, sizes);
         }
         // Place retires a fork, but a shared undo or redo can bring it back.
@@ -1047,7 +1046,10 @@ public:
                 box->itemAt(0)->widget()->lower();
                 rememberSizes();
             }
-            fit(partial());
+            // Replay the supplied weights after the whole tree exists. In
+            // compact mode keep them until the first full-width projection.
+            if (!remembered.isEmpty()) fullSize = canvas->size();
+            fit(partial() || !remembered.isEmpty());
         }
         if (rebuilding && prior && prior->isVisibleTo(this))
             prior->setFocus();

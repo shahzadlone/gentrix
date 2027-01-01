@@ -733,6 +733,7 @@ class Desktop(runtime.LocalDesk):
         self.assertAlmostEqual(b['incoming'], 4000, delta=10)
         before = self.cli('saved'), self.cli('list'), self.cli('journal')
         run('warm-shares')
+        run('compact-shares')
         self.assertEqual((self.cli('saved'), self.cli('list'), self.cli('journal')), before)
         for pane in (root, left, above):
             self.assertEqual(self.status(pane)['grants']['size']['generation'], '0')

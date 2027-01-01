@@ -5,6 +5,7 @@
 #include "managed_budget.h"
 #include "palette.h"
 #include "recovery.h"
+#include "rearrange.h"
 #include "saved_output.h"
 
 #include <QApplication>
@@ -143,8 +144,8 @@ namespace {
 
 class FocusReview final : public QDialog {
 public:
-    FocusReview(QWidget *parent, const Ticket &candidate, const OutputAnchor &held, const QJsonObject &current)
-        : QDialog(parent), candidate(candidate), proposedPosition(held.json()), proposedDividers(current)
+    FocusReview(QWidget *parent, const Ticket &candidate, const OutputAnchor &held, const DockedProportions &current)
+        : QDialog(parent), candidate(candidate), proposedPosition(held.json()), proposedDividers(current.intent), branches(current.branches)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("focusReview");
@@ -186,7 +187,7 @@ public:
         dividers->hide();
         box->addWidget(dividers);
         preview->setObjectName("focusDividerPreview");
-        preview->setAccessibleName("Incoming share of each divider when docked");
+        preview->setAccessibleName("Docked shares and pane counts on each side of every divider");
         preview->setReadOnly(true);
         preview->setTabChangesFocus(true);
         preview->setLineWrapMode(QPlainTextEdit::NoWrap);
@@ -297,7 +298,11 @@ private:
             position->setVisible(position->count() > 1);
             position->setEnabled(true);
             dividers->addItem("Do not save divider proportions");
-            const bool keep = same && sizes["tab"] == candidate.tab && sizes["revision"] == candidate.revision;
+            const auto savedPairs = sizes["pairs"].toArray();
+            bool keep = same && sizes["tab"] == candidate.tab && sizes["revision"] == candidate.revision &&
+                        savedPairs.size() == branches.size();
+            for (int i = 0; keep && i < branches.size(); ++i)
+                keep = savedPairs.at(i).toObject()["fork"] == forkId(branches.at(i).toObject(), i);
             if (keep) {
                 dividers->addItem("Keep saved divider proportions", sizes);
                 dividers->setCurrentIndex(1);
@@ -311,10 +316,25 @@ private:
             const auto showPairs = [this] {
                 const auto pairs = dividers->currentData().toJsonObject()["pairs"].toArray();
                 QStringList lines;
-                for (const auto &item : pairs) {
-                    const auto pair = item.toObject();
-                    lines << QString("Divider %1 · Incoming share %2% when docked").arg(pair["fork"].toString())
-                             .arg(pair["incoming"].toInt() / 100.0, 0, 'f', 2);
+                if (!pairs.isEmpty()) {
+                    const auto extents = splitExtents(branches);
+                    const auto describe = [](const QString &edge, int share, int count) {
+                        return QString("%1 %2% (%3 %4)").arg(edge).arg(share / 100.0, 0, 'f', 2)
+                            .arg(count).arg(count == 1 ? "pane" : "panes");
+                    };
+                    for (int i = 0; i < pairs.size(); ++i) {
+                        const auto pair = pairs.at(i).toObject();
+                        const auto branch = branches.at(i).toObject();
+                        const auto side = branch["side"].toString();
+                        const bool horizontal = side == "left" || side == "right";
+                        const bool first = side == "left" || side == "above";
+                        const auto incoming = pair["incoming"].toInt();
+                        const auto share = first ? incoming : 10000 - incoming;
+                        const auto &[a, b] = extents.at(i);
+                        lines << "Divider " + pair["fork"].toString() + " · " +
+                            describe(horizontal ? "Left" : "Top", share, first ? b.count : a.count) + " · " +
+                            describe(horizontal ? "Right" : "Bottom", 10000 - share, first ? a.count : b.count);
+                    }
                 }
                 preview->setPlainText(lines.join('\n'));
                 preview->setFixedHeight((qMin<qsizetype>(4, lines.size()) + 1) * preview->fontMetrics().lineSpacing() + 30);
@@ -341,6 +361,7 @@ private:
     bool writing = false;
     const Ticket candidate;
     const QJsonObject proposedPosition, proposedDividers;
+    const QJsonArray branches;
     QComboBox *dividers = new QComboBox;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QComboBox *position = new QComboBox;
@@ -1156,7 +1177,7 @@ private:
 };
 } // namespace
 
-void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate, const OutputAnchor &held, const QJsonObject &dividers)
+void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate, const OutputAnchor &held, const DockedProportions &dividers)
 {
     new FocusReview(parent, candidate, held, dividers);
 }
