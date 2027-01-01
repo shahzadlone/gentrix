@@ -9532,6 +9532,75 @@ private slots:
         QVERIFY(first["window"] != second["window"]);
         QCOMPARE(first["layoutRevision"], second["layoutRevision"]);
         QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+
+        const auto propose = [&](QString fork, QString side, QString percent) {
+            QProcess command;
+            command.start(QCoreApplication::applicationDirPath() + "/gentrix", {"window-share", second["window"].toString(),
+                pin.tab, location["tabRevision"].toString(), fork, side, percent});
+            command.write(QJsonDocument(second).toJson(QJsonDocument::Compact));
+            command.closeWriteChannel();
+            if (!command.waitForFinished(3000) || command.exitCode() != 0) return QString();
+            return QString::fromUtf8(command.readAllStandardOutput());
+        };
+        const auto staleFloor = propose("2", "left", "52");
+        const auto top = propose("3", "top", "61");
+        QVERIFY(!staleFloor.isEmpty() && !top.isEmpty() && !top.contains(pin.pane()));
+        auto *pair = qobject_cast<QSplitter *>(other->findChild<QWidget *>(panes[2])->parentWidget());
+        QVERIFY(pair);
+        const auto prior = pair->sizes();
+        auto *tab = other->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        auto *share = tab->findChild<QAction *>("shareDivider");
+        QVERIFY(share && share->isEnabled());
+        share->trigger();
+        auto *proposal = QApplication::activeModalWidget();
+        QVERIFY(proposal && QTest::qWaitForWindowActive(proposal));
+        auto *paste = proposal->findChild<QPushButton *>("dividerPaste");
+        auto *apply = proposal->findChild<QPushButton *>("dividerApply");
+        auto *status = proposal->findChild<QLabel *>("dividerStatus");
+        auto *choice = proposal->findChild<QComboBox *>("dividerTarget");
+        auto *percent = proposal->findChild<QSpinBox *>("dividerShare");
+        const auto load = [&](const QString &text) {
+            QApplication::clipboard()->setText(text);
+            QTest::mouseClick(paste, Qt::LeftButton);
+        };
+        for (const auto &bad : {staleFloor, QString(top).replace(second["window"].toString(), first["window"].toString()),
+                               QString(top).replace("\"percent\":61", "\"percent\":70,\"percent\":61"),
+                               QString(top).replace("\"tabRevision\":\"3\"", "\"tabRevision\":\"4\""),
+                               QString(top).replace("\"top\"", "\"left\""), QString(1025, 'x')}) {
+            percent->setValue(54);
+            load(bad);
+            QVERIFY2(status->text().contains("invalid or stale"), qPrintable(status->text()));
+            QVERIFY(!apply->isEnabled());
+            QCOMPARE(pair->sizes(), prior);
+        }
+        load(top);
+        QVERIFY2(status->text().contains("Proposal loaded"), qPrintable(status->text()));
+        QCOMPARE(choice->currentData().toString(), "3");
+        QCOMPARE(percent->value(), 61);
+        QVERIFY(apply->isEnabled());
+        QCOMPARE(pair->sizes(), prior);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(proposal->grab().save(capture + ".divider-proposal.png", "PNG"));
+        apply->click();
+        load(staleFloor);
+        QVERIFY(!apply->isEnabled() && status->text().contains("invalid or stale"));
+        QTRY_VERIFY(!holdClient(qApp, "address"));
+        QCOMPARE(pair->sizes(), prior);
+        load(top);
+        QTest::mouseClick(apply, Qt::LeftButton);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(pair->sizes()[0], qRound(0.61 * (prior[0] + prior[1])));
+        share->trigger();
+        proposal = QApplication::activeModalWidget();
+        QVERIFY(proposal);
+        paste = proposal->findChild<QPushButton *>("dividerPaste");
+        load(top);
+        QVERIFY(proposal->findChild<QLabel *>("dividerStatus")->text().contains("invalid or stale"));
+        QTest::keyClick(proposal, Qt::Key_Escape);
+        tab->findChild<QAction *>("undoSizes")->trigger();
+        QCOMPARE(pair->sizes(), prior);
+        QCOMPARE(held->textCursor().selectedText(), "private-draft");
+        QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
     }
 
     void showMethods()

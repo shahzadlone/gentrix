@@ -6,7 +6,7 @@
 #include <utility>
 
 // Physical left/right or top/bottom, independent of incoming side.
-std::pair<int, int> dividerMinimums(const QSplitter *split);
+QJsonValue visibleDivider(const QSplitter *split);
 
 struct DividerSize {
     QPointer<QSplitter> split;
@@ -18,5 +18,6 @@ using DividerSizes = QList<DividerSize>;
 // Local grant generations, never included in the displayed proposal.
 using DividerFits = QHash<QWidget *, QString>;
 enum class DividerMode { Balance, Emphasize, Share };
-QDialog *reviewDividers(QWidget *page, const QJsonObject &tab, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
+QDialog *reviewDividers(QWidget *page, const QString &windowId, const QJsonObject &tab, QWidget *root, QWidget *active,
+                         DividerMode mode, QSplitter *initial,
                          DividerFits candidates, std::function<void(const DividerSizes &, const DividerFits &)> apply);

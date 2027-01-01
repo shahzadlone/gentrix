@@ -18,6 +18,43 @@ from package import IsolatedHome
 from storage import ReceiptDesk, interrupt_before_dispatch
 
 
+class WindowProposal(IsolatedHome):
+    def test_offline_share_requires_one_selected_visible_pair_and_never_starts_services(self):
+        self.prepare(runtime.BIN / 'gentrix')
+        window, tab = '1' * 32, '2' * 32
+        owner = dict(boot='3' * 32, keeper='4' * 32)
+        pair = dict(left=dict(pixels=592, minimum=200), right=dict(pixels=345, minimum=330))
+        branch = dict(fork='9', visibleDivider=pair, task='private')
+        selected = dict(id=tab, revision='18', parked=False, panes=[{}, branch])
+        snapshot = dict(version=1, window=window, instance=owner, selectedTab=tab, tabs=[selected])
+        args = [window, tab, '18', '9', 'left', '10']
+
+        def issue(raw, options=args):
+            return sp.run([self.cli, 'window-share', *options], input=raw, text=True, capture_output=True,
+                          env=self.env, cwd=self.home, timeout=5)
+
+        raw = json.dumps(snapshot)
+        for share in ['10', '90']:
+            result = issue(raw, [*args[:-1], share])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), dict(action='pane.share', version=1, window=window,
+                instance=owner, tab=tab, tabRevision='18', fork='9', side='left', percent=int(share), visibleDivider=pair))
+        for i, value in [(0, tab), (1, window), (2, '17'), (3, '2'), (3, '09'), (4, 'right'), (4, 'top'),
+                         (5, '9'), (5, '91'), (5, '+10')]:
+            result = issue(raw, [*args[:i], value, *args[i+1:]])
+            self.assertNotEqual(result.returncode, 0, (i, value))
+            self.assertEqual(result.stdout, '')
+        for bad in [dict(snapshot, version=2), dict(snapshot, selectedTab=window),
+                    dict(snapshot, tabs=[selected, selected]), dict(snapshot, tabs=[dict(selected, parked=True)]),
+                    dict(snapshot, tabs=[dict(selected, panes=[{}, branch, branch])]),
+                    dict(snapshot, tabs=[dict(selected, panes=[{}, dict(branch, visibleDivider=None)])])]:
+            self.assertNotEqual(issue(json.dumps(bad)).returncode, 0)
+        for bad in [raw.replace('"fork":', '"fork":"2","fork":'), raw.replace('592', '100'), raw + ' ' * (1 << 20)]:
+            self.assertNotEqual(issue(bad).returncode, 0)
+        self.assertFalse((self.home / 'gentrix').exists())
+        self.assertFalse((self.home / '.local/state/gentrix').exists())
+
+
 class SettingsOnly(IsolatedHome):
     def test_profile_retry_reads_outside_repairs_and_keeps_the_approved_draft_for_review(self):
         self.prepare(runtime.BIN / 'gentrix')

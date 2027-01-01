@@ -246,9 +246,9 @@ using PaneLinks = QHash<QString, PaneLink *>;
 
 class Page final : public QWidget {
 public:
-    Page(QWidget *parent, InputFence &fence, bool readOnly, const QJsonObject &tab, bool claimRoot, bool cold,
+    Page(QWidget *parent, const QString &windowId, InputFence &fence, bool readOnly, const QJsonObject &tab, bool claimRoot, bool cold,
          PaneLinks &moving, std::function<void(QStringList)> commit, std::function<void(QString, QString)> transfer)
-        : QWidget(parent), id(tab["id"].toString()), fence(fence), readOnly(readOnly), moving(moving),
+        : QWidget(parent), id(tab["id"].toString()), windowId(windowId), fence(fence), readOnly(readOnly), moving(moving),
           commit(std::move(commit)), transfer(std::move(transfer))
     {
         setObjectName(id);
@@ -413,7 +413,7 @@ public:
                 if (!grant.isEmpty()) candidates.insert(pane, grant);
             }
         }
-        placement = reviewDividers(this, tree, box->itemAt(0)->widget(), leaf, mode, initial, std::move(candidates),
+        placement = reviewDividers(this, windowId, tree, box->itemAt(0)->widget(), leaf, mode, initial, std::move(candidates),
             [this](const DividerSizes &proposed, const DividerFits &fits) {
                 if (rebuilding || single() || fence.composing)
                     return;
@@ -502,17 +502,7 @@ public:
 
     QJsonValue visibleDivider(const QString &fork) const
     {
-        const auto *split = dividers.value(fork);
-        // A hidden branch can have both a saved weight and a nonzero Qt
-        // geometry. Neither is evidence of a currently usable divider.
-        if (!split || !split->handle(1)->isVisible()) return QJsonValue::Null;
-        const auto [first, second] = dividerMinimums(split);
-        const bool columns = split->orientation() == Qt::Horizontal;
-        const auto span = [split, columns](int index, int minimum) {
-            const auto *branch = split->widget(index);
-            return QJsonObject{{"pixels", columns ? branch->width() : branch->height()}, {"minimum", minimum}};
-        };
-        return QJsonObject{{columns ? "left" : "top", span(0, first)}, {columns ? "right" : "bottom", span(1, second)}};
+        return ::visibleDivider(dividers.value(fork));
     }
 
     QJsonObject tabProjection() const
@@ -1655,6 +1645,7 @@ private:
         button->describe(tip, description);
     }
 
+    const QString windowId;
     InputFence &fence;
     bool readOnly;
     PaneLinks &moving;
@@ -4413,7 +4404,7 @@ private:
             if (!page) {
                 page = cached.take(id);
                 if (!page)
-                    page = new Page(pages, fence, readOnly, tab, claimRoot, cold, moving,
+                    page = new Page(pages, windowId, fence, readOnly, tab, claimRoot, cold, moving,
                                     [this](const QStringList &args) { commitArrangement(args); },
                                     [this, id](const QString &pane, const QString &dest) { reviewTransfer(id, pane, dest); });
                 byId.insert(id, page);

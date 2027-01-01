@@ -1,5 +1,6 @@
 //! Hold a regular file by descriptor before opening any content. Re-resolve
 //! the original relative name after the read: a rename leaves old FDs valid.
+use super::bounded_request;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use gentrix_local::project::{
     self,
@@ -11,7 +12,6 @@ use std::io::Read;
 use std::{
     ffi::CStr,
     fs::{File, Metadata, OpenOptions},
-    io,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
 };
 
@@ -65,18 +65,6 @@ pub(crate) fn request<T: serde::de::DeserializeOwned>() -> Result<T, Refusal> {
 // Leave room for version evidence and two full base64 paths as well.
 pub(crate) fn text_request<T: serde::de::DeserializeOwned>() -> Result<T, Refusal> {
     bounded_request(416 << 10)
-}
-
-fn bounded_request<T: serde::de::DeserializeOwned>(limit: usize) -> Result<T, Refusal> {
-    let mut input = Vec::new();
-    io::stdin()
-        .take(limit as u64 + 1)
-        .read_to_end(&mut input)
-        .map_err(|_| Refusal::Invalid)?;
-    if input.len() > limit {
-        return Err(Refusal::Exhausted);
-    }
-    gentrix_protocol::decode(&input)
 }
 
 #[derive(Serialize)]

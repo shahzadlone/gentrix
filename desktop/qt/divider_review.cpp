@@ -5,6 +5,7 @@
 #include "list_activation.h"
 #include "terminal.h"
 
+#include <QClipboard>
 #include <QComboBox>
 #include <QDialog>
 #include <QEvent>
@@ -20,7 +21,7 @@
 #include <QVBoxLayout>
 #include <utility>
 
-std::pair<int, int> dividerMinimums(const QSplitter *split)
+static std::pair<int, int> dividerMinimums(const QSplitter *split)
 {
     const auto minimum = [split](int index) {
         auto *child = split->widget(index);
@@ -28,6 +29,20 @@ std::pair<int, int> dividerMinimums(const QSplitter *split)
         return split->orientation() == Qt::Horizontal ? size.width() : size.height();
     };
     return {minimum(0), minimum(1)};
+}
+
+QJsonValue visibleDivider(const QSplitter *split)
+{
+    // A hidden branch can have both a saved weight and a nonzero Qt
+    // geometry. Neither is evidence of a currently usable divider.
+    if (!split || !split->handle(1)->isVisible()) return QJsonValue::Null;
+    const auto [first, second] = dividerMinimums(split);
+    const bool columns = split->orientation() == Qt::Horizontal;
+    const auto span = [split, columns](int index, int minimum) {
+        const auto *branch = split->widget(index);
+        return QJsonObject{{"pixels", columns ? branch->width() : branch->height()}, {"minimum", minimum}};
+    };
+    return QJsonObject{{columns ? "left" : "top", span(0, first)}, {columns ? "right" : "bottom", span(1, second)}};
 }
 
 namespace {
@@ -39,7 +54,8 @@ QString ratio(int first, int span)
 
 class Review final : public QDialog {
 public:
-    Review(QWidget *page, const QJsonObject &tab, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
+    Review(QWidget *page, const QString &windowId, const QJsonObject &tab, QWidget *root, QWidget *active,
+           DividerMode mode, QSplitter *initial,
            DividerFits candidates, std::function<void(const DividerSizes &, const DividerFits &)> commit)
         : QDialog(page->window()), root(root), active(active), mode(mode), candidates(std::move(candidates))
     {
@@ -111,9 +127,21 @@ public:
         }
         note->setObjectName("dividerStatus");
         note->setWordWrap(true);
+        note->setMinimumHeight(2 * note->fontMetrics().lineSpacing() + 4);
         box->addWidget(note);
         auto *actions = new QHBoxLayout;
         box->addLayout(actions);
+        if (custom) {
+            auto *paste = new QPushButton("Paste proposal");
+            paste->setObjectName("dividerPaste");
+            paste->setAutoDefault(false);
+            paste->setToolTip("Preview the compact JSON from gentrix window-share. This never applies a change.");
+            actions->addWidget(paste);
+            activation.bind(paste, [this, windowId, id = tab["id"], revision = tab["revision"],
+                                    instance = tab["root"].toObject()["instance"].toObject()] {
+                loadProposal(windowId, id, revision, instance);
+            });
+        }
         actions->addStretch();
         auto *cancel = new QPushButton("Cancel");
         cancel->setAutoDefault(!custom);
@@ -155,12 +183,12 @@ public:
         if (custom) {
             selector->setCurrentIndex(selected);
             choose(selected);
-            connect(selector, &QComboBox::currentIndexChanged, this, &Review::choose);
+            connect(selector, &QComboBox::currentIndexChanged, this, [this](int index) { choose(index); });
             connect(share, &QSpinBox::valueChanged, this, [this] { previewSizes(); });
             connect(share->findChild<QLineEdit *>(), &QLineEdit::textChanged, this, [this] {
                 activation.cancel();
                 cancelCheck();
-                apply->setEnabled(changed && share->hasAcceptableInput() && !stale);
+                apply->setEnabled(changed && share->hasAcceptableInput() && !stale && !rejectedProposal);
             });
             share->setFocus();
             share->selectAll();
@@ -229,7 +257,7 @@ private:
         return true;
     }
 
-    void choose(int index)
+    void choose(int index, int percent = 0)
     {
         selected = index;
         const auto &entry = original.at(index);
@@ -238,8 +266,41 @@ private:
         share->setAccessibleName(label);
         selector->setToolTip(selector->currentText());
         const QSignalBlocker block(share);
-        share->setValue(qRound(100.0 * entry.sizes[0] / (entry.sizes[0] + entry.sizes[1])));
+        share->setValue(percent ? percent : qRound(100.0 * entry.sizes[0] / (entry.sizes[0] + entry.sizes[1])));
         previewSizes();
+    }
+
+    void loadProposal(const QString &windowId, const QJsonValue &id, const QJsonValue &revision, const QJsonObject &instance)
+    {
+        cancelCheck();
+        rejectedProposal = true;
+        apply->setEnabled(false);
+        QPointer<Review> self(this);
+        const auto input = QApplication::clipboard()->text();
+        if (!self || !isVisible() || QApplication::activeModalWidget() != this || !valid()) return;
+        const auto bytes = input.size() <= 1024 ? input.toUtf8().trimmed() : QByteArray();
+        const auto plan = QJsonDocument::fromJson(bytes).object();
+        const auto index = selector->findData(plan["fork"].toString());
+        const int percent = plan["percent"].toInt();
+        if (index >= 0 && percent >= share->minimum() && percent <= share->maximum()) {
+            const auto *split = original[index].split.data();
+            const QJsonObject expected{{"version", 1}, {"action", "pane.share"}, {"window", windowId}, {"instance", instance},
+                {"tab", id}, {"tabRevision", revision}, {"fork", split->property("fork").toString()},
+                {"side", split->orientation() == Qt::Horizontal ? "left" : "top"}, {"percent", percent},
+                {"visibleDivider", visibleDivider(split)}};
+            // QJsonDocument by itself would accept duplicate fields. Require
+            // the CLI's exact compact representation, including both floors.
+            if (QJsonDocument(expected).toJson(QJsonDocument::Compact) == bytes) {
+                const QSignalBlocker block(selector), quiet(share);
+                selector->setCurrentIndex(index);
+                choose(index, percent);
+                note->setText("Proposal loaded. " + note->text());
+                announce(note, note->text());
+                return;
+            }
+        }
+        note->setText("Proposal invalid or stale. Copy fresh window JSON and use gentrix window-share. Nothing applied.");
+        announce(note, note->text());
     }
 
     void cancelCheck()
@@ -262,6 +323,7 @@ private:
         activation.cancel();
         cancelCheck();
         if (!valid()) return;
+        rejectedProposal = false;
         changed = limited = false;
         changes->clear();
         if (impact) impact->clear();
@@ -378,7 +440,7 @@ private:
     QList<std::pair<int, int>> limits;
     QStringList captions;
     int selected = 0;
-    bool changed = false, limited = false, stale = false;
+    bool changed = false, limited = false, stale = false, rejectedProposal = false;
     QComboBox *selector = nullptr;
     QSpinBox *share = nullptr;
     QLabel *side = nullptr, *note = new QLabel, *beforeMap = new QLabel, *afterMap = new QLabel;
@@ -390,10 +452,11 @@ private:
 };
 } // namespace
 
-QDialog *reviewDividers(QWidget *page, const QJsonObject &tab, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
+QDialog *reviewDividers(QWidget *page, const QString &windowId, const QJsonObject &tab, QWidget *root, QWidget *active,
+                         DividerMode mode, QSplitter *initial,
                          DividerFits candidates, std::function<void(const DividerSizes &, const DividerFits &)> apply)
 {
-    auto *dialog = new Review(page, tab, root, active, mode, initial, std::move(candidates), std::move(apply));
+    auto *dialog = new Review(page, windowId, tab, root, active, mode, initial, std::move(candidates), std::move(apply));
     QObject::connect(dialog, &QDialog::finished, page, [page] {
         if (!QApplication::activeModalWidget() && page->isVisible()) page->setFocus();
     });

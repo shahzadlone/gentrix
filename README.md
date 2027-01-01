@@ -1275,6 +1275,14 @@ On the focused tab, press `B` for **Balance visible splits** or `E` for **Emphas
 
 Right-click a divider and choose **Set divider share…**, press `F6` then `Shift+R` or bind `pane.share`. Pick a visible divider by its ID and path. Set the **Left share** for columns or **Top share** for rows (10–90%). This is a share of that pair, not the whole tab. The preview shows the actual split after minimum sizes are applied. The sides stay physical even in a right-to-left window. Hidden dividers aren’t available until their panes are visible again.
 
+To propose a change from a script, use **Show operation → Window → Copy window JSON**. Pass the snapshot (up to 1 MiB) on standard input and name the window, selected tab, tab revision and visible divider. Use `left` for columns and `top` for rows, even when the incoming branch is on the other side.
+
+```sh
+gentrix window-share "$window" "$tab" "$rev" "$fork" top 60 < window.json
+```
+
+Copy the resulting compact JSON unchanged. In the original window, open **Set divider share → Paste proposal**. Check the actual percentage after minimum sizes and any shared terminal effects before pressing **Apply share**. A different window, keeper, tab revision, divider position or minimum size requires a fresh proposal. The CLI runs offline. It never opens a window, sends terminal input or applies the change. The proposal identifies a destination, not a trusted sender.
+
 **May resize for everyone** lists the pane IDs and proposed tile sizes in pixels for terminals set to fit automatically. Only listed panes that actually change size can trigger a resize. The program may redraw on every viewer; undoing the divider change can resize it again. A pane in Review stays put on its held grid.
 
 **Apply share**, **Balance** and **Emphasize** check the original tab and listed size controllers before moving a divider. If another window changes that tab, a listed pane loses automatic fitting or the keeper can't verify the tab, close the review and start again. Changes to other tabs don't invalidate the proposal. Escape or editing the percentage during the check cancels it.

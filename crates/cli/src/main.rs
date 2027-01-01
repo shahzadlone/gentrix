@@ -33,6 +33,7 @@ mod spaces;
 mod tabs;
 mod terminal;
 mod transfer;
+mod window_share;
 use gentrix_client::Client;
 use gentrix_protocol::*;
 use std::{
@@ -199,6 +200,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix split-review TAB REV ANCHOR left|right|above|below [--instance BOOT KEEPER]\n\
   gentrix split --placement JSON [open options except --space]  (use placement from split-review)\n\
   gentrix split PANE left|right|above|below REV [open options except --space]\n\
+  gentrix window-share WINDOW TAB REV FORK left|top PERCENT  (offline proposal; window JSON on stdin)\n\
   gentrix arrange-review TAB REV ACTION [--instance BOOT KEEPER]  (read-only before and after)\n\
   gentrix arrange TAB REV [--operation ID] ACTION [--instance BOOT KEEPER]\n\
   ACTION: rotate (clockwise) | swap PANE PANE | place PANE left|right|above|below ANCHOR\n\
@@ -421,6 +423,18 @@ fn print_private(value: &impl serde::Serialize) -> io::Result<()> {
     writeln!(out, "{}", &text[start..])
 }
 
+fn bounded_request<T: serde::de::DeserializeOwned>(limit: usize) -> Result<T, Refusal> {
+    let mut input = Vec::new();
+    io::stdin()
+        .take(limit as u64 + 1)
+        .read_to_end(&mut input)
+        .map_err(|_| Refusal::Invalid)?;
+    if input.len() > limit {
+        return Err(Refusal::Exhausted);
+    }
+    gentrix_protocol::decode(&input)
+}
+
 fn report_refusal(reason: Refusal) {
     println!("{}", serde_json::json!({"refused":reason}));
 }
@@ -457,6 +471,9 @@ fn run() -> io::Result<()> {
     if matches!(command.as_str(), "--help" | "help" | "-h") {
         println!("{USAGE}");
         return Ok(());
+    }
+    if command == "window-share" {
+        return window_share::run(rest);
     }
     if command == "build" {
         return build::run(rest);
