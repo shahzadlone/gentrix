@@ -68,7 +68,13 @@ impl Grid {
                 }
                 Some(Arc::new(ImageUpdate::Draw(scene)))
             }
-            Some(ImageUpdate::Omitted) => Some(Arc::new(ImageUpdate::Omitted)),
+            Some(ImageUpdate::Omitted) => Some(
+                previous
+                    .and_then(|old| old.images.as_ref())
+                    .filter(|layer| matches!(layer.as_ref(), ImageUpdate::Omitted))
+                    .cloned()
+                    .unwrap_or_else(|| Arc::new(ImageUpdate::Omitted)),
+            ),
             None => None,
         };
         let mut last = None;

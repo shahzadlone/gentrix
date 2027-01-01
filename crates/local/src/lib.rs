@@ -714,26 +714,44 @@ impl Channel {
         decode(&data).map_err(invalid)
     }
     pub fn accept_node(&mut self, instance: Instance) -> io::Result<()> {
-        self.accept(Role::Node, instance, |name| {
+        let hello = self.receive()?;
+        self.accept(hello, Role::Node, instance, |name| {
             !node_only(name) && METHODS.contains(&name)
         })
     }
 
     /// Forwarded methods must survive negotiation on this client's exact
     /// keeper stream. Node-local reads have no upstream dependency.
-    pub fn accept_client(&mut self, keeper: &Peer) -> io::Result<()> {
-        self.accept(Role::Client, keeper.instance, |name| {
+    pub fn accept_client(&mut self, instance: Instance) -> io::Result<Peer> {
+        let hello: Hello = self.receive()?;
+        // Do not haul image bodies over the keeper socket just to discard
+        // them at the node. Keep its other internal capabilities independent
+        // of what the downstream client requested.
+        let methods = METHODS.iter().copied().filter(|&name| {
+            !matches!(name, "viewport.images" | "viewport.image_notice")
+                || hello
+                    .required
+                    .iter()
+                    .chain(&hello.optional)
+                    .any(|s| s == name)
+        });
+        let keeper = Peer::negotiate(Service::Keeper, methods)?;
+        if keeper.instance != instance {
+            return Err(io::Error::other("keeper changed; restart the coordinator"));
+        }
+        self.accept(hello, Role::Client, instance, |name| {
             node_only(name) || keeper.supports(name)
-        })
+        })?;
+        Ok(keeper)
     }
 
     fn accept(
         &mut self,
+        hello: Hello,
         role: Role,
         instance: Instance,
         allowed: impl Fn(&str) -> bool,
     ) -> io::Result<()> {
-        let hello: Hello = self.receive()?;
         let welcome = match hello.negotiate(
             role,
             allowed,
@@ -1106,8 +1124,8 @@ impl Channel {
             if !self.methods.iter().any(|m| m == "viewport.title") {
                 cut.title = None;
             }
-            if !self.methods.iter().any(|m| m == "viewport.images") {
-                cut.images = None;
+            if cut.images.is_some() && !supports("viewport.images") {
+                cut.images = supports("viewport.image_notice").then_some(ImageUpdate::Omitted);
             }
             if !self.methods.iter().any(|m| m == "viewport.echo") {
                 cut.canonical_echo = false;
@@ -1165,7 +1183,7 @@ pub struct Peer {
 }
 impl Peer {
     pub fn connect(service: Service) -> io::Result<Self> {
-        Self::negotiate(service, METHODS)
+        Self::negotiate(service, METHODS.iter().copied())
     }
 
     /// Resolve an ordinary or temporary target and follow mapped text on one
@@ -1173,27 +1191,28 @@ impl Peer {
     pub fn text_view() -> io::Result<Self> {
         Self::negotiate(
             Service::Node,
-            &[
+            [
                 "run.inspect",
                 "task.resolve",
                 "storage.temporary",
                 "viewport.v1",
                 "viewport.cells",
                 "viewport.follow",
-            ],
+                "viewport.image_notice",
+            ]
+            .into_iter(),
         )
     }
 
-    fn negotiate(service: Service, methods: &[&str]) -> io::Result<Self> {
+    fn negotiate<'a>(service: Service, methods: impl Iterator<Item = &'a str>) -> io::Result<Self> {
         let stream = UnixStream::connect(service.socket()?)?;
         verify(&stream, Some(service))?;
         let mut channel = Channel::new(stream)?;
         // Only independent, additive commands can be absent on a draining
         // keeper. In particular, never relax layout, witness or grant checks.
         let (required, optional) = methods
-            .iter()
             .filter(|s| matches!(service, Service::Node) || !node_only(s))
-            .map(|s| s.to_string())
+            .map(str::to_owned)
             .partition(|s| match service {
                 Service::Keeper => !matches!(
                     s.as_str(),
@@ -1225,6 +1244,7 @@ impl Peer {
                         | "viewport.title"
                         | "viewport.echo"
                         | "viewport.images"
+                        | "viewport.image_notice"
                         | "run.resources"
                         | "run.memory"
                         | "run.pressure"
@@ -1385,7 +1405,11 @@ impl Channel {
         }
         if let Outcome::Viewport(cut) = &mut response.outcome {
             cut.validate().map_err(invalid)?;
-            if cut.images.is_some() && !self.methods.iter().any(|m| m == "viewport.images") {
+            if let Some(update) = &cut.images
+                && !self.methods.iter().any(|m| m == "viewport.images")
+                && !(matches!(update, ImageUpdate::Omitted)
+                    && self.methods.iter().any(|m| m == "viewport.image_notice"))
+            {
                 return Err(invalid(Refusal::Unsupported));
             }
             cut.packets.reserve(cut.lengths.len());

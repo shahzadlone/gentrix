@@ -198,6 +198,7 @@ class Upgrade(runtime.LocalDesk):
                  failure='Unsupported')
         self.assertNotIn('viewport.follow', names)
         self.assertNotIn('viewport.images', names)
+        self.assertNotIn('viewport.image_notice', names)
         self.cli('cache', failure='Unsupported')
         self.cli('link', pane, initial['frame'], '0', '0', failure='Unsupported')
         task = json.loads(self.cli('address', pane))['task']
@@ -217,7 +218,7 @@ class Upgrade(runtime.LocalDesk):
         for method in ('terminal.maintain', 'pane.transfer', 'shell.directory', 'shell.split_directory', 'shell.first_slot', 'shell.managed',
                        'shell.managed_project', 'shell.managed_project_split',
                        'run.stop', 'pane.close', 'run.emergency', 'pane.retention', 'viewport.release', 'pane.arrange_history',
-                       'pane.arrange_group'):
+                       'pane.arrange_group', 'viewport.image_notice'):
             with socket.socket(socket.AF_UNIX) as sock:
                 sock.settimeout(3)
                 sock.connect(str(self.root / 'gentrix/gentrix-node.sock'))

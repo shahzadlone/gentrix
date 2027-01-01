@@ -1039,11 +1039,7 @@ fn main() -> io::Result<()> {
     }
     println!("gentrix-node ready");
     listener.serve(move |mut client: Channel| {
-        let mut peer = Peer::connect(Service::Keeper)?;
-        if peer.instance != instance {
-            return Err(io::Error::other("keeper changed; restart the coordinator"));
-        }
-        client.accept_client(&peer)?;
+        let mut peer = client.accept_client(instance)?;
         loop {
             let (request, bytes) = client.next_request()?;
             if matches!(

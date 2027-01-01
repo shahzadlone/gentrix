@@ -110,6 +110,7 @@ methods! {
     "viewport.title" => ("viewport", "Include a bounded, untrusted program title on live viewport cuts only", "Optional plain text; requires viewport.v1; never an address", false),
     "viewport.echo" => ("viewport", "Report observed canonical PTY echo for cursor decoration", "Live cut only; requires viewport.v1; not a grant or a guarantee about future input", false),
     "viewport.images" => ("viewport", "Include active inline Kitty RGB or RGBA placements, not files or shared memory; requires viewport.v1", "Binary raster sources after rows, reuse at exact base, or explicit omission; absence clears the layer", false),
+    "viewport.image_notice" => ("viewport | follow", "Report an inline image layer to a text reader without raster bodies; requires viewport.v1", "Omitted while images are present, absent when clear. viewport.images takes precedence", false),
     "pane.history" => ("history PANE [FRAME START COUNT] [--target JSON]", "Read retained rows pinned to one frame", "History or Gap", false),
     "pane.styled" => ("Capture output → Styled HTML", "Request resolved cell styles with pane.history or pane.marked at a held frame", "UTF-16 paints or explicitly unstyled rows when over budget", false),
     "program.wait" => ("wait [--observe] PANE SECONDS [--target JSON] [--instance BOOT KEEPER] | controls PANE [--target JSON]", "Wait for exit and output drain, or sample input and size grants without attaching", "Status, observation or control snapshot; paste evidence requires terminal.paste", false),

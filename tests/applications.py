@@ -391,6 +391,61 @@ os.read(0,1)
         self.cli('send', pane, data=b'x')
         self.finish(pane)
 
+    def test_rescue_and_browse_flag_image_only_changes_without_replaying_pixels(self):
+        code = r"""import os, tty
+tty.setraw(0)
+os.write(1, b'top\x1b[3;1Hbottom')
+assert os.read(0, 1) == b'a'
+os.write(1, b'\x1b_Ga=T,f=24,s=1,v=1,i=7,p=1,c=2,r=1,C=1,q=2;/wAA\x1b\\')
+assert os.read(0, 1) == b'b'
+os.write(1, b'\x1b_Ga=d,d=I,i=7,q=2;\x1b\\')
+assert os.read(0, 1) == b'c'
+"""
+        pane = self.cli('open', '--grid', '30x3', '--', '/usr/bin/python3', '-c', code)
+        self.cli('wait-output', pane, '3', '--screen', 'bottom')
+        writer, owner = self.attach(pane)
+        cursor = b'\x1b[3;7H\x1b[?25h'
+        self.assertNotIn(b'Images omitted', until(writer, cursor))
+        before = self.status(pane)
+        os.write(writer, b'a')
+        notice = b'Images omitted | Ctrl+] Detach'
+        shown = until(writer, cursor)
+        self.assertIn(notice, shown)
+        self.assertNotIn(b'\x1b_G', shown)
+        self.assertNotIn(b'/wAA', shown)
+        reader, watcher = self.attach(pane, '--read-only')
+        self.assertIn(notice, until(reader, cursor))
+        for rows in (2, 1):
+            termios.tcsetwinsize(reader, (rows, 40))
+            watcher.send_signal(signal.SIGWINCH)
+            small = until(reader, b'\x1b[1;7H\x1b[?25h')
+            self.assertIn(b'bottom', small)
+            self.assertEqual(notice in small, rows == 2)
+        picker, browser = self.terminal('browse', pane)
+        until(picker, b'q Quit')
+        os.write(picker, b'j')
+        until(picker, b'q Quit')
+        os.write(picker, b'\r')
+        self.assertIn(b'Images omitted | Ctrl+] Back', until(picker, cursor))
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+        self.assertEqual(self.status(pane)['size'], before['size'])
+        os.write(writer, b'b')
+        cleared = until(writer, cursor)
+        self.assertIn(b'\x1b[2J', cleared)
+        self.assertNotIn(notice, cleared)
+        restored = until(picker, cursor)
+        self.assertIn(b'\x1b[2K\x1b[7mCtrl+] Back | Read only', restored)
+        self.assertNotIn(b'Images omitted', restored)
+        os.write(picker, b'\x1d')
+        until(picker, b'q Quit')
+        os.write(picker, b'q')
+        os.write(reader, b'\x1d')
+        self.assertEqual(browser.wait(timeout=3), 0)
+        self.assertEqual(watcher.wait(timeout=3), 0)
+        os.write(writer, b'c')
+        self.finish(pane)
+        self.assertEqual(owner.wait(timeout=3), 0)
+
     def test_rescue_damage_and_local_resize_follow_the_cursor_not_a_size_grant(self):
         code = r"""import os, tty
 tty.setraw(0)

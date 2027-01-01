@@ -206,6 +206,7 @@ pub(super) struct Painter {
     // shows more of the grid. The actual window is always clamped.
     anchor: Option<(u16, u16)>,
     through: Revision,
+    omitted: bool,
 }
 
 impl Painter {
@@ -216,6 +217,7 @@ impl Painter {
             window: None,
             anchor: None,
             through: Revision(0),
+            omitted: false,
         }
     }
 
@@ -258,9 +260,16 @@ impl Painter {
         resized: bool,
         preview: Option<&str>,
     ) -> &[u8] {
+        // Keep the only row of a one-line attachment available to the
+        // program. A notice never resizes the guest or covers its caret.
+        let omitted = grid.images.is_some() && outer.rows != 1;
         let mut footer = 0;
-        if preview.is_some() {
-            footer = if outer.rows == 0 { 24 } else { outer.rows };
+        if preview.is_some() || omitted {
+            footer = match outer.rows {
+                0 if preview.is_some() => 24,
+                0 => grid.size.rows + 1,
+                rows => rows,
+            };
             if footer == 1 {
                 self.window = None;
                 return b"\x1b[?25l\x1b[0m\x1b[H\x1b[2JCtrl+] Back";
@@ -276,7 +285,11 @@ impl Painter {
             self.anchor = None;
         }
         let window = Window::position(grid, outer, self.window, self.anchor);
-        let full = resized || self.window != Some(window);
+        // A layer can appear or clear without any text damage. A larger
+        // outer terminal can even keep the same text window throughout.
+        let notice_changed = self.omitted != omitted;
+        self.omitted = omitted;
+        let full = resized || self.window != Some(window) || (preview.is_none() && notice_changed);
         let out = &mut self.buffer;
         out.clear();
         out.push_str("\x1b[?25l");
@@ -302,27 +315,33 @@ impl Painter {
                 self.color,
             );
         }
-        if let Some(task) = preview
-            && (full || grid.finished)
-        {
-            let state = if grid.finished {
-                "Finished"
-            } else {
-                "Read only"
-            };
-            write!(out, "\x1b[{footer};1H\x1b[2K\x1b[7mCtrl+] Back | ").unwrap();
-            if self.anchor.is_some() {
-                write!(
-                    out,
-                    "Pan {},{} | c Follow | ",
-                    window.left + 1,
-                    window.top + 1
-                )
-                .unwrap();
+        if footer != 0 && (full || notice_changed || grid.finished) {
+            write!(out, "\x1b[{footer};1H\x1b[2K\x1b[7m").unwrap();
+            if omitted {
+                out.push_str("Images omitted | ");
             }
-            write!(out, "{state} | {task}").unwrap();
-            if self.anchor.is_none() && window.size != grid.size {
-                out.push_str(" | Arrows pan");
+            if let Some(task) = preview {
+                out.push_str("Ctrl+] Back | ");
+                if self.anchor.is_some() {
+                    write!(
+                        out,
+                        "Pan {},{} | c Follow | ",
+                        window.left + 1,
+                        window.top + 1
+                    )
+                    .unwrap();
+                }
+                let state = if grid.finished {
+                    "Finished"
+                } else {
+                    "Read only"
+                };
+                write!(out, "{state} | {task}").unwrap();
+                if self.anchor.is_none() && window.size != grid.size {
+                    out.push_str(" | Arrows pan");
+                }
+            } else {
+                out.push_str("Ctrl+] Detach");
             }
             out.push_str("\x1b[0m");
         }

@@ -62,8 +62,10 @@ class Viewport(LocalDesk):
             return (stream, finish) if defer else finish()
         return rpc, reader
 
-    def connect_view(self, target, mapped=False, mouse=False, title=False, echo=False, images=False):
+    def connect_view(self, target, mapped=False, mouse=False, title=False, echo=False, images=False, notice=False):
         methods = ['viewport.v1', 'pane.history']
+        if notice:
+            methods.extend(['viewport.image_notice', 'viewport.follow'])
         if images:
             methods.append('viewport.images')
         if title:
@@ -76,11 +78,11 @@ class Viewport(LocalDesk):
             methods.extend(['terminal.input', 'terminal.mouse'])
         rpc, reader = self._connect(target, methods)
 
-        def request(after=None, stall=False, defer=False):
+        def request(after=None, stall=False, defer=False, follow=False):
             if after == 'history':
                 history = dict(target=target, frame=None, start=0, count=1)
                 return rpc(history=history)['history']['rows'][0]
-            stream, finish = rpc(viewport=dict(target=target, after=after), defer=True)
+            stream, finish = rpc(**{'follow' if follow else 'viewport': dict(target=target, after=after)}, defer=True)
             if defer:
                 return stream, lambda: decode(finish(), stall)
             return decode(finish(), stall)
@@ -210,12 +212,14 @@ os.read(0, 1)
             upload + b64encode(replacement) + b'\x1b\\' + place,
             b'\x1b[?1049h\x1b[Hother', b'\x1b[?1049l',
             b'\x1b_Ga=d,d=I,i=7,q=2;\x1b\\', partial=first[:split])
-        view = self.connect_view(target, mapped=True, images=True)
+        view = self.connect_view(target, mapped=True, images=True, notice=True)
         legacy = self.connect_view(target, mapped=True)
+        text_only = self.connect_view(target, mapped=True, notice=True)
         pending, text, pixels = view()
         self.assertEqual(text[0][0], 'ready')
         self.assertNotIn('images', pending)
         self.assertEqual(pixels, [])
+        self.assertEqual(text_only(), (pending, text))
 
         advance()
         shown, _, pixels = view(pending['frame'])
@@ -227,6 +231,7 @@ os.read(0, 1)
         self.assertNotIn('images', old)
         self.assertEqual(rows, text)
         self.assertEqual(old['frame'], shown['frame'])
+        self.assertEqual(text_only(), (dict(old, images='omitted'), rows))
 
         advance()
         written, rows, pixels = view(shown['frame'])
@@ -238,12 +243,14 @@ os.read(0, 1)
         old, delta = legacy(old['frame'])
         self.assertNotIn('images', old)
         self.assertEqual(delta, rows)
+        self.assertEqual(text_only(shown['frame'], follow=True), (dict(old, images='omitted'), rows))
 
         advance()
         changed, rows, pixels = view(written['frame'])
         self.assertEqual(rows, {})
         self.assertEqual(changed['images'], dict(draw=draw))
         self.assertEqual(pixels, [replacement])
+        self.assertEqual(text_only(written['frame']), (dict(changed, images='omitted'), {}))
         full, grid, pixels = self.connect_view(target, images=True)()
         self.assertIsNone(full['base'])
         self.assertEqual(full['frame'], changed['frame'])
@@ -276,6 +283,7 @@ os.read(0, 1)
         deleted, _, pixels = view(restored['frame'])
         self.assertNotIn('images', deleted)
         self.assertEqual(pixels, [])
+        self.assertEqual(text_only(restored['frame'], follow=True)[0], deleted)
         self.assertNotIn('images', view()[0])
 
     def test_static_png_is_direct_only_bounded_and_decoded_before_attachment(self):
