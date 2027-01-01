@@ -15,11 +15,13 @@ public:
     QJsonObject decision(const QJsonObject &target) const;
     QJsonObject exit(const QJsonObject &target) const;
     QJsonObject loss(const QJsonObject &target) const;
+    QJsonObject tabView(QJsonObject tab) const;
     bool settled(const QJsonObject &tab, const QJsonObject &target) const;
     bool interrupted(const QJsonObject &layout) const;
 
 private:
     QHash<QString, QJsonObject> decisions, exits, losses;
+    const QJsonObject dividers;
 };
 
 using SavedCells = QHash<QString, QRectF> (*)(const QJsonObject &tab);

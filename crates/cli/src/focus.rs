@@ -11,7 +11,60 @@ pub(super) struct Mark {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parsed: Option<Revision>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    dividers: Option<Dividers>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     position: Option<Position>,
+}
+
+// Incoming share in basis points, in the saved tab's split replay order.
+// Never apply by ordinal alone: a newer tree can reuse all of the same panes.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Dividers {
+    tab: TabId,
+    revision: Revision,
+    pairs: Vec<Share>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Share {
+    fork: Revision,
+    incoming: u16,
+}
+
+impl Dividers {
+    fn validate(&self) -> io::Result<()> {
+        let mut forks = std::collections::BTreeSet::new();
+        if self.revision.0 == 0
+            || self.pairs.is_empty()
+            || self.pairs.len() >= gentrix_core::layout::MAX_PANES
+            || self.pairs.iter().any(|p| {
+                p.fork.0 < 2 || !forks.insert(p.fork) || !(1..10_000).contains(&p.incoming)
+            })
+        {
+            return Err(io::Error::other("Invalid divider proportions"));
+        }
+        Ok(())
+    }
+
+    fn matches(&self, layout: &Layout, target: Target) -> bool {
+        layout.instance == target.instance
+            && layout.tabs.iter().any(|tab| {
+                tab.id == self.tab
+                    && tab.revision == self.revision
+                    && tab.targets().any(|t| t == target)
+                    && tab.splits.len() == self.pairs.len()
+                    && tab
+                        .splits
+                        .iter()
+                        .zip(&self.pairs)
+                        .enumerate()
+                        .all(|(i, (branch, share))| {
+                            branch.fork.unwrap_or(Revision(i as u64 + 2)) == share.fork
+                        })
+            })
+    }
 }
 
 // Physical rows relative to the grid. Linear ranges use UTF-16 offsets;
@@ -60,6 +113,9 @@ fn open() -> io::Result<(private::Record, Option<Mark>)> {
     if let Some(position) = mark.as_ref().and_then(|m| m.position.as_ref()) {
         position.validate()?;
     }
+    if let Some(dividers) = mark.as_ref().and_then(|m| m.dividers.as_ref()) {
+        dividers.validate()?;
+    }
     Ok((record, mark))
 }
 
@@ -79,11 +135,19 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
         {
             let mut track = false;
             let mut position = None;
+            let mut dividers = None;
             let mut rest = options;
             while let [option, tail @ ..] = rest {
                 rest = match (option.as_str(), tail) {
                     ("--track-output", tail) if !track => {
                         track = true;
+                        tail
+                    }
+                    ("--dividers", [json, tail @ ..]) if dividers.is_none() => {
+                        let cut: Dividers = serde_json::from_str(json)
+                            .map_err(|_| io::Error::other("Invalid divider proportions"))?;
+                        cut.validate()?;
+                        dividers = Some(cut);
                         tail
                     }
                     ("--position", [json, tail @ ..]) if position.is_none() => {
@@ -110,6 +174,15 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
             {
                 return Err(io::Error::other("Stale or inactive focus target"));
             }
+            if let Some(cut) = &dividers
+                && (location.tab != cut.tab
+                    || location.tab_revision != cut.revision
+                    || !cut.matches(&tabs::tabs(&mut client)?.0, target))
+            {
+                return Err(io::Error::other(
+                    "Stale divider proportions; review the original tab again",
+                ));
+            }
             let parsed = if track {
                 if !client.supports("output.wait") {
                     return Err(io::Error::other("Output counter unavailable"));
@@ -126,6 +199,7 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
                     target,
                     parsed,
                     position,
+                    dividers,
                 }),
             )
         }
@@ -197,6 +271,13 @@ pub(super) fn project(
         return Some(missing());
     };
     let mut report = serde_json::json!({"state":state, "task":mark.task, "target":mark.target});
+    if let Some(dividers) = mark.dividers {
+        report["dividers"] = if dividers.matches(layout, mark.target) {
+            serde_json::json!(dividers)
+        } else {
+            serde_json::Value::Null
+        };
+    }
     if let Some(position) = mark.position {
         report["position"] = serde_json::json!(position);
     }

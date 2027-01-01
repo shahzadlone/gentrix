@@ -713,6 +713,37 @@ class Desktop(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], json.loads(saved)['checkpoint'])
         self.assertIsNone(json.loads(self.cli('recovery-focus'))['focus'])
 
+    def test_recovery_focus_unequal_nested_dividers_survive_warm_and_cold_returns(self):
+        root = self.cli('open', '--', '/bin/cat')
+        left = self.cli('split', root, 'left', '1', '--', '/bin/cat')
+        above = self.cli('split', left, 'above', '2', '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        address = json.loads(self.cli('address', above))
+        def run(mode):
+            sp.run([self.bin / 'gentrix-qt-test', '--recovery-focus', mode, above, address['task']],
+                   cwd=self.root, env=env, timeout=20, check=True)
+        run('save-shares')
+        mark = json.loads(self.cli('recovery-focus'))['focus']
+        self.assertEqual(mark['target'], address['target'])
+        a, b = mark['dividers']['pairs']
+        self.assertEqual((a['fork'], b['fork']), ('2', '3'))
+        self.assertAlmostEqual(a['incoming'], 5600, delta=10)
+        self.assertAlmostEqual(b['incoming'], 4000, delta=10)
+        before = self.cli('saved'), self.cli('list'), self.cli('journal')
+        run('warm-shares')
+        self.assertEqual((self.cli('saved'), self.cli('list'), self.cli('journal')), before)
+        for pane in (root, left, above):
+            self.assertEqual(self.status(pane)['grants']['size']['generation'], '0')
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        run('cold-shares')
+        self.assertEqual(json.loads(self.cli('recovery-focus'))['focus'], mark)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_recovery_focus_restores_only_the_same_held_grid_and_history_after_a_move(self):
         pane = self.cli('open', '--', '/bin/sh', '-c',
                         'seq 1 75; echo private-界-history; seq 1 80; echo private-grid; exec cat')

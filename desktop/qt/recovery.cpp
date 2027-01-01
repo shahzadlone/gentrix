@@ -143,8 +143,8 @@ namespace {
 
 class FocusReview final : public QDialog {
 public:
-    FocusReview(QWidget *parent, const Ticket &candidate, const OutputAnchor &held)
-        : QDialog(parent), candidate(candidate), proposedPosition(held.json())
+    FocusReview(QWidget *parent, const Ticket &candidate, const OutputAnchor &held, const QJsonObject &current)
+        : QDialog(parent), candidate(candidate), proposedPosition(held.json()), proposedDividers(current)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("focusReview");
@@ -156,7 +156,7 @@ public:
                                  "Interrupted layout. Nothing is restarted, unparked or typed.");
         scope->setWordWrap(true);
         box->addWidget(scope);
-        auto *privateData = new QLabel("Stores identifiers and optional byte count or reading coordinates on this device. No terminal text, searches, commands, grants or paths. "
+        auto *privateData = new QLabel("Stores identifiers and optional divider proportions, byte count or reading coordinates on this device. No terminal text, searches, commands, grants or paths. "
                                        "Forgetting this choice does not remove the pane or change the checkpoint.");
         privateData->setWordWrap(true);
         box->addWidget(privateData);
@@ -180,6 +180,18 @@ public:
         position->setToolTip("Hold output with Review to remember the visible row and selection. Rectangles need the same live frame and terminal cells.");
         position->hide();
         box->addWidget(position);
+        dividers->setObjectName("focusDividers");
+        dividers->setAccessibleName("Docked divider proportions for this tab revision");
+        dividers->setToolTip("A changed tab skips the proportions. Never restores floating windows, terminal grids or control.");
+        dividers->hide();
+        box->addWidget(dividers);
+        preview->setObjectName("focusDividerPreview");
+        preview->setAccessibleName("Incoming share of each divider when docked");
+        preview->setReadOnly(true);
+        preview->setTabChangesFocus(true);
+        preview->setLineWrapMode(QPlainTextEdit::NoWrap);
+        preview->hide();
+        box->addWidget(preview);
         auto *actions = new QHBoxLayout;
         forget->setObjectName("forgetFocus");
         save->setObjectName("saveFocus");
@@ -199,6 +211,8 @@ public:
             QStringList args{"save", revision, "task:" + this->candidate.task, "--target",
                              QString::fromUtf8(QJsonDocument(this->candidate.target).toJson(QJsonDocument::Compact))};
             if (track->isChecked()) args << "--track-output";
+            const auto sizes = dividers->currentData().toJsonObject();
+            if (!sizes.isEmpty()) args << "--dividers" << QString::fromUtf8(QJsonDocument(sizes).toJson(QJsonDocument::Compact));
             const auto point = position->currentData().toJsonObject();
             if (!point.isEmpty()) args << "--position" << QString::fromUtf8(QJsonDocument(point).toJson(QJsonDocument::Compact));
             submit(std::move(args));
@@ -214,6 +228,14 @@ private:
         if (!writing) QDialog::reject();
     }
 
+    void fitReview()
+    {
+        // Word-wrapped evidence grows independently of the fixed-height
+        // preview. Let the action row move down when either becomes visible.
+        const int required = layout()->totalHeightForWidth(width());
+        if (height() < required) resize(width(), required);
+    }
+
     void submit(QStringList args)
     {
         const auto action = args.value(0);
@@ -222,6 +244,7 @@ private:
         save->setEnabled(false);
         track->setEnabled(false);
         position->setEnabled(false);
+        dividers->setEnabled(false);
         status->setText(action.isEmpty() ? "Reading private focus…" : "Updating private focus…");
         args.prepend("recovery-focus");
         fetch(this, args, [this, action](const QJsonObject &data) {
@@ -231,10 +254,11 @@ private:
             const auto task = mark["task"].toString();
             const bool tracked = mark["parsed"].isString();
             const auto point = mark["position"].toObject();
+            const auto sizes = mark["dividers"].toObject();
             revision = mark["revision"].toString("none");
             if ((!value.isNull() && (revision == "none" || task.isEmpty() || !target["pane"].isString())) ||
                 (action == "save" && (task != candidate.task || target != candidate.target || tracked != track->isChecked() ||
-                                      point != position->currentData().toJsonObject())) ||
+                                      point != position->currentData().toJsonObject() || sizes != dividers->currentData().toJsonObject())) ||
                 (action == "forget" && !value.isNull())) {
                 saved->clear();
                 status->setText(action.isEmpty() ? "Private focus unavailable. No changes made." :
@@ -243,10 +267,13 @@ private:
             }
             saved->setText(value.isNull() ? "No pane remembered" : "Remembered: task:" + task + "\nPane: " + target["pane"].toString() +
                            (tracked ? "\nOutput counter saved: " + mark["parsed"].toString() + " bytes" : QString()) +
+                           (sizes.isEmpty() ? QString() : QString("\n%1 divider shares saved · Tab %2 · Revision %3")
+                                .arg(sizes["pairs"].toArray().size()).arg(sizes["tab"].toString(), sizes["revision"].toString())) +
                            (point.isEmpty() ? QString() : "\nReading position saved · Frame " + point["frame"].toString() +
                                (point["rectangle"].toBool() ? " · Rectangle" : "")));
             if (!action.isEmpty()) {
                 status->setText(value.isNull() ? "Recovery focus forgotten." : "Recovery focus saved.");
+                fitReview();
                 return;
             }
             status->clear();
@@ -269,14 +296,42 @@ private:
             }
             position->setVisible(position->count() > 1);
             position->setEnabled(true);
-            const auto offer = [this, same, tracked, point, existing = !value.isNull()] {
+            dividers->addItem("Do not save divider proportions");
+            const bool keep = same && sizes["tab"] == candidate.tab && sizes["revision"] == candidate.revision;
+            if (keep) {
+                dividers->addItem("Keep saved divider proportions", sizes);
+                dividers->setCurrentIndex(1);
+            } else if (same && !sizes.isEmpty()) {
+                status->setText("Tab changed. Updating focus will remove the previous divider proportions.");
+            }
+            if (!proposedDividers.isEmpty() && (!keep || sizes != proposedDividers))
+                dividers->addItem("Save current docked proportions for this tab revision", proposedDividers);
+            dividers->setVisible(dividers->count() > 1);
+            dividers->setEnabled(true);
+            const auto showPairs = [this] {
+                const auto pairs = dividers->currentData().toJsonObject()["pairs"].toArray();
+                QStringList lines;
+                for (const auto &item : pairs) {
+                    const auto pair = item.toObject();
+                    lines << QString("Divider %1 · Incoming share %2% when docked").arg(pair["fork"].toString())
+                             .arg(pair["incoming"].toInt() / 100.0, 0, 'f', 2);
+                }
+                preview->setPlainText(lines.join('\n'));
+                preview->setFixedHeight((qMin<qsizetype>(4, lines.size()) + 1) * preview->fontMetrics().lineSpacing() + 30);
+                preview->setVisible(!pairs.isEmpty());
+                fitReview();
+            };
+            connect(dividers, &QComboBox::currentIndexChanged, this, showPairs);
+            showPairs();
+            const auto offer = [this, same, tracked, point, sizes, existing = !value.isNull()] {
                 activation.cancel();
-                const bool changed = point != position->currentData().toJsonObject();
+                const bool changed = point != position->currentData().toJsonObject() || sizes != dividers->currentData().toJsonObject();
                 save->setEnabled(!same || changed || tracked || track->isChecked());
                 save->setText(!same ? (existing ? "Replace saved focus" : "Save focus") : changed ? "Update focus" :
                               !tracked ? "Save counter" : track->isChecked() ? "Update counter" : "Remove counter");
             };
             connect(position, &QComboBox::currentIndexChanged, this, offer);
+            connect(dividers, &QComboBox::currentIndexChanged, this, offer);
             connect(track, &QCheckBox::toggled, this, offer);
             offer();
         });
@@ -285,7 +340,9 @@ private:
     ButtonActivation activation{this};
     bool writing = false;
     const Ticket candidate;
-    const QJsonObject proposedPosition;
+    const QJsonObject proposedPosition, proposedDividers;
+    QComboBox *dividers = new QComboBox;
+    QPlainTextEdit *preview = new QPlainTextEdit;
     QComboBox *position = new QComboBox;
     QString revision;
     QLabel *saved = new QLabel, *proposed = new QLabel, *status = new QLabel;
@@ -1011,7 +1068,7 @@ private:
             bindings.insert(entry["run"].toString(), entry);
         }
         for (const auto &v : layout["tabs"].toArray()) {
-            const auto tab = v.toObject();
+            const auto tab = facts.tabView(v.toObject());
             const auto id = tab["id"].toString();
             auto *space = spaces.value(tab["space"].toString(home));
             const auto hold = tab["hold"].toObject();
@@ -1020,6 +1077,7 @@ private:
             group->tab = tab;
             group->detail = space->detail + "\nTab: " + id + " · Revision " + tab["revision"].toString()
                 + "\nAt save time: " + state;
+            if (tab.contains("savedDividers")) group->detail += "\nMap uses divider proportions saved on this device.";
             if (!hold.isEmpty()) {
                 const auto duration = hold["seconds"];
                 group->detail += duration.isDouble() ? QString(" · %1 seconds").arg(duration.toInt()) : " · Unlimited";
@@ -1098,9 +1156,9 @@ private:
 };
 } // namespace
 
-void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate, const OutputAnchor &held)
+void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate, const OutputAnchor &held, const QJsonObject &dividers)
 {
-    new FocusReview(parent, candidate, held);
+    new FocusReview(parent, candidate, held, dividers);
 }
 
 void inspectRecovery(QWidget *parent, const QJsonObject &checkpoint, PreviewMap map, RecoveryLaunch launch,

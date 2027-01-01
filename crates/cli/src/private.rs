@@ -42,7 +42,8 @@ pub(super) const ROUTES: Kind = Kind {
 };
 pub(super) const FOCUS: Kind = Kind {
     name: "recovery-focus",
-    limit: 1024,
+    // One mark, including at most 127 full-width fork IDs and shares.
+    limit: 8 << 10,
 };
 pub(super) const GUIDE: Kind = Kind {
     name: "guide",

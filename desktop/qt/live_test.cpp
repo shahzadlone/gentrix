@@ -28945,6 +28945,20 @@ private slots:
             QTRY_VERIFY(other->parentWidget()->findChild<QPushButton *>("resumeInput")->isVisible());
             return;
         }
+        if (mode == "cold-shares") {
+            QTRY_COMPARE(desk->findChildren<QPushButton *>("coldPane").size(), 3);
+            const auto cards = desk->findChildren<QPushButton *>("coldPane");
+            QTRY_VERIFY(cards[2]->geometry().right() < cards[0]->x() && cards[2]->geometry().bottom() < cards[1]->y());
+            QVERIFY(cards[2]->property("savedFocus").toBool());
+            QVERIFY(cards[2]->width() > cards[0]->width() + 35);
+            QVERIFY(cards[2]->height() < cards[1]->height() - 12);
+            if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".cold-shares.png", "PNG"));
+            cards[2]->click();
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->findChild<QPlainTextEdit *>("recoveryDetails")->toPlainText().contains("divider proportions saved"));
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            return;
+        }
         if (mode == "cold") {
             auto *recovery = desk->findChild<QPushButton *>("interruptedLayout");
             QTRY_VERIFY(recovery->isVisible());
@@ -28995,6 +29009,52 @@ private slots:
         QTRY_VERIFY(desk->findChild<QWidget *>(pane));
         auto *leaf = desk->findChild<QWidget *>(pane);
         auto *terminal = leaf->findChild<QPlainTextEdit *>();
+        if (mode == "save-shares" || mode == "warm-shares") {
+            auto *rows = qobject_cast<QSplitter *>(leaf->parentWidget());
+            QVERIFY(rows && rows->widget(0) == leaf);
+            auto *columns = qobject_cast<QSplitter *>(rows->parentWidget());
+            QVERIFY(columns && columns->widget(0) == rows);
+            if (mode == "warm-shares") {
+                QTRY_VERIFY(terminal->hasFocus() && notice->text().contains("Saved divider proportions applied"));
+                QTRY_VERIFY(leaf->findChild<QPushButton *>("resumeInput")->isVisible());
+                QVERIFY(!terminal->testAttribute(Qt::WA_InputMethodEnabled));
+                desk->resize(1350, 850);
+                const auto portion = [](QSplitter *s) {
+                    const auto sizes = s->sizes();
+                    return double(sizes[0]) / (sizes[0] + sizes[1]);
+                };
+                QTRY_VERIFY(qAbs(portion(columns) - 0.56) < 0.004 && qAbs(portion(rows) - 0.40) < 0.004);
+                if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".warm-shares.png", "PNG"));
+                return;
+            }
+            QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+            columns->setSizes({5600, 4400});
+            rows->setSizes({4000, 6000});
+            terminal->setFocus();
+            openTaskReview(terminal, "Recovery focus");
+            auto *review = QApplication::activeModalWidget();
+            QVERIFY(review && review->objectName() == "focusReview");
+            auto *choice = review->findChild<QComboBox *>("focusDividers");
+            auto *save = review->findChild<QPushButton *>("saveFocus");
+            QTRY_VERIFY(choice->isVisible() && save->isEnabled());
+            QCOMPARE(choice->currentIndex(), 0);
+            QTest::mousePress(save, Qt::LeftButton);
+            choice->setCurrentIndex(1);
+            choice->setCurrentIndex(0);
+            QTest::mouseRelease(save, Qt::LeftButton);
+            QVERIFY(save->isEnabled() && !holdClient(qApp, "recovery-focus"));
+            choice->setFocus();
+            QTest::keyClick(choice, Qt::Key_Down);
+            auto *detail = review->findChild<QPlainTextEdit *>("focusDividerPreview");
+            QTRY_VERIFY(detail->isVisible() && detail->toPlainText().contains("Divider 3"));
+            QTRY_VERIFY(detail->geometry().bottom() < save->y());
+            QTRY_COMPARE(detail->verticalScrollBar()->maximum(), 0);
+            if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".focus-shares.png", "PNG"));
+            QTest::mouseClick(save, Qt::LeftButton);
+            QTRY_VERIFY(review->findChild<QLabel *>("focusStatus")->text().contains("saved"));
+            QVERIFY(review->findChild<QLabel *>("savedFocus")->text().contains("2 divider"));
+            return;
+        }
         if (mode.startsWith("select-") || mode.startsWith("position-") || mode == "expired") {
             const bool grid = mode.endsWith("-grid");
             const QString phrase = grid ? "private-grid" : "private-界-history";

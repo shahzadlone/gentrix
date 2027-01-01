@@ -406,6 +406,37 @@ class Storage(ReceiptDesk):
         self.assertNotIn(two['task'].encode(), path.read_bytes())
         self.cli('list', failure='cannot connect')
 
+    def test_focus_dividers_require_the_complete_original_fork_order_and_tab_revision(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        second = self.cli('split', pane, 'left', '1', '--', '/bin/cat')
+        self.cli('split', second, 'above', '2', '--', '/bin/cat')
+        place = json.loads(self.cli('address', pane))
+        scope = ['task:' + place['task'], '--target', json.dumps(place['target'])]
+        a, b = dict(fork='2', incoming=1), dict(fork='3', incoming=9999)
+        cut = dict(tab=place['tab'], revision='3', pairs=[a, b])
+        def save(expected, plan, **kwargs):
+            return self.cli('recovery-focus', 'save', expected, *scope, '--dividers', json.dumps(plan), **kwargs)
+        def projected():
+            return json.loads(self.cli('desk', '--remember'))['recoveryFocus']
+        mark = json.loads(save('none', cut))['focus']
+        self.assertEqual(mark['dividers'], cut)
+        self.cli('space-new', 'Unrelated')
+        self.assertEqual(projected()['dividers'], cut)
+        for changed in [dict(pairs=[]), dict(pairs=[b, b]), dict(pairs=[a, dict(b, incoming=0)]),
+                        dict(pairs=[dict(a, fork='02'), b]), dict(pairs=[dict(a, incoming=10000), b]),
+                        dict(pairs=[a, dict(b, incoming=0.5)]), dict(pairs=[a, dict(b, title='private')])]:
+            save(mark['revision'], cut | changed, failure='Invalid divider proportions')
+        for changed in [dict(tab=place['space']), dict(revision='2'), dict(pairs=[a]), dict(pairs=[b, a]),
+                        dict(pairs=[a, dict(b, fork='4')])]:
+            save(mark['revision'], cut | changed, failure='Stale divider proportions')
+        self.cli('arrange', place['tab'], '3', 'rotate')
+        save(mark['revision'], cut, failure='Stale divider proportions')
+        self.assertEqual(json.loads(self.cli('recovery-focus'))['focus'], mark)
+        self.assertEqual(projected(), dict(task=place['task'], target=place['target'], state='open', dividers=None))
+        self.cli('recovery-focus', 'save', mark['revision'], *scope)
+        self.assertNotIn('dividers', projected())
+        self.assertEqual(self.status(pane)['grants']['size']['generation'], '0')
+
     def test_private_focus_rejects_invalid_reading_positions_without_overwriting_the_mark(self):
         pane = self.cli('open', '--', '/bin/cat')
         address = json.loads(self.cli('address', pane))

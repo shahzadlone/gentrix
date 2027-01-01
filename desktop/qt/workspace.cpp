@@ -500,6 +500,22 @@ public:
         return QJsonObject{{"anchor", sizes[0]}, {"incoming", sizes[1]}};
     }
 
+    QJsonObject recoveryDividers() const
+    {
+        if (!isVisible() || rebuilding || dividers.isEmpty() || QApplication::mouseButtons()) return {};
+        QJsonArray pairs;
+        const auto branches = tree["splits"].toArray();
+        for (int i = 0; i < branches.size(); ++i) {
+            const auto fork = forkId(branches[i].toObject(), i);
+            const auto sizes = dividerWeights(fork).toObject();
+            if (sizes.isEmpty()) return {};
+            const double incoming = sizes["incoming"].toDouble();
+            const auto share = qBound(1, qRound(10000 * incoming / (incoming + sizes["anchor"].toDouble())), 9999);
+            pairs.append(QJsonObject{{"fork", fork}, {"incoming", share}});
+        }
+        return {{"tab", id}, {"revision", revision}, {"pairs", pairs}};
+    }
+
     QJsonValue visibleDivider(const QString &fork) const
     {
         return ::visibleDivider(dividers.value(fork));
@@ -822,7 +838,7 @@ public:
     }
 
     void updateTree(const QJsonObject &tab, const QHash<QString, QString> &bindings, bool detailedMaps,
-                    bool claimAll, const QString &claimPane, const SplitPlan &plan, bool cold)
+                    bool claimAll, const QString &claimPane, const SplitPlan &plan, bool cold, const QJsonArray &remembered)
     {
         detailed = detailedMaps;
         if (tab["revision"] != revision)
@@ -952,6 +968,10 @@ public:
             leaf->show();
             split->show();
             auto weights = shares.take(fork);
+            if (!remembered.isEmpty()) {
+                const auto incoming = remembered.at(i).toObject()["incoming"].toInt();
+                weights = {10000 - incoming, incoming};
+            }
             if (weights.isEmpty()) {
                 if (auto it = displacedFork(fork); it != displaced.cend()) {
                     weights = it->second;
@@ -1118,6 +1138,7 @@ public:
             cells.insert(anchor, a);
             cells.insert(id, b);
         };
+        const auto remembered = tab["savedDividers"].toArray();
         const auto branches = tab["splits"].toArray();
         for (int i = 0; i < branches.size(); ++i) {
             const auto branch = branches.at(i).toObject();
@@ -1132,6 +1153,9 @@ public:
                     sizes = it->second;
                 if (sizes.size() == 2 && sizes.at(0) + sizes.at(1))
                     fraction = double(sizes.at(targetFirst(side) ? 1 : 0)) / (sizes.at(0) + sizes.at(1));
+            } else if (!remembered.isEmpty()) {
+                const double incoming = remembered.at(i).toObject()["incoming"].toInt() / 10000.0;
+                fraction = targetFirst(side) ? incoming : 1.0 - incoming;
             }
             divide(branch["anchor"].toString(), paneId(branch["target"]), side, fraction);
         }
@@ -4441,7 +4465,7 @@ private:
                         });
                     };
                     taskAction(focusReview, [page](QWidget *owner, const Ticket &ticket) {
-                        reviewRecoveryFocus(owner, ticket, page->reading(ticket).held);
+                        reviewRecoveryFocus(owner, ticket, page->reading(ticket).held, page->recoveryDividers());
                     });
                     taskAction(folderReview, [this](QWidget *owner, const Ticket &ticket) {
                         inspectRecoveryFolder(owner, ticket.target["instance"].toObject(), ticket, referenceLog());
@@ -4493,7 +4517,8 @@ private:
                 });
             }
             const bool revised = !page->revision.isEmpty() && tab["revision"] != page->revision;
-            page->updateTree(tab, bindings, detailed, claimAll, select, plan, cold);
+            const auto remembered = id == restored.tab ? focus["dividers"].toObject()["pairs"].toArray() : QJsonArray{};
+            page->updateTree(tab, bindings, detailed, claimAll, select, plan, cold, remembered);
             if (revised) strip.revised(page->button);
             if (id == recovered) {
                 page->requestWriters();
@@ -4580,6 +4605,8 @@ private:
                 state == "removed" || state == "ended" ? "Saved focus was removed or ended. Check Activity for retained output." :
                 "Saved focus unavailable. No input requested. Review it in Settings → Data health.";
             if (!restored.task.isEmpty()) {
+                if (focus["dividers"].isObject()) message += " Saved divider proportions applied.";
+                if (focus["dividers"].isNull()) message += " Tab changed; saved proportions skipped.";
                 if (progress.isNull()) message += " Output since save unknown.";
                 if (observation["newBytes"].isString())
                     message += " PTY output since save: " + observation["newBytes"].toString() + " bytes.";

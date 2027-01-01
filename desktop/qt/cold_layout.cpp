@@ -16,6 +16,7 @@ QJsonObject exact(const QHash<QString, QJsonObject> &index, const QJsonObject &t
 }
 
 SavedObservations::SavedObservations(const QJsonObject &checkpoint)
+    : dividers(checkpoint["recoveryFocus"].toObject()["dividers"].toObject())
 {
     auto index = [](const QJsonArray &records, auto &rows) {
         for (const auto &value : records) {
@@ -26,6 +27,13 @@ SavedObservations::SavedObservations(const QJsonObject &checkpoint)
     index(checkpoint["later"].toArray(), decisions);
     index(checkpoint["observedExits"].toArray(), exits);
     index(checkpoint["observedLosses"].toArray(), losses);
+}
+
+QJsonObject SavedObservations::tabView(QJsonObject tab) const
+{
+    if (!dividers.isEmpty() && dividers["tab"] == tab["id"] && dividers["revision"] == tab["revision"])
+        tab["savedDividers"] = dividers["pairs"];
+    return tab;
 }
 
 QJsonObject SavedObservations::decision(const QJsonObject &target) const { return exact(decisions, target); }
@@ -95,7 +103,7 @@ public:
         buttons.clear();
         setVisible(!tab.isEmpty());
         if (tab.isEmpty()) return;
-        const auto regions = cells(tab);
+        const auto regions = cells(facts.tabView(tab));
         const auto add = [&](const QJsonObject &target, const QString &position) {
             const auto id = target["pane"].toString();
             const auto label = (target == focus ? "Saved focus · " : QString()) + position + " · " + id.left(8);
