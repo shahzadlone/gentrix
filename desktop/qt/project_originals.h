@@ -1,6 +1,7 @@
 #pragma once
 
 #include "projects.h"
+#include "project_groups.h"
 #include "palette.h"
 #include "filtered_tree.h"
 #include "announce.h"
@@ -100,7 +101,10 @@ public:
         activation.bind(choose, [this] { chooseGroups(); });
         attention->addWidget(choose);
         box->addLayout(attention);
-        catalog->setHeaderLabels({"Name", "Root", "Status", "Project ID", "Tabs", "Panes", "Branch at check", "Needs you", "Tags / goal"});
+        catalog->setHeaderLabels({"Name", "Root", "Status", "Project ID", "Tabs", "Panes", "Branch at check", "Needs you", "Tags / goal", "Group"});
+        catalog->header()->setSectionResizeMode(9, QHeaderView::Interactive);
+        catalog->setColumnWidth(9, 155);
+        catalog->hideColumn(9);
         catalog->header()->setSectionResizeMode(8, QHeaderView::Interactive);
         catalog->setColumnWidth(8, 200);
         catalog->hideColumn(8);
@@ -110,6 +114,7 @@ public:
         catalog->header()->moveSection(5, 2);
         catalog->header()->moveSection(6, 3);
         catalog->header()->moveSection(8, 4);
+        catalog->header()->moveSection(9, 1);
         catalog->hideColumn(6);
         box->addWidget(catalog, 2);
         branchState->setObjectName("projectBranchState");
@@ -215,6 +220,8 @@ public:
                 visibility->currentData().toString(), filtered ? foreground.value(current.task) : QJsonObject{}});
         });
     }
+
+    ProjectGroups::Save saveGroups;
 
     void focusSearch() { search->setFocus(); }
 
@@ -334,7 +341,7 @@ public:
                 hidden += state == "hidden";
                 archived += state == "archived";
             }
-            projectTerms.insert(id, item->text(0) + " " + item->text(8));
+            projectTerms.insert(id, item->text(0) + " " + item->text(8) + " " + item->text(9));
             const auto alias = item->data(0, Qt::UserRole + 1).toString();
             if (!alias.isEmpty()) projectAliases.insert(id, alias);
         }
@@ -709,23 +716,24 @@ private:
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         layout->addWidget(rows, 1);
+        ProjectGroups::Tree tree(rows);
         QSet<QString> missing = subset;
-        const auto add = [&](const QString &name, const QString &root, const QString &id) {
-            auto *item = new QTreeWidgetItem(rows, {visibleMessage(name), visibleMessage(root), id == None ? QString() : id});
-            item->setData(0, Qt::UserRole, id);
-            item->setData(0, Qt::AccessibleDescriptionRole, item->text(1) + " · " + item->text(2));
-            item->setCheckState(0, missing.remove(id) || scope == id ? Qt::Checked : Qt::Unchecked);
-            if (item->checkState(0) == Qt::Checked && !rows->currentItem()) rows->setCurrentItem(item);
-        };
-        add("No project", {}, None);
+        tree.add("No project", {}, None, {}, missing.remove(None) || scope == None);
         for (int i = 0; i < catalog->topLevelItemCount(); ++i) {
             const auto *row = catalog->topLevelItem(i);
-            add(row->text(0), row->text(1), row->text(3));
+            const auto id = row->text(3);
+            tree.add(row->text(0), row->text(1), id, row->text(9), missing.remove(id) || scope == id);
         }
         // A saved filter can outlast a catalog entry. Do not substitute a
         // matching path, or discard the constraint and expose all projects.
-        for (const auto &id : std::as_const(missing).values()) add("Not in catalog", {}, id);
+        for (const auto &id : missing) tree.add("Not in catalog", {}, id, {}, true);
+        rows->expandAll();
         auto *bar = new QHBoxLayout;
+        auto *edit = new QPushButton("Edit group…");
+        edit->setObjectName("projectEditGroup");
+        edit->setAutoDefault(false);
+        edit->setVisible(saveGroups && !tree.groups.isEmpty());
+        bar->addWidget(edit);
         auto *count = new QLabel;
         bar->addWidget(count, 1);
         auto *cancel = new QPushButton("Cancel");
@@ -738,22 +746,34 @@ private:
         layout->addLayout(bar);
         auto *gesture = new ButtonActivation(dialog);
         gesture->setParent(dialog);
-        const auto update = [rows, count, apply, gesture] {
+        const auto update = [leaves = tree.leaves, count, apply, gesture] {
             gesture->cancel();
             int selected = 0;
-            for (int i = 0; i < rows->topLevelItemCount(); ++i)
-                selected += rows->topLevelItem(i)->checkState(0) == Qt::Checked;
-            count->setText(QString("%1 of %2 groups selected").arg(selected).arg(rows->topLevelItemCount()));
+            for (const auto *item : leaves) selected += item->checkState(0) == Qt::Checked;
+            count->setText(QString("%1 of %2 selected").arg(selected).arg(leaves.size()));
             apply->setEnabled(selected > 0);
         };
+        const auto selection = [rows, edit, gesture] {
+            gesture->cancel();
+            auto *item = rows->currentItem();
+            edit->setEnabled(item && item->isSelected() && item->childCount());
+        };
+        selection();
+        connect(rows, &QTreeWidget::itemSelectionChanged, dialog, selection);
+        connect(rows, &QTreeWidget::currentItemChanged, dialog, selection);
         connect(rows, &QTreeWidget::itemChanged, dialog, update);
         connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
-        gesture->bind(apply, [this, dialog, rows] {
+        auto *choice = new VisibleChoice(rows, *gesture);
+        choice->setParent(dialog);
+        choice->bind(edit, count, [this, rows, dialog] {
+            const auto path = rows->currentItem()->data(0, Qt::UserRole + 1).toString();
+            if (!path.isEmpty() && saveGroups)
+                ProjectGroups::review(qobject_cast<QDialog *>(window()), dialog, catalog, path, saveGroups);
+        });
+        gesture->bind(apply, [this, dialog, leaves = tree.leaves] {
             QSet<QString> ids;
-            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
-                const auto *item = rows->topLevelItem(i);
+            for (const auto *item : leaves)
                 if (item->checkState(0) == Qt::Checked) ids.insert(item->data(0, Qt::UserRole).toString());
-            }
             if (!acceptLayer(dialog, qobject_cast<QDialog *>(window()))) return;
             visit.returning.reset();
             scope.clear();

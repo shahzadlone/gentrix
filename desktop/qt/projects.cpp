@@ -486,6 +486,10 @@ public:
         alias->setObjectName("projectAlias");
         alias->setText(before["alias"].toString());
         form->addRow("&Alias", alias);
+        group->setObjectName("projectGroupPath");
+        group->setText(before["group"].toString());
+        group->setPlaceholderText("Group / subgroup · e.g. Work/Review");
+        form->addRow("Gro&up", group);
         goal->setObjectName("projectGoal");
         goal->setText(before["goal"].toString());
         form->addRow("&Goal", goal);
@@ -509,6 +513,7 @@ public:
         connect(reset, &QPushButton::clicked, this, [this] {
             pinned->setChecked(false);
             alias->clear();
+            group->clear();
             goal->clear();
             tags->clear();
             alias->setFocus();
@@ -519,11 +524,16 @@ public:
             hint->setText("Search Projects by these fields. Clearing all fields and the pin removes the saved details. No changes to the folder or running work.");
             apply->setEnabled(true);
         };
-        for (auto *field : {alias, goal, tags}) connect(field, &QLineEdit::textChanged, this, changed);
+        for (auto *field : {alias, group, goal, tags}) connect(field, &QLineEdit::textChanged, this, changed);
         connect(pinned, &QCheckBox::toggled, this, changed);
         changed();
         activation.bind(apply, [this, save = std::move(save)] {
             if (pending || reviewAgain) return;
+            if (!group->text().isEmpty() && !ProjectGroups::valid(group->text())) {
+                hint->setText("Use up to six group names separated by /. Each name must be nonempty, at most 32 UTF-8 bytes, with no leading or trailing spaces.");
+                group->setFocus();
+                return;
+            }
             QJsonArray labels;
             if (!tags->text().trimmed().isEmpty()) {
                 for (const auto &tag : tags->text().split(',')) labels.append(tag.trimmed());
@@ -532,7 +542,7 @@ public:
             hint->setText("Saving on this device…");
             setEnabled(false);
             save({{"alias", alias->text().trimmed()}, {"goal", goal->text().trimmed()},
-                  {"pinned", pinned->isChecked()}, {"tags", labels}});
+                  {"group", group->text()}, {"pinned", pinned->isChecked()}, {"tags", labels}});
         });
         open();
         alias->setFocus();
@@ -555,7 +565,7 @@ public:
 
 private:
     void reject() override { if (!pending) QDialog::reject(); }
-    QLineEdit *alias = new QLineEdit, *goal = new QLineEdit, *tags = new QLineEdit;
+    QLineEdit *alias = new QLineEdit, *group = new QLineEdit, *goal = new QLineEdit, *tags = new QLineEdit;
     QCheckBox *pinned = new QCheckBox("Pin to top of Projects");
     QLabel *hint = note({});
     QPushButton *apply = button("projectApply", "Save details");
@@ -614,6 +624,7 @@ public:
         originals = new ProjectOriginals(this, list, guide, std::move(visit), instance, [this] {
             if (pages->currentWidget() != form && catalogAvailable) selectionChanged();
         });
+        if (writable) originals->saveGroups = [this](const QJsonObject &batch) { saveOrganization(batch, false); };
         items->addWidget(originals, 1);
         items->addWidget(guide);
         auto *destination = note("Open shell starts a new Host shell at the selected root in the current space: "
@@ -1427,8 +1438,9 @@ private:
         pending = true;
         setEnabled(false);
         const bool order = batch.contains("roots");
-        personalState->setText(order ? "Saving order…" : "Saving visibility…");
-        run({order ? "project-order" : "project-visibility", revision}, [this, undo, order](const Reply &reply) {
+        const bool grouping = !order && batch["changes"].toArray().first().toObject().contains("group");
+        personalState->setText(order ? "Saving order…" : grouping ? "Saving groups…" : "Saving visibility…");
+        run({order ? "project-order" : grouping ? "project-group" : "project-visibility", revision}, [this, undo, order, grouping](const Reply &reply) {
             pending = false;
             setEnabled(true);
             const auto result = QJsonDocument::fromJson(reply.output).object();
@@ -1447,7 +1459,7 @@ private:
             }
             inverse = undo ? QJsonObject{} : receipt;
             undoRevision = result["revision"].toString();
-            undoOrganization->setText(order ? "Undo order" : QString("Undo visibility · %1").arg(receipt["changes"].toArray().size()));
+            undoOrganization->setText(order ? "Undo order" : QString(grouping ? "Undo group · %1" : "Undo visibility · %1").arg(receipt["changes"].toArray().size()));
             refreshCatalog();
         }, QJsonDocument(batch).toJson(QJsonDocument::Compact));
     }
@@ -1489,7 +1501,7 @@ private:
         triage->setEnabled(writable && !personal.isEmpty() && !report["projects"].toArray().isEmpty());
         QSet<QString> ids;
         QTreeWidgetItem *selected = nullptr;
-        bool descriptions = false;
+        bool descriptions = false, grouped = false;
         for (const auto &value : report["projects"].toArray()) {
             const auto entry = value.toObject();
             const auto id = entry["id"].toString(), root = entry["root"].toString();
@@ -1513,10 +1525,13 @@ private:
             if (!details["goal"].toString().isEmpty()) description << details["goal"].toString();
             item->setText(8, description.join(" · "));
             descriptions |= !description.isEmpty();
+            item->setText(9, details["group"].toString());
+            grouped |= !item->text(9).isEmpty();
             if (id == selection)
                 selected = item;
         }
         list->setColumnHidden(8, !descriptions);
+        list->setColumnHidden(9, !grouped);
         if (selected)
             list->setCurrentItem(selected);
         return true;

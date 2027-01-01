@@ -26240,7 +26240,7 @@ private slots:
         QVERIFY(go->isEnabled() && preview->toPlainText().contains(panes[2]));
         QCOMPARE(rows->currentItem()->text(7), "cat");
         QVERIFY(preview->toPlainText().contains("Foreground at check: cat"));
-        for (const auto &text : {"head", "private-argument", "private-caption", "first-ready"}) {
+        for (const auto &text : {"python", "private-argument", "private-caption", "first-ready"}) {
             query->setText(text);
             QVERIFY(!go->isEnabled() && !rows->currentItem());
         }
@@ -26295,6 +26295,110 @@ private slots:
         auto *back = desk->findChild<QPushButton *>("navigateBack");
         QTRY_VERIFY(back->isEnabled());
         back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
+    void nestedProjects()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        desk->findChild<QPushButton *>("projects")->click();
+        auto *dialog = modal();
+        QVERIFY(dialog && dialog->objectName() == "projectsDialog");
+        auto *catalog = dialog->findChild<QTreeWidget *>("projectList");
+        auto *pick = dialog->findChild<QPushButton *>("projectChooseGroups");
+        auto *total = dialog->findChild<QLabel *>("projectCoverage");
+        auto *undo = dialog->findChild<QPushButton *>("projectUndoOrganization");
+        auto *launch = dialog->findChild<QPushButton *>("projectOpen");
+        auto *refresh = dialog->findChild<QPushButton *>("projectsRefresh");
+        const auto root = [catalog](const QString &id) { return catalog->findItems(id, Qt::MatchExactly, 3).value(0); };
+        QTRY_VERIFY(pick->isEnabled() && refresh->isEnabled());
+        QVERIFY(!catalog->isColumnHidden(9) && root(panes[3])->isHidden());
+        QTreeWidget *rows;
+        QWidget *picker;
+        auto open = [&] {
+            pick->click();
+            picker = modal();
+            QVERIFY(picker && picker->objectName() == "projectGroups");
+            rows = picker->findChild<QTreeWidget *>("projectGroupChoices");
+            QTRY_VERIFY(rows->hasFocus());
+        };
+        const auto leaf = [&](const QString &id) { return rows->findItems(id, Qt::MatchExactly | Qt::MatchRecursive, 2).value(0); };
+        const auto toggle = [&](QTreeWidgetItem *item) {
+            rows->setCurrentItem(item);
+            QTest::keyClick(rows, Qt::Key_Space);
+        };
+        open();
+        if (QTest::currentTestFailed()) return;
+        auto *studio = leaf(panes[2])->parent();
+        QVERIFY(studio && studio->text(0) == "Studio" && leaf(panes[3])->parent()->parent() == studio);
+        QCOMPARE(leaf(panes[4])->parent()->text(0), "Review");
+        QVERIFY(leaf(panes[4])->parent() != leaf(panes[3])->parent());
+        toggle(rows->topLevelItem(0));
+        toggle(leaf(panes[3]));
+        QCOMPARE(studio->checkState(0), Qt::PartiallyChecked);
+        toggle(studio);
+        QCOMPARE(studio->checkState(0), Qt::Checked);
+        QCOMPARE(leaf(panes[4])->checkState(0), Qt::Unchecked);
+        if (!capture.isEmpty()) QVERIFY(picker->grab().save(capture + ".project-nested.png", "PNG"));
+        picker->findChild<QPushButton *>("projectApplyGroups")->click();
+        QTRY_VERIFY(modal() == dialog && total->text().contains("2 panes"));
+        QVERIFY(!root(panes[3])->isHidden() && root(panes[4])->isHidden() && !launch->isEnabled());
+        for (bool remove : {false, true}) {
+            open();
+            if (QTest::currentTestFailed()) return;
+            auto *group = leaf(panes[2])->parent();
+            QCOMPARE(group->checkState(0), Qt::Checked);
+            toggle(leaf(panes[3]));
+            rows->setCurrentItem(group);
+            picker->findChild<QPushButton *>("projectEditGroup")->click();
+            auto *review = modal();
+            QVERIFY(review && review->objectName() == "projectMoveGroup");
+            auto *dest = review->findChild<QLineEdit *>("projectGroupDestination");
+            auto *save = review->findChild<QPushButton *>("projectGroupSave");
+            auto *changes = review->findChild<QTreeWidget *>("projectGroupChanges");
+            QCOMPARE(changes->topLevelItemCount(), 2);
+            QVERIFY(!save->isEnabled());
+            if (!remove) {
+                dest->setText("Studio/Review");
+                QVERIFY(!save->isEnabled());
+                dest->setText("Away");
+                QVERIFY(save->isEnabled() && save->text().contains("Merge"));
+                QTest::mousePress(save, Qt::LeftButton);
+                dest->setText("Team/Saved");
+                QTest::mouseRelease(save, Qt::LeftButton);
+                QVERIFY(modal() == review && changes->findItems("Team/Saved/Review", Qt::MatchExactly, 1).size() == 1);
+                if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".project-group-review.png", "PNG"));
+            } else {
+                dest->clear();
+                QVERIFY(save->text().contains("Ungroup"));
+            }
+            save->click();
+            QTRY_VERIFY(modal() == dialog && refresh->isEnabled() && undo->isVisible());
+            QCOMPARE(undo->text(), "Undo group · 2");
+            QCOMPARE(root(panes[2])->text(9), remove ? "" : "Team/Saved");
+            QCOMPARE(root(panes[3])->text(9), remove ? "" : "Team/Saved/Review");
+            QCOMPARE(root(panes[4])->text(9), "Away/Review");
+            QVERIFY(!launch->isEnabled() && total->text().contains("2 panes"));
+        }
+        undo->click();
+        QTRY_VERIFY(refresh->isEnabled() && !undo->isVisible());
+        QCOMPARE(root(panes[3])->text(9), "Team/Saved/Review");
+        QVERIFY(!launch->isEnabled() && total->text().contains("2 panes"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(origin->hasFocus());
         QTest::keyClicks(origin, "-kept");
         QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
@@ -26514,6 +26618,7 @@ private slots:
         auto *alias = editor->findChild<QLineEdit *>("projectAlias");
         auto *apply = editor->findChild<QPushButton *>("projectApply");
         alias->setText("Red team");
+        editor->findChild<QLineEdit *>("projectGroupPath")->setText("Build/Parser");
         editor->findChild<QLineEdit *>("projectGoal")->setText("Ship parser");
         editor->findChild<QCheckBox *>("projectPinned")->click();
         auto *tags = editor->findChild<QLineEdit *>("projectTags");
@@ -26531,7 +26636,7 @@ private slots:
         QVERIFY(primary->text(0).contains("Pinned") && primary->text(0).contains("Red team"));
         QVERIFY(!roots->isColumnHidden(8) && primary->text(8).contains("Ship parser"));
         QVERIFY(open->accessibleDescription().contains(folder));
-        query->setText("red compiler parser");
+        query->setText("red compiler build/parser");
         QVERIFY(roots->topLevelItem(1)->isHidden() && rows->currentItem() && rows->currentItem()->text(1) == "Red team");
         QVERIFY(go->isEnabled() && dialog->findChild<QPlainTextEdit *>("projectOriginal")->toPlainText().contains(panes[3]));
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".project-organized.png", "PNG"));
@@ -32942,6 +33047,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectBranches"});
     if (test.panes.size() == 3 && test.panes.first() == "--project-tools")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectTools"});
+    if (test.panes.size() == 5 && test.panes.first() == "--project-groups")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "nestedProjects"});
     if (test.panes.size() == 4 && test.panes.first() == "--project-order")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectOrder"});
     if (test.panes.size() == 6 && test.panes.first() == "--project-visibility")

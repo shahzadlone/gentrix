@@ -1320,7 +1320,7 @@ class Projects(LocalDesk):
         first, second = gate('first'), gate('second')
         gate('background')
         target = self.cli('open', '--space', space, '--purpose', 'Compiler', '--', '/bin/sh', '-i', '-c', r'''
-/bin/head -c 120 <background &
+/usr/bin/python3 -c 'print("background-ready", flush=True); input()' <background &
 printf '\033]0;private-caption\007'
 /bin/cat <first
 /bin/cat <second
@@ -1328,8 +1328,10 @@ read keep
 ''', 'private-argument')
         first.write(b'first-ready\n')
         self.cli('wait-output', target, '3', '--screen', 'first-ready')
+        self.cli('wait-output', target, '3', '--screen', 'background-ready')
         original = json.loads(self.cli('jobs', target))
-        self.assertIn('head', [p['executable'] for p in original['processes']])
+        background, = [p for p in original['processes'] if (p['executable'] or '').startswith('python')]
+        self.assertNotEqual(background['group'], original['status']['foreground'])
         grants = self.status(target)['grants']
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
@@ -2163,6 +2165,66 @@ done
         self.assertEqual(self.cli('capture', origin), 'draft-kept')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_group_membership_undo_never_replaces_unrelated_personal_details(self):
+        roots = []
+        for i in range(2):
+            folder = self.root / str(i)
+            folder.mkdir()
+            roots.append(dict(project=self.add(folder), root=str(folder)))
+        def read():
+            return json.loads(self.cli('projects', '--personal'))['organization']
+        def change(rev, rows, failure=None):
+            return json.loads(self.cli('project-group', rev, data=json.dumps(dict(changes=rows)).encode(), failure=failure))
+        left, right = roots
+        saved = dict(alias='Personal', group='Studio/Review', pinned=True, tags=['local'], goal='Pending')
+        rev = json.loads(self.cli('project-organize', left['project'], 'none',
+                         data=json.dumps(dict(root=left['root'], details=saved)).encode()))['revision']
+        moved = [dict(left, group='Archive/Studio/Review'), dict(right, group='Archive/Studio')]
+        for bad in ('/x', 'x/', 'x//y', 'x/..', './x', ' x', 'a/b ', 'a\u202eb', 'é' * 17, 'a/b/c/d/e/f/g'):
+            change(rev, [moved[0], dict(right, group=bad)], 'Invalid')
+        change(rev, [moved[0], dict(moved[1], visibility='archived')], 'Invalid')
+        change(rev, [moved[0], dict(moved[1], root=left['root'])], 'Stale')
+        change(rev, [moved[0], moved[0]], 'Invalid')
+        self.assertEqual(read(), dict(revision=rev, v1={left['project']: saved}))
+        receipt = change(rev, moved)
+        change(rev, [dict(left, group='')], 'Stale')
+        self.assertEqual(read()['v1'][left['project']], dict(saved, group=moved[0]['group']))
+        self.assertEqual(read()['v1'][right['project']]['group'], moved[1]['group'])
+        change(receipt['revision'], receipt['undo']['changes'])
+        self.assertEqual(read()['v1'], {left['project']: saved})
+        accepted = '/'.join(['é' * 16] * 6)
+        change(read()['revision'], [dict(right, group=accepted)])
+        self.assertEqual(read()['v1'][right['project']]['group'], accepted)
+        self.assertNotIn(accepted, self.cli('projects'))
+
+    def test_nested_project_picker_keeps_leaf_ids_through_subtree_move_ungroup_and_undo(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        other = self.cli('space-new', 'Other')
+        members = []
+        for i, group in enumerate(['Studio', 'Studio/Review', 'Away/Review']):
+            folder = self.root / str(i) / 'same'
+            folder.mkdir(parents=True)
+            project = self.add(folder)
+            members.append(dict(root=str(folder), project=project, group=group))
+        receipt = json.loads(self.cli('project-group', 'none', data=json.dumps(dict(changes=members)).encode()))
+        hidden = dict(members[1], visibility='hidden')
+        del hidden['group']
+        self.cli('project-visibility', receipt['revision'], data=json.dumps(dict(changes=[hidden])).encode())
+        peers = [self.cli('project-open', m['project'], other) for m in members]
+        before = self.layout()
+        grants = [self.status(p)['grants'] for p in peers]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--project-groups', origin, *[m['project'] for m in members]],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(self.layout(), before)
+        self.assertEqual([self.status(p)['grants'] for p in peers], grants)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        book = json.loads(self.cli('projects', '--personal'))['organization']
+        self.assertEqual(book['visibility'], {members[1]['project']: 'hidden'})
+        self.assertEqual([book['v1'][m['project']]['group'] for m in members], ['Team/Saved', 'Team/Saved/Review', 'Away/Review'])
+
     def test_personal_order_rejects_incomplete_stale_or_cross_pin_reviews_and_appends_new_roots(self):
         def add(n):
             folder = self.root / str(n) / 'work'
@@ -2404,7 +2466,7 @@ done
         self.assertEqual(self.cli('capture', origin), 'draft-kept')
         self.assertEqual(self.projects(), [first, last])
         self.assertEqual(json.loads(self.cli('projects', '--personal'))['organization']['v1'], {
-            last['id']: dict(alias='Red team', pinned=True, goal='Ship parser', tags=['compiler', 'review']),
+            last['id']: dict(alias='Red team', pinned=True, goal='Ship parser', tags=['compiler', 'review'], group='Build/Parser'),
             first['id']: dict(alias='Red team', pinned=False, goal='', tags=[])})
 
     def test_review_adopt_alias_duplicate_names_and_durable_catalog(self):

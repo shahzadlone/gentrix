@@ -11,12 +11,25 @@ struct Details {
     pinned: bool,
     goal: String,
     tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    group: String,
+}
+
+// Group paths are labels, not filesystem paths. There are no references
+// between nodes: the tree is exactly the prefixes of its members.
+fn valid_group(group: &str) -> bool {
+    group.is_empty()
+        || (group.len() <= 197
+            && group.split('/').enumerate().all(|(i, name)| {
+                i < 6 && name.len() <= 32 && !matches!(name, "." | "..") && valid_title(name)
+            }))
 }
 
 impl Details {
     fn valid(&self) -> bool {
         (self.alias.is_empty() || (self.alias.len() <= 80 && valid_title(&self.alias)))
             && (self.goal.is_empty() || valid_title(&self.goal))
+            && valid_group(&self.group)
             && self.tags.len() <= 8
             && self.tags.iter().enumerate().all(|(i, tag)| {
                 tag.len() <= 32
@@ -294,7 +307,10 @@ pub(crate) fn order(client: &mut Client, expected: &str) -> io::Result<()> {
 struct Placement {
     project: ProjectId,
     root: String,
-    visibility: Visibility,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    visibility: Option<Visibility>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -303,7 +319,7 @@ struct Batch {
     changes: Vec<Placement>,
 }
 
-pub(crate) fn visibility(client: &mut Client, expected: &str) -> io::Result<()> {
+pub(crate) fn update(client: &mut Client, expected: &str, grouping: bool) -> io::Result<()> {
     let mut batch: Batch = match bounded_request(CONTROL_MAX) {
         Ok(batch) => batch,
         Err(reason) => return print_outcome(Outcome::Refused(reason)),
@@ -313,7 +329,11 @@ pub(crate) fn visibility(client: &mut Client, expected: &str) -> io::Result<()> 
     }
     let saved = catalog(client)?;
     for (i, item) in batch.changes.iter().enumerate() {
-        if batch.changes[..i].iter().any(|p| p.project == item.project) {
+        if item.group.is_some() != grouping
+            || item.visibility.is_some() == grouping
+            || item.group.as_deref().is_some_and(|name| !valid_group(name))
+            || batch.changes[..i].iter().any(|p| p.project == item.project)
+        {
             return print_outcome(Outcome::Refused(Refusal::Invalid));
         }
         if !saved
@@ -328,16 +348,26 @@ pub(crate) fn visibility(client: &mut Client, expected: &str) -> io::Result<()> 
         Err(reason) => return print_outcome(Outcome::Refused(reason)),
     };
     batch.changes.retain_mut(|item| {
-        let previous = match item.visibility {
+        if let Some(group) = &mut item.group {
+            let details = book.v1.entry(item.project).or_default();
+            std::mem::swap(group, &mut details.group);
+            let changed = *group != details.group;
+            if *details == Details::default() {
+                book.v1.remove(&item.project);
+            }
+            return changed;
+        }
+        let visibility = item.visibility.as_mut().unwrap();
+        let previous = match *visibility {
             Visibility::Shown => book.visibility.remove(&item.project),
             kind => book.visibility.insert(item.project, kind),
         }
         .unwrap_or_default();
-        let changed = previous != item.visibility;
-        item.visibility = previous;
+        let changed = previous != *visibility;
+        *visibility = previous;
         changed
     });
-    if book.visibility.len() > 64 {
+    if book.visibility.len() > 64 || book.v1.len() > 64 {
         return print_outcome(Outcome::Refused(Refusal::Exhausted));
     }
     let revision = book.save(record, !batch.changes.is_empty())?;

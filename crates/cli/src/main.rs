@@ -92,7 +92,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (both accept --instance BOOT KEEPER)\n\
   gentrix projects [--branches|--personal] [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
   gentrix project-organize PROJECT REVISION|none [--instance BOOT KEEPER]   (JSON: root and details on stdin)\n\
-  gentrix project-visibility REVISION|none [--instance BOOT KEEPER]   (JSON: changes on stdin)\n\
+  gentrix project-visibility|project-group REVISION|none [--instance BOOT KEEPER]   (JSON: changes on stdin)\n\
   gentrix project-order REVISION|none [--instance BOOT KEEPER]   (JSON: ordered roots and reset on stdin)\n\
   gentrix project-discover PATH [--review NAME PIN] [--instance BOOT KEEPER]  (direct child checkout markers only)\n\
   gentrix project-import FILE [--review ROW PIN [--locate DIRECTORY]] [--instance BOOT KEEPER]  (local .code-workspace folders only)\n\
@@ -586,6 +586,7 @@ fn run() -> io::Result<()> {
             | "project-repair"
             | "project-organize"
             | "project-visibility"
+            | "project-group"
             | "project-order"
             | "project-add"
             | "processes"
@@ -827,8 +828,8 @@ fn run() -> io::Result<()> {
         ("project-organize", [id, revision]) => {
             projects::organization::edit(&mut client, id, revision)?
         }
-        ("project-visibility", [revision]) => {
-            projects::organization::visibility(&mut client, revision)?
+        ("project-visibility" | "project-group", [revision]) => {
+            projects::organization::update(&mut client, revision, command == "project-group")?
         }
         ("project-order", [revision]) => projects::organization::order(&mut client, revision)?,
         ("files", [id]) => files::list(&mut client, id)?,
