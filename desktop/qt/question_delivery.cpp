@@ -82,6 +82,7 @@ void QuestionDelivery::stop()
     active.clear();
     status.clear();
     verified = paused = false;
+    emit sessions({}, false, false);
     render();
 }
 
@@ -91,14 +92,16 @@ void QuestionDelivery::check()
     next.stop();
     reader = new QObject(this);
     render();
-    fetch(reader, {"gents", "inbox", "--delivery", "--instance", owner["boot"].toString(), owner["keeper"].toString()},
-          [this](const QJsonObject &data) {
+    QStringList args{"gents", "inbox", "--delivery"};
+    if (groupedPins) args << "--by-session";
+    args << "--instance" << owner["boot"].toString() << owner["keeper"].toString();
+    fetch(reader, args, [this, grouped = groupedPins](const QJsonObject &data) {
         std::exchange(reader, nullptr)->deleteLater();
-        receive(data);
+        receive(data, grouped);
     });
 }
 
-void QuestionDelivery::receive(const QJsonObject &data)
+void QuestionDelivery::receive(const QJsonObject &data, bool grouped)
 {
     static const QRegularExpression digest("\\A[0-9a-f]{64}\\z");
     const auto issuer = data["source"].toString();
@@ -106,13 +109,24 @@ void QuestionDelivery::receive(const QJsonObject &data)
     const int snoozed = data["snoozed"].toInt(-1);
     const bool replaced = !source.isEmpty() && source != issuer && digest.match(issuer).hasMatch();
     QSet<QString> current;
-    for (const auto &key : list)
-        if (digest.match(key.toString()).hasMatch()) current.insert(key.toString());
+    QHash<QString, QSet<QString>> matches;
+    for (const auto &value : list) {
+        const auto entry = value.toObject();
+        const auto key = grouped ? entry["key"].toString() : value.toString();
+        if (!digest.match(key).hasMatch()) break;
+        if (grouped) {
+            const auto session = entry["session"].toString();
+            if (!digest.match(session).hasMatch()) break;
+            matches[session].insert(key);
+        }
+        current.insert(key);
+    }
     if (replaced || data["instance"] != owner || !digest.match(issuer).hasMatch() || !data["active"].isArray() ||
         snoozed < 0 || list.size() + snoozed > 64 || current.size() != list.size()) {
         cancelSummary();
         verified = false;
         paused = true;
+        emit sessions({}, false, true);
         status = replaced ? "Gents identity changed. Stop checks and review the new Inbox before starting again." :
             "Checks paused · Active count unknown. Check Gents, the local desk and snoozes before retrying.";
         render();
@@ -133,6 +147,7 @@ void QuestionDelivery::receive(const QJsonObject &data)
             if (!active.contains(key)) pending.insert(key);
     }
     active = std::move(current);
+    emit sessions(matches, grouped, true);
     next.start(30000);
     const int delay = policy["coalesceMs"].toInt(800);
     if (pending.isEmpty()) {

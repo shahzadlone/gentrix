@@ -1,9 +1,11 @@
 #include "agent_rail.h"
 #include "colors.h"
 #include "space_list.h"
+#include "tree_place.h"
 #include "visible_message.h"
 
 #include <QCryptographicHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QPointer>
 #include <QTextDocument>
@@ -12,6 +14,21 @@
 #include <QVBoxLayout>
 
 namespace {
+
+constexpr int SessionKey = Qt::UserRole + 4;
+constexpr int Route = Qt::UserRole + 5;
+
+// Same ordered ASCII tuple as gentrix gents inbox --delivery --by-session.
+// Pin identity and activation still use the original full scope.
+QString sessionKey(const QJsonObject &scope)
+{
+    const QJsonArray route{scope["installation"], scope["nodeDid"], scope["agentDid"],
+                           scope["requesterDid"], scope["sessionId"], scope["createdAt"]};
+    QCryptographicHash digest(QCryptographicHash::Sha256);
+    digest.addData(QByteArrayLiteral("gentrix.v1.gents-session\0"));
+    digest.addData(QJsonDocument(route).toJson(QJsonDocument::Compact));
+    return QString::fromLatin1(digest.result().toHex());
+}
 
 class RailBalance final : public QSlider {
 public:
@@ -144,6 +161,14 @@ AgentRail::AgentRail(QWidget *parent, RailList *spaces) : QWidget(parent), space
     box->addWidget(spaces);
     box->addWidget(balance);
     box->addWidget(agentHeading);
+    needs = new QToolButton;
+    needs->setObjectName("agentNeeds");
+    needs->setCheckable(true);
+    needs->setFocusPolicy(Qt::TabFocus);
+    needs->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    needs->setToolTip("Active questions matching pinned sessions at the last delivery check. No match is not proof of agent availability.");
+    box->addWidget(needs);
+    connect(needs, &QToolButton::toggled, this, &AgentRail::filter);
     box->addWidget(pins);
     box->addStretch();
     for (auto *list : {spaces, pins}) {
@@ -184,19 +209,72 @@ bool AgentRail::toggle(const QJsonObject &scope, const QString &description)
     } else {
         // The short suffix disambiguates repeated session names visually;
         // every activation uses the full native scope, never the suffix.
-        const auto tag = QCryptographicHash::hash(QJsonDocument(scope).toJson(QJsonDocument::Compact),
-                                                  QCryptographicHash::Sha256).toHex().left(8);
-        const auto name = visibleMessage(scope["sessionId"].toString());
-        auto *row = new QListWidgetItem(name + "\nGents · " + QString::fromLatin1(tag), pins);
+        auto *row = new QListWidgetItem(pins);
         row->setData(Qt::UserRole, scope);
-        row->setData(Qt::AccessibleTextRole, "Pinned local Gents session · " + description);
+        row->setData(SessionKey, sessionKey(scope));
+        row->setData(Route, description);
         row->setToolTip(Qt::convertFromPlainText(description));
         // A pin can own keyboard focus, never the active-space highlight.
         pins->setCurrentItem(row, QItemSelectionModel::NoUpdate);
         if (pins->count() == 1) agentHeading->setChecked(true);
     }
-    arrange();
+    if (!pins->count()) {
+        known = false;
+        counts.clear();
+    }
+    emit membership(pins->count() != 0);
+    filter();
+    emit updated();
     return at < 0;
+}
+
+QSet<QString> AgentRail::questions(const QJsonObject &scope) const
+{
+    const int row = index(scope);
+    return row < 0 ? QSet<QString>{} : counts.value(pins->item(row)->data(SessionKey).toString());
+}
+
+void AgentRail::observe(const QHash<QString, QSet<QString>> &matches, bool verified, bool enabled)
+{
+    verified &= pins->count() != 0;
+    if (known == verified && following == enabled && (!verified || counts == matches)) return;
+    following = enabled;
+    known = verified;
+    if (verified) counts = matches;
+    else counts.clear();
+    filter();
+    emit updated();
+}
+
+void AgentRail::filter()
+{
+    pins->revoke();
+    const auto place = TreePlace::capture(pins);
+    const bool limited = known && needs->isChecked();
+    auto *current = pins->currentItem();
+    int total = 0;
+    for (int i = 0; i < pins->count(); ++i) {
+        auto *row = pins->item(i);
+        const auto key = row->data(SessionKey).toString();
+        const int n = counts.value(key).size();
+        total += n;
+        const auto prefix = n ? QString("%1 waiting · ").arg(n) : QString();
+        const auto name = visibleMessage(row->data(Qt::UserRole).toJsonObject()["sessionId"].toString());
+        row->setText(prefix + name + "\nGents · " + key.left(8));
+        row->setData(Qt::AccessibleTextRole, prefix + "Pinned local Gents session · " + row->data(Route).toString());
+        row->setHidden(limited && !n);
+    }
+    if (current && current->isHidden()) pins->setCurrentItem(nullptr, QItemSelectionModel::NoUpdate);
+    else if (current) pins->setCurrentItem(current, QItemSelectionModel::NoUpdate);
+    place.restore(pins);
+    waiting = total;
+    needs->setEnabled(known);
+    needs->setText(known ? QString("Needs you · %1").arg(total) : "Needs you · Unknown");
+    if (!following) {
+        const QSignalBlocker block(needs);
+        needs->setChecked(false);
+    }
+    arrange();
 }
 
 void AgentRail::arrange()
@@ -206,10 +284,12 @@ void AgentRail::arrange()
         button->setArrowType(button->isChecked() ? Qt::DownArrow : isRightToLeft() ? Qt::LeftArrow : Qt::RightArrow);
         button->setAccessibleDescription(button->isChecked() ? "Expanded. Activate to fold." : "Folded. Activate to expand.");
     }
-    agentHeading->setText(QString("Agents · %1 pinned").arg(pins->count()));
+    agentHeading->setText(!bottom && known && waiting ? QString("Agents · %1 waiting").arg(waiting) :
+                          QString("Agents · %1 pinned").arg(pins->count()));
     agentHeading->setVisible(pins->count() > 0);
     spaces->setVisible(top);
     pins->setVisible(bottom);
+    needs->setVisible(bottom && following);
     balance->setVisible(top && bottom);
     box->setStretchFactor(spaces, top ? balance->value() : 0);
     box->setStretchFactor(pins, bottom ? 100 - balance->value() : 0);

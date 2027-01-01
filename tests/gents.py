@@ -1414,6 +1414,15 @@ class Gents(runtime.LocalDesk):
         self.assertRegex(burst['source'], r'^[a-f0-9]{64}$')
         self.assertEqual(burst, dict(instance=owner, active=fingerprints, source=burst['source'], snoozed=0))
         self.assertEqual(json.loads(self.cli(*delivery)), burst)
+        grouped = ('gents', 'inbox', '--delivery', '--by-session', *guard)
+        def session_key(scope):
+            fields = ['installation', 'nodeDid', 'agentDid', 'requesterDid', 'sessionId', 'createdAt']
+            key = json.dumps([scope[k] for k in fields], separators=(',', ':')).encode()
+            return hashlib.sha256(b'gentrix.v1.gents-session\0' + key).hexdigest()
+        scoped = [dict(key=key, session=session_key(entry['scope'])) for key, entry in zip(fingerprints, entries)]
+        self.assertNotEqual(scoped[0]['session'], scoped[1]['session'])
+        self.assertEqual(json.loads(self.cli(*grouped)), dict(burst, active=scoped))
+        self.cli('gents', 'inbox', '--delivery', '--by-session', failure='Gentrix')
         self.cli('gents', 'inbox', '--delivery', failure='Gentrix')
         self.cli('gents', 'inbox', '--delivery', '--instance', owner['boot'], 'f' * 32, failure='Stale')
         selection = ('gents', 'inbox', '--selected')
@@ -1472,6 +1481,7 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(selected(fingerprints[:1]), dict(inbox, questions=[]))
         self.assertEqual(selected(fingerprints), dict(inbox, questions=entries[1:]))
         self.assertEqual(json.loads(self.cli(*delivery)), dict(burst, active=fingerprints[1:]))
+        self.assertEqual(json.loads(self.cli(*grouped)), dict(burst, active=scoped[1:]))
         def local():
             return json.loads(self.cli('gents', 'attention', *guard, data=json.dumps(entries).encode()))
         def edit(entry, rev, *args, failure=None):
@@ -1493,6 +1503,7 @@ class Gents(runtime.LocalDesk):
         observed = local()
         self.assertEqual(observed['snoozed'], {second['_docID']: saved['untilMs']})
         self.assertEqual(json.loads(self.cli(*delivery)), dict(burst, active=[], snoozed=1))
+        self.assertEqual(json.loads(self.cli(*grouped)), dict(burst, active=[], snoozed=1))
         self.assertEqual(observed['active'], 1)
         self.assertEqual(json.loads(self.cli('gents', 'attention', data=json.dumps([changed]).encode()))['snoozed'], {})
         edit(entries[1], original, 'restore-question', failure='Stale')

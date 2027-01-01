@@ -1996,6 +1996,13 @@ public:
             pin->setToolTip("Keep this exact session under Agents in this window only. Does not link a terminal or start checks.");
             pin->setAutoDefault(false);
             checks->addWidget(pin);
+            counted = new QPushButton;
+            counted->setObjectName("gentsPinQuestions");
+            counted->setAutoDefault(false);
+            counted->setToolTip("Check only the revisions counted for this pin by question delivery. No question text.");
+            counted->hide();
+            checks->addWidget(counted);
+            connect(rail, &AgentRail::updated, this, &Work::countsChanged);
         }
         layout->addLayout(checks);
         status->setObjectName("gentsStatus");
@@ -2003,6 +2010,9 @@ public:
         status->setTextFormat(Qt::PlainText);
         layout->addWidget(status);
         auto *hint = choiceHint(rows);
+        if (counted) choice.bind(counted, hint, [this, preview] {
+            showCountedQuestions(this, instance, preview, "pinned session " + visibleMessage(scope["sessionId"].toString()), activeKeys);
+        });
         if (pin) choice.bind(pin, hint, [this] {
             const bool added = rail->toggle(scope, visibleMessage(identity(scope)));
             actionsFor(scopeAction->isEnabled());
@@ -2141,7 +2151,19 @@ private:
             const bool saved = rail->contains(scope);
             pin->setText(saved ? "Unpin session" : "Pin session");
             pin->setEnabled(verified || (saved && list->isEnabled()));
+            countsChanged();
         }
+    }
+
+    void countsChanged()
+    {
+        const auto next = scopeAction->isEnabled() ? rail->questions(scope) : QSet<QString>{};
+        if (activeKeys == next) return;
+        // Even the same count can now refer to different requests.
+        activation.cancel();
+        activeKeys = next;
+        counted->setText(QString("Needs you · %1…").arg(activeKeys.size()));
+        counted->setVisible(!activeKeys.isEmpty());
     }
 
     void select()
@@ -2322,7 +2344,8 @@ private:
     quint64 visit = 0;
     bool oldSource = false, stale = false;
     AgentRail *rail = nullptr;
-    QPushButton *pin = nullptr;
+    QPushButton *pin = nullptr, *counted = nullptr;
+    QSet<QString> activeKeys;
     static constexpr auto sourceWarning = "Gents source changed. Previous list only. Choose Read sessions and select a session again.";
     static constexpr auto staleWarning = "Previous session list for reading only. Choose Read sessions to verify the list again.";
     QJsonObject scope;

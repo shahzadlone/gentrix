@@ -10,6 +10,7 @@
 #include "palette.h"
 #include "private_json.h"
 #include "question_delivery.h"
+#include "agent_rail.h"
 #include "profile.h"
 #include "recovery.h"
 #include "rectangle.h"
@@ -7624,6 +7625,18 @@ private slots:
         auto *restore = inbox->findChild<QPushButton *>("gentsRestore");
         auto *open = inbox->findChild<QPushButton *>("gentsDelivery");
         QTRY_VERIFY_WITH_TIMEOUT(rows->topLevelItemCount() == 2 && snooze->isEnabled(), 9000);
+        auto *rail = desk->findChild<AgentRail *>();
+        auto *pins = desk->findChild<QListWidget *>("agentPins");
+        auto *needs = desk->findChild<QToolButton *>("agentNeeds");
+        auto *heading = desk->findChild<QToolButton *>("foldAgents");
+        const auto session = [rows](int index) {
+            return rows->topLevelItem(index)->data(0, Qt::UserRole).toJsonObject()["scope"].toObject();
+        };
+        const auto first = session(0), second = session(1);
+        QVERIFY(rail && needs && pins && heading && !first.isEmpty() && !second.isEmpty());
+        for (const auto &scope : {first, second})
+            QVERIFY(rail->toggle(scope, scope["sessionId"].toString()));
+        QVERIFY(!needs->isVisible());
         rows->setCurrentItem(rows->topLevelItem(1));
         snooze->click();
         QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
@@ -7656,6 +7669,14 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(all->isEnabled() && status->text().contains("Active: 1 · Snoozed: 1"), 9000);
         QCOMPARE(badge->text(), "Questions · 1");
         QVERIFY(!recent->isEnabled());
+        QCOMPARE(needs->text(), "Needs you · 1");
+        QVERIFY(needs->isVisible() && needs->isEnabled());
+        QVERIFY(pins->item(0)->text().contains("1 waiting") && !pins->item(1)->text().contains("waiting"));
+        needs->click();
+        QVERIFY(!pins->item(0)->isHidden() && pins->item(1)->isHidden());
+        QVERIFY(!pins->currentItem());
+        heading->click();
+        QVERIFY(heading->text().contains("1 waiting") && !needs->isVisible());
         close(inbox);
         restore->click();
         QTRY_VERIFY_WITH_TIMEOUT(snooze->isEnabled(), 9000);
@@ -7664,6 +7685,9 @@ private slots:
         check->click();
         QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled() && status->text().contains("Active: 2"), 9000);
         QVERIFY(!recent->isEnabled());
+        QVERIFY(heading->text().contains("2 waiting") && !pins->isVisible());
+        heading->click();
+        QVERIFY(needs->isChecked() && !pins->item(1)->isHidden());
         close(inbox);
         snooze->click();
         QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
@@ -7675,10 +7699,48 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(snooze->isEnabled(), 9000);
         close(desk.get());
         QTRY_VERIFY(terminal->hasFocus());
+        // The rail is still the previous one-question sample until the next check.
+        QVERIFY(pins->item(1)->isHidden() && needs->isChecked());
+        pins->setFocus();
+        QTest::keyClick(pins, Qt::Key_Home);
+        QCOMPARE(pins->currentItem(), pins->item(0));
+        QTest::keyPress(pins, Qt::Key_Return);
+        needs->click();
+        QTest::keyRelease(pins, Qt::Key_Return);
+        QVERIFY(!modal() && !pins->item(1)->isHidden());
+        needs->click();
+        QTest::keyClick(pins, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsWork");
+        auto *work = modal();
+        auto *counted = work->findChild<QPushButton *>("gentsPinQuestions");
+        QTRY_VERIFY_WITH_TIMEOUT(counted && counted->isVisible() && counted->text().contains("1"), 9000);
+        QTest::mousePress(counted, Qt::LeftButton);
+        QVERIFY(!rail->toggle(first, {}));
+        QVERIFY(counted->isHidden() && pins->item(0)->isHidden());
+        QVERIFY(rail->toggle(first, first["sessionId"].toString()));
+        QTest::mouseRelease(counted, Qt::LeftButton);
+        QCOMPARE(modal(), work);
+        counted->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsInbox");
+        auto *only = modal()->findChild<QTreeWidget *>("gentsQuestionRows");
+        QTRY_COMPARE_WITH_TIMEOUT(only->topLevelItemCount(), 1, 9000);
+        QCOMPARE(only->topLevelItem(0)->data(0, Qt::UserRole).toJsonObject()["item"].toObject()["documentId"].toString(), panes[2]);
+        QVERIFY(!only->currentItem() && !modal()->findChild<QPlainTextEdit *>("gentsQuestionBody"));
+        close(work);
+        close(desk.get());
+        QVERIFY(!rail->toggle(first, {}));
+        QCOMPARE(needs->text(), "Needs you · 0");
+        pins->setFocus();
+        QTest::keyClick(pins, Qt::Key_Return);
+        QVERIFY(!modal());
+        QTest::keyClick(pins, Qt::Key_Escape);
+        QTRY_VERIFY(terminal->hasFocus());
         inspect();
         check->click();
         QTRY_VERIFY_WITH_TIMEOUT(recent->isEnabled(), 10000);
         QCOMPARE(badge->text(), "Questions · 2 · 1 new");
+        QCOMPARE(needs->text(), "Needs you · 1");
+        QVERIFY(!pins->item(0)->isHidden() && pins->item(0)->data(Qt::UserRole).toJsonObject() == second);
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) {
             QVERIFY(panel->grab().save(capture + ".question-delivery.png", "PNG"));
@@ -7700,6 +7762,8 @@ private slots:
         check->click();
         QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled() && status->text().contains("paused"), 9000);
         QVERIFY(!all->isEnabled() && !recent->isEnabled() && badge->text().contains("Unknown"));
+        QVERIFY(!needs->isEnabled() && needs->text().contains("Unknown"));
+        QVERIFY(rail->questions(second).isEmpty() && !pins->item(0)->isHidden());
         QVERIFY(QFile::setPermissions(record, mode));
         check->click();
         QTRY_VERIFY_WITH_TIMEOUT(all->isEnabled() && badge->text() == "Questions · 2", 9000);
@@ -7708,6 +7772,8 @@ private slots:
         QVERIFY(!check->isEnabled());
         panel->findChild<QPushButton *>("deliveryStop")->click();
         QVERIFY(!badge->isVisible() && !check->isEnabled() && !all->isEnabled());
+        QVERIFY(!needs->isVisible() && !needs->isChecked() && !pins->item(0)->text().contains("waiting"));
+        QVERIFY(rail->contains(second) && rail->questions(second).isEmpty());
         close(desk.get());
         QTRY_VERIFY(terminal->hasFocus());
         QTest::keyClicks(terminal, "ft > delivery-proof");

@@ -2179,6 +2179,8 @@ public:
         list->setAccessibleName("Spaces");
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         auto *sections = new AgentRail(rail, list);
+        connect(sections, &AgentRail::membership, delivery, &QuestionDelivery::groupPins);
+        connect(delivery, &QuestionDelivery::sessions, sections, &AgentRail::observe);
         deskStyle(list, R"(
             QListWidget { border: none; outline: 0; }
             QListWidget::item { padding: rows(spaces) 3px; border-radius: 6px; }

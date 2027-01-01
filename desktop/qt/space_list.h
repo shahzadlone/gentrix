@@ -44,6 +44,7 @@ public:
     }
 
     bool pointing() const { return pointer && pending.isValid(); }
+    void revoke() { pending = QPersistentModelIndex(); leaving = false; }
     std::function<void()> changedDuringVisit;
     std::function<void()> leave;
 
@@ -95,11 +96,11 @@ private:
             settle();
         if (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide || event->type() == QEvent::WindowDeactivate ||
             event->type() == QEvent::WindowBlocked || event->type() == QEvent::EnabledChange) {
-            pending = QPersistentModelIndex();
+            revoke();
             composing = false;
             restore();
         } else if (event->type() == QEvent::InputMethod) {
-            pending = QPersistentModelIndex();
+            revoke();
             composing = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
         }
         return QListWidget::event(event);
@@ -153,7 +154,7 @@ private:
     void keyPressEvent(QKeyEvent *event) override
     {
         const bool plain = !composing && !(event->modifiers() & ~Qt::KeypadModifier) && !layoutCommit(*event);
-        if (!event->isAutoRepeat()) pending = QPersistentModelIndex();
+        if (!event->isAutoRepeat()) revoke();
         switch (event->key()) {
         case Qt::Key_Return:
         case Qt::Key_Enter:
@@ -161,7 +162,8 @@ private:
             if (plain && !event->isAutoRepeat()) {
                 pointer = changed = false;
                 if (event->key() != Qt::Key_Escape && revealFocusedRow(this)) return;
-                pending = indexFromItem(event->key() == Qt::Key_Escape && !leave ? active : currentItem());
+                leaving = event->key() == Qt::Key_Escape && bool(leave);
+                if (!leaving) pending = indexFromItem(event->key() == Qt::Key_Escape ? active : currentItem());
                 stroke = strokeId(*event);
             }
             return;
@@ -191,13 +193,13 @@ private:
             return QListWidget::keyReleaseEvent(event);
         if (event->isAutoRepeat() || pointer) return;
         const auto target = std::exchange(pending, QPersistentModelIndex());
-        if (!target.isValid() || stroke != strokeId(*event) || !hasFocus() || composing ||
+        const bool returning = std::exchange(leaving, false);
+        if (stroke != strokeId(*event) || !hasFocus() || composing ||
             (event->modifiers() & ~Qt::KeypadModifier) || layoutCommit(*event)) return;
+        if (returning && event->key() == Qt::Key_Escape) return leave();
+        if (!target.isValid() || isRowHidden(target.row())) return;
         if (changed) return changedDuringVisit();
-        if (event->key() == Qt::Key_Escape) {
-            if (leave) return leave();
-            restore();
-        }
+        if (event->key() == Qt::Key_Escape) restore();
         if (target == currentIndex()) emit itemActivated(currentItem());
     }
 
@@ -207,5 +209,5 @@ private:
     QPersistentModelIndex pending;
     quint64 stroke = 0;
     bool composing = false;
-    bool pointer = false, changed = false;
+    bool pointer = false, changed = false, leaving = false;
 };

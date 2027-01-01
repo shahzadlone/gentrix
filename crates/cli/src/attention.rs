@@ -108,9 +108,34 @@ pub(super) fn project(client: &mut Client) -> io::Result<()> {
         "snoozed":snoozed, "active":questions.len()-snoozed.len()}))
 }
 
+// Keep the native tuple in lockstep with the private desktop pin. The
+// adapter admits only ASCII identifiers; no labels are part of this key.
+fn session_key(scope: &GentsScope) -> io::Result<String> {
+    let mut hash = Sha256::new();
+    hash.update(b"gentrix.v1.gents-session\0");
+    serde_json::to_writer(
+        &mut hash,
+        &[
+            &scope.installation,
+            &scope.node_did,
+            &scope.agent_did,
+            &scope.requester_did,
+            &scope.session_id,
+            &scope.created_at,
+        ],
+    )?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
 // Delivery needs revision identities, not the routes, links or message
 // documents. Take the local cut after the issuer read, as for task counts.
-pub(super) fn delivery(client: &mut Client) -> io::Result<()> {
+pub(super) fn delivery(client: &mut Client, by_session: bool) -> io::Result<()> {
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Entry {
+        Key(String),
+        Pinned { key: String, session: String },
+    }
     let page = match client.request(Action::GentsInbox {})? {
         Outcome::GentsInbox(page) => page,
         outcome => return gents::other(outcome),
@@ -122,6 +147,8 @@ pub(super) fn delivery(client: &mut Client) -> io::Result<()> {
     hash.update(b"gentrix.v1.inbox-source\0");
     serde_json::to_writer(&mut hash, &(&page.installation, &page.node_did))?;
     let source = format!("{:x}", hash.finalize());
+    let (local, _) = Local::open(client)?;
+    drop(local.file);
     let mut seen = std::collections::HashSet::with_capacity(page.questions.len());
     let mut active = Vec::with_capacity(page.questions.len());
     for route in &page.questions {
@@ -131,11 +158,18 @@ pub(super) fn delivery(client: &mut Client) -> io::Result<()> {
         {
             return Err(invalid());
         }
-        active.push(key(route)?);
+        let key = key(route)?;
+        if !local.deadlines.contains_key(&key) {
+            active.push(if by_session {
+                Entry::Pinned {
+                    key,
+                    session: session_key(&route.scope)?,
+                }
+            } else {
+                Entry::Key(key)
+            });
+        }
     }
-    let (local, _) = Local::open(client)?;
-    drop(local.file);
-    active.retain(|key| !local.deadlines.contains_key(key));
     print_private(
         &serde_json::json!({"instance":client.instance(), "source":source,
         "snoozed":seen.len() - active.len(), "active":active}),
