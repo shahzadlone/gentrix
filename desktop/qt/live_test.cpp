@@ -12424,6 +12424,7 @@ private slots:
             QTest::keyClick(tabs, Qt::Key_Up, Qt::ShiftModifier);
             QCOMPARE(tabs->selectedItems().size(), 2);
             QVERIFY(park->isEnabled());
+            testSelectionReview(dialog, tabs, park, "park-tabs-review");
             QTest::mouseClick(park, Qt::LeftButton);
         };
         auto others = [&] {
@@ -23808,6 +23809,44 @@ private slots:
         QCOMPARE(desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>(), pane);
     }
 
+    static void testSelectionReview(QWidget *dialog, QListWidget *list, QPushButton *review, const QString &command)
+    {
+        const auto before = list->selectedItems();
+        QCOMPARE(before.size(), 2);
+        auto *first = before.first();
+        QTest::mousePress(review, Qt::LeftButton);
+        first->setSelected(false);
+        QVERIFY(review->isEnabled());
+        first->setSelected(true);
+        QTest::mouseRelease(review, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(!holdClient(qApp, command));
+        coverConfirmation(dialog, review);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        const auto height = list->height();
+        list->setFixedHeight(height - list->viewport()->height() + list->visualItemRect(first).height());
+        auto *bar = list->verticalScrollBar();
+        QTRY_VERIFY(bar->maximum() > 0);
+        QTest::keyPress(review, Qt::Key_Space);
+        bar->setValue(bar->maximum());
+        bar->setValue(0);
+        QTest::keyRelease(review, Qt::Key_Space);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(!holdClient(qApp, command));
+        for (int i = 0; i < list->count(); ++i) {
+            if (list->item(i)->isSelected()) continue;
+            list->scrollToItem(list->item(i), QAbstractItemView::PositionAtTop);
+            break;
+        }
+        review->click();
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(!holdClient(qApp, command));
+        QVERIFY(dialog->findChild<QLabel *>("selectionHint")->text().contains("First selected tab shown"));
+        QCOMPARE(list->selectedItems().size(), 2);
+        QVERIFY(first->isSelected() && before.last()->isSelected());
+        list->setFixedHeight(height);
+    }
+
     void moveSelectedTabs()
     {
         const bool lost = panes.size() == 5;
@@ -23845,7 +23884,7 @@ private slots:
         QTest::keyClick(list, Qt::Key_Home);
         QTest::keyClick(list, Qt::Key_End, Qt::ShiftModifier);
         QCOMPARE(list->selectedItems().size(), 3);
-        QTest::keyClick(dialog, Qt::Key_Escape);
+        replaceReview(desk.get(), dialog->findChild<QPushButton *>("reviewSelectedMove"), dialog, "move-tabs-review");
         QTRY_VERIFY(!QApplication::activeModalWidget());
         QVERIFY(first->isChecked() && right->isVisible());
 
@@ -23868,6 +23907,7 @@ private slots:
         toggle(0);
         toggle(2);
         QCOMPARE(list->selectedItems().size(), 2);
+        testSelectionReview(dialog, list, review, "move-tabs-review");
         QTest::mouseClick(review, Qt::LeftButton);
         QTRY_VERIFY(QApplication::activeModalWidget());
         dialog = QApplication::activeModalWidget();

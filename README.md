@@ -971,6 +971,8 @@ Drag a tab to another space in the rail. Pause until **Release to review**, then
 
 For more than one tab choose **Select tabs…** on a tab’s menu, or press **F6** then **Shift+M**. Shift selects a range, Ctrl-click toggles individual tabs and Ctrl+A selects all. **Review move…** lists the selected tabs in this window’s order. Confirm to move the whole selection together or none. The current tab stays active if selected; otherwise the first selected tab opens.
 
+If no selected tab is in view, **Review move…** or **Review park…** shows the first selected tab. Press again to review the full selection, including tabs outside the viewport. Changing the selection or scrolling while holding the button cancels that press.
+
 For scripts, `gentrix spaces` lists IDs, names and tab membership. `gentrix space-new NAME` creates an empty space and prints its ID. `gentrix open --space ID` opens there; omitting `--space` uses Home. Run `gentrix move-review TAB REV DEST` and pass its `tab`, `revision`, `source`, `destination` and `layout` to `gentrix move TAB REV SOURCE DEST LAYOUT_REV`. A lost reply is not a reason to move again: inspect the printed operation ID.
 
 `gentrix spaces --explain SPACE` counts open, parked and ended tabs separately without listing names, member IDs or terminal text. A split counts once. An empty launcher means no **open** tabs, not necessarily no jobs. Add `--layout REV` to reject any layout change since your observation, even in another space.

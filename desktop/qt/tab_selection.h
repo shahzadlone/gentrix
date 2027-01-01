@@ -2,6 +2,7 @@
 
 #include "colors.h"
 #include "tab_button.h"
+#include "visible_choice.h"
 #include <QDialog>
 #include <QLabel>
 #include <QListWidget>
@@ -37,6 +38,8 @@ public:
         list->setUniformItemSizes(true);
         list->setTextElideMode(Qt::ElideMiddle);
         box->addWidget(list, 1);
+        auto *hint = choiceHint(list);
+        box->addWidget(hint);
         for (auto *tab : tabs) {
             const auto text = (tab->isChecked() ? QString("Current · ") : QString()) +
                 tab->fullTitle() + " · " + tab->positionLabel();
@@ -73,24 +76,41 @@ public:
             park->setEnabled(!rows.isEmpty() && !pinned);
             move->setEnabled(!rows.isEmpty() && canMove);
         };
+        connect(list, &QListWidget::itemSelectionChanged, &activation, &ButtonActivation::cancel);
+        connect(list, &QListWidget::currentItemChanged, &activation, &ButtonActivation::cancel);
+        connect(list->verticalScrollBar(), &QScrollBar::valueChanged, &activation, &ButtonActivation::cancel);
         connect(list, &QListWidget::itemSelectionChanged, this, update);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         if (!canMove)
             move->setToolTip("Create another space to move tabs.");
-        const auto submit = [this, list](const Review &review) {
+        const auto submit = [this, list, hint](const Review &review) {
+            // Extended selection is independent of the current row. Never
+            // replace a hidden group with the row under the focus outline.
             QStringList ids;
+            const QListWidgetItem *first = nullptr;
+            bool visible = false;
             for (int i = 0; i < list->count(); ++i) {
                 const auto *item = list->item(i);
-                if (item->isSelected())
-                    ids.append(item->data(Qt::UserRole).toString());
+                if (!item->isSelected()) continue;
+                if (!first) first = item;
+                if (!visible) visible = list->viewport()->rect().contains(0, list->visualItemRect(item).center().y());
+                ids.append(item->data(Qt::UserRole).toString());
             }
-            accept();
-            review(ids);
+            if (!visible) {
+                list->scrollToItem(first, QAbstractItemView::PositionAtCenter);
+                hint->setText("First selected tab shown. Check the selection and choose Review again.");
+                announce(hint, hint->text());
+                return;
+            }
+            if (acceptLayer(this)) review(ids);
         };
-        connect(move, &QPushButton::clicked, this, [submit, reviewMove] { submit(reviewMove); });
-        connect(park, &QPushButton::clicked, this, [submit, reviewPark] { submit(reviewPark); });
+        activation.bind(move, [submit, review = std::move(reviewMove)] { submit(review); });
+        activation.bind(park, [submit, review = std::move(reviewPark)] { submit(review); });
         update();
         list->setFocus();
         open();
     }
+
+private:
+    ButtonActivation activation{this};
 };
