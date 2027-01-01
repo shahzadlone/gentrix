@@ -9,6 +9,7 @@
 #include "theme_gallery.h"
 #include "typography.h"
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QColorDialog>
@@ -126,9 +127,8 @@ private:
         const auto colors = palette();
         const bool playing = clock.state() != QAbstractAnimation::Stopped;
         p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(colors.mid().color());
-        p.setBrush(colors.window());
-        p.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 8, 8);
+        p.fillRect(rect(), colors.window());
+        paintPanelEdge(p, rect(), colors, scene->panelFinish(), false);
         const auto label = [&](const QRect &area, const QString &text, bool active) {
             p.setPen(Qt::NoPen);
             p.setBrush(active ? colors.alternateBase() : colors.base());
@@ -243,17 +243,16 @@ public:
     void display(const QJsonObject &look, const QPalette &colors)
     {
         scene->setPalette(colors);
+        const auto previous = scene->panelFinish();
         scene->configure(look);
-        if (last == colors)
+        if (last == colors && previous == scene->panelFinish())
             return;
         last = colors;
         QPixmap example(266, 82);
-        example.fill(Qt::transparent);
+        example.fill(colors.color(QPalette::Window));
         QPainter p(&example);
         p.setRenderHint(QPainter::Antialiasing);
-        p.setBrush(colors.window());
-        p.setPen(colors.mid().color());
-        p.drawRoundedRect(example.rect().adjusted(1, 1, -1, -1), 8, 8);
+        paintPanelEdge(p, example.rect(), colors, scene->panelFinish(), false);
         p.setPen(colors.windowText().color());
         p.drawText(14, 24, "Local  /  Home");
         p.setBrush(colors.alternateBase());
@@ -293,6 +292,27 @@ private:
     MotionSample *panel;
 };
 
+// Tab traversal is not the only way into the sheet. Assistive focus and
+// shrinking the window must also reveal the control, without moving focus.
+class AppearanceScroll final : public QScrollArea {
+public:
+    AppearanceScroll()
+    {
+        connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *next) { reveal(next); });
+    }
+private:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QScrollArea::resizeEvent(event);
+        reveal(QApplication::focusWidget());
+    }
+    void reveal(QWidget *field)
+    {
+        if (field && field->window() == window() && widget() && widget()->isAncestorOf(field))
+            ensureWidgetVisible(field, 8, 8);
+    }
+};
+
 class Customize final : public QDialog {
 public:
     Customize(QWidget *parent, const QByteArray &draft, Staged staged, GuideBar *guide)
@@ -311,7 +331,7 @@ public:
             QLabel#contrastDetails { color: palette(light); }
         )");
         auto *layout = new QVBoxLayout(this);
-        auto *scroll = new QScrollArea;
+        auto *scroll = new AppearanceScroll;
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setWidgetResizable(true);
         scroll->setWidget(body);
@@ -374,6 +394,13 @@ public:
         density->setAccessibleDescription("Spacing in Spaces, Search, Activity, Parked and Recovery. No change to terminal text.");
         density->addItems({"Roomy", "Compact"});
         rows->addWidget(density, 1, 0);
+        rows->addWidget(new QLabel("Panel finish"), 0, 1);
+        finish->setObjectName("finishChoice");
+        finish->setAccessibleName("Terminal panel finish");
+        finish->setAccessibleDescription("Outline has a flat border. Glass adds soft light. Flush joins panes without changing their sizes.");
+        finish->setToolTip(finish->accessibleDescription());
+        finish->addItems({"Outline", "Glass", "Flush"});
+        rows->addWidget(finish, 1, 1);
         rowSample->setObjectName("densitySample");
         rowSample->setAccessibleName("Example task rows");
         rowSample->setProperty("deskStyle", "QTreeWidget { background: palette(base); color: palette(text); border: 1px solid palette(mid); } rows(tasks)");
@@ -385,14 +412,17 @@ public:
         rowSample->setColumnCount(2);
         new QTreeWidgetItem(rowSample, {"Build", "Running"});
         new QTreeWidgetItem(rowSample, {"Docs", "Parked"});
-        rows->addWidget(rowSample, 0, 1, 2, 1);
-        rows->setColumnStretch(1, 1);
-        connect(density, &QComboBox::currentTextChanged, this, [this](const QString &value) {
-            if (!loading) {
-                look.insert("density", value);
+        rows->addWidget(rowSample, 0, 2, 2, 1);
+        rows->setColumnStretch(2, 1);
+        const auto bindChoice = [this](QComboBox *box, const QString &key) {
+            connect(box, &QComboBox::currentTextChanged, this, [this, key](const QString &value) {
+                if (loading) return;
+                look.insert(key, value);
                 display();
-            }
-        });
+            });
+        };
+        bindChoice(density, "density");
+        bindChoice(finish, "finish");
         auto *right = new QVBoxLayout;
         right->setSpacing(8);
         content->addLayout(right, 6);
@@ -634,6 +664,7 @@ private:
         if (recolor || rowSample->property("compactRows").toBool() != compact) {
             rowSample->setProperty("compactRows", compact);
             refreshDeskStyle(rowSample, palette);
+            rowSample->resizeColumnToContents(0);
             rowSample->setFixedHeight(2 * rowSample->sizeHintForRow(0) + 2 * rowSample->frameWidth());
         }
         const bool expressive = shown["motion"] == "Expressive";
@@ -658,7 +689,8 @@ private:
     QStringList changes() const
     {
         QStringList changes;
-        for (auto key : {"theme", "background", "speed", "intensity", "motion", "density", "pointer_shadow", "caret_echo", "font", "size"})
+        for (auto key : {"theme", "background", "speed", "intensity", "motion", "density", "finish",
+                         "pointer_shadow", "caret_echo", "font", "size"})
             if (look[key] != original[key])
                 changes << QString(key) + '=' + look[key].toVariant().toString();
         const auto custom = look["custom"].toObject();
@@ -703,6 +735,7 @@ private:
                 percentages[key]->setValue(look[key].toInt());
             motion->setCurrentText(look["motion"].toString());
             density->setCurrentText(look["density"].toString());
+            finish->setCurrentText(look["finish"].toString());
             shadow->setChecked(look["pointer_shadow"].toBool());
             echo->setChecked(look["caret_echo"].toBool());
             body->setEnabled(true);
@@ -724,6 +757,7 @@ private:
     QLabel *heading = new QLabel, *contrast = new QLabel, *status = new QLabel;
     QComboBox *motion = new QComboBox;
     QComboBox *density = new QComboBox;
+    QComboBox *finish = new QComboBox;
     QTreeWidget *rowSample = new QTreeWidget;
     QCheckBox *shadow = new QCheckBox("Pointer shadow"), *echo = new QCheckBox("Caret echo");
     bool frozen = false;

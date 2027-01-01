@@ -2272,7 +2272,7 @@ search_next = "ctrl+j"
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(json.loads(self.cli('config', 'desktop'))['appearance'],
                          dict(theme='Custom', background='Contours', motion='Still', intensity=154, speed=72,
-                              pointer_shadow=False, caret_echo=True, density='Compact',
+                              pointer_shadow=False, caret_echo=True, density='Compact', finish='Glass',
                               custom=dict(base='#e8edf5', panel='#fafbff', accent='#344aae', secondary='#fafbff')))
         raw = profile.read_bytes()
         self.assertIn(b'font = "My Mono" # unchanged', raw)

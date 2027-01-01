@@ -2,6 +2,7 @@
 #include "arrange.h"
 #include "keys.h"
 #include "list_activation.h"
+#include "scene.h"
 #include "tool_picker.h"
 
 #include <QAccessibleWidget>
@@ -45,6 +46,13 @@ public:
         : QSplitterHandle(axis, split), page(page), committed(committed)
     {
         QAccessible::registerAccessibleInterface(new Accessible(this));
+        auto *scene = page->window()->findChild<DeskScene *>("deskScene", Qt::FindDirectChildrenOnly);
+        const auto surface = [this, scene] {
+            flush = scene->panelFinish() == "Flush";
+            update();
+        };
+        connect(scene, &DeskScene::finishChanged, this, surface);
+        surface();
         setFocusPolicy(Qt::StrongFocus);
         setAccessibleName(horizontal() ? "Column divider" : "Row divider");
         setContextMenuPolicy(Qt::ActionsContextMenu);
@@ -241,13 +249,17 @@ private:
     {
         QPainter painter(this);
         const auto role = hasFocus() ? QPalette::BrightText : underMouse() ? QPalette::Link : QPalette::Mid;
-        painter.fillRect(horizontal() ? rect().adjusted(2, 0, -2, 0) : rect().adjusted(0, 2, 0, -2), palette().color(role));
+        // Join the panels visually without reducing the drag or focus target.
+        if (flush) painter.fillRect(rect(), palette().base());
+        const int inset = flush && role == QPalette::Mid ? 3 : 2;
+        painter.fillRect(horizontal() ? rect().adjusted(inset, 0, -inset, 0) : rect().adjusted(0, inset, 0, -inset),
+                         palette().color(role));
     }
     QWidget *page;
     const std::function<void(QSplitter *)> &committed;
     QByteArray original;
     int start = 0, origin = 0, announced = -1;
-    bool dragging = false;
+    bool dragging = false, flush = false;
 };
 
 class Divider final : public QSplitter {

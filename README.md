@@ -144,11 +144,13 @@ Select **Checks only** to see where to investigate. Select a row for advice for 
 
 The Linux workspace watches the profile and its managed file target. External saves update colors, background, tab maps, tab wheel behavior and shortcuts together after composition, menus, dialogs and leader sequences finish. Invalid edits or removal leave this window's working presentation in place with a warning. Repair the file to reload, or use **Refresh** to retry manually. `gentrix config desktop` validates the current source offline and prints file presence and the active presentation choices, not font names, unused custom colors or project pins.
 
-### Change desktop colors, task spacing and background
+### Change desktop colors, panel finish, task spacing and background
 
 Open **Settings → Customize**. Filter palettes by Dark, Light or Vim. Hover or move with the arrow keys to preview just the sample. Escape dismisses a preview. Click a tile or press Enter to select it. Editing a color copies the selected palette into Custom. Use a picker or enter six hex digits. The contrast figures cover the sample heading and selected button, not every possible terminal color combination.
 
 Choose **Task rows → Compact** (`density = "Compact"` under `[appearance]`) to fit more rows in Spaces, Search, output matches, Activity, Parked and Recovery. **Roomy** is the default. Both show the same information. The example uses sample tasks; changing spacing doesn’t resize terminal text.
+
+**Panel finish** changes terminal edges. **Outline** is a flat border (default). **Glass** adds a soft accent inside the frame, not over the text. **Flush** removes idle borders and fills the gaps between tiles. The focus edge, divider drag area and floating window handles remain. Preview the sample or set `finish = "Glass"` under `[appearance]`. Changing finish alone does not resize the terminal or rearrange panes.
 
 **Cancel** leaves the draft alone. **Review changes** stages the selection alongside the rest of your draft. **Apply replacement** in Settings saves it. The offline equivalent, `gentrix config appearance theme=Delft background=Aurora speed=80 < gentrix.toml`, returns JSON with the updated `source` and resolved `appearance`; it does not write the file. Use `custom.base`, `custom.panel`, `custom.accent` or `custom.secondary` with quoted hex values to edit swatches.
 

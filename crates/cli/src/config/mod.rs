@@ -119,6 +119,7 @@ fn desktop(resolved: &Resolved, local_font: bool) -> Value {
     let mut appearance = serde_json::json!({
         "theme":look["theme"], "background":look["background"], "motion":look["motion"],
         "intensity":look["intensity"], "speed":look["speed"], "density":look["density"],
+        "finish":look["finish"],
         "pointer_shadow":look["pointer_shadow"], "caret_echo":look["caret_echo"],
     });
     if local_font {

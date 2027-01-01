@@ -530,7 +530,7 @@ fn readiness(intent: &Value) -> Vec<String> {
     let mut notes = vec![
         format!("Terminal font {} at {} px. Check the local face and glyph fallback in Appearance → Type. Desktop sizes adapt to 8–64 px.",
             appearance["font"], appearance["size"]),
-        "The desktop uses the chosen palette, scene, motion and row density. Finish and leading view are unavailable.".into(),
+        "The desktop uses the chosen palette, panel finish, scene, motion and row density. Leading view is unavailable.".into(),
         "Bay defaults and the empty Bay timer are unavailable.".into(),
         "Agent views, grouping, sorting, pins, empty-space visibility, alerts and attention rules are unavailable.".into(),
         "Desktop terminal bindings use Ctrl+Shift for Primary. Review system, input method and nested terminal conflicts. Unavailable actions send no input.".into(),

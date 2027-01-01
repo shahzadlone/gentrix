@@ -1,4 +1,5 @@
 #include "colors.h"
+#include <QPainter>
 #include <QWidget>
 #include <algorithm>
 #include <cmath>
@@ -197,6 +198,29 @@ Chrome resolve(const Swatches &raw)
     return {base, raw.panel, button, hover, selected, accent, secondary, pole, against};
 }
 } // namespace
+
+// The terminal reserves ten pixels of padding under every finish. Paint
+// inside that gutter, never on cells, and never resize the PTY for decoration.
+void paintPanelEdge(QPainter &painter, QRect area, const QPalette &colors, const QString &finish, bool focused)
+{
+    painter.save();
+    painter.setBrush(Qt::NoBrush);
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    const auto base = colors.color(QPalette::Base);
+    const auto accent = colors.color(QPalette::BrightText);
+    auto edge = finish == "Flush" ? base : colors.color(QPalette::Mid);
+    area.adjust(0, 0, -1, -1);
+    if (finish == "Glass") {
+        edge = mix(edge, accent, 40);
+        for (int i = 1; i <= 7; ++i) {
+            painter.setPen(mix(base, accent, (8 - i) * (8 - i) / 2));
+            painter.drawRect(area.adjusted(i, i, -i, -i));
+        }
+    }
+    painter.setPen(focused ? accent : edge);
+    painter.drawRect(area);
+    painter.restore();
+}
 
 QStringList deskThemes()
 {

@@ -236,6 +236,11 @@ void DeskScene::configure(const QJsonObject &appearance)
         resolved = terminalType(appearance);
         emit typeChanged();
     }
+    const auto surface = appearance["finish"].toString(QStringLiteral("Outline"));
+    if (finish != surface) {
+        finish = surface;
+        emit finishChanged();
+    }
     const auto next = appearance.value("background").toString(QStringLiteral("Matrix"));
     const double strength = qBound(10, appearance.value("intensity").toInt(100), 200) / 100.;
     if (background != next || intensity != strength)

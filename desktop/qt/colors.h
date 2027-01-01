@@ -2,6 +2,7 @@
 
 #include <QJsonObject>
 #include <QPalette>
+#include <QRect>
 #include <QStringList>
 
 // Packaged themes in gallery order. Swatches are the original profile values,
@@ -15,6 +16,8 @@ QPalette deskColors(const QJsonObject &appearance);
 bool deskContrastAdjusted(const QJsonObject &appearance);
 
 class QWidget;
+class QPainter;
+void paintPanelEdge(QPainter &painter, QRect area, const QPalette &colors, const QString &finish, bool focused);
 QString deskWindowStyle();
 // Qt resolves palette(...) in stylesheets against the application palette,
 // not the widget. Bind those tokens to this desk instead.

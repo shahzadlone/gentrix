@@ -1155,6 +1155,7 @@ private:
             if (scene) {
                 connect(scene, &DeskScene::tracePolicyChanged, this, &Terminal::syncTraces);
                 connect(scene, &DeskScene::typeChanged, this, &Terminal::applyType);
+                connect(scene, &DeskScene::finishChanged, this, [this] { update(); });
                 applyType();
             }
         }
@@ -1664,6 +1665,14 @@ private:
 
     bool event(QEvent *event) override
     {
+        // QAbstractScrollArea paints the frame here; paintEvent belongs to
+        // the viewport and must not blend decorations into terminal output.
+        if (event->type() == QEvent::Paint && scene && scene->panelFinish() != "Outline") {
+            const bool result = QPlainTextEdit::event(event);
+            QPainter painter(this);
+            paintPanelEdge(painter, rect(), palette(), scene->panelFinish(), hasFocus());
+            return result;
+        }
         if (event->type() == QEvent::FocusAboutToChange && acceptsInput() && preedit.isEmpty())
             resetContext();
         if (event->type() == QEvent::Hide) {

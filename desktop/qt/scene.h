@@ -26,6 +26,7 @@ public:
     bool running() const { return timer.isActive(); }
     double phase() const { return seconds; }
     const QString &effectiveMotion() const { return motion; }
+    const QString &panelFinish() const { return finish; }
     QString resolveMotion(const QString &requested) const;
     bool pointerShadow() const { return shadow && motion == "Expressive"; }
     bool caretEcho() const { return echo && motion == "Expressive"; }
@@ -35,6 +36,7 @@ signals:
     void memoryPressureChanged(bool active);
     void tracePolicyChanged();
     void typeChanged();
+    void finishChanged();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -51,6 +53,7 @@ private:
     QString requestedFamily;
     int requestedSize = 0;
     QString background = QStringLiteral("Matrix");
+    QString finish = QStringLiteral("Outline");
     QString preferred = QStringLiteral("Expressive");
     QString motion;
     double intensity = 1;

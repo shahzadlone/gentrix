@@ -81,6 +81,7 @@ Projection resolve(const DeskScene &scene, const QJsonObject &look, const QJsonO
     fields["pixels"] = type.font.pixelSize();
     fields["motion"] = motion;
     fields["density"] = look["density"].toString("Roomy");
+    fields["finish"] = look["finish"].toString("Outline");
     fields["pointer_shadow"] = live ? scene.pointerShadow() : motion == "Expressive" && look["pointer_shadow"].toBool();
     fields["caret_echo"] = live ? scene.caretEcho() : motion == "Expressive" && look["caret_echo"].toBool();
     fields["background"] = scene.memoryPressure() ? QStringLiteral("Off") : look["background"].toString("Matrix");
