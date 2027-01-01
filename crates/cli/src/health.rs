@@ -83,6 +83,10 @@ enum Comparison {
 struct Diagnostics<'a> {
     schema: u8,
     client_version: &'a str,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    node_version: Option<&'a str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    keeper_version: Option<&'a str>,
     protocol: u16,
     live: Counts,
     programs: usize,
@@ -106,21 +110,79 @@ struct Diagnostics<'a> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Local {
+struct Components {
     instance: Instance,
+    client_version: &'static str,
+    protocol: u16,
+    transport: &'static str,
+    node: Option<RunningService>,
+    keeper: Option<RunningService>,
+}
+
+// No arbitrary build metadata in forwarded or exported versions.
+fn release(version: &str) -> bool {
+    let mut numbers = version.split('.');
+    (0..3).all(|_| {
+        numbers.next().is_some_and(|part| {
+            !part.starts_with('+')
+                && (part == "0" || !part.starts_with('0'))
+                && part.parse::<u16>().is_ok()
+        })
+    }) && numbers.next().is_none()
+}
+
+fn components(client: &mut Client) -> io::Result<Components> {
+    let (node, keeper) = if client.supports("host.components") {
+        match client.request(Action::Components {})? {
+            Outcome::Components {
+                node: Some(node),
+                keeper,
+            } => (Some(node), keeper),
+            _ => return Err(invalid()),
+        }
+    } else {
+        (None, None)
+    };
+    if [&node, &keeper]
+        .into_iter()
+        .flatten()
+        .any(|s| s.protocol != VERSION || !release(&s.version))
+    {
+        return Err(invalid());
+    }
+    // The local handshake accepts exactly VERSION on each connected hop.
+    Ok(Components {
+        instance: client.instance(),
+        client_version: env!("CARGO_PKG_VERSION"),
+        protocol: VERSION,
+        transport: "local_unix",
+        node,
+        keeper,
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Local<'a> {
+    instance: Instance,
+    transport: &'static str,
+    node_uptime_seconds: Option<Revision>,
+    keeper_uptime_seconds: Option<Revision>,
     revision: Revision,
     saved_revision: Option<Revision>,
     serial: Option<Revision>,
     saved_unix_ms: Option<Revision>,
-    diagnostics: Diagnostics<'static>,
+    diagnostics: Diagnostics<'a>,
 }
 
 pub(super) fn show(client: &mut Client, args: &[String]) -> io::Result<()> {
     let redacted = match args {
         [] => false,
         [flag] if flag == "--redacted" => true,
+        [flag] if flag == "--components" => return print_private(&components(client)?),
         _ => return Err(invalid()),
     };
+    let services = components(client)?;
     // Read saved state first. A later keeper observation can legitimately be
     // ahead of it. Neither the comparison nor capacity is a write admission.
     let mut known = false;
@@ -192,8 +254,10 @@ pub(super) fn show(client: &mut Client, args: &[String]) -> io::Result<()> {
         .map(OwnerLosses::interrupted);
     let diagnostics = Diagnostics {
         schema: 1,
-        client_version: env!("CARGO_PKG_VERSION"),
-        protocol: VERSION,
+        client_version: services.client_version,
+        node_version: services.node.as_ref().map(|s| s.version.as_str()),
+        keeper_version: services.keeper.as_ref().map(|s| s.version.as_str()),
+        protocol: services.protocol,
         live: Counts::from(live),
         programs: programs.len(),
         exited,
@@ -215,6 +279,9 @@ pub(super) fn show(client: &mut Client, args: &[String]) -> io::Result<()> {
     } else {
         let local = Local {
             instance: live.instance,
+            transport: services.transport,
+            node_uptime_seconds: services.node.as_ref().map(|s| s.uptime_seconds),
+            keeper_uptime_seconds: services.keeper.as_ref().map(|s| s.uptime_seconds),
             revision: live.revision,
             saved_revision: saved.as_ref().map(|s| s.layout.revision),
             serial: saved.as_ref().map(|s| s.serial),

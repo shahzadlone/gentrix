@@ -18,6 +18,7 @@ macro_rules! methods {
 
 methods! {
     "describe" => ("describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]", "Read negotiated capabilities; grants are separate", "Description", false),
+    "host.components" => ("health --components [--instance BOOT KEEPER]", "Read the connected services’ running versions and uptime without inspecting jobs or storage", "Local transport, negotiated protocol and runtime reports. Missing versions are unknown, not inferred from installed files", false),
     "gents.adapter" => ("gents adapter [--instance BOOT KEEPER]", "Verify the pinned Linux x86-64 Gents rc8 binary and private home. Report execution access and queue policy without running Gents or checking sign-in", "GentsAdapter or GentsUnavailable", false),
     "gents.runtime" => ("gents runtime [--instance BOOT KEEPER]", "Check local Gents rc8 runtime identity, readiness and runnable agent count. No session list, pairing or model request", "GentsRuntime or GentsUnavailable", false),
     "gents.read" => ("gents list | gents show (SCOPE_JSON | --stdin) [--instance BOOT KEEPER]", "Ask the configured local rc8 CLI for existing session metadata. No launch, send or approval. Availability requires an explicit read", "Gents or GentsUnavailable", false),

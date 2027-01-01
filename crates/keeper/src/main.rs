@@ -33,6 +33,7 @@ enum Approval {
 }
 struct Keeper {
     instance: Instance,
+    started: std::time::Instant,
     state: Mutex<State>,
     feed: Arc<events::Feed>,
     power: power::Control,
@@ -310,6 +311,16 @@ impl Keeper {
         bytes: Vec<u8>,
     ) -> Result<Outcome, Refusal> {
         let view = match action {
+            Action::Components {} => {
+                return Ok(Outcome::Components {
+                    node: None,
+                    keeper: Some(RunningService {
+                        version: env!("CARGO_PKG_VERSION").into(),
+                        protocol: VERSION,
+                        uptime_seconds: Revision(self.started.elapsed().as_secs()),
+                    }),
+                });
+            }
             Action::Describe {}
             | Action::GentsAdapter {}
             | Action::GentsRuntime {}
@@ -634,6 +645,7 @@ fn main() -> io::Result<()> {
         Some(_) => return Err(io::ErrorKind::InvalidInput.into()),
         None => (),
     }
+    let started = std::time::Instant::now();
     let socket = Listener::bind(Service::Keeper)?;
     let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")?
         .trim()
@@ -646,6 +658,7 @@ fn main() -> io::Result<()> {
     };
     let keeper = Arc::new(Keeper {
         instance,
+        started,
         state: Mutex::new(State::new(instance, SpaceId::new(nonce()?).unwrap())),
         feed: Arc::default(),
         power: power::Control::default(),

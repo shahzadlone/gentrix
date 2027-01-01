@@ -567,9 +567,18 @@ pub enum Maintenance {
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct RunningService {
+    pub version: String,
+    pub protocol: u16,
+    pub uptime_seconds: Revision,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Action {
     Describe {},
+    Components {},
     GentsAdapter {},
     GentsRuntime {},
     GentsList {},
@@ -882,6 +891,10 @@ record!(Status { target: Target, size: Size, grants: Grants, pid: u32, foregroun
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Outcome {
     Description(Box<Description>),
+    Components {
+        node: Option<RunningService>,
+        keeper: Option<RunningService>,
+    },
     GentsAdapter(Box<GentsAdapter>),
     GentsRuntime(Box<GentsRuntime>),
     Gents(Box<GentsView>),

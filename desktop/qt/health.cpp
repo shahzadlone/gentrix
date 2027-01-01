@@ -1,6 +1,7 @@
 #include "health.h"
 #include "confirm_choice.h"
 #include "fetch.h"
+#include "gentrix.h"
 #include "list_activation.h"
 #include "private_copy.h"
 #include "recovery.h"
@@ -325,6 +326,31 @@ void investigateFile(QWidget *parent)
     new Investigation(parent, {});
 }
 
+QString serviceReport(const QJsonObject &data, const QJsonObject &report)
+{
+    const auto service = [&](const QString &key) {
+        const auto version = report[key + "Version"].toString();
+        const auto seconds = data[key + "UptimeSeconds"].toString();
+        if (version.isEmpty() || seconds.isEmpty()) return QString("Not reported");
+        return version + " · Uptime: " + seconds + " s";
+    };
+    const auto client = report["clientVersion"].toString();
+    QStringList lines{
+        "Command client: " + client,
+        "Node: " + service("node"),
+        "Keeper: " + service("keeper"),
+        QString("Transport: %1 · Negotiated protocol: %2")
+            .arg(data["transport"] == "local_unix" ? "Local Unix socket" : "Not reported")
+            .arg(report["protocol"].toInt())
+    };
+    if (report["nodeVersion"].toString(client) != client || report["keeperVersion"].toString(client) != client ||
+        QString::fromLatin1(gx_desktop_version()) != client)
+        lines << "\nDifferent Gentrix versions reported. This alone does not mean a failure.";
+    if (!report.contains("keeperVersion"))
+        lines << "\nSome versions are unknown. Older services may not provide a report.";
+    return lines.join('\n');
+}
+
 class Health final : public QDialog {
 public:
     Health(QWidget *parent, const QJsonObject &instance) : QDialog(parent), instance(instance)
@@ -473,6 +499,27 @@ public:
         cacheLayout->addWidget(boundary);
         cacheLayout->addStretch();
         tabs->addTab(memory, "Viewport cache");
+        auto *runtime = new QWidget;
+        auto *stack = new QVBoxLayout(runtime);
+        auto *renderer = new QLabel(QString("Desktop library: %1 · Qt renderer: %2")
+            .arg(QString::fromLatin1(gx_desktop_version()), QString::fromLatin1(qVersion())));
+        renderer->setObjectName("healthRenderer");
+        services->setObjectName("healthComponents");
+        for (auto *label : {renderer, services}) {
+            label->setWordWrap(true);
+            label->setTextFormat(Qt::PlainText);
+            label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+            stack->addWidget(label);
+        }
+        auto *explain = new QLabel("Refresh to ask the connected services again. Uptime is elapsed service time, not the age of a task. "
+                                   "The desktop and Qt versions, transport and uptimes stay out of redacted diagnostics.\n\n"
+                                   "Matching versions do not guarantee identical builds. Check Show operation for available capabilities. "
+                                   "Restarting the keeper can interrupt running jobs. Do not restart it just to match versions.");
+        explain->setWordWrap(true);
+        stack->addSpacing(12);
+        stack->addWidget(explain);
+        stack->addStretch();
+        tabs->addTab(runtime, "Runtime");
         connect(sample, &QPushButton::clicked, this, &Health::measureCache);
         box->addWidget(tabs, 1);
         auto *actions = new QHBoxLayout;
@@ -599,6 +646,7 @@ private:
         room->setText("Available space unknown · Check Data health first.");
         cache->setText("Cache unknown · Check Data health first.");
         sizes->setText("Disk use unknown · Check Data health first.");
+        services->clear();
         live->clear();
         saved->clear();
         admission->clear();
@@ -616,6 +664,7 @@ private:
                                 "Could not verify this keeper and node. No saved or live state inferred.");
                 return;
             }
+            services->setText(serviceReport(data, d));
             live->setText("Revision " + data["revision"].toString() + " · " + counts(d["live"].toObject()) +
                           QString("\nPrograms: %1 · Leader exits: %2 · Output drained: %3 · Temporary shells: %4")
                               .arg(d["programs"].toInt()).arg(d["exited"].toInt()).arg(d["drained"].toInt())
@@ -666,6 +715,7 @@ private:
     const QJsonObject instance;
     ButtonActivation activation{this};
     QLabel *live = new QLabel, *saved = new QLabel, *admission = new QLabel, *status = new QLabel;
+    QLabel *services = new QLabel;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *sizes = new QLabel, *cache = new QLabel, *room = new QLabel;
     QPushButton *capacity = new QPushButton("Check available space");

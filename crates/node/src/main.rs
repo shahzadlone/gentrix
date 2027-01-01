@@ -1049,6 +1049,7 @@ fn main() -> io::Result<()> {
             ));
         }
     };
+    let started = std::time::Instant::now();
     let listener = Listener::bind(Service::Node)?;
     let mut keeper = Peer::connect(Service::Keeper)?;
     let instance = keeper.instance;
@@ -1178,6 +1179,26 @@ fn main() -> io::Result<()> {
                 continue;
             }
             let outcome = match request.action {
+                Action::Components {} => {
+                    // Only ask the keeper already pinned to this stream. Never
+                    // start another service or consult the catalog for a version.
+                    let keeper = match peer.call(Action::Components {}, &[])? {
+                        Outcome::Components {
+                            node: None,
+                            keeper: Some(service),
+                        } => Some(service),
+                        Outcome::Refused(Refusal::Unsupported) => None,
+                        _ => return Err(io::ErrorKind::InvalidData.into()),
+                    };
+                    Outcome::Components {
+                        node: Some(RunningService {
+                            version: env!("CARGO_PKG_VERSION").into(),
+                            protocol: VERSION,
+                            uptime_seconds: Revision(started.elapsed().as_secs()),
+                        }),
+                        keeper,
+                    }
+                }
                 Action::AdmitBuild(request) if request.pid != client.peer_pid()? => {
                     Outcome::Refused(Refusal::Denied)
                 }

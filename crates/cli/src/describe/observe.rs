@@ -149,7 +149,13 @@ const HOST: &[Route] = &[
         "storage.status",
         "health",
         "--redacted",
-        "Count-only report. No upload.",
+        "Redacted versions, counts and status. No upload.",
+    ),
+    Route(
+        "host.components",
+        "health",
+        "--components",
+        "Connected components only. Older services may omit their own version. No disk or job inspection.",
     ),
     Route(
         "storage.stage",
@@ -454,7 +460,9 @@ pub(super) fn example(method: &str, info: &Description, context: &Scope) -> Opti
                 id: *operation,
             }
         }
-        Scope::Task(_) if matches!(method, "build.gate" | "host.power") => return None,
+        Scope::Task(_) if matches!(method, "build.gate" | "host.power" | "host.components") => {
+            return None;
+        }
         Scope::Task(s) if method == EVENTS.0 => {
             // A removal record must not subscribe to an unrelated survivor
             // or widen an unavailable original tab to the entire keeper.

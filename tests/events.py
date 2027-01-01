@@ -78,6 +78,12 @@ class Events(LocalDesk):
                          ['describe', 'events.subscribe', 'storage.status'])
         self.assertEqual(rpc(keeper_witness={}), {'refused': 'denied'})
         with self.assertRaises(EOFError):
+            self.connect(['storage.status'])(components={})
+        services = self.connect(['host.components'])(components={})['components']
+        for component in ['node', 'keeper']:
+            self.assertEqual(services[component]['protocol'], 1)
+            self.assertRegex(services[component]['version'], r'^\d+\.\d+\.\d+$')
+        with self.assertRaises(EOFError):
             self.connect(['storage.footprint'])(capacity={})
         with self.assertRaises(EOFError):
             self.connect(['storage.capacity'])(footprint={})
@@ -357,6 +363,11 @@ class Events(LocalDesk):
         self.cli('observe', data=json.dumps(requests['operation']['operation.receipt']).encode(), failure='StorageBlocked')
         self.assertEqual(json.loads(self.cli('observe', data=json.dumps(requests['host']['storage.stage']).encode())),
                          {'storage': {'fault': 'access', 'stage': 'request'}})
+        components = json.loads(self.cli('observe', data=json.dumps(requests['host']['host.components']).encode()))
+        self.assertEqual(components['instance'], owner)
+        self.assertEqual(components['node']['version'], components['clientVersion'])
+        self.assertEqual(components['keeper']['version'], components['clientVersion'])
+        self.assertNotIn('diagnostics', components)
 
     def test_json_tab_previews_pin_both_sides_without_applying_a_layout_or_reserving_an_operation(self):
         first = self.cli('open', '--purpose', 'private-job', '--', '/bin/cat')
@@ -781,7 +792,8 @@ os.write(1, b'\r\nclosed')
                 self.assertIn(command, ['describe', 'health', 'storage', 'journal', 'footprint', 'cache', 'pending',
                                         'projects', 'temporary', 'events', 'resources', 'memory', 'pressure', 'build-gate', 'power'])
                 flags = {'health': ('--redacted',), 'storage': ('--explain',)}
-                expected_flags = ('--capacity',) if name == 'storage.capacity' else flags.get(command, ())
+                expected_flags = {'storage.capacity': ('--capacity',), 'host.components': ('--components',)}.get(
+                    name, flags.get(command, ()))
                 self.assertEqual(tuple(options), (*expected_flags, *guard))
 
             return scoped[1:]

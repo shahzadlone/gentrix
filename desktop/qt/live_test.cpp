@@ -33393,6 +33393,20 @@ private slots:
         QCOMPARE(QApplication::clipboard()->text(), "unchanged");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".health.png", "PNG"));
+        auto *services = dialog->findChild<QLabel *>("healthComponents");
+        auto *renderer = dialog->findChild<QLabel *>("healthRenderer");
+        QVERIFY(services && renderer);
+        tabs->setCurrentWidget(services->parentWidget());
+        QTRY_VERIFY(services->isVisible() && renderer->isVisible());
+        const auto reportVersions = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        QVERIFY(renderer->text().contains(QString("Qt renderer: ") + qVersion()));
+        QVERIFY(renderer->text().contains("Desktop library: " + reportVersions["clientVersion"].toString()));
+        QVERIFY(services->text().contains("Node: " + reportVersions["nodeVersion"].toString()));
+        QVERIFY(services->text().contains("Keeper: " + reportVersions["keeperVersion"].toString()));
+        QVERIFY(services->text().contains("Local Unix socket") && services->text().count("Uptime:") == 2);
+        QVERIFY(!services->text().contains(panes[0]) && !services->text().contains("private-before"));
+        if (!capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".runtime.png", "PNG"));
         tabs->setCurrentIndex(1);
         QTRY_VERIFY(copy->isVisible());
         const auto json = preview->toPlainText();
@@ -33416,6 +33430,7 @@ private slots:
             QTest::mousePress(action, Qt::LeftButton);
             QTest::keyClick(preview, Qt::Key_F5);
             QVERIFY(!investigate->isEnabled());
+            QVERIFY(services->text().isEmpty());
             QVERIFY(!refresh->isEnabled() && !copy->isEnabled() && !save->isEnabled());
             QTRY_VERIFY(copy->isEnabled() && save->isEnabled());
             QTest::mouseRelease(action, Qt::LeftButton);
@@ -33492,6 +33507,7 @@ private slots:
         QVERIFY(!copy->isEnabled() && !save->isEnabled() && preview->toPlainText().isEmpty());
         QTRY_VERIFY2_WITH_TIMEOUT(copy->isEnabled(), qPrintable(status->text()), 3000);
         QCOMPARE(QApplication::clipboard()->text(), json);
+        QVERIFY(services->text().count("Uptime:") == 2);
         QVERIFY(preview->toPlainText().contains("unavailable"));
         QVERIFY(!measure->isEnabled() && sizes->text().contains("unknown") && !sizes->text().contains("bytes allocated"));
         QVERIFY(capacity->isEnabled() && !room->text().contains("Available bytes:"));

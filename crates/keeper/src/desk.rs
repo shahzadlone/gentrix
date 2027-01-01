@@ -842,6 +842,7 @@ mod tests {
                 instance,
                 state: Mutex::new(state),
                 feed: Arc::default(),
+                started: std::time::Instant::now(),
                 power: power::Control::default(),
                 pressure: pressure::Monitor::default(),
             },
@@ -856,6 +857,7 @@ mod tests {
             instance,
             state: Mutex::new(State::new(instance, source)),
             feed: Arc::default(),
+            started: std::time::Instant::now(),
             power: power::Control::default(),
             pressure: pressure::Monitor::default(),
         };

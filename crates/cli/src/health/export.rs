@@ -26,6 +26,9 @@ pub(super) fn report(body: &[u8]) -> Result<Diagnostics<'_>, Refusal> {
     if d.schema != 1
         || d.protocol != VERSION
         || d.client_version != env!("CARGO_PKG_VERSION")
+        || d.node_version.is_some_and(|v| !release(v))
+        || d.keeper_version
+            .is_some_and(|v| d.node_version.is_none() || !release(v))
         || serde_json::from_slice::<Value>(body).map_err(|_| Refusal::Invalid)? != json!(d)
     {
         return Err(Refusal::Invalid);

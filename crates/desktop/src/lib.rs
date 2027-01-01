@@ -13,6 +13,12 @@ use gentrix_protocol::{
 use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
+/// NUL-terminated version of the desktop library linked into this process.
+#[unsafe(no_mangle)]
+pub extern "C" fn gx_desktop_version() -> *const std::ffi::c_char {
+    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+}
+
 const GX_ABI: u32 = 18;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;

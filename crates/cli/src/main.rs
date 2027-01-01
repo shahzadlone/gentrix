@@ -162,7 +162,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix describe --schema observe [--instance BOOT KEEPER]  (live JSON Schema for local reads)\n\
   gentrix observe [--file PATH]  (one pinned request; 4096 bytes, 16384 for moveTabs and parkTabs)\n\
   gentrix observe --file PATH --pattern-stdin  (screen or recent wait; separate literal on stdin)\n\
-  gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
+  gentrix health [--redacted|--components] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix diagnostics investigate [--file FILE]  (offline; redacted JSON from stdin or one private copy; local checks and separate issue drafts)\n\
   gentrix diagnostics review DIRECTORY | diagnostics save DIRECTORY REVIEW  (offline; reviewed redacted JSON on stdin)\n\
   gentrix gents adapter [--instance BOOT KEEPER]  (private binary path, installation and controls; does not run Gents)\n\

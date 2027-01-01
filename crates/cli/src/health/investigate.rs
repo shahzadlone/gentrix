@@ -78,6 +78,23 @@ fn investigate(d: Diagnostics<'_>) -> Result<Vec<Finding>, Refusal> {
             issue,
         });
     };
+    if [d.node_version, d.keeper_version]
+        .into_iter()
+        .flatten()
+        .any(|v| v != d.client_version)
+    {
+        add(
+            "Different component versions",
+            format!(
+                "Client {} · Node {} · Keeper {}. Version differences alone do not establish a failure.",
+                d.client_version,
+                d.node_version.unwrap_or("unknown"),
+                d.keeper_version.unwrap_or("unknown")
+            ),
+            "Check negotiated capabilities on the original desk. Do not restart a keeper with running jobs to make versions match.",
+            "different reported component versions",
+        );
+    }
     if let Some(fault) = d.storage_fault {
         let stage = d.storage_stage.map_or_else(
             || "unknown".into(),

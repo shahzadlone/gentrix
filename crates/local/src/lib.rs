@@ -440,6 +440,7 @@ fn node_only(name: &str) -> bool {
 fn method(action: &Action) -> &'static str {
     match action {
         Action::Describe {} => "describe",
+        Action::Components {} => "host.components",
         Action::GentsAdapter {} => "gents.adapter",
         Action::GentsRuntime {} => "gents.runtime",
         Action::GentsList {} | Action::GentsShow(_) => "gents.read",
@@ -749,7 +750,8 @@ impl Channel {
             return Err(io::Error::other("keeper changed; restart the coordinator"));
         }
         self.accept(hello, Role::Client, instance, |name| {
-            node_only(name) || keeper.supports(name)
+            // An older keeper can omit its own build, never the node's.
+            name == "host.components" || node_only(name) || keeper.supports(name)
         })?;
         Ok(keeper)
     }
@@ -1276,6 +1278,7 @@ impl Peer {
                         | "run.pressure"
                         | "pressure.follow"
                         | "host.power"
+                        | "host.components"
                         | "build.gate"
                         | "build.track"
                         | "build.pressure"

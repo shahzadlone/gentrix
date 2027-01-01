@@ -686,6 +686,12 @@ os.write(1, b'finished')
                 self.assertNotIn(secret, result)
             return json.loads(result)['findings']
         self.assertEqual(analyze(), [])
+        mixed, = analyze(keeperVersion='42.7.3')
+        self.assertIn('Keeper 42.7.3', mixed['evidence'])
+        self.assertIn('Do not restart', mixed['check'])
+        self.assertNotIn('42.7.3', mixed['issue'])
+        legacy = {k: v for k, v in report.items() if k not in ('nodeVersion', 'keeperVersion')}
+        self.assertEqual(json.loads(self.cli('diagnostics', 'investigate', data=json.dumps(legacy).encode()))['findings'], [])
         cold = dict(checkpoint='interrupted', fallback=True, pending=2,
                     journal=dict(report['journal'], ordinaryRemaining=0),
                     interruptedOwnerLosses=dict(total=17, withoutExit=12, withoutDrain=11))
@@ -784,6 +790,12 @@ os.write(1, b'finished')
         report = json.loads(raw)
         for data in [full, b'', b'{"schema":1,' + raw[1:], raw + b'junk',
                      json.dumps(dict(report, clientVersion='private-name')).encode(),
+                     json.dumps(dict(report, keeperVersion='1.2.3+private')).encode(),
+                     json.dumps(dict(report, nodeVersion='1.02.3')).encode(),
+                     json.dumps(dict(report, keeperVersion='1.2.65536')).encode(),
+                     json.dumps(dict(report, nodeVersion='1.2.3.4')).encode(),
+                     json.dumps(dict(report, nodeUptimeSeconds='7')).encode(),
+                     json.dumps({k: v for k, v in report.items() if k != 'nodeVersion'}).encode(),
                      json.dumps(dict(report, storageStage='private-path')).encode(),
                      json.dumps(dict(report, ownerLosses=dict(report['ownerLosses'], target='private'))).encode(),
                      json.dumps(dict(report, live=dict(report['live'], command='private'))).encode(),
@@ -866,6 +878,17 @@ os.write(1, b'finished')
         pin = ('--instance', owner['boot'], owner['keeper'])
         self.assertEqual(initial['diagnostics']['checkpoint'], 'absent')
         self.assertIsNone(initial['savedUnixMs'])
+        components = json.loads(self.cli('health', '--components', *pin))
+        self.assertEqual(components['instance'], owner)
+        self.assertEqual(components['transport'], 'local_unix')
+        self.assertNotIn('diagnostics', components)
+        for name in ('keeper', 'node'):
+            service = components[name]
+            self.assertEqual(service['protocol'], components['protocol'])
+            self.assertEqual(service['version'], initial['diagnostics'][name + 'Version'])
+            self.assertGreaterEqual(int(service['uptimeSeconds']), int(initial[name + 'UptimeSeconds']))
+            self.assertNotIn(name + 'UptimeSeconds', initial['diagnostics'])
+        self.assertNotIn('transport', initial['diagnostics'])
         space = self.cli('space-new', 'private-space')
         pane = self.cli('open', '--operation', OP, '--space', space, '--purpose', 'private-purpose', '--',
                         '/bin/sh', '-c', 'echo private-output; exit 37')
@@ -902,6 +925,7 @@ os.write(1, b'finished')
         self.assertEqual(self.cli('saved'), state)
         self.restart(cold=True)
         self.cli('health', '--redacted', *pin, failure='Stale')
+        self.cli('health', '--components', *pin, failure='Stale')
         cold = json.loads(self.cli('health', '--redacted'))
         self.assertEqual((cold['programs'], cold['live']['tabs']), (0, 0))
         self.assertEqual(cold['checkpoint'], 'interrupted')
@@ -910,6 +934,7 @@ os.write(1, b'finished')
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], dict(checkpoint, observedExits=[
             dict(target=tab['root'], code=37, drained=True)]))
         stop(self.node)
+        self.cli('health', '--components', failure='cannot connect')
         self.cli('health', failure='cannot connect')
         self.cli('list', failure='cannot connect')
 
