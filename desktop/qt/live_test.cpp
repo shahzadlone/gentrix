@@ -6655,6 +6655,35 @@ private slots:
         QTRY_VERIFY(!QApplication::activeModalWidget());
     }
 
+    static void pendingActivity(QWidget *parent, const QString &doc, bool online)
+    {
+        const auto before = QApplication::clipboard()->text();
+        for (const bool tools : {false, true}) {
+            auto *button = parent->findChild<QPushButton *>(tools ? "gentsReadTools" : "gentsReadUsage");
+            QVERIFY(button && button->isVisible() && button->isEnabled());
+            QTest::keyClick(button, Qt::Key_Space);
+            auto *view = QApplication::activeModalWidget();
+            QVERIFY(view && view->objectName() == (tools ? "gentsTools" : "gentsUsage"));
+            privateGentsArguments(holdClient(qApp, "gents"), tools ? "tools" : "usage");
+            auto *source = view->findChild<QLabel *>("gentsRequestOrigin");
+            QVERIFY(source && source->text().endsWith("Document: " + doc));
+            auto *status = view->findChild<QLabel *>(tools ? "gentsToolsStatus" : "gentsUsageStatus");
+            QTRY_VERIFY_WITH_TIMEOUT(!status->text().startsWith("Checking"), 9000);
+            if (online) {
+                QVERIFY2(status->text().contains("Request: pending"), qPrintable(status->text()));
+                QVERIFY(status->text().contains(tools ? "No tool records observed" : "No calls observed"));
+            } else {
+                QVERIFY2(status->text().contains("unavailable"), qPrintable(status->text()));
+                QVERIFY(!status->text().contains("observed"));
+            }
+            QCOMPARE(view->findChild<QTreeWidget *>(tools ? "gentsToolRows" : "gentsCalls")->topLevelItemCount(), 0);
+            QVERIFY(!view->findChild<QPlainTextEdit *>("gentsMessageBody"));
+            QCOMPARE(QApplication::clipboard()->text(), before);
+            QTest::keyClick(view, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), parent);
+        }
+    }
+
     void sessionMap()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -6767,8 +6796,12 @@ private slots:
             press("mapInspect");
             QTRY_VERIFY_WITH_TIMEOUT(modal() && modal()->objectName() == "mapRequest", 9000);
             auto *card = modal();
-            QVERIFY(card->findChild<QPlainTextEdit *>("mapRequestDetails")->toPlainText().contains(panes[2]));
+            const auto key = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+            QVERIFY(card->findChild<QPlainTextEdit *>("mapRequestDetails")->toPlainText().contains(key["requestId"].toString()));
             QVERIFY(!card->findChild<QPlainTextEdit *>("gentsMessageBody") && !holdClient(qApp, "gents"));
+            if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".older-readers.png", "PNG"));
+            auto *usage = card->findChild<QPushButton *>("gentsReadUsage");
+            QTest::mousePress(usage, Qt::LeftButton);
             press("mapRequestHistory");
             auto *context = modal();
             QVERIFY(context && context->objectName() == "gentsRequests");
@@ -6778,6 +6811,10 @@ private slots:
             QVERIFY(context->findChild<QLabel *>("gentsRequestStatus")->text().contains("latest 64"));
             QTest::keyClick(context, Qt::Key_Escape);
             QTRY_COMPARE(modal(), card);
+            QTest::mouseRelease(usage, Qt::LeftButton);
+            QCOMPARE(modal(), card);
+            QVERIFY(!holdClient(qApp, "gents"));
+            pendingActivity(card, key["documentId"].toString(), true);
             press("gentsReadMessage");
             QVERIFY(modal() && modal()->objectName() == "gentsMessage");
             auto *body = modal()->findChild<QPlainTextEdit *>("gentsMessageBody");
@@ -8068,10 +8105,13 @@ private slots:
             QCOMPARE(modal()->findChild<QTreeWidget *>("gentsToolRows")->topLevelItemCount(), expected["tools"].toInt());
             QTest::keyClick(modal(), Qt::Key_Escape);
             QTRY_COMPARE(modal(), question);
+            QTest::mousePress(tools, Qt::LeftButton);
             check->click();
             QVERIFY(!tools->isVisible());
             QVERIFY(!input->isVisible() && !output->isVisible() && !usage->isVisible());
             QTRY_VERIFY_WITH_TIMEOUT(input->isVisible(), 9000);
+            QTest::mouseRelease(tools, Qt::LeftButton);
+            QCOMPARE(modal(), question);
         } else {
             QProcess issuer;
             issuer.start(panes[3], {"automation", "mailbox", "dismiss", doc, "--graphql", panes[4], "--output", "json"});
@@ -9287,6 +9327,9 @@ private slots:
             QTest::mouseRelease(context, Qt::LeftButton);
             QCOMPARE(modal(), link);
             QVERIFY2(progress->text().contains(online || limited ? "Request: pending" : "status unknown"), qPrintable(progress->text()));
+            const auto snapshot = progress->text();
+            pendingActivity(link, document, online || limited);
+            QCOMPARE(progress->text(), snapshot);
             context->click();
             auto *history = modal();
             QVERIFY(history && history->objectName() == "gentsRequests");
@@ -9453,9 +9496,13 @@ private slots:
         auto *request = card->findChild<QPlainTextEdit *>("recoveryRequestObservation");
         QVERIFY(check && check->isEnabled() && progress->text().contains("not been checked"));
         QVERIFY(show && !show->isEnabled() && checks->isHidden() && request->toPlainText().isEmpty());
+        auto *tools = dialog->findChild<QPushButton *>("gentsReadTools");
+        QTest::mousePress(tools, Qt::LeftButton);
         QTest::keyClick(check, Qt::Key_Space);
-        QVERIFY(!check->isEnabled() && !input->isEnabled() && !reply->isEnabled() && !show->isEnabled());
+        QVERIFY(!check->isEnabled() && !input->isEnabled() && !reply->isEnabled() && !show->isEnabled() && !tools->isEnabled());
         QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
+        QTest::mouseRelease(tools, Qt::LeftButton);
+        QCOMPARE(modal(), dialog);
         QVERIFY(input->isEnabled() && reply->isEnabled());
         QVERIFY(!dialog->findChild<QPlainTextEdit *>("gentsMessageBody"));
         QCOMPARE(details->toPlainText(), text);

@@ -978,8 +978,11 @@ class Gents(runtime.LocalDesk):
         before = self.cli('journal'), self.status(pane)
         sp.run([self.bin / 'gentrix-qt-test', '--linked-activity', 'limited', json.dumps(ref)],
                cwd=self.root, env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=20, check=True)
-        sp.run([self.bin / 'gentrix-qt-test', '--map-older', pane, first], cwd=self.root,
-               env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=30, check=True)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--map-older', pane, json.dumps(key)], cwd=self.root,
+               env=env, timeout=30, check=True)
         self.assertEqual((self.cli('journal'), self.status(pane)), before)
         self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
 

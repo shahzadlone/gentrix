@@ -85,8 +85,16 @@ QString noReply(const QString &selection)
 
 enum class RequestText { Input, Reply };
 
-void readText(QWidget *owner, const QJsonObject &scope, const QStringList &guard, const QString &id,
-              const QString &created, const QString &document, RequestText field)
+QLabel *requestOrigin(const QJsonObject &key)
+{
+    auto *label = new QLabel(visibleMessage("Local Gents · Session: " + key["scope"].toObject()["sessionId"].toString() +
+        "\nRequest: " + key["requestId"].toString() + " · Created: " + key["createdAt"].toString() +
+        "\nDocument: " + key["documentId"].toString()));
+    label->setObjectName("gentsRequestOrigin");
+    return label;
+}
+
+void readText(QWidget *owner, const QJsonObject &key, const QStringList &guard, RequestText field)
 {
     auto *dialog = new QDialog(owner);
     const bool reply = field == RequestText::Reply;
@@ -95,7 +103,7 @@ void readText(QWidget *owner, const QJsonObject &scope, const QStringList &guard
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->resize(760, 390);
     auto *box = new QVBoxLayout(dialog);
-    auto *origin = new QLabel("Local Gents · Session: " + scope["sessionId"].toString() + "\nRequest: " + id + " · Created: " + created);
+    auto *origin = requestOrigin(key);
     auto *status = new QLabel(reply ? "Checking the exact request and its selected output…"
                                     : "Checking the exact request and reading its private text…");
     status->setObjectName(reply ? "gentsReplyStatus" : "gentsMessageStatus");
@@ -118,9 +126,8 @@ void readText(QWidget *owner, const QJsonObject &scope, const QStringList &guard
     box->addWidget(close, 0, Qt::AlignRight);
     QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
     dialog->open();
-    const QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}, {"documentId", document}};
     const QStringList args{"gents", reply ? "reply" : "message", "--stdin"};
-    fetch(dialog, args + guard, [key, reply, origin, status, body](const QJsonObject &data) {
+    fetch(dialog, args + guard, [key, reply, status, body](const QJsonObject &data) {
         const auto lifecycle = data["lifecycle"].toString();
         if (data["key"] != key || lifecycle.isEmpty() || (!reply && !data["content"].isString())) {
             status->setText(gentsRepair(data["refused"].toString()));
@@ -135,14 +142,13 @@ void readText(QWidget *owner, const QJsonObject &scope, const QStringList &guard
         }
         const auto selection = data["selection"].toString();
         const auto message = data["message"].toObject();
-        if (data["documentId"].toString().isEmpty() || selection.isEmpty() ||
+        if (data["documentId"] != key["documentId"] || selection.isEmpty() ||
             (selection == "terminal_message" ? !message["content"].isString() || !message["partial"].isBool() ||
                 !message["recovered"].isBool() || !message["sequence"].isDouble() || !message["createdAt"].isString()
                 : !data["message"].isNull())) {
             status->setText(gentsRepair({}));
             return;
         }
-        origin->setText(origin->text() + "\nDocument: " + data["documentId"].toString());
         const auto label = selection == "terminal_message" ? QString("Selected assistant message")
             : QString("Output: ") + QString(selection).replace('_', ' ');
         const auto state = "Request: " + lifecycle + " · " + label + "\n";
@@ -157,18 +163,6 @@ void readText(QWidget *owner, const QJsonObject &scope, const QStringList &guard
             (text.isEmpty() ? " · No visible text" : ""));
         body->setPlainText(visibleMessage(text));
     }, QJsonDocument(key).toJson(QJsonDocument::Compact));
-}
-
-void bindRequestText(ButtonActivation *activation, QDialog *dialog, const QStringList &guard,
-                     const QJsonObject &entry, QPushButton *message, QPushButton *reply)
-{
-    for (auto *button : {message, reply}) {
-        button->setEnabled(true);
-        activation->bind(button, [dialog, guard, entry, input = button == message] {
-            readText(dialog, entry["scope"].toObject(), guard, entry["requestId"].toString(), entry["createdAt"].toString(),
-                     entry["documentId"].toString(), input ? RequestText::Input : RequestText::Reply);
-        });
-    }
 }
 
 QString identity(const QJsonObject &scope)
@@ -293,8 +287,7 @@ QString toolDetail(const QJsonObject &tool)
 
 enum class Activity { Usage, Tools };
 
-void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &guard, const QString &id,
-                  const QString &created, const QString &document, Activity kind)
+void showActivity(QWidget *parent, const QJsonObject &key, const QStringList &guard, Activity kind)
 {
     const bool tools = kind == Activity::Tools;
     auto *dialog = new QDialog(parent);
@@ -303,7 +296,7 @@ void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &
     dialog->setWindowTitle(tools ? "Work · Gents tool activity" : "Work · Gents request usage");
     dialog->resize(920, 585);
     auto *layout = new QVBoxLayout(dialog);
-    auto *origin = new QLabel("Session: " + scope["sessionId"].toString() + " · Request: " + id + "\nCreated: " + created);
+    auto *origin = requestOrigin(key);
     auto *status = new QLabel(tools ? "Checking the request and reading tool records…" : "Checking the request and reading call counters…");
     status->setObjectName(tools ? "gentsToolsStatus" : "gentsUsageStatus");
     for (auto *label : {origin, status}) {
@@ -343,18 +336,16 @@ void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &
     layout->addWidget(close, 0, Qt::AlignRight);
     QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
     dialog->open();
-    const QJsonObject key{{"scope", scope}, {"requestId", id}, {"createdAt", created}, {"documentId", document}};
     const QStringList args{"gents", tools ? "tools" : "usage", "--stdin"};
-    fetch(dialog, args + guard, [key, status, origin, calls, tools](const QJsonObject &data) {
+    fetch(dialog, args + guard, [key, status, calls, tools](const QJsonObject &data) {
         const auto records = data[tools ? "tools" : "calls"];
         bool valid = false;
         const auto observed = data["observedUnixMs"].toString().toLongLong(&valid);
-        if (data["key"] != key || data["documentId"].toString().isEmpty() || !valid ||
-            !data["lifecycle"].isString() || !records.isArray()) {
+        if (data["key"] != key || data["documentId"] != key["documentId"] || !valid || observed <= 0 ||
+            data["lifecycle"].toString().isEmpty() || !records.isArray()) {
             status->setText(gentsRepair(data["refused"].toString()));
             return;
         }
-        origin->setText(origin->text() + " · Document: " + data["documentId"].toString());
         const auto rows = records.toArray();
         const QStringList columns = tools
             ? QStringList{"sequence", "name", "status", "lifecycle", "awaitMode", "failureClass", "startedAt"}
@@ -379,6 +370,47 @@ void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &
         }
     }, QJsonDocument(key).toJson(QJsonDocument::Compact));
 }
+
+// Single-document readers never consult the current session selection or
+// substitute the newest request. Every kind of evidence is a separate read.
+class RequestReaders final : public QWidget {
+public:
+    RequestReaders(QDialog *dialog, const QStringList &guard, bool response = false)
+        : activation(dialog)
+    {
+        auto *bar = new QHBoxLayout(this);
+        bar->setContentsMargins(0, 0, 0, 0);
+        auto add = [&](const QString &title, const QString &name, auto field) {
+            auto *button = new QPushButton(title);
+            button->setAutoDefault(false);
+            button->setObjectName(name);
+            bar->addWidget(button);
+            activation.bind(button, [this, dialog, guard, field] {
+                if constexpr (std::is_same_v<decltype(field), RequestText>)
+                    readText(dialog, key, guard, field);
+                else
+                    showActivity(dialog, key, guard, field);
+            });
+        };
+        add(response ? "Read private response" : "Read private message", response ? "gentsWinningInput" : "gentsReadMessage", RequestText::Input);
+        add(response ? "Read assistant reply" : "Read private reply", response ? "gentsWinningOutput" : "gentsReadReply", RequestText::Reply);
+        add("Request usage…", response ? "gentsWinningUsage" : "gentsReadUsage", Activity::Usage);
+        add("Tool activity…", response ? "gentsWinningTools" : "gentsReadTools", Activity::Tools);
+        bar->addStretch();
+        setEnabled(false);
+    }
+
+    void select(const QJsonObject &entry)
+    {
+        activation.cancel();
+        key = entry;
+        setEnabled(!key.isEmpty());
+    }
+
+private:
+    ButtonActivation activation;
+    QJsonObject key;
+};
 
 // Derive spoken metadata from the current cells, not a cached selection or
 // a private message. A filtered rank is not a new issuer queue position.
@@ -678,7 +710,7 @@ public:
                 bar->addWidget(button);
                 choice.bind(button, hint, [this, kind] {
                     if (const auto *row = find->selected())
-                        showActivity(this, this->scope, guard, row->text(4), row->text(0), row->text(RequestMarks::Document), kind);
+                        showActivity(this, physicalKey(row), guard, kind);
                 });
                 return button;
             };
@@ -715,13 +747,13 @@ private:
     QJsonObject physicalKey(const QTreeWidgetItem *row) const
     {
         return {{"scope", scope}, {"requestId", row->text(4)}, {"createdAt", row->text(0)},
-                {"documentId", row->text(RequestMarks::Document)}};
+                {"documentId", row->text(queued ? 3 : RequestMarks::Document)}};
     }
 
     void showText(RequestText field)
     {
         if (const auto *row = find->selected())
-            readText(this, scope, guard, row->text(4), row->text(0), row->text(queued ? 3 : RequestMarks::Document), field);
+            readText(this, physicalKey(row), guard, field);
     }
 
     void reject() override
@@ -1822,21 +1854,7 @@ private:
         check->setToolTip("Check the same question in Gents. No answer is sent or read.");
         check->setAutoDefault(false);
         bar->addWidget(check);
-        auto *evidence = new QWidget;
-        auto *links = new QHBoxLayout(evidence);
-        links->setContentsMargins(0, 0, 0, 0);
-        auto *answer = new QPushButton("Read private response");
-        auto *reply = new QPushButton("Read assistant reply");
-        auto *usage = new QPushButton("Request usage…");
-        auto *tools = new QPushButton("Tool activity…");
-        tools->setObjectName("gentsWinningTools");
-        answer->setObjectName("gentsWinningInput");
-        reply->setObjectName("gentsWinningOutput");
-        usage->setObjectName("gentsWinningUsage");
-        for (auto *button : {answer, reply, usage, tools}) {
-            button->setAutoDefault(false);
-            links->addWidget(button);
-        }
+        auto *evidence = new RequestReaders(dialog, guard, true);
         evidence->hide();
         bar->addWidget(evidence);
         bar->addStretch();
@@ -1844,24 +1862,9 @@ private:
         bar->addWidget(close);
         box->addLayout(bar);
         const QJsonObject key{{"scope", data["scope"]}, {"item", item}, {"sourceHash", data["sourceHash"]}};
-        const auto inspect = [this, dialog, evidence, owner = data["scope"].toObject()](auto field) {
-            const auto request = evidence->property("response").toJsonObject();
-            if (request.isEmpty())
-                return;
-            const auto id = request["requestId"].toString(), created = request["createdAt"].toString();
-            const auto document = request["documentId"].toString();
-            if constexpr (std::is_same_v<decltype(field), RequestText>)
-                readText(dialog, owner, guard, id, created, document, field);
-            else
-                showActivity(dialog, owner, guard, id, created, document, field);
-        };
-        connect(answer, &QPushButton::clicked, dialog, [inspect] { inspect(RequestText::Input); });
-        connect(reply, &QPushButton::clicked, dialog, [inspect] { inspect(RequestText::Reply); });
-        connect(usage, &QPushButton::clicked, dialog, [inspect] { inspect(Activity::Usage); });
-        connect(tools, &QPushButton::clicked, dialog, [inspect] { inspect(Activity::Tools); });
         connect(check, &QPushButton::clicked, dialog, [this, dialog, check, outcome, key, evidence, origin = visit] {
             evidence->hide();
-            evidence->setProperty("response", {});
+            evidence->select({});
             outcome->setText("Checking the original question and issuer record…");
             check->setEnabled(false);
             fetch(dialog, QStringList{"gents", "question-state"} + guard,
@@ -1883,7 +1886,8 @@ private:
                            !observation["requestId"].toString().isEmpty() && !observation["documentId"].toString().isEmpty() &&
                            !observation["createdAt"].toString().isEmpty() && !observation["lifecycle"].toString().isEmpty()) {
                     resolved = true;
-                    evidence->setProperty("response", observation);
+                    evidence->select({{"scope", key["scope"]}, {"requestId", observation["requestId"]},
+                                      {"createdAt", observation["createdAt"]}, {"documentId", observation["documentId"]}});
                     evidence->show();
                     message = "Gents accepted a response · " + when + "\nRequest: " + observation["requestId"].toString() +
                         " · State: " + observation["lifecycle"].toString() + "\nDocument: " + observation["documentId"].toString();
@@ -2361,24 +2365,22 @@ bool showGentsBookmark(QWidget *parent, const QJsonObject &instance, const QJson
     auto *note = new QLabel("Snapshot only. Nothing resumed, delivered or marked read. Recent history may not include older requests.");
     note->setWordWrap(true);
     box->addWidget(note);
+    const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
+    auto *readers = new RequestReaders(dialog, guard);
+    readers->select(entry);
+    box->addWidget(readers);
     auto *bar = new QHBoxLayout;
     auto *context = new QPushButton("Show in recent history…");
     context->setObjectName("mapRequestHistory");
-    auto *message = new QPushButton("Read private message");
-    auto *reply = new QPushButton("Read private reply");
-    message->setObjectName("gentsReadMessage");
-    reply->setObjectName("gentsReadReply");
     auto *close = new QPushButton("Close");
-    for (auto *button : {context, message, reply, close}) {
+    for (auto *button : {context, close}) {
         button->setAutoDefault(false);
         bar->addWidget(button);
     }
-    bar->insertStretch(3);
+    bar->insertStretch(1);
     box->addLayout(bar);
     auto *activation = new ButtonActivation(dialog);
     activation->setParent(dialog);
-    const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
-    bindRequestText(activation, dialog, guard, entry, message, reply);
     activation->bind(context, [dialog, instance, entry] {
         new Requests(dialog, instance, entry, Requests::Linked, false);
     });
@@ -2422,16 +2424,16 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
             "Show the checked request identity, status and observation time on this card. No message or reply.", std::move(report));
         box->addWidget(onCard, 0, Qt::AlignLeft);
     }
+    const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
+    auto *readers = new RequestReaders(dialog, guard);
+    box->addWidget(readers);
     auto *bar = new QHBoxLayout;
     auto *check = new QPushButton("Check request");
     check->setObjectName("gentsCheckRequest");
     auto *context = new QPushButton("Show in history…");
     context->setObjectName("gentsLinkedContext");
     context->setToolTip("Check for this exact document in the latest 64 requests. Metadata only, no read marks.");
-    auto *message = new QPushButton("Read private message"), *reply = new QPushButton("Read private reply");
-    message->setObjectName("gentsReadMessage");
-    reply->setObjectName("gentsReadReply");
-    for (auto *button : {check, context, message, reply}) {
+    for (auto *button : {check, context}) {
         button->setAutoDefault(false);
         button->setEnabled(false);
         bar->addWidget(button);
@@ -2444,9 +2446,8 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
     QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
     dialog->open();
     close->setFocus();
-    const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
     fetch(dialog, linkCommand("linked", task, target) + guard,
-          [dialog, guard, status, details, check, message, reply, task, target, activation, context, instance, onCard](const QJsonObject &link) {
+          [dialog, guard, status, details, check, readers, task, target, activation, context, instance, onCard](const QJsonObject &link) {
         const auto entry = link["entry"].toObject();
         if (link["task"] != task || link["target"] != target || entry["scope"].toObject().isEmpty() ||
             entry["documentId"].toString().isEmpty() || entry["requestId"].toString().isEmpty() || entry["createdAt"].toString().isEmpty()) {
@@ -2464,12 +2465,15 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
         activation->bind(context, [dialog, instance, entry] {
             new Requests(dialog, instance, entry, Requests::Linked, false);
         });
-        activation->bind(check, [dialog, guard, status, check, message, reply, link, task, target, context, onCard] {
-            for (auto *button : {check, context, message, reply}) button->setEnabled(false);
+        readers->select(entry);
+        activation->bind(check, [dialog, guard, status, check, readers, link, task, target, context, onCard] {
+            readers->setEnabled(false);
+            for (auto *button : {check, context}) button->setEnabled(false);
             if (onCard) onCard->setObservation({});
             status->setText("Checking the saved request with Gents…");
-            fetch(dialog, linkCommand("link-check", task, target) + guard, [status, check, message, reply, link, context, onCard](const QJsonObject &data) {
-                for (auto *button : {check, context, message, reply}) button->setEnabled(true);
+            fetch(dialog, linkCommand("link-check", task, target) + guard, [status, check, readers, link, context, onCard](const QJsonObject &data) {
+                readers->setEnabled(true);
+                for (auto *button : {check, context}) button->setEnabled(true);
                 const auto observed = requestObservation(data["status"].toObject());
                 if (data["link"] != link || observed.isEmpty()) {
                     status->setText("Request status unknown. " + gentsRepair(data["refused"].toString()));
@@ -2480,6 +2484,5 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
                     "\nTask completion and external effects unverified.\n\n" + linkDetails(link));
             });
         });
-        bindRequestText(activation, dialog, guard, entry, message, reply);
     });
 }
