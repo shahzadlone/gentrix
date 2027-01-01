@@ -8268,6 +8268,13 @@ private slots:
         screen->setFocus();
         QTest::keyClicks(screen, "private-draft");
         QTRY_VERIFY(screen->toPlainText().contains("private-draft"));
+        auto *horizontal = qobject_cast<QSplitter *>(leaf->parentWidget());
+        auto *vertical = qobject_cast<QSplitter *>(sibling->parentWidget());
+        QVERIFY(horizontal && vertical && vertical != horizontal);
+        horizontal->setSizes({420, 750});
+        vertical->setSizes({230, 420});
+        const auto across = horizontal->sizes(), down = vertical->sizes();
+        QVERIFY(across[0] < across[1] && down[0] < down[1]);
         leaf->findChild<QAction *>("floatFromPane")->trigger();
         QTRY_COMPARE(leaf->parentWidget()->objectName(), "paneFloat");
         sibling->findChild<QAction *>("minimizePane")->trigger();
@@ -8302,6 +8309,16 @@ private slots:
             auto *tree = window->findChild<QPlainTextEdit *>("windowTree");
             QTRY_VERIFY(tree->hasFocus());
             QVERIFY(tree->toPlainText().contains(pin.pane()) && tree->toPlainText().contains("parked"));
+            QCOMPARE(tree->toPlainText().count("current pane"), 1);
+            QVERIFY(tree->textCursor().block().text().contains(pin.pane()));
+            tree->verticalScrollBar()->setValue(tree->verticalScrollBar()->maximum());
+            QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->viewport()->rect().center());
+            QVERIFY(!tree->textCursor().block().text().contains(pin.pane()));
+            auto *locate = window->findChild<QPushButton *>("windowCurrent");
+            locate->setFocus();
+            QTest::keyClick(locate, Qt::Key_Space);
+            QVERIFY(tree->hasFocus() && tree->textCursor().block().text().contains(pin.pane()));
+            QVERIFY(tree->viewport()->rect().contains(tree->cursorRect().center()));
             window->findChild<QPushButton *>("copyWindowId")->click();
             QCOMPARE(QApplication::clipboard()->text(), id);
             auto *copy = window->findChild<QPushButton *>("copyWindowMap");
@@ -8316,8 +8333,11 @@ private slots:
             const auto entries = data["tabs"].toArray();
             QCOMPARE(entries.size(), 33);
             const auto members = entries.first().toObject()["panes"].toArray();
-            QCOMPARE(members.size(), 2);
-            const auto root = members.first().toObject(), split = members.last().toObject();
+            QCOMPARE(members.size(), 3);
+            const auto root = members.first().toObject(), split = members.at(1).toObject();
+            const auto above = members.last().toObject();
+            QCOMPARE(above["anchor"].toString(), panes[2]);
+            QCOMPARE(above["side"].toString(), "above");
             QCOMPARE(root["target"].toObject(), pin.target);
             QCOMPARE(root["task"].toString(), pin.task);
             QCOMPARE(split["target"].toObject()["pane"].toString(), panes[2]);
@@ -8335,6 +8355,12 @@ private slots:
             QVERIFY(entries.at(1).toObject()["panes"].toArray().first().toObject()["view"].toObject()["controls"].isNull());
             if (reader) {
                 QCOMPARE(root["viewers"].toArray(), QJsonArray{number});
+                const auto rightWeights = split["weights"].toObject(), topWeights = above["weights"].toObject();
+                QCOMPARE(rightWeights["anchor"].toInt(), across[0]);
+                QCOMPARE(rightWeights["incoming"].toInt(), across[1]);
+                QCOMPARE(topWeights["anchor"].toInt(), down[1]);
+                QCOMPARE(topWeights["incoming"].toInt(), down[0]);
+                QVERIFY(tree->toPlainText().contains("% on this side when docked"));
                 const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
                 if (!capture.isEmpty()) QVERIFY(window->grab().save(capture + ".window-map.png", "PNG"));
                 QApplication::clipboard()->setText("unchanged");
@@ -8346,7 +8372,11 @@ private slots:
                 if (copy->isEnabled()) copy->click();
                 QVERIFY(!copy->isEnabled() && window->findChild<QLabel *>("windowReceipt")->text().contains("Nothing copied"));
                 QCOMPARE(QApplication::clipboard()->text(), "unchanged");
-            } else QVERIFY(root["viewers"].toArray().isEmpty());
+            } else {
+                QVERIFY(root["viewers"].toArray().isEmpty());
+                const auto weights = above["weights"].toObject();
+                QVERIFY(!weights.isEmpty() && qAbs(weights["anchor"].toInt() - weights["incoming"].toInt()) <= 1);
+            }
             QTest::keyClick(window, Qt::Key_Escape);
             QTRY_COMPARE(modal(), methods);
             methods->activateWindow();
@@ -8360,6 +8390,7 @@ private slots:
         };
         QJsonObject first, second;
         inspect(desk.get(), first);
+        if (QTest::currentTestFailed()) return;
         auto other = makeDesk({}, true);
         other->resize(1380, 810);
         other->show();
@@ -8433,6 +8464,7 @@ private slots:
             const auto snapshot = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
             QCOMPARE(snapshot["selectedSpace"].toString(), panes[2]);
             QVERIFY(snapshot["selectedTab"].isNull());
+            QVERIFY(window->findChild<QPlainTextEdit *>("windowTree")->textCursor().block().text().contains(panes[2]));
             QTest::keyClick(window, Qt::Key_Escape);
             dialog->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(dialog));

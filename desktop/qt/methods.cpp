@@ -40,19 +40,22 @@ void discoverMethods(QWidget *parent, const QJsonObject &instance, const Ticket 
 }
 
 namespace {
-QString mapSummary(const QJsonObject &data)
+QString mapSummary(const QJsonObject &data, int &current)
 {
     QString text;
     const auto tabs = data["tabs"].toArray();
     for (const auto &space : data["spaces"].toArray()) {
+        if (space == data["selectedSpace"]) current = text.size();
         text += "Space " + space.toString() + (space == data["selectedSpace"] ? " · selected\n" : "\n");
         bool empty = true;
         for (const auto &v : tabs) {
             const auto tab = v.toObject();
             if (tab["space"] != space) continue;
             empty = false;
+            const bool selected = tab["id"] == data["selectedTab"];
+            if (selected) current = text.size();
             text += "  Tab " + tab["id"].toString() + " · rev " + tab["revision"].toString();
-            if (tab["id"] == data["selectedTab"]) text += " · selected";
+            if (selected) text += " · selected";
             const auto page = tab["view"].toObject();
             if (tab["parked"].toBool()) text += " · parked";
             else if (page.isEmpty()) text += " · no current view";
@@ -62,8 +65,19 @@ QString mapSummary(const QJsonObject &data)
             for (const auto &member : tab["panes"].toArray()) {
                 const auto pane = member.toObject(), view = pane["view"].toObject();
                 const auto id = pane["target"].toObject()["pane"].toString();
-                text += "    Pane " + id + (id == page["selectedPane"].toString() ? " · selected\n" : "\n");
-                if (pane.contains("anchor")) text += "      " + pane["side"].toString() + " of " + pane["anchor"].toString() + '\n';
+                const bool here = selected && id == page["selectedPane"].toString();
+                if (here) current = text.size();
+                text += "    Pane " + id + (here ? " · current pane\n" : "\n");
+                if (pane.contains("anchor")) {
+                    text += "      " + pane["side"].toString() + " of " + pane["anchor"].toString();
+                    const auto weights = pane["weights"].toObject();
+                    if (!weights.isEmpty()) {
+                        const auto incoming = weights["incoming"].toInt();
+                        const int share = qRound(100.0 * incoming / (weights["anchor"].toInt() + incoming));
+                        text += QString(" · %1% on this side when docked").arg(share);
+                    }
+                    text += '\n';
+                }
                 text += "      task:" + pane["task"].toString() + '\n';
                 if (!view.isEmpty()) {
                     QStringList state{view["floating"].toBool() ? "Floating" : "Tiled"};
@@ -113,8 +127,10 @@ public:
                                 "Selection is not keyboard focus. A writer in this window does not grant anyone else input.");
         note->setWordWrap(true);
         box->addWidget(note);
-        auto *summary = new QPlainTextEdit(mapSummary(data));
+        int current = 0;
+        auto *summary = new QPlainTextEdit(mapSummary(data, current));
         summary->setReadOnly(true);
+        summary->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
         summary->setTabChangesFocus(true);
         summary->setObjectName("windowTree");
         summary->setAccessibleName("Spaces, tabs, panes and controls in this window at inspection");
@@ -125,16 +141,27 @@ public:
         box->addWidget(status);
         auto *buttons = new QHBoxLayout;
         box->addLayout(buttons);
+        auto *locate = new QPushButton("Current place");
+        locate->setObjectName("windowCurrent");
+        locate->setToolTip("Return to the current pane or empty space in this snapshot without switching tabs");
         auto *copyId = new QPushButton("Copy window ID");
         copyId->setObjectName("copyWindowId");
         auto *copyMap = new QPushButton("Copy window JSON");
         copyMap->setObjectName("copyWindowMap");
         auto *close = new QPushButton("Close");
-        for (auto *button : {copyId, copyMap, close}) {
+        for (auto *button : {locate, copyId, copyMap, close}) {
             button->setAutoDefault(false);
             buttons->addWidget(button);
         }
-        buttons->insertStretch(2, 1);
+        buttons->insertStretch(3, 1);
+        const auto returnToPlace = [summary, current] {
+            auto cursor = summary->textCursor();
+            cursor.setPosition(current);
+            summary->setTextCursor(cursor);
+            summary->setFocus();
+            summary->centerCursor();
+        };
+        activation.bind(locate, returnToPlace);
         const auto report = [status](const QString &text) {
             status->setText(text);
             announce(status, text);
@@ -153,7 +180,7 @@ public:
         });
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         open();
-        summary->setFocus();
+        returnToPlace();
     }
 private:
     ButtonActivation activation{this};

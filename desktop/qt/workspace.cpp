@@ -356,6 +356,17 @@ public:
         return local;
     }
 
+    QJsonValue dividerWeights(const QJsonObject &branch, int index) const
+    {
+        auto *split = dividers.value(forkId(branch, index));
+        // Hidden widgets can still be at Qt's provisional minimum. Never
+        // present those values as the reader's chosen split proportions.
+        if (!split || (!split->isVisible() && !savedSizes.contains(split))) return QJsonValue::Null;
+        const auto sizes = logicalSizes(split);
+        if (sizes.size() != 2 || sizes[0] <= 0 || sizes[1] <= 0) return QJsonValue::Null;
+        return QJsonObject{{"anchor", sizes[0]}, {"incoming", sizes[1]}};
+    }
+
     QJsonObject tabProjection() const
     {
         return {{"zoomed", explicitZoom}, {"compact", compact}, {"selectedPane", current}};
@@ -2297,6 +2308,7 @@ private:
                     member["anchor"] = split["anchor"];
                     member["side"] = split["side"];
                     member["fork"] = split["fork"];
+                    member["weights"] = page ? page->dividerWeights(split, members.size() - 1) : QJsonValue::Null;
                 }
                 members.append(member);
             };

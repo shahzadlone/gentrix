@@ -2896,6 +2896,7 @@ with open('typed', 'wb', buffering=0) as record:
     def test_window_inspection_separates_local_placements_and_never_wakes_cold_terminals(self):
         root = self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
         split = self.cli('split', root, 'right', '1', '--', '/bin/cat')
+        self.cli('split', split, 'above', '2', '--', '/bin/cat')
         cold = [self.cli('open', '--', '/bin/cat') for _ in range(31)]
         space = self.cli('space-new', 'private-other')
         parked = self.cli('open', '--space', space, '--', '/bin/cat')
