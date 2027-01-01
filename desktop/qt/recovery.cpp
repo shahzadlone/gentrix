@@ -1039,7 +1039,9 @@ public:
         setObjectName("recoveryDialog");
         const SavedObservations factsAtSave(checkpoint);
         const auto layout = checkpoint["layout"].toObject();
-        const bool interrupted = factsAtSave.interrupted(layout);
+        populate(layout, factsAtSave);
+        indexReview(factsAtSave);
+        const bool interrupted = !review[All].isEmpty();
         setWindowTitle(checkpoint["earlier"].toBool() ? "Earlier layout · Local · Read only" :
                        interrupted ? "Interrupted layout · Local · Read only" : "Saved layout · Local · Read only");
         resize(890, 590);
@@ -1062,6 +1064,7 @@ public:
         boundary->setObjectName("recoveryBoundary");
         boundary->setWordWrap(true);
         box->addWidget(boundary);
+        if (interrupted) addReviewBar(box);
         auto *body = new QHBoxLayout;
         rows->setObjectName("recoveryTree");
         rows->setAccessibleName("Saved spaces, tabs, panes and removal records");
@@ -1130,7 +1133,6 @@ public:
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         choice.bind(copy, hint, [this] { QApplication::clipboard()->setText("task:" + selected->task); });
-        populate(layout, factsAtSave);
         rows->expandAll();
         connect(rows, &QTreeWidget::currentItemChanged, this, &Recovery::describe);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Recovery::describe);
@@ -1174,11 +1176,88 @@ public:
     }
 
 private:
+    enum Group { All, SignalExit, OwnerLost, Memory, Request, Missing, Undrained, GroupCount };
+    QList<Evidence *> review[GroupCount];
+    QComboBox *reason = nullptr;
+
+    void indexReview(const SavedObservations &facts)
+    {
+        // Use the actual tree order, including collapsed branches. Removed
+        // panes and retired tabs are historical records, not placements.
+        for (QTreeWidgetItemIterator it(rows, QTreeWidgetItemIterator::NoChildren); *it; ++it) {
+            auto *item = static_cast<Evidence *>(*it);
+            if (item->tab.isEmpty() || item->target.isEmpty() || facts.settled(item->tab, item->target)) continue;
+            review[All].append(item);
+            if (!item->later.isEmpty()) review[Request].append(item);
+            if (!item->loss.isEmpty()) review[OwnerLost].append(item);
+            if (item->observed.value("code").toInteger() < 0) review[SignalExit].append(item);
+            if (!item->observed.value("workloadOom").toObject().isEmpty() ||
+                !item->loss.value("ownerLoss").toObject().value("ownerOom").toObject().isEmpty()) review[Memory].append(item);
+            if (item->observed.isEmpty()) {
+                if (item->loss.isEmpty() && item->later.isEmpty()) review[Missing].append(item);
+            } else if (!item->observed.value("drained").toBool()) review[Undrained].append(item);
+        }
+    }
+
+    void addReviewBar(QVBoxLayout *box)
+    {
+        auto *bar = new QHBoxLayout;
+        auto *label = new QLabel("Find saved pane");
+        bar->addWidget(label);
+        reason = new QComboBox;
+        reason->setObjectName("recoveryReason");
+        label->setBuddy(reason);
+        reason->setAccessibleName("Saved panes needing review");
+        const QString detail = "Counts can overlap. Memory reports describe a scope, not a confirmed victim. F3 next · Shift+F3 previous in the tree.";
+        reason->setAccessibleDescription(detail);
+        reason->setToolTip(detail);
+        auto group = [this](Group kind, const QString &name) {
+            if (!review[kind].isEmpty()) reason->addItem(name + " · " + QString::number(review[kind].size()), int(kind));
+        };
+        group(All, "Needs review");
+        group(SignalExit, "Signal exit");
+        group(OwnerLost, "Terminal owner unavailable");
+        group(Memory, "Memory reports");
+        group(Request, "Stop or missing receipt");
+        group(Missing, "No outcome recorded");
+        group(Undrained, "Exit without confirmed drain");
+        connect(reason, &QComboBox::currentIndexChanged, &activation, &ButtonActivation::cancel);
+        bar->addWidget(reason, 1);
+        for (int direction : {-1, 1}) {
+            auto *button = new QPushButton(direction < 0 ? "Previous" : "Next");
+            button->setObjectName(direction < 0 ? "recoveryPrevious" : "recoveryNext");
+            button->setAutoDefault(false);
+            button->setToolTip(direction < 0 ? "Previous matching pane · Shift+F3" : "Next matching pane · F3");
+            bar->addWidget(button);
+            activation.bind(button, [this, direction] { step(direction); });
+        }
+        box->addLayout(bar);
+    }
+
+    void step(int direction)
+    {
+        activation.cancel();
+        const auto &matches = review[reason->currentData().toInt()];
+        const auto current = matches.indexOf(selected);
+        const auto next = current < 0 ? (direction < 0 ? matches.size() - 1 : 0) :
+            (current + direction + matches.size()) % matches.size();
+        auto *item = matches.at(next);
+        item->parent()->parent()->setExpanded(true);
+        item->parent()->setExpanded(true);
+        rows->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect);
+        rows->scrollToItem(item, QAbstractItemView::EnsureVisible);
+        rows->setFocus();
+    }
+
     bool eventFilter(QObject *object, QEvent *event) override
     {
         if (activation.filter(object, event)) return true;
         if (event->type() != QEvent::KeyPress || activation.composing()) return false;
         const auto &key = *static_cast<QKeyEvent *>(event);
+        if (reason && key.key() == Qt::Key_F3 && !(key.modifiers() & ~Qt::ShiftModifier) && !layoutCommit(key)) {
+            if (!key.isAutoRepeat()) step(key.modifiers() == Qt::ShiftModifier ? -1 : 1);
+            return true;
+        }
         if (!key.matches(QKeySequence::Copy) || layoutCommit(key)) return false;
         // Even a group or a deselected cursor must not fall through to
         // Qt's default copy of the tree cell (which can be a private name).
