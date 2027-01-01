@@ -16,7 +16,6 @@ pub(super) fn progress(
             after,
             millis,
         },
-        false,
     )? {
         Outcome::Output(p) if p.target == target => Ok(p),
         _ => Err(invalid()),
@@ -35,18 +34,44 @@ fn resume(target: Target, parsed: u64) -> String {
     )
 }
 
-fn report(p: OutputProgress, after: Option<u64>) {
-    println!(
-        "{}",
-        serde_json::json!({
-            "target":p.target, "resume":resume(p.target, p.parsed.0), "parsed":p.parsed,
-            "newBytes":after.map(|n| Revision(p.parsed.0 - n)), "eof":p.eof
-        })
-    );
+fn counters(p: OutputProgress, after: Option<u64>) -> serde_json::Value {
+    serde_json::json!({
+        "target":p.target, "resume":resume(p.target, p.parsed.0), "parsed":p.parsed,
+        "newBytes":after.map(|n| Revision(p.parsed.0 - n)), "eof":p.eof
+    })
 }
 
 pub fn cursor(client: &mut Client, target: Target) -> io::Result<()> {
-    report(progress(client, target, None, 0)?, None);
+    println!("{}", counters(progress(client, target, None, 0)?, None));
+    Ok(())
+}
+
+fn finish(
+    mut cut: serde_json::Value,
+    observe: bool,
+    until: &str,
+    matched: bool,
+    eof: bool,
+) -> io::Result<()> {
+    if observe {
+        cut["until"] = until.into();
+        cut["observed"] = matched.into();
+        cut["outcome"] = (if matched {
+            "match"
+        } else if eof {
+            "eof"
+        } else {
+            "deadline"
+        })
+        .into();
+    } else if !matched {
+        return Err(if eof {
+            io::Error::other("end of output without a match")
+        } else {
+            io::ErrorKind::TimedOut.into()
+        });
+    }
+    println!("{cut}");
     Ok(())
 }
 
@@ -64,17 +89,11 @@ fn advance(
             OutputMark::Frame(n) => (p.frame, n),
             OutputMark::Parsed(n) => (p.parsed, n),
         };
-        if now > then {
-            return Ok(p);
-        }
         if now < then {
-            return Err(io::Error::other("Gap"));
+            return Err(io::Error::other(gentrix_client::Refused(Refusal::Gap)));
         }
-        if p.eof {
-            return Err(io::Error::other("end of output without a match"));
-        }
-        if millis == 0 || Instant::now() >= deadline {
-            return Err(io::ErrorKind::TimedOut.into());
+        if now > then || p.eof || millis == 0 || Instant::now() >= deadline {
+            return Ok(p);
         }
     }
 }
@@ -166,19 +185,35 @@ pub(super) fn recent(
     }
 }
 
-pub fn wait(client: &mut Client, target: Target, seconds: &str, args: &[String]) -> io::Result<()> {
+pub fn wait(
+    client: &mut Client,
+    target: Target,
+    seconds: &str,
+    args: &[String],
+    observe: bool,
+) -> io::Result<()> {
     let deadline =
         Instant::now() + Duration::from_secs(seconds.parse::<u32>().map_err(|_| invalid())?.into());
     let (count, text, options) = match args {
-        [flag, cursor, rest @ ..] if flag == "--after" && pinned(target, rest)?.is_empty() => {
+        [flag, cursor, rest @ ..]
+            if flag == "--after" && check_pin(target, rest, observe)?.is_empty() =>
+        {
             let (_, value) = cursor.rsplit_once(':').ok_or_else(invalid)?;
             let n = value.parse::<u64>().map_err(|_| invalid())?;
             if *cursor != resume(target, n) {
+                if observe {
+                    report_refusal(Refusal::Stale);
+                }
                 return Err(io::Error::other("Stale or invalid output cursor"));
             }
             let p = advance(client, target, OutputMark::Parsed(Revision(n)), deadline)?;
-            report(p, Some(n));
-            return Ok(());
+            return finish(
+                counters(p, Some(n)),
+                observe,
+                "bytes",
+                p.parsed.0 > n,
+                p.eof,
+            );
         }
         [flag, text, rest @ ..] if flag == "--screen" => (0, text, rest),
         [flag, rows, text, rest @ ..] if flag == "--recent" => {
@@ -202,7 +237,7 @@ pub fn wait(client: &mut Client, target: Target, seconds: &str, args: &[String])
         partial: String::new(),
     };
     // Consume the literal first: "--target" is also valid screen text.
-    for option in pinned(target, options)? {
+    for option in check_pin(target, options, observe)? {
         match option.as_str() {
             "--physical" if !pattern.physical => pattern.physical = true,
             "--line" if !pattern.line => pattern.line = true,
@@ -213,35 +248,39 @@ pub fn wait(client: &mut Client, target: Target, seconds: &str, args: &[String])
     let mut existing = true;
     loop {
         let (history, gap) = recent(client, &grid, count)
-            .map_err(|reason| io::Error::other(format!("{reason:?}")))?;
+            .map_err(|reason| io::Error::other(gentrix_client::Refused(reason)))?;
         let mut rows = history
             .iter()
             .map(|r| (&r.text, r.wrapped))
             .chain(grid.rows.iter().map(|r| (&r.text, r.wrapped)));
-        if rows.any(|(text, wrapped)| pattern.row(text, wrapped))
-            || pattern.matches(&pattern.partial)
-        {
-            println!(
-                "{}",
-                serde_json::json!({
-                    "target":target, "frame":grid.frame, "resume":resume(target, grid.parsed.0),
-                    "existing":existing, "alternate":grid.modes.alternate, "historyRows":history.len(),
-                    "historyGap":gap, "physical":pattern.physical, "line":pattern.line
-                })
-            );
-            return Ok(());
+        let matched = rows.any(|(text, wrapped)| pattern.row(text, wrapped))
+            || pattern.matches(&pattern.partial);
+        let mut ended = false;
+        if !matched {
+            pattern.partial.clear();
+            let p = advance(client, target, OutputMark::Frame(grid.frame), deadline)?;
+            if p.frame > grid.frame && Instant::now() < deadline {
+                grid = client
+                    .viewport(target, Some(&grid))?
+                    .filter(|g| g.frame >= p.frame)
+                    .ok_or_else(invalid)?;
+                existing = false;
+                continue;
+            }
+            // Never claim EOF without checking the final frame. If the
+            // deadline won, report only the last fully searched cut.
+            ended = p.frame == grid.frame && p.eof;
         }
-        pattern.partial.clear();
-        let p = advance(client, target, OutputMark::Frame(grid.frame), deadline)?;
-        if Instant::now() >= deadline {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        // Progress already established a later frame. Use the damage stream
-        // rather than copying the entire screen on every change.
-        grid = client
-            .viewport(target, Some(&grid))?
-            .filter(|g| g.frame >= p.frame)
-            .ok_or_else(invalid)?;
-        existing = false;
+        return finish(
+            serde_json::json!({
+                "target":target, "frame":grid.frame, "resume":resume(target, grid.parsed.0),
+                "existing":matched && existing, "alternate":grid.modes.alternate, "historyRows":history.len(),
+                "historyGap":gap, "physical":pattern.physical, "line":pattern.line
+            }),
+            observe,
+            if count == 0 { "screen" } else { "recent" },
+            matched,
+            ended,
+        );
     }
 }

@@ -39,7 +39,13 @@ public:
         condition->addItem("Leader exits and output drains", "drain");
         condition->addItem("Pane is removed or its tab ends", "pane");
         condition->addItem("Original tab ends", "tab");
+        condition->addItem("New output since a mark", "bytes");
         form->addRow("&Wait until", condition);
+        mark->setObjectName("waitMark");
+        mark->setAutoDefault(false);
+        mark->setToolTip("Read only the current output counter. A new mark replaces the previous baseline.");
+        form->addRow(mark);
+        activation.bind(mark, [this] { begin(true); });
         seconds->setObjectName("waitSeconds");
         seconds->setRange(0, 86400);
         seconds->setSuffix(" s");
@@ -54,7 +60,6 @@ public:
         result->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
         box->addWidget(result);
         auto *bar = new QHBoxLayout;
-        auto *copy = new QPushButton("Copy command");
         copy->setObjectName("waitCopy");
         auto *close = new QPushButton("Close");
         start->setObjectName("waitStart");
@@ -92,7 +97,13 @@ private:
         activation.cancel();
         start->setText(seconds->value() ? "Start wait" : "Check now");
         const auto until = condition->currentData().toString();
-        if (until == "exit")
+        mark->setVisible(until == "bytes");
+        start->setEnabled(until != "bytes" || !cursor.isEmpty());
+        copy->setEnabled(start->isEnabled());
+        if (until == "bytes") {
+            const QString from = cursor.isEmpty() ? "Mark the current output counter first." : "Since byte " + QString::number(baseline) + ". Checks keep this mark.";
+            explanation->setText(from + " Counts echo and invisible controls, not resizes. New bytes don’t prove readiness or success.");
+        } else if (until == "exit")
             explanation->setText("Check the original leader. Descendants may still be writing after it exits.");
         else if (until == "drain")
             explanation->setText("Check the original leader and terminal output. Drained output does not mean the pane was removed.");
@@ -103,7 +114,7 @@ private:
         result->setText("Read-only. Cancelling or closing stops only this wait.");
     }
 
-    QStringList arguments() const
+    QStringList arguments(bool marking = false) const
     {
         const auto until = condition->currentData().toString();
         const auto limit = QString::number(seconds->value());
@@ -111,18 +122,29 @@ private:
         if (until == "tab") {
             args << "wait-close" << "--observe" << ticket.tab << limit;
         } else {
-            if (until == "pane") args << "wait-close" << "--observe" << "--pane";
+            if (marking) args << "output-cursor";
+            else if (until == "bytes") args << "wait-output" << "--observe";
+            else if (until == "pane") args << "wait-close" << "--observe" << "--pane";
             else args << "wait" << "--observe";
-            args << "task:" + ticket.task << limit;
-            if (until == "exit") args << "--exit";
+            args << "task:" + ticket.task;
+            if (!marking) {
+                args << limit;
+                if (until == "exit") args << "--exit";
+                if (until == "bytes") args << "--after" << cursor;
+            }
             args << "--target" << QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact));
         }
         args << "--instance" << owner["boot"].toString() << owner["keeper"].toString();
         return args;
     }
 
-    void begin()
+    void begin(bool marking = false)
     {
+        if (marking) {
+            cursor.clear();
+            preview();
+        }
+        mark->setEnabled(false);
         request = new QObject(this);
         stop->setEnabled(true);
         if (start->hasFocus()) stop->setFocus();
@@ -132,10 +154,16 @@ private:
         result->setText("Checking… Cancelling or closing stops only this wait.");
         // The child owns the actual deadline. A stalled transport is not
         // evidence that the condition was still pending at that deadline.
-        guard.start(seconds->value() * 1000 + 8000);
-        fetch(request, arguments(), [this](const QJsonObject &data) {
+        guard.start((marking ? 0 : seconds->value() * 1000) + 8000);
+        fetch(request, arguments(marking), [this, marking](const QJsonObject &data) {
             std::exchange(request, nullptr)->deleteLater();
-            finish(observation(data));
+            if (marking && data["target"] == ticket.target && data["eof"].isBool() && verifiedCounter(data)) {
+                baseline = data["parsed"].toString().toULongLong();
+                cursor = data["resume"].toString();
+                finish(data["eof"].toBool() ? "Marked after output closed. No more bytes expected." : "Output marked. No text read.");
+            } else {
+                finish(observation(data));
+            }
         }, {}, FetchLifetime::Subscription);
     }
 
@@ -151,7 +179,8 @@ private:
         activation.cancel();
         condition->setEnabled(true);
         seconds->setEnabled(true);
-        start->setEnabled(true);
+        mark->setEnabled(true);
+        preview();
         // Do not turn a held cancellation into another wait on release.
         if (stop->hasFocus()) condition->setFocus();
         stop->setEnabled(false);
@@ -159,12 +188,24 @@ private:
         announce(result, message);
     }
 
+    bool verifiedCounter(const QJsonObject &data) const
+    {
+        bool ok;
+        const auto parsed = data["parsed"].toString();
+        const auto value = parsed.toULongLong(&ok);
+        if (!ok || parsed != QString::number(value)) return false;
+        // The cursor can become part of a copied shell command. Accept only
+        // the canonical counter for this exact terminal, never guest text.
+        return data["resume"] == QStringList{owner["boot"].toString(), owner["keeper"].toString(), ticket.pane(),
+            ticket.target["occupant"].toString(), ticket.target["run"].toString(), ticket.target["attempt"].toString(), parsed}.join(':');
+    }
+
     QString observation(const QJsonObject &data) const
     {
         if (data["refused"] == "stale") return "Keeper changed or the original target no longer matches. Reopen Activity to choose a new target.";
         if (data["refused"] == "offline") return "Terminal unavailable. This check cannot confirm exit or drained output. Check Activity for the last observations.";
         if (data["refused"] == "unsupported") return "This keeper does not support the selected wait. No completion inferred.";
-        if (data["refused"] == "gap") return "Gap in activity. Closure could not be verified. Check again for a fresh snapshot.";
+        if (data["refused"] == "gap") return condition->currentData() == "bytes" ? "Output counter gap. Check the original task before making a new mark." : "Gap in activity. Closure could not be verified. Check again for a fresh snapshot.";
         const QString unknown = "Could not verify the original target or result. No completion inferred. Refresh Activity.";
         const auto until = condition->currentData().toString();
         if (until == "tab" && data["refused"] == "retired")
@@ -177,6 +218,15 @@ private:
         const bool observed = data["observed"].toBool();
         const QString pending = seconds->value() ? "Time limit reached. Condition not observed." : "Not observed at this check.";
         if (until != "tab" && data["target"] != ticket.target) return unknown;
+        if (until == "bytes") {
+            if (!verifiedCounter(data) || !data["eof"].isBool() || cursor.isEmpty()) return unknown;
+            const auto parsed = data["parsed"].toString().toULongLong();
+            const bool eof = data["eof"].toBool();
+            if (parsed < baseline || data["newBytes"] != QString::number(parsed - baseline) || observed != (parsed > baseline) ||
+                data["outcome"] != (observed ? "match" : eof ? "eof" : "deadline")) return unknown;
+            if (!observed) return eof ? "Output closed without new bytes. This does not establish leader exit." : pending;
+            return QString("%1 new bytes since the mark.").arg(parsed - baseline) + (eof ? " Output closed." : " Output still open.");
+        }
         if (until == "pane" || until == "tab") {
             const auto tab = data["tab"].toString();
             const auto op = data["operation"].toString();
@@ -201,6 +251,9 @@ private:
     QSpinBox *seconds = new QSpinBox;
     QLabel *explanation = new QLabel, *result = new QLabel;
     QPushButton *start = new QPushButton, *stop = new QPushButton("Cancel wait");
+    QPushButton *copy = new QPushButton("Copy command"), *mark = new QPushButton("Mark output");
+    QString cursor;
+    quint64 baseline = 0;
     ButtonActivation activation{this};
     QTimer guard;
     QObject *request = nullptr;

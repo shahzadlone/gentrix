@@ -349,7 +349,11 @@ gentrix wait-output PANE 0 --recent 32 'build complete' --line
 
 Use `resume` from a cursor or match as `CURSOR`. `--after` counts newly parsed PTY bytes, including invisible controls and local echo, not resizes or previously displayed text. Cursors belong to one exact occupant and survive a node restart, not keeper replacement. End of output without a match, timeout, a gap and connection failure are not success. None stops the job.
 
-Append `--target JSON` to any `wait-output` command to require the original occupant before checking for a match. A pattern such as `--target` is still literal text in the pattern position.
+Append `--target JSON` to require the original occupant. Both `output-cursor` and `wait-output` also accept `--instance BOOT KEEPER` at the end. A pattern such as `--target` or `--instance` is still literal text in the pattern position.
+
+Use `gentrix wait-output --observe task:ID SECONDS` with any of the same conditions to distinguish `outcome` values `match`, `deadline` and `eof`. Check `observed`, not the exit code: it is true only on a match. `until` is `bytes`, `screen` or `recent`. New bytes can arrive together with EOF. A text result describes the last frame actually checked, not unseen output or the search text. Missing targets, stale pins, gaps, lost owners and transport failures remain errors. Without `--observe`, a deadline or EOF without a match is still an error.
+
+In **Activity → Wait… → New output since a mark**, choose **Mark output** to take a byte counter without opening terminal text. Check now or wait for a change. Checks and moves keep the original mark until you replace it or close the window. **Copy command** includes the exact cursor, task, target and keeper. It does not request control or copy a pattern.
 
 `--screen` checks the current grid and subsequent observed frames. `--recent N` also includes up to N preceding history rows (1–64), pinned to the same frame. `historyGap` reports earlier loss; it is null when history was not searched, including on an alternate screen. Matches are case-sensitive literal text within a line. Soft wraps join unless you add `--physical`; `--line` requires the whole line within the selected scope. `existing` means the first observed cut matched. Fast redraws can skip transient text. A match is not a readiness or completion receipt.
 

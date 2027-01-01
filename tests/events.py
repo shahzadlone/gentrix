@@ -354,6 +354,67 @@ os.write(1, b'closed')
         self.cli('wait-output', pane, '5', '--screen', 'absent', failure='end of output')
         self.assertTrue(json.loads(self.cli('wait-output', pane, '0', '--screen', 'closed'))['existing'])
 
+    def test_observed_output_separates_deadline_final_match_quiet_eof_and_refusals(self):
+        pane = self.cli('open', '--grid', '22x2', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'--instance\r\n--target\r\nsecret-before')
+assert os.read(0, 1) == b'a'
+os.write(1, b'\r\nsecret-last')
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'secret-before')
+        addr = json.loads(self.cli('address', pane))
+        task = 'task:' + addr['task']
+        target = addr['target']
+        guard = ['--instance', target['instance']['boot'], target['instance']['keeper']]
+        pin = ['--target', json.dumps(target), *guard]
+        before = self.status(pane)['grants']
+        cursor = json.loads(self.cli('output-cursor', task, *pin))
+        def check(until, outcome, *condition, seconds='0'):
+            result = json.loads(self.cli('wait-output', '--observe', task, seconds, *condition, *pin))
+            self.assertEqual((result['target'], result['until'], result['outcome'], result['observed']),
+                             (target, until, outcome, outcome == 'match'))
+            for secret in ['secret-', 'grants', 'pid', 'writer', 'no-such-text']:
+                self.assertNotIn(secret, str(result))
+            return result
+        mark = cursor['resume']
+        now = check('bytes', 'deadline', '--after', mark)
+        self.assertEqual((now['resume'], now['newBytes'], now['eof']), (mark, '0', False))
+        self.assertTrue(check('screen', 'match', '--screen', 'secret-before', '--line')['existing'])
+        self.assertEqual(check('recent', 'deadline', '--recent', '64', 'no-such-text')['historyRows'], 1)
+        self.assertTrue(check('recent', 'match', '--recent', '1', '--instance', '--line')['existing'])
+        for args in [('--recent', '1', '--instance', '--physical', '--line'), ('--screen', '--target', '--line', '--physical')]:
+            result = json.loads(self.cli('wait-output', '--observe', pane, '0', *args))
+            self.assertTrue(result['observed'])
+        self.assertEqual(check('screen', 'deadline', '--screen', '--instance', '--physical', '--line')['resume'], mark)
+        self.assertEqual(check('screen', 'deadline', '--screen', 'no-such-text', seconds='1')['resume'], mark)
+        self.assertEqual(self.status(pane)['grants'], before)
+        self.cli('resize', pane, '40', '4')
+        resized = self.status(pane)['grants']
+        self.assertEqual(resized['writer'], before['writer'])
+        self.assertEqual(check('bytes', 'deadline', '--after', mark)['parsed'], cursor['parsed'])
+        for selector, suffix, reason in [
+            ('task:' + 'e'*32, ['--screen', 'secret-before', *guard], 'Missing'),
+            (task, ['--screen', 'secret-before', '--target', json.dumps(dict(target, occupant='2')), *guard], 'Stale'),
+            (task, ['--after', mark, *guard[:-1], 'd'*32], 'Stale'),
+            (task, ['--after', mark.rsplit(':', 1)[0] + ':9999999'], 'Gap'),
+            (task, ['--after', mark.replace(pane, 'a'*32)], 'Stale'),
+        ]:
+            refused = self.cli('wait-output', '--observe', selector, '0', *suffix, failure=reason)
+            self.assertEqual(json.loads(refused), {'refused': reason.lower()})
+        self.assertEqual(self.status(pane)['grants'], resized)
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.cli('send', pane, data=b'a')
+        self.cli('wait', pane, '3')
+        final = check('bytes', 'match', '--after', mark)
+        self.assertTrue(final['eof'])
+        self.assertEqual(int(final['newBytes']), len(b'\r\nsecret-last'))
+        self.assertTrue(check('screen', 'match', '--screen', 'secret-last')['existing'])
+        self.assertEqual(check('bytes', 'eof', '--after', final['resume'], seconds='3')['newBytes'], '0')
+        self.assertEqual(check('screen', 'eof', '--screen', 'no-such-text', seconds='3')['resume'], final['resume'])
+        self.assertFalse(check('recent', 'eof', '--recent', '64', 'no-such-text')['existing'])
+
     def test_output_pin_does_not_consume_literal_option_text(self):
         pane = self.cli('open', '--grid', '20x2', '--', '/bin/printf', '--target\na\nb')
         target = json.loads(self.cli('wait', pane, '3'))['target']
@@ -506,6 +567,9 @@ assert os.read(0, 1) == b'q'
         self.cli('send', pane, data=b'g')
         self.cli('wait-output', pane, '3', '--screen', 'alt-only')
         alt = match('--recent', '64', 'alt-only')
+        observed = json.loads(self.cli('wait-output', '--observe', pane, '0', '--recent', '64', 'old'))
+        self.assertEqual((observed['observed'], observed['outcome'], observed['alternate'], observed['historyGap']),
+                         (False, 'deadline', True, None))
         self.assertTrue(alt['alternate'])
         self.assertIsNone(alt['historyGap'])
         self.assertEqual(alt['historyRows'], 0)
@@ -539,6 +603,8 @@ assert os.read(0, 1) == b'q'
             ('wait', pane, '30'),
             ('wait-output', pane, '30', '--after', output),
             ('wait-output', pane, '30', '--screen', 'never'),
+            ('wait-output', '--observe', pane, '30', '--after', output),
+            ('wait-output', '--observe', pane, '30', '--recent', '8', 'never'),
         )]
         self.assertFalse(select.select([p.stdout for p in [*waits, live]], [], [], .2)[0])
         for proc in waits:
@@ -566,7 +632,15 @@ assert os.read(0, 1) == b'q'
             return proc
         cursor = json.loads(self.cli('output-cursor', pane))['resume']
         watcher = waiting('--after', cursor)
+        observed = sp.Popen([BIN / 'gentrix', 'wait-output', '--observe', pane, '30', '--after', cursor],
+                            env=self.env, cwd=self.root, stdout=sp.PIPE, stderr=sp.PIPE)
+        self.addCleanup(stop, observed)
+        with self.assertRaises(sp.TimeoutExpired):
+            observed.wait(timeout=.2)
         stop(self.node)
+        lost, _ = observed.communicate(timeout=3)
+        self.assertNotEqual(observed.returncode, 0)
+        self.assertEqual(lost, b'')
         out, err = watcher.communicate(timeout=3)
         self.assertNotEqual(watcher.returncode, 0)
         self.assertEqual(out, b'')

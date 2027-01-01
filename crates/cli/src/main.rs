@@ -180,8 +180,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS|--wait-change] [--explain] [--instance BOOT KEEPER]\n\
   gentrix wait-close [--observe] TAB SECONDS [--instance BOOT KEEPER]\n\
   gentrix wait-close [--observe] --pane PANE|task:ID SECONDS [--target JSON] [--instance BOOT KEEPER]\n\
-  gentrix output-cursor PANE [--target JSON] | wait-output PANE SECONDS --after CURSOR [--target JSON]\n\
-  gentrix wait-output PANE SECONDS (--screen TEXT | --recent ROWS TEXT) [--physical] [--line] [--target JSON]\n\
+  gentrix output-cursor PANE [--target JSON] [--instance BOOT KEEPER]\n\
+  gentrix wait-output [--observe] PANE SECONDS --after CURSOR [--target JSON] [--instance BOOT KEEPER]\n\
+  gentrix wait-output [--observe] PANE SECONDS (--screen TEXT | --recent ROWS TEXT) [--physical] [--line] [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix split PANE left|right|above|below REV [open options except --space]\n\
   gentrix arrange-review TAB REV ACTION [--instance BOOT KEEPER]  (read-only before and after)\n\
   gentrix arrange TAB REV [--operation ID] ACTION [--instance BOOT KEEPER]\n\
@@ -405,14 +406,9 @@ fn report_refusal(reason: Refusal) {
     println!("{}", serde_json::json!({"refused":reason}));
 }
 
-fn bounded_wait(client: &mut Client, action: Action, report: bool) -> io::Result<Outcome> {
+fn bounded_wait(client: &mut Client, action: Action) -> io::Result<Outcome> {
     match client.wait_bounded(action, &io::stdout())? {
-        Outcome::Refused(reason) => {
-            if report {
-                report_refusal(reason);
-            }
-            Err(io::Error::other(format!("{reason:?}")))
-        }
+        Outcome::Refused(reason) => Err(io::Error::other(gentrix_client::Refused(reason))),
         outcome => Ok(outcome),
     }
 }
@@ -502,6 +498,12 @@ fn run() -> io::Result<()> {
     ) {
         config::check_host(false)?;
     }
+    let (rest, observe_wait) = match (command.as_str(), rest) {
+        ("wait" | "wait-close" | "wait-output", [flag, args @ ..]) if flag == "--observe" => {
+            (args, true)
+        }
+        _ => (rest, false),
+    };
     // Guard the request on the same verified connection. Pinned commands
     // never bootstrap a missing authority, even for a catalog preview.
     let (rest, expected) = match (command.as_str(), rest) {
@@ -512,6 +514,13 @@ fn run() -> io::Result<()> {
                 keeper: keeper.parse().map_err(io::Error::other)?,
             }),
         ),
+        // Consume the full condition before considering a trailing pin.
+        // The literal may look like an option, including "--instance".
+        ("wait-output", [_, _, flag, tail @ ..])
+            if tail.len() < 4 + usize::from(flag == "--recent") =>
+        {
+            (rest, None)
+        }
         (
             "pending"
             | "inspect"
@@ -539,6 +548,8 @@ fn run() -> io::Result<()> {
             | "cache"
             | "events"
             | "wait"
+            | "output-cursor"
+            | "wait-output"
             | "wait-close"
             | "recovery-history"
             | "recovery-find"
@@ -599,10 +610,6 @@ fn run() -> io::Result<()> {
             }),
         ),
         _ => (rest, None),
-    };
-    let (rest, observe_wait) = match (command.as_str(), rest) {
-        ("wait" | "wait-close", [flag, args @ ..]) if flag == "--observe" => (args, true),
-        _ => (rest, false),
     };
     let (rest, presentation) = match (command.as_str(), rest) {
         ("desk" | "tabs", [flag, args @ ..]) if flag == "--local-font" => {
@@ -1218,7 +1225,7 @@ fn run() -> io::Result<()> {
                     .resolve(selector(pane, false)?)
                     .map(|location| location.target)
             };
-            let target = lookup.inspect_err(|error| {
+            let report = |error: &io::Error| {
                 if observe_wait
                     && let Some(reason) = error
                         .get_ref()
@@ -1226,7 +1233,8 @@ fn run() -> io::Result<()> {
                 {
                     report_refusal(reason.0);
                 }
-            })?;
+            };
+            let target = lookup.inspect_err(report)?;
             match (command.as_str(), options) {
                 ("controls", args) if pinned(target, args)?.is_empty() => {
                     let status = client.wait(target, 0)?;
@@ -1366,7 +1374,8 @@ fn run() -> io::Result<()> {
                     output::cursor(&mut client, target)?
                 }
                 ("wait-output", [seconds, args @ ..]) => {
-                    output::wait(&mut client, target, seconds, args)?
+                    output::wait(&mut client, target, seconds, args, observe_wait)
+                        .inspect_err(report)?
                 }
                 ("command-at", [frame, flag, json]) if flag == "--target" && expected.is_some() => {
                     if serde_json::from_str::<Target>(json)? != target {
@@ -1426,7 +1435,8 @@ fn run() -> io::Result<()> {
                         } else {
                             Action::Wait { target, millis }
                         };
-                        let Outcome::Status(s) = bounded_wait(&mut client, action, observe_wait)?
+                        let Outcome::Status(s) =
+                            bounded_wait(&mut client, action).inspect_err(report)?
                         else {
                             return Err(invalid());
                         };

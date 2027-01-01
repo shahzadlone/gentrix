@@ -2978,6 +2978,12 @@ with open('gate') as f:
         os.write(gate, b'drain')
         runtime.until(ui.stdout.fileno(), b'wait-close-ready')
         self.assertEqual(self.cli('capture', pane), 'last bytes')
+        name, *args = shlex.split((self.root / 'byte-command').read_text())
+        self.assertEqual([name, *args[:2]], ['gentrix', 'wait-output', '--observe'])
+        self.assertEqual(json.loads(args[args.index('--target') + 1]), leader['target'])
+        self.assertEqual(args[-3:], ['--instance', leader['target']['instance']['boot'], leader['target']['instance']['keeper']])
+        check = json.loads(self.cli(*args))
+        self.assertEqual((check['observed'], check['outcome'], check['newBytes'], check['eof']), (True, 'match', '12', True))
         self.cli('park', tab, '1', 'unlimited')
         held, = json.loads(self.cli('parked'))['layout']['tabs']
         fd, end, _ = Layout.review(self, held, held['hold']['operation'], options=['--operation', runtime.OP])

@@ -273,7 +273,7 @@ public:
             inspectGentsLink(this, this->instance, ticket.task, ticket.target);
         });
         wait->setObjectName("activityWait");
-        wait->setToolTip("Check leader exit, drained output, pane removal or original tab End without taking control");
+        wait->setToolTip("Check leader exit, drained output, new bytes, pane removal or original tab End without taking control");
         wait->setAutoDefault(false);
         wait->setVisible(!recovery);
         heading->addWidget(wait);

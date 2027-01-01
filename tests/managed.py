@@ -469,12 +469,15 @@ x = bytearray(40 * 1024 * 1024)
     def test_loss_after_exit_keeps_observed_result(self):
         pane = self.launch('--', '/bin/sh', '-c', 'exit 22')
         final = json.loads(self.cli('wait', pane, '3'))
+        mark = json.loads(self.cli('output-cursor', pane))['resume']
         owner = json.loads(self.cli('memory', pane))['managed']['ownerPid']
         snap = json.loads(self.cli('events'))
         self.kill_unit('owner', final['target'], [owner])
         event, = json.loads(self.cli('events', '--after', snap['resume'], '--wait', '3000'))['events']
         last = event['activity']['program']
         self.assertEqual((last['exit'], last['eof']), (22, True))
+        answer = self.cli('wait-output', '--observe', pane, '0', '--after', mark, failure='Offline')
+        self.assertEqual(json.loads(answer), {'refused': 'offline'})
         self.assertIn('ownerLoss', last)
         for extra in ([], ['--exit']):
             answer = self.cli('wait', '--observe', pane, '0', *extra, failure='Offline')
@@ -563,6 +566,9 @@ x = bytearray(40 * 1024 * 1024)
         self.assertEqual(report['live'][0]['pid'], second['pid'])
         self.assertEqual(events.Events.connect(self, ['run.inspect'])(list={}), {'refused': 'unsupported'})
         self.assertEqual(self.cli('wait', a, '3', failure='Offline'), '')
+        for condition in (['--screen', 'absent'], ['--recent', '4', 'absent']):
+            answer = self.cli('wait-output', '--observe', a, '0', *condition, failure='Offline')
+            self.assertEqual(json.loads(answer), {'refused': 'offline'})
         for extra in ([], ['--exit']):
             answer = self.cli('wait', '--observe', a, '3', *extra, failure='Offline')
             self.assertEqual(json.loads(answer), {'refused': 'offline'})
