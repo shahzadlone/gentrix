@@ -31,6 +31,7 @@ public:
         search->setObjectName("projectFilter");
         search->setAccessibleName("Find projects and their original panes");
         search->setPlaceholderText(filterHint);
+        search->setToolTip("ID prefixes: task:  pane:  run:  tab:  space:  project:\nUse name: for names and paths that look like IDs.");
         search->setClearButtonEnabled(true);
         filters->addWidget(search, 1);
         branches->setObjectName("projectBranches");
@@ -122,7 +123,7 @@ public:
             // the physical target, not the purpose or a stale inventory.
             if (top.key.isValid()) top.key = top.key.toJsonObject()["target"].toObject();
             this->visit.jump({current, search->text(), scope, project, record["root"].toString(),
-                search->text().simplified().isEmpty() ? QString() : names.value(project),
+                search->text().trimmed().isEmpty() || DestinationAddress::parse(search->text().trimmed()) ? QString() : names.value(project),
                 blurredRange ? *blurredRange : SearchFilter::QueryRange::capture(search),
                 TreePlace::capture(this->catalog), std::move(top)});
         });
@@ -418,7 +419,11 @@ private:
     void filter(bool preserve = false)
     {
         if (!loaded) return;
-        const auto words = search->text().simplified().split(' ', Qt::SkipEmptyParts);
+        auto text = search->text().trimmed();
+        const auto address = DestinationAddress::parse(text);
+        const bool namesOnly = text.startsWith("name:", Qt::CaseInsensitive);
+        if (namesOnly) text = text.mid(5).trimmed();
+        const auto words = address ? QStringList{} : text.simplified().split(' ', Qt::SkipEmptyParts);
         const auto matches = [&words](const QString &text) {
             for (const auto &term : words)
                 if (!text.contains(term, Qt::CaseInsensitive)) return false;
@@ -432,10 +437,18 @@ private:
             auto *row = panes->topLevelItem(i);
             const auto r = row->data(0, Qt::UserRole).toJsonObject();
             const auto id = r["project"].toString(None);
-            const auto target = r["target"].toObject();
-            const bool keep = words.isEmpty() || matches(host + QStringList{row->text(0), row->text(1), row->text(2), row->text(3),
-                row->text(5), r["root"].toString(), r["task"].toString(), r["tab"].toString(), r["space"].toString(),
-                target["pane"].toString(), target["run"].toString(), id, names.value(id)}.join(' '));
+            bool keep = address ? address->matches(r) : words.isEmpty();
+            if (!address && !keep) {
+                const auto tab = r["tab"].toString();
+                QStringList fields{row->text(0), row->text(1), row->text(2), visit.names.tabs.value(tab), row->text(5),
+                                   r["root"].toString(), names.value(id)};
+                if (!namesOnly) {
+                    const auto target = r["target"].toObject();
+                    fields << r["task"].toString() << tab << r["space"].toString() << target["pane"].toString()
+                           << target["run"].toString() << id;
+                }
+                keep = matches(host + fields.join(' '));
+            }
             row->setData(0, Qt::UserRole + 1, keep);
             if (!keep) continue;
             layouts[id].insert(r["tab"].toString());
@@ -450,7 +463,8 @@ private:
             const auto id = row->text(3);
             row->setText(4, QString::number(layouts.value(id).size()));
             row->setText(5, QString::number(counts.value(id)));
-            row->setHidden(!counts.contains(id) && !matches(host + row->text(1) + ' ' + row->text(2) + ' ' + id + ' ' + names.value(id)));
+            row->setHidden(!counts.contains(id) && !(address ? address->matchesProject(id) :
+                matches(host + row->text(1) + ' ' + row->text(2) + ' ' + (namesOnly ? QString{} : id) + ' ' + names.value(id))));
             if (row->isHidden()) continue;
             ++groups;
             if (id == scope) chosen = row;
@@ -467,16 +481,23 @@ private:
         const QSignalBlocker block(panes);
         QTreeWidgetItem *first = nullptr;
         QSet<QString> visibleTabs;
-        int visible = 0;
+        int visible = 0, named = 0;
         for (int i = 0; i < panes->topLevelItemCount(); ++i) {
             auto *row = panes->topLevelItem(i);
             const auto r = row->data(0, Qt::UserRole).toJsonObject();
             row->setHidden(!row->data(0, Qt::UserRole + 1).toBool() || (!scope.isEmpty() && r["project"].toString(None) != scope));
             if (row->isHidden()) continue;
             if ((!first && !preserve) || row == panes->currentItem()) first = row;
+            const auto tab = r["tab"].toString();
+            if (!preserve && !address && !text.isEmpty()) {
+                const auto *report = visit.names.report(r["target"].toObject());
+                if ((report && !report->alias.compare(text, Qt::CaseInsensitive)) ||
+                    !visit.names.tabs.value(tab).compare(text, Qt::CaseInsensitive)) ++named;
+            }
             ++visible;
-            visibleTabs.insert(r["tab"].toString());
+            visibleTabs.insert(tab);
         }
+        if (!preserve && ((address && visible > 1) || named > 1)) first = nullptr;
         panes->setCurrentItem(first);
         coverage->setText(QString("Originals · %1 %2 · %3 %4 · Layout snapshot, not agent or request counts")
             .arg(visibleTabs.size()).arg(visibleTabs.size() == 1 ? "tab" : "tabs").arg(visible).arg(visible == 1 ? "pane" : "panes"));

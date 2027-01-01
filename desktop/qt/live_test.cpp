@@ -2660,6 +2660,22 @@ private slots:
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         namePane(desk.get(), first, a, panes[0], "Night &Watch", panes[2]);
+        desk->findChild<QPushButton *>("projects")->click();
+        projects = QApplication::activeModalWidget();
+        QVERIFY(projects && projects->objectName() == "projectsDialog");
+        originals = projects->findChild<QTreeWidget *>("projectPanes");
+        filter = projects->findChild<QLineEdit *>("projectFilter");
+        QTRY_VERIFY(filter->isEnabled() && originals->topLevelItemCount() == 3);
+        filter->setText(panes[2].toUpper());
+        QVERIFY(originals->currentItem() && originals->currentItem()->text(4) == panes[2].left(10));
+        QVERIFY(originals->topLevelItem(0)->isHidden());
+        filter->setText("name:" + panes[2]);
+        QVERIFY(originals->currentItem() && originals->currentItem()->text(4) == panes[0].left(10));
+        QVERIFY(originals->topLevelItem(2)->isHidden());
+        QTest::keyClick(filter, Qt::Key_Escape);
+        QTest::keyClick(projects, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         dialog = search(desk.get(), panes[2]);
         preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
         QTRY_VERIFY(preview->toPlainText().contains("Pane: " + panes[2]));
@@ -23567,6 +23583,27 @@ private slots:
         all->click();
         QVERIFY(!launch->isEnabled());
         QVERIFY(coverage->text().contains("4 tabs · 5 panes"));
+        query->setText(" PaNe: " + panes[2].toUpper() + " ");
+        QVERIFY(go->isEnabled() && detail->toPlainText().contains(panes[2]));
+        const auto record = rows->currentItem()->data(0, Qt::UserRole).toJsonObject();
+        const auto task = record["task"].toString(), run = record["target"].toObject()["run"].toString();
+        for (const auto &id : {"task:" + task, "run:" + run.left(24), run.toUpper(), task}) {
+            query->setText(id);
+            QVERIFY(go->isEnabled() && detail->toPlainText().contains(panes[2]) && !launch->isEnabled());
+            QVERIFY(coverage->text().contains("1 tab · 1 pane"));
+        }
+        query->setText("task:" + panes[2]);
+        QVERIFY(!rows->currentItem() && !go->isEnabled());
+        for (const auto &id : {"project:" + panes[4], "space:" + record["space"].toString(),
+                               "tab:" + record["tab"].toString(), record["tab"].toString()}) {
+            query->setText(id);
+            QVERIFY(!rows->currentItem() && !go->isEnabled() && !launch->isEnabled());
+            QCOMPARE(coverage->text().contains("3 panes"), !id.contains(record["tab"].toString()));
+            QTest::keyClick(query, Qt::Key_Down);
+            QVERIFY(rows->currentItem() && detail->toPlainText().contains(record["tab"].toString()));
+            query->setFocus();
+        }
+        query->clear();
         none->click();
         QVERIFY(!launch->isEnabled() && detail->toPlainText().contains("No project"));
         QTest::keyClick(rows, Qt::Key_Slash);
@@ -23907,6 +23944,10 @@ private slots:
         query->setText("idle");
         QVERIFY(root(2)->isHidden() && root(3)->isHidden() && !root(4)->isHidden());
         QVERIFY(!go->isEnabled() && !open->isEnabled());
+        query->setText("project:" + panes[4]);
+        QVERIFY(!root(4)->isHidden() && root(4)->text(5) == "0" && !go->isEnabled() && !open->isEnabled());
+        query->setText("name:" + panes[4]);
+        QVERIFY(root(4)->isHidden() && !go->isEnabled() && !open->isEnabled());
         query->clear();
         roots->setCurrentItem(root(3));
         QVERIFY(open->isEnabled() && go->isEnabled());

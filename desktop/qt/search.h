@@ -25,6 +25,14 @@ struct Ticket {
 
 bool destinationId(const QString &query);
 
+// A bare full ID is exact. A typed prefix never falls back to display text.
+struct DestinationAddress {
+    QString field, value;
+    static std::optional<DestinationAddress> parse(const QString &trimmed);
+    bool matches(const QJsonObject &record) const;
+    bool matchesProject(const QString &id) const;
+};
+
 // Frozen on opening Search, never sent to the coordinator.
 struct WindowNames {
     struct Report {

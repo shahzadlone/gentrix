@@ -966,7 +966,9 @@ For the same review, use `gentrix worktrees PROJECT_ID`, then `gentrix worktree-
 
 Moving a project tab keeps its binding. New splits in that tab start at the verified project root, not the shell’s current subdirectory. A different `--cwd` is refused. Ordinary tabs remain independent of the project list.
 
-**Projects** also shows original panes across local spaces. It opens on the current project or **No project**, not on a matching folder name. Use **All projects** to compare groups. Filter by folder, host, space, purpose, fixed tab name, layout state or ID. Counts reflect matching original tabs and panes, not agents or pending requests. This is a snapshot; use **Refresh** for a fresh one.
+**Projects** also shows original panes across local spaces. It opens on the current project or **No project**, not on a matching folder name. Use **All projects** to compare groups. Filter by folder, host, space, purpose, pane alias, fixed tab name, layout state or ID. Counts reflect matching original tabs and panes, not agents or pending requests. This is a snapshot; use **Refresh** for a fresh one.
+
+Paste a full ID or use `task:`, `pane:`, `run:`, `tab:`, `space:` or `project:` with an ID prefix. Use `name:` to search text that looks like an address. If several visible panes share the address or the same private name, choose a pane before **Go to original**. An ID search doesn’t need a branch check, even if you previously checked branches.
 
 **Check branches** adds the last checked local branch to the filter and list. It checks **all saved roots**, including hidden projects and those without a pane. Try a branch fragment and a space name together. This reads local HEAD metadata without running Git, changing branches or selecting a newly visible match. **Refresh** clears those names. With a running desk use `gentrix projects --branches [--instance BOOT KEEPER]`. The result distinguishes named, detached, plain, unavailable and unchecked roots. No new checks start after three seconds.
 

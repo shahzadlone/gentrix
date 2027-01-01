@@ -40,6 +40,37 @@
 #include <QVBoxLayout>
 #include <tuple>
 
+std::optional<DestinationAddress> DestinationAddress::parse(const QString &trimmed)
+{
+    const auto colon = trimmed.indexOf(':');
+    if (colon >= 0) {
+        const auto field = trimmed.left(colon).toLower();
+        if (field == "task" || field == "pane" || field == "run" || field == "tab" || field == "space" || field == "project")
+            return DestinationAddress{field, trimmed.mid(colon + 1).trimmed()};
+    } else if (destinationId(trimmed)) {
+        return DestinationAddress{{}, trimmed};
+    }
+    return std::nullopt;
+}
+
+bool DestinationAddress::matchesProject(const QString &id) const
+{
+    return field.isEmpty() ? !id.compare(value, Qt::CaseInsensitive) :
+           field == "project" && !id.isEmpty() && id.startsWith(value, Qt::CaseInsensitive);
+}
+
+bool DestinationAddress::matches(const QJsonObject &record) const
+{
+    if (!field.isEmpty()) {
+        const auto id = (field == "run" || field == "pane" ? record["target"].toObject().value(field) : record.value(field)).toString();
+        return !id.isEmpty() && id.startsWith(value, Qt::CaseInsensitive);
+    }
+    const auto target = record["target"].toObject();
+    const auto exact = [this](const QJsonValue &id) { return !id.toString().compare(value, Qt::CaseInsensitive); };
+    return exact(record["task"]) || exact(target["pane"]) || exact(target["run"]) || exact(record["tab"]) ||
+           exact(record["space"]) || exact(record["project"]);
+}
+
 SearchFilter::QueryRange SearchFilter::QueryRange::capture(const QLineEdit *query)
 {
     const int caret = query->cursorPosition();
@@ -179,9 +210,9 @@ public:
         }
     }
 
-    enum class MatchBy { Text, Names, Id, Purpose };
+    enum class MatchBy { Text, Names, Purpose };
 
-    void filter(const SearchFilter &scope, MatchBy by, const QStringList &words, const QString &field)
+    void filter(const SearchFilter &scope, MatchBy by, const QStringList &words, const std::optional<DestinationAddress> &address)
     {
         constexpr int missing = 6;
         score = missing;
@@ -207,13 +238,10 @@ public:
         const auto &query = scope.query;
         if (scope.kind == SearchFilter::Processes) {
             matchProcesses(query);
-        } else if (!field.isEmpty()) {
-            const auto id = (field == "run" || field == "pane" ? record["target"].toObject().value(field) : record.value(field)).toString();
-            if (!id.isEmpty() && id.startsWith(query, Qt::CaseInsensitive)) score = 0;
+        } else if (address) {
+            if (address->matches(record)) score = 0;
         } else if (by == MatchBy::Purpose) {
             if (!query.isEmpty() && record["purpose"] == query) score = 0;
-        } else if (by == MatchBy::Id) {
-            if (ids.contains(query, Qt::CaseInsensitive)) score = 0;
         } else if (scope.kind == SearchFilter::Branches) {
             const auto branch = inclusion.toString();
             const auto at = branch.indexOf(query, 0, Qt::CaseInsensitive);
@@ -324,36 +352,29 @@ public:
     {
         using MatchBy = Destination::MatchBy;
         auto by = MatchBy::Text;
-        QString field;
+        std::optional<DestinationAddress> address;
+        QStringList words;
         if (scope.kind != SearchFilter::Processes) {
-            const auto colon = scope.query.indexOf(':');
-            const auto key = colon < 0 ? QString() : scope.query.left(colon).toLower();
-            if (key == "task" || key == "pane" || key == "run" || key == "tab" || key == "space" || key == "project") {
-                field = key;
-                scope.query = scope.query.mid(colon + 1).trimmed();
-            } else if (key == "label") {
+            if (scope.query.startsWith("label:", Qt::CaseInsensitive)) {
                 by = MatchBy::Purpose;
                 scope.query.remove(0, 6);
-            } else if (key == "name") {
+            } else if (scope.query.startsWith("name:", Qt::CaseInsensitive)) {
                 by = MatchBy::Names;
                 scope.query.remove(0, 5);
-            } else if (destinationId(scope.query)) {
-                by = MatchBy::Id;
+            } else {
+                address = DestinationAddress::parse(scope.query);
             }
+            if (!address && by != MatchBy::Purpose) words = scope.query.simplified().split(' ', Qt::SkipEmptyParts);
         }
-        QStringList words;
-        if (field.isEmpty() && scope.kind != SearchFilter::Processes && (by == MatchBy::Text || by == MatchBy::Names))
-            words = scope.query.simplified().split(' ', Qt::SkipEmptyParts);
         const QSignalBlocker blocker(this);
         Destination *match = nullptr;
-        const bool address = !field.isEmpty() || by == MatchBy::Id;
         const bool checkNames = !scope.query.isEmpty() && !address && by != MatchBy::Purpose &&
                                 scope.kind != SearchFilter::Processes && scope.kind != SearchFilter::Branches;
         int matches = 0, named = 0;
         for (int i = 0; i < topLevelItemCount(); ++i) {
             auto *entry = static_cast<Destination *>(topLevelItem(i));
             entry->number = 0;
-            entry->filter(scope, by, words, field);
+            entry->filter(scope, by, words, address);
             if (entry->isHidden()) continue;
             ++matches;
             if (checkNames && (!entry->alias.compare(scope.query, Qt::CaseInsensitive) ||
