@@ -115,7 +115,8 @@ class Gents(runtime.LocalDesk):
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([self.bin / 'gentrix-qt-test', '--agent-visits', origin, other, json.dumps(sessions)],
+        sp.run([self.bin / 'gentrix-qt-test', '--agent-visits', origin, other, json.dumps(sessions),
+                json.dumps(self.status(origin)['target']['instance'])],
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual(self.cli('capture', origin), 'original-safe')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
@@ -376,6 +377,15 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(read(first, first['pin'])['prompt'], text)
         self.cli('park', duplicate['tab'], '2', 'unlimited')
         held, = scan('--space', group, '--state', 'parked')['results']
+        sessions = ['gents', 'linked-sessions', '--layout']
+        revision = json.loads(self.cli('tabs'))['layout']['revision']
+        self.cli(*sessions, revision, failure='Gentrix')
+        self.cli(*sessions, report['revision'], *guard, failure='Stale')
+        self.cli(*sessions, revision, '--instance', owner['boot'], 'f' * 32, failure='Stale')
+        grouped = json.loads(self.cli(*sessions, revision, *guard))
+        self.assertEqual(grouped, dict(instance=owner, revision=revision, sessions=[
+            dict(scope=keys['room-one']['scope'], tasks=[first['task'], duplicate['task']]),
+            dict(scope=keys['room-two']['scope'], tasks=[second['task']])]))
         self.assertEqual((held['target'], held['space'], held['pin']), (duplicate['target'], group, duplicate['pin']))
         grants = [self.status(p)['grants'] for p in panes]
         journal = self.cli('journal')
@@ -390,6 +400,7 @@ class Gents(runtime.LocalDesk):
         self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
         self.assertEqual(self.query('sessions', 'show', 'room-one')['request_count'], 2)
         runtime.stop(self.server)
+        self.assertEqual(json.loads(self.cli(*sessions, revision, *guard)), grouped)
         self.assertEqual(scan('--space', first['space'])['unlinked'], 1)
         offline = scan('--space', group, '--state', 'parked')
         self.assertEqual((offline['scanned'], offline['unavailable'], offline['issues'], offline['results']),
@@ -1386,6 +1397,10 @@ class Gents(runtime.LocalDesk):
         self.assertRegex(row['key'], r'^[0-9a-f]{64}$')
         self.assertCountEqual(row['tasks'], [json.loads(self.cli('address', p))['task'] for p in (moved, parked)])
         self.assertEqual(report, dict(instance=owner, revision=rev, active=[row], snoozed=0))
+        grouped = json.loads(self.cli('gents', 'linked-sessions', '--layout', rev, *guard))
+        session, = grouped['sessions']
+        self.assertEqual(session['scope'], route['scope'])
+        self.assertCountEqual(session['tasks'], row['tasks'])
         for secret in (question['_docID'], question['request_id'], key['documentId'], 'Which file?', 'checked folder', removed):
             self.assertNotIn(secret, str(report))
         self.assertEqual(self.cli('journal'), journal)
@@ -1418,6 +1433,8 @@ class Gents(runtime.LocalDesk):
         rev = layout['revision']
         guard = ['--instance', owner['boot'], owner['keeper']]
         self.assertEqual(projection(), dict(instance=owner, revision=rev, active=[dict(row, tasks=[])], snoozed=0))
+        self.assertEqual(json.loads(self.cli('gents', 'linked-sessions', '--layout', rev, *guard)),
+                         dict(instance=owner, revision=rev, sessions=[]))
         visit(new, 'earlier')
         only, = json.loads(self.cli('list'))
         self.assertEqual(only['target']['pane'], new)

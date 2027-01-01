@@ -32,6 +32,12 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
 enum class InboxSelection { None, OldestActive };
 void showGentsInbox(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview,
                     InboxSelection selection = InboxSelection::None);
+struct GatherSession {
+    QJsonObject scope;
+    QStringList origins;
+    QSet<QString> questions;
+};
+void showGather(QWidget *parent, const QJsonObject &instance, QList<GatherSession> sessions, bool counted);
 struct QuestionCounts {
     QHash<QString, QSet<QString>> byTask;
     QString status;

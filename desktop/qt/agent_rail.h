@@ -31,7 +31,8 @@ public:
     Reading reading() const;
     void restore(const Reading &reading);
     QSet<QString> questions(const QJsonObject &scope) const;
-    enum class Open { Inspect, Tasks, Questions };
+    enum class Open { Inspect, Tasks, Questions, Gather };
+    void gather(const QJsonObject &instance) const;
     std::function<void(const QJsonObject &, Open)> open;
     std::function<void()> leave;
 

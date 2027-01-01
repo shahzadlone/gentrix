@@ -1,6 +1,7 @@
 //! Search only explicit, immutable links. Neither the query nor the match
 //! list goes to Gents. Never use the newest request or a terminal snapshot.
 use super::*;
+use crate::gents_link::linked;
 use crate::placements::{self, TaskPlacement};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -52,19 +53,6 @@ struct Results {
 
 fn supported(client: &Client) -> bool {
     client.supports("gents.link") && client.supports("gents.message")
-}
-
-fn linked(client: &mut Client, task: TaskId, target: Target) -> io::Result<Option<Box<GentsLink>>> {
-    match client.request(Action::GentsLinked { task, target })? {
-        Outcome::GentsLinked(link)
-            if link.task == task && link.target == target && link.entry.document_id.is_some() =>
-        {
-            Ok(Some(link))
-        }
-        Outcome::Refused(Refusal::Missing) => Ok(None),
-        Outcome::Refused(reason) => Err(io::Error::other(gentrix_client::Refused(reason))),
-        _ => Err(invalid()),
-    }
 }
 
 fn message(

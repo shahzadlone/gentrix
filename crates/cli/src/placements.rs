@@ -51,7 +51,7 @@ pub(super) struct TaskPlacement {
     tab_revision: Revision,
     pub state: &'static str,
     #[serde(skip)]
-    project: Option<ProjectId>,
+    pub(super) project: Option<ProjectId>,
 }
 
 // Search accepts an empty suffix to list all occupants of that kind;

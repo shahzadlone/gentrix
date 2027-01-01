@@ -15,6 +15,79 @@ fn refusal(result: Outcome) -> io::Result<()> {
     }
 }
 
+pub(super) fn linked(
+    client: &mut Client,
+    task: TaskId,
+    target: Target,
+) -> io::Result<Option<Box<GentsLink>>> {
+    match client.request(Action::GentsLinked { task, target })? {
+        Outcome::GentsLinked(link)
+            if link.task == task && link.target == target && link.entry.document_id.is_some() =>
+        {
+            Ok(Some(link))
+        }
+        Outcome::Refused(Refusal::Missing) => Ok(None),
+        Outcome::Refused(reason) => Err(io::Error::other(gentrix_client::Refused(reason))),
+        _ => Err(invalid()),
+    }
+}
+
+// A task records one physical request. Several requests and tasks can
+// lead back to a single session. Do not expose the messages or treat the
+// saved placement as the current home of the terminal.
+pub(super) fn sessions(client: &mut Client, revision: Revision) -> io::Result<()> {
+    #[derive(serde::Serialize)]
+    struct Group {
+        scope: GentsScope,
+        tasks: Vec<TaskId>,
+    }
+    #[derive(serde::Serialize)]
+    struct Report {
+        instance: Instance,
+        revision: Revision,
+        sessions: Vec<Group>,
+    }
+    if !client.supports("tab.inspect") || !client.supports("gents.link") {
+        return print_outcome(Outcome::Refused(Refusal::Unsupported));
+    }
+    let instance = client.instance();
+    let (layout, _) = tabs::tabs(client)?;
+    if layout.instance != instance || layout.revision != revision {
+        return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+    placements::visit(&layout, |place| {
+        if place.state == "removed" {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(io::Error::other(gentrix_client::Refused(
+                Refusal::Exhausted,
+            )));
+        }
+        if let Some(link) = linked(client, place.task, place.target)? {
+            if link.project != place.project {
+                return Err(io::Error::other(gentrix_client::Refused(Refusal::Stale)));
+            }
+            groups.entry(link.entry.scope).or_default().push(place.task);
+        }
+        Ok(())
+    })?;
+    let (after, _) = tabs::tabs(client)?;
+    if after.instance != instance || after.revision != revision {
+        return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    print_private(&Report {
+        instance,
+        revision,
+        sessions: groups
+            .into_iter()
+            .map(|(scope, tasks)| Group { scope, tasks })
+            .collect(),
+    })
+}
+
 pub(super) fn session_links(client: &mut Client) -> io::Result<()> {
     if !client.supports("gents.session_links") {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));

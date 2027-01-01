@@ -1094,6 +1094,14 @@ Choose **Matching questions…** beside the total to review the distinct questio
 
 **Refresh** in either Inbox checks only the counted revisions. Already closed or changed revisions drop out. Choose **Read private question** separately to see its text. Escape returns to the Projects selection. To include new requests, use **Check questions** again.
 
+**Check links** looks up saved Gents session references for the original panes without contacting Gents. **Gather** appears only when a matching pane has a link. It compares the distinct sessions across the filtered results, not just the highlighted pane. Select a session to see its full identity and all matching paths at open, including parked tabs. Neither the link nor the agent’s readiness proves that the terminal is running an agent.
+
+From **Agents**, press Space or right-click a pin and choose **Gather visible pins…** to compare the pins shown in this window instead. Both choices check the local Gents session list. **Not listed** means the exact identity wasn’t returned; **Unknown** means the check failed. A newer session of the same name cannot fill that row.
+
+In Gather, press Space on rows to choose a set, then use **Chosen only**. If you checked questions, **Needs you** filters by that sample. F5 refreshes session metadata, not the original links or question counts. **Release** or Escape returns to the previous view. No terminal output, draft, message or question text opens. Nothing is started, marked read, answered or resized.
+
+For scripts, `gentrix gents linked-sessions --layout REV --instance BOOT KEEPER` returns each saved `scope` and its `tasks` in the current layout. This local check includes parked and ended tabs but not removed panes or earlier keepers. A stale layout or incomplete walk gives no partial list. The result contains private session identities, not prompts or request IDs.
+
 For scripts use `gentrix gents inbox --tasks --layout REV --instance BOOT KEEPER` with the revision and owner from `gentrix tabs`. Each `active` entry has a private revision fingerprint (`key`) and the current `tasks` linked to that question, possibly none. `snoozed` counts open questions hidden locally. This requires Inbox, origin and tab inspection support. No new origin reads start after three seconds. An incomplete check or changed layout produces no counts.
 
 To recheck just those revisions, pass a JSON array of 1–64 distinct keys on stdin to `gentrix gents inbox --selected --instance BOOT KEEPER`. The result contains only currently open matches in Inbox order, not key order. This checks issuer state, not whether a task is still present or a question is now snoozed.

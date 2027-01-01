@@ -18,6 +18,7 @@
 #include "filtered_tree.h"
 #include <QApplication>
 #include <QClipboard>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -418,7 +419,7 @@ private:
 // a private message. A filtered rank is not a new issuer queue position.
 class GentsRows final : public FilteredTree {
 public:
-    enum Kind { Session, History, Pending, Inbox, Question };
+    enum Kind { Session, History, Pending, Inbox, Question, Gathered };
 
     QTreeWidgetItem *append(Kind kind, const QStringList &cells = {}) { return new Row(this, kind, cells); }
 
@@ -450,6 +451,9 @@ private:
             case Session:
                 return "Session" + position + text(1) + " · Agent: " + text(2) + " · Requester: " +
                        visibleMessage(data(0, Qt::UserRole).toJsonObject()["requesterDid"].toString()) + " · Created: " + text(4);
+            case Gathered:
+                return "Read-only session" + position + text(1) + " · Agent: " + text(2) + " · Requests: " + text(3) +
+                       " · Source: " + text(4) + " · Needs you at check: " + text(5);
             case History:
                 return (text(RequestMarks::State) == "Saved" ? "Linked request" : "Request") + position + text(1) +
                        (text(RequestMarks::State).isEmpty() ? QString() : " · " + text(RequestMarks::State)) +
@@ -497,6 +501,7 @@ public:
         });
     }
 
+    std::function<bool(QTreeWidgetItem *)> includes;
     std::function<void()> changed;
     bool filtered() const { return !query->text().trimmed().isEmpty(); }
     void resetCount() { matches->clear(); }
@@ -519,6 +524,7 @@ public:
                 else for (int column = 0; !show && column < rows->columnCount(); ++column)
                     show = row->text(column).contains(term, Qt::CaseInsensitive);
             }
+            if (show && includes) show = includes(row);
             if (!show && row == rows->currentItem()) rows->setCurrentItem(nullptr);
             row->setHidden(!show);
         }
@@ -567,6 +573,167 @@ private:
     bool composing = false;
     QLineEdit *query = new QLineEdit;
     QLabel *matches = new QLabel;
+};
+
+// A temporary comparison of existing native sessions. The frozen source
+// set belongs to the opening gesture. A refresh can replace observations,
+// never the selected identities, local drafts or task return points.
+class Gather final : public QDialog {
+public:
+    Gather(QWidget *parent, const QJsonObject &instance, QList<GatherSession> sessions, bool counted)
+        : QDialog(parent), entries(std::move(sessions)), counted(counted),
+          args{"gents", "list", "--instance", instance["boot"].toString(), instance["keeper"].toString()}
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("sessionGather");
+        setWindowTitle("Gather · Local Gents · Read only");
+        resize(960, 540);
+        auto *box = new QVBoxLayout(this);
+        summary->setObjectName("gatherSummary");
+        summary->setWordWrap(true);
+        box->addWidget(summary);
+        auto *filter = new QHBoxLayout;
+        auto *hint = choiceHint(rows);
+        find = new GentsFind(rows, refresh, hint, "gather", "Filter sessions, origins or state");
+        filter->addWidget(find, 1);
+        chosen->setObjectName("gatherChosen");
+        waiting->setObjectName("gatherWaiting");
+        waiting->setVisible(counted);
+        filter->addWidget(chosen);
+        filter->addWidget(waiting);
+        box->addLayout(filter);
+        rows->setObjectName("gatherRows");
+        rows->setAccessibleName("Read-only native sessions · Space selects for comparison");
+        rows->setRootIsDecorated(false);
+        rows->setUniformRowHeights(true);
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setHeaderLabels({"Session", "State", "Agent", "Requests", "Origin at open", "Needs you"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        for (int i : {0, 4}) rows->header()->setSectionResizeMode(i, QHeaderView::Stretch);
+        rows->setColumnHidden(5, !counted);
+        for (const auto &entry : entries) {
+            const auto first = entry.origins.first().section('\n', 0, 0);
+            auto *row = rows->append(GentsRows::Gathered, {entry.scope["sessionId"].toString(), "Checking…", "Unknown", "—",
+                visibleMessage(entry.origins.size() == 1 ? first : QString("%1 origins · ").arg(entry.origins.size()) + first),
+                counted ? QString::number(entry.questions.size()) : QString("Not checked")});
+            row->setData(0, Qt::UserRole, entry.scope);
+            row->setCheckState(0, Qt::Unchecked);
+        }
+        box->addWidget(rows, 2);
+        detail->setObjectName("gatherOrigin");
+        detail->setAccessibleName("Original session identity and sources at open");
+        detail->setReadOnly(true);
+        detail->setTabChangesFocus(true);
+        box->addWidget(detail, 1);
+        status->setObjectName("gatherStatus");
+        status->setWordWrap(true);
+        box->addWidget(status);
+        auto *bar = new QHBoxLayout;
+        auto *note = new QLabel("Space selects for comparison · Refresh checks the same identities, not new links or questions.");
+        note->setWordWrap(true);
+        bar->addWidget(note, 1);
+        auto *release = new QPushButton("Release");
+        release->setObjectName("gatherRelease");
+        refresh->setObjectName("gatherRefresh");
+        for (auto *button : {refresh, release}) {
+            button->setAutoDefault(false);
+            bar->addWidget(button);
+        }
+        box->addLayout(bar);
+        find->includes = [this](QTreeWidgetItem *row) {
+            return (!chosen->isChecked() || row->checkState(0) == Qt::Checked) &&
+                   (!waiting->isChecked() || !entry(row).questions.isEmpty());
+        };
+        find->changed = [this] { describe(); };
+        for (auto *button : {chosen, waiting}) connect(button, &QCheckBox::toggled, this, [this] { project(); });
+        connect(rows, &QTreeWidget::itemChanged, this, [this] { project(); });
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Gather::describe);
+        connect(refresh, &QPushButton::clicked, this, &Gather::check);
+        connect(release, &QPushButton::clicked, this, &QDialog::reject);
+        rows->setFocus();
+        open();
+        project();
+        check();
+    }
+
+private:
+    const GatherSession &entry(QTreeWidgetItem *row) const
+    {
+        return entries.at(rows->indexOfTopLevelItem(row));
+    }
+
+    void describe()
+    {
+        auto *row = find->selected();
+        if (row) {
+            const auto &item = entry(row);
+            detail->setPlainText(visibleMessage(identity(item.scope) + "\n\n" + item.origins.join("\n\n")));
+        } else detail->setPlainText("Select a row for its full identity and origins. Links are return points, not proof a shell runs an agent.");
+        int visible = 0, selected = 0;
+        QSet<QString> keys;
+        for (int i = 0; i < entries.size(); ++i) {
+            const auto *item = rows->topLevelItem(i);
+            selected += item->checkState(0) == Qt::Checked;
+            if (item->isHidden()) continue;
+            ++visible;
+            if (counted) keys.unite(entries[i].questions);
+        }
+        chosen->setText(QString("Chosen only · %1").arg(selected));
+        summary->setText(QString("Read only · Local · %1 of %2 sessions").arg(visible).arg(entries.size()) +
+            (counted ? QString(" · Distinct questions at check: %1").arg(keys.size()) : " · Questions not checked") +
+            (visible ? QString() : " · No matches. Clear the filters to see all sources."));
+    }
+
+    void project()
+    {
+        const QSignalBlocker block(rows);
+        find->apply();
+        describe();
+    }
+
+    void check()
+    {
+        refresh->setEnabled(false);
+        status->setText("Checking the local Gents session list · Previous observations are not live status.");
+        fetch(this, args, [this](const QJsonObject &data) {
+            const bool verified = data["exact"] == false && data["sessions"].isArray();
+            QHash<QJsonValue, QJsonObject> observed;
+            if (verified) for (const auto &value : data["sessions"].toArray()) {
+                const auto session = value.toObject();
+                observed.insert(session["scope"], session);
+            }
+            const auto top = TreePlace::capture(rows);
+            const QSignalBlocker block(rows);
+            int found = 0;
+            for (int i = 0; i < entries.size(); ++i) {
+                auto *row = rows->topLevelItem(i);
+                const auto &source = entries[i];
+                const auto session = observed.value(source.scope);
+                found += !session.isEmpty();
+                row->setText(1, session["state"].toString(verified ? "Not listed" : "Unknown"));
+                row->setText(2, session["agent"].toString("Unknown"));
+                row->setText(3, session["requestCount"].toString("—"));
+                row->setData(0, Qt::UserRole + 1, identity(source.scope) + "\n" + source.origins.join('\n') + "\n" + row->text(1) + "\n" + row->text(2));
+            }
+            project();
+            top.restore(rows);
+            refresh->setEnabled(true);
+            status->setText(verified ? QString("Listed at %1 UTC: %2 of %3 · Agent readiness is not session activity.")
+                .arg(QDateTime::currentDateTimeUtc().toString("HH:mm:ss")).arg(found).arg(entries.size()) :
+                "Session status unknown. " + gentsRepair(data["refused"].toString()));
+        });
+    }
+
+    const QList<GatherSession> entries;
+    const bool counted;
+    const QStringList args;
+    GentsRows *rows = new GentsRows;
+    GentsFind *find;
+    QLabel *summary = new QLabel, *status = new QLabel;
+    QPlainTextEdit *detail = new QPlainTextEdit;
+    QCheckBox *chosen = new QCheckBox, *waiting = new QCheckBox("Needs you");
+    QPushButton *refresh = new QPushButton("Refresh");
 };
 
 class Requests final : public QDialog {
@@ -2467,6 +2634,11 @@ void checkTaskQuestions(QObject *owner, const QJsonObject &instance, const QStri
         }
         done(std::move(report));
     });
+}
+
+void showGather(QWidget *parent, const QJsonObject &instance, QList<GatherSession> sessions, bool counted)
+{
+    new Gather(parent, instance, std::move(sessions), counted);
 }
 
 void showSessionTasks(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview)

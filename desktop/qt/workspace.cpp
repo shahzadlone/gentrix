@@ -2196,6 +2196,7 @@ public:
             const auto preview = linkedPreview([this, ticket, space = currentSpace] { return currentTarget(space, ticket); });
             auto *desk = this->pages->window();
             switch (action) {
+            case AgentRail::Open::Gather: return sections->gather(owner);
             case AgentRail::Open::Inspect: return inspectPinnedSession(desk, owner, scope, preview);
             case AgentRail::Open::Tasks: return showSessionTasks(desk, owner, scope, preview);
             case AgentRail::Open::Questions:

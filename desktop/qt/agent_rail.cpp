@@ -1,5 +1,6 @@
 #include "agent_rail.h"
 #include "colors.h"
+#include "palette.h"
 #include "space_list.h"
 #include "visible_message.h"
 
@@ -316,6 +317,7 @@ void AgentRail::showMenu(const QJsonObject &scope, const QPoint &point)
     action("Saved tasks…", Open::Tasks);
     if (const auto active = questions(scope).size()) action(QString("Needs you · %1…").arg(active), Open::Questions);
     action("Inspect session…", Open::Inspect);
+    action("Gather visible pins…", Open::Gather);
     menu->addSeparator();
     menu->addAction("Unpin session", this, [this, scope, take] {
         if (!take()) return;
@@ -323,6 +325,18 @@ void AgentRail::showMenu(const QJsonObject &scope, const QPoint &point)
         if (!pins->isVisible() && leave) leave();
     });
     menu->popup(point);
+}
+
+void AgentRail::gather(const QJsonObject &instance) const
+{
+    QList<GatherSession> entries;
+    for (int i = 0; i < pins->count(); ++i) {
+        auto *row = pins->item(i);
+        if (row->isHidden()) continue;
+        const auto key = row->data(SessionKey).toString();
+        entries.append({row->data(Qt::UserRole).toJsonObject(), {"Agents / Pinned in this window · " + key.left(8)}, counts.value(key).keys});
+    }
+    showGather(window(), instance, std::move(entries), known);
 }
 
 bool AgentRail::toggle(const QJsonObject &scope, const QString &description)

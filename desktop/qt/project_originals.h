@@ -129,6 +129,18 @@ public:
         coverage->setTextFormat(Qt::PlainText);
         auto *summary = new QHBoxLayout;
         summary->addWidget(coverage, 1);
+        links->setObjectName("projectSessionLinks");
+        links->setToolTip("Find saved Gents session links for original panes across this desk. Local journal only, no Gents read.");
+        links->setAutoDefault(false);
+        links->setEnabled(false);
+        summary->addWidget(links);
+        activation.bind(links, [this] { checkLinks(); });
+        gather->setObjectName("projectGather");
+        gather->setAutoDefault(false);
+        gather->setToolTip("Compare the linked sessions in these results against the local Gents session list. No messages, terminal output or input.");
+        gather->hide();
+        summary->addWidget(gather);
+        activation.bind(gather, [this, layer] { gatherResults(layer); });
         reviewMatches->setObjectName("projectMatchingQuestions");
         reviewMatches->setAutoDefault(false);
         reviewMatches->setToolTip("Recheck the distinct questions counted across these results, not just the selected pane. No question text opens.");
@@ -184,7 +196,7 @@ public:
         });
         bottom->addLayout(visitActions);
         box->addLayout(bottom);
-        for (QWidget *control : QList<QWidget *>{search, catalog, panes, all, unbound, choose, go, detail, questions, needs, reviewMatches, reviewQuestions})
+        for (QWidget *control : QList<QWidget *>{search, catalog, panes, all, unbound, choose, go, detail, questions, needs, reviewMatches, reviewQuestions, links, gather})
             control->installEventFilter(this);
         connect(all, &QPushButton::clicked, this, [this] { group({}); });
         connect(unbound, &QPushButton::clicked, this, [this] { group(None); });
@@ -262,6 +274,7 @@ public:
         ++generation;
         if (initialized) visit.returning.reset();
         loaded = stale = false;
+        forgetLinks();
         forgetTools();
         forgetBranches();
         forgetQuestions();
@@ -303,6 +316,7 @@ public:
         visit.returning.reset();
         stale = true;
         choose->setEnabled(false);
+        forgetLinks();
         cancelTools();
         tools->setEnabled(false);
         cancelCheck();
@@ -404,6 +418,7 @@ public:
         initialized = loaded = true;
         stale = false;
         branches->setEnabled(catalog->topLevelItemCount() > 0);
+        links->setEnabled(panes->topLevelItemCount() > 0);
         tools->setEnabled(panes->topLevelItemCount() > 0);
         questions->setEnabled(!revision.isEmpty());
         search->setEnabled(true);
@@ -555,6 +570,85 @@ private:
         search->setPlaceholderText(filterHint);
     }
 
+    void forgetLinks()
+    {
+        delete std::exchange(linkRead, nullptr);
+        links->setEnabled(false);
+        links->setText("Check links");
+        gather->hide();
+        sessions.clear();
+    }
+
+    void checkLinks()
+    {
+        if (!loaded || stale || linkRead) return;
+        forgetLinks();
+        links->setText("Checking links…");
+        linkRead = new QObject(this);
+        fetch(linkRead, {"gents", "linked-sessions", "--layout", revision, "--instance",
+                         instance["boot"].toString(), instance["keeper"].toString()}, [this](const QJsonObject &data) {
+            std::exchange(linkRead, nullptr)->deleteLater();
+            links->setEnabled(true);
+            if (data["instance"] != instance || data["revision"] != revision || !data["sessions"].isArray()) {
+                links->setText("Retry links");
+                guide->setText("Saved sessions unknown. Refresh Projects and check links again.");
+                announce(guide, guide->text());
+                return;
+            }
+            for (const auto &entry : data["sessions"].toArray()) {
+                const auto group = entry.toObject();
+                const auto key = group["scope"].toObject();
+                for (const auto &id : group["tasks"].toArray()) sessions.insert(id.toString(), key);
+            }
+            links->setText("Recheck links");
+            offerGather();
+            guide->setText(gather->isHidden() ? "No linked sessions in these results. No Gents read." :
+                "Gather checks linked sessions against the local Gents list. A saved link does not identify a running agent.");
+            announce(guide, guide->text());
+        });
+    }
+
+    void offerGather()
+    {
+        if (sessions.isEmpty()) return;
+        QSet<QJsonValue> matching;
+        for (int i = 0; i < panes->topLevelItemCount(); ++i) {
+            auto *row = panes->topLevelItem(i);
+            if (row->isHidden()) continue;
+            const auto key = sessions.constFind(row->data(0, Qt::UserRole).toJsonObject()["task"].toString());
+            if (key != sessions.cend()) matching.insert(*key);
+        }
+        gather->setVisible(!matching.isEmpty());
+        gather->setEnabled(!questionRead && !stale);
+        gather->setText(QString("Gather · %1…").arg(matching.size()));
+    }
+
+    void gatherResults(QWidget *parent) const
+    {
+        QHash<QJsonValue, qsizetype> seen;
+        QList<GatherSession> entries;
+        for (int i = 0; i < panes->topLevelItemCount(); ++i) {
+            auto *row = panes->topLevelItem(i);
+            if (row->isHidden()) continue;
+            const auto r = row->data(0, Qt::UserRole).toJsonObject();
+            const auto task = r["task"].toString();
+            const auto key = sessions.constFind(task);
+            if (key == sessions.cend()) continue;
+            const auto at = seen.value(*key, entries.size());
+            if (at == entries.size()) {
+                seen.insert(*key, at);
+                entries.append(GatherSession{*key, {}, {}});
+            }
+            auto &entry = entries[at];
+            const auto project = r["project"].isString() ? row->text(1) + " · " + r["project"].toString() : row->text(1);
+            entry.origins.append(project + " / " + row->text(2) + " / " + row->text(0) + " · " + row->text(5) +
+                "\nSpace: " + r["space"].toString() + " · Tab: " + r["tab"].toString() +
+                "\nPane: " + r["target"].toObject()["pane"].toString() + " · task:" + task);
+            entry.questions.unite(byTask.value(task));
+        }
+        showGather(parent, instance, std::move(entries), sampled);
+    }
+
     void cancelQuestions()
     {
         if (!questionRead) return;
@@ -562,6 +656,7 @@ private:
         questions->setEnabled(loaded && !stale);
         questionState->setText(lastCheck);
         reviewMatches->setEnabled(!stale && !matchingQuestions.isEmpty());
+        gather->setEnabled(!stale);
         reviewQuestions->setEnabled(!stale && byTask.contains(current.task));
     }
 
@@ -588,6 +683,7 @@ private:
         questions->setEnabled(false);
         reviewMatches->setEnabled(false);
         reviewQuestions->setEnabled(false);
+        gather->setEnabled(false);
         questionState->setText(sampled ? "Checking Gents · Previous counts still shown…" : "Checking Gents and saved task links…");
         questionRead = new QObject(this);
         checkTaskQuestions(questionRead, instance, revision, [this](QuestionCounts report) {
@@ -620,6 +716,10 @@ private:
         cancelCheck();
         cancelTools();
         cancelQuestions();
+        if (linkRead) {
+            forgetLinks();
+            links->setEnabled(loaded && !stale);
+        }
         QWidget::hideEvent(event);
     }
 
@@ -946,6 +1046,7 @@ private:
         reviewMatches->setVisible(sampled);
         reviewMatches->setEnabled(!stale && !questionRead && !matchingQuestions.isEmpty());
         reviewMatches->setAccessibleDescription(summary);
+        offerGather();
         preview();
         changed();
     }
@@ -1021,6 +1122,9 @@ private:
     QObject *check = nullptr;
     QHash<QString, QSet<QString>> byTask;
     QSet<QString> matchingQuestions;
+    QHash<QString, QJsonObject> sessions;
+    QObject *linkRead = nullptr;
+    QPushButton *links = new QPushButton("Check links"), *gather = new QPushButton;
     QPushButton *reviewMatches = new QPushButton("Matching questions…");
     QString revision, lastCheck;
     QPushButton *questions = new QPushButton("Check questions");
