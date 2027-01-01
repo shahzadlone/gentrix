@@ -787,6 +787,12 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(older['link']['entry'], key)
         self.assertEqual(older['status']['lifecycle'], 'pending')
         self.assertNotIn('private-dupe', str(older))
+        ref = dict(task=location['task'], space=location['space'], document=key['documentId'], session=a['sessionId'])
+        before = self.cli('journal'), self.status(pane)
+        sp.run([self.bin / 'gentrix-qt-test', '--linked-activity', 'limited', json.dumps(ref)],
+               cwd=self.root, env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=20, check=True)
+        self.assertEqual((self.cli('journal'), self.status(pane)), before)
+        self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
 
     def running_agent(self):
         # The published issuer applies signed queue edits through an active

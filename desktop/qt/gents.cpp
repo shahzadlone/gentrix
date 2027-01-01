@@ -479,20 +479,23 @@ private:
 
 class Requests final : public QDialog {
 public:
-    enum View { History, Queue };
-    Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const QString &pin, View view, bool writable,
+    enum View { History, Queue, Linked };
+    Requests(QWidget *parent, const QJsonObject &instance, const QJsonObject &source, View view, bool writable,
              const Ticket &origin = {}, const ReviewLog &record = {})
-        : QDialog(parent), instance(instance), scope(scope), queued(view == Queue), record(record),
+        : QDialog(parent), instance(instance), scope(view == Linked ? source["scope"].toObject() : source),
+          queued(view == Queue), record(record),
           guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
-          args(QStringList{"gents", queued ? "queue" : "updates", pin} + guard)
+          args(QStringList{"gents", queued ? "queue" : "updates", QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact))} + guard)
     {
-        setWindowTitle(queued ? "Work · Pending Gents queue" : "Work · Physical Gents requests");
+        setWindowTitle(view == Linked ? "Linked request · Gents history · Read only" :
+                       queued ? "Work · Pending Gents queue" : "Work · Physical Gents requests");
         setObjectName(queued ? "gentsQueue" : "gentsRequests");
         setAttribute(Qt::WA_DeleteOnClose);
         resize(910, 440);
         auto *box = new QVBoxLayout(this);
         auto *note = new QLabel("Session: " + scope["sessionId"].toString() +
-            (queued ? "\nPending user messages in Gents order. Groups show compatible neighbors. Running turns and approvals are excluded."
+            (view == Linked ? "\nSaved marks the linked request. No conversation resumed, messages read or updates marked."
+             : queued ? "\nPending user messages in Gents order. Groups show compatible neighbors. Running turns and approvals are excluded."
                     : " · Newest requests first, not queue order\nUpdates count unread activity in this snapshot. Marking one doesn’t answer a question or read a message."));
         note->setTextFormat(Qt::PlainText);
         note->setWordWrap(true);
@@ -532,7 +535,21 @@ public:
         reveal->setAutoDefault(false);
         reveal->setToolTip("Return to the selected request in this snapshot. No message text is read.");
         selection->addWidget(reveal);
-        if (!queued && writable && record && !origin.task.isEmpty()) {
+        if (view == Linked) {
+            saved = QStringList{source["requestId"].toString(), source["createdAt"].toString(), source["documentId"].toString()};
+            rows->headerItem()->setText(RequestMarks::State, "Link");
+            returnToLink = new QPushButton("Show linked");
+            returnToLink->setObjectName("gentsShowLinked");
+            returnToLink->setAutoDefault(false);
+            returnToLink->setToolTip("Select the saved document in this history. Clear the filter if it is hidden.");
+            selection->addWidget(returnToLink);
+            activation.bind(returnToLink, [this] {
+                rows->setCurrentItem(linkedRow, RequestMarks::State, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                rows->scrollTo(rows->indexFromItem(linkedRow, RequestMarks::State), QAbstractItemView::PositionAtCenter);
+                rows->setFocus();
+            });
+        }
+        if (view == History && writable && record && !origin.task.isEmpty()) {
             link = new QPushButton("Link to task…");
             link->setObjectName("gentsLink");
             link->setAutoDefault(false);
@@ -554,7 +571,7 @@ public:
                 rows->setFocus();
             }
         });
-        if (!queued) {
+        if (view == History) {
             marks = new RequestMarks(rows, hint, guard, [this](bool active) {
                 writing = active;
                 rows->setEnabled(!active);
@@ -676,6 +693,7 @@ private:
             marks->setEnabled(verified);
             marks->select();
         }
+        if (returnToLink) returnToLink->setEnabled(verified && linkedRow && !linkedRow->isHidden());
         if (link) link->setEnabled(message->isEnabled());
         if (reply) reply->setEnabled(message->isEnabled());
         if (usage) usage->setEnabled(message->isEnabled());
@@ -882,10 +900,13 @@ private:
             // A mutable queue always needs a fresh choice in the new order.
             // Otherwise preserve the latest physical selection, not its index.
             const auto *item = earlier ? nullptr : find->selected();
+            const bool returning = returnToLink && !rows->topLevelItemCount();
             const auto original = item ? item->data(0, Qt::UserRole) : QVariant{};
             const auto place = TreePlace::capture(rows);
             QSignalBlocker block(rows);
             snapshot = {};
+            linkedRow = nullptr;
+            bool ambiguous = false;
             if (marks) marks->clear();
             rows->clear();
             QTreeWidgetItem *match = nullptr;
@@ -916,9 +937,30 @@ private:
                     row->setData(0, Qt::UserRole + 1, cells.join('\n'));
                     row->setData(0, RequestMarks::RequestRole, request);
                     row->setText(RequestMarks::State, "Checking");
+                } else if (returnToLink && key == saved) {
+                    ambiguous |= linkedRow != nullptr;
+                    linkedRow = row;
+                    row->setText(RequestMarks::State, "Saved");
+                    row->setData(RequestMarks::State, Qt::AccessibleDescriptionRole,
+                                 "Linked request " + cells[4] + " · " + cells[1] + " · Document: " + cells[RequestMarks::Document]);
                 }
                 if (key == original) match = row;
             }
+            // A verified session is not a substitute for the physical
+            // document. Never land on a newer request at the same index.
+            if (returnToLink && (!linkedRow || ambiguous)) {
+                linkedRow = nullptr;
+                rows->clear();
+                find->resetCount();
+                block.unblock();
+                controls();
+                status->setText(!ambiguous && data["limited"].toBool() ?
+                    "Saved request not found in the latest 64. Go back and use Check request. No replacement selected." :
+                    "Cannot verify a unique saved request here. Go back and use Check request. No replacement selected.");
+                announce(status, status->text());
+                return;
+            }
+            if (returning) match = linkedRow;
             if (earlier && compatible && data["canReorder"].toBool())
                 snapshot = data;
             if (marks) marks->load(data);
@@ -942,7 +984,10 @@ private:
             if (original.isValid() && !match)
                 summary += " Selected request no longer visible in this window.";
             status->setText(summary);
-            place.restore(rows);
+            if (returning && match) {
+                rows->scrollTo(rows->indexFromItem(match, RequestMarks::State), QAbstractItemView::PositionAtCenter);
+                announce(status, "Linked request selected. No message opened.");
+            } else place.restore(rows);
         });
     }
 
@@ -955,7 +1000,9 @@ private:
     QJsonObject snapshot;
     bool verified = false, writing = false;
     QPushButton *earlier = nullptr, *later = nullptr;
-    QPushButton *link = nullptr;
+    QPushButton *link = nullptr, *returnToLink = nullptr;
+    QStringList saved;
+    QTreeWidgetItem *linkedRow = nullptr;
     QLabel *outcome = nullptr;
     QPushButton *close = new QPushButton("Close");
     QVariant shown;
@@ -1856,9 +1903,9 @@ public:
         connect(list, &QPushButton::clicked, this, [this] { read(Query::Sessions); });
         choice.bind(inspect, hint, [this] { read(Query::Exact); });
         choice.bind(history, hint, [this, writable, origin, record] {
-            new Requests(this, instance, scope, encoded(), Requests::History, writable, origin, record);
+            new Requests(this, instance, scope, Requests::History, writable, origin, record);
         });
-        choice.bind(queue, hint, [this, writable, record] { new Requests(this, instance, scope, encoded(), Requests::Queue, writable, {}, record); });
+        choice.bind(queue, hint, [this, writable, record] { new Requests(this, instance, scope, Requests::Queue, writable, {}, record); });
         choice.bind(questions, hint, [this, preview] { new Questions(this, instance, scope, preview); });
         connect(inbox, &QPushButton::clicked, this, [this, preview] { showGentsInbox(this, instance, preview); });
         connect(rows, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *row) {
@@ -2119,10 +2166,15 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
     auto *bar = new QHBoxLayout;
     auto *check = new QPushButton("Check request");
     check->setObjectName("gentsCheckRequest");
+    auto *context = new QPushButton("Show in history…");
+    context->setObjectName("gentsLinkedContext");
+    context->setToolTip("Check for this exact document in the latest 64 requests. Metadata only, no read marks.");
+    auto *activation = new ButtonActivation(dialog);
+    activation->setParent(dialog);
     auto *message = new QPushButton("Read private message"), *reply = new QPushButton("Read private reply");
     message->setObjectName("gentsReadMessage");
     reply->setObjectName("gentsReadReply");
-    for (auto *button : {check, message, reply}) {
+    for (auto *button : {check, context, message, reply}) {
         button->setAutoDefault(false);
         button->setEnabled(false);
         bar->addWidget(button);
@@ -2137,7 +2189,7 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
     close->setFocus();
     const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
     fetch(dialog, linkCommand("linked", task, target) + guard,
-          [dialog, guard, status, details, check, message, reply, task, target](const QJsonObject &link) {
+          [dialog, guard, status, details, check, message, reply, task, target, activation, context, instance](const QJsonObject &link) {
         const auto entry = link["entry"].toObject();
         if (link["task"] != task || link["target"] != target || entry["scope"].toObject().isEmpty() ||
             entry["documentId"].toString().isEmpty() || entry["requestId"].toString().isEmpty() || entry["createdAt"].toString().isEmpty()) {
@@ -2151,11 +2203,15 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
         status->setText("Saved reference · Read only. Native availability has not been checked.");
         details->setPlainText(linkDetails(link));
         check->setEnabled(true);
-        QObject::connect(check, &QPushButton::clicked, dialog, [dialog, guard, status, check, message, reply, link, task, target] {
-            for (auto *button : {check, message, reply}) button->setEnabled(false);
+        context->setEnabled(true);
+        activation->bind(context, [dialog, instance, entry] {
+            new Requests(dialog, instance, entry, Requests::Linked, false);
+        });
+        activation->bind(check, [dialog, guard, status, check, message, reply, link, task, target, context] {
+            for (auto *button : {check, context, message, reply}) button->setEnabled(false);
             status->setText("Checking the saved request with Gents…");
-            fetch(dialog, linkCommand("link-check", task, target) + guard, [status, check, message, reply, link](const QJsonObject &data) {
-                for (auto *button : {check, message, reply}) button->setEnabled(true);
+            fetch(dialog, linkCommand("link-check", task, target) + guard, [status, check, message, reply, link, context](const QJsonObject &data) {
+                for (auto *button : {check, context, message, reply}) button->setEnabled(true);
                 const auto sample = data["status"].toObject();
                 bool valid = false;
                 const auto observed = sample["observedUnixMs"].toString().toLongLong(&valid);
@@ -2172,7 +2228,7 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
         });
         for (auto *button : {message, reply}) {
             button->setEnabled(true);
-            QObject::connect(button, &QPushButton::clicked, dialog, [dialog, guard, entry, input = button == message] {
+            activation->bind(button, [dialog, guard, entry, input = button == message] {
                 readText(dialog, entry["scope"].toObject(), guard, entry["requestId"].toString(), entry["createdAt"].toString(),
                          entry["documentId"].toString(), input ? RequestText::Input : RequestText::Reply);
             });
