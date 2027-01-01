@@ -2596,6 +2596,10 @@ private slots:
         for (int i = 0; i < 3; ++i)
             QVERIFY(!results->topLevelItem(i)->isHidden() && results->topLevelItem(i)->text(5).contains("Trail &X"));
         auto *query = dialog->findChild<QLineEdit *>("searchQuery");
+        QVERIFY(!results->currentItem() && preview->toPlainText().contains("window name matches 3 destinations"));
+        QVERIFY(query->accessibleDescription().contains("3 destinations"));
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
         query->setText("label:Night &Watch");
         QVERIFY(!dialog->findChild<QPushButton *>("searchJump")->isEnabled());
         query->setText("name:night &watch");
@@ -13433,9 +13437,11 @@ private slots:
             QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
         split->click();
         right->setFocus();
+        namePane(desk.get(), split, right, panes[3], {}, "Nightly");
         QTest::keyClicks(right, "right");
         QTRY_VERIFY(right->toPlainText().contains("right"));
         single->click();
+        namePane(desk.get(), single, guest, panes[4], {}, "NIGHTLY");
         QTest::keyClicks(guest, "guest");
         QTRY_VERIFY(guest->toPlainText().contains("guest"));
         keep->click();
@@ -13528,7 +13534,8 @@ private slots:
         parked.start(QCoreApplication::applicationDirPath() + "/gentrix", {"parked"});
         QVERIFY(parked.waitForFinished(5000));
         QCOMPARE(parked.exitCode(), 0);
-        const auto holds = QJsonDocument::fromJson(parked.readAllStandardOutput()).object()["layout"].toObject()["tabs"].toArray();
+        const auto layout = QJsonDocument::fromJson(parked.readAllStandardOutput()).object()["layout"].toObject();
+        const auto holds = layout["tabs"].toArray();
         QCOMPARE(holds.size(), 2);
         const auto hold = holds.first().toObject()["hold"].toObject();
         QCOMPARE(hold, holds.last().toObject()["hold"].toObject());
@@ -13551,6 +13558,25 @@ private slots:
             const auto group = "hold:" + op;
             const auto single = group + "/tab:" + singleId;
             const bool first = pane == panes[4];
+            if (first) {
+                const auto space = layout["space"].toString();
+                for (const auto &shared : {space.toUpper(), "space:" + space, QString("name:nightly"), QString("Nightly")}) {
+                    query->setText(pane);
+                    QTRY_VERIFY(button->isEnabled());
+                    QTest::keyPress(query, Qt::Key_Return);
+                    query->setText(shared);
+                    QTest::keyRelease(query, Qt::Key_Return);
+                    QCOMPARE(matches(), 2);
+                    QVERIFY(!results->currentItem() && !button->isEnabled());
+                    QVERIFY(!dialog->findChild<QPushButton *>("shelfEnd")->isEnabled());
+                    QVERIFY(preview->toPlainText().contains("Select a tab"));
+                    QTest::keyClick(query, Qt::Key_Return);
+                    QCOMPARE(QApplication::activeModalWidget(), dialog);
+                }
+            } else {
+                query->setText("name:nightly");
+                QTRY_VERIFY(button->isEnabled() && preview->toPlainText().contains(pane));
+            }
             query->setText(group.chopped(1));
             QCOMPARE(matches(), 0);
             query->setText(group);
@@ -17977,8 +18003,11 @@ private slots:
         // Visit the moved occupant, then move its whole tab while reading
         // Recents. Membership follows the target; a press is location-bound.
         auto *search = desk->findChild<QPushButton *>("searchTasks");
+        // Closing the dialog lets the desk reconcile the external move.
+        QTRY_VERIFY(search->isEnabled());
         search->click();
         dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "taskSearch");
         query = dialog->findChild<QLineEdit *>("searchQuery");
         query->setText(panes[2]);
         QTRY_VERIFY(dialog->findChild<QPushButton *>("searchJump")->isEnabled());
@@ -17987,9 +18016,10 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(back->isEnabled() && desk->findChild<QWidget *>(panes[2]));
         back->click();
-        QTRY_VERIFY(terminal->hasFocus());
+        QTRY_VERIFY(terminal->hasFocus() && search->isEnabled());
         search->click();
         dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "taskSearch");
         query = dialog->findChild<QLineEdit *>("searchQuery");
         auto *kind = dialog->findChild<QComboBox *>("searchKind");
         QTRY_VERIFY(kind->isEnabled());
@@ -18113,10 +18143,21 @@ private slots:
         state->setCurrentText("Open");
         query->setText(panes[3].toUpper());
         QVERIFY(visible() == 1 && !pane->isVisible() && preview->toPlainText().contains(panes[3]));
-        query->setText(panes[4]);
-        QVERIFY(visible() == 1 && pane->count() == 2);
+        QTest::keyPress(query, Qt::Key_Return);
+        query->setText(panes[4].toUpper());
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(visible() == 1 && !rows->currentItem() && !jump->isEnabled());
+        QVERIFY(preview->toPlainText().contains("2 destinations"));
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(pane->count() == 2 && pane->currentIndex() == -1 && !jump->isEnabled());
+        pane->setCurrentIndex(1);
+        QVERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[3]));
+        query->setFocus();
         kind->setCurrentText("Tasks");
-        QVERIFY(visible() == 2 && !pane->isVisible());
+        QVERIFY(visible() == 2 && !pane->isVisible() && !rows->currentItem() && !jump->isEnabled());
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QTest::keyClick(query, Qt::Key_Down);
         QCOMPARE(rows->currentItem()->text(3), panes[2].left(10));
         QCOMPARE(table->rowCount(), 2);
         for (int i = 0; i < 2; ++i) {

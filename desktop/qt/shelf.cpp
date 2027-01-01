@@ -39,7 +39,7 @@ struct Parked final : QTreeWidgetItem {
     using QTreeWidgetItem::QTreeWidgetItem;
     QJsonObject tab;
     QString path, terms, notice;
-    QStringList panes, programs, addresses;
+    QStringList panes, programs, addresses, windowNames;
     quint64 deadline = 0;
     bool here = false, verified = true, due = false;
     int pending = 0, exited = 0;
@@ -291,7 +291,7 @@ private:
             const auto fixed = localNames.tabs.value(id);
             if (!fixed.isEmpty()) {
                 row->path += "\nTab name in this window: " + fixed;
-                row->terms += '\n' + fixed;
+                row->windowNames << fixed;
             }
             row->setText(0, name + " / " + (fixed.isEmpty() ? QString{} : fixed + " · ") + id.left(10));
             row->setText(2, "Checking…");
@@ -313,7 +313,7 @@ private:
                 row->panes << "Pane: " + pane + " · " + (task.isEmpty() ? "Task unavailable" : "task:" + task);
                 if (const auto *report = localNames.report(target); report && !report->alias.isEmpty()) {
                     row->panes.last() += "\n  Pane alias in this window: " + report->alias;
-                    row->terms += '\n' + report->alias;
+                    row->windowNames << report->alias;
                 }
             };
             add(tab["root"].toObject());
@@ -478,7 +478,11 @@ private:
                 return QStringView(text).sliced(5).compare(op, Qt::CaseInsensitive) == 0 ||
                     text.compare(holdAddress(op, row->tab["id"].toString()), Qt::CaseInsensitive) == 0;
             }
-            if (!typed && !exact && row->terms.contains(term, Qt::CaseInsensitive)) return true;
+            if (!typed && !exact) {
+                if (row->terms.contains(term, Qt::CaseInsensitive)) return true;
+                for (const auto &name : row->windowNames)
+                    if (name.contains(term, Qt::CaseInsensitive)) return true;
+            }
             if (names) return false;
             for (const auto &address : row->addresses) {
                 if (typed ? address.startsWith(term, Qt::CaseInsensitive) : exact ? address.endsWith(term, Qt::CaseInsensitive) :
@@ -486,16 +490,19 @@ private:
             }
             return false;
         };
+        int choices = 0;
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *row = static_cast<Parked *>(rows->topLevelItem(i));
             row->setHidden((!scope->currentIndex() && !row->here) || (scope->currentIndex() == 2 && !row->due) || !matches(row));
+            if (selectFirst && !row->isHidden() && (typed || exact || row->windowNames.contains(term, Qt::CaseInsensitive)))
+                ++choices;
         }
         // Program observations and deadlines only admit new matches. Do not
         // arm a late row or disturb the reader's existing preview.
         if (!selectFirst && selected()) return;
         // A Park address may cover a group or only its remaining members.
         // Pasting it is a lookup, not a choice of the first tab to recover.
-        if (selectFirst && byHold)
+        if (selectFirst && (byHold || choices > 1))
             rows->setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
         else if (selectFirst && !selected())
             rows->setCurrentItem(firstVisible(), 0, QItemSelectionModel::ClearAndSelect);

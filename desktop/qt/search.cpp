@@ -320,7 +320,7 @@ public:
         setColumnHidden(7, true);
     }
 
-    int apply(SearchFilter scope, const Ticket *origin = nullptr, bool chooseFirst = true)
+    QString apply(SearchFilter scope, const Ticket *origin = nullptr, QString ambiguity = {})
     {
         using MatchBy = Destination::MatchBy;
         auto by = MatchBy::Text;
@@ -346,21 +346,29 @@ public:
             words = scope.query.simplified().split(' ', Qt::SkipEmptyParts);
         const QSignalBlocker blocker(this);
         Destination *match = nullptr;
-        int matches = 0;
+        const bool address = !field.isEmpty() || by == MatchBy::Id;
+        const bool checkNames = !scope.query.isEmpty() && !address && by != MatchBy::Purpose &&
+                                scope.kind != SearchFilter::Processes && scope.kind != SearchFilter::Branches;
+        int matches = 0, named = 0;
         for (int i = 0; i < topLevelItemCount(); ++i) {
             auto *entry = static_cast<Destination *>(topLevelItem(i));
             entry->number = 0;
             entry->filter(scope, by, words, field);
-            if (!entry->isHidden()) ++matches;
+            if (entry->isHidden()) continue;
+            ++matches;
+            if (checkNames && (!entry->alias.compare(scope.query, Qt::CaseInsensitive) ||
+                               !entry->fixed.compare(scope.query, Qt::CaseInsensitive))) ++named;
             const auto &r = entry->record;
-            if (origin && !entry->isHidden() && r["space"] == origin->space && r["tab"].toString() == origin->tab &&
+            if (origin && r["space"] == origin->space && r["tab"].toString() == origin->tab &&
                 r["task"].toString() == origin->task && r["target"].toObject() == origin->target)
                 match = entry;
         }
         // A single tab row can hide several matching destinations. Never
         // take its first child as an implicit choice for a shared address.
-        const int addressed = field.isEmpty() ? 0 : matches;
-        if (addressed > 1) chooseFirst = false;
+        if (ambiguity.isEmpty() && address && matches > 1)
+            ambiguity = QString("This address matches %1 destinations here. Select a result or narrow the search.").arg(matches);
+        if (named > 1)
+            ambiguity = QString("This window name matches %1 destinations here. Select a result or enter a task ID.").arg(named);
         sortItems(0, Qt::AscendingOrder);
         if (scope.kind == SearchFilter::Tabs) {
             QHash<QString, Destination *> groups;
@@ -390,10 +398,10 @@ public:
         // A branch is neither a project nor a task identity. The same
         // label can describe unrelated roots and many panes in one root.
         auto *first = topLevelItem(0);
-        if (scope.kind == SearchFilter::Branches && topLevelItem(1) && !topLevelItem(1)->isHidden()) chooseFirst = false;
+        const bool chooseFirst = ambiguity.isEmpty() && (scope.kind != SearchFilter::Branches || matches < 2);
         setCurrentItem(origin ? match : chooseFirst && first && !first->isHidden() ? first : nullptr, 0,
                        QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-        return addressed;
+        return ambiguity;
     }
 };
 
@@ -1340,9 +1348,7 @@ private:
                                         "Type more digits or select a result.").arg(field).arg(matches);
             }
         }
-        const int addressed = rows->apply(std::move(selection), restore ? &returning->selected : nullptr, ambiguity.isEmpty());
-        if (addressed > 1 && ambiguity.isEmpty())
-            ambiguity = QString("This address matches %1 destinations here. Select a result or narrow the search.").arg(addressed);
+        ambiguity = rows->apply(std::move(selection), restore ? &returning->selected : nullptr, std::move(ambiguity));
         if (restore && checkingBranches() && rows->currentItem()) {
             const auto *entry = static_cast<Destination *>(rows->currentItem());
             if (entry->inclusion != returning->branch || entry->record["root"] != returning->root) {
