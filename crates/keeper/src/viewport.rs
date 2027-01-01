@@ -120,7 +120,7 @@ struct Cut {
     cursor: Option<Caret>,
     modes: DisplayModes,
     rows: Vec<Row>,
-    images: Option<Arc<images::Layer>>,
+    images: images::Layer,
     encoded_bytes: u32,
     expires: Instant,
 }
@@ -219,11 +219,13 @@ impl Projection {
         after: Option<Revision>,
         mouse: Option<MouseRoute>,
         canonical_echo: bool,
+        pixels: bool,
     ) -> Result<Outcome, Refusal> {
         if after.is_some_and(|base| base > status.frame) {
             return Err(Refusal::Gap);
         }
         let mut transient = None;
+        let mut transient_images = None;
         let old = self.cut.as_ref().map(|(cut, _)| cut);
         if old.is_none_or(|c| c.frame != status.frame) {
             let modes = vt.modes().map_err(|_| Refusal::Offline)?;
@@ -272,14 +274,13 @@ impl Projection {
                     },
                 });
             }
-            let images = images::read(vt, status.frame, previous.and_then(|c| c.images.as_ref()));
-            total += images.as_ref().map_or(0, |layer| layer.bytes);
+            let images = images::read(vt, status.frame, previous.map(|c| &c.images), pixels);
             let cut = Cut {
                 frame: status.frame,
                 geometry: self.geometry,
                 floor: previous.map_or(status.frame, |c| c.floor),
+                encoded_bytes: total as u32 + images.bytes(),
                 images,
-                encoded_bytes: total as u32,
                 expires: Instant::now() + COLD,
                 cursor,
                 rows,
@@ -309,6 +310,24 @@ impl Projection {
             }
         } else if let Some((cut, _)) = &mut self.cut {
             cut.expires = Instant::now() + COLD;
+            if pixels && matches!(cut.images, images::Layer::Deferred) {
+                // The owner still has exactly this frame. Upgrade just the
+                // layer, never re-encode rows or reset their delta floor.
+                let layer = images::read(vt, status.frame, None, true);
+                let total = cut.encoded_bytes + layer.bytes();
+                if self.budget.replace(cut.encoded_bytes, total) {
+                    // Replacing the text-only reservation at the same frame
+                    // must invalidate a release reviewed before the upgrade.
+                    if total != cut.encoded_bytes {
+                        self.evictions.0 += 1;
+                    }
+                    cut.encoded_bytes = total;
+                    cut.images = layer;
+                } else {
+                    // The admitted text cut and its release pin remain valid.
+                    transient_images = Some(layer);
+                }
+            }
         }
         let cut = transient
             .as_ref()
@@ -331,7 +350,10 @@ impl Projection {
             title: vt.title().filter(|s| valid_title(s)).map(str::to_owned),
             mouse,
             canonical_echo,
-            images: cut.images.as_ref().map(|layer| layer.send(base)),
+            images: transient_images
+                .as_ref()
+                .unwrap_or(&cut.images)
+                .send(base, pixels),
             cursor: cut.cursor,
             finished: status.eof && status.exit.is_some(),
             mapped: true,

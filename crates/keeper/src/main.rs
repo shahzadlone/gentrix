@@ -567,10 +567,7 @@ impl Keeper {
             | Action::WaitExit { target, .. }
             | Action::WaitOutput { target, .. }
             | Action::Watch { target, .. }
-            | Action::Viewport {
-                target,
-                after: Some(_),
-            } => return self.job(target)?.wait(channel, action),
+            | Action::Viewport { target, .. } => return self.job(target)?.wait(channel, action),
             Action::PasteStatus { target }
             | Action::AcknowledgePaste { target, .. }
             | Action::Capture { target }
@@ -579,7 +576,6 @@ impl Keeper {
             | Action::Link(LinkCell { target, .. })
             | Action::Marked { target, .. }
             | Action::History { target, .. }
-            | Action::Viewport { target, .. }
             | Action::Retention { target }
             | Action::ReleaseCache(CachePin { target, .. }) => {
                 return self.job(target)?.request(action, bytes);

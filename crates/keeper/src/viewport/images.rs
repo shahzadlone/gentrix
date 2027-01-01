@@ -1,11 +1,18 @@
 use super::*;
 use gentrix_terminal::Image;
 
-pub(super) struct Layer {
+pub(super) enum Layer {
+    Empty,
+    Deferred,
+    Omitted,
+    Draw(Arc<Draw>),
+}
+
+pub(super) struct Draw {
     changed: Revision,
     generations: Vec<u64>,
-    update: ImageUpdate,
-    pub bytes: usize,
+    scene: ImageScene,
+    bytes: usize,
 }
 
 fn placement(p: &Image<'_>, source: u8) -> ImagePlacement {
@@ -24,30 +31,38 @@ fn placement(p: &Image<'_>, source: u8) -> ImagePlacement {
 }
 
 impl Layer {
-    pub fn send(&self, base: Option<Revision>) -> ImageUpdate {
-        if base.is_some_and(|frame| frame >= self.changed)
-            && matches!(self.update, ImageUpdate::Draw(_))
-        {
-            ImageUpdate::Reuse
-        } else {
-            self.update.clone()
+    pub fn bytes(&self) -> u32 {
+        match self {
+            Self::Draw(layer) => layer.bytes as u32,
+            _ => 0,
         }
     }
 
+    pub fn send(&self, base: Option<Revision>, pixels: bool) -> Option<ImageUpdate> {
+        match self {
+            Self::Empty => None,
+            Self::Draw(layer) if pixels => {
+                Some(if base.is_some_and(|frame| frame >= layer.changed) {
+                    ImageUpdate::Reuse
+                } else {
+                    ImageUpdate::Draw(layer.scene.clone())
+                })
+            }
+            _ => Some(ImageUpdate::Omitted),
+        }
+    }
+}
+
+impl Draw {
     fn source(&self, generation: u64) -> Option<&Raster> {
-        let ImageUpdate::Draw(scene) = &self.update else {
-            return None;
-        };
         self.generations
             .iter()
             .position(|&g| g == generation)
-            .map(|i| &scene.sources[i])
+            .map(|i| &self.scene.sources[i])
     }
 
     fn matches(&self, cell: CellPixels, images: &[Image<'_>]) -> bool {
-        let ImageUpdate::Draw(scene) = &self.update else {
-            return false;
-        };
+        let scene = &self.scene;
         scene.cell == cell
             && scene.placements.len() == images.len()
             && scene.placements.iter().zip(images).all(|(old, image)| {
@@ -62,20 +77,33 @@ impl Layer {
 fn collect(
     vt: &Terminal,
     frame: Revision,
-    old: Option<&Arc<Layer>>,
-) -> Result<Option<Arc<Layer>>, Refusal> {
+    old: Option<&Arc<Draw>>,
+    pixels: bool,
+) -> Result<Layer, Refusal> {
+    if !pixels && old.is_none() {
+        // A zero limit stops on the first visible placement, before field
+        // extraction or allocation. Unreadable graphics also merit a notice.
+        return Ok(if vt.images(0).is_ok() {
+            Layer::Empty
+        } else {
+            Layer::Deferred
+        });
+    }
     let images = vt
         .images(IMAGE_PLACEMENTS)
         .map_err(|_| Refusal::Unsupported)?;
     if images.is_empty() {
-        return Ok(None);
+        return Ok(Layer::Empty);
     }
     let (width, height) = vt.image_cell();
     let cell = CellPixels { width, height };
     if let Some(layer) = old
         && layer.matches(cell, &images)
     {
-        return Ok(Some(layer.clone()));
+        return Ok(Layer::Draw(layer.clone()));
+    }
+    if !pixels {
+        return Ok(Layer::Deferred);
     }
     let mut scene = ImageScene {
         cell,
@@ -108,10 +136,10 @@ fn collect(
         scene.placements.push(placement(&image, source as u8));
     }
     let bytes = scene.validate()?;
-    Ok(Some(Arc::new(Layer {
+    Ok(Layer::Draw(Arc::new(Draw {
         changed: frame,
         generations,
-        update: ImageUpdate::Draw(scene),
+        scene,
         bytes,
     })))
 }
@@ -119,15 +147,13 @@ fn collect(
 pub(super) fn read(
     vt: &Terminal,
     frame: Revision,
-    previous: Option<&Arc<Layer>>,
-) -> Option<Arc<Layer>> {
+    previous: Option<&Layer>,
+    pixels: bool,
+) -> Layer {
+    let old = match previous {
+        Some(Layer::Draw(layer)) => Some(layer),
+        _ => None,
+    };
     // Refusing a layer cannot suppress or mix the surrounding text grid.
-    collect(vt, frame, previous).unwrap_or_else(|_| {
-        Some(Arc::new(Layer {
-            changed: frame,
-            generations: Vec::new(),
-            update: ImageUpdate::Omitted,
-            bytes: 0,
-        }))
-    })
+    collect(vt, frame, old, pixels).unwrap_or(Layer::Omitted)
 }

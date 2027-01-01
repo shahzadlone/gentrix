@@ -286,6 +286,54 @@ os.read(0, 1)
         self.assertEqual(text_only(restored['frame'], follow=True)[0], deleted)
         self.assertNotIn('images', view()[0])
 
+    def test_text_first_readers_defer_pixels_without_breaking_reuse_or_release_pins(self):
+        def show(color):
+            return b'\x1b_Ga=T,f=24,s=1,v=1,i=7,p=1,c=4,r=1,C=1,q=2;' + b64encode(color) + b'\x1b\\'
+
+        red, blue = bytes.fromhex('f34f6a'), bytes.fromhex('367ef2')
+        target, advance = self._image_guest(show(red), b'footer', show(blue), b'\x1b_Ga=d,d=I,i=7,q=2;\x1b\\')
+        pane = target['pane']
+        sample = lambda: json.loads(self.cli('retention', pane))
+        legacy = self.connect_view(target, mapped=True)
+        notice = self.connect_view(target, mapped=True, notice=True)
+        graphics = self.connect_view(target, mapped=True, images=True, notice=True)
+        before, _ = graphics()[:2]
+        advance()
+        initial, rows = legacy()
+        self.assertNotIn('images', initial)
+        self.assertEqual(notice(), (dict(initial, images='omitted'), rows))
+        text = sample()
+        self.assertEqual(text['encodedBytes'], sum(initial['lengths']))
+        # Same-frame promotion must preserve row bases but retire the old
+        # cache receipt. A second viewer reuses the same reservation.
+        drawn, delta, pixels = graphics(before['frame'], follow=True)
+        self.assertEqual((drawn['base'], drawn['frame']), (before['frame'], initial['frame']))
+        self.assertEqual((delta, pixels), ({}, [red]))
+        hot = sample()
+        self.assertEqual(hot['encodedBytes'], text['encodedBytes'] + len(red))
+        self.cli('release-cache', pane, text['cachedFrame'], text['evictions'], '--target', json.dumps(target), failure='Stale')
+        self.assertEqual(graphics()[2], [red])
+        self.assertEqual(sample(), hot)
+
+        advance()
+        written, delta = notice(initial['frame'], follow=True)
+        self.assertEqual(written['images'], 'omitted')
+        reuse, changes, pixels = graphics(drawn['frame'])
+        self.assertEqual((reuse['images'], changes, pixels), ('reuse', delta, []))
+        self.assertIn('footer', delta[0][0])
+        advance()
+        replaced, delta = notice(written['frame'])
+        self.assertEqual((replaced['images'], delta), ('omitted', {}))
+        self.assertEqual(sample()['encodedBytes'], sum(legacy()[0]['lengths']))
+        changed, delta, pixels = graphics(reuse['frame'])
+        self.assertEqual(changed['base'], reuse['frame'])
+        self.assertEqual((delta, pixels), ({}, [blue]))
+        advance()
+        cleared, _ = notice(changed['frame'], follow=True)
+        self.assertNotIn('images', cleared)
+        self.assertEqual(graphics(changed['frame']), (cleared, {}, []))
+        self.assertEqual(sample()['encodedBytes'], sum(legacy()[0]['lengths']))
+
     def test_static_png_is_direct_only_bounded_and_decoded_before_attachment(self):
         def show(image, medium=b'd'):
             return b'\x1b_Ga=T,t=' + medium + b',f=100,i=7,p=1,c=4,r=1,C=1,q=2;' + b64encode(image) + b'\x1b\\'

@@ -83,12 +83,12 @@ impl Remote {
                 // closes the node stream, stranding unrelated task reads.
                 Err(match request.order {
                     Order::CheckPark
+                    | Order::Viewport { .. }
                     | Order::Client(
                         Action::Wait { .. }
                         | Action::WaitExit { .. }
                         | Action::WaitOutput { .. }
                         | Action::Retention { .. }
-                        | Action::Viewport { .. }
                         | Action::Watch { .. }
                         | Action::Capture { .. }
                         | Action::History { .. }

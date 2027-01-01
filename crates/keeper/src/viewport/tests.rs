@@ -24,40 +24,92 @@ fn concurrent_jobs_cannot_overbook_the_last_cache_slot() {
     assert_eq!(budget.used.load(Relaxed), 0);
 }
 
+fn status(frame: u64) -> Status {
+    let grant = Grant {
+        owner: None,
+        generation: Revision(0),
+    };
+    Status {
+        target: Target {
+            instance: Instance {
+                boot: BootId::new(1).unwrap(),
+                keeper: KeeperId::new(2).unwrap(),
+            },
+            pane: PaneId::new(3).unwrap(),
+            occupant: Revision(1),
+            run: RunId::new(4).unwrap(),
+            attempt: AttemptId::new(5).unwrap(),
+        },
+        frame: Revision(frame),
+        size: Size { cols: 30, rows: 3 },
+        grants: Grants {
+            writer: grant,
+            size: grant,
+        },
+        pid: 123,
+        foreground: None,
+        exit: None,
+        eof: false,
+        reply_gap: false,
+    }
+}
+
+#[test]
+fn denied_image_upgrade_lends_pixels_without_losing_the_text_reservation() {
+    static POOL: LazyLock<Budget> = LazyLock::new(|| Budget::new(4096));
+    let mut projection = Projection::new(&POOL);
+    let mut vt = Terminal::new(30, 3).unwrap();
+    vt.feed(b"ready\x1b_Ga=T,f=24,s=1,v=1,i=7,c=1,r=1,C=1,q=2;809q\x1b\\")
+        .unwrap();
+    let mut render = |pixels| {
+        let Outcome::Viewport(view) = projection
+            .render(&vt, status(1), None, None, false, pixels)
+            .unwrap()
+        else {
+            panic!()
+        };
+        view.validate().unwrap();
+        view
+    };
+    let text = render(false);
+    assert_eq!(text.images, Some(ImageUpdate::Omitted));
+    let bytes = text.lengths.iter().sum::<u32>();
+    assert_eq!(POOL.used.load(Relaxed), bytes);
+    let rest = POOL.limit - bytes;
+    assert!(POOL.replace(0, rest));
+    let full = render(true);
+    assert_eq!(full.packets, text.packets);
+    assert_eq!(POOL.bypasses.load(Relaxed), 1);
+    assert_eq!(POOL.used.load(Relaxed), POOL.limit);
+    let pin = CachePin {
+        target: text.target,
+        cached_frame: text.frame,
+        evictions: Revision(0),
+    };
+    assert_eq!(
+        projection.release(pin),
+        Ok(Outcome::CacheReleased(CacheReleased {
+            pin,
+            encoded_bytes: bytes
+        }))
+    );
+    assert_eq!(POOL.used.load(Relaxed), rest);
+    assert!(POOL.replace(rest, 0));
+    let Some(ImageUpdate::Draw(scene)) = full.images else {
+        panic!()
+    };
+    assert_eq!(scene.sources[0].pixels.as_slice(), &[243, 79, 106]);
+}
+
 #[test]
 fn growth_under_pressure_preserves_delivery_then_rebases_without_a_viewer_ack() {
     static POOL: LazyLock<Budget> = LazyLock::new(|| Budget::new(4096));
     let mut projection = Projection::new(&POOL);
     let mut vt = Terminal::new(30, 3).unwrap();
-    let grant = Grant {
-        owner: None,
-        generation: Revision(0),
-    };
     let render = |projection: &mut Projection, vt: &Terminal, frame, base| {
-        let status = Status {
-            target: Target {
-                instance: Instance {
-                    boot: BootId::new(1).unwrap(),
-                    keeper: KeeperId::new(2).unwrap(),
-                },
-                pane: PaneId::new(3).unwrap(),
-                occupant: Revision(1),
-                run: RunId::new(4).unwrap(),
-                attempt: AttemptId::new(5).unwrap(),
-            },
-            frame: Revision(frame),
-            size: Size { cols: 30, rows: 3 },
-            grants: Grants {
-                writer: grant,
-                size: grant,
-            },
-            pid: 123,
-            foreground: None,
-            exit: None,
-            eof: false,
-            reply_gap: false,
-        };
-        let Outcome::Viewport(view) = projection.render(vt, status, base, None, false).unwrap()
+        let Outcome::Viewport(view) = projection
+            .render(vt, status(frame), base, None, false, true)
+            .unwrap()
         else {
             panic!()
         };

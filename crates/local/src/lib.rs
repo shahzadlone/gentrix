@@ -769,6 +769,11 @@ impl Channel {
         self.send(&Greeting::Welcome(welcome))?;
         self.stream.set_read_timeout(None)
     }
+    /// Only negotiated graphics readers need the owner to project pixel bodies.
+    pub fn wants_images(&self) -> bool {
+        self.methods.iter().any(|name| name == "viewport.images")
+    }
+
     fn supports(&self, action: &Action) -> bool {
         let required = method(action);
         if !self.methods.iter().any(|m| m == required) {
@@ -1124,7 +1129,7 @@ impl Channel {
             if !self.methods.iter().any(|m| m == "viewport.title") {
                 cut.title = None;
             }
-            if cut.images.is_some() && !supports("viewport.images") {
+            if cut.images.is_some() && !self.wants_images() {
                 cut.images = supports("viewport.image_notice").then_some(ImageUpdate::Omitted);
             }
             if !self.methods.iter().any(|m| m == "viewport.echo") {
@@ -1406,7 +1411,7 @@ impl Channel {
         if let Outcome::Viewport(cut) = &mut response.outcome {
             cut.validate().map_err(invalid)?;
             if let Some(update) = &cut.images
-                && !self.methods.iter().any(|m| m == "viewport.images")
+                && !self.wants_images()
                 && !(matches!(update, ImageUpdate::Omitted)
                     && self.methods.iter().any(|m| m == "viewport.image_notice"))
             {

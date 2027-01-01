@@ -117,6 +117,10 @@ enum Reporter {
 #[derive(serde::Serialize, serde::Deserialize)]
 enum Order {
     Client(Action),
+    Viewport {
+        after: Option<Revision>,
+        pixels: bool,
+    },
     CheckPark,
     Stop(crate::end::Evidence),
 }
@@ -224,6 +228,20 @@ impl Job {
             _ => Err(Refusal::Offline),
         }
     }
+    fn viewport(
+        &self,
+        channel: &gentrix_local::Channel,
+        after: Option<Revision>,
+    ) -> Result<Outcome, Refusal> {
+        self.submit(
+            Order::Viewport {
+                after,
+                pixels: channel.wants_images(),
+            },
+            Vec::new(),
+        )
+    }
+
     pub fn follow(
         &self,
         channel: &gentrix_local::Channel,
@@ -238,13 +256,7 @@ impl Job {
             }
             // The owner's previous reply can reach a local client just before
             // progress publication. Only the owner can reject a future frame.
-            let cut = self.submit(
-                Order::Client(Action::Viewport {
-                    target: self.target,
-                    after: Some(after),
-                }),
-                Vec::new(),
-            )?;
+            let cut = self.viewport(channel, Some(after))?;
             if !matches!(&cut, Outcome::Viewport(v) if v.frame == after && !v.finished) {
                 return Ok(cut);
             }
@@ -276,6 +288,7 @@ impl Job {
         action: Action,
     ) -> Result<Outcome, Refusal> {
         let (millis, after) = match action {
+            Action::Viewport { after: None, .. } => return self.viewport(channel, None),
             Action::Wait { millis, .. }
             | Action::WaitExit { millis, .. }
             | Action::WaitOutput { millis, .. } => (millis, None),
@@ -312,7 +325,10 @@ impl Job {
                 }
             }
         }
-        self.submit(Order::Client(action), Vec::new())
+        match action {
+            Action::Viewport { after, .. } => self.viewport(channel, after),
+            _ => self.submit(Order::Client(action), Vec::new()),
+        }
     }
 
     // Called under the job's exclusive gate. Check both grants and the paste
@@ -568,17 +584,17 @@ impl Owner {
                     if self.sync_until.is_some()
                         && matches!(
                             cmd.order,
-                            Order::Client(
-                                Action::Capture { .. }
-                                    | Action::Watch { .. }
-                                    | Action::Viewport { .. }
-                                    | Action::Retention { .. }
-                                    | Action::History { .. }
-                                    | Action::Marked { .. }
-                                    | Action::Link(_)
-                                    | Action::Reports { .. }
-                                    | Action::BlockedReports { .. }
-                            )
+                            Order::Viewport { .. }
+                                | Order::Client(
+                                    Action::Capture { .. }
+                                        | Action::Watch { .. }
+                                        | Action::Retention { .. }
+                                        | Action::History { .. }
+                                        | Action::Marked { .. }
+                                        | Action::Link(_)
+                                        | Action::Reports { .. }
+                                        | Action::BlockedReports { .. }
+                                )
                         )
                     {
                         deferred.push(cmd);
@@ -635,6 +651,14 @@ impl Owner {
         }
         let result = match cmd.order {
             Order::Client(action) => self.apply(action, &cmd.bytes),
+            Order::Viewport { after, pixels } => self.projection.render(
+                &self.terminal,
+                self.status(),
+                after,
+                self.mouse_route(),
+                self.pty.canonical_echo(),
+                pixels,
+            ),
             Order::CheckPark => {
                 let grants = self.control.grants();
                 if grants.writer.owner.is_some()
@@ -847,13 +871,6 @@ impl Owner {
                     .retention(&self.terminal, self.target, self.frame, self.reply_gap)
             }
             Action::ReleaseCache(pin) => self.projection.release(pin),
-            Action::Viewport { after, .. } => self.projection.render(
-                &self.terminal,
-                self.status(),
-                after,
-                self.mouse_route(),
-                self.pty.canonical_echo(),
-            ),
             Action::Capture { .. } | Action::Watch { .. } => {
                 let (text, cursor, cursor_utf16) =
                     self.terminal.projection().map_err(|_| Refusal::Offline)?;

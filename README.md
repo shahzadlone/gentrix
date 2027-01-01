@@ -569,6 +569,8 @@ The initial local thresholds below are advisory, not a prediction of the machine
 
 **Resources** also shows a separate terminal sample. `gentrix retention PANE [--target JSON]` reports parsed bytes, retained history rows, earlier history loss, reply gaps and the encoded viewport cache, without reading text or taking control. `encodedBytes` counts mapped rows and image packets, not total memory. A cached frame can be older than the current screen. After five seconds without a viewport read, the keeper releases the cache; the next changed screen can require a full repaint. This does not discard history, suspend the parser, stop a process or advance its frame. Requires `pane.retention`.
 
+A text-only reader doesn’t make the keeper cache a new copy of the image pixels. Opening the same frame in a graphics viewer can increase `encodedBytes` without new output. Check retention again before releasing that larger cache.
+
 **Release viewport cache** drops the sampled encoded rows and images immediately. Viewers can repaint and rebuild them. The reported bytes leave the keeper’s cache budget; a viewer may still hold the packets. No history, input, process or file is removed. The button appears only for a nonempty cache on a keeper supporting `viewport.release`.
 
 For the same operation in a script, read `gentrix retention task:ID --actions`. If `releaseSupported` is true and `cachedFrame` is not null, pass `cachedFrame`, `evictions` and the exact `target` from that sample to `gentrix release-cache task:ID CACHED_FRAME EVICTIONS --target JSON`. A replaced, expired or previously released cache is stale even if the screen looks identical. If the result is lost, inspect retention again rather than replaying the request.
