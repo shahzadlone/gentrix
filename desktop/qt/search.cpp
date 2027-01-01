@@ -1514,7 +1514,7 @@ private:
     bool addressOffered = false;
     ListActivation activation{this, rows, go};
     VisibleChoice choice{rows, activation};
-    ViewerPicker *viewers = new ViewerPicker(this, activation);
+    ViewerPicker *viewers = new ViewerPicker(this, choice, guide);
     QHash<QString, QJsonObject> tabs;
     Ticket current;
     PreviewMap map, savedMap;

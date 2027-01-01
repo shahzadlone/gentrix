@@ -3060,7 +3060,7 @@ with open('gate') as f:
         newer = json.loads(self.cli('park', tab, '3', 'unlimited'))['changed']['hold']
         phase('watch-replaced')
         self.cli('recover', tab, '4', newer['operation'])
-        phase('watch-burst')
+        phase('watch-more')
         self.assertEqual(self.status(other)['grants'], job['grants'])
         rpc = Events.connect(self, ['view.attach', 'terminal.resize'])
         view = rpc(attach=dict(target=job['target']))['attached']['view']
@@ -3069,6 +3069,8 @@ with open('gate') as f:
             for n in range(count):
                 size = dict(cols=120 + n % 2, rows=27)
                 self.assertEqual(rpc(resize=dict(view=view, generation=generation, size=size))['status']['size'], size)
+        burst(24)
+        phase('watch-burst')
         burst(256)
         release('catch-up')
         phase('watch-scrolled')

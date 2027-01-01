@@ -591,6 +591,8 @@ In **Activity** and **Recovery**, paste a full ID or use `task:`, `pane:`, `run:
 
 In **Activity** or **Recovery**, use **Refresh** or F5 from the filter or list. You can keep filtering and reading the previous snapshot while the new one loads. Row actions stay off until the read succeeds. Your selected task and the top row you were reading are restored separately. A failed refresh leaves the previous snapshot for reading only.
 
+If the selected task or event has scrolled out of view in **Activity**, **Recovery** or **Watch**, the first row action brings it back into view. Check the preview and repeat the action. Scrolling away and back while holding a button or Enter cancels that gesture. Watching all tabs, copying the event cursor and refreshing do not require a selection.
+
 **Activity → Program reports** or `gentrix reports PANE [--target JSON]` reads a private snapshot for one run. An empty `osc7501` list means **unknown**. Any program writing to the PTY can claim an app name, progress or a need for permission. These are not native requests, authenticated identities or evidence that work succeeded. No reply or acknowledgment is sent by opening the snapshot. Leader exit and output drain are independent observations.
 
 **Activity → Linked history** and **Recovery → Linked history** look up only the saved Gents reference for the selected task. A reported app name cannot create a link. Compare the recorded placement with the current one: a task can move. **Check request** separately asks Gents about that exact document. If Gents is offline the reference stays visible, but the request status is unknown.

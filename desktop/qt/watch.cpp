@@ -4,6 +4,7 @@
 #include "list_activation.h"
 #include "shelf.h"
 #include "tree_place.h"
+#include "visible_choice.h"
 
 #include <QKeyEvent>
 #include <QApplication>
@@ -33,8 +34,7 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         resize(860, 610);
         auto *box = new QVBoxLayout(this);
-        auto *notice = new QLabel("All tabs · From the Activity snapshot. Keeper observations are not durable receipts. "
-                                  "Select an event to see its scope and undo limits. No input or size control.");
+        notice->setObjectName("watchGuide");
         notice->setWordWrap(true);
         box->addWidget(notice);
         status->setObjectName("watchStatus");
@@ -80,10 +80,13 @@ public:
         result->setTextFormat(Qt::PlainText);
         result->setWordWrap(true);
         box->addWidget(result);
-        activation.bind(check, [this] { checkHold(); });
+        choice.bind(check, notice, [this] { checkHold(); });
+        connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, this, &Watch::dismissOffer);
         rows->installEventFilter(this);
         auto describe = [this] {
             activation.cancel();
+            notice->setText("All tabs · From the Activity snapshot. Keeper observations are not durable receipts. "
+                            "Select an event to see its scope and undo limits. No input or size control.");
             dismissOffer();
             delete std::exchange(checking, nullptr);
             result->clear();
@@ -139,13 +142,13 @@ public:
         box->addLayout(buttons);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(copy, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(this->cursor); });
-        activation.bind(receipt, [this] {
+        choice.bind(receipt, notice, [this] {
             if (const auto *item = selected()) {
                 const auto request = item->data(0, Receipt).toJsonObject();
                 QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
             }
         });
-        activation.bind(lookup, [this] {
+        choice.bind(lookup, notice, [this] {
             if (const auto *item = selected())
                 QApplication::clipboard()->setText(item->data(0, Lookup).toString());
         });
@@ -272,7 +275,7 @@ private:
     void showRecord()
     {
         const auto *item = selected();
-        if (!item || QApplication::activeModalWidget() || QApplication::activeWindow() != this) return;
+        if (!item || QApplication::activeModalWidget() || QApplication::activeWindow() != this || !choice.review(notice)) return;
         const auto event = item->data(0, Record).toJsonObject();
         details->setPlainText(item->data(0, Description).toString() + "\n\nEvent record\n" +
                               QString::fromUtf8(QJsonDocument(event).toJson(QJsonDocument::Indented)));
@@ -472,6 +475,8 @@ private:
     QPushButton *pause = new QPushButton("Pause"), *reset = new QPushButton("New snapshot"),
                 *lookup = new QPushButton("Copy inspect command"), *receipt = new QPushButton("Copy receipt request");
     ListActivation activation{this, rows, lookup};
+    QLabel *notice = new QLabel;
+    VisibleChoice choice{rows, activation};
     QPointer<QMenu> offer;
 };
 } // namespace

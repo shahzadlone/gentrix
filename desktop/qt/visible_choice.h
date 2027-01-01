@@ -1,5 +1,6 @@
 #pragma once
 
+#include "announce.h"
 #include "list_activation.h"
 
 #include <QScrollBar>
@@ -16,6 +17,25 @@ public:
         connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, &activation, &ListActivation::cancel);
     }
 
+    void cancel() { activation.cancel(); }
+
+    template<class F> void bind(QPushButton *button, QLabel *guide, F run)
+    {
+        activation.bind(button, [this, guide, run = std::move(run)] {
+            if (review(guide)) run();
+        });
+    }
+
+    bool review(QLabel *guide)
+    {
+        const auto *item = rows->currentItem();
+        if (!item || !item->isSelected() || item->isHidden()) return false;
+        if (!reveal()) return true;
+        guide->setText("Selection shown · Check the preview and repeat the action.");
+        announce(guide, guide->text());
+        return false;
+    }
+
     bool reveal()
     {
         if (!offscreen()) return false;
@@ -30,7 +50,9 @@ private:
         const auto *item = rows->currentItem();
         if (!item || !item->isSelected() || item->isHidden()) return false;
         const auto rect = rows->visualItemRect(item);
-        return rect.isEmpty() || !rows->viewport()->rect().contains(rect.center());
+        // A wide table can scroll horizontally. Its row center on the x
+        // axis may never fit, even with the first column fully visible.
+        return rect.isEmpty() || !rows->viewport()->rect().contains(0, rect.center().y());
     }
 
     bool eventFilter(QObject *, QEvent *event) override

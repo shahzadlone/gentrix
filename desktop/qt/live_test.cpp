@@ -17277,7 +17277,47 @@ private slots:
         QCOMPARE(TreePlace::capture(rows).offset, place.offset);
         QVERIFY(query->hasFocus() && query->cursorPosition() == 1 && query->selectedText() == "rou");
         QVERIFY(jump->isEnabled() && wait->isEnabled() && watch->isEnabled());
+        const auto selected = rows->currentItem();
+        auto *guide = dialog->findChild<QLabel *>("activityGuide");
+        const auto visible = [&] { return rows->viewport()->rect().contains(0, rows->visualItemRect(selected).center().y()); };
+        QVERIFY(!visible());
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(visible() && query->hasFocus() && query->selectedText() == "rou");
+        QVERIFY(guide->text().contains("Selection shown") && preview->toPlainText().contains(panes[2]));
+        if (const auto image = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !image.isEmpty())
+            QVERIFY(dialog->grab().save(image + ".activity-reveal.png", "PNG"));
+        QApplication::clipboard()->setText("not copied");
+        for (auto *action : {copy, jump, wait, dialog->findChild<QPushButton *>("activityReports"),
+                             dialog->findChild<QPushButton *>("linkedHistory"), dialog->findChild<QPushButton *>("activityObserver"),
+                             dialog->findChild<QPushButton *>("emergencyStop")}) {
+            QVERIFY(action && action->isEnabled() && action->isVisible());
+            bar->setValue(bar->maximum());
+            QVERIFY(!visible());
+            QTest::mouseClick(action, Qt::LeftButton);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+            QCOMPARE(rows->currentItem(), selected);
+            QVERIFY(visible() && !desk->findChild<QDialog *>("taskWait"));
+            QCOMPARE(QApplication::clipboard()->text(), "not copied");
+        }
         rows->setFocus();
+        QTest::keyPress(rows, Qt::Key_Return);
+        bar->setValue(bar->maximum());
+        rows->scrollToItem(selected);
+        QTest::keyRelease(rows, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(visible());
+        QTest::mousePress(copy, Qt::LeftButton);
+        bar->setValue(bar->maximum());
+        rows->scrollToItem(selected);
+        QTest::mouseRelease(copy, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "not copied");
+        rows->setFocus();
+        bar->setValue(bar->maximum());
+        QTest::keyClick(rows, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), "not copied");
+        QTest::keyClick(rows, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), "task:" + panes[2]);
         preview->selectAll();
         const auto evidence = preview->textCursor().selectedText();
         QTest::keyPress(rows, Qt::Key_Return);
@@ -17315,6 +17355,22 @@ private slots:
         QTest::keyClick(rows, Qt::Key_Escape);
     }
 
+    static void chooseActivity(QWidget *desk, QPushButton *activity)
+    {
+        if (activity->isVisible()) {
+            QTest::mouseClick(activity, Qt::LeftButton);
+            return;
+        }
+        auto *more = desk->findChild<QToolButton *>("workspaceActions");
+        QVERIFY(more && more->isVisible());
+        auto *menu = more->menu();
+        menu->popup(more->mapToGlobal(more->rect().bottomLeft()));
+        for (auto *action : menu->actions())
+            if (action->text() == activity->text()) menu->setActiveAction(action);
+        QVERIFY(menu->activeAction() && menu->activeAction()->text() == activity->text());
+        QTest::keyClick(menu, Qt::Key_Return);
+    }
+
     void activityWait()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -17329,18 +17385,7 @@ private slots:
         origin->setFocus();
         QTest::keyClicks(origin, "echo before");
         QTRY_VERIFY(origin->toPlainText().contains("echo before"));
-        if (activity->isVisible()) {
-            QTest::mouseClick(activity, Qt::LeftButton);
-        } else {
-            auto *more = desk->findChild<QToolButton *>("workspaceActions");
-            QVERIFY(more && more->isVisible());
-            auto *menu = more->menu();
-            menu->popup(more->mapToGlobal(more->rect().bottomLeft()));
-            for (auto *action : menu->actions())
-                if (action->text() == activity->text()) menu->setActiveAction(action);
-            QVERIFY(menu->activeAction() && menu->activeAction()->text() == activity->text());
-            QTest::keyClick(menu, Qt::Key_Return);
-        }
+        chooseActivity(desk.get(), activity);
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();
         auto *query = dialog->findChild<QLineEdit *>("activityQuery");
@@ -17810,6 +17855,41 @@ private slots:
         QVERIFY(!detail->toPlainText().contains("private-name"));
         if (!capture.isEmpty())
             QVERIFY(watch->grab().save(capture + ".watch.png", "PNG"));
+        stage("watch-more");
+        QTRY_COMPARE(events->topLevelItemCount(), 30);
+        QTRY_VERIFY(!QApplication::activePopupWidget());
+        watch->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(watch));
+        auto *guide = watch->findChild<QLabel *>("watchGuide");
+        auto *scroll = events->verticalScrollBar();
+        const auto visible = [&] { return events->viewport()->rect().contains(0, events->visualItemRect(parked).center().y()); };
+        for (auto *action : {lookup, receipt, check}) {
+            QVERIFY(action->isVisible() && action->isEnabled());
+            action->setFocus();
+            QTRY_VERIFY(action->hasFocus());
+            scroll->setValue(scroll->maximum());
+            QVERIFY(!visible());
+            QTest::mouseClick(action, Qt::LeftButton);
+            QVERIFY2(visible(), qPrintable(action->objectName()));
+            QVERIFY2(guide->text().contains("Selection shown"), qPrintable(guide->text()));
+            QCOMPARE(events->currentItem(), parked);
+            QCOMPARE(QApplication::clipboard()->text(), "not an inspect command");
+            QVERIFY(!result->isVisible() && !reader());
+        }
+        QTest::mousePress(receipt, Qt::LeftButton);
+        scroll->setValue(scroll->maximum());
+        events->scrollToItem(parked);
+        QTest::mouseRelease(receipt, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "not an inspect command");
+        events->setCurrentItem(recovered);
+        events->setCurrentItem(parked);
+        events->setFocus();
+        scroll->setValue(scroll->maximum());
+        QTest::keyClick(events, Qt::Key_F1);
+        QVERIFY(visible() && events->hasFocus() && !detail->toPlainText().contains("Event record"));
+        if (!capture.isEmpty()) QVERIFY(watch->grab().save(capture + ".watch-reveal.png", "PNG"));
+        QTest::keyClick(events, Qt::Key_F1);
+        QVERIFY(detail->hasFocus() && detail->toPlainText().contains("Event record"));
         pause->click();
         stage("watch-burst");
         QTRY_VERIFY(QFile::exists("catch-up"));
@@ -17921,13 +18001,13 @@ private slots:
         desk->show();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         auto *activity = desk->findChild<QPushButton *>("openActivity");
-        QTRY_VERIFY(activity->isEnabled() && activity->isVisible());
+        QTRY_VERIFY(activity->isEnabled() && desk->findChild<QWidget *>(panes[1]));
         auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
         QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
         origin->setFocus();
         QTest::keyClicks(origin, "echo activity");
         QTRY_VERIFY(origin->toPlainText().contains("echo activity"));
-        QTest::mouseClick(activity, Qt::LeftButton);
+        chooseActivity(desk.get(), activity);
         auto *dialog = QApplication::activeModalWidget();
         QVERIFY(dialog && dialog->objectName() == "taskActivity");
         auto *field = dialog->findChild<QLineEdit *>("activityQuery");
@@ -18082,7 +18162,7 @@ private slots:
         QTRY_VERIFY(origin->hasFocus());
         QVERIFY(!desk->findChild<QWidget *>(pane));
         QTRY_VERIFY(activity->isEnabled());
-        activity->click();
+        chooseActivity(desk.get(), activity);
         dialog = QApplication::activeModalWidget();
         QVERIFY(dialog && dialog->objectName() == "taskActivity");
         field = dialog->findChild<QLineEdit *>("activityQuery");

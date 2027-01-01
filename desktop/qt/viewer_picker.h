@@ -1,7 +1,7 @@
 #pragma once
 
 #include "desk.h"
-#include "list_activation.h"
+#include "visible_choice.h"
 #include "search.h"
 
 #include <QComboBox>
@@ -12,7 +12,7 @@
 // that choice, never promoting another window into the same index.
 class ViewerPicker final : public QWidget {
 public:
-    ViewerPicker(QDialog *layer, ButtonActivation &activation) : QWidget(layer)
+    ViewerPicker(QDialog *layer, VisibleChoice &choice, QLabel *guide) : QWidget(layer)
     {
         auto *bar = new QHBoxLayout(this);
         bar->setContentsMargins(0, 0, 0, 0);
@@ -28,11 +28,11 @@ public:
         reveal->setAutoDefault(false);
         reveal->setToolTip("Raise this read-only window without jumping or attaching again");
         bar->addWidget(reveal);
-        connect(choices, &QComboBox::currentIndexChanged, this, [this, &activation] {
-            activation.cancel();
+        connect(choices, &QComboBox::currentIndexChanged, this, [this, &choice] {
+            choice.cancel();
             reveal->setEnabled(selected());
         });
-        activation.bind(reveal, [this, layer] {
+        choice.bind(reveal, guide, [this, layer] {
             QPointer<QWidget> viewer = selected();
             if (!viewer || !acceptLayer(layer) || !viewer || !viewer->isVisible()) return;
             if (viewer->isMinimized()) viewer->setWindowState(viewer->windowState() & ~Qt::WindowMinimized);

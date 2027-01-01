@@ -6,6 +6,7 @@
 #include "watch.h"
 #include "task_wait.h"
 #include "tree_place.h"
+#include "visible_choice.h"
 
 #include "viewer_picker.h"
 #include "fetch.h"
@@ -286,7 +287,7 @@ public:
         reports->setToolTip("Read private, unverified reports for the selected terminal");
         reports->setAutoDefault(false);
         heading->addWidget(reports);
-        activation.bind(reports, [this] {
+        choice.bind(reports, note, [this] {
             if (const auto *item = current(); loaded && item)
                 new Reports(this, item->ticket);
         });
@@ -294,7 +295,7 @@ public:
         linked->setAutoDefault(false);
         linked->setToolTip("Look up this task’s saved Gents reference, not a terminal claim. No provider read.");
         heading->addWidget(linked);
-        activation.bind(linked, [this] {
+        choice.bind(linked, note, [this] {
             const auto &ticket = current()->ticket;
             inspectGentsLink(this, this->instance, ticket.task, ticket.target);
         });
@@ -303,7 +304,7 @@ public:
         wait->setAutoDefault(false);
         wait->setVisible(!recovery);
         heading->addWidget(wait);
-        activation.bind(wait, [this] {
+        choice.bind(wait, note, [this] {
             const auto *item = current();
             if (!item || recovery || item->group == Unavailable) return;
             const auto ticket = item->ticket;
@@ -340,8 +341,7 @@ public:
         preview->setMaximumHeight(165);
         box->addWidget(preview);
         box->addWidget(viewers);
-        auto *note = new QLabel(recovery ? "Snapshot only · Enter to inspect · Dismiss hides this notice here, not the original panes or Activity." :
-                                "Snapshot only · Refresh to check for changes · Down to browse · Enter to jump to an open tab");
+        note->setObjectName("activityGuide");
         note->setWordWrap(true);
         box->addWidget(note);
         auto *actions = new QHBoxLayout;
@@ -357,7 +357,7 @@ public:
         emergency->setToolTip("Review a single SIGTERM request without a durable receipt, even when storage is blocked");
         emergency->setVisible(bool(control));
         if (control) {
-            activation.bind(emergency, [this, control = std::move(control)] {
+            choice.bind(emergency, note, [this, control = std::move(control)] {
                 const auto *item = current();
                 if (!loaded || !item || !item->stoppable)
                     return;
@@ -369,7 +369,7 @@ public:
             });
         }
         output->setObjectName("activityOutput");
-        activation.bind(output, [this] {
+        choice.bind(output, note, [this] {
             const auto *item = current();
             if (!loaded || !item) return;
             if (item->group == Unavailable)
@@ -379,7 +379,7 @@ public:
         });
         parked->setObjectName("activityParked");
         parked->setToolTip("Review the original parked tab and every pane in it. Nothing is recovered automatically.");
-        activation.bind(parked, [this, review = std::move(review)] {
+        choice.bind(parked, note, [this, review = std::move(review)] {
             const auto *item = current();
             if (!review(this, item->ticket, item->heldTab)) {
                 query->setFocus();
@@ -395,14 +395,14 @@ public:
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(refresh, &QPushButton::clicked, this, &Activity::read);
-        activation.bind(copy, [this] {
+        choice.bind(copy, note, [this] {
             QApplication::clipboard()->setText("task:" + current()->ticket.task);
         });
-        activation.bind(observer, [this] {
+        choice.bind(observer, note, [this] {
             const auto ticket = current()->ticket;
             if (acceptLayer(this)) openObserver(ticket);
         });
-        activation.bind(go, [this, jump = std::move(jump)] {
+        choice.bind(go, note, [this, jump = std::move(jump)] {
             const auto ticket = current()->ticket;
             if (acceptLayer(this)) jump(ticket);
         });
@@ -613,6 +613,8 @@ private:
     void describe()
     {
         activation.cancel();
+        note->setText(recovery ? "Snapshot only · Enter to inspect · Dismiss hides this notice here, not the original panes or Activity." :
+                                 "Snapshot only · Refresh to check for changes · Down to browse · Enter to jump to an open tab");
         const auto *item = current();
         const bool verified = item && !stale;
         query->setAccessibleDescription(!loaded ? QString() : item ? item->position() + " · Down to review" :
@@ -668,7 +670,9 @@ private:
     QPushButton *parked = new QPushButton("Review in Parked…");
     QPushButton *go = new QPushButton("Jump");
     ListActivation activation{this, rows, recovery ? output : go};
-    ViewerPicker *viewers = new ViewerPicker(this, activation);
+    QLabel *note = new QLabel;
+    VisibleChoice choice{rows, activation};
+    ViewerPicker *viewers = new ViewerPicker(this, choice, note);
 };
 } // namespace
 
