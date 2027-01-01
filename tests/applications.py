@@ -98,6 +98,81 @@ class Applications(LocalDesk):
         os.write(fd, b'\x1d')
         self.assertEqual(writer.wait(timeout=3), 0)
 
+    def test_browse_filters_inside_the_pty_and_never_interprets_paste_as_commands(self):
+        label = 'Private qgj/日'
+        pane = self.cli('open', '--purpose', label, '--', '/bin/sh', '-i')
+        twin = self.cli('open', '--purpose', label.lower(), '--', '/bin/cat')
+        row = json.loads(self.cli('address', pane))
+        task = ('task:' + row['task']).encode()
+        fd, writer = self.attach(pane)
+        until(fd, b'gx-ready>')
+        os.write(fd, b'echo untouched-draft')
+        until(fd, b'untouched-draft')
+        before = [self.status(p) for p in (pane, twin)]
+        picker, process = self.terminal('browse')
+        self.assertIn(b'2 panes', until(picker, b'q Quit'))
+
+        def enter(keys, expected=b'q Quit'):
+            os.write(picker, keys)
+            output = until(picker, expected)
+            self.assertNotIn(b'untouched-draft', output)
+            return output
+
+        prompt = b'Ctrl+G Cancel'
+        self.assertIn(task, enter(b'g'))
+        self.assertIn(b'New filter', enter(b'/qgjr', prompt))
+        self.assertIn(task, enter(b'\x07j\r'))
+        # A paste split across three reads may contain every command key.
+        enter(b'/\x1b[20', prompt)
+        enter(b'0~label:Private qgj/\xe6', prompt)
+        self.assertIn(label.encode(), enter(b'\x97\xa5\x1b[20', prompt))
+        enter(b'1~\x1b[B', prompt)
+        with open(f'/proc/{process.pid}/cmdline', 'rb') as argv:
+            self.assertNotIn(label.encode(), argv.read())
+        applied = enter(b'\rj\r')
+        self.assertIn(b'1 pane', applied)
+        self.assertNotIn(b'> open', applied)
+        enter(b'\r', b'Check the selection')
+        self.assertIn(task, enter(b'j'))
+        # The end of the read containing Enter starts a paste in the
+        # next surface. Neither Ctrl+] nor q inside it owns that surface.
+        os.write(picker, b'\r\x1b[20')
+        self.assertIn(b'untouched-draft', until(picker, b'Ctrl+] Back | Read only | ' + task))
+        os.write(picker, b'0~\x1dq\x1b[201~\x1d\x1b[20')
+        self.assertIn(task, until(picker, b'q Quit'))
+        self.assertIn(task, enter(b'0~q\r\x1b[201~'))
+        # UTF-8 erasure is by scalar, and a trailing space in a purpose
+        # must not turn into a slightly different exact match.
+        self.assertIn(b'No matching panes', enter(b'/label:' + label.encode() + b' \r'))
+        self.assertIn(b'1 pane', enter(b'/label:' + label.encode() + '界'.encode() + b'\x7f\r'))
+        self.assertIn(task, enter(b'g'))
+        for bad in (b'j\rq', b'\x1b[2J', b'\xff', b'\xe6\x97', b'\xc2\x85', b'x' * 4097):
+            enter(b'/\x1b[200~' + bad + b'\x1b[201~\r', b'Invalid UTF-8, control or >4096 bytes')
+            self.assertIn(task, enter(b'\x07'))
+        enter(b'/\x1b[200~q\nr\x1b[201~', b'Invalid UTF-8')
+        self.assertIn(b'2 panes', enter(b'\x15\r'))
+        self.assertIn(b'No matching panes', enter(b'/' + b'x' * 4096 + b'\r'))
+        address = ('RUN:' + row['target']['run'].upper()).encode()
+        enter(b'/' + address, prompt)
+        termios.tcsetwinsize(picker, (4, 35))
+        process.send_signal(signal.SIGWINCH)
+        until(picker, b'Enlarge to 40 x 5')
+        enter(b'\r', b'Enlarge to 40 x 5')
+        termios.tcsetwinsize(picker, (5, 40))
+        process.send_signal(signal.SIGWINCH)
+        self.assertIn(address[-24:], until(picker, prompt))
+        result = enter(b'\r')
+        self.assertIn(b'1 pane', result)
+        self.assertNotIn(b'> open', result)
+        self.assertIn(task, enter(b'g'))
+        os.write(picker, b'q')
+        self.assertEqual(process.wait(timeout=3), 0)
+        self.assertEqual([self.status(p) for p in (pane, twin)], before)
+        os.write(fd, b'-complete\r')
+        until(fd, b'untouched-draft-complete')
+        os.write(fd, b'\x1d')
+        self.assertEqual(writer.wait(timeout=3), 0)
+
     def test_browse_retains_finished_parked_frame_and_never_follows_a_replaced_keeper(self):
         picker, process = self.terminal('browse')
         self.assertIn(b'No matching panes', until(picker, b'q Quit'))

@@ -153,8 +153,9 @@ fn project(
     reader: Client,
     target: Target,
     mut writer: Option<&mut View>,
-    preview: Option<&str>,
+    preview: Option<(&str, &mut browse::Keys)>,
 ) -> io::Result<()> {
+    let (preview, mut keys) = preview.unzip();
     let (mut wake, signal) = UnixStream::pair()?;
     let (tx, rx) = mpsc::sync_channel(1);
     let mut resize = resize::Resize::watch()?;
@@ -166,7 +167,6 @@ fn project(
         .name("projection".into())
         .spawn(move || observe(reader, target, signal, tx))?;
     let mut input = [0; INPUT_MAX];
-    let mut keys = browse::Keys::default();
     let result = (|| loop {
         let finished = current.as_ref().is_some_and(|grid| grid.finished);
         let ready = wait(&mut resize, (!finished).then_some(&wake))?;
@@ -190,10 +190,12 @@ fn project(
             if n == 0 {
                 break Ok(());
             }
-            if let Some(task) = preview {
+            if let (Some(task), Some(keys)) = (preview, keys.as_deref_mut()) {
                 let mut repaint = false;
-                for key in input[..n].iter().filter_map(|&b| keys.feed(b)) {
+                for (i, &b) in input[..n].iter().enumerate() {
+                    let Some(key) = keys.command(b) else { continue };
                     if key == 0x1d {
+                        keys.consume(&input[i + 1..n]);
                         return Ok(());
                     }
                     if let Some(grid) = current.as_deref() {

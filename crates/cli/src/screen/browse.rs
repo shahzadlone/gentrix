@@ -1,13 +1,17 @@
 //! Read-only task picker. No connection used by this surface ever attaches.
+mod input;
 use super::{Client, Screen, project, resize, wait};
 use crate::search;
 use gentrix_protocol::{Instance, Location, Selector, Size};
+pub(super) use input::Keys;
+use input::{Filter, Key};
 use std::{
     fmt::Write,
     io::{self, Read},
 };
+use zeroize::Zeroizing;
 
-const HELP: &str = "Arrows Choose | Enter View | r Refresh | q Quit";
+const HELP: &str = "Arrows Choose | / Filter | Enter View | r Refresh | q Quit";
 
 // Only local chrome supplies terminal controls. In particular a name must
 // not be able to reverse the order of the status, address or selection mark.
@@ -29,7 +33,8 @@ struct Picker {
     selected: Option<usize>,
     top: usize,
     message: &'static str,
-    buffer: String,
+    buffer: Zeroizing<String>,
+    filter: Option<Filter>,
 }
 
 impl Picker {
@@ -67,17 +72,29 @@ impl Picker {
         out.clear();
         out.push_str("\x1b[?25l\x1b[0m\x1b[H\x1b[2J");
         if cols < 40 || height < 5 {
-            out.push_str("q Quit | Enlarge to 40 x 5 to choose");
+            out.push_str(if self.filter.is_some() {
+                "Ctrl+G Cancel | Enlarge to 40 x 5"
+            } else {
+                "q Quit | Enlarge to 40 x 5 to choose"
+            });
             screen.paint(out.as_bytes())?;
             return Ok(0);
         }
         let page = height - 3;
+        if let Some(filter) = &self.filter {
+            filter.draw(out, cols);
+            screen.paint(out.as_bytes())?;
+            return Ok(page);
+        }
         let total = self.rows.len();
         self.top = self.top.min(total.saturating_sub(page));
         if let Some(i) = self.selected {
             self.top = self.top.clamp((i + 1).saturating_sub(page), i);
         }
-        write!(out, "\x1b[1mGentrix | Read only | {total} panes").unwrap();
+        write!(out, "\x1b[1mGentrix | Read only | {total} pane").unwrap();
+        if total != 1 {
+            out.push('s');
+        }
         if !query.is_empty() {
             out.push_str(" | ");
             out.extend(label(query).take(cols.saturating_sub(34)));
@@ -118,7 +135,7 @@ impl Picker {
         }
         write!(out, "\x1b[{height};1H").unwrap();
         let help = if cols < HELP.len() {
-            "j/k Move | Enter View | r Check | q Quit"
+            "j/k | / Find | Enter View | r | q Quit"
         } else {
             HELP
         };
@@ -154,57 +171,6 @@ impl Picker {
     }
 }
 
-#[derive(Default)]
-pub(super) struct Keys {
-    escape: bool,
-    parameter: Option<u16>,
-    paste: bool,
-}
-
-impl Keys {
-    // CSI and SS3 may be split across reads. A bracketed paste is not a
-    // sequence of deliberate navigation or preview commands.
-    pub(super) fn feed(&mut self, b: u8) -> Option<u8> {
-        if b == 0x1b {
-            self.escape = true;
-            self.parameter = None;
-            return None;
-        }
-        if self.escape {
-            self.escape = false;
-            if matches!(b, b'[' | b'O') {
-                self.parameter = Some(0);
-                return None;
-            }
-        }
-        if let Some(p) = self.parameter.take() {
-            if b.is_ascii_digit() {
-                self.parameter = Some(p.saturating_mul(10).saturating_add((b - b'0').into()));
-                return None;
-            }
-            if b == b'~' && matches!(p, 200 | 201) {
-                self.paste = p == 200;
-                return None;
-            }
-            if self.paste {
-                return None;
-            }
-            return match (p, b) {
-                (0, b'A') => Some(b'k'),
-                (0, b'B') => Some(b'j'),
-                (0, b'C') => Some(b'l'),
-                (0, b'D') => Some(b'h'),
-                (0, b'H') | (1, b'~') => Some(b'g'),
-                (0, b'F') | (4, b'~') => Some(b'G'),
-                (5, b'~') => Some(b'b'),
-                (6, b'~') => Some(b'f'),
-                _ => None,
-            };
-        }
-        (!self.paste).then_some(b)
-    }
-}
-
 fn pinned(client: Client, original: Instance) -> io::Result<Client> {
     if client.instance() != original {
         return Err(io::Error::other("original keeper changed"));
@@ -212,40 +178,67 @@ fn pinned(client: Client, original: Instance) -> io::Result<Client> {
     Ok(client)
 }
 
-fn preview(screen: &Screen, row: &Location) -> io::Result<&'static str> {
+fn preview(screen: &Screen, row: &Location, keys: &mut Keys) -> io::Result<&'static str> {
     let mut reader = pinned(Client::text_view()?, row.target.instance)?;
     if reader.resolve(Selector::Task(row.task))? != *row {
         return Ok("Placement changed. Check before Enter.");
     }
     let task = format!("task:{}", row.task);
     screen.paint(b"\x1b[0m\x1b[H\x1b[2JReading screen... Ctrl+] Back")?;
-    project(screen, reader, row.target, None, Some(&task))?;
+    project(screen, reader, row.target, None, Some((&task, keys)))?;
     Ok("")
 }
 
-pub(crate) fn browse(mut client: Client, query: &str) -> io::Result<()> {
+pub(crate) fn browse(mut client: Client, initial: &str) -> io::Result<()> {
     let original = client.instance();
     let screen = Screen::enter(true)?;
     let mut resize = resize::Resize::watch()?;
     let mut picker = Picker::default();
     let mut keys = Keys::default();
-    let mut input = [0; 1024];
-    picker.refresh(&mut client, query)?;
+    let mut input = Zeroizing::new([0; 1024]);
+    let mut applied = None;
+    picker.refresh(&mut client, initial)?;
     loop {
+        let query = applied.as_deref().map_or(initial, String::as_str);
         let page = picker.draw(&screen, query, resize::dimensions()?)?;
         let ready = wait(&mut resize, None)?;
         if !ready.keys {
             continue;
         }
-        let n = io::stdin().read(&mut input)?;
+        let n = io::stdin().read(&mut input[..])?;
         if n == 0 {
             return Ok(());
         }
         let mut moved = false;
-        for &b in &input[..n] {
+        let mut bytes = input[..n].iter();
+        while let Some(&b) = bytes.next() {
             let Some(key) = keys.feed(b) else {
                 continue;
             };
+            if let Some(filter) = &mut picker.filter {
+                match key {
+                    Key::Byte(3) => return Ok(()),
+                    Key::Byte(7 | 0x1d) => picker.filter = None,
+                    Key::Byte(b'\r' | b'\n') => {
+                        if page > 0
+                            && !ready.resized
+                            && let Some(text) = filter.take()
+                        {
+                            picker.filter = None;
+                            picker.selected = None;
+                            picker.top = 0;
+                            picker.refresh(&mut client, &text)?;
+                            applied = Some(text);
+                        }
+                    }
+                    _ => {
+                        filter.edit(key);
+                        continue;
+                    }
+                }
+                break;
+            }
+            let Some(key) = key.command() else { continue };
             picker.message = "";
             match key {
                 b'q' | 3 | 0x1d => return Ok(()),
@@ -254,13 +247,15 @@ pub(crate) fn browse(mut client: Client, query: &str) -> io::Result<()> {
                     break;
                 }
                 _ if page == 0 || ready.resized => (),
+                b'/' => picker.filter = Some(Filter::default()),
                 b'\r' | b'\n' => {
                     if let Some(row) = picker.current()
                         && !moved
                     {
                         // A single connection at a time, including on a busy host.
                         drop(client);
-                        picker.message = preview(&screen, row)
+                        keys.consume(std::mem::take(&mut bytes).as_slice());
+                        picker.message = preview(&screen, row, &mut keys)
                             .unwrap_or("Screen unavailable. r to check again.");
                         client = pinned(Client::connect()?, original)?;
                         picker.refresh(&mut client, query)?;
@@ -276,5 +271,6 @@ pub(crate) fn browse(mut client: Client, query: &str) -> io::Result<()> {
                 }
             }
         }
+        keys.consume(bytes.as_slice());
     }
 }

@@ -228,7 +228,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
       BUDGET = --managed HIGH_MIB MAX_MIB SWAP_MIB (managed workload; no uncapped fallback)\n\
       FOLDER = --cwd PATH or --from task:ID --target JSON (for splits: the exact non-project anchor)\n\
                or --project ID with BUDGET (for splits: the anchor's project only)\n\
-  gentrix browse [QUERY] [--instance BOOT KEEPER]  (read-only task browser; Ctrl+] returns from preview)\n\
+  gentrix browse [QUERY] [--instance BOOT KEEPER]  (read-only; / filters in place; Ctrl+] returns from preview)\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix controls PANE [--target JSON]  (read-only input, size and paste observations)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
