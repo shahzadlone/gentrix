@@ -1,5 +1,6 @@
 //! Explicit, read-only Git evidence. Never discover a parent repository,
 //! contact a remote or treat a snapshot as a write grant.
+pub(super) mod branch;
 mod guard;
 use super::*;
 pub(super) mod staged;

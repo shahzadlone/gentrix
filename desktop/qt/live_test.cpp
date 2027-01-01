@@ -18492,6 +18492,111 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("draft-safe"));
     }
 
+    void branchSearch()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        QTRY_VERIFY(search->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        QTRY_VERIFY(origin->toPlainText().contains("draft"));
+        QWidget *dialog = nullptr;
+        QComboBox *kind = nullptr, *space = nullptr;
+        QPushButton *check = nullptr, *jump = nullptr;
+        QLineEdit *query = nullptr;
+        QTreeWidget *rows = nullptr;
+        QLabel *coverage = nullptr;
+        QPlainTextEdit *preview = nullptr;
+        auto show = [&] {
+            QTRY_VERIFY(search->isEnabled());
+            search->click();
+            dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "taskSearch");
+            query = dialog->findChild<QLineEdit *>("searchQuery");
+            kind = dialog->findChild<QComboBox *>("searchKind");
+            space = dialog->findChild<QComboBox *>("searchSpace");
+            check = dialog->findChild<QPushButton *>("searchSample");
+            jump = dialog->findChild<QPushButton *>("searchJump");
+            rows = dialog->findChild<QTreeWidget *>("searchResults");
+            coverage = dialog->findChild<QLabel *>("sampleCoverage");
+            preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+            QTRY_VERIFY(kind->isEnabled());
+        };
+        show();
+        query->setText("TWIN");
+        QVERIFY(!check->isVisible() && !jump->isEnabled());
+        kind->setCurrentText("Branches");
+        QVERIFY(check->isEnabled() && check->isVisible() && !jump->isEnabled());
+        QVERIFY(!dialog->findChild<QPushButton *>("searchOutput")->isEnabled());
+        check->click();
+        space->setCurrentText("Home");
+        check->click();
+        QTRY_VERIFY(coverage->text().contains("0/0 projects"));
+        QVERIFY(!rows->currentItem());
+        space->setCurrentIndex(0);
+        check->click();
+        QTRY_VERIFY(coverage->text().contains("2/2 projects"));
+        QVERIFY(!jump->isEnabled() && !rows->currentItem());
+        query->setFocus();
+        QTest::keyClick(query, Qt::Key_Return);
+        QVERIFY(dialog->isVisible());
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(rows->hasFocus() && preview->toPlainText().contains(panes[2]));
+        QTest::keyClick(rows, Qt::Key_Down);
+        QVERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[3]));
+        QVERIFY(preview->toPlainText().contains("two/work") && preview->toPlainText().contains("topic/twin"));
+        query->setFocus();
+        QTest::keyPress(query, Qt::Key_Return);
+        check->click();
+        QVERIFY(!jump->isEnabled());
+        QTRY_VERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[3]));
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(dialog->isVisible() && !desk->findChild<QWidget *>(panes[3]));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".branch-search.png", "PNG"));
+        QTest::keyClick(query, Qt::Key_F5);
+        QTRY_VERIFY(check->isEnabled() && !jump->isEnabled());
+        check->click();
+        QTRY_VERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[3]));
+        QTest::mouseClick(jump, Qt::LeftButton);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[3]));
+        auto *viewer = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(viewer->hasFocus() && !viewer->testAttribute(Qt::WA_InputMethodEnabled));
+        show();
+        QCOMPARE(kind->currentText(), "Branches");
+        QCOMPARE(query->text(), "TWIN");
+        QVERIFY(check->isEnabled() && !jump->isEnabled() && !rows->currentItem());
+        check->click();
+        QTRY_VERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[3]));
+        QFile head("two/work/.git/HEAD");
+        QVERIFY(head.open(QIODevice::WriteOnly));
+        QVERIFY(head.write("ref: refs/heads/twin-new\n") > 0);
+        head.close();
+        check->click();
+        QTRY_VERIFY(check->isEnabled());
+        QVERIFY(!jump->isEnabled() && !rows->currentItem() && preview->toPlainText().contains("no longer matches"));
+        query->setText("twin-new");
+        QVERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[3]));
+        check->click();
+        kind->setCurrentText("Tasks");
+        QVERIFY(!check->isVisible() && !jump->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(back->isEnabled());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void blockedSearch()
     {
         auto desk = makeDesk({}, false);
@@ -18520,10 +18625,10 @@ private slots:
             kind = dialog->findChild<QComboBox *>("searchKind");
             space = dialog->findChild<QComboBox *>("searchSpace");
             state = dialog->findChild<QComboBox *>("searchState");
-            check = dialog->findChild<QPushButton *>("searchBlocks");
+            check = dialog->findChild<QPushButton *>("searchSample");
             jump = dialog->findChild<QPushButton *>("searchJump");
             rows = dialog->findChild<QTreeWidget *>("searchResults");
-            coverage = dialog->findChild<QLabel *>("blockCoverage");
+            coverage = dialog->findChild<QLabel *>("sampleCoverage");
             preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
             QTRY_VERIFY(kind->isEnabled());
         };
@@ -25211,6 +25316,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "outputSearch"});
     if (test.panes.size() == 5 && test.panes.first() == "--prefix-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "prefixSearch"});
+    if (test.panes.size() == 4 && test.panes.first() == "--branch-search")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "branchSearch"});
     if (test.panes.size() == 5 && test.panes.first() == "--blocked-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "blockedSearch"});
     if (test.panes.size() == 6 && test.panes.first() == "--processes")

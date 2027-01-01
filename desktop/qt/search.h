@@ -35,7 +35,7 @@ struct WindowNames {
 };
 
 struct SearchFilter {
-    enum Kind { All, Tasks, Empty, Processes, Tabs, SpaceOrBlocked, Recent };
+    enum Kind { All, Tasks, Empty, Processes, Tabs, SpaceOrBlocked, Recent, Branches };
     struct QueryRange {
         int anchor, caret;
     };
@@ -43,6 +43,7 @@ struct SearchFilter {
         Ticket selected;
         TreePlace top;
         QueryRange range;
+        QString branch, root;
     };
     QString query, space, state;
     Kind kind = All;

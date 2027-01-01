@@ -546,6 +546,126 @@ class Projects(LocalDesk):
             (root / f'overflow-{n}').touch()
         self.assertEqual(page('Exhausted'), {'refused':'exhausted'})
 
+    def test_branch_search_uses_one_local_head_per_bound_root_and_exact_current_placement(self):
+        main, link, plain = (self.root / name for name in ('main', 'other', 'plain'))
+        main.mkdir()
+        plain.mkdir()
+        self.git(main, 'init', '-q', '-b', 'topic/slash')
+        self.git(main, 'fast-import', '--quiet', data=b'commit refs/heads/topic/slash\n'
+                 b'committer Test <test@example.invalid> 1000000000 +0000\ndata 4\nbase\n\ndone\n')
+        self.git(main, 'worktree', 'add', '--quiet', '--detach', link)
+        home, group = self.layout()['space'], self.cli('space-new', 'Group')
+        project, linked = self.add(main), self.add(link)
+        first = self.cli('project-open', project, home)
+        split = self.cli('split', first, 'right', '1', '--purpose', 'private-label', '--', '/bin/cat')
+        twin = self.cli('project-open', project, group)
+        other = self.cli('project-open', linked, group)
+        self.cli('project-open', self.add(plain), home)
+        self.cli('open', '--cwd', str(main), '--', '/bin/cat')
+        address = json.loads(self.cli('address', twin))
+        self.cli('park', address['tab'], address['tabRevision'], 'unlimited')
+        before = self.layout()
+        guard = ['--instance', before['instance']['boot'], before['instance']['keeper']]
+        scan = lambda *args: json.loads(self.cli('search-branches', *args, *guard))
+        self.assertNotIn('topic/slash', self.cli('search'))
+        trace = self.root / 'git-trace'
+        self.env['GIT_TRACE'] = str(trace)
+        report = scan('--layout', before['revision'])
+        self.assertFalse(trace.exists())
+        self.assertEqual((report['eligible'], report['plain'], report['detached'], report['named'],
+                          report['unavailable'], report['limited']), (3, 1, 1, 1, 0, False))
+        self.assertNotIn('private-label', json.dumps(report))
+        row, = report['results']
+        self.assertEqual((row['branch'], row['project'], row['root']), ('topic/slash', project, str(main)))
+        self.assertEqual({m['target']['pane'] for m in row['tasks']}, {first, split, twin})
+        self.assertEqual([m['task'] for m in row['tasks'] if m['parked']], [address['task']])
+        del self.env['GIT_TRACE']
+        self.git(link, 'switch', '-q', '-c', 'new/work')
+        scoped = scan('--branch', 'W/WOR', '--space', group)
+        self.assertEqual((scoped['eligible'], scoped['named'], scoped['detached']), (2, 2, 0))
+        row, = scoped['results']
+        self.assertEqual((row['project'], row['branch']), (linked, 'new/work'))
+        self.assertEqual([m['target']['pane'] for m in row['tasks']], [other])
+        self.assertEqual(scan('--branch', 'unrelated')['results'], [])
+        self.assertEqual(self.layout(), before)
+        self.cli('search-branches', '--space', 'f' * 32, failure='Missing')
+        self.cli('search-branches', '--instance', guard[1], 'f' * 32, failure='Stale')
+        address = json.loads(self.cli('address', first))
+        self.cli('move', address['tab'], address['tabRevision'], home, group, before['revision'])
+        self.cli('search-branches', '--layout', before['revision'], *guard, failure='Stale')
+        self.assertFalse(scan('--space', home)['results'])
+        row, = scan('--branch', 'slash', '--space', group)['results']
+        self.assertEqual({m['target']['pane'] for m in row['tasks']}, {first, split, twin})
+        self.assertTrue(all(m['space'] == group for m in row['tasks']))
+
+    def test_branch_search_omits_unsafe_unreadable_or_changed_roots(self):
+        base = self.root / 'base'
+        base.mkdir()
+        self.git(base, 'init', '-q', '-b', 'topic/unborn')
+        self.cli('project-open', self.add(base), self.layout()['space'])
+        scan = lambda: json.loads(self.cli('search-branches'))
+        self.assertEqual(scan()['results'][0]['branch'], 'topic/unborn')
+        head = base / '.git/HEAD'
+        original = head.read_bytes()
+        prefix = b'ref: refs/heads/'
+        head.write_bytes(prefix + b'a' * (4096 - len(prefix)))
+        self.assertEqual(len(scan()['results'][0]['branch']), 4096 - len(prefix))
+        def omitted():
+            report = scan()
+            self.assertEqual((report['unavailable'], report['plain'], report['results']), (1, 0, []))
+        for raw in (b'a' * (4097 - len(prefix)), b'\xff', b'.hidden', b'x.lock/y', b'bad..ref', b'foo//bar',
+                    'bad\u202eabc'.encode(), b'one\nsecond', b'foo@{bar'):
+            head.write_bytes(prefix + raw + (b'' if len(raw) > 4000 else b'\n'))
+            omitted()
+        head.write_bytes(b'ref: refs/tags/no\n')
+        omitted()
+        head.unlink()
+        omitted()
+        os.mkfifo(head)
+        omitted()
+        head.unlink()
+        outside = self.root / 'HEAD'
+        outside.write_bytes(original)
+        head.symlink_to(outside)
+        omitted()
+        head.unlink()
+        os.link(outside, head)
+        omitted()
+        head.unlink()
+        head.write_bytes(original)
+        moved = base.rename(self.root / 'moved')
+        omitted()
+        base.mkdir()
+        self.git(base, 'init', '-q', '-b', 'impostor')
+        omitted()
+        base.rename(self.root / 'replaced')
+        moved.rename(base)
+        self.assertEqual(scan()['results'][0]['branch'], 'topic/unborn')
+        directory = (base / '.git').rename(base / 'metadata')
+        (base / '.git').symlink_to(directory)
+        omitted()
+
+    def test_branch_search_dialog_rechecks_twins_and_returns_to_the_original_draft(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        group = self.cli('space-new', 'Group')
+        panes = []
+        for name in ('one', 'two'):
+            folder = self.root / name / 'work'
+            folder.mkdir(parents=True)
+            self.git(folder, 'init', '-q', '-b', 'topic/twin')
+            panes.append(self.cli('project-open', self.add(folder), group))
+        before = self.layout()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--branch-search', origin, *panes],
+               env=env, cwd=self.root, timeout=25, check=True)
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        for pane in panes:
+            self.assertIsNone(self.status(pane)['grants']['writer']['owner'])
+
     def test_checkout_shares_only_common_identity_and_does_not_touch_local_changes(self):
         main = self.root / 'one/work'
         link = self.root / 'two/work'

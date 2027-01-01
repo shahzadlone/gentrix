@@ -131,6 +131,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix search [QUERY|task:PREFIX|label:TEXT|name:TEXT] [--instance BOOT KEEPER]\n\
   gentrix processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix search-blocked SPACE [--layout REV] [--instance BOOT KEEPER]\n\
+  gentrix search-branches [--branch TEXT] [--space ID] [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix search-output [--space ID] [--state open|parked|ended] [--recent 1..64] [--layout REV] [--instance BOOT KEEPER]\n\
       literal case-sensitive text on stdin, no newline; returns positions without text\n\
   gentrix tabs [--instance BOOT KEEPER] | parked [--instance BOOT KEEPER] | saved [--instance BOOT KEEPER]\n\
@@ -543,6 +544,7 @@ fn run() -> io::Result<()> {
             | "search"
             | "search-output"
             | "search-blocked"
+            | "search-branches"
             | "address"
             | "arrange-review"
             | "arrange"
@@ -1118,6 +1120,7 @@ fn run() -> io::Result<()> {
         }
         ("search-output", args) => search::scan(&mut client, args)?,
         ("search-blocked", [space, args @ ..]) => search::blocked(&mut client, space, args)?,
+        ("search-branches", args) => search::branches(&mut client, args)?,
         ("browse", []) => screen::browse(client, "")?,
         ("browse", [query]) => screen::browse(client, query)?,
         ("search", []) => search::list(&mut client, "")?,
