@@ -724,6 +724,8 @@ Marks are private to this device. A finished request becomes unread even if you 
 
 Press F5 in the filter or list to refresh metadata in Gents sessions, Request history, Pending queue or the Inbox. The first visible record keeps its place if it still matches, even if new rows arrived above it or the selected record is offscreen. Reading position is separate from selection. A missing record never hands its actions to the next row.
 
+If the selected row has scrolled out of view, the first action brings it back without reading private text, copying identifiers, marking an update, snoozing a question or reviewing a move. Check the selection and repeat the action. Scrolling cancels a held press and interrupts a pending private question or linked-task lookup. **Next unread** and **Oldest active** still navigate without opening anything.
+
 In Request history and Pending queue, **Selected request** identifies the target of the controls even when you scroll away. Use **Show selected** to return to its row without reading a message. The read-only field includes the request ID, creation time and document ID.
 
 During a refresh or after a failed check, the previous metadata stays available for browsing and filtering. Private reads, marks, task links and moves wait for a successful refresh. In a queue with move controls, select a message again in the new order before acting.

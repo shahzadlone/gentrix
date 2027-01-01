@@ -165,6 +165,47 @@ static void replaceReview(QWidget *desk, QPushButton *button, QWidget *closing, 
     QVERIFY(!winner.isVisible());
 }
 
+// Fit one real metadata row, so even two-session and two-document issuer
+// fixtures can exercise the reading position independently of selection.
+static void oneGentsRow(QTreeWidget *rows)
+{
+    auto *row = rows->currentItem();
+    QVERIFY(row && row->isSelected());
+    const int height = rows->visualItemRect(row).height();
+    rows->setFixedHeight(rows->height() - rows->viewport()->height() + height);
+    QTRY_VERIFY(rows->verticalScrollBar()->maximum() > 0 && rows->viewport()->height() >= height / 2);
+}
+
+static void revealGentsRow(QTreeWidget *rows, const QList<QPushButton *> &actions)
+{
+    auto *dialog = rows->window();
+    auto *hint = dialog->findChild<QLabel *>("gentsChoiceHint");
+    auto *row = rows->currentItem();
+    auto *scroll = rows->verticalScrollBar();
+    const auto visible = [&] { return rows->viewport()->rect().contains(0, rows->visualItemRect(row).center().y()); };
+    for (auto *action : actions) {
+        QVERIFY(action && action->isEnabled() && action->isVisible());
+        action->setFocus();
+        QTRY_VERIFY(action->hasFocus());
+        scroll->setValue(row == rows->topLevelItem(rows->topLevelItemCount() - 1) ? 0 : scroll->maximum());
+        QVERIFY2(!visible(), qPrintable(action->objectName()));
+        QTest::mouseClick(action, Qt::LeftButton);
+        QVERIFY2(visible() && hint->text().contains("Selection shown"), qPrintable(action->objectName()));
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QCOMPARE(rows->currentItem(), row);
+        QVERIFY(action->isEnabled() && action->hasFocus());
+        const auto atSelection = scroll->value();
+        QTest::mousePress(action, Qt::LeftButton);
+        scroll->setValue(row == rows->topLevelItem(rows->topLevelItemCount() - 1) ? 0 : scroll->maximum());
+        QVERIFY(!visible() && hint->text().isEmpty());
+        scroll->setValue(atSelection);
+        QTest::mouseRelease(action, Qt::LeftButton);
+        QVERIFY2(visible() && hint->text().isEmpty(), qPrintable(action->objectName()));
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(action->isEnabled());
+    }
+}
+
 class LiveTest final : public QObject {
     Q_OBJECT
 public:
@@ -5799,6 +5840,13 @@ private slots:
         QTest::keyClick(rows, Qt::Key_Down);
         QTest::keyClick(rows, Qt::Key_Up);
         QTest::keyRelease(rows, Qt::Key_Return);
+        oneGentsRow(rows);
+        QApplication::clipboard()->setText("not an address");
+        revealGentsRow(rows, {copy, inspect});
+        QCOMPARE(QApplication::clipboard()->text(), "not an address");
+        rows->setMinimumHeight(0);
+        rows->setMaximumHeight(QWIDGETSIZE_MAX);
+        QTRY_COMPARE(rows->verticalScrollBar()->maximum(), 0);
         QCOMPARE(modal(), dialog);
         const auto choose = [&](const QString &pane) {
             rows->setFocus();
@@ -6049,9 +6097,18 @@ private slots:
         auto *filter = dialog->findChild<QLineEdit *>("gentsInboxFind");
         auto *matches = dialog->findChild<QLabel *>("gentsInboxMatches");
         QVERIFY(oldest && oldest->isEnabled() && filter && matches);
+        oneGentsRow(rows);
+        revealGentsRow(rows, {snooze, read, links});
+        QVERIFY(notice->text().contains("Active: 2 · Snoozed: 0"));
+        QCOMPARE(route->toPlainText(), address);
         // Let the real client produce its reply, but do not dispatch finished
         // until the list has already left and revisited the same question.
-        for (int pass = 0; pass < 4; ++pass) {
+        for (int pass = 0; pass < 6; ++pass) {
+            if (pass == 2) {
+                rows->setMinimumHeight(0);
+                rows->setMaximumHeight(QWIDGETSIZE_MAX);
+                QTRY_COMPARE(rows->verticalScrollBar()->maximum(), 0);
+            }
             const bool linking = pass % 2;
             (linking ? links : read)->click();
             QVERIFY(rows->isEnabled() && filter->isEnabled() && refresh->isEnabled());
@@ -6063,15 +6120,22 @@ private slots:
             }
             QVERIFY(client && client->waitForReadyRead(7000));
             QSignalSpy retired(client, &QProcess::finished);
-            if (pass == 0) {
+            if (pass < 2) {
+                auto *scroll = rows->verticalScrollBar();
+                const auto atSelection = scroll->value();
+                QVERIFY(atSelection > 0);
+                scroll->setValue(0);
+                QVERIFY(read->isEnabled() && links->isEnabled());
+                scroll->setValue(atSelection);
+            } else if (pass == 2) {
                 QTest::keyClick(rows, Qt::Key_Home);
                 QVERIFY(route->toPlainText().contains(panes[4]) && read->isEnabled());
                 QTest::keyClick(rows, Qt::Key_End);
-            } else if (pass == 1) {
+            } else if (pass == 3) {
                 filter->setText("second");
                 QCOMPARE(matches->text(), "Showing 1 of 2");
                 filter->clear();
-            } else if (pass == 2) {
+            } else if (pass == 4) {
                 QDialog cover(dialog);
                 cover.open();
                 cover.reject();
@@ -6084,14 +6148,14 @@ private slots:
             QTRY_COMPARE(retired.count(), 1);
             QTRY_VERIFY_WITH_TIMEOUT(read->isEnabled() && links->isEnabled() && snooze->isEnabled(), 9000);
             QCOMPARE(modal(), dialog);
-            if (pass == 2) {
+            if (pass == 4) {
                 dialog->activateWindow();
                 QVERIFY(QTest::qWaitForWindowActive(dialog));
             }
             QCOMPARE(route->toPlainText(), address);
-            if (pass != 3) QVERIFY(status->text().contains("interrupted"));
+            if (pass != 5) QVERIFY(status->text().contains("interrupted"));
             QVERIFY(!dialog->findChild<QPlainTextEdit *>("gentsQuestionBody") && !dialog->findChild<QWidget *>("gentsOrigin"));
-            if (pass == 0 && !capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".inbox-return.png", "PNG"));
+            if (pass == 2 && !capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".inbox-return.png", "PNG"));
         }
         // Make a later choice while the real Inbox reply is waiting for
         // delivery. A held read must not open either question on release.
@@ -6880,6 +6944,27 @@ private slots:
             QVERIFY(reveal->isVisible() && reveal->isEnabled() && dialog->rect().contains(reveal->geometry()));
             if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + (pending ? ".pending-place.png" : ".history-place.png"), "PNG"));
             const auto oldScroll = bar->value();
+            const auto metadata = note->text();
+            QList<QPushButton *> guarded{read};
+            if (!pending) {
+                auto *mark = dialog->findChild<QPushButton *>("gentsMarkRead");
+                QTRY_VERIFY(mark->isEnabled());
+                guarded << mark;
+                for (auto *name : {"gentsReadReply", "gentsReadTools", "gentsReadUsage"})
+                    guarded << dialog->findChild<QPushButton *>(name);
+            }
+            revealGentsRow(tree, guarded);
+            QCOMPARE(note->text(), metadata);
+            QCOMPARE(target->text(), evidence);
+            QVERIFY(refresh->isEnabled());
+            if (!pending) QCOMPARE(tree->currentItem()->text(7), "Unread");
+            bar->setValue(oldScroll);
+            QTest::keyClick(read, Qt::Key_Space);
+            QVERIFY(modal() == dialog && tree->viewport()->rect().contains(0, tree->visualItemRect(tree->currentItem()).center().y()));
+            auto *hint = dialog->findChild<QLabel *>("gentsChoiceHint");
+            QTRY_VERIFY(hint->width() >= hint->fontMetrics().horizontalAdvance(hint->text()));
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + (pending ? ".pending-reveal.png" : ".history-reveal.png"), "PNG"));
+            bar->setValue(oldScroll);
             reveal->setFocus();
             QTest::keyClick(reveal, Qt::Key_Space);
             QTRY_VERIFY(tree->hasFocus() && tree->viewport()->rect().intersects(tree->visualRect(tree->indexFromItem(tree->currentItem(), 4))));
@@ -7031,6 +7116,12 @@ private slots:
         auto *filter = queue->findChild<QLineEdit *>("gentsRequestFind");
         rows->setCurrentItem(rows->topLevelItem(1));
         QVERIFY(earlier->isEnabled());
+        oneGentsRow(rows);
+        revealGentsRow(rows, {earlier, message});
+        QVERIFY(refresh->isEnabled() && outcome->isHidden());
+        rows->setMinimumHeight(0);
+        rows->setMaximumHeight(QWIDGETSIZE_MAX);
+        QTRY_COMPARE(rows->verticalScrollBar()->maximum(), 0);
         QTest::mousePress(earlier, Qt::LeftButton);
         rows->setCurrentItem(rows->topLevelItem(0));
         rows->setCurrentItem(rows->topLevelItem(1));
@@ -7353,6 +7444,14 @@ private slots:
             QTest::keyClick(details, Qt::Key_F, Qt::ControlModifier);
             QTRY_VERIFY(search->hasFocus());
             QApplication::clipboard()->setText("private clipboard");
+            oneGentsRow(rows);
+            revealGentsRow(rows, {inspect, copy, history, pending, questions});
+            QCOMPARE(QApplication::clipboard()->text(), "private clipboard");
+            QVERIFY(copy->isEnabled() && list->isEnabled() && details->toPlainText().contains(scope["requesterDid"].toString()));
+            rows->setMinimumHeight(0);
+            rows->setMaximumHeight(QWIDGETSIZE_MAX);
+            QTRY_COMPARE(rows->verticalScrollBar()->maximum(), 0);
+            search->setFocus();
             for (auto *button : {copy, history, pending, questions}) {
                 QTest::keyPress(button, Qt::Key_Space);
                 search->setText(scope["requesterDid"].toString());

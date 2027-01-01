@@ -1,7 +1,7 @@
 #pragma once
 
-#include "list_activation.h"
 #include "private_watch.h"
+#include "visible_choice.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -15,7 +15,7 @@ public:
     enum Column { State = 7, Finished, Document };
     static constexpr int RequestRole = Qt::UserRole + 2;
 
-    RequestMarks(QTreeWidget *rows, const QStringList &guard, std::function<void(bool)> busy)
+    RequestMarks(QTreeWidget *rows, QLabel *hint, const QStringList &guard, std::function<void(bool)> busy)
         : rows(rows), guard(guard), busy(std::move(busy))
     {
         auto *bar = new QHBoxLayout(this);
@@ -41,8 +41,8 @@ public:
                 this->rows->setFocus();
             }
         });
-        activation.bind(read, [this] { change(true); });
-        activation.bind(unread, [this] { change(false); });
+        choice.bind(read, hint, [this] { change(true); });
+        choice.bind(unread, hint, [this] { change(false); });
         clear();
     }
 
@@ -161,4 +161,5 @@ private:
     QPushButton *read = new QPushButton("Mark read");
     QPushButton *unread = new QPushButton("Mark unread");
     ListActivation activation{rows->window(), rows, next};
+    VisibleChoice choice{rows, activation};
 };

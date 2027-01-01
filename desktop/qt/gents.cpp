@@ -9,6 +9,7 @@
 #include "search.h"
 #include "shelf.h"
 #include "tree_place.h"
+#include "visible_choice.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -373,11 +374,24 @@ void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &
     });
 }
 
+// Keep the scope, verification result and any outstanding receipt visible
+// when revealing a choice. This hint belongs to one reading position only.
+QLabel *choiceHint(QTreeWidget *rows)
+{
+    auto *hint = new QLabel;
+    hint->setObjectName("gentsChoiceHint");
+    hint->setTextFormat(Qt::PlainText);
+    QObject::connect(rows, &QTreeWidget::itemSelectionChanged, hint, &QLabel::clear);
+    QObject::connect(rows, &QTreeWidget::currentItemChanged, hint, &QLabel::clear);
+    QObject::connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, hint, &QLabel::clear);
+    return hint;
+}
+
 // Only the metadata already in this snapshot is searchable. A current
 // keyboard index is not evidence of a selection (e.g. after Ctrl+click).
 class GentsFind final : public QWidget {
 public:
-    GentsFind(QTreeWidget *tree, QPushButton *refresh, const QString &name, const QString &prompt)
+    GentsFind(QTreeWidget *tree, QPushButton *refresh, QLabel *hint, const QString &name, const QString &prompt)
         : rows(tree), refresh(refresh)
     {
         auto *bar = new QHBoxLayout(this);
@@ -393,6 +407,9 @@ public:
         bar->addWidget(query, 1);
         matches->setObjectName(name + "Matches");
         bar->addWidget(matches);
+        bar->addWidget(hint);
+        connect(query, &QLineEdit::textChanged, hint, &QLabel::clear);
+        connect(refresh, &QPushButton::clicked, hint, &QLabel::clear);
         new QShortcut(QKeySequence::Find, this, [this] { query->setFocus(); query->selectAll(); });
         connect(query, &QLineEdit::textChanged, this, [this] {
             apply();
@@ -493,7 +510,8 @@ public:
         note->setTextFormat(Qt::PlainText);
         note->setWordWrap(true);
         box->addWidget(note);
-        find = new GentsFind(rows, refresh, "gentsRequest", queued ? "Find position, group, date, document or request ID" : "Find request ID, date, lifecycle, admission or origin");
+        auto *hint = choiceHint(rows);
+        find = new GentsFind(rows, refresh, hint, "gentsRequest", queued ? "Find position, group, date, document or request ID" : "Find request ID, date, lifecycle, admission or origin");
         find->changed = [this] {
             // Never carry a choice made in a partial order into a move.
             if (earlier) rows->setCurrentItem(nullptr);
@@ -534,7 +552,7 @@ public:
             link->setEnabled(false);
             link->setToolTip("Review a private reference from task:" + origin.task + " to this request. No message sent.");
             selection->addWidget(link);
-            activation.bind(link, [this, origin] {
+            choice.bind(link, hint, [this, origin] {
                 if (const auto *row = find->selected()) {
                     const QJsonObject entry{{"scope", this->scope}, {"requestId", row->text(4)}, {"createdAt", row->text(0)},
                                             {"documentId", row->text(RequestMarks::Document)}};
@@ -550,7 +568,7 @@ public:
             }
         });
         if (!queued) {
-            marks = new RequestMarks(rows, guard, [this](bool active) {
+            marks = new RequestMarks(rows, hint, guard, [this](bool active) {
                 writing = active;
                 rows->setEnabled(!active);
                 refresh->setEnabled(!active);
@@ -581,21 +599,21 @@ public:
                 button->hide();
                 bar->addWidget(button);
             }
-            activation.bind(earlier, [this] { review(-1); });
-            activation.bind(later, [this] { review(1); });
+            choice.bind(earlier, hint, [this] { review(-1); });
+            choice.bind(later, hint, [this] { review(1); });
         }
         bar->addStretch();
         refresh->setObjectName("gentsRequestRefresh");
         message->setObjectName("gentsReadMessage");
         message->setEnabled(false);
         if (!queued) {
-            const auto activity = [this, bar](const QString &label, const QString &name, Activity kind) {
+            const auto activity = [this, bar, hint](const QString &label, const QString &name, Activity kind) {
                 auto *button = new QPushButton(label);
                 button->setObjectName(name);
                 button->setAutoDefault(false);
                 button->setEnabled(false);
                 bar->addWidget(button);
-                activation.bind(button, [this, kind] {
+                choice.bind(button, hint, [this, kind] {
                     if (const auto *row = find->selected())
                         showActivity(this, this->scope, guard, row->text(4), row->text(0), row->text(RequestMarks::Document), kind);
                 });
@@ -608,7 +626,7 @@ public:
             reply->setAutoDefault(false);
             reply->setEnabled(false);
             bar->addWidget(reply);
-            activation.bind(reply, [this] { showText(RequestText::Reply); });
+            choice.bind(reply, hint, [this] { showText(RequestText::Reply); });
         }
         for (auto *b : {message, refresh, close}) {
             b->setAutoDefault(false);
@@ -619,7 +637,7 @@ public:
         connect(refresh, &QPushButton::clicked, this, &Requests::load);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Requests::controls);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Requests::controls);
-        activation.bind(message, [this] { showText(RequestText::Input); });
+        choice.bind(message, hint, [this] { showText(RequestText::Input); });
         open();
         load();
     }
@@ -962,6 +980,7 @@ private:
     QPushButton *tools = nullptr;
     QTreeWidget *rows = new QTreeWidget;
     ListActivation activation{this, rows, message};
+    VisibleChoice choice{rows, activation};
     QPushButton *refresh = new QPushButton("Refresh");
     QLabel *status = new QLabel;
 };
@@ -972,7 +991,7 @@ constexpr int UnverifiedQuestion = Qt::UserRole + 2;
 // update the attention column only; neither can start another Gents read.
 class QuestionAttention final : public QWidget {
 public:
-    QuestionAttention(QTreeWidget *rows, QLabel *status, const QStringList &guard, std::function<void(bool)> busy)
+    QuestionAttention(QTreeWidget *rows, QLabel *status, QLabel *hint, const QStringList &guard, std::function<void(bool)> busy)
         : rows(rows), status(status), guard(guard), busy(std::move(busy))
     {
         auto *bar = new QHBoxLayout(this);
@@ -998,8 +1017,8 @@ public:
             button->setToolTip("This device only. No answer, dismissal or change to the question deadline.");
             bar->addWidget(button);
         }
-        activation.bind(snooze, [this] { change(true); });
-        activation.bind(restore, [this] { change(false); });
+        choice.bind(snooze, hint, [this] { change(true); });
+        choice.bind(restore, hint, [this] { change(false); });
         select({});
     }
 
@@ -1162,6 +1181,7 @@ private:
     QPushButton *oldest = new QPushButton("Oldest active");
     QPushButton *snooze = new QPushButton("Snooze 10 min"), *restore = new QPushButton("Restore now");
     ListActivation activation{rows->window(), rows, oldest};
+    VisibleChoice choice{rows, activation};
 };
 
 void questionColumns(QTreeWidget *rows, bool inbox)
@@ -1262,6 +1282,8 @@ public:
         inspect->setEnabled(false);
         copy->setVisible(!links.isEmpty());
         inspect->setVisible(!links.isEmpty() && bool(preview));
+        auto *hint = choiceHint(rows);
+        bar->addWidget(hint);
         bar->addStretch();
         for (auto *button : {close, copy, inspect}) {
             button->setAutoDefault(false);
@@ -1282,8 +1304,8 @@ public:
         connect(rows, &QTreeWidget::currentItemChanged, this, select);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, select);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        activation.bind(copy, [this] { QApplication::clipboard()->setText("task:" + selected()["task"].toString()); });
-        activation.bind(inspect, [this, preview] { preview(this, selected()); });
+        choice.bind(copy, hint, [this] { QApplication::clipboard()->setText("task:" + selected()["task"].toString()); });
+        choice.bind(inspect, hint, [this, preview] { preview(this, selected()); });
         rows->installEventFilter(this);
         open();
         close->setFocus();
@@ -1304,6 +1326,7 @@ private:
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *inspect = new QPushButton("Preview in Search…");
     ListActivation activation{this, rows, inspect};
+    VisibleChoice choice{rows, activation};
 };
 
 class Questions final : public QDialog {
@@ -1326,8 +1349,9 @@ public:
                            "\nTo requester: " + scope["requesterDid"].toString());
         note->setText(origin + "\nRead-only mailbox snapshot. Select a question, then choose Read private question to see its text.");
         box->addWidget(note);
+        auto *hint = choiceHint(rows);
         if (inbox) {
-            find = new GentsFind(rows, refresh, "gentsInbox", "Find session, agent, requester, document or request ID");
+            find = new GentsFind(rows, refresh, hint, "gentsInbox", "Find session, agent, requester, document or request ID");
             find->changed = [this] { attention->cancelSeek(); choiceChanged(); };
             box->addWidget(find);
         }
@@ -1341,7 +1365,7 @@ public:
             route->setReadOnly(true);
             route->setTabChangesFocus(true);
             box->addWidget(route, 1);
-            attention = new QuestionAttention(rows, status, guard, [this](bool active) { busy(active); });
+            attention = new QuestionAttention(rows, status, hint, guard, [this](bool active) { busy(active); });
             box->addWidget(attention);
             resize(960, 600);
         }
@@ -1355,6 +1379,7 @@ public:
         read->setObjectName("gentsReadQuestion");
         originTasks->setObjectName("gentsOriginTasks");
         refresh->setObjectName("gentsQuestionRefresh");
+        if (!inbox) bar->addWidget(hint);
         bar->addStretch();
         for (auto *button : {originTasks, read, refresh, close}) {
             button->setAutoDefault(false);
@@ -1365,8 +1390,11 @@ public:
         connect(refresh, &QPushButton::clicked, this, [this] { load(false); });
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Questions::choiceChanged);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Questions::choiceChanged);
-        activation.bind(read, [this] { readSelected(); });
-        activation.bind(originTasks, [this, preview] { checkOrigin(preview); });
+        choice.bind(read, hint, [this] { readSelected(); });
+        choice.bind(originTasks, hint, [this, preview] { checkOrigin(preview); });
+        connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+            if (lookup) choiceChanged();
+        });
         // Disabling the filter and rows during the issuer read would move
         // focus into the route editor, indistinguishable from a chosen focus.
         if (selection == InboxSelection::OldestActive) close->setFocus();
@@ -1755,6 +1783,7 @@ private:
     QPushButton *read = new QPushButton("Read private question");
     QPushButton *originTasks = new QPushButton("Find linked tasks…");
     ListActivation activation{this, rows, read};
+    VisibleChoice choice{rows, activation};
     QPushButton *refresh = new QPushButton("Refresh");
     QLabel *status = new QLabel;
 };
@@ -1779,7 +1808,8 @@ public:
         status->setWordWrap(true);
         status->setTextFormat(Qt::PlainText);
         layout->addWidget(status);
-        find = new GentsFind(rows, list, "gentsSession", "Find session, node, agent, requester or state");
+        auto *hint = choiceHint(rows);
+        find = new GentsFind(rows, list, hint, "gentsSession", "Find session, node, agent, requester or state");
         find->changed = [this] { activation.cancel(); };
         rows->installEventFilter(this);
         find->setEnabled(false);
@@ -1837,19 +1867,19 @@ public:
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(runtime, &QPushButton::clicked, this, [this] { read(Query::Runtime); });
         connect(list, &QPushButton::clicked, this, [this] { read(Query::Sessions); });
-        activation.bind(inspect, [this] { read(Query::Exact); });
-        activation.bind(history, [this, writable, origin, record] {
+        choice.bind(inspect, hint, [this] { read(Query::Exact); });
+        choice.bind(history, hint, [this, writable, origin, record] {
             new Requests(this, instance, scope, encoded(), Requests::History, writable, origin, record);
         });
-        activation.bind(queue, [this, writable, record] { new Requests(this, instance, scope, encoded(), Requests::Queue, writable, {}, record); });
-        activation.bind(questions, [this, preview] { new Questions(this, instance, scope, preview); });
+        choice.bind(queue, hint, [this, writable, record] { new Requests(this, instance, scope, encoded(), Requests::Queue, writable, {}, record); });
+        choice.bind(questions, hint, [this, preview] { new Questions(this, instance, scope, preview); });
         connect(inbox, &QPushButton::clicked, this, [this, preview] { showGentsInbox(this, instance, preview); });
         connect(rows, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *row) {
             if (row == find->selected()) inspect->click();
         });
         connect(rows, &QTreeWidget::currentItemChanged, this, &Work::select);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Work::select);
-        activation.bind(copy, [this] {
+        choice.bind(copy, hint, [this] {
             QApplication::clipboard()->setText(encoded());
             status->setText("Private session identifiers copied. No command or access grant.");
         });
@@ -2042,6 +2072,7 @@ private:
     QPushButton *questions = new QPushButton("Open questions…");
     QPushButton *copy = new QPushButton("Copy scope JSON");
     ListActivation activation{this, rows, inspect};
+    VisibleChoice choice{rows, activation};
 };
 } // namespace
 
