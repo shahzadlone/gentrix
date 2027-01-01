@@ -1254,6 +1254,8 @@ Keep the desktop executable alongside `gentrix` and `gentrix-node`. To attach ju
 
 Workspace tabs follow the last focused pane’s reported title (`App · …`) when available. It is untrusted program text, not an address. Missing, unsafe or oversized titles fall back to **Terminal**. Right-click **Rename tab…**, press `F6` then `F2`, or bind `tab.rename` to set a fixed name of up to 50 characters in this window. Clear the field and save to follow the live title again. Names can repeat. The outer window title stays address-based. Neither name is written to the shared layout.
 
+In **Rename tab**, press and release Enter to save. If the text changes or another dialog opens during a press, check the name and press again. A fixed name needs more than spaces, combining marks or joiners alone. Control and direction marks aren’t allowed. Enter during text composition doesn’t save the name.
+
 When tabs overflow, the arrows count partly or fully hidden tabs on each side. Click an arrow, scroll over the strip, or hold a dragged tab over an arrow to reveal more without switching terminals. A long tab fits between the arrows. With short IDs enabled, the name shortens first. Resizing keeps the tab you explored in view. `F6` then Home or End explores the first or last tab. `F6` then `M` opens **More tabs**. The list keeps its order while open. In either view, release Enter or Space to open the focused tab. Moving focus or losing the tab during the press cancels the choice rather than opening a different job.
 
 If another window changes a tab’s splits, **More tabs** marks its preview **Updated**. A press already in progress on that tab is cancelled. Review the new layout and press again. A change to a different tab doesn’t cancel your choice.

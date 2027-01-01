@@ -2340,16 +2340,65 @@ private slots:
             QVERIFY(field);
             QCOMPARE(field->selectedText(), expected);
             auto *save = dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save);
+            QTRY_VERIFY(field->hasFocus());
+            QVERIFY(field->accessibleDescription().contains(tabId(origin == a ? first : second)));
+            const QString supplementary = QString::fromUcs4(U"\U00020000");
+            field->setText(supplementary.repeated(50));
+            QVERIFY(save->isEnabled());
+            field->setText(supplementary.repeated(49) + "ab");
+            QVERIFY(!save->isEnabled());
+            for (const auto &value : {QString::fromUcs4(U"name\U000e0061"), QString("\u200d\u0301"),
+                                      QString("\u200c"), QString("name") + QChar(0xd800)}) {
+                field->setText(value);
+                QVERIFY(!save->isEnabled());
+                QVERIFY(field->accessibleDescription().contains("50 characters"));
+            }
+            field->setText("a\u0301 · می\u200cروم");
+            QVERIFY(save->isEnabled());
             field->setText(QString(51, 'x'));
             QVERIFY(!save->isEnabled());
             field->setText(QString(50, 'x'));
             QVERIFY(save->isEnabled());
             field->setText("a\u202eb");
             QVERIFY(!save->isEnabled());
+            QTest::keyPress(field, Qt::Key_Return);
             field->setText(replacement);
-            QVERIFY(save->isEnabled());
+            QTest::keyRelease(field, Qt::Key_Return);
+            QVERIFY(save->isEnabled() && dialog->isVisible());
+            if (origin == a && expected == "run &X") {
+                QTest::keyPress(field, Qt::Key_Return);
+                QVERIFY(dialog->isVisible());
+                field->setText("a different draft");
+                field->setText(replacement);
+                QTest::keyRelease(field, Qt::Key_Return);
+                QVERIFY(dialog->isVisible());
+                QTest::keyPress(field, Qt::Key_Return);
+                save->setFocus();
+                field->setFocus();
+                QTest::keyRelease(field, Qt::Key_Return);
+                QVERIFY(dialog->isVisible());
+                QInputMethodEvent compose("候", {}), end;
+                QApplication::sendEvent(field, &compose);
+                QTest::keyClick(field, Qt::Key_Return);
+                QVERIFY(dialog->isVisible());
+                QApplication::sendEvent(field, &end);
+                QTest::mousePress(save, Qt::LeftButton);
+                field->setText("other");
+                QTest::mouseRelease(save, Qt::LeftButton);
+                QVERIFY(dialog->isVisible());
+                field->setText(replacement);
+                coverConfirmation(dialog, save);
+                dialog->activateWindow();
+                QVERIFY(QTest::qWaitForWindowActive(dialog));
+                QVERIFY(first->text().contains("run &&X"));
+                field->setFocus();
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".tab-rename.png", "PNG"));
+            }
             if (cancel)
                 QTest::keyClick(dialog, Qt::Key_Escape);
+            else if (origin == a)
+                QTest::keyClick(field, Qt::Key_Return);
             else
                 QTest::mouseClick(save, Qt::LeftButton);
             QTRY_VERIFY(!QApplication::activeModalWidget());

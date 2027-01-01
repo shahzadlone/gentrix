@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "workspace.h"
 #include "activity.h"
+#include "announce.h"
 #include "arrange.h"
 #include "desk.h"
 #include "divider_review.h"
@@ -86,6 +87,95 @@ bool targetFirst(const QString &side)
 {
     return side == "left" || side == "above";
 }
+
+class TabNameDialog final : public QDialog {
+public:
+    TabNameDialog(QWidget *parent, const QString &id, const QString &initial) : QDialog(parent)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setWindowTitle("Rename tab");
+        auto *box = new QVBoxLayout(this);
+        auto *target = new QLabel("Local · Tab " + id);
+        box->addWidget(target);
+        field->setObjectName("tabName");
+        field->setAccessibleName("Fixed tab name in this window");
+        field->setPlaceholderText("Use live title");
+        field->setClearButtonEnabled(true);
+        field->setText(initial);
+        field->selectAll();
+        box->addWidget(field);
+        auto *hint = new QLabel;
+        hint->setWordWrap(true);
+        hint->setMinimumWidth(360);
+        hint->setMinimumHeight(2 * hint->fontMetrics().lineSpacing());
+        box->addWidget(hint);
+        box->addWidget(buttons);
+        for (auto *button : {save, cancel}) {
+            button->setAutoDefault(false);
+            button->installEventFilter(this);
+        }
+        field->installEventFilter(this);
+        const auto check = [this, hint, target] {
+            activation.cancel();
+            const auto text = field->text();
+            const auto name = QStringView(text).trimmed();
+            const bool valid = validName(name);
+            save->setEnabled(valid);
+            const QString message = !valid ? "Use up to 50 characters with a visible name and no control or direction marks." :
+                name.isEmpty() ? "Follow the focused pane’s program title in this window." :
+                                 "Fixed in this window only · Clear the name to follow the live title.";
+            if (hint->text() == message) return;
+            hint->setText(message);
+            field->setAccessibleDescription(target->text() + ". " + message);
+            if (isVisible()) announce(field, message);
+        };
+        connect(field, &QLineEdit::textChanged, this, check);
+        check();
+        activation.bind(save, [this] { accept(); });
+        activation.bind(cancel, [this] { reject(); });
+    }
+
+    QString name() const { return field->text().trimmed(); }
+
+private:
+    static bool validName(QStringView name)
+    {
+        if (name.isEmpty()) return true;
+        if (name.size() > 100 || !name.isValidUtf16()) return false;
+        bool base = false;
+        int count = 0;
+        for (qsizetype i = 0; i < name.size(); ++i) {
+            if (++count > 50) return false;
+            char32_t c = name.at(i).unicode();
+            if (QChar::isHighSurrogate(c)) c = QChar::surrogateToUcs4(c, name.at(++i).unicode());
+            switch (QChar::category(c)) {
+            case QChar::Other_Control:
+            case QChar::Separator_Line:
+            case QChar::Separator_Paragraph: return false;
+            case QChar::Other_Format:
+                if (c != 0x200c && c != 0x200d) return false;
+                break;
+            case QChar::Separator_Space:
+            case QChar::Mark_NonSpacing:
+            case QChar::Mark_SpacingCombining:
+            case QChar::Mark_Enclosing: break;
+            default: base = true;
+            }
+        }
+        return base;
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (activation.filter(object, event, object == cancel ? cancel : save)) return true;
+        return QDialog::eventFilter(object, event);
+    }
+
+    QLineEdit *field = new QLineEdit;
+    QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    QPushButton *save = buttons->button(QDialogButtonBox::Save), *cancel = buttons->button(QDialogButtonBox::Cancel);
+    FormActivation activation{this, save};
+};
 
 // Terminal widgets follow occupants. Private divider shares follow logical
 // forks, even when both occupants and the physical split axis have changed.
@@ -275,44 +365,9 @@ public:
     {
         if (fence.composing || rebuilding || !button)
             return;
-        auto *dialog = new QDialog(button);
-        dialog->setAttribute(Qt::WA_DeleteOnClose);
-        dialog->setWindowTitle("Rename tab");
-        auto *box = new QVBoxLayout(dialog);
-        box->addWidget(new QLabel("Local · Tab " + id));
-        auto *field = new QLineEdit;
-        field->setObjectName("tabName");
-        field->setAccessibleName("Fixed tab name in this window");
-        field->setPlaceholderText("Use live title");
-        field->setClearButtonEnabled(true);
-        field->setText(fixedName.isEmpty() ? reportedName() : fixedName);
-        field->selectAll();
-        box->addWidget(field);
-        auto *hint = new QLabel;
-        hint->setWordWrap(true);
-        hint->setMinimumWidth(360);
-        box->addWidget(hint);
-        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
-        box->addWidget(buttons);
-        auto check = [field, hint, buttons] {
-            const auto text = field->text().trimmed();
-            bool valid = text.size() <= 100 && text.toUcs4().size() <= 50;
-            for (const auto c : text)
-                if (c.category() == QChar::Other_Control || c.category() == QChar::Separator_Line ||
-                    c.category() == QChar::Separator_Paragraph ||
-                    (c.category() == QChar::Other_Format && c != QChar(0x200c) && c != QChar(0x200d)))
-                    valid = false;
-            buttons->button(QDialogButtonBox::Save)->setEnabled(valid);
-            hint->setText(!valid ? "Use up to 50 characters without control or direction marks." :
-                          text.isEmpty() ? "Follow the focused pane’s program title in this window." :
-                                           "Fixed in this window only · Clear the name to follow the live title.");
-        };
-        connect(field, &QLineEdit::textChanged, dialog, check);
-        check();
-        connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
-        connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-        connect(dialog, &QDialog::accepted, this, [this, field] {
-            fixedName = field->text().trimmed();
+        auto *dialog = new TabNameDialog(button, id, fixedName.isEmpty() ? reportedName() : fixedName);
+        connect(dialog, &QDialog::accepted, this, [this, dialog] {
+            fixedName = dialog->name();
             updateTitle();
         });
         dialog->open();

@@ -951,6 +951,25 @@ def reader(binary, journey, source, tab=None, other=None):
             assert active.name == 'App · Build & Test: final verification across two terminals · ' + tab[:6], active.name
             detail = prop(active.obj, 'Accessible', 'Description')
             assert detail.startswith('Tab 1 of 1') and tab in detail and 'Reported title' in detail, detail
+            # The long guest title isn't a valid fixed label. The reason
+            # and full address must be available without leaving the field.
+            for name, value in (('builder', 'builder · ' + tab[:6]), ('', active.name)):
+                type_keys(screen, ['F2'])
+                focus_window(screen, 'Rename tab')
+                field = wait_for(lambda: next((n for n in scan(bus)[0].values() if n.focused and
+                                 n.name == 'Fixed tab name in this window'), None), 'focused name field')
+                note = prop(field.obj, 'Accessible', 'Description')
+                assert tab in note and ('50 characters' if name else 'Fixed in this window') in note, note
+                if not name:
+                    assert field.text == 'builder', field.text
+                type_keys(screen, list(name) if name else ['BackSpace'])
+                wait_for(lambda: ('Fixed in this window' if name else 'Follow the focused pane') in
+                         prop(field.obj, 'Accessible', 'Description'), 'updated name rule')
+                type_keys(screen, ['Return'])
+                window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+                screen.conn.sync()
+                wait_for(lambda: read_node(bus, button).name == value and read_node(bus, button).focused,
+                         'renamed original tab keeps keyboard focus')
             seam = key('r', handle)
             value = lambda field: int(prop(seam.obj, 'Value', field))
             low, here, high = map(value, ['MinimumValue', 'CurrentValue', 'MaximumValue'])

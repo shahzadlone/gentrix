@@ -97,14 +97,11 @@ private:
     QPushButton *pressed = nullptr;
 };
 
-// The query and results share a preview, not a keystroke.
-class ListActivation final : public ButtonActivation {
+// A field and its actions share a preview, not a keystroke.
+class FormActivation : public ButtonActivation {
 public:
-    template<class Rows> ListActivation(QWidget *layer, Rows *rows, QPushButton *action)
-        : ButtonActivation(layer), selected([rows] {
-            const auto *row = rows->currentItem();
-            return row && row->isSelected() && !row->isHidden();
-        }), action(action) {}
+    FormActivation(QWidget *layer, QPushButton *action, std::function<bool()> selected = {})
+        : ButtonActivation(layer), selected(std::move(selected)), action(action) {}
 
     bool composing() const { return preedit; }
     void cancel() override { owner = nullptr; ButtonActivation::cancel(); }
@@ -128,7 +125,7 @@ public:
         if (event->type() == QEvent::KeyRelease) {
             if (key.isAutoRepeat()) return false;
             const bool commit = plain && owner == object && stroke == strokeId(key) && available(button) &&
-                                (submit || selected());
+                                (submit || !selected || selected());
             cancel();
             if (commit) button->click();
             return commit;
@@ -147,4 +144,13 @@ private:
     QPushButton *action;
     QObject *owner = nullptr;
     quint64 stroke = 0;
+};
+
+class ListActivation final : public FormActivation {
+public:
+    template<class Rows> ListActivation(QWidget *layer, Rows *rows, QPushButton *action)
+        : FormActivation(layer, action, [rows] {
+            const auto *row = rows->currentItem();
+            return row && row->isSelected() && !row->isHidden();
+        }) {}
 };
