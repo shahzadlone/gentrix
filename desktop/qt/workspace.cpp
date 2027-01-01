@@ -2207,7 +2207,7 @@ public:
                 if (focusDesk->isHidden()) showFocus();
                 return;
             case AgentRail::Open::Gather: return sections->gather(owner, preview, true);
-            case AgentRail::Open::Inspect: return inspectPinnedSession(desk, owner, scope, preview);
+            case AgentRail::Open::Inspect: return inspectGentsSession(desk, owner, scope, preview);
             case AgentRail::Open::Tasks: return showSessionTasks(desk, owner, scope, preview);
             case AgentRail::Open::Questions:
                 return showCountedQuestions(desk, owner, preview, "pinned session " + visibleMessage(scope["sessionId"].toString()),
@@ -2315,6 +2315,14 @@ public:
             else showGather(this->pages->window(), owner, focusDesk->links(), false, preview);
         };
         focusDesk->tasks = [this](const QJsonObject &scope) { sections->open(scope, AgentRail::Open::Tasks); };
+        focusDesk->inspect = [this](const QJsonObject &scope) { sections->open(scope, AgentRail::Open::Inspect); };
+        focusDesk->browse = [this] {
+            if (busy || !ready || interacting()) return;
+            const auto layout = snapshot["layout"].toObject();
+            const auto ticket = active() ? locate(layout, active()->current) : Ticket{};
+            showGents(this->pages->window(), layout["instance"].toObject(), {}, false, nullptr,
+                linkedPreview([this, ticket, space = currentSpace] { return currentTarget(space, ticket); }));
+        };
         focusDesk->preview = [this](const QJsonObject &link) {
             if (busy || !ready || interacting()) return;
             const auto ticket = active() ? locate(snapshot["layout"].toObject(), active()->current) : Ticket{};

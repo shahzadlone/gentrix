@@ -2298,6 +2298,13 @@ public:
             checks->addWidget(counted);
             connect(rail, &AgentRail::updated, this, &Work::countsChanged);
         }
+        if (!selected && (focus = parent->findChild<FocusDesk *>())) {
+            keep = new QPushButton;
+            keep->setObjectName("gentsKeep");
+            keep->setAutoDefault(false);
+            keep->setToolTip("Keep the inspected session in this window’s Focus desk. No pin, terminal attachment or input control.");
+            checks->addWidget(keep);
+        }
         layout->addLayout(checks);
         status->setObjectName("gentsStatus");
         status->setWordWrap(true);
@@ -2306,6 +2313,13 @@ public:
         auto *hint = choiceHint(rows);
         if (counted) choice.bind(counted, hint, [this, preview] {
             showCountedQuestions(this, instance, preview, "pinned session " + visibleMessage(scope["sessionId"].toString()), activeKeys);
+        });
+        if (keep) choice.bind(keep, hint, [this] {
+            focus->keep({GatherSession{scope, {{"Work / Local Gents / Inspected session", {}}}, {}}});
+            actionsFor(true);
+            status->setText(focus->isVisible() ? "Kept in Focus. Close Work to return to your links."
+                                               : "Kept in this window. Close Work and open Focus in the header.");
+            announce(status, status->text());
         });
         if (pin) choice.bind(pin, hint, [this] {
             const bool added = rail->toggle(scope, visibleMessage(identity(scope)));
@@ -2425,9 +2439,9 @@ public:
         }
     }
 
-    void followPin(const QJsonObject &key)
+    void followSession(const QJsonObject &key)
     {
-        auto *row = rows->append(GentsRows::Session, {key["sessionId"].toString(), "Pinned", "Not checked", "—", key["createdAt"].toString()});
+        auto *row = rows->append(GentsRows::Session, {key["sessionId"].toString(), "Not checked", "Unknown", "—", key["createdAt"].toString()});
         row->setData(0, Qt::UserRole, key);
         row->setData(0, Qt::UserRole + 1, identity(key));
         find->setEnabled(true);
@@ -2450,8 +2464,13 @@ private:
         inspect->setEnabled(list->isEnabled() && !oldSource && !stale && !scope.isEmpty());
         for (auto *button : {scopeAction, history, queue, questions}) button->setEnabled(verified);
         const bool saved = rail && rail->contains(scope);
+        const bool held = focus && focus->contains(scope);
         const bool local = verified || (saved && list->isEnabled());
-        if (savedTasks) savedTasks->setEnabled(local);
+        if (savedTasks) savedTasks->setEnabled(local || (held && list->isEnabled()));
+        if (keep) {
+            keep->setText(held ? "Kept in Focus" : "Add to Focus");
+            keep->setEnabled(verified && !held);
+        }
         if (pin) {
             pin->setText(saved ? "Unpin session" : "Pin session");
             pin->setEnabled(local);
@@ -2586,9 +2605,8 @@ private:
         if (!data["sessions"].isArray() || data["exact"] != exact ||
             (exact && (wanted.isEmpty() || sessions.size() != 1 || sessions.first().toObject()["scope"] != wanted))) {
             auto message = gentsRepair(data["refused"].toString());
-            if (exact && rail && rail->contains(wanted)) {
-                details->setPlainText("Pinned session · Not verified\n" + visibleMessage(identity(wanted)));
-            }
+            if (exact && ((rail && rail->contains(wanted)) || (focus && focus->contains(wanted))))
+                details->setPlainText("Session not verified\n" + visibleMessage(identity(wanted)));
             if (!exact && rows->topLevelItemCount()) {
                 stale = true;
                 actionsFor(false);
@@ -2649,6 +2667,8 @@ private:
     bool oldSource = false, stale = false;
     AgentRail *rail = nullptr;
     QPushButton *pin = nullptr, *counted = nullptr, *savedTasks = nullptr;
+    FocusDesk *focus = nullptr;
+    QPushButton *keep = nullptr;
     QSet<QString> activeKeys;
     static constexpr auto sourceWarning = "Gents source changed. Previous list only. Choose Read sessions and select a session again.";
     static constexpr auto staleWarning = "Previous session list for reading only. Choose Read sessions to verify the list again.";
@@ -2786,10 +2806,10 @@ void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &
     new Work(parent, instance, verified, writable, origin ? *origin : Ticket{}, preview, record);
 }
 
-void inspectPinnedSession(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview)
+void inspectGentsSession(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview)
 {
     auto *work = new Work(parent, instance, {}, false, {}, preview, {});
-    work->followPin(scope);
+    work->followSession(scope);
 }
 
 void chooseGentsForMap(QDialog *parent, const QJsonObject &instance, const QString &entry,

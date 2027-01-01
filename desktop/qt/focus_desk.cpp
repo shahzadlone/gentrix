@@ -81,6 +81,9 @@ struct FocusDesk::View final : QFrame {
         detail->setPlainText(visibleMessage(source.description()));
         box->addWidget(detail, 1);
         auto *bar = new QHBoxLayout;
+        inspect = action(bar, "focusInspect", "Inspect…");
+        inspect->setAccessibleName("Inspect exact Gents session · " + name);
+        inspect->setToolTip("Check this session in Work. No message text or terminal attachment.");
         saved = action(bar, "focusTasks", "Saved tasks…");
         bar->addStretch();
         remove = action(bar, "focusRemove", "Remove");
@@ -91,7 +94,7 @@ struct FocusDesk::View final : QFrame {
     QToolButton *grip;
     QLabel *state;
     QPlainTextEdit *detail;
-    QPushButton *saved, *remove;
+    QPushButton *inspect, *saved, *remove;
     QComboBox *path = nullptr;
     QPushButton *original = nullptr;
 };
@@ -113,6 +116,8 @@ FocusDesk::FocusDesk(QWidget *parent) : QWidget(parent), scroll(new QScrollArea)
     box->addLayout(top);
     auto *bar = new QHBoxLayout;
     projects = action(bar, "focusProjects", "Projects…");
+    sessions = action(bar, "focusSessions", "Sessions…");
+    sessions->setToolTip("Open Work to inspect an existing Gents session and add it here. No pin required.");
     pins = action(bar, "focusPins", "Pins…");
     pins->setToolTip("Gather this window’s pins and choose links to keep");
     compare = action(bar, "focusGather", "Gather…");
@@ -135,6 +140,7 @@ FocusDesk::FocusDesk(QWidget *parent) : QWidget(parent), scroll(new QScrollArea)
     setFocusProxy(exit);
     activation.bind(exit, [this] { emit leave(); });
     activation.bind(projects, [this] { emit projectsRequested(); });
+    activation.bind(sessions, [this] { browse(); });
     activation.bind(pins, [this] { gather(true); });
     activation.bind(compare, [this] { gather(false); });
     activation.bind(check, [this] { refresh(); });
@@ -161,6 +167,7 @@ FocusDesk::View *FocusDesk::createView(const GatherSession &session)
     included.insert(session.scope, view);
     activation.bind(view->remove, [this, view] { remove(view); });
     activation.bind(view->saved, [this, view] { tasks(view->source.scope); });
+    activation.bind(view->inspect, [this, view] { inspect(view->source.scope); });
     if (view->path) {
         connect(view->path, &QComboBox::currentIndexChanged, this, [this, view](int index) {
             activation.cancel();
@@ -241,12 +248,14 @@ void FocusDesk::available(const QJsonObject &instance, bool havePins, bool haveP
         for (auto *view : std::as_const(views)) view->state->setText("Unknown · Check this source again");
     }
     const bool ready = !owner.isEmpty();
+    sessions->setEnabled(ready);
     pins->setEnabled(ready && havePins);
     projects->setEnabled(haveProjects);
     compare->setEnabled(ready && !views.isEmpty());
     check->setEnabled(ready && !views.isEmpty() && !reader);
     for (auto *view : std::as_const(views)) {
         view->saved->setEnabled(ready);
+        view->inspect->setEnabled(ready);
         if (view->path) view->original->setEnabled(ready && view->path->currentIndex() >= 0);
     }
 }
@@ -268,7 +277,7 @@ void FocusDesk::updateCount()
     const auto count = views.size();
     summary->setText(QString("Focus · Local · %1 linked · 0 editable").arg(count));
     notice->setText(count ? "Read only · Paths at addition. Refresh checks session metadata, not terminal activity." :
-        "No links yet. In Projects, check links and choose Gather. Or open Pins. Check the sessions to keep, then choose Add to Focus. No terminal is started.");
+        "No links yet. Open Sessions and inspect one, or choose links in Projects or Pins. Select Add to Focus. No terminal is started.");
     clear->setEnabled(count);
     available(owner, pins->isEnabled(), projects->isEnabled());
     for (auto *view : std::as_const(views)) view->grip->setVisible(count > 1);

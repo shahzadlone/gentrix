@@ -22,7 +22,8 @@ public:
     void available(const QJsonObject &instance, bool pins, bool projects);
     void enter();
     std::function<void(bool pins)> gather;
-    std::function<void(const QJsonObject &)> tasks;
+    std::function<void()> browse;
+    std::function<void(const QJsonObject &)> tasks, inspect;
     std::function<void(const QJsonObject &)> preview;
     QList<GatherSession> links() const;
     GripDrop pinTarget(const QJsonObject &scope, QPoint global) const;
@@ -53,7 +54,7 @@ private:
     QScrollArea *scroll;
     QVBoxLayout *tree;
     QLabel *summary, *notice;
-    QPushButton *pins, *projects, *compare, *check, *clear;
+    QPushButton *pins, *projects, *sessions, *compare, *check, *clear;
     QJsonObject owner;
     QList<View *> views;
     QHash<QJsonValue, View *> included;

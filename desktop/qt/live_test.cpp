@@ -9124,6 +9124,16 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
         QVERIFY(focus->findChild<QLabel *>("focusNotice")->text().contains("unknown"));
         for (auto *state : focus->findChildren<QLabel *>("focusState")) QVERIFY(state->text().startsWith("Unknown"));
+        focus->findChild<QPushButton *>("focusInspect")->click();
+        auto *offline = QApplication::activeModalWidget();
+        QVERIFY(offline && offline->objectName() == "gentsWork");
+        QTRY_VERIFY_WITH_TIMEOUT(offline->findChild<QPushButton *>("gentsList")->isEnabled(), 9000);
+        QVERIFY(offline->findChild<QLabel *>("gentsStatus")->text().contains("unavailable"));
+        QVERIFY(!offline->findChild<QPushButton *>("gentsHistory")->isEnabled());
+        QVERIFY(!offline->findChild<QPushButton *>("gentsKeep")->isEnabled());
+        QTest::keyClick(offline, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         arrangeFocus(focus);
         if (QTest::currentTestFailed()) return;
         QTRY_VERIFY(origin->hasFocus() && !toggle->isChecked() && toggle->text() == "Focus");
@@ -9133,6 +9143,71 @@ private slots:
         QCOMPARE(pins->count(), 12);
         QTest::keyClicks(origin, "-safe");
         QTRY_VERIFY(origin->toPlainText().contains("original-safe"));
+    }
+
+    void focusFromWork(QWidget *desk, const QJsonObject &wanted)
+    {
+        auto *toggle = desk->findChild<QPushButton *>("focusToggle");
+        auto *focus = desk->findChild<QWidget *>("focusDesk");
+        auto *rail = desk->findChild<QListWidget *>("agentPins");
+        toggle->click();
+        QTRY_VERIFY(focus->isVisible());
+        focus->findChild<QPushButton *>("focusSessions")->click();
+        auto *work = QApplication::activeModalWidget();
+        QVERIFY(work && work->objectName() == "gentsWork");
+        QVERIFY(!holdClient(qApp, "gents") && !work->findChild<QPushButton *>("linkedHistory"));
+        auto *keep = work->findChild<QPushButton *>("gentsKeep");
+        QVERIFY(keep && !keep->isEnabled());
+        auto *list = work->findChild<QPushButton *>("gentsList");
+        auto *rows = work->findChild<QTreeWidget *>("gentsRows");
+        list->click();
+        QTRY_VERIFY_WITH_TIMEOUT(list->isEnabled(), 9000);
+        QTest::keyClick(rows, Qt::Key_Home);
+        QCOMPARE(rows->currentItem()->data(0, Qt::UserRole).toJsonObject(), wanted);
+        QVERIFY(!keep->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Return);
+        privateGentsArguments(holdClient(qApp, "gents"), "show");
+        QTRY_VERIFY_WITH_TIMEOUT(keep->isEnabled(), 9000);
+        QTest::mousePress(keep, Qt::LeftButton);
+        auto *find = work->findChild<QLineEdit *>("gentsSessionFind");
+        find->setText("absent-session");
+        find->clear();
+        QTest::mouseRelease(keep, Qt::LeftButton);
+        QCOMPARE(toggle->text(), "Focus");
+        QVERIFY(!keep->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Home);
+        QTest::keyClick(rows, Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(keep->isEnabled(), 9000);
+        keep->setFocus();
+        QTest::keyClick(keep, Qt::Key_Space);
+        QCOMPARE(toggle->text(), "Focus · 1");
+        QVERIFY(!keep->isEnabled() && keep->text().contains("Kept") && !rail->count());
+        QVERIFY(!holdClient(qApp, "gents"));
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(work->grab().save(capture + ".work-focus.png", "PNG"));
+        QTest::keyClick(work, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        auto *reader = focus->findChild<QPlainTextEdit *>("focusSource");
+        QVERIFY(reader && reader->isReadOnly() && reader->toPlainText().contains(wanted["installation"].toString()));
+        QVERIFY(!reader->toPlainText().contains("Pinned") && !focus->findChild<QComboBox *>("focusPath"));
+        reader->selectAll();
+        const auto selected = reader->textCursor().selectedText();
+        focus->findChild<QPushButton *>("focusInspect")->click();
+        work = QApplication::activeModalWidget();
+        QVERIFY(work && work->objectName() == "gentsWork");
+        privateGentsArguments(holdClient(qApp, "gents"), "show");
+        QTRY_VERIFY_WITH_TIMEOUT(work->findChild<QPushButton *>("gentsHistory")->isEnabled(), 9000);
+        QCOMPARE(work->findChild<QTreeWidget *>("gentsRows")->currentItem()->data(0, Qt::UserRole).toJsonObject(), wanted);
+        QVERIFY(!work->findChild<QPushButton *>("gentsKeep")->isEnabled());
+        QVERIFY(work->findChild<QPushButton *>("gentsPinSession")->text() == "Pin session");
+        QTest::keyClick(work, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        QCOMPARE(reader->textCursor().selectedText(), selected);
+        QVERIFY(!rail->count());
+        focus->findChild<QPushButton *>("focusRemove")->click();
+        QTRY_VERIFY(!focus->isVisible() && toggle->text() == "Focus");
     }
 
     void agentPins()
@@ -9164,6 +9239,9 @@ private slots:
             desk->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         };
+        focusFromWork(desk.get(), current);
+        if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY(terminal->hasFocus());
         // This exact session was verified before the runtime was replaced.
         showGents(desk.get(), owner, verified);
         QTRY_VERIFY(modal() && modal()->isActiveWindow());
@@ -9187,6 +9265,7 @@ private slots:
         pin = work->findChild<QPushButton *>("gentsPinSession");
         QTRY_VERIFY_WITH_TIMEOUT(list->isEnabled(), 9000);
         QVERIFY(!history->isEnabled() && pin->isEnabled() && pin->text().contains("Unpin"));
+        QVERIFY(!work->findChild<QPushButton *>("gentsKeep")->isEnabled());
         QVERIFY(details->toPlainText().contains(previous["installation"].toString()));
         QVERIFY(!details->toPlainText().contains(current["installation"].toString()));
         QVERIFY(work->findChild<QLabel *>("gentsStatus")->text().contains("No replacement"));
@@ -9341,7 +9420,8 @@ private slots:
         QVERIFY(actions->activeAction() && actions->activeAction()->text() == "Add to Focus");
         QTest::keyClick(actions, Qt::Key_Return);
         QTRY_VERIFY(focus->isVisible() && toggle->text() == "Focus · 1");
-        QVERIFY(focus->findChild<QPlainTextEdit *>("focusSource")->toPlainText().contains(previous["installation"].toString()));
+        QPointer<QPlainTextEdit> retained = focus->findChild<QPlainTextEdit *>("focusSource");
+        QVERIFY(retained && retained->toPlainText().contains(previous["installation"].toString()));
         auto *add = pins->findChild<QPushButton *>("agentFocusAdd");
         QVERIFY(add);
         pins->setFocus();
@@ -9474,6 +9554,21 @@ private slots:
         QTRY_VERIFY(terminal->hasFocus() && pins->isHidden() && bottom->isHidden() && !pins->count());
         QVERIFY(!holdClient(qApp, "gents"));
         QCOMPARE(toggle->text(), "Focus · 2");
+        toggle->click();
+        QTRY_VERIFY(focus->isVisible());
+        QVERIFY(retained && retained->isVisible());
+        retained->parentWidget()->findChild<QPushButton *>("focusInspect")->click();
+        work = modal();
+        QVERIFY(work && work->objectName() == "gentsWork");
+        QTRY_VERIFY_WITH_TIMEOUT(work->findChild<QPushButton *>("gentsList")->isEnabled(), 9000);
+        QVERIFY(!work->findChild<QPushButton *>("gentsHistory")->isEnabled());
+        QVERIFY(!work->findChild<QPushButton *>("gentsPinSession")->isEnabled());
+        QVERIFY(work->findChild<QPushButton *>("gentsSavedTasks")->isEnabled());
+        QVERIFY(work->findChild<QPlainTextEdit *>("gentsDetails")->toPlainText().contains(previous["installation"].toString()));
+        QVERIFY(work->findChild<QLabel *>("gentsStatus")->text().contains("No replacement"));
+        dismiss();
+        focus->findChild<QPushButton *>("focusExit")->click();
+        QTRY_VERIFY(terminal->hasFocus() && !pins->count());
         QTest::keyClicks(terminal, "-safe");
         QTRY_VERIFY(terminal->toPlainText().contains("originalF-safe"));
     }
