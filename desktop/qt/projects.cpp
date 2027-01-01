@@ -1,6 +1,7 @@
 #include "change_search.h"
 #include "colors.h"
 #include "fetch.h"
+#include "filtered_tree.h"
 #include "list_activation.h"
 #include "visible_message.h"
 #include "visible_choice.h"
@@ -100,11 +101,73 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         rows->setRootIsDecorated(false);
         rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         rows->installEventFilter(this);
         review->setEnabled(false);
+        query->setObjectName("rootFilter");
+        query->setClearButtonEnabled(true);
+        query->setEnabled(false);
+        count->setObjectName("rootCount");
+        installListKeys(query, rows, {}, ListEntry::FirstIfEmpty);
+        auto *find = new QShortcut(QKeySequence::Find, this, [this] {
+            if (!query->isEnabled()) return;
+            query->setFocus(Qt::ShortcutFocusReason);
+            query->selectAll();
+        });
+        find->setAutoRepeat(false);
+        connect(query, &QLineEdit::textChanged, this, [this] {
+            changed();
+            hint->clear();
+            filter();
+        });
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &RootPicker::changed);
         connect(rows, &QTreeWidget::currentItemChanged, this, &RootPicker::changed);
+    }
+
+    void addRows(QVBoxLayout *box, const QString &prompt, int stretch = 1)
+    {
+        query->setAccessibleName(prompt);
+        query->setPlaceholderText(prompt + " · Ctrl+F");
+        auto *bar = new QHBoxLayout;
+        bar->addWidget(query, 1);
+        bar->addWidget(count);
+        box->addLayout(bar);
+        box->addWidget(rows, stretch);
+        box->addWidget(hint);
+    }
+
+    void loaded()
+    {
+        rows->setCurrentItem(nullptr);
+        query->setEnabled(rows->topLevelItemCount() > 0);
+        filter();
+    }
+
+    void filter()
+    {
+        const auto term = query->text();
+        int shown = 0;
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *item = rows->topLevelItem(i);
+            bool match = term.isEmpty();
+            // Search only the displayed columns, not review pins, ignored
+            // workspace data, private lock reasons or verification results.
+            for (int col = 0; col < rows->columnCount() && !match; ++col)
+                match = item->text(col).contains(term, Qt::CaseInsensitive);
+            if (!match && rows->currentItem() == item) rows->setCurrentItem(nullptr);
+            item->setHidden(!match);
+            shown += match;
+        }
+        rows->publishOrder();
+        count->setText(QString("%1 of %2").arg(shown).arg(rows->topLevelItemCount()));
+        query->setAccessibleDescription(count->text() + (shown ? " · Down to review" : " · No matches"));
+    }
+
+    QJsonObject selected() const
+    {
+        const auto *item = rows->currentItem();
+        return item && item->isSelected() && !item->isHidden() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
     }
 
     void changed() { activation.cancel(); ++choice; }
@@ -118,9 +181,12 @@ public:
         return (object == rows && activation.filter(object, event)) || QDialog::eventFilter(object, event);
     }
 
-    QTreeWidget *rows = new QTreeWidget(this);
+    FilteredTree *rows = new FilteredTree(this);
+    QLineEdit *query = new QLineEdit;
+    QLabel *count = new QLabel, *hint = choiceHint(rows);
     QPushButton *review = button("", "Review as project…");
     ListActivation activation{this, rows, review};
+    VisibleChoice visible{rows, activation};
     quint64 choice = 0;
 };
 
@@ -139,7 +205,7 @@ public:
         rows->setObjectName("cloneReceipts");
         rows->setAccessibleName("Local clone receipts, newest first");
         rows->setHeaderLabels({"Started · local time", "Receipt", "Can check", "Operation"});
-        box->addWidget(rows, 1);
+        addRows(box, "Filter copy receipts by time, state or operation");
         auto *input = new QHBoxLayout;
         path->setObjectName("copyLocation");
         path->setAccessibleName("Original absolute destination of this copy");
@@ -181,12 +247,12 @@ public:
             connect(pick, &QFileDialog::fileSelected, path, &QLineEdit::setText);
             pick->open();
         });
-        activation.bind(adopt, [this, parent, offer = std::move(offer)] {
+        visible.bind(adopt, hint, [this, parent, offer = std::move(offer)] {
             const auto data = checked;
             const auto serial = choice;
             if (!data.isEmpty() && acceptLayer(this, parent) && choice == serial) offer(data);
         });
-        activation.bind(review, [this, guard] {
+        visible.bind(review, hint, [this, guard] {
             reset();
             const auto op = selected()["operation"].toString();
             const auto root = path->text();
@@ -234,7 +300,7 @@ public:
                     row["state"].toString(), row["checkable"].toBool() ? "Yes" : "No", row["operation"].toString()});
                 item->setData(0, Qt::UserRole, row);
             }
-            rows->setCurrentItem(nullptr);
+            loaded();
             state->setText(rows->topLevelItemCount() ? "Select an operation to check." : "No copy receipts on this device.");
         });
     }
@@ -244,12 +310,6 @@ private:
     {
         if (object == path) return activation.filter(object, event, review) || QDialog::eventFilter(object, event);
         return RootPicker::eventFilter(object, event);
-    }
-
-    QJsonObject selected() const
-    {
-        auto *item = rows->currentItem();
-        return item && item->isSelected() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
     }
 
     void reset()
@@ -301,7 +361,7 @@ public:
         rows->setObjectName("workspaceRows");
         rows->setAccessibleName("Workspace folders in source order");
         rows->setHeaderLabels({"Row", "Workspace name", "State", "Original path", "Resolved folder"});
-        box->addWidget(rows, 1);
+        addRows(box, "Filter workspace folders by name, state or path");
         box->addWidget(detail);
         replacement->setObjectName("workspaceLocate");
         replacement->setAccessibleName("Replacement for this missing folder");
@@ -365,13 +425,13 @@ public:
                         visibleMessage(row["path"].toString()), visibleMessage(row["root"].toString())});
                     item->setData(0, Qt::UserRole, row);
                 }
-                rows->setCurrentItem(nullptr);
+                loaded();
                 status->setText(rows->topLevelItemCount() ? "Select a folder. A workspace name is not the saved project name." : "No folders listed.");
                 if (rows->topLevelItemCount() && QApplication::activeModalWidget() == this && (file->hasFocus() || load->hasFocus()))
                     rows->setFocus();
             });
         });
-        activation.bind(review, [this, parent, offer = std::move(offer)] {
+        visible.bind(review, hint, [this, parent, offer = std::move(offer)] {
             const auto row = selected();
             const auto pin = row["pin"].toString();
             if (pin.isEmpty() || pending) return;
@@ -414,17 +474,15 @@ private:
         return RootPicker::eventFilter(object, event);
     }
 
-    QJsonObject selected() const
-    {
-        auto *item = rows->currentItem();
-        return item && item->isSelected() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
-    }
-
     void reset()
     {
         changed();
         delete std::exchange(pending, nullptr);
         rows->clear();
+        query->clear();
+        query->setEnabled(false);
+        count->clear();
+        hint->clear();
         summary->clear();
         detail->clear();
         replacement->clear();
@@ -1076,7 +1134,7 @@ private:
         rows->setObjectName("discoverRows");
         rows->setAccessibleName("Possible checkouts in the chosen directory");
         rows->setHeaderLabels({"Folder", ".git marker", "Catalog", "Saved project ID"});
-        box->addWidget(rows, 1);
+        picker->addRows(box, "Filter checkouts by folder, marker, catalog state or ID");
         auto *counts = note({});
         box->addWidget(counts);
         auto *state = note("Looking for checkout markers…");
@@ -1092,24 +1150,21 @@ private:
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, picker, &QDialog::reject);
         connect(path, &QLineEdit::textChanged, picker, [picker] { if (picker->isVisible()) picker->reject(); });
-        const auto selected = [rows] {
-            auto *item = rows->currentItem();
-            return item && item->isSelected() && !item->isHidden() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
-        };
-        connect(rows, &QTreeWidget::itemSelectionChanged, picker, [rows, choose, state, selected] {
-            const auto row = selected();
+        connect(rows, &QTreeWidget::itemSelectionChanged, picker, [rows, choose, state, picker] {
+            const auto row = picker->selected();
             choose->setEnabled(rows->isEnabled() && !row["pin"].toString().isEmpty());
             if (row.isEmpty()) state->setText("Select a folder to review.");
             else if (row["state"] == "saved") state->setText("Already saved. Select this project in Projects.");
             else if (row["state"] == "conflict") state->setText("The path or directory belongs to a different saved root. Check Projects.");
             else state->setText("Review checks the same folder and marker again. Saving is separate.");
         });
-        picker->activation.bind(choose, [this, picker, choose, rows, selected, state, source] {
-            const auto row = selected();
+        picker->visible.bind(choose, picker->hint, [this, picker, choose, rows, state, source] {
+            const auto row = picker->selected();
             const auto pin = row["pin"].toString(), name = row["name"].toString();
             if (pin.isEmpty() || !writable || source != absoluteInput()) return;
             choose->setEnabled(false);
             rows->setEnabled(false);
+            picker->query->setEnabled(false);
             state->setText("Rechecking the selected folder and marker…");
             fetch(picker, QStringList{"project-discover", source, "--review", name, pin} + guard,
                   [this, picker, state, child = row["path"].toString(), requested = picker->choice](const QJsonObject &data) {
@@ -1155,7 +1210,7 @@ private:
             }
             counts->setText(QString("%1 entries · %2 candidates · %3 skipped (hidden, linked or unsupported)")
                             .arg(data["scanned"].toInt()).arg(rows->topLevelItemCount()).arg(data["skipped"].toInt()));
-            rows->setCurrentItem(nullptr);
+            picker->loaded();
             state->setText(rows->topLevelItemCount() ? "Select a folder to review." : "No eligible checkout markers in these direct children.");
             if (QApplication::activeModalWidget() == picker && rows->topLevelItemCount()) rows->setFocus();
         });
@@ -1177,7 +1232,7 @@ private:
         rows->setObjectName("worktreeRows");
         rows->setAccessibleName("Git worktrees registered with this repository");
         rows->setHeaderLabels({"Location", "Directory", "Registration", "Branch", "Root"});
-        box->addWidget(rows, 2);
+        dialog->addRows(box, "Filter worktrees by branch, registration or root", 2);
         auto *detail = new QPlainTextEdit;
         detail->setReadOnly(true);
         detail->setTabChangesFocus(true);
@@ -1198,9 +1253,9 @@ private:
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
         connect(list, &QTreeWidget::itemSelectionChanged, dialog, &RootPicker::changed);
-        connect(rows, &QTreeWidget::itemSelectionChanged, dialog, [this, rows, detail, state, reviewRoot] {
+        connect(rows, &QTreeWidget::itemSelectionChanged, dialog, [this, dialog, rows, detail, state, reviewRoot] {
             const auto *item = rows->currentItem();
-            const auto row = item && item->isSelected() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject();
+            const auto row = dialog->selected();
             const auto existing = row["existing"].toString();
             const bool ready = writable && rows->isEnabled() && !row["pin"].toString().isEmpty();
             reviewRoot->setEnabled(ready);
@@ -1221,16 +1276,14 @@ private:
             else
                 state->setText("Review this directory before saving it as a separate project.");
         });
-        dialog->activation.bind(reviewRoot, [this, dialog, id, rows, reviewRoot, state] {
-            const auto *item = rows->currentItem();
-            if (!item || !item->isSelected())
-                return;
-            const auto row = item->data(0, Qt::UserRole).toJsonObject();
+        dialog->visible.bind(reviewRoot, dialog->hint, [this, dialog, id, rows, reviewRoot, state] {
+            const auto row = dialog->selected();
             const auto pin = row["pin"].toString(), source = row["path"].toString();
             if (!writable || pin.isEmpty() || id != selectedId())
                 return;
             reviewRoot->setEnabled(false);
             rows->setEnabled(false);
+            dialog->query->setEnabled(false);
             state->setText("Checking this worktree and its recorded base again…");
             fetch(dialog, QStringList{"worktree-review", id, pin} + guard,
                   [this, dialog, id, source, state, requested = dialog->choice](const QJsonObject &data) {
@@ -1254,7 +1307,7 @@ private:
             });
         });
         dialog->open();
-        fetch(dialog, QStringList{"worktrees", id} + guard, [id, root, rows, state](const QJsonObject &data) {
+        fetch(dialog, QStringList{"worktrees", id} + guard, [dialog, id, root, rows, state](const QJsonObject &data) {
             if (data["project"] != id || data["root"] != root || data["worktrees"].toArray().isEmpty()) {
                 const auto reason = data["refused"].toString();
                 state->setText(reason == "missing" ? "No checkout at the selected root. Check the original project."
@@ -1272,7 +1325,7 @@ private:
                     visibleMessage(row["path"].toString())});
                 item->setData(0, Qt::UserRole, row);
             }
-            rows->setCurrentItem(nullptr);
+            dialog->loaded();
             state->setText("Select a registration for details.");
             rows->setFocus();
         });

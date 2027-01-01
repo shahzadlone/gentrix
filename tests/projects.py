@@ -2009,7 +2009,7 @@ done
 
     def test_discover_review_cancel_and_save_leave_the_active_terminal_alone(self):
         folder = self.root / 'checkouts'
-        for child in ('a', 'b', 'c'):
+        for child in ('a', 'b', 'c', *(f'extra-{i}' for i in range(36))):
             (folder / child / '.git').mkdir(parents=True)
         self.add(folder / 'a')
         origin = self.cli('open', '--', '/bin/cat')
