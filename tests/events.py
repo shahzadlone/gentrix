@@ -676,11 +676,15 @@ os.write(1, b'\r\nclosed')
         wrong = dict(local, scope=dict(tab=dict(instance=owner, id='f' * 32)))
         self.assertEqual(observe(wrong, 'Missing'), {'refused': 'missing'})
         for request in [dict(host, page=cut['next']['page']), dict(local, page=all_tabs['next']['page']),
+                        dict(local, page=dict(after=all_tabs['resume'], waitChange=True)),
                         dict(cut['next'], scope=dict(tab=dict(instance=owner, id=sibling))),
                         dict(local, page=dict(after='e' * 32 + ':1:' + tab, waitMs=0))]:
             self.assertEqual(observe(request, 'Stale'), {'refused': 'stale'})
         for page in [None, {}, dict(waitMs=0), dict(after=cut['resume']), dict(after='bad', waitMs=0),
                      dict(after=cut['resume'], waitMs=5001), dict(after=cut['resume'], waitMs=-1),
+                     dict(after=cut['resume'], waitChange=False), dict(after=cut['resume'], waitChange=1),
+                     dict(after=cut['resume'], waitChange=True, waitMs=None), dict(after=cut['resume'], waitMs=0, waitChange=None),
+                     dict(after=cut['resume'], waitChange=True, waitMs=0), dict(waitChange=True),
                      dict(after=cut['resume'], waitMs=0, secret='unused')]:
             self.assertEqual(observe(dict(local, page=page), 'Invalid'), {'refused': 'invalid'})
         self.assertEqual(observe(dict(all_tabs['next'], capability='storage.stage'), 'Invalid'), {'refused': 'invalid'})
@@ -706,13 +710,15 @@ os.write(1, b'\r\nclosed')
         self.assertEqual(observe(hit['explanations'][0]['receipt'])['outcome']['opened'], self.status(peer)['target'])
         self.assertNotIn(other, str(hit))
         self.assertEqual(observe(quiet['next']), hit)
+        change = dict(local, page=dict(after=quiet['resume'], waitChange=True))
+        self.assertEqual(observe(change), dict(hit, next=dict(local, page=dict(after=hit['resume'], waitChange=True))))
         self.assertEqual(observe(hit['next'])['events'], [])
         self.assertEqual(self.status(pane)['grants'], before['grants'])
         stop(self.node)
         stop(self.keeper)
         self.keeper = self.service('gentrix-keeper')
         self.node = self.service('gentrix-node')
-        for request in [host, local, hit['next']]:
+        for request in [host, local, hit['next'], change]:
             self.assertEqual(observe(request, 'Stale'), {'refused': 'stale'})
 
     def test_space_examples_observe_only_open_tabs_without_selecting_a_member(self):
@@ -1594,18 +1600,33 @@ os.read(0, 1)
             self.addCleanup(stop, proc)
             return proc
 
+        request = dict(version=1, capability='events.subscribe', scope=dict(tab=dict(instance=before['target']['instance'], id=tab)),
+                       page=dict(after=snap['resume'], waitChange=True))
+        def follow():
+            proc = sp.Popen([BIN / 'gentrix', 'observe'], env=self.env, cwd=self.root,
+                            stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.DEVNULL)
+            self.addCleanup(stop, proc)
+            proc.stdin.write(json.dumps(request).encode())
+            proc.stdin.close()
+            proc.stdin = None
+            return proc
         cancelled, live = subscribe(), subscribe()
+        abandoned, typed = follow(), follow()
         self.cli('resize', right, '98', '23')
-        self.assertFalse(select.select([cancelled.stdout, live.stdout], [], [], 0.15)[0])
+        self.assertFalse(select.select([p.stdout for p in (cancelled, live, abandoned, typed)], [], [], 0.15)[0])
         # Loss of the pipe reader must not leave an orphan awaiting future work.
-        cancelled.stdout.close()
-        self.assertNotEqual(cancelled.wait(timeout=2), 0)
+        for proc in (cancelled, abandoned):
+            proc.stdout.close()
+            self.assertNotEqual(proc.wait(timeout=2), 0)
         self.assertEqual(self.events('--after', snap['resume'], '--wait', '1')['events'], [])
         child = self.cli('split', left, 'right', '1', '--', '/bin/cat')
         out, _ = live.communicate(timeout=3)
         self.assertEqual(live.returncode, 0)
         page = json.loads(out)
         self.assertEqual(page, self.events('--after', snap['resume'], '--explain'))
+        data, _ = typed.communicate(timeout=3)
+        self.assertEqual(typed.returncode, 0)
+        self.assertEqual(json.loads(data), dict(page, next=dict(request, page=dict(after=page['resume'], waitChange=True))))
         event, = page['events']
         self.assertEqual(event['activity']['opened']['program']['target']['pane'], child)
         self.assertNotIn(right, out.decode())
@@ -2206,10 +2227,15 @@ os.read(0, 1)
         page = dict(version=1, capability='events.subscribe', scope=dict(host=target['instance']),
                     page=dict(after=initial, waitMs=0))
         self.assertEqual(self.cli('observe', data=json.dumps(page).encode(), failure='Gap'), missing)
+        change = dict(page, page=dict(after=initial, waitChange=True))
+        self.assertEqual(self.cli('observe', data=json.dumps(change).encode(), failure='Gap'), missing)
         page['page']['after'] = first['resume']
         batch = json.loads(self.cli('observe', data=json.dumps(page).encode()))
         self.assertEqual(batch['events'][0]['sequence'], '67')
         self.assertEqual(batch['next']['page']['after'], batch['resume'])
+        change['page']['after'] = first['resume']
+        self.assertEqual(json.loads(self.cli('observe', data=json.dumps(change).encode())),
+                         dict(batch, next=dict(change, page=dict(after=batch['resume'], waitChange=True))))
         second = self.events('--after', first['resume'], '--wait-change')
         self.assertEqual(second['events'][0]['sequence'], '67')
         self.assertEqual(self.events('--after', unrelated)['events'], [])

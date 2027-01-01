@@ -77,7 +77,18 @@ pub(crate) struct Request<'a> {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Page<'a> {
     after: &'a str,
-    wait_ms: u32,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    wait_ms: Option<u32>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    wait_change: Option<bool>,
 }
 
 fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
@@ -90,13 +101,17 @@ pub(crate) fn continuation(
     instance: Instance,
     tab: Option<TabId>,
     after: &str,
-    wait_ms: u32,
+    wait_ms: Option<u32>,
 ) -> Request<'_> {
     Request {
         version: VERSION,
         capability: EVENTS.0,
         scope: tab.map_or(Pin::Host(instance), |id| Pin::Tab { instance, id }),
-        page: Some(Page { after, wait_ms }),
+        page: Some(Page {
+            after,
+            wait_ms,
+            wait_change: wait_ms.is_none().then_some(true),
+        }),
         wait: None,
         preview: None,
     }
@@ -564,8 +579,14 @@ pub(crate) fn read(options: &[String]) -> Result<Observation, Refusal> {
         .route(req.capability)
         .ok_or(Refusal::Unsupported)?;
     let args = if let Some(page) = req.page {
-        if route.0 != EVENTS.0 || page.wait_ms > 5000 {
+        if route.0 != EVENTS.0 {
             return Err(Refusal::Invalid);
+        }
+        let mut args = vec![route.1.into(), "--after".into(), page.after.into()];
+        match (page.wait_ms, page.wait_change) {
+            (Some(ms @ 0..=5000), None) => args.extend(["--wait".into(), ms.to_string()]),
+            (None, Some(true)) => args.push("--wait-change".into()),
+            _ => return Err(Refusal::Invalid),
         }
         let cursor = events::cursor(page.after).map_err(|_| Refusal::Invalid)?;
         let tab = match req.scope {
@@ -576,14 +597,8 @@ pub(crate) fn read(options: &[String]) -> Result<Observation, Refusal> {
         if cursor.keeper != instance.keeper || cursor.tab != tab {
             return Err(Refusal::Stale);
         }
-        vec![
-            route.1.into(),
-            "--after".into(),
-            page.after.into(),
-            "--wait".into(),
-            page.wait_ms.to_string(),
-            "--explain".into(),
-        ]
+        args.push("--explain".into());
+        args
     } else {
         req.scope.args(route)
     };
@@ -644,10 +659,15 @@ pub(super) fn schema(info: &Description) -> Value {
             if methods.contains(&EVENTS.0) {
                 let suffix = if tab { ":[a-f0-9]{32}" } else { "" };
                 let pattern = format!("^[a-f0-9]{{32}}:(0|[1-9][0-9]{{0,19}}){suffix}$");
-                request["properties"]["page"] = record(json!({
-                    "after":{"type":"string", "pattern":pattern, "description":"Use the resume cursor for this exact keeper and tab"},
-                    "waitMs":{"type":"integer","minimum":0,"maximum":5000}
-                }));
+                request["properties"]["page"] = json!({
+                    "type":"object", "additionalProperties":false, "required":["after"],
+                    "oneOf":[{"required":["waitMs"]},{"required":["waitChange"]}],
+                    "properties":{
+                        "after":{"type":"string", "pattern":pattern, "description":"Use the resume cursor for this exact keeper and tab"},
+                        "waitMs":{"type":"integer","minimum":0,"maximum":5000},
+                        "waitChange":{"const":true,"description":"One nonempty page, without a deadline. Cancel by closing the receiving pipe."}
+                    }
+                });
                 request["if"] = json!({"required":["page"]});
                 request["then"] = json!({"properties":{"capability":{"const":EVENTS.0}}});
             }

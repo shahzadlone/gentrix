@@ -3377,7 +3377,15 @@ with open('gate') as f:
         self.assertEqual(json.loads(self.cli('observe', data=payload)),
                          dict(instance=owner, operation=runtime.OP, state='published', outcome={'opened': job['target']}))
         tab = json.loads(self.cli('address', other))['tab']
+        resume = json.loads(self.cli('events'))['resume']
+        change = (self.root / 'watch-next').read_bytes()
+        self.assertEqual(json.loads(change), dict(version=1, capability='events.subscribe', scope=dict(host=owner),
+                                                  page=dict(after=resume, waitChange=True)))
         hold = json.loads(self.cli('park', tab, '1', '1s'))['changed']['hold']
+        page = json.loads(self.cli('observe', data=change))
+        self.assertEqual(page['events'][0]['tab'], tab)
+        self.assertEqual(page['explanations'][0]['receipt']['scope']['operation']['id'], hold['operation'])
+        self.assertEqual(page['next']['page'], dict(after=page['resume'], waitChange=True))
         release('after-park')
         phase('watch-due')
         self.assertEqual(self.status(other), job)

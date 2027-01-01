@@ -114,7 +114,7 @@ pub fn read(client: &mut Client, args: &[String], typed: bool) -> io::Result<()>
         }
         _ => (args, false),
     };
-    let mut wait_ms = 0;
+    let mut wait_ms = Some(0);
     let (cursor, snapshot, events) = match args {
         [] => {
             let cut = observe(client, None)?;
@@ -139,7 +139,7 @@ pub fn read(client: &mut Client, args: &[String], typed: bool) -> io::Result<()>
                 [option] if option == "--wait-change" => None,
                 _ => return Err(invalid()),
             };
-            wait_ms = millis.unwrap_or_default();
+            wait_ms = millis;
             let (cursor, events) = next(client, cursor(key)?, millis, explain)?;
             (cursor, None, events)
         }

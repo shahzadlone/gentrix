@@ -42,6 +42,21 @@ public:
         status->setTextFormat(Qt::PlainText);
         status->setWordWrap(true);
         box->addWidget(status);
+        auto *stream = new QHBoxLayout;
+        auto *copy = new QPushButton("Copy cursor");
+        pause->setObjectName("watchPause");
+        reset->setObjectName("watchReset");
+        copy->setObjectName("watchCopy");
+        follow->setObjectName("watchFollow");
+        follow->setToolTip("Copy an all-tabs gentrix observe request. Waits for one nonempty page after this sequence. No time limit.");
+        for (auto *button : {pause, reset, copy, follow}) {
+            button->setAutoDefault(false);
+            stream->addWidget(button);
+        }
+        handoff->setObjectName("watchHandoff");
+        handoff->setWordWrap(true);
+        stream->addWidget(handoff, 1);
+        box->addLayout(stream);
         auto *search = new QHBoxLayout;
         query->setObjectName("watchQuery");
         query->setPlaceholderText("Filter loaded events by name, sequence, tab, operation or review");
@@ -127,22 +142,28 @@ public:
         });
         auto *buttons = new QHBoxLayout;
         auto *close = new QPushButton("Close");
-        auto *copy = new QPushButton("Copy cursor");
-        pause->setObjectName("watchPause");
-        reset->setObjectName("watchReset");
-        copy->setObjectName("watchCopy");
         lookup->setObjectName("watchLookup");
         lookup->setToolTip("Copy a separate inspection command. Inspect can publish a confirmed result.");
         receipt->setObjectName("watchReceipt");
         receipt->setToolTip("Copy a JSON request for gentrix observe. Read only the original journal entry, without reconciliation.");
-        for (auto *action : {pause, reset, copy, receipt, lookup, close}) {
+        for (auto *action : {receipt, lookup, close}) {
             action->setAutoDefault(false);
             buttons->addWidget(action);
         }
         buttons->insertStretch(2);
         box->addLayout(buttons);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(copy, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(this->cursor); });
+        cut.bind(copy, [this] {
+            QApplication::clipboard()->setText(this->cursor);
+            copied("Cursor");
+        });
+        cut.bind(follow, [this] {
+            const QJsonObject request{{"version", 1}, {"capability", "events.subscribe"},
+                {"scope", QJsonObject{{"host", this->instance}}},
+                {"page", QJsonObject{{"after", this->cursor}, {"waitChange", true}}}};
+            QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
+            copied("Watch request");
+        });
         choice.bind(receipt, notice, [this] {
             if (const auto *item = selected()) {
                 const auto request = item->data(0, Receipt).toJsonObject();
@@ -168,6 +189,8 @@ public:
         connect(reset, &QPushButton::clicked, this, &Watch::restart);
         reset->hide();
         show();
+        // Reserve the longer label so pausing doesn't move the copy actions.
+        pause->setMinimumWidth(pause->sizeHint().width());
         resume();
     }
 
@@ -176,6 +199,20 @@ private:
     static constexpr auto hint = "Select an event. Press F1 or right-click → Explain for the exact record.";
     QString sequence() const { return cursor.section(':', 1, 1); }
     QStringList pin() const { return {"--instance", instance["boot"].toString(), instance["keeper"].toString()}; }
+
+    void copied(const QString &kind)
+    {
+        handoff->setText(kind + " copied · All tabs after " + sequence() + ".");
+        announce(handoff, handoff->text());
+    }
+
+    // The cursor is independent of row selection and search. A page received
+    // during a press must not silently move the start of the copied interval.
+    void advance(const QString &next)
+    {
+        cut.cancel();
+        cursor = next;
+    }
 
     void dismissOffer()
     {
@@ -339,7 +376,9 @@ private:
                 status->setText("Gap after " + sequence() + ". New snapshot unavailable. Previous events kept. Try New snapshot again.");
                 return;
             }
-            cursor = data["resume"].toString();
+            advance(data["resume"].toString());
+            follow->setEnabled(true);
+            handoff->clear();
             baseline = QString("New snapshot at %1 · %2 tabs · %3 programs · Prior interval unavailable. ")
                 .arg(sequence()).arg(layout["tabs"].toArray().size()).arg(snapshot["programs"].toArray().size());
             rows->clear();
@@ -365,6 +404,8 @@ private:
         const bool stale = reason == "stale";
         pause->setText("Resume");
         pause->setEnabled(!gap && !stale);
+        follow->setEnabled(!gap && !stale);
+        if (gap || stale) handoff->clear();
         reset->setVisible(gap);
         status->setText(gap ? "Gap after " + sequence() + ". New snapshot clears this list and starts after the lost interval." :
                         stale ? "Keeper changed. This watch cannot follow a replacement. Reopen Activity." :
@@ -403,7 +444,7 @@ private:
             if (!events.isEmpty() && trimmed) rows->publishOrder();
             updateCount();
             place.restore(rows);
-            cursor = next;
+            advance(next);
             status->setText(baseline + "Watching after " + sequence() +
                             (trimmed ? " · Latest 256 loaded. Earlier rows left this window." : " · Up to 256 rows."));
             QTimer::singleShot(0, subscription, [this] { read(); });
@@ -475,8 +516,11 @@ private:
     QLineEdit *address = new QLineEdit;
     QPushButton *check = new QPushButton("Check hold");
     QLabel *result = new QLabel;
-    QPushButton *pause = new QPushButton("Pause"), *reset = new QPushButton("New snapshot"),
+    QPushButton *pause = new QPushButton("Resume"), *reset = new QPushButton("New snapshot"),
                 *lookup = new QPushButton("Copy inspect command"), *receipt = new QPushButton("Copy receipt request");
+    QPushButton *follow = new QPushButton("Copy watch request");
+    QLabel *handoff = new QLabel;
+    ButtonActivation cut{this};
     ListActivation activation{this, rows, lookup};
     QLabel *notice = new QLabel;
     VisibleChoice choice{rows, activation};

@@ -21527,6 +21527,9 @@ private slots:
         auto *reset = watch->findChild<QPushButton *>("watchReset");
         auto *status = watch->findChild<QLabel *>("watchStatus");
         auto *copy = watch->findChild<QPushButton *>("watchCopy");
+        auto *follow = watch->findChild<QPushButton *>("watchFollow");
+        auto *handoff = watch->findChild<QLabel *>("watchHandoff");
+        QVERIFY(follow && handoff);
         auto *lookup = watch->findChild<QPushButton *>("watchLookup");
         auto *receipt = watch->findChild<QPushButton *>("watchReceipt");
         QVERIFY(events && detail && pause && reset && status && copy && lookup && receipt);
@@ -21564,6 +21567,18 @@ private slots:
         query->setText("private-name");
         QCOMPARE(counts->text(), "0 of 1 loaded");
         QVERIFY(!events->currentItem() && !lookup->isEnabled() && detail->toPlainText().isEmpty());
+        QVERIFY(follow->isEnabled() && watch->rect().contains(follow->geometry()));
+        QTest::keyClick(follow, Qt::Key_Space);
+        QVERIFY(handoff->text().contains("All tabs after " + cursor.section(':', 1, 1)));
+        QFile continuation("watch-next");
+        QVERIFY(continuation.open(QIODevice::WriteOnly));
+        const auto followJson = QApplication::clipboard()->text().toUtf8();
+        QCOMPARE(QJsonDocument::fromJson(followJson).object()["page"].toObject()["after"].toString(), cursor);
+        QCOMPARE(continuation.write(followJson), followJson.size());
+        continuation.close();
+        QTRY_VERIFY(pause->width() >= pause->sizeHint().width());
+        if (const auto file = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !file.isEmpty())
+            QVERIFY(watch->grab().save(file + ".watch-request.png", "PNG"));
         QTest::keyClick(query, Qt::Key_Down);
         QVERIFY(query->hasFocus());
         query->setText(QString(32, '1'));
@@ -21737,8 +21752,13 @@ private slots:
         QVERIFY(!detail->toPlainText().contains("private-name"));
         if (!capture.isEmpty())
             QVERIFY(watch->grab().save(capture + ".watch.png", "PNG"));
+        watch->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(watch));
+        QTest::mousePress(follow, Qt::LeftButton);
         stage("watch-more");
         QTRY_COMPARE(events->topLevelItemCount(), 30);
+        QTest::mouseRelease(follow, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "not an inspect command");
         QTRY_VERIFY(!QApplication::activePopupWidget());
         watch->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(watch));
@@ -21822,6 +21842,7 @@ private slots:
         QTRY_VERIFY(QFile::exists("compacted"));
         pause->click();
         QTRY_VERIFY(reset->isVisible() && status->text().contains("Gap"));
+        QVERIFY(!follow->isEnabled());
         QVERIFY(!pause->isEnabled());
         QCOMPARE(events->topLevelItemCount(), 256);
         QCOMPARE(query->text(), "no matching event");
@@ -21847,14 +21868,22 @@ private slots:
         }
         QCOMPARE(snapshots, 1);
         QTRY_VERIFY(reset->isEnabled() && status->text().contains("snapshot unavailable"));
+        QVERIFY(!follow->isEnabled());
         QVERIFY(reset->isVisible() && !pause->isEnabled() && status->text().startsWith("Gap after"));
         QCOMPARE(events->topLevelItemCount(), 256);
         QCOMPARE(detail->toPlainText(), evidence);
         copy->click();
         QCOMPARE(QApplication::clipboard()->text(), gapCursor);
         if (!capture.isEmpty()) QVERIFY(watch->grab().save(capture + ".watch-retry.png", "PNG"));
+        QTest::mousePress(copy, Qt::LeftButton);
         reset->click();
         QTRY_VERIFY(pause->isEnabled() && status->text().startsWith("New snapshot"));
+        QTest::mouseRelease(copy, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), gapCursor);
+        QVERIFY(follow->isEnabled());
+        follow->click();
+        const auto next = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object()["page"].toObject();
+        QVERIFY(next["waitChange"].toBool() && next["after"].toString() != gapCursor);
         QCOMPARE(events->topLevelItemCount(), 0);
         QVERIFY(!query->text().isEmpty());
         QCOMPARE(counts->text(), "0 of 0 loaded");
@@ -21871,6 +21900,7 @@ private slots:
         pause->click();
         QTRY_VERIFY(status->text().contains("Keeper changed"));
         QVERIFY(!pause->isEnabled() && !reset->isVisible());
+        QVERIFY(!follow->isEnabled());
         QCOMPARE(events->topLevelItemCount(), 0);
         watch->close();
     }
