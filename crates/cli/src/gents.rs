@@ -25,7 +25,7 @@ fn scope(value: &str) -> io::Result<GentsScope> {
     }
 }
 
-fn other(outcome: Outcome) -> io::Result<()> {
+pub(super) fn other(outcome: Outcome) -> io::Result<()> {
     match outcome {
         Outcome::GentsUnavailable(issue) => {
             println!("{}", serde_json::json!({"refused":issue}));
@@ -109,6 +109,18 @@ fn question(client: &mut Client, args: &[String]) -> io::Result<()> {
         }
         outcome => other(outcome),
     }
+}
+
+pub(super) fn verify_origin(origin: &GentsOrigin, route: &GentsRoutedQuestion) -> io::Result<()> {
+    if origin.request.scope != route.scope
+        || origin.question != route.item
+        || origin.request.request_id != route.item.request_id
+        || origin.request.document_id.is_none()
+        || origin.links.len() > usize::from(GENTS_REQUEST_LIMIT)
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 pub(super) fn read(client: &mut Client, args: &[String], pinned: bool) -> io::Result<()> {
@@ -200,15 +212,7 @@ pub(super) fn read(client: &mut Client, args: &[String], pinned: bool) -> io::Re
             print_private(&view)
         }
         Outcome::GentsOrigin(origin) if verb == "origin" => {
-            let route: GentsRoutedQuestion = serde_json::from_slice(&pin)?;
-            if origin.request.scope != route.scope
-                || origin.question != route.item
-                || origin.request.request_id != route.item.request_id
-                || origin.request.document_id.is_none()
-                || origin.links.len() > usize::from(GENTS_REQUEST_LIMIT)
-            {
-                return Err(invalid());
-            }
+            verify_origin(&origin, &serde_json::from_slice(&pin)?)?;
             print_private(&origin)
         }
         Outcome::GentsQuestionState(state)

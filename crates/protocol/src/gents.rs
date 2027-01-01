@@ -111,7 +111,7 @@ pub struct GentsInbox {
     pub questions: Vec<GentsRoutedQuestion>,
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GentsRoutedQuestion {
     pub scope: GentsScope,
@@ -147,7 +147,7 @@ pub struct GentsQuestions {
     pub questions: Vec<GentsQuestionItem>,
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GentsQuestionItem {
     pub document_id: String,

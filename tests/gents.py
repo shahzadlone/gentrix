@@ -1095,7 +1095,11 @@ class Gents(runtime.LocalDesk):
                    documentId=turn['update']['documentId'])
         def shell():
             return self.cli('open', '--purpose', 'Same', '--', '/bin/sh', '-i')
-        origin, moved, parked = shell(), shell(), shell()
+        origin, parked = shell(), shell()
+        folder = self.root / 'checked folder'
+        folder.mkdir()
+        project = self.cli('project-add', folder, json.loads(self.cli('project-review', folder))['review'])
+        moved = self.cli('project-open', project, json.loads(self.cli('address', origin))['space'])
         removed = self.cli('split', parked, 'right', '1', '--purpose', 'Same', '--', '/bin/sh', '-i')
         owner = self.status(origin)['target']['instance']
         guard = ['--instance', owner['boot'], owner['keeper']]
@@ -1123,6 +1127,28 @@ class Gents(runtime.LocalDesk):
             self.assertEqual(self.mailbox('list'), [question])
             self.assertEqual(json.loads(self.cli('gents', 'read-state', data=json.dumps(page).encode()))['unread'], 1)
         before = [self.status(p)['grants'] for p in (moved, parked)]
+        rev = json.loads(self.cli('tabs'))['layout']['revision']
+        command = ['gents', 'inbox', '--tasks', '--layout']
+        def projection():
+            return json.loads(self.cli(*command, rev, *guard))
+        journal = self.cli('journal')
+        report = projection()
+        row, = report['active']
+        self.assertRegex(row['key'], r'^[0-9a-f]{64}$')
+        self.assertCountEqual(row['tasks'], [json.loads(self.cli('address', p))['task'] for p in (moved, parked)])
+        self.assertEqual(report, dict(instance=owner, revision=rev, active=[row], snoozed=0))
+        for secret in (question['_docID'], question['request_id'], key['documentId'], 'Which file?', 'checked folder', removed):
+            self.assertNotIn(secret, str(report))
+        self.assertEqual(self.cli('journal'), journal)
+        self.cli(*command, plan['layout'], *guard, failure='Stale')
+        self.cli(*command, rev, '--instance', owner['boot'], 'f' * 32, failure='Stale')
+        self.cli(*command, rev, failure='Gentrix')
+        raw = json.dumps(route).encode()
+        state = json.loads(self.cli('gents', 'attention', data=json.dumps([route]).encode()))
+        saved = json.loads(self.cli('gents', 'snooze', '600', state['revision'], *guard, data=raw))
+        self.assertEqual(projection(), dict(report, snoozed=1, active=[]))
+        self.cli('gents', 'restore-question', saved['revision'], *guard, data=raw)
+        self.assertEqual(projection(), report)
         visit(origin, 'live')
         self.assertEqual((self.root / 'origin-proof').read_text(), 'kept-draft\n')
         self.assertEqual([self.status(p)['grants'] for p in (moved, parked)], before)
@@ -1131,9 +1157,18 @@ class Gents(runtime.LocalDesk):
         self.keeper = self.service('gentrix-keeper')
         self.node = self.service('gentrix-node')
         new = shell()
+        self.cli(*command, rev, *guard, failure='Stale')
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        rev = layout['revision']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        self.assertEqual(projection(), dict(instance=owner, revision=rev, active=[dict(row, tasks=[])], snoozed=0))
         visit(new, 'earlier')
         only, = json.loads(self.cli('list'))
         self.assertEqual(only['target']['pane'], new)
+        runtime.stop(self.server)
+        self.assertEqual(json.loads(self.cli(*command, rev, *guard, failure='RuntimeUnavailable')),
+                         {'refused': 'runtime_unavailable'})
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
     def test_question_inbox_preserves_only_exact_routes_across_sessions(self):
@@ -1158,6 +1193,11 @@ class Gents(runtime.LocalDesk):
         inbox = json.loads(self.cli('gents', 'inbox', *guard))
         self.assertEqual(inbox, dict(installation=listing['installation'], nodeDid=listing['nodeDid'],
                                      sessionCount=2, questions=entries))
+        current = json.loads(self.cli('tabs'))['layout']['revision']
+        task_check = ('gents', 'inbox', '--tasks', '--layout', current, *guard)
+        unanswered = json.loads(self.cli(*task_check))
+        self.assertEqual(len({entry['key'] for entry in unanswered['active']}), 2)
+        self.assertTrue(all(not entry['tasks'] for entry in unanswered['active']))
         samples = json.loads(self.cli('describe', '--examples', *guard))['examples']
         for name, expected in (('gents.inbox', inbox), ('gents.read', listing)):
             command = shlex.split(samples[name]['command'])
@@ -1224,6 +1264,7 @@ class Gents(runtime.LocalDesk):
         edit(entries[1], saved['revision'], 'restore-question', failure='Stale')
         record.write_bytes(content[:-1])
         self.cli('gents', 'attention', data=b'[]', failure='damaged')
+        self.assertEqual(self.cli(*task_check, failure='damaged'), '')
         edit(entries[1], saved['revision'], 'snooze', '60', failure='damaged')
         self.assertEqual(record.read_bytes(), content[:-1])
         self.assertEqual(json.loads(self.cli('gents', 'inbox'))['questions'], entries[1:])

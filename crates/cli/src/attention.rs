@@ -29,6 +29,10 @@ impl Local {
     fn open(client: &mut Client) -> io::Result<(Self, Revision)> {
         let boot = client.instance().boot;
         let (_, now) = tabs::tabs(client)?;
+        Ok((Self::at(boot, now)?, now))
+    }
+
+    fn at(boot: BootId, now: Revision) -> io::Result<Self> {
         let file = private::SNOOZES.open()?;
         let mut local = Self {
             file,
@@ -56,7 +60,7 @@ impl Local {
                 local.deadlines = book.v1;
             }
         }
-        Ok((local, now))
+        Ok(local)
     }
 }
 
@@ -98,6 +102,91 @@ pub(super) fn project(client: &mut Client) -> io::Result<()> {
     }
     print_private(&serde_json::json!({"revision":local.version, "nowMs":now,
         "snoozed":snoozed, "active":questions.len()-snoozed.len()}))
+}
+
+#[derive(Serialize)]
+struct Active {
+    key: String,
+    tasks: Vec<TaskId>,
+}
+
+// Verify physical requests, not session membership. A saved link can point
+// at a moved pane, a removed one, or a different keeper entirely. Publish
+// only IDs in the caller's exact layout, never historical coordinates.
+pub(super) fn tasks(client: &mut Client, revision: Revision) -> io::Result<()> {
+    if !["tab.inspect", "gents.inbox", "gents.origin"]
+        .iter()
+        .all(|method| client.supports(method))
+    {
+        return print_outcome(Outcome::Refused(Refusal::Unsupported));
+    }
+    let instance = client.instance();
+    let (layout, _) = tabs::tabs(client)?;
+    if layout.instance != instance || layout.revision != revision {
+        return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    let mut current = std::collections::HashMap::new();
+    placements::visit(&layout, |place| {
+        if place.state != "removed" {
+            current.insert(place.task, place.target);
+        }
+        Ok(())
+    })?;
+    let inbox = match client.request(Action::GentsInbox {})? {
+        Outcome::GentsInbox(page) => page,
+        outcome => return gents::other(outcome),
+    };
+    let questions = inbox.questions;
+    if questions.len() > usize::from(GENTS_REQUEST_LIMIT) {
+        return Err(invalid());
+    }
+    let mut seen = std::collections::HashSet::with_capacity(questions.len());
+    let mut active = Vec::with_capacity(questions.len());
+    // Bound admission to individual issuer checks. One in-flight call can
+    // still reach its own deadline. Never present a partial set as empty.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    for route in &questions {
+        if !seen.insert(&route.item.document_id) {
+            return Err(invalid());
+        }
+        if Instant::now() >= deadline {
+            return print_outcome(Outcome::Refused(Refusal::Exhausted));
+        }
+        let origin = match client.request(Action::GentsOrigin(Box::new(route.clone())))? {
+            Outcome::GentsOrigin(origin) => origin,
+            outcome => return gents::other(outcome),
+        };
+        gents::verify_origin(&origin, route)?;
+        let tasks = origin
+            .links
+            .iter()
+            .filter_map(|link| (current.get(&link.task) == Some(&link.target)).then_some(link.task))
+            .collect();
+        active.push(Active {
+            key: key(route)?,
+            tasks,
+        });
+    }
+    let (after, now) = tabs::tabs(client)?;
+    if after.instance != instance || after.revision != revision {
+        return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    let local = Local::at(instance.boot, now)?;
+    drop(local.file);
+    active.retain(|question| !local.deadlines.contains_key(&question.key));
+    #[derive(Serialize)]
+    struct Report {
+        instance: Instance,
+        revision: Revision,
+        snoozed: usize,
+        active: Vec<Active>,
+    }
+    print_private(&Report {
+        instance,
+        revision,
+        snoozed: seen.len() - active.len(),
+        active,
+    })
 }
 
 pub(super) fn change(client: &mut Client, args: &[String]) -> io::Result<()> {

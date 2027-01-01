@@ -6,6 +6,8 @@
 #include "fetch.h"
 #include "visible_choice.h"
 
+#include <QCheckBox>
+#include <QDateTime>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QInputMethodEvent>
@@ -50,7 +52,28 @@ public:
             filters->addWidget(button);
         }
         box->addLayout(filters);
-        catalog->setHeaderLabels({"Name", "Root", "Status", "Project ID", "Tabs", "Panes", "Branch at check"});
+        auto *attention = new QHBoxLayout;
+        questions->setObjectName("projectQuestions");
+        questions->setAutoDefault(false);
+        questions->setEnabled(false);
+        questions->setToolTip("Ask local Gents about open questions across all projects. Check saved task links and local snoozes. No messages or read marks.");
+        activation.bind(questions, [this] { checkQuestions(); });
+        attention->addWidget(questions);
+        needs->setObjectName("projectNeedsYou");
+        needs->setEnabled(false);
+        attention->addWidget(needs);
+        connect(needs, &QCheckBox::clicked, this, [this] {
+            this->visit.returning.reset();
+            needs->setEnabled(sampled || needs->isChecked());
+            filter(true);
+        });
+        questionState->setObjectName("projectQuestionState");
+        questionState->setWordWrap(true);
+        questionState->setTextFormat(Qt::PlainText);
+        attention->addWidget(questionState, 1);
+        box->addLayout(attention);
+        catalog->setHeaderLabels({"Name", "Root", "Status", "Project ID", "Tabs", "Panes", "Branch at check", "Needs you"});
+        catalog->hideColumn(7);
         catalog->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         catalog->header()->moveSection(4, 1);
         catalog->header()->moveSection(5, 2);
@@ -68,7 +91,8 @@ public:
         box->addWidget(coverage);
         panes->setObjectName("projectPanes");
         panes->setAccessibleName("Original terminal panes. Enter to visit the selected pane.");
-        panes->setHeaderLabels({"Purpose / alias", "Project", "Space", "Tab", "Pane", "Layout"});
+        panes->setHeaderLabels({"Purpose / alias", "Project", "Space", "Tab", "Pane", "Layout", "Needs you"});
+        panes->hideColumn(6);
         panes->setRootIsDecorated(false);
         panes->setUniformRowHeights(true);
         panes->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -92,7 +116,7 @@ public:
         go->setEnabled(false);
         bottom->addWidget(go);
         box->addLayout(bottom);
-        for (QWidget *control : QList<QWidget *>{search, catalog, panes, all, unbound, go, detail})
+        for (QWidget *control : QList<QWidget *>{search, catalog, panes, all, unbound, go, detail, questions, needs})
             control->installEventFilter(this);
         connect(all, &QPushButton::clicked, this, [this] { group({}); });
         connect(unbound, &QPushButton::clicked, this, [this] { group(None); });
@@ -134,7 +158,7 @@ public:
             this->visit.jump({current, search->text(), scope, project, record["root"].toString(),
                 search->text().trimmed().isEmpty() || DestinationAddress::parse(search->text().trimmed()) ? QString() : names.value(project),
                 blurredRange ? *blurredRange : SearchFilter::QueryRange::capture(search),
-                TreePlace::capture(this->catalog), std::move(top)});
+                TreePlace::capture(this->catalog), std::move(top), needs->isChecked() ? byTask.value(current.task) : QSet<QString>{}});
         });
     }
 
@@ -166,6 +190,7 @@ public:
         if (initialized) visit.returning.reset();
         loaded = stale = false;
         forgetBranches();
+        forgetQuestions();
         current = {};
         panes->clear();
         tabs.clear();
@@ -201,6 +226,9 @@ public:
         visit.returning.reset();
         stale = true;
         cancelCheck();
+        cancelQuestions();
+        questions->setEnabled(false);
+        needs->setEnabled(false);
         branches->setEnabled(false);
         go->setEnabled(false);
         return true;
@@ -225,9 +253,11 @@ public:
         const QSignalBlocker block(panes);
         if (preserve) {
             forgetBranches();
+            forgetQuestions();
             panes->clear();
             tabs.clear();
         }
+        revision = data["layout"].toObject()["revision"].toString();
         for (const auto &value : data["layout"].toObject()["tabs"].toArray()) {
             const auto tab = value.toObject();
             tabs.insert(tab["id"].toString(), tab);
@@ -257,8 +287,16 @@ public:
         initialized = loaded = true;
         stale = false;
         branches->setEnabled(catalog->topLevelItemCount() > 0);
+        questions->setEnabled(!revision.isEmpty());
         search->setEnabled(true);
-        if (visit.returning) return restoreOriginal(false);
+        if (visit.returning) {
+            if (!visit.returning->questions.isEmpty()) {
+                needs->setChecked(true);
+                needs->setEnabled(true);
+                questionState->setText("Check questions to restore the previous Needs you match.");
+            }
+            return restoreOriginal(false);
+        }
         filter(preserve);
         place.restore(panes);
         if (preserve && !chosen.task.isEmpty() && current.task.isEmpty()) {
@@ -286,20 +324,23 @@ private:
                 tabs.value(t.tab).value("revision") == t.revision && r["project"].toString(None) == point.project &&
                 r["root"].toString() == point.root) selected = row;
         }
-        const bool wait = selected && !checked && !point.branch.isEmpty();
-        if (!point.branch.isEmpty() && point.branch != names.value(point.project)) selected = nullptr;
+        const bool waitBranch = selected && !checked && !point.branch.isEmpty() && names.isEmpty();
+        const bool waitQuestions = selected && !point.questions.isEmpty() && !sampled;
+        if ((!point.branch.isEmpty() && point.branch != names.value(point.project)) ||
+            (!point.questions.isEmpty() && !point.questions.intersects(byTask.value(point.selected.task)))) selected = nullptr;
         scope = selected ? point.scope : QString();
         panes->setCurrentItem(selected);
         filter(true);
         point.catalog.restore(catalog);
         if (top && !top->isHidden()) point.panes.restore(panes, panes->indexFromItem(top));
         if (current.task.isEmpty()) {
-            const QString why = wait ? "Choose Check branches to verify the previous match. No branch read yet." :
+            const QString why = waitQuestions ? "Choose Check questions to verify the previous match. No Inbox read yet." :
+                waitBranch ? "Choose Check branches to verify the previous match. No branch read yet." :
                 "Previous pane or filter match changed. Select an original again.";
             detail->setPlainText(why);
             announce(coverage, why);
         }
-        if (!wait) visit.returning.reset();
+        if (!waitBranch && !waitQuestions) visit.returning.reset();
     }
 
     void cancelCheck()
@@ -317,9 +358,80 @@ private:
         search->setPlaceholderText(filterHint);
     }
 
+    void cancelQuestions()
+    {
+        if (!questionRead) return;
+        delete std::exchange(questionRead, nullptr);
+        questions->setEnabled(loaded && !stale);
+        questionState->setText(lastCheck);
+    }
+
+    void forgetQuestions()
+    {
+        cancelQuestions();
+        sampled = false;
+        byTask.clear();
+        needs->setChecked(false);
+        needs->setEnabled(false);
+        catalog->hideColumn(7);
+        panes->hideColumn(6);
+        questions->setEnabled(false);
+        lastCheck = "Gents not checked · No automatic Inbox reads";
+        questionState->setText(lastCheck);
+    }
+
+    void checkQuestions()
+    {
+        if (!loaded || stale || questionRead) return;
+        questions->setEnabled(false);
+        questionState->setText(sampled ? "Checking Gents · Previous counts still shown…" : "Checking Gents and saved task links…");
+        questionRead = new QObject(this);
+        fetch(questionRead, {"gents", "inbox", "--tasks", "--layout", revision, "--instance",
+                            instance["boot"].toString(), instance["keeper"].toString()}, [this](const QJsonObject &data) {
+            questionRead->deleteLater();
+            questionRead = nullptr;
+            questions->setEnabled(true);
+            const auto top = TreePlace::capture(catalog), original = TreePlace::capture(panes);
+            byTask.clear();
+            const auto active = data["active"].toArray();
+            const int snoozed = data["snoozed"].toInt(-1);
+            sampled = data["instance"] == instance && data["revision"] == revision && data["active"].isArray() && snoozed >= 0;
+            if (sampled) {
+                int unlinked = 0;
+                for (const auto &value : active) {
+                    const auto entry = value.toObject();
+                    const auto tasks = entry["tasks"].toArray();
+                    unlinked += tasks.isEmpty();
+                    for (const auto &task : tasks) byTask[task.toString()].insert(entry["key"].toString());
+                }
+                lastCheck = QString("Gents at %1 UTC · %2 active · %3 without a current pane · %4 snoozed")
+                    .arg(QDateTime::currentDateTimeUtc().toString("HH:mm:ss")).arg(active.size()).arg(unlinked).arg(snoozed);
+            } else {
+                lastCheck = data["refused"] == "stale" ? "Layout changed. Refresh Projects, then check questions again." :
+                    data["refused"] == "exhausted" ? "Check limit reached. Inspect individual questions in Question Inbox." :
+                    "Questions unknown. Check Gents, saved links and local snoozes, then try again.";
+            }
+            questionState->setText(lastCheck);
+            needs->setEnabled(sampled || needs->isChecked());
+            panes->setColumnHidden(6, !sampled);
+            catalog->setColumnHidden(7, !sampled);
+            for (int i = 0; i < panes->topLevelItemCount(); ++i) {
+                auto *row = panes->topLevelItem(i);
+                const auto task = row->data(0, Qt::UserRole).toJsonObject()["task"].toString();
+                row->setText(6, sampled ? QString::number(byTask.value(task).size()) : QString());
+            }
+            announce(questionState, lastCheck);
+            if (sampled && visit.returning) return restoreOriginal(false);
+            filter(true);
+            top.restore(catalog);
+            original.restore(panes);
+        });
+    }
+
     void hideEvent(QHideEvent *event) override
     {
         cancelCheck();
+        cancelQuestions();
         QWidget::hideEvent(event);
     }
 
@@ -441,7 +553,8 @@ private:
             return true;
         };
         const QString host = "Local " + QSysInfo::machineHostName() + " ";
-        QHash<QString, QSet<QString>> layouts;
+        QHash<QString, QSet<QString>> layouts, projectQuestions;
+        QSet<QString> matchingQuestions;
         QHash<QString, int> counts;
         int total = 0;
         for (int i = 0; i < panes->topLevelItemCount(); ++i) {
@@ -460,8 +573,11 @@ private:
                 }
                 keep = matches(host + fields.join(' '));
             }
+            const auto linked = byTask.constFind(r["task"].toString());
+            if (needs->isChecked() && linked == byTask.cend()) keep = false;
             row->setData(0, Qt::UserRole + 1, keep);
             if (!keep) continue;
+            if (linked != byTask.cend()) projectQuestions[id].unite(*linked);
             layouts[id].insert(r["tab"].toString());
             ++counts[id];
             ++total;
@@ -474,8 +590,9 @@ private:
             const auto id = row->text(3);
             row->setText(4, QString::number(layouts.value(id).size()));
             row->setText(5, QString::number(counts.value(id)));
-            row->setHidden(!counts.contains(id) && !(address ? address->matchesProject(id) :
-                matches(host + row->text(1) + ' ' + row->text(2) + ' ' + (namesOnly ? QString{} : id) + ' ' + names.value(id))));
+            row->setText(7, sampled ? QString::number(projectQuestions.value(id).size()) : QString());
+            row->setHidden(!counts.contains(id) && (needs->isChecked() || !(address ? address->matchesProject(id) :
+                matches(host + row->text(1) + ' ' + row->text(2) + ' ' + (namesOnly ? QString{} : id) + ' ' + names.value(id)))));
             if (row->isHidden()) continue;
             ++groups;
             if (id == scope) chosen = row;
@@ -512,8 +629,17 @@ private:
         if (!preserve && ((address && visible > 1) || named > 1)) first = nullptr;
         panes->publishOrder();
         panes->setCurrentItem(first);
-        coverage->setText(QString("Originals · %1 %2 · %3 %4 · Layout snapshot, not agent or request counts")
-            .arg(visibleTabs.size()).arg(visibleTabs.size() == 1 ? "tab" : "tabs").arg(visible).arg(visible == 1 ? "pane" : "panes"));
+        auto summary = QString("Originals · %1 %2 · %3 %4 · ")
+            .arg(visibleTabs.size()).arg(visibleTabs.size() == 1 ? "tab" : "tabs").arg(visible).arg(visible == 1 ? "pane" : "panes");
+        if (sampled) {
+            if (scope.isEmpty()) {
+                for (const auto &group : std::as_const(projectQuestions)) matchingQuestions.unite(group);
+            } else matchingQuestions = projectQuestions.value(scope);
+            summary += QString("%1 distinct active Gents question%2 at check").arg(matchingQuestions.size())
+                       .arg(matchingQuestions.size() == 1 ? "" : "s");
+        } else summary += needs->isChecked() ? "Needs you unknown · Check questions or clear this filter" :
+                                            "Layout snapshot, not agent or request counts";
+        coverage->setText(summary);
         preview();
         changed();
     }
@@ -548,6 +674,8 @@ private:
         QString text = project + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
         if (const auto *report = visit.names.report(current.target); report && !report->alias.isEmpty())
             text += "\nPane alias in this window: " + report->alias;
+        if (sampled) text += QString("\nActive questions at check: %1 · Saved links, not proof of a running agent.")
+                            .arg(byTask.value(current.task).size());
         const auto branch = names.value(r["project"].toString());
         if (!branch.isEmpty()) text += "\nBranch at check: " + branch;
         if (r["parked"].toBool()) text.prepend("Recover this tab from Parked first.\n");
@@ -567,6 +695,13 @@ private:
     QPushButton *branches = new QPushButton("Check branches");
     QLabel *branchState = new QLabel;
     QObject *check = nullptr;
+    QHash<QString, QSet<QString>> byTask;
+    QString revision, lastCheck;
+    QPushButton *questions = new QPushButton("Check questions");
+    QCheckBox *needs = new QCheckBox("Needs you");
+    QLabel *questionState = new QLabel;
+    QObject *questionRead = nullptr;
+    bool sampled = false;
     Ticket current;
     std::optional<SearchFilter::QueryRange> blurredRange;
     quint64 generation = 0;

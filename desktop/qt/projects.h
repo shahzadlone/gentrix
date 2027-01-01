@@ -93,6 +93,7 @@ struct ProjectReading {
     QString query, scope, project, root, branch;
     SearchFilter::QueryRange range;
     TreePlace catalog, panes;
+    QSet<QString> questions;
 };
 
 struct ProjectVisit {

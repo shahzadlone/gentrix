@@ -82,7 +82,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix recovery-history SERIAL ORIGINAL_BOOT ORIGINAL_KEEPER [--remember] --instance BOOT KEEPER\n\
   gentrix recovery-find task:ID|pane:ID|run:ID --instance BOOT KEEPER\n\
   gentrix recovery-evidence task:ID SERIAL [--earlier] [--file PROJECT_ID] --target JSON --instance BOOT KEEPER\n\
-      --file reads one relative path and optional expected sha256 as JSON on stdin\n\
+      --file reads JSON on stdin: path and optional sha256, or path, root and absolute copy path\n\
   gentrix recovery-folder review|show|check task:ID --target JSON --instance BOOT KEEPER\n\
   gentrix recovery-folder save REVIEW --instance BOOT KEEPER  (reviewed request on stdin)\n\
   gentrix recovery-review task:ID SERIAL [--managed HIGH_MIB MAX_MIB SWAP_MIB] --target JSON --instance BOOT KEEPER\n\
@@ -168,6 +168,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents read-state [--instance BOOT KEEPER]  (updates snapshot on stdin; local read marks only)\n\
   gentrix gents mark-read|mark-unread REV --instance BOOT KEEPER  (scope and one request on stdin; this device only)\n\
   gentrix gents inbox [--instance BOOT KEEPER]  (all local open agent questions, no text)\n\
+  gentrix gents inbox --tasks --layout REV --instance BOOT KEEPER  (active questions and exact local return points, no text)\n\
   gentrix gents attention [--instance BOOT KEEPER]  (inbox questions array on stdin; local snoozes only)\n\
   gentrix gents snooze SECONDS REV --instance BOOT KEEPER | gents restore-question REV --instance BOOT KEEPER\n\
       one inbox row on stdin; changes local attention, never the question\n\
@@ -769,6 +770,14 @@ fn run() -> io::Result<()> {
             if matches!(verb.as_str(), "mark-read" | "mark-unread") && expected.is_some() =>
         {
             attention::reads::change(&mut client, revision, verb == "mark-read")?;
+        }
+        ("gents", [verb, tasks, flag, rev])
+            if verb == "inbox"
+                && tasks == "--tasks"
+                && flag == "--layout"
+                && expected.is_some() =>
+        {
+            attention::tasks(&mut client, Revision(rev.parse().map_err(|_| invalid())?))?;
         }
         ("gents", [verb]) if verb == "attention" => attention::project(&mut client)?,
         ("gents", args @ [verb, ..])
