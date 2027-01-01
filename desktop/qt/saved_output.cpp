@@ -2,11 +2,12 @@
 #include "confirm_choice.h"
 #include "fetch.h"
 #include "find.h"
-#include "list_activation.h"
+#include "visible_choice.h"
 #include "private_copy.h"
 #include "preview_find.h"
 #include "visible_message.h"
 
+#include <QClipboard>
 #include <QDateTime>
 #include <QDialog>
 #include <QFileDialog>
@@ -150,7 +151,9 @@ public:
         status->setText(saving ? "Checking this task and current screen…" : "Checking the selected snapshot…");
         const auto args = saving ? command("review") : mode == Copy ? QStringList{"archive", "read-copy", file} :
                           QStringList{"archive", "read", id};
-        fetch(this, args, [this, cut, tabs, anchor, mode, find, actions, search](const QJsonObject &data) {
+        opening = new QObject(this);
+        fetch(opening, args, [this, cut, tabs, anchor, mode, find, actions, search](const QJsonObject &data) {
+            std::exchange(opening, nullptr)->deleteLater();
             const auto text = data["text"].toObject();
             const auto actual = text["cut"].toObject();
             const auto rows = text["history"].toArray();
@@ -236,6 +239,18 @@ public:
     }
 
 private:
+    bool event(QEvent *event) override
+    {
+        // A keyring prompt outside this process can take focus. Only a
+        // covering modal here or dismissal revokes the pending disclosure.
+        // Never lose track of an already dispatched save or discard.
+        if ((event->type() == QEvent::WindowBlocked || event->type() == QEvent::Hide) && opening) {
+            delete std::exchange(opening, nullptr);
+            status->setText("Opening canceled. Close and review again. No text loaded.");
+        }
+        return QDialog::event(event);
+    }
+
     QStringList command(const QString &verb) const
     {
         const auto cut = entry["cut"].toObject();
@@ -291,6 +306,7 @@ private:
     const QJsonObject entry;
     const QString id;
     const bool saving;
+    QObject *opening = nullptr;
     bool writing = false;
     QByteArray review;
     QLabel *scope = note("snapshotScope"), *boundary = note("snapshotRange"), *status = note("snapshotStatus");
@@ -499,13 +515,13 @@ private:
 class Collection final : public QDialog {
 public:
     explicit Collection(QWidget *parent, SavedScope selection = {}, std::function<void(const QString &)> report = {})
-        : QDialog(parent), scope(std::move(selection))
+        : QDialog(parent), scope(std::move(selection)), show(report ? new QPushButton("Show on card") : nullptr)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("savedOutput");
         setWindowTitle("Saved text · This device");
-        resize(870, 440);
+        resize(870, 540);
         auto *box = new QVBoxLayout(this);
         auto *about = note("outputScope");
         about->setText(scope.task.isEmpty() ? "Up to 8 encrypted snapshots. No automatic saving or eviction. Open a snapshot to read or review discard."
@@ -513,6 +529,7 @@ public:
         box->addWidget(about);
         rows->setObjectName("outputRows");
         rows->setAccessibleName("Saved text snapshots");
+        rows->installEventFilter(this);
         rows->setStyleSheet("QTreeWidget::item { padding: 5px 8px; }");
         rows->setRootIsDecorated(false);
         if (!scope.anchor.frame.isEmpty())
@@ -521,7 +538,10 @@ public:
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         box->addWidget(rows, 1);
+        details->setAccessibleName("Selected snapshot metadata");
+        box->addWidget(details);
         box->addWidget(status);
+        box->addWidget(hint);
         auto *actions = new QHBoxLayout;
         refresh->setObjectName("refreshOutput");
         refresh->setAutoDefault(false);
@@ -537,24 +557,22 @@ public:
             });
         });
         actions->addStretch();
-        if (report) {
-            show = new QPushButton("Show on card");
+        copy->setObjectName("copySnapshotId");
+        copy->setAutoDefault(false);
+        copy->setToolTip("Copy this snapshot ID, not its contents · Ctrl+C");
+        actions->addWidget(copy);
+        choice.bind(copy, hint, [this] {
+            QApplication::clipboard()->setText(rows->currentItem()->data(0, Qt::UserRole).toJsonObject()["id"].toString());
+        });
+        if (show) {
             show->setObjectName("showSnapshotEvidence");
             show->setAutoDefault(false);
             show->setToolTip("Show when this snapshot was checked, saved and, if applicable, restored. No text will open.");
             actions->addWidget(show);
-            activation.bind(show, [this, report = std::move(report)] {
-                auto *row = rows->currentItem();
-                if (!row || !row->isSelected()) return;
-                const auto entry = row->data(0, Qt::UserRole).toJsonObject();
-                const auto cut = entry["cut"].toObject();
-                const auto from = provenance(entry);
-                report("Saved text checked " + checkedAt + (complete ? "" : " · Collection incomplete") +
-                       "\nSnapshot: " + entry["id"].toString() + " · Saved " + when(entry) +
-                       "\nFrame " + scope.frame(cut) + QString(" · %1 older rows omitted").arg(cut["omittedRows"].toInt()) +
-                       (cut["historyGap"].toBool() ? " · Earlier history lost" : "") +
-                       "\n" + (from.isEmpty() ? "Saved directly · No restore recorded for this snapshot." : from));
-                accept();
+            choice.bind(show, hint, [this, report = std::move(report)] {
+                const auto summary = "Saved text checked " + checkedAt + (complete ? "" : " · Collection incomplete") +
+                                     "\n" + details->text();
+                if (acceptLayer(this, qobject_cast<QDialog *>(parentWidget()))) report(summary);
             });
         }
         view->setObjectName("readOutput");
@@ -569,15 +587,10 @@ public:
         auto *reload = new QShortcut(QKeySequence(Qt::Key_F5), this, refresh, &QPushButton::click);
         reload->setAutoRepeat(false);
         connect(refresh, &QPushButton::clicked, this, [this] { load(false); });
-        connect(rows, &QTreeWidget::itemSelectionChanged, this, [this] {
-            activation.cancel();
-            view->setEnabled(rows->currentItem() && rows->currentItem()->isSelected());
-            if (show) show->setEnabled(view->isEnabled());
-        });
-        activation.bind(view, [this] {
-            auto *row = rows->currentItem();
-            if (!row || !row->isSelected()) return;
-            const auto entry = row->data(0, Qt::UserRole).toJsonObject();
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Collection::describe);
+        connect(rows, &QTreeWidget::currentItemChanged, this, &Collection::describe);
+        choice.bind(view, hint, [this] {
+            const auto entry = rows->currentItem()->data(0, Qt::UserRole).toJsonObject();
             const auto mode = !scope.task.isEmpty() ? Snapshot::ReadOnly : complete ? Snapshot::Manage : Snapshot::Salvage;
             auto *snapshot = new Snapshot(this, entry, mode, scope.anchor);
             connect(snapshot, &QDialog::accepted, this, [this] { load(false); });
@@ -587,6 +600,27 @@ public:
         load(true);
     }
 private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (activation.filter(object, event)) return true;
+        if (event->type() != QEvent::KeyPress || activation.composing()) return false;
+        const auto &key = *static_cast<QKeyEvent *>(event);
+        if (!key.matches(QKeySequence::Copy) || layoutCommit(key)) return false;
+        if (!key.isAutoRepeat()) copy->click();
+        return true;
+    }
+
+    void describe()
+    {
+        activation.cancel();
+        const auto *row = rows->currentItem();
+        const bool selected = row && row->isSelected() && !row->isHidden();
+        details->setText(selected ? row->data(0, Qt::AccessibleDescriptionRole).toString() : QString());
+        view->setEnabled(selected);
+        copy->setEnabled(selected);
+        if (show) show->setEnabled(selected);
+    }
+
     void load(bool initial)
     {
         // A frame can be saved more than once. Only the same slot revision,
@@ -597,8 +631,7 @@ private:
         activation.cancel();
         refresh->setEnabled(false);
         rows->clear();
-        view->setEnabled(false);
-        if (show) show->setEnabled(false);
+        describe();
         status->setText("Checking this device’s saved text. The keyring may ask you to unlock it…");
         QStringList args{"archive", "list"};
         if (!scope.task.isEmpty())
@@ -617,9 +650,17 @@ private:
                 const auto entry = value.toObject();
                 const auto cut = entry["cut"].toObject();
                 if (!scope.matches(cut)) continue;
+                const auto from = provenance(entry);
                 auto *row = new QTreeWidgetItem(rows, {when(entry), scope.frame(cut),
-                    QString::number(cut["savedRows"].toInt()), cut["task"].toString(), entry["id"].toString(), provenance(entry)});
+                    QString::number(cut["savedRows"].toInt()), cut["task"].toString(), entry["id"].toString(), from});
                 row->setData(0, Qt::UserRole, entry);
+                row->setData(0, Qt::AccessibleDescriptionRole,
+                    "Snapshot: " + row->text(4) + " · Saved " + row->text(0) +
+                    "\ntask:" + row->text(3) + " · Run: " + cut["target"].toObject()["run"].toString() +
+                    "\nFrame " + row->text(1) + " · " + row->text(2) + " history rows" +
+                    QString(" · %1 older rows omitted").arg(cut["omittedRows"].toInt()) +
+                    (cut["historyGap"].toBool() ? " · Earlier history lost" : "") +
+                    "\n" + (from.isEmpty() ? "Saved directly · No restore recorded for this snapshot." : from));
                 if (entry == previous) match = row;
             }
             rows->sortItems(0, Qt::DescendingOrder);
@@ -630,15 +671,18 @@ private:
                 scope.task.isEmpty() ? "No saved terminal text on this device." : "No saved text found for this exact run.");
         });
     }
-    ButtonActivation activation{this};
     const SavedScope scope;
     bool complete = false;
     quint64 generation = 0;
     QString checkedAt;
-    QPushButton *show = nullptr;
-    QLabel *status = note("outputStatus");
+    QPushButton *show;
+    QLabel *status = note("outputStatus"), *details = note("outputDetails");
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *refresh = new QPushButton("Refresh"), *view = new QPushButton("Read snapshot…");
+    QPushButton *copy = new QPushButton("Copy snapshot ID");
+    ListActivation activation{this, rows, show ? show : view};
+    VisibleChoice choice{rows, activation};
+    QLabel *hint = choiceHint(rows);
 };
 } // namespace
 
