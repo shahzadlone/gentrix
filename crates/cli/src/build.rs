@@ -39,14 +39,6 @@ fn placement(client: &mut Client, target: Target) -> io::Result<Vec<GroupId>> {
     Ok(protected)
 }
 
-fn revision(text: &str) -> io::Result<Revision> {
-    let number: u64 = text.parse().map_err(|_| invalid())?;
-    if number.to_string() != text {
-        return Err(invalid());
-    }
-    Ok(Revision(number))
-}
-
 fn policy(client: &mut Client, change: Option<BuildChange>) -> io::Result<BuildGate> {
     let instance = client.instance();
     match client.request(Action::BuildGate { instance, change })? {

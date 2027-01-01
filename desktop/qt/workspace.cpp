@@ -21,6 +21,7 @@
 #include "lifecycle.h"
 #include "list_activation.h"
 #include "park.h"
+#include "power.h"
 #include "pressure.h"
 #include "profile.h"
 #include "question_delivery.h"
@@ -2382,11 +2383,19 @@ public:
         if (!readOnly) {
             settings = actions->add("Settings");
             settings->setObjectName("profileSettings");
-            settings->setToolTip("Profile, data health and redacted diagnostics · Ctrl+,");
+            settings->setToolTip("Profile, power, data health and redacted diagnostics · Ctrl+,");
             auto *shortcut = new QShortcut(QKeySequence("Ctrl+,"), pages->window(), settings, &QPushButton::click);
             shortcut->setAutoRepeat(false);
             connect(settings, &QPushButton::clicked, this, [this] {
                 profile(settings->window(), {}, {});
+            });
+        } else {
+            // Observers have no profile editor. Expose only the keeper snapshot.
+            observePower = actions->add("Power…");
+            observePower->setObjectName("observePower");
+            observePower->setAccessibleDescription("Inspect sleep prevention on this keeper · Read-only");
+            connect(observePower, &QPushButton::clicked, this, [this] {
+                showPower(observePower->window(), snapshot["layout"].toObject()["instance"].toObject(), {}, true);
             });
         }
         operations = actions->add("Operations");
@@ -2520,10 +2529,17 @@ private:
             auto current = activeTabs;
             current["agents"] = sections->view();
             inspectPresentation(parent, *scene, activeLook, current, fence.keys->installedKeys(), safeKeys, report, proposed);
-        }};
+        }, {}};
+        const auto layout = snapshot["layout"].toObject(), instance = layout["instance"].toObject();
+        if (!instance.isEmpty()) {
+            const auto ticket = active() && !active()->collapsed() ? locate(layout, active()->current) : Ticket{};
+            window.power = [instance, ticket, observer = readOnly](QWidget *parent) {
+                showPower(parent, instance, ticket, observer);
+            };
+        }
         if (!builtins.isEmpty() && !profileKeys.isEmpty())
             window.changeKeys = [this](bool enabled) { useBuiltins(enabled); };
-        openProfile(parent, snapshot["layout"].toObject()["instance"].toObject(), [this](const QJsonObject &data) {
+        openProfile(parent, instance, [this](const QJsonObject &data) {
             const auto navigation = data["intent"].toObject()["navigation"].toObject();
             allowHost(data["warning"].toString().isEmpty() && data["intent"].toObject()["workspace"].toObject()["environment"] == "Host");
             applyPresentation(navigation["tabs"].toString(), navigation["tab_wheel"].toString(),
@@ -3713,6 +3729,7 @@ private:
             changes->setEnabled(changes->isChecked() || projects->isEnabled());
         } else followInspector();
         operations->setEnabled(ready && !busy);
+        if (observePower) observePower->setEnabled(ready && !busy);
         reviewReminders->setEnabled(operations->isEnabled());
         activity->setEnabled(ready && !busy);
         interruptions->setEnabled(ready && !busy);
@@ -4925,7 +4942,7 @@ private:
     quint64 inspectorIntent = 0;
     QHash<QString, QPushButton *> inspectorViews;
     QPushButton *files, *changes;
-    QPushButton *projects, *create, *split, *park, *parked, *reload, *operations, *settings = nullptr;
+    QPushButton *projects, *create, *split, *park, *parked, *reload, *operations, *settings = nullptr, *observePower = nullptr;
     quint64 visit = 0, styleRevision = 0;
     QString keeper;
     quint64 revision = 0;

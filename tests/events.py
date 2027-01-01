@@ -779,7 +779,7 @@ os.write(1, b'\r\nclosed')
                     self.assertEqual(options, [self.gents_reads[name], *guard])
                     continue
                 self.assertIn(command, ['describe', 'health', 'storage', 'journal', 'footprint', 'cache', 'pending',
-                                        'projects', 'temporary', 'events', 'resources', 'memory', 'pressure', 'build-gate'])
+                                        'projects', 'temporary', 'events', 'resources', 'memory', 'pressure', 'build-gate', 'power'])
                 flags = {'health': ('--redacted',), 'storage': ('--explain',)}
                 expected_flags = ('--capacity',) if name == 'storage.capacity' else flags.get(command, ())
                 self.assertEqual(tuple(options), (*expected_flags, *guard))

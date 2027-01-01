@@ -524,6 +524,26 @@ An interrupted paste blocks new writers and parking. **Do not paste again.** Ins
 
 From the CLI, use `gentrix paste-status PANE [--target JSON]` and `gentrix ack-paste PANE WRITER_GENERATION [--target JSON]`. Supply the exact `target` object from `gentrix controls PANE` to reject a different job even if it has the same writer generation.
 
+### Keep the local machine awake
+
+In **Settings → Power…**, check the machine and current request. **Never** is the default. Gentrix asks Linux to block system sleep only. The display can blank and the screen can lock as usual. Keeping a machine awake uses more battery. Other inhibitors and host policy still apply; forced sleep and power loss are possible.
+
+- **Active work** follows the selected task’s exact leader, even after moving or parking its tab. An idle shell still counts. Exit or loss of the original leader releases the request, even if a child stays alive. A replacement pane never inherits it.
+- **Continuous** lasts until you choose **Never**, the keeper exits or the inhibitor is lost. Closing the window or restarting the node does not release it.
+- **Never** releases only this keeper’s request. It does not put the machine to sleep or change any running task.
+
+The choice applies across this keeper’s spaces, not to remote machines or other keepers. It is not saved in the profile. Gentrix does not retry a lost request automatically. A missing or denied logind service cannot enable it. Recheck after a conflict or a lost reply.
+
+`gentrix power` returns `instance` and `power` (`revision`, `mode`, `reason`). Use the current revision and instance to change the request. For active work use the full `target` from `gentrix address`, not just the pane ID.
+
+```sh
+gentrix power active REV --target JSON --instance BOOT KEEPER
+gentrix power continuous REV --instance BOOT KEEPER
+gentrix power never REV --instance BOOT KEEPER
+```
+
+The `host.power` example in `gentrix describe --examples` is inspection only. `task_unavailable` means the leader could no longer be verified, not proof of an exit. `inhibitor_lost` means the sleep request could no longer be verified. Neither causes a restart.
+
 ### Identify the right job
 
 `gentrix open --purpose "Build server" --cwd ./server -- /bin/sh -i` starts in the chosen directory. `gentrix address "label:Build server"` resolves an exact, unique purpose to a task, space, tab, pane and execution. Duplicate labels are ambiguous, including parked and retained jobs. Use `gentrix address PANE` to disambiguate. Purpose is live metadata, not saved text.
@@ -1415,6 +1435,8 @@ On Qt 6.8 or newer, Guided setup steps and Park, Recover and End results request
 For the Linux accessibility check, run `GENTRIX_TEST_ATSPI=1 python3 -B tests/accessibility.py`. It uses a private Xvfb display, session bus and AT-SPI registry. It checks announcement and focus events, Files and Changes toggles, same-named Search results across a move, divider adjustments, 10,000-entry map navigation, dead keys across pane and window changes, terminal selection, park, recovery and End, not speech output or Wayland. Set the same flag in the isolated Gents rc8 test environment to check Focus, filtered Gather, read-only selection and return to the original writer through AT-SPI. Requires a Qt xcb client with AT-SPI announcements, Xvfb with XTest, xauth, setxkbmap, dbus-run-session, gdbus, AT-SPI services under `/usr/lib`, and Python dbus, GI/Atspi, Xlib and Pillow.
 
 To include native input-method checks, stage Fcitx and Pinyin with `bash lab/desktop/engineering/frontier/interaction/stage.sh target/pinyin` on x86-64 Linux. Also set `GENTRIX_TEST_FCITX_PREFIX="$PWD/target/pinyin/usr"` for the accessibility run. This uses Bubblewrap with user namespaces and a disposable profile, not your desktop input method. The check selects and cancels candidates, switches panes during composition and compares bytes recorded by two raw terminal programs.
+
+For the Linux sleep-request checks, run `GENTRIX_TEST_PRIVATE_MOUNTS=1 GENTRIX_QT_CAPTURE=/tmp/gentrix-power python3 -B tests/power.py` with private user and mount namespaces, dbus-python, PyGObject, libsystemd and the native test binary. A private D-Bus issuer passes real pipe descriptors. The tests do not inhibit the workstation, change its policy or exercise physical suspend.
 
 For Linux idle diagnostics, run `GENTRIX_TEST_IDLE=1 python3 -B tests/idle.py` separately with libseccomp and readable procfs counters. It blocks new IPv4 and IPv6 sockets and starts a private local desk. JSON lines separate node, keeper, child and read-only rescue processes. The same desk grows from 1 to 10 to 100 idle PTYs with 128 history rows each. Zero, one and four viewers watch the same PTY. A separate run checks 100 viewer cycles and samples after cache release. No Qt renderer or remote transport is included.
 

@@ -842,6 +842,7 @@ mod tests {
                 instance,
                 state: Mutex::new(state),
                 feed: Arc::default(),
+                power: power::Control::default(),
                 pressure: pressure::Monitor::default(),
             },
             request,
@@ -855,6 +856,7 @@ mod tests {
             instance,
             state: Mutex::new(State::new(instance, source)),
             feed: Arc::default(),
+            power: power::Control::default(),
             pressure: pressure::Monitor::default(),
         };
         let launch = |n| Launch {

@@ -1153,6 +1153,10 @@ fn main() -> io::Result<()> {
                     | Action::FindRecoveryTarget(_)
                     | Action::SaveFolder { .. }
                     | Action::SavedFolder { .. }
+                    | Action::Power {
+                        change: Some(_),
+                        ..
+                    }
                     | Action::BuildGate {
                         change: Some(_),
                         ..

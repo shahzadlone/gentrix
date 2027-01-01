@@ -7,9 +7,11 @@ mod events;
 mod job;
 mod memory;
 mod paste;
+mod power;
 mod pressure;
 mod process;
 mod pty;
+mod sd_bus;
 mod temporary;
 mod viewport;
 use gentrix_core::{Phase, Reservation};
@@ -33,6 +35,7 @@ struct Keeper {
     instance: Instance,
     state: Mutex<State>,
     feed: Arc<events::Feed>,
+    power: power::Control,
     pressure: pressure::Monitor,
 }
 fn result(phase: Phase) -> Result<Outcome, Refusal> {
@@ -350,6 +353,7 @@ impl Keeper {
             Action::Events { after, millis } => {
                 return self.events(after, edge::Wait::bounded(channel, millis)?);
             }
+            Action::Power { instance, change } => return self.power(instance, change),
             Action::AdmitBuild(request) => return self.admit_build(request),
             Action::BuildGate { instance, change } => {
                 if instance != self.instance {
@@ -644,6 +648,7 @@ fn main() -> io::Result<()> {
         instance,
         state: Mutex::new(State::new(instance, SpaceId::new(nonce()?).unwrap())),
         feed: Arc::default(),
+        power: power::Control::default(),
         pressure: pressure::Monitor::default(),
     });
     keeper.feed.start_reviews()?;

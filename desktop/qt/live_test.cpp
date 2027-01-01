@@ -230,6 +230,8 @@ static void whileAltHeld(QWidget *target, Qt::Key key)
     }
 }
 
+#include "power_test.h"
+
 class LiveTest final : public QObject {
     Q_OBJECT
 public:
@@ -239,6 +241,8 @@ public:
     QString shell;
 
 private slots:
+    void powerReview() { powerTest(panes[1]); }
+
     void nativePath()
     {
         auto desk = makeDesk(panes, false);
@@ -36452,6 +36456,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "removeSplit"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--power")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "powerReview"});
     if (test.panes.size() == 2 && test.panes.first() == "--build-gate")
         return QTest::qExec(&test, QStringList{app.applicationName(), "buildAdmission"});
     if (test.panes.size() == 2 && test.panes.first() == "--pressure-motion")

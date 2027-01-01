@@ -424,6 +424,12 @@ public:
         health->setToolTip("Compare keeper and saved layout, review storage and preview redacted diagnostics");
         connect(health, &QPushButton::clicked, this, [this, instance] { inspectHealth(this, instance); });
         header->addWidget(health);
+        if (window.power) {
+            auto *power = button("profilePower", "Power…");
+            power->setAccessibleDescription("Review sleep prevention on this keeper, separate from the profile.");
+            connect(power, &QPushButton::clicked, this, [this, show = std::move(window.power)] { show(this); });
+            header->addWidget(power);
+        }
         if (!parent) {
             health->hide();
             auto *device = button("deviceData", "Device data…");

@@ -66,6 +66,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
       list-keys, appearance, tab-display, recovery, workspace and alerts read a profile draft on stdin without saving it\n\
   gentrix start                    (start or verify local services)\n\
   gentrix build HIGH_MIB MAX_MIB SWAP_MIB -- /absolute/program [ARGS...]  (inside a live task; requires a verified user scope)\n\
+  gentrix power [never REV|continuous REV|active REV --target JSON] --instance BOOT KEEPER  (local sleep only; does not change screen lock)\n\
   gentrix build-gate [defer|allow REV] --instance BOOT KEEPER  (new Gentrix builds only; no queue)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
   gentrix desk [--local-font|--workspace-ui] [--remember] [--cwd PATH]  (initialize a clean local desk or review existing work)\n\
@@ -403,6 +404,47 @@ fn opened(client: &mut Client, action: Action) -> io::Result<Target> {
     Ok(target)
 }
 
+fn revision(text: &str) -> io::Result<Revision> {
+    let number: u64 = text.parse().map_err(|_| invalid())?;
+    if number.to_string() != text {
+        return Err(invalid());
+    }
+    Ok(Revision(number))
+}
+
+fn power(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let change = match args {
+        [] => None,
+        [mode, prior] => Some(PowerChange {
+            expected: revision(prior)?,
+            mode: match mode.as_str() {
+                "never" => PowerMode::Never,
+                "continuous" => PowerMode::Continuous,
+                _ => return Err(invalid()),
+            },
+        }),
+        [mode, prior, flag, json] if mode == "active" && flag == "--target" => Some(PowerChange {
+            expected: revision(prior)?,
+            mode: PowerMode::Active(serde_json::from_str(json)?),
+        }),
+        _ => return Err(invalid()),
+    };
+    if !client.supports("host.power") {
+        return print_outcome(Outcome::Refused(Refusal::Unsupported));
+    }
+    let instance = client.instance();
+    match client.request(Action::Power { instance, change })? {
+        Outcome::Power {
+            instance: source,
+            power,
+        } if source == instance => {
+            print_private(&serde_json::json!({"instance":instance, "power":power}))
+        }
+        Outcome::Refused(reason) => print_outcome(Outcome::Refused(reason)),
+        _ => Err(invalid()),
+    }
+}
+
 fn pinned(target: Target, args: &[String]) -> io::Result<&[String]> {
     check_pin(target, args, false)
 }
@@ -602,6 +644,7 @@ fn run() -> io::Result<()> {
             | "resources"
             | "memory"
             | "pressure"
+            | "power"
             | "build-gate"
             | "temporary"
             | "finish-review"
@@ -680,6 +723,10 @@ fn run() -> io::Result<()> {
         _ => (rest, None),
     };
     let expected = expected.or_else(|| observation.as_ref().map(|request| request.instance));
+    if matches!(command.as_str(), "power" | "build-gate") && !rest.is_empty() && expected.is_none()
+    {
+        return Err(invalid());
+    }
     let (rest, presentation) = match (command.as_str(), rest) {
         ("desk" | "tabs", [flag, args @ ..]) if flag == "--local-font" => {
             (args, config::Presentation::LocalFont)
@@ -737,9 +784,8 @@ fn run() -> io::Result<()> {
     }
     match (command.as_str(), rest) {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
-        ("build-gate", args) if args.is_empty() || expected.is_some() => {
-            build::gate(&mut client, args)?
-        }
+        ("power", args) => power(&mut client, args)?,
+        ("build-gate", args) => build::gate(&mut client, args)?,
         ("directory-review", args) => folder::review(&mut client, args)?,
         ("allocate", args) => reminders::allocate(&mut client, args)?,
         ("recovery-folder", args) if expected.is_some() => recovery_folder::run(&mut client, args)?,

@@ -40,6 +40,7 @@ class Builds(LocalDesk):
         peer = Events.connect(self, ['build.gate'])
         self.assertEqual(peer(build_gate={'instance': instance, 'change': {'expected': '0', 'deferred': True}}),
                          {'refused': 'denied'})
+        self.cli('build-gate', 'defer', '0', failure='Gentrix · local runtime')
         self.cli('build-gate', 'defer', '00', *guard, failure='Gentrix · local runtime')
         initial = json.loads(self.cli('build-gate', *guard))
         self.assertEqual(initial, {'instance': instance, 'builds': {'revision': '0', 'deferred': False}})

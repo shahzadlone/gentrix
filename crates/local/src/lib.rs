@@ -463,6 +463,7 @@ fn method(action: &Action) -> &'static str {
         Action::Observe { .. } | Action::Events { .. } => "events.subscribe",
         Action::FollowEvents { .. } => "events.follow",
         Action::FollowPressure { .. } => "pressure.follow",
+        Action::Power { .. } => "host.power",
         Action::BuildGate { .. } => "build.gate",
         Action::AdmitBuild(_) => "build.track",
         Action::WaitExit { .. } => "program.exit",
@@ -1274,6 +1275,7 @@ impl Peer {
                         | "run.memory"
                         | "run.pressure"
                         | "pressure.follow"
+                        | "host.power"
                         | "build.gate"
                         | "build.track"
                         | "build.pressure"

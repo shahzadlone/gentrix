@@ -164,6 +164,12 @@ const HOST: &[Route] = &[
         "Remaining capacity on this keeper. The counts overlap. No slot is reserved.",
     ),
     Route(
+        "host.power",
+        "power",
+        "",
+        "Inspect this keeper’s sleep request, not system sleep or lock policy. No inhibitor acquired.",
+    ),
+    Route(
         "build.gate",
         "build-gate",
         "",
@@ -448,7 +454,7 @@ pub(super) fn example(method: &str, info: &Description, context: &Scope) -> Opti
                 id: *operation,
             }
         }
-        Scope::Task(_) if method == "build.gate" => return None,
+        Scope::Task(_) if matches!(method, "build.gate" | "host.power") => return None,
         Scope::Task(s) if method == EVENTS.0 => {
             // A removal record must not subscribe to an unrelated survivor
             // or widen an unavailable original tab to the entire keeper.

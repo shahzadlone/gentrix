@@ -634,6 +634,10 @@ pub enum Action {
         instance: Instance,
         after: Option<Revision>,
     },
+    Power {
+        instance: Instance,
+        change: Option<PowerChange>,
+    },
     BuildGate {
         instance: Instance,
         change: Option<BuildChange>,
@@ -1030,6 +1034,10 @@ pub enum Outcome {
     Memory(Box<MemorySample>),
     Pressure(Box<PressureReport>),
     PressureAlerts(Box<PressureAlerts>),
+    Power {
+        instance: Instance,
+        power: PowerState,
+    },
     BuildGate {
         instance: Instance,
         gate: BuildGate,

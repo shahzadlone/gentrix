@@ -216,6 +216,36 @@ pub struct PressureAlert {
     pub reasons: Vec<AlertSignal>,
 }
 
+// An opt-in sleep inhibitor, never a display or screen-lock setting.
+// Active follows one exact live leader, not the tab's next occupant.
+#[derive(Debug, Default, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerMode {
+    #[default]
+    Never,
+    Active(Target),
+    Continuous,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerReason {
+    #[default]
+    Default,
+    Selected,
+    TaskUnavailable,
+    InhibitorLost,
+}
+record!(PowerState {
+    revision: Revision,
+    mode: PowerMode,
+    reason: PowerReason,
+});
+record!(PowerChange {
+    expected: Revision,
+    mode: PowerMode,
+});
+
 // Volatile per keeper. This is admission for explicit builds only, not a
 // queue of commands, a process control or a machine-wide setting.
 #[derive(Debug, Default, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]

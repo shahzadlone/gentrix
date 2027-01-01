@@ -34,6 +34,7 @@ struct ProfileWindow {
     bool safeKeys;
     std::function<void(bool)> changeKeys;
     std::function<void(QWidget *, const QJsonObject &, bool)> inspect;
+    std::function<void(QWidget *)> power;
 };
 
 std::unique_ptr<QWidget> makeSettings();
