@@ -2829,6 +2829,29 @@ with open('typed', 'wb', buffering=0) as record:
             self.assertEqual(live['grants']['writer']['generation'], '1')
             self.assertEqual(self.cli('capture', pane), text)
 
+    def test_group_picker_preserves_nested_dividers_draft_and_stale_review_boundary(self):
+        a = self.cli('open', '--', '/bin/sh', '-i')
+        b = self.cli('split', a, 'right', '1', '--', '/bin/cat')
+        c = self.cli('split', b, 'below', '2', '--', '/bin/cat')
+        d = self.cli('split', c, 'right', '3', '--', '/bin/cat')
+        before = {p: self.status(p) for p in (a, b, c, d)}
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--arrange-group', a, b, c, d],
+               cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual((self.root / 'grouped').read_text(), f"{before[a]['pid']} original-draft\n")
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(tab['revision'], '8')
+        self.assertEqual([(s['fork'], s['target']['pane'], s['side']) for s in tab['splits']],
+                         [('5', a, 'left'), ('3', c, 'left'), ('4', d, 'below')])
+        for pane, original in before.items():
+            after = self.status(pane)
+            for key in ('pid', 'target', 'size'):
+                self.assertEqual(after[key], original[key])
+            self.assertEqual(after['grants']['writer']['generation'], '1')
+            self.assertEqual(after['grants']['size'], original['grants']['size'])
+
     def test_rearrangement_preserves_live_panes_and_original_draft(self):
         left = self.cli('open', '--', '/bin/cat')
         right = self.cli('split', left, 'right', '1', '--', '/bin/cat')

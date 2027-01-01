@@ -142,7 +142,7 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
         return {pane + " · All windows", {"pane.close"}, "closed on removal. Requires exit and drained output; no signal.",
                 "No undo. Retained output remains read-only for the life of the keeper."};
     if (id == "pane.rotate")
-        return {tab + " · Shared layout", {"pane.arrange", "pane.arrange_history"}, "rearranged on commit. The event does not contain the previous layout.",
+        return {tab + " · Shared layout", {"pane.arrange", "pane.arrange_group", "pane.arrange_history"}, "rearranged on commit. The event does not contain the previous layout.",
                 "Review shared Undo or Redo on this tab if available. A later edit may replace that history.", "pane.arrange"};
     if (id == "pane.transfer")
         return {pane + " · Destination tab pending", {"pane.transfer"}, "transferred for each tab under one operation. The same job continues.",

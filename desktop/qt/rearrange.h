@@ -3,9 +3,11 @@
 #include <QHash>
 #include <QIcon>
 #include <QJsonObject>
+#include <QSet>
 #include <QStringList>
 #include <functional>
 
+class QDialog;
 class QWidget;
 class QToolButton;
 
@@ -20,6 +22,12 @@ struct GripHost {
 QToolButton *makeGrip(const QString &pane);
 void placeGrip(QToolButton *grip, const GripHost *host);
 
-void reviewArrangement(QWidget *parent, const QJsonObject &tab, const QString &pane, const QString &initial,
-                       const std::function<QIcon(const QJsonObject &, const QString &)> &diagram,
-                       std::function<void(QStringList)> apply);
+inline QString forkId(const QJsonObject &branch, int index)
+{
+    const auto id = branch["fork"].toString();
+    return id.isEmpty() ? QString::number(index + 2) : id;
+}
+
+using ArrangementMap = std::function<QIcon(const QJsonObject &, const QString &, const QSet<QString> &)>;
+QDialog *reviewArrangement(QWidget *parent, const QJsonObject &tab, const QString &pane, const QString &initial,
+                           const ArrangementMap &diagram, std::function<void(QStringList)> apply);

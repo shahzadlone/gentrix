@@ -15171,6 +15171,149 @@ private slots:
         }
     }
 
+    void rearrangeGroup()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1440, 960);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[3]));
+        auto *a = desk->findChild<QWidget *>(panes[0]), *b = desk->findChild<QWidget *>(panes[1]);
+        auto *c = desk->findChild<QWidget *>(panes[2]), *d = desk->findChild<QWidget *>(panes[3]);
+        auto *shell = a->findChild<QPlainTextEdit *>();
+        auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        auto *action = tab->findChild<QAction *>("arrangePanes");
+        auto branch = [](QWidget *leaf) { return qobject_cast<QSplitter *>(leaf->parentWidget()); };
+        auto share = [](QSplitter *split) {
+            const auto sizes = split->sizes();
+            return double(sizes[0]) / (sizes[0] + sizes[1]);
+        };
+        QTRY_VERIFY(action->isEnabled() && shell->testAttribute(Qt::WA_InputMethodEnabled) && shell->toPlainText().contains("gx-ready>"));
+        d->findChild<QPlainTextEdit *>()->setFocus();
+        action->trigger();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->findChild<QComboBox *>("arrangeChoice")->findData("group"), -1);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        shell->setFocus();
+        QTest::keyClicks(shell, "echo $$ original-");
+        QTRY_VERIFY(shell->toPlainText().contains("original-"));
+        // A compact page stores its full-tree weights separately. Set
+        // proportions only on the visible three-column tree.
+        desk->resize(2100, 1180);
+        QTRY_VERIFY(a->isVisible() && b->isVisible() && c->isVisible() && d->isVisible());
+        branch(a)->setSizes({4100, 5900});
+        branch(b)->setSizes({5600, 4400});
+        branch(c)->setSizes({6200, 3800});
+        const double initial = share(branch(a)), upper = share(branch(b)), nested = share(branch(c));
+        QVERIFY(qAbs(initial - .41) < .01 && qAbs(upper - .56) < .01 && qAbs(nested - .62) < .01);
+        action->trigger();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        auto *choice = dialog->findChild<QComboBox *>("arrangeChoice");
+        auto *side = dialog->findChild<QComboBox *>("arrangeSide");
+        auto *group = dialog->findChild<QComboBox *>("arrangeGroup");
+        auto *apply = dialog->findChild<QPushButton *>("arrangeApply");
+        auto *copy = dialog->findChild<QPushButton *>("copyLayoutPreview");
+        auto *status = dialog->findChild<QLabel *>("arrangeStatus");
+        auto *before = dialog->findChild<QLabel *>("arrangeBefore");
+        choice->setCurrentIndex(choice->findData("group"));
+        QVERIFY(group->isVisible() && !dialog->findChild<QComboBox *>("arrangeTarget")->isVisible());
+        QCOMPARE(group->count(), 2);
+        QCOMPARE(group->findData("2"), -1);
+        group->setCurrentIndex(group->findData("4"));
+        side->setCurrentIndex(side->findData("left"));
+        QTRY_VERIFY2(apply->isEnabled(), qPrintable(status->text()));
+        const auto small = before->pixmap().toImage();
+        QVERIFY(!group->accessibleDescription().contains(panes[1]));
+        QVERIFY(group->accessibleDescription().contains(panes[2]) && group->accessibleDescription().contains(panes[3]));
+        QTest::mousePress(apply, Qt::LeftButton);
+        group->setCurrentIndex(group->findData("3"));
+        QVERIFY(status->text().contains("already") && !apply->isEnabled() && !copy->isEnabled());
+        QVERIFY(group->accessibleDescription().contains(panes[1]) && !group->accessibleDescription().contains(panes[0]));
+        QVERIFY(before->pixmap().toImage() != small);
+        side->setCurrentIndex(side->findData("below"));
+        QTRY_VERIFY(apply->isEnabled());
+        QTest::mouseRelease(apply, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(!holdClient(desk.get(), "arrange"));
+        QApplication::clipboard()->setText("prior");
+        QTest::mousePress(copy, Qt::LeftButton);
+        group->setCurrentIndex(group->findData("4"));
+        group->setCurrentIndex(group->findData("3"));
+        QTRY_VERIFY(copy->isEnabled());
+        QTest::mouseRelease(copy, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "prior");
+        QJsonObject result;
+        copiedPaneReview(dialog, tabId(tab), "pane.arrange_group",
+            {{"kind", "placeGroup"}, {"revision", "4"}, {"pane", panes[0]}, {"side", "below"}, {"fork", "3"}}, result);
+        QCOMPARE(result["after"].toObject()["splits"].toArray().first().toObject()["fork"].toString(), "5");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        QVERIFY(status->geometry().top() > before->geometry().bottom());
+        QVERIFY(status->height() >= status->heightForWidth(status->width()));
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".arrange-group.png", "PNG"));
+        QTest::mouseClick(apply, Qt::LeftButton);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(action->isEnabled() && branch(a)->orientation() == Qt::Vertical && shell->hasFocus());
+        QCOMPARE(branch(a)->widget(1), a);
+        QCOMPARE(branch(a)->widget(0), branch(b));
+        QCOMPARE(branch(b)->widget(1), branch(c));
+        QCOMPARE(branch(c)->widget(1), d);
+        branch(a)->setSizes({6100, 3900});
+        const double moved = share(branch(a));
+        desk->resize(720, 460);
+        QTRY_VERIFY(a->isVisible() && !b->isVisible() && !c->isVisible() && !d->isVisible());
+        desk->resize(2100, 1180);
+        QTRY_VERIFY(a->isVisible() && b->isVisible() && c->isVisible() && d->isVisible());
+        for (bool redo : {false, true}) {
+            QVERIFY2(qAbs(share(branch(b)) - upper) < 0.02 && qAbs(share(branch(c)) - nested) < 0.02,
+                     qPrintable(QString("rows %1 → %2, nested columns %3 → %4")
+                                    .arg(upper).arg(share(branch(b))).arg(nested).arg(share(branch(c)))));
+            action->trigger();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            dialog = QApplication::activeModalWidget();
+            choice = dialog->findChild<QComboBox *>("arrangeChoice");
+            choice->setCurrentIndex(choice->findData(redo ? "redo" : "undo"));
+            apply = dialog->findChild<QPushButton *>("arrangeApply");
+            QTRY_VERIFY(apply->isEnabled());
+            QTest::mouseClick(apply, Qt::LeftButton);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(action->isEnabled() && branch(a)->orientation() == (redo ? Qt::Vertical : Qt::Horizontal));
+            QTRY_VERIFY(shell->hasFocus());
+            QVERIFY(qAbs(share(branch(a)) - (redo ? moved : initial)) < 0.02);
+        }
+        // A peer advances the tab between review and a new side choice.
+        action->trigger();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        dialog = QApplication::activeModalWidget();
+        choice = dialog->findChild<QComboBox *>("arrangeChoice");
+        choice->setCurrentIndex(choice->findData("group"));
+        group = dialog->findChild<QComboBox *>("arrangeGroup");
+        group->setCurrentIndex(group->findData("3"));
+        apply = dialog->findChild<QPushButton *>("arrangeApply");
+        QTRY_VERIFY(apply->isEnabled());
+        QProcess peer;
+        peer.start(QCoreApplication::applicationDirPath() + "/gentrix", {"arrange", tabId(tab), "7", "rotate"});
+        QVERIFY(peer.waitForFinished(3000));
+        QCOMPARE(peer.exitCode(), 0);
+        side = dialog->findChild<QComboBox *>("arrangeSide");
+        side->setCurrentIndex(side->findData("above"));
+        QTRY_VERIFY(dialog->findChild<QLabel *>("arrangeStatus")->text().contains("tab changed"));
+        QVERIFY(!apply->isEnabled() && !dialog->findChild<QPushButton *>("copyLayoutPreview")->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(branch(a)->orientation() == Qt::Horizontal && shell->hasFocus());
+        QCOMPARE(a->findChild<QPlainTextEdit *>(), shell);
+        QTest::keyClicks(shell, "draft > grouped");
+        QTest::keyClick(shell, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("grouped"));
+    }
+
     void rearrangeExisting()
     {
         auto desk = makeDesk({}, false);
@@ -28495,6 +28638,10 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 5 && test.panes.first() == "--lost-arrange")
         return QTest::qExec(&test, QStringList{app.applicationName(), "lostArrangement"});
+    if (test.panes.size() == 5 && test.panes.first() == "--arrange-group") {
+        test.panes.removeFirst();
+        return QTest::qExec(&test, QStringList{app.applicationName(), "rearrangeGroup"});
+    }
     if (test.panes.size() == 4 && test.panes.first() == "--arrange") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "rearrangeExisting"});

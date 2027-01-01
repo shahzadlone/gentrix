@@ -15,6 +15,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSet>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <utility>
@@ -32,7 +33,7 @@ QLabel *note(const QString &text)
 class ArrangementDialog final : public QDialog {
 public:
     ArrangementDialog(QWidget *parent, const QJsonObject &tab, const QString &pane, const QString &initial,
-                      const std::function<QIcon(const QJsonObject &, const QString &)> &diagram,
+                      const ArrangementMap &diagram,
                       std::function<void(QStringList)> apply)
         : QDialog(parent), tab(tab), pane(pane), diagram(diagram)
     {
@@ -62,20 +63,21 @@ public:
             control->setAccessibleName(QString(title).remove('&'));
             fields->addWidget(label, row, 0);
             fields->addWidget(control, row, 1);
+            return label;
         };
         field(0, "arrangeChoice", "&Action", choice);
         choice->addItem("Rotate tab clockwise", "rotate");
         choice->addItem("Swap with target pane", "swap");
         choice->addItem("Place next to target pane", "place");
-        choice->addItem("Undo shared arrangement", "undo");
-        choice->addItem("Redo shared arrangement", "redo");
-        choice->setCurrentIndex(choice->findData(initial));
         field(1, "arrangeSide", "&Side", side);
         side->addItem("Left of target", "left");
         side->addItem("Right of target", "right");
         side->addItem("Above target", "above");
         side->addItem("Below target", "below");
-        field(2, "arrangeTarget", "&Target pane", target);
+        targetLabel = field(2, "arrangeTarget", "&Target pane", target);
+        groupLabel = field(2, "arrangeGroup", "Target &group", group);
+        groupLabel->hide();
+        group->hide();
         fields->setColumnStretch(1, 1);
         targetMap->setFixedSize(54, 32);
         targetMap->setAccessibleName("Target pane location before the change");
@@ -89,6 +91,11 @@ public:
         add(tab["root"].toObject());
         for (const auto &value : tab["splits"].toArray())
             add(value.toObject()["target"].toObject());
+        collectGroups();
+        if (group->count()) choice->addItem("Place beside a split group", "group");
+        choice->addItem("Undo shared arrangement", "undo");
+        choice->addItem("Redo shared arrangement", "redo");
+        choice->setCurrentIndex(choice->findData(initial));
 
         auto *maps = new QGridLayout;
         box->addLayout(maps);
@@ -99,11 +106,13 @@ public:
             maps->addWidget(new QLabel(caption), 0, column, Qt::AlignCenter);
             maps->addWidget(map, 1, column, Qt::AlignCenter);
         };
-        auto *before = new QLabel;
         drawing(0, "arrangeBefore", "Before", before);
         drawing(1, "arrangePreview", "After", preview);
-        before->setPixmap(diagram(tab, pane).pixmap(before->size()));
+        before->setPixmap(diagram(tab, pane, {}).pixmap(before->size()));
         status->setObjectName("arrangeStatus");
+        // Allow the three-line history receipt without shrinking the maps
+        // when a shorter progress message is replaced asynchronously.
+        status->setMinimumHeight(3 * status->fontMetrics().lineSpacing() + 4);
         box->addWidget(status);
         auto *buttons = new QHBoxLayout;
         box->addLayout(buttons);
@@ -122,7 +131,7 @@ public:
             auto args = std::move(reviewed);
             if (acceptLayer(this)) apply(std::move(args));
         });
-        for (auto *control : {choice, side, target})
+        for (auto *control : {choice, side, target, group})
             connect(control, &QComboBox::currentIndexChanged, this, &ArrangementDialog::review);
         cancel->setFocus();
         open();
@@ -130,6 +139,70 @@ public:
     }
 
 private:
+    // Undo the splits in reverse replay order. At each anchor the two
+    // children are complete, even when other branches were interleaved.
+    void collectGroups()
+    {
+        struct Extent { int count = 1, root = -1; };
+        QHash<QString, Extent> extents;
+        QString source = pane;
+        const auto branches = tab["splits"].toArray();
+        for (int i = branches.size() - 1; i >= 0; --i) {
+            const auto branch = branches.at(i).toObject();
+            const auto anchor = branch["anchor"].toString(), other = branch["target"].toObject()["pane"].toString();
+            const auto a = extents.value(anchor), b = extents.take(other);
+            const int count = a.count + b.count;
+            extents.insert(anchor, {count, i});
+            if (source == anchor || source == other) {
+                const bool incoming = source == other;
+                if ((incoming ? b : a).count == 1) {
+                    adjacentGroup = (incoming ? a : b).root;
+                    const int edge = side->findData(branch["side"].toString());
+                    // Side choices are paired left/right and above/below.
+                    adjacentSide = incoming ? edge : (edge ^ 1);
+                }
+                source = anchor;
+                continue;
+            }
+            const auto id = forkId(branch, i);
+            group->addItem(QString("Divider %1 · %2 panes").arg(id).arg(count), id);
+            group->setItemData(group->count() - 1, i, Qt::UserRole + 1);
+        }
+    }
+
+    void showGroup(bool grouped)
+    {
+        const int index = grouped ? group->currentData(Qt::UserRole + 1).toInt() : -1;
+        if (index == selectedGroup) return;
+        if (grouped && selectedGroup < 0 && index == adjacentGroup && side->currentIndex() == adjacentSide) {
+            const QSignalBlocker block(side);
+            side->setCurrentIndex(adjacentSide ^ 1);
+        }
+        selectedGroup = index;
+        groupLabel->setVisible(grouped);
+        group->setVisible(grouped);
+        targetLabel->setVisible(!grouped);
+        target->setVisible(!grouped);
+        targetMap->setVisible(!grouped);
+        outlined.clear();
+        if (grouped) {
+            const auto branches = tab["splits"].toArray();
+            const auto anchor = branches.at(index).toObject()["anchor"].toString();
+            outlined.insert(anchor);
+            QStringList ids{anchor};
+            for (int i = index; i < branches.size(); ++i) {
+                const auto branch = branches.at(i).toObject();
+                if (!outlined.contains(branch["anchor"].toString())) continue;
+                ids.append(branch["target"].toObject()["pane"].toString());
+                outlined.insert(ids.last());
+            }
+            const auto description = group->currentText() + ". Panes: " + ids.join(", ");
+            group->setAccessibleDescription(description);
+            group->setToolTip(description);
+        }
+        before->setPixmap(diagram(tab, pane, outlined).pixmap(before->size()));
+    }
+
     // Only the adjacent client computes the transformation. Require a replayable
     // tree containing exactly the same occupants at the next tab revision.
     bool matches(const QJsonObject &after) const
@@ -174,9 +247,11 @@ private:
             old->kill();
         const auto action = choice->currentData().toString();
         const bool history = action == "undo" || action == "redo";
+        const bool grouped = action == "group";
         const bool targeted = action == "swap" || action == "place";
+        showGroup(grouped);
         target->setEnabled(targeted);
-        side->setEnabled(action == "place");
+        side->setEnabled(grouped || action == "place");
         targetMap->clear();
         if (!target->count() || !members.contains(pane)) {
             status->setText("Select a tab with at least two panes.");
@@ -184,9 +259,19 @@ private:
         }
         QJsonObject fields{{"kind", action}};
         QStringList args{"arrange", tab["id"].toString(), tab["revision"].toString(), action};
-        if (targeted) {
+        if (grouped) {
+            if (selectedGroup == adjacentGroup && side->currentIndex() == adjacentSide) {
+                status->setText("This pane is already on that side of the outlined group. Choose another side.");
+                return;
+            }
+            fields["kind"] = "placeGroup";
+            fields["pane"] = pane;
+            fields["fork"] = group->currentData().toString();
+            fields["side"] = side->currentData().toString();
+            args << pane << fields["side"].toString() << fields["fork"].toString();
+        } else if (targeted) {
             const auto other = target->currentData().toString();
-            targetMap->setPixmap(diagram(tab, other).pixmap(targetMap->size()));
+            targetMap->setPixmap(diagram(tab, other, {}).pixmap(targetMap->size()));
             args << pane;
             if (action == "place") {
                 fields["pane"] = pane;
@@ -199,7 +284,8 @@ private:
             }
             args << other;
         }
-        const auto read = LayoutPreview::observation(tab, history ? "pane.arrange_history" : "pane.arrange", fields);
+        const auto method = grouped ? "pane.arrange_group" : history ? "pane.arrange_history" : "pane.arrange";
+        const auto read = LayoutPreview::observation(tab, method, fields);
         const auto instance = tab["root"].toObject()["instance"].toObject();
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
         status->setText(history ? "Checking shared arrangement history…" : "Checking layout…");
@@ -244,6 +330,8 @@ private:
                     status->setText("No shared arrangement to " + action + " in this tab.");
                 else if (history && reason == "gentrix: Unsupported")
                     status->setText("Shared arrangement history is unavailable with this keeper.");
+                else if (action == "group" && reason == "gentrix: Unsupported")
+                    status->setText("Group placement is unavailable with this keeper.");
                 else if (reason == "gentrix: Stale")
                     status->setText("The tab changed. Refresh and review again.");
                 else if (reason == "gentrix: Conflict")
@@ -273,10 +361,12 @@ private:
                                         "The layout changes in all windows. Divider proportions stay local.")
                                     .arg(undo).arg(redo).arg(source));
                 args.insert(4, source);
+            } else if (action == "group") {
+                status->setText("The highlighted pane moves beside the outlined group in all windows. The panes inside stay together.");
             } else {
                 status->setText("Apply changes only this tab’s layout. No programs will start or stop.");
             }
-            preview->setPixmap(diagram(after, pane).pixmap(preview->size()));
+            preview->setPixmap(diagram(after, pane, outlined).pixmap(preview->size()));
             copy->verified(read);
             reviewed = std::move(args);
             confirm->setEnabled(true);
@@ -289,10 +379,14 @@ private:
 
     const QJsonObject tab;
     const QString pane;
-    const std::function<QIcon(const QJsonObject &, const QString &)> diagram;
+    const ArrangementMap diagram;
     QHash<QString, QJsonObject> members;
     QComboBox *choice = new QComboBox, *side = new QComboBox, *target = new QComboBox;
-    QLabel *targetMap = new QLabel, *preview = new QLabel, *status = note({});
+    QComboBox *group = new QComboBox;
+    QLabel *targetLabel, *groupLabel;
+    QSet<QString> outlined;
+    int selectedGroup = -1, adjacentGroup = -1, adjacentSide = -1;
+    QLabel *targetMap = new QLabel, *before = new QLabel, *preview = new QLabel, *status = note({});
     QPushButton *confirm = new QPushButton("Apply");
     ButtonActivation activation{this};
     LayoutPreview *copy = new LayoutPreview(activation);
@@ -303,9 +397,8 @@ private:
 
 } // namespace
 
-void reviewArrangement(QWidget *parent, const QJsonObject &tab, const QString &pane, const QString &initial,
-                       const std::function<QIcon(const QJsonObject &, const QString &)> &diagram,
-                       std::function<void(QStringList)> apply)
+QDialog *reviewArrangement(QWidget *parent, const QJsonObject &tab, const QString &pane, const QString &initial,
+                           const ArrangementMap &diagram, std::function<void(QStringList)> apply)
 {
-    new ArrangementDialog(parent, tab, pane, initial, diagram, std::move(apply));
+    return new ArrangementDialog(parent, tab, pane, initial, diagram, std::move(apply));
 }

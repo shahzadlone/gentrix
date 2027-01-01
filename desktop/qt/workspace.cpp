@@ -82,12 +82,6 @@ QString paneId(const QJsonValue &target)
     return target.toObject()["pane"].toString();
 }
 
-QString forkId(const QJsonObject &branch, int index)
-{
-    const auto id = branch["fork"].toString();
-    return id.isEmpty() ? QString::number(index + 2) : id;
-}
-
 bool targetFirst(const QString &side)
 {
     return side == "left" || side == "above";
@@ -429,8 +423,9 @@ public:
 
     void review(const QString &initial)
     {
-        reviewArrangement(this, tree, current, initial, [this](const QJsonObject &tab, const QString &pane) {
-            return diagram(window()->palette(), tab, true, this, pane, {}, QSize(216, 128));
+        placement = reviewArrangement(this, tree, current, initial, [this](const QJsonObject &tab, const QString &pane,
+                                                                         const QSet<QString> &group) {
+            return diagram(window()->palette(), tab, true, this, pane, {}, QSize(216, 128), 50, group);
         }, commit);
     }
 
@@ -986,7 +981,8 @@ public:
     }
 
     static QIcon diagram(const QPalette &colors, const QJsonObject &tab, bool detailed, const Page *page,
-                         const QString &highlight = {}, const QString &proposed = {}, QSize size = {}, int percent = 50)
+                         const QString &highlight = {}, const QString &proposed = {}, QSize size = {}, int percent = 50,
+                         const QSet<QString> &group = {})
     {
         QPixmap map(size.isValid() ? size : !proposed.isEmpty() ? QSize(192, 104) :
                     highlight.isEmpty() ? mapSize(detailed) : QSize(144, 88));
@@ -994,9 +990,11 @@ public:
         QPainter painter(&map);
         const auto active = !highlight.isEmpty() ? highlight : page ? page->current : paneId(tab["root"]);
         const auto cells = regions(tab, page, map.rect(), active, proposed, percent);
+        QRectF outline;
         painter.setPen(QPen(colors.base().color(), 1.5));
         for (auto it = cells.cbegin(); it != cells.cend(); ++it) {
             const auto rect = it.value();
+            if (!group.isEmpty() && group.contains(it.key())) outline |= rect;
             if (rect.width() <= 2 || rect.height() <= 2)
                 continue;
             const bool fresh = it.key().isEmpty();
@@ -1023,6 +1021,10 @@ public:
                 painter.drawLine(center + QPointF(-2, 0), center + QPointF(-5, 3));
                 painter.drawLine(center + QPointF(0, 3), center + QPointF(5, 3));
             }
+        }
+        if (outline.width() > 4 && outline.height() > 4) {
+            painter.setPen(QPen(colors.linkVisited().color(), 2));
+            painter.drawRect(outline.adjusted(1, 1, -1, -1));
         }
         painter.end();
         return QIcon(map);

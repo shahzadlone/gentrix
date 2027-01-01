@@ -69,6 +69,18 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
             self.assertEqual(self.cli('capture', pane).strip(), 'ready')
             self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_arrange_group_announces_both_members_and_returns_to_original_writer(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        right = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
+        bottom = self.cli('split', right, 'below', '2', '--', '/bin/cat')
+        before = json.loads(self.cli('tabs'))['layout']
+        self.run_reader('group', pane, right, bottom)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual(self.cli('capture', pane), 'ab')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        for peer in (right, bottom):
+            self.assertEqual(self.cli('capture', peer), '')
+
     def test_search_focus_tracks_duplicate_tasks_and_announces_a_moved_choice(self):
         source = self.cli('open', '--', '/bin/cat')
         group = self.cli('space-new', 'Group')
@@ -273,6 +285,39 @@ def focused_cell(screen, bus, events, key, name):
     cell = wait_for(focused, (key, 'result cell focus', name))
     assert cell.selected and cell.focused and cell.showing, cell
     return cell
+
+
+def group_journey(screen, desk, bus, source, right, bottom):
+    from Xlib import X
+    from input.probe import type_keys
+    from observer import prop, read_node, scan
+
+    def focused(name, role=None):
+        return wait_for(lambda: next((a for a, n in scan(bus)[0].items()
+                         if n.showing and n.focused and n.name == name and (not role or role == n.role)), None), name)
+
+    terminal = focused('Terminal ' + source)
+    wait_for(lambda: 'Input enabled' in prop(read_node(bus, terminal).obj, 'Accessible', 'Description'), 'writer grant')
+    type_keys(screen, ['a'])
+    wait_for(lambda: 'a' in read_node(bus, terminal).text, 'original input')
+    type_keys(screen, ['F6', 'a'])
+    focus_window(screen, 'Rearrange panes')
+    type_keys(screen, ['Alt_L+a'])
+    # Qt exposes the current value as the combo's name. Its popup list
+    # item can also report focus while hidden; require the control itself.
+    focused('Rotate tab clockwise', 'combo-box')
+    type_keys(screen, ['Down', 'Down', 'Down', 'Alt_L+g'])
+    group = focused('Divider 3 · 2 panes', 'combo-box')
+    detail = prop(read_node(bus, group).obj, 'Accessible', 'Description')
+    assert 'Divider 3' in detail and '2 panes' in detail and right in detail and bottom in detail and source not in detail, detail
+    wait_for(lambda: any(n.showing and 'outlined group' in n.name for n in scan(bus)[0].values()), 'group preview')
+    capture_desktop(screen, '.group.png')
+    type_keys(screen, ['Escape'])
+    desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+    screen.conn.sync()
+    wait_for(lambda: read_node(bus, terminal).focused, 'return to original pane')
+    type_keys(screen, ['b'])
+    wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
 
 
 def actions_journey(screen, desk, bus, events, source, locations):
@@ -854,6 +899,8 @@ def reader(binary, journey, source, tab=None, other=None):
             window = focus_window(screen, 'Gentrix · ')
             window.configure(width=1340, height=800)
             screen.conn.sync()
+            if journey == 'group':
+                return group_journey(screen, window, bus, source, tab, other)
             if journey == 'search':
                 return search_journey(screen, window, bus, events, binary, source, json.loads(tab), other)
             if journey in ('activity', 'methods'):
