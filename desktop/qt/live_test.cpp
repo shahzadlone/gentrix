@@ -9338,6 +9338,39 @@ private slots:
         if (QTest::currentTestFailed()) return;
         QTRY_VERIFY(origin->hasFocus() && !toggle->isChecked() && toggle->text() == "Focus · 2");
         QCOMPARE(pins->count(), 12);
+        toggle->click();
+        const auto pin = pins->item(1)->data(Qt::UserRole).toJsonObject();
+        const auto findPin = [&]() -> QPlainTextEdit * {
+            for (auto *text : focus->findChildren<QPlainTextEdit *>("focusSource"))
+                if (text->isVisible() && text->toPlainText().startsWith("Session: " + pin["sessionId"].toString() + "\n")) return text;
+            return nullptr;
+        };
+        QPointer<QPlainTextEdit> prior = findPin();
+        QVERIFY(prior && prior->textCursor().hasSelection());
+        prior->setFocus();
+        QTest::mouseClick(spaces->viewport(), Qt::LeftButton, {}, spaces->visualItemRect(spaces->item(1)).center());
+        QTRY_VERIFY(other->hasFocus() && back->isEnabled());
+        toggle->click();
+        prior->parentWidget()->findChild<QPushButton *>("focusRemove")->click();
+        QTRY_VERIFY(!prior && toggle->text() == "Focus · 1");
+        pins->setFocus();
+        pins->setCurrentItem(pins->item(1), QItemSelectionModel::NoUpdate);
+        pins->scrollToItem(pins->item(1));
+        QTest::keyClick(pins, Qt::Key_F, Qt::ShiftModifier);
+        QTRY_VERIFY(findPin() && toggle->text() == "Focus · 2");
+        auto *replacement = findPin();
+        auto newer = replacement->textCursor();
+        newer.setPosition(3);
+        replacement->setTextCursor(newer);
+        back->click();
+        QTRY_VERIFY(origin->hasFocus() && !focus->isVisible());
+        toggle->click();
+        QTRY_VERIFY(replacement->isVisible());
+        QCOMPARE(replacement->textCursor().position(), 3);
+        QVERIFY(!replacement->textCursor().hasSelection() && !replacement->hasFocus());
+        QVERIFY(!holdClient(qApp, "gents"));
+        focus->findChild<QPushButton *>("focusExit")->click();
+        QTRY_VERIFY(origin->hasFocus());
         QTest::keyClicks(origin, "-safe");
         QTRY_VERIFY(origin->toPlainText().contains("original-safe"));
     }
@@ -25611,6 +25644,12 @@ private slots:
         QVERIFY(focus->isVisible() && !home->isVisible() && multiple->currentIndex() == 1);
         QCOMPARE(reader->textCursor().selectedText(), selection);
         multiple->setCurrentIndex(0);
+        desk->resize(968, 538);
+        auto *bar = reader->verticalScrollBar();
+        QTRY_VERIFY(bar->maximum() >= 3);
+        bar->setValue(2);
+        const auto top = reader->cursorForPosition({0, 0}).blockNumber();
+        QVERIFY(top > 0);
         if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
             QVERIFY(desk->grab().save(capture + ".focus-original.png", "PNG"));
         preview->setFocus();
@@ -25627,11 +25666,41 @@ private slots:
         auto *linked = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
         QTRY_VERIFY(linked->hasFocus());
         QVERIFY(!linked->testAttribute(Qt::WA_InputMethodEnabled));
-        desk->findChild<QPushButton *>("navigateBack")->click();
-        QTRY_VERIFY(home->hasFocus() && home->toPlainText().contains("draft"));
-        desk->findChild<QPushButton *>("focusToggle")->click();
+        auto *toggle = desk->findChild<QPushButton *>("focusToggle");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        toggle->click();
         QTRY_VERIFY(reader->isVisible() && multiple->currentIndex() == 0);
-        QCOMPARE(reader->textCursor().selectedText(), selection);
+        multiple->setCurrentIndex(1);
+        reader->setFocus();
+        auto cursor = reader->textCursor();
+        cursor.setPosition(17);
+        cursor.setPosition(4, QTextCursor::KeepAnchor);
+        reader->setTextCursor(cursor);
+        bar->setValue(0);
+        QTest::keyClick(reader, Qt::Key_Escape);
+        QTRY_VERIFY(linked->hasFocus());
+        back->click();
+        const auto restored = [&] {
+            QTRY_VERIFY(home->hasFocus() && home->toPlainText().contains("draft") && !focus->isVisible());
+            toggle->click();
+            QTRY_VERIFY(reader->isVisible() && multiple->currentIndex() == 0);
+            QCOMPARE(reader->textCursor().selectedText(), selection);
+            QCOMPARE(reader->cursorForPosition({0, 0}).blockNumber(), top);
+            QVERIFY(preview->hasFocus());
+            QVERIFY(!holdClient(qApp, "gents"));
+        };
+        restored();
+        if (QTest::currentTestFailed()) return;
+        desk->findChild<QPushButton *>("navigateForward")->click();
+        QTRY_VERIFY(linked->hasFocus() && !focus->isVisible());
+        toggle->click();
+        QTRY_VERIFY(reader->hasFocus() && multiple->currentIndex() == 1);
+        QCOMPARE(reader->textCursor().anchor(), 17);
+        QCOMPARE(reader->textCursor().position(), 4);
+        QCOMPARE(bar->value(), 0);
+        desk->findChild<QPushButton *>("lastTask")->click();
+        restored();
+        desk->resize(1000, 640);
     }
 
     void linkedSearch()

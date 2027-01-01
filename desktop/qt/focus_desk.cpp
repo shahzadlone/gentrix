@@ -4,6 +4,7 @@
 #include "announce.h"
 #include "visible_message.h"
 
+#include <QAbstractTextDocumentLayout>
 #include <QComboBox>
 #include <QFrame>
 #include <QMenu>
@@ -14,6 +15,9 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QTextBlock>
+#include <QTextLayout>
 #include <QKeyEvent>
 #include <QVBoxLayout>
 #include <utility>
@@ -366,12 +370,81 @@ void FocusDesk::available(const QJsonObject &instance, bool havePins, bool haveP
     }
 }
 
+FocusDesk::Reading FocusDesk::reading() const
+{
+    if (isHidden()) return retained;
+    Reading result;
+    if (views.isEmpty()) return result;
+    result.control = focusWidget();
+    result.places.reserve(views.size());
+    const auto port = scroll->viewport()->rect();
+    for (auto *view : views) {
+        auto *text = view->detail;
+        const auto cursor = text->textCursor();
+        const int top = text->verticalScrollBar()->value() ? text->cursorForPosition({0, 0}).position() : 0;
+        result.places.append({view->objectName(), view->path ? view->path->currentIndex() : -1,
+                              cursor.anchor(), cursor.position(), top});
+        const auto origin = view->mapTo(scroll->viewport(), QPoint());
+        const auto visible = port.intersected(QRect(origin, view->size()));
+        if (visible.isEmpty()) continue;
+        if (result.corner.isEmpty() || visible.top() < qMax(0, result.offset.y()) ||
+            (visible.top() == qMax(0, result.offset.y()) && visible.left() < qMax(0, result.offset.x()))) {
+            result.corner = view->objectName();
+            result.offset = origin;
+        }
+    }
+    return result;
+}
+
+void FocusDesk::leaveView()
+{
+    retained = reading();
+    hide();
+}
+
+void FocusDesk::restore(const Reading &reading)
+{
+    // A first visit does not reset the shared desk. Defer applying saved
+    // positions until the user opens it at its current size and font.
+    if (!reading.places.isEmpty()) retained = reading;
+}
+
 void FocusDesk::enter()
 {
     show();
-    if (views.isEmpty()) setFocus();
-    else if (auto *last = focusWidget(); last && last->isVisible() && last->isEnabled()) last->setFocus();
+    const auto saved = std::exchange(retained, {});
+    for (const auto &place : saved.places) {
+        // Seat IDs are never reused, even if the identical session was
+        // removed and added again. Its original paths and text are immutable.
+        auto *view = static_cast<View *>(seats.value(place.seat));
+        if (!view) continue;
+        if (view->path) view->path->setCurrentIndex(place.path);
+        auto *text = view->detail;
+        auto cursor = text->textCursor();
+        if (cursor.anchor() != place.anchor || cursor.position() != place.position) {
+            cursor.setPosition(place.anchor);
+            cursor.setPosition(place.position, QTextCursor::KeepAnchor);
+            text->setTextCursor(cursor);
+        }
+        int line = 0;
+        if (place.top) {
+            const auto block = text->document()->findBlock(place.top);
+            text->document()->documentLayout()->blockBoundingRect(block);
+            const auto wrap = block.layout()->lineForTextPosition(place.top - block.position());
+            line = block.firstLineNumber() + (wrap.isValid() ? wrap.lineNumber() : 0);
+        }
+        text->verticalScrollBar()->setValue(line);
+    }
+    auto *last = saved.places.isEmpty() ? focusWidget() : saved.control.data();
+    if (last && isAncestorOf(last) && last->isVisible() && last->isEnabled()) last->setFocus();
+    else if (views.isEmpty() || !saved.places.isEmpty()) setFocus();
     else views.first()->detail->setFocus();
+    if (auto *corner = seats.value(saved.corner)) {
+        const auto delta = corner->mapTo(scroll->viewport(), QPoint()) - saved.offset;
+        auto *x = scroll->horizontalScrollBar(), *y = scroll->verticalScrollBar();
+        x->setValue(x->value() + (scroll->isRightToLeft() ? -delta.x() : delta.x()));
+        y->setValue(y->value() + delta.y());
+    }
 }
 
 void FocusDesk::updateCount()

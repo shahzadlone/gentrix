@@ -21,6 +21,19 @@ public:
     bool contains(const QJsonObject &scope) const { return included.contains(scope); }
     void available(const QJsonObject &instance, bool pins, bool projects);
     void enter();
+    struct Reading {
+        struct Place {
+            QString seat;
+            int path, anchor, position, top;
+        };
+        QList<Place> places;
+        QPointer<QWidget> control;
+        QString corner;
+        QPoint offset;
+    };
+    Reading reading() const;
+    void leaveView();
+    void restore(const Reading &reading);
     std::function<void(bool pins)> gather;
     std::function<void()> browse;
     std::function<void(const QJsonObject &)> tasks, inspect;
@@ -51,6 +64,7 @@ private:
     void confirmClear();
     void remove(View *view);
     void keyPressEvent(QKeyEvent *event) override;
+    Reading retained;
     QScrollArea *scroll;
     QVBoxLayout *tree;
     QLabel *summary, *notice;

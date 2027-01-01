@@ -1120,6 +1120,8 @@ With two or more links, drag a Focus grip onto an edge to place the link there, 
 
 Gather’s **Focus** column shows which sessions this window already keeps, even if Gents is offline. In Focus, **Refresh** checks session metadata. **Gather…** compares the links. For links added from Projects, choose an original on the link and use **Preview original…** to check its current location. Only **Jump** leaves Focus. **Saved tasks…** checks the local journal, including for pins without an original path.
 
+**Back**, **Forward** and **Last task** return to the task, not a read-only overlay. Reopen Focus to recover that visit’s selected originals, text selections and reading positions. The current layout and link list stay yours. Removing and adding a link again starts a new reader, even for the same session.
+
 Escape or **Exit Focus** returns home without discarding the links. Removing the last link or confirming **Clear…** also returns home. Neither ends a session. Closing the window forgets the links.
 
 For scripts, `gentrix gents linked-sessions --layout REV --instance BOOT KEEPER` returns each saved `scope` and its `tasks` in the current layout. This local check includes parked and ended tabs but not removed panes or earlier keepers. A stale layout or incomplete walk gives no partial list. The result contains private session identities, not prompts or request IDs.

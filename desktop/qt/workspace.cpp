@@ -1762,6 +1762,7 @@ struct Visit {
     std::optional<ProjectReading> projects;
     std::optional<ActivityReading> programs;
     AgentRail::Reading agents;
+    FocusDesk::Reading focus;
 };
 
 enum class Direction { Jump, Back, Forward, Recent, Cycle, Recover };
@@ -3683,7 +3684,7 @@ private:
     {
         if (focusDesk->isHidden()) return;
         actions->reflect(focusToggle, false);
-        focusDesk->hide();
+        focusDesk->leaveView();
         pages->show();
         controls();
         if (!restore) return;
@@ -3903,6 +3904,7 @@ private:
         Visit origin;
         origin.filter = filter;
         origin.agents = sections->reading();
+        origin.focus = focusDesk->reading();
         if (auto *page = active()) {
             origin.ticket = locate(snapshot["layout"].toObject(), page->current);
             if (projectReading && origin.ticket.target == projectReading->selected.target)
@@ -4065,6 +4067,7 @@ private:
                 }
             }
             sections->restore(route.to.agents);
+            focusDesk->restore(route.to.focus);
         }
         remember();
         last->setEnabled(previousTask());
