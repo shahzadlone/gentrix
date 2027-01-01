@@ -226,6 +226,47 @@ class Config(unittest.TestCase):
         self.assertEqual(desk['leader i'], ['terminal', 'inspector'])
         self.assertEqual(desk['leader f'], ['terminal'])
 
+    def test_alternate_leaders_share_scopes_and_reserve_only_their_own_literal_escape(self):
+        source = b'''schema=1
+[bindings]
+"ctrl+b"="leader"
+"ctrl+a"="leader.alternate"
+"primary+m"="leader.alternate"
+"leader f"="pane.next"
+"leader r"="pane.previous"
+'''
+        alternate = self.config('check', '-', data=source)
+        self.assertEqual(alternate['keyboard']['leader'], 'ctrl+b')
+        rules = {row['source']: row for row in alternate['keyboard']['rules']}
+        for chord in ('ctrl+b', 'ctrl+a', 'primary+m'):
+            self.assertTrue(rules[chord]['available'])
+            self.assertEqual(rules[chord]['contexts'], ['terminal'])
+        with_desk = self.config('check', '-', data=source + b'"leader u"="tab.all"\n')
+        for row in with_desk['keyboard']['rules']:
+            if row['action'] in ('leader', 'leader.alternate'):
+                self.assertEqual(row['contexts'], ['terminal', 'inspector', 'desk'])
+        for chord in ('leader ctrl+a', 'leader ctrl+shift+m', 'leader meta+m', 'leader ctrl+m', 'ctrl+shift+m'):
+            for data in (source + f'"{chord}"="pane.next"\n'.encode(),
+                         source.replace(b'[bindings]\n', f'[bindings]\n"{chord}"="pane.next"\n'.encode())):
+                self.config('check', '-', data=data, failure='conflict')
+        self.config('check', '-', data=source + b'"leader x"="leader.alternate"', failure='direct chord')
+        self.config('check', '-', data=source + b'"ctrl+shift+v"="leader.alternate"', failure='protected')
+        self.config('check', '-', data=b'schema=1\n[bindings]\n"ctrl+space"="leader.alternate"', failure='conflict')
+        def merge(blob, chord, action):
+            request = dict(source=blob.decode(), rows=[dict(chord=chord, action=action)])
+            return self.config('shortcuts', 'stage', 'merge', '-', data=json.dumps(request).encode())
+        replaced = merge(source, 'ctrl+y', 'leader')
+        self.assertEqual(replaced['keyboard']['leader'], 'ctrl+y')
+        def bindings(staged):
+            return {rule['source']: rule['action'] for rule in staged['keyboard']['rules']}
+        self.assertNotIn('ctrl+b', bindings(replaced))
+        self.assertEqual(bindings(replaced)['ctrl+a'], 'leader.alternate')
+        removed = merge(replaced['source'].encode(), 'ctrl+a', 'remove')
+        self.assertNotIn('ctrl+a', bindings(removed))
+        self.assertEqual(bindings(removed)['primary+m'], 'leader.alternate')
+        self.assertEqual(removed['keyboard']['leader'], 'ctrl+y')
+        self.assertFalse(self.path.exists())
+
     def test_terminal_winners_are_not_portable_defaults(self):
         source = b'''schema=1
 [bindings]
@@ -632,6 +673,14 @@ class Config(unittest.TestCase):
             report = self.config('shortcuts', 'read', fmt, '-', data=source.encode())
             self.assertNotIn('sensitive-token', json.dumps(report))
             return report['rows']
+        first, second = read('tmux', 'set -g prefix C-b\nset -g prefix2 C-a')
+        self.assertEqual((first['chord'], first['action'], first['selected']), ('ctrl+b', 'leader', True))
+        self.assertEqual((second['chord'], second['action'], second['held'], second['selected']),
+                         ('ctrl+a', 'leader.alternate', True, False))
+        rex = read('rex', 'rex.bind("ctrl+b>x", "pane.zoom")\nrex.bind("ctrl+a>y", "pane.focus.left")')
+        self.assertEqual([(row['chord'], row['action']) for row in rex[2:]],
+                         [('ctrl+a', 'leader.alternate'), ('leader y', 'pane.left')])
+        self.assertTrue(all(row['held'] and not row['selected'] for row in rex[2:]))
         for fmt, source in [('tmux', 'bind x kill-window'), ('rex', 'rex.bind("alt+x", "client.tab.close")')]:
             row, = read(fmt, source)
             self.assertEqual(row['action'], 'tab.close')

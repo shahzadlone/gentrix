@@ -164,7 +164,7 @@ public:
 private:
     bool press(const QKeyEvent &key) override
     {
-        pending = traceShortcut(key, keyboard, timeout.isActive() && !deadline.hasExpired());
+        pending = traceShortcut(key, keyboard, timeout.isActive() && !deadline.hasExpired() ? prefix : 0);
         if (pending.title.isEmpty()) return false;
         timeout.stop();
         title->setText("Release to check");
@@ -175,6 +175,7 @@ private:
     void release() override
     {
         if (pending.leader) {
+            prefix = pending.leader;
             deadline = QDeadlineTimer(timeout.interval(), Qt::PreciseTimer);
             timeout.start();
             pending.detail.prepend(QString("Press the next key within %1 s.\n").arg(timeout.interval() / 1000.0));
@@ -187,6 +188,7 @@ private:
     const QJsonObject keyboard;
     QLabel *title = new QLabel;
     ShortcutTrace pending;
+    int prefix = 0;
     QTimer timeout;
     QDeadlineTimer deadline;
 };

@@ -648,6 +648,7 @@ private:
         const bool initial = !shortcuts->topLevelItemCount();
         shortcuts->clear();
         const auto leader = keyboard["leader"].toString();
+        const auto alternates = alternateLeaders(keyboard);
         const auto timeout = QString::number(keyboard["timeoutMs"].toInt() / 1000.0);
         int issues = 0;
         const auto rules = keyboard["rules"].toArray();
@@ -676,8 +677,11 @@ private:
             auto *row = new QTreeWidgetItem(shortcuts, columns);
             if (!notes.isEmpty())
                 row->setForeground(2, palette().color(QPalette::LinkVisited));
-            if (leaf || action == "leader")
-                notes << "Release " + leader + " first. " + timeout + " s · Esc cancels.";
+            if (leaf || action == "leader" || action == "leader.alternate")
+                notes << "Release " + (leaf ? leader : chord) + " first. " + timeout + " s · Esc cancels.";
+            if (leaf && !alternates.isEmpty())
+                notes << (source == "leader leader" ? "Or repeat the same alternate leader: " : "Also after: ")
+                         + alternates.join(", ") + '.';
             if (action == "leader.send")
                 notes << "Sends the original leader once to the same writer only.";
             const auto detail = source + "  ·  " + (origin == "window" ? "Window shortcut" :

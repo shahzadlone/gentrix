@@ -123,6 +123,14 @@ QString legend(int key)
     return QKeySequence(QKeyCombination::fromCombined(key)).toString(QKeySequence::NativeText);
 }
 
+// The portable “leader leader” rule represents one physical key repeated,
+// never two different prefixes. All other leaves use the shared key table.
+int leafCode(int code, int prefix, int primary)
+{
+    if (code == prefix) return primary;
+    return code == primary ? 0 : code;
+}
+
 class ListKeys final : public QObject {
 public:
     ListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &keys, ListEntry entry)
@@ -244,6 +252,16 @@ KeyTable::KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QStri
     connect(&timer, &QTimer::timeout, this, &KeyTable::reset);
 }
 
+QStringList alternateLeaders(const QJsonObject &keyboard)
+{
+    QStringList result;
+    for (const auto &entry : keyboard["rules"].toArray()) {
+        const auto rule = entry.toObject();
+        if (rule["action"] == "leader.alternate") result.append(rule["chord"].toString());
+    }
+    return result;
+}
+
 void KeyTable::install(const QJsonObject &keyboard)
 {
     if (keyboard.isEmpty() || keyboard == installed)
@@ -261,7 +279,10 @@ void KeyTable::install(const QJsonObject &keyboard)
     inspectorEntries.clear();
     deskEntries.clear();
     timeout = keyboard["timeoutMs"].toInt();
-    const auto prefix = legend(physical(keyboard["leader"].toString()));
+    primary = physical(keyboard["leader"].toString());
+    const auto prefix = legend(primary);
+    auto alternates = alternateLeaders(keyboard);
+    for (auto &name : alternates) name = legend(physical(name));
     // Profile rules precede unclaimed defaults. Prefer a direct custom
     // shortcut to a custom sequence, and either over a built-in shortcut.
     for (const auto &value : keyboard["rules"].toArray()) {
@@ -292,14 +313,15 @@ void KeyTable::install(const QJsonObject &keyboard)
             }
         }
         if (leaf) {
-            entries.append(legend(key) + '\t' + command + (enabled ? "" : " (unavailable)"));
+            const auto trigger = key == primary && !alternates.isEmpty() ? QString("Repeat leader") : legend(key);
+            entries.append(trigger + '\t' + command + (enabled ? "" : " (unavailable)"));
             if (binding.applies(Scope::Inspector)) inspectorEntries.append(entries.last());
             if (binding.applies(Scope::Desk)) deskEntries.append(entries.last());
         }
     }
-    guide = "Leader " + prefix + "   ·   Release, then choose within "
-        + QString::number(timeout / 1000.0) + " s   ·   Esc cancels";
-    terminalGuide = guide + '\n' + entries.join('\n');
+    guide = "   ·   Release, then choose within " + QString::number(timeout / 1000.0) + " s   ·   Esc cancels";
+    alternates.prepend(prefix);
+    terminalGuide = "Leader " + alternates.join(" or ") + guide + '\n' + entries.join('\n');
     hint->setToolTip(terminalGuide);
     legends(positions, {});
 }
@@ -335,8 +357,9 @@ void KeyTable::showGuide(const QStringList &entries)
     panel->move(hint->x(), qMax(0, hint->y() - panel->height() - 6));
     panel->raise();
     panel->show();
-    message(guide);
-    const auto description = &entries == &this->entries ? terminalGuide : guide + '\n' + entries.join('\n');
+    const auto active = "Leader " + legend(prefixCode) + guide;
+    message(active);
+    const auto description = active + '\n' + entries.join('\n');
     hint->setAccessibleDescription(description);
     hint->setToolTip(description);
 }
@@ -443,7 +466,7 @@ QString recordChord(const QKeyEvent &event, bool afterLeader, QString &reason)
     return result + name;
 }
 
-ShortcutTrace traceShortcut(const QKeyEvent &event, const QJsonObject &keyboard, bool afterLeader)
+ShortcutTrace traceShortcut(const QKeyEvent &event, const QJsonObject &keyboard, int prefix)
 {
     if (modifier(event.key())) return {};
     // Never retain or display layout text, preedit or clipboard data.
@@ -461,14 +484,16 @@ ShortcutTrace traceShortcut(const QKeyEvent &event, const QJsonObject &keyboard,
         return {chord + " · " + action, "Protected key. Profile shortcuts cannot claim it. Any leader sequence is cancelled."};
     }
     ShortcutTrace result;
+    const bool afterLeader = prefix != 0;
+    const auto lookup = afterLeader ? leafCode(code, prefix, physical(keyboard["leader"].toString())) : code;
     QStringList details;
     for (const auto &entry : keyboard["rules"].toArray()) {
         const auto rule = entry.toObject();
-        if (rule["afterLeader"].toBool() != afterLeader || physical(rule["chord"].toString()) != code) continue;
+        if (rule["afterLeader"].toBool() != afterLeader || physical(rule["chord"].toString()) != lookup) continue;
         const auto action = rule["action"].toString();
-        const auto sequence = afterLeader ? legend(physical(keyboard["leader"].toString())) + " → " + chord : chord;
+        const auto sequence = afterLeader ? legend(prefix) + " → " + chord : chord;
         result.title = sequence + " · " + action;
-        result.leader = action == "leader";
+        if (action == "leader" || action == "leader.alternate") result.leader = code;
         const auto contexts = rule["contexts"].toArray();
         const auto scope = contexts.contains("window") ? "Window shortcut" : contexts.contains("desk") ?
             "Terminal, Files/Changes and workspace controls" : contexts.contains("inspector") ?
@@ -597,7 +622,7 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
         reset();
         return writer ? Quoted : Handled;
     }
-    const auto binding = (second ? leaves : direct).value(code);
+    const auto binding = second ? leaves.value(leafCode(code, prefixCode, primary)) : direct.value(code);
     const auto &command = binding.command;
     if (scope != Scope::Terminal && second && !binding.applies(scope)) {
         reset();
@@ -608,7 +633,7 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
         return Pass;
     if (second)
         reset();
-    if (command == "leader" || command == "terminal.quote") {
+    if (command == "leader" || command == "leader.alternate" || command == "terminal.quote") {
         if (command == "terminal.quote" && !writer) {
             message("Send one key requires a focused writer · Nothing sent");
             return Handled;
@@ -626,6 +651,7 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
             announce(hint, prompt);
             return Handled;
         }
+        prefixCode = code;
         showGuide(scope == Scope::Terminal ? entries : scope == Scope::Inspector ? inspectorEntries : deskEntries);
         return Leader;
     }

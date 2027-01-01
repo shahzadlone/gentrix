@@ -177,6 +177,8 @@ Traces use geometry only, in a focused terminal with input control. They require
 
 In the desktop workspace, press and release `Ctrl+Space` for the leader. The key table appears above the footer without taking focus. Press the leader again to send it literally to the focused writer. `Z` toggles zoom, `[` and `]` cycle panes, `=` balances the tab, `P` opens Search and `B` goes Back. Escape, a click, a focus change, composition or a 2.2-second timeout cancels the sequence. An unknown second key is not sent to the terminal.
 
+Keep one primary `leader` and add another way into the same key table with `"ctrl+a" = "leader.alternate"` under `[bindings]`. Both leaders use the same commands and contexts. Repeat **the same** leader to send its own key to the writer. Mixing two leaders cancels without typing. Each leader’s repeat is reserved, so you can’t assign it to another command. Changing the primary doesn’t remove alternate leaders.
+
 If Gentrix and tmux both use `Ctrl+B`, press and release `Ctrl+B` twice, then `D` without Ctrl, to detach the first tmux client. For a second tmux inside it with the same default prefix and `send-prefix` binding, use two such pairs before `D`. Detaching a client does not exit the program inside the session.
 
 To send a shortcut to a nested program, press and release **Leader → V** (`terminal.quote`), then press the key you want, for example **F6** or **Ctrl+Shift+F**. Only that press and release go to the focused writer, using the program’s keyboard mode. Holding the key doesn’t repeat it. Even a paste shortcut sends the key, not the clipboard. Escape cancels, as do a click, focus loss, composition or a 2.2-second timeout. System shortcuts may never reach Gentrix.
@@ -254,6 +256,8 @@ Use the `search_`, `palette_` or `activity_` prefix with `first`, `last`, `page_
 ### Bring your shortcuts
 
 Select a mapping or **Add row**. **Record direct…** captures a Linux shortcut. **After leader…** records just the following key or chord, without assigning a new leader. Release the key to fill the field. Escape, switching windows or waiting 15 seconds cancels. Recording never runs the action, selects an unchecked mapping or writes the profile. **Review changes** checks the selected mappings together for conflicts.
+
+A tmux `prefix2` or an additional Rex prefix is offered as an unchecked `leader.alternate`. Review it before including it. Unlike separate Rex sequences, a Gentrix command after any leader becomes available after every leader. Commands from a different Rex prefix also start unchecked.
 
 Open **Settings → Shortcuts → Edit or import…**. Edit the current draft or choose a format, paste a small excerpt, open a UTF-8 file or load a starter, then **Read mappings**. Supported subsets: tmux prefix and bind/unbind directives, literal Rex `rex.bind` / `rex.unbind`, T3 key rules, Orca v1, Herdr `[keys]` or desktop JSON, and Gentrix TOML. No shell, Lua, includes or program arguments are executed. A dynamic Lua expression can make the rest of the file ambiguous; supply isolated literal calls instead. Limit: 256 KiB per source, 512 review rows and 512 effective profile bindings including the leader and literal leader.
 

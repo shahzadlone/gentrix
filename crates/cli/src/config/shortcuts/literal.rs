@@ -210,13 +210,12 @@ fn tmux_rule(rows: &mut Rows, location: String, words: &[&str]) -> io::Result<()
                 && key(raw)
                 && !raw.eq_ignore_ascii_case("none")
             {
-                let secondary = *name == "prefix2";
-                let note = if secondary {
-                    "Gentrix supports one leader · choose instead of the primary prefix"
+                let action = if *name == "prefix2" {
+                    "leader.alternate"
                 } else {
-                    ""
+                    "leader"
                 };
-                return rows.add(location, &tmux_key(raw, false), "leader", note, secondary);
+                return rows.add(location, &tmux_key(raw, false), action, "", false);
             }
             return rows.skip(location, "Setting is not a supported literal prefix");
         }
@@ -547,14 +546,18 @@ fn rex_rule(
         Entry::Occupied(entry) => *entry.get(),
         Entry::Vacant(entry) => {
             let warning = if alternate {
-                "Different Rex prefix · Gentrix supports only one leader"
+                "Different Rex prefix"
             } else {
                 "Implied by a Rex sequence"
             };
             rows.add(
                 format!("Line {line} (leader)"),
                 entry.key(),
-                "leader",
+                if alternate {
+                    "leader.alternate"
+                } else {
+                    "leader"
+                },
                 warning,
                 alternate,
             )?;
@@ -562,7 +565,7 @@ fn rex_rule(
         }
     };
     let warning = if held {
-        "Different Rex prefix · selecting moves this key to the shared leader"
+        "Different Rex prefix · selecting makes this command available after every leader"
     } else {
         ""
     };

@@ -2577,7 +2577,7 @@ while True:
         pane = self.cli('open', '--', '/bin/cat')
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
-        source = ('schema=1\nlist_keys.search_next="ctrl+j"\n[bindings]\n"ctrl+b"="leader"\n"leader f"="tab.rename"\n'
+        source = ('schema=1\nlist_keys.search_next="ctrl+j"\n[bindings]\n"ctrl+b"="leader"\n"ctrl+a"="leader.alternate"\n"leader f"="tab.rename"\n'
                   '"leader r"="pane.next"\n"alt+g"="files.open"\n"ctrl+j"="terminal.find"\n')
         profile.write_text(source)
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
@@ -2618,7 +2618,7 @@ os.read(0, 1)
         self.assertIsNotNone(tmux, 'install tmux to qualify nested desktop input')
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
-        profile.write_text('schema=1\n[bindings]\n"ctrl+b"="leader"\n')
+        profile.write_text('schema=1\n[bindings]\n"ctrl+b"="leader.alternate"\n')
         # Disable tmux's timing-based paste inference: the test delivers
         # genuine individual key events with no human delay between them.
         config = self.root / 'keys.conf'
@@ -2681,6 +2681,7 @@ with open('typed', 'wb', buffering=0) as log:
         profile.write_text('''schema = 1
 [bindings]
 "ctrl+b" = "leader"
+"ctrl+a" = "leader.alternate"
 "leader %" = "split.right"
 "leader l" = "pane.right"
 "leader j" = "pane.down"
@@ -2719,7 +2720,7 @@ with open('typed', 'wb', buffering=0) as record:
         sp.run([runtime.BIN / 'gentrix-qt-test', '--bindings', origin, right, below, second],
                cwd=self.root, env=env, timeout=35, check=True)
         self.assertEqual((self.root / 'typed').read_bytes(),
-                         bytes.fromhex('02 03 04 0b') + '日€𐐀pastezzz'.encode() + bytes.fromhex('02 00 21'))
+                         bytes.fromhex('02 03 04 0b') + '日€𐐀pastezzz'.encode() + bytes.fromhex('01 02 00 21'))
         self.assertEqual(self.cli('capture', right), 'r')
         self.assertEqual(self.cli('capture', below), 'b')
         self.assertEqual(self.cli('capture', second), 't')

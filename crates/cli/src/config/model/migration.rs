@@ -58,7 +58,8 @@ fn request(format: &str, sections: &BTreeSet<&str>) -> io::Result<String> {
                     "\n[bindings]\nQuoted chord = quoted action. At most 512 bindings including the leader \
                      and literal leader. Direct keys need ctrl, alt, meta, primary or F1–F24. Use + between \
                      modifiers and key. Avoid duplicate physical keys (primary includes ctrl+shift on Linux). \
-                     One direct leader, default ctrl+space. Use a space after leader for a second key. \
+                     One primary leader, default ctrl+space. For additional direct prefixes sharing all \
+                     commands use leader.alternate. Use a space after leader for a second key. \
                      Example: \"leader z\" = \"pane.zoom\". Reserve \"leader leader\" for \"leader.send\". \
                      Omit close or kill commands rather than guessing. Actions: ",
                 );

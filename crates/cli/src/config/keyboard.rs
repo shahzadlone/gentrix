@@ -89,6 +89,7 @@ fn implemented(action: &str) -> bool {
     matches!(
         action,
         "leader"
+            | "leader.alternate"
             | "leader.send"
             | "palette"
             | "settings.open"
@@ -176,7 +177,10 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
     if matches!(chord, "ctrl+b" | "ctrl+a") {
         notes.push("Common nested multiplexer prefix. Check the inner terminal's keymap.");
     }
-    if action == "leader"
+    if action == "leader.alternate" {
+        notes.push("Shares all leader commands. Repeat this same key to send it to the writer. Mixing leaders cancels.");
+    }
+    if matches!(action, "leader" | "leader.alternate")
         && (chord.contains("meta+")
             || chord
                 .rsplit('+')
@@ -197,7 +201,6 @@ pub(super) fn desktop(profile: &Resolved) -> Keyboard<'_> {
     let mut rules: Vec<Rule<'_>> =
         Vec::with_capacity(bindings.len() + DEFAULTS.len() + WINDOW.len());
     let mut claimed = BTreeMap::<_, usize>::new();
-    let mut prefix_index = None;
     let mut prefix_contexts = TERMINAL;
     let mut add = |source, action, origin, builtin| {
         let (after_leader, key) = match str::strip_prefix(source, "leader ") {
@@ -221,9 +224,7 @@ pub(super) fn desktop(profile: &Resolved) -> Keyboard<'_> {
         }
         let available = origin == "window" || implemented(action);
         let contexts = contexts(action, origin);
-        if action == "leader" {
-            prefix_index = Some(rules.len());
-        } else if after_leader && available && contexts.len() > prefix_contexts.len() {
+        if after_leader && available && contexts.len() > prefix_contexts.len() {
             prefix_contexts = contexts;
         }
         rules.push(Rule {
@@ -251,7 +252,11 @@ pub(super) fn desktop(profile: &Resolved) -> Keyboard<'_> {
             add(key, action, origin, Some(action));
         }
     }
-    rules[prefix_index.expect("validated leader")].contexts = prefix_contexts;
+    for rule in &mut rules {
+        if matches!(rule.action, "leader" | "leader.alternate") {
+            rule.contexts = prefix_contexts;
+        }
+    }
     Keyboard {
         leader,
         timeout_ms: 2200,

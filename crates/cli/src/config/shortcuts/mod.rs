@@ -64,6 +64,9 @@ impl Rows {
         }
         // Never opt into different lifecycle or navigation scopes by default.
         let review = match action {
+            "leader.alternate" => Some(
+                "Additional prefix · all leaders share the same commands. Check before including.",
+            ),
             "tab.close" => Some(keyboard::PARK_REVIEW),
             "pane.close" => Some(keyboard::REMOVE_REVIEW),
             "task.next" | "task.previous" => Some(keyboard::TASK_CYCLE),

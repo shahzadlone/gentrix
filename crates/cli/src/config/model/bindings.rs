@@ -140,7 +140,7 @@ impl Chord {
 
 #[rustfmt::skip]
 pub(in crate::config) const ACTIONS: &[&str] = &[
-    "leader", "leader.send", "palette",
+    "leader", "leader.alternate", "leader.send", "palette",
     "split.left", "split.right", "split.up", "split.down", "split.window",
     "resize.left", "resize.right", "resize.up", "resize.down",
     "pane.left", "pane.right", "pane.up", "pane.down", "pane.zoom", "pane.close",
@@ -247,6 +247,9 @@ pub(super) fn resolve(node: Option<&Node<'_>>, origins: &mut Origins) -> Result<
             if command == "leader" && (leaf || leader.replace(rules.len()).is_some()) {
                 return Err(at(key, "use only one direct chord as the leader"));
             }
+            if command == "leader.alternate" && leaf {
+                return Err(at(key, "use a direct chord for an alternate leader"));
+            }
             literal |= repeated;
             rules.push((key, leaf, chord, command));
         }
@@ -276,7 +279,12 @@ pub(super) fn resolve(node: Option<&Node<'_>>, origins: &mut Origins) -> Result<
     for &(key, leaf, ref chord, command) in &rules {
         let physical = chord.as_ref().unwrap_or(prefix);
         for modifiers in physical.physical() {
-            if !claimed.insert((leaf, modifiers, physical.key.as_str())) {
+            // Repeating any prefix is its literal escape. Reserve that leaf
+            // on every platform, independent of declaration order.
+            if !claimed.insert((leaf, modifiers, physical.key.as_str()))
+                || command == "leader.alternate"
+                    && !claimed.insert((true, modifiers, physical.key.as_str()))
+            {
                 return Err(at(
                     key,
                     "binding conflict: duplicate physical chord or shadowed leader",

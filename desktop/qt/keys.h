@@ -32,9 +32,10 @@ QString recordChord(const QKeyEvent &event, bool afterLeader, QString &reason);
 
 struct ShortcutTrace {
     QString title, detail;
-    bool leader = false;
+    int leader = 0;
 };
-ShortcutTrace traceShortcut(const QKeyEvent &event, const QJsonObject &keyboard, bool afterLeader);
+ShortcutTrace traceShortcut(const QKeyEvent &event, const QJsonObject &keyboard, int prefix);
+QStringList alternateLeaders(const QJsonObject &keyboard);
 
 // Positive positions are one-based; -1 is the final visible member.
 using TabBindings = QHash<int, QStringList>;
@@ -88,7 +89,7 @@ private:
     QStringList entries, inspectorEntries, deskEntries;
     QPointer<QWidget> composingChrome;
     quint64 heldKey = 0;
-    int timeout = 0, repeatCode = 0;
+    int timeout = 0, repeatCode = 0, primary = 0, prefixCode = 0;
     bool released = false, quoting = false;
     std::function<bool(const QString &)> invoke;
 };

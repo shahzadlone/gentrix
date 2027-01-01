@@ -16780,6 +16780,20 @@ private slots:
             QTest::keyClick(trial, Qt::Key_J, Qt::ControlModifier);
             QVERIFY(title->text().contains("terminal.find") && trace->text().contains("list_keys.search_next"));
             auto prefix = [&] { QTest::keyClick(trial, leader, Qt::ControlModifier); };
+            auto alternate = [&] { QTest::keyClick(trial, Qt::Key_A, Qt::ControlModifier); };
+            alternate();
+            QVERIFY(title->text().contains("leader.alternate"));
+            alternate();
+            QVERIFY(title->text().contains("Ctrl+A → Ctrl+A") && title->text().contains("leader.send"));
+            prefix();
+            alternate();
+            QVERIFY(title->text().contains("Unbound"));
+            alternate();
+            prefix();
+            QVERIFY(title->text().contains("Unbound"));
+            alternate();
+            QTest::keyClick(trial, Qt::Key_F);
+            QVERIFY(title->text().contains("Ctrl+A → F") && title->text().contains("tab.rename"));
             QTest::keyPress(trial, leader, Qt::ControlModifier);
             QTest::keyClick(trial, Qt::Key_Z);
             QVERIFY(title->text().contains("Release"));
@@ -16845,6 +16859,7 @@ private slots:
         QVERIFY(table->currentItem() && table->currentItem()->text(0) == "ctrl+y → f");
         QCOMPARE(table->currentItem()->text(1), "tab.rename");
         QVERIFY(detail->text().contains("Release ctrl+y first"));
+        QVERIFY(detail->text().contains("Also after: ctrl+a"));
         auto *safe = dialog->findChild<QCheckBox *>("safeKeys");
         safe->click();
         inspect(Qt::Key_Y, true);
@@ -16956,8 +16971,8 @@ private slots:
             commit.setCommitString(QString::fromUtf8("界e\u0301\U0001f642"));
             QApplication::sendEvent(screen, &commit);
             QTRY_VERIFY2(text().contains("draft:one界é\U0001f642"), qPrintable(text()));
-            // Each pair sends one literal Ctrl+B to the first tmux. Each
-            // tmux consumes two of those to send one to the layer below.
+            // Ctrl+B is the alternate leader, not the default Ctrl+Space.
+            // Each tmux consumes two prefixes to send one to the layer below.
             for (int i = 0; i < 3; ++i) prefix();
             leader();
             QTest::keyClick(screen, Qt::Key_V);
@@ -17140,7 +17155,21 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(hint->text(), normal, 3200);
         QTest::keyClicks(a, "z");
         QTRY_VERIFY(a->toPlainText().contains("7a7a7a"));
-        chord(a, Qt::Key_V);
+        const auto alternate = [&] { QTest::keyClick(a, Qt::Key_A, Qt::ControlModifier); };
+        QVERIFY(hint->toolTip().contains("Ctrl+B or Ctrl+A"));
+        leader(a);
+        alternate();
+        QVERIFY(!guide->isVisible() && hint->text().contains("Unbound"));
+        alternate();
+        leader(a);
+        QVERIFY(!guide->isVisible() && hint->text().contains("Unbound"));
+        alternate();
+        QVERIFY(hint->text().contains("Leader Ctrl+A") && guide->text().contains("Repeat leader"));
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".alternate-leader.png", "PNG"));
+        alternate();
+        QTRY_VERIFY(a->toPlainText().contains("7a7a7a01"));
+        alternate();
+        QTest::keyClick(a, Qt::Key_V);
         QVERIFY(hint->accessibleDescription().contains("Send one key"));
         right->setFocus();
         a->setFocus();
