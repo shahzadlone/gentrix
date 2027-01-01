@@ -723,6 +723,8 @@ public:
         preview->setMaximumHeight(160);
         preview->setPlainText("Looking up local tasks…");
         diagram->setObjectName("searchMap");
+        diagram->setAlignment(Qt::AlignCenter);
+        diagram->hide();
         panel->addWidget(diagram);
         panel->addWidget(preview, 1);
         history->setObjectName("searchHistory");
@@ -1214,10 +1216,10 @@ private:
         rows->setColumnHidden(7, !needsSample());
         rows->setAccessibleName(grouped ? "Tabs across spaces" : selection.kind == SearchFilter::Recent ?
                                 "Recent tasks in this window" : "Task destinations");
-        query->setToolTip(checkingBranches() ? "Match a branch name · name: for an ID-shaped branch · task: for a task ID prefix" :
-                          processes ? "Match an executable or PID, not a task address." :
-                          "Match words in any order · label: exact purpose · name: names and paths only\n"
-                          "ID prefixes: task:  pane:  run:  tab:  space:  project:");
+        query->setToolTip(processes ? QString("Match an executable or PID, not a task address.") :
+                          (checkingBranches() ? QString("Match a branch name · name: for an ID-shaped branch") :
+                           QString("Match words in any order · label: exact purpose · name: names and paths only")) +
+                          "\nID prefixes: task:  pane:  run:  tab:  space:  project:");
         query->setPlaceholderText(checkingBranches() ? "Branch name or task address" :
                                   processes ? "Executable name or exact PID" : grouped ? "Tab, pane, space, project path or ID" :
                                   "Purpose, tab name, reported title, space, project path or ID");
@@ -1403,7 +1405,8 @@ private:
         const bool selected = item && !item->isHidden() && item->isSelected() && !choosePane;
         const bool chosen = selected || choosePane;
         query->setAccessibleDescription(chosen ? static_cast<Destination *>(item)->position() + " · Down to review" :
-            !loaded ? "No destination available" : "No destination selected");
+            !loaded ? QString("No destination available") : ambiguity.isEmpty() ? QString("No destination selected") :
+            "No destination selected · " + ambiguity);
         pane->setAccessibleDescription(choosePane ? "No matching pane selected" : !pane->count() ? QString() :
             QString("Pane %1 of %2 · ").arg(pane->currentIndex() + 1).arg(pane->count()) +
                 pane->currentData(Qt::AccessibleDescriptionRole).toString());
@@ -1420,6 +1423,7 @@ private:
                 : checkingBranches() ? "No matching branch in the checked projects."
                 : kind->currentIndex() == SearchFilter::Recent ? "No matching recent tasks in this window."
                 : kind->currentIndex() == SearchFilter::Tabs ? "No matching local tabs." : "No matching local tasks or spaces.");
+            diagram->hide();
             diagram->clear();
             if (!item && loaded) missingTask();
         }
@@ -1445,6 +1449,7 @@ private:
         tabId->setEnabled(!current.tab.isEmpty());
         copy->setEnabled(!current.space.isEmpty());
         if (current.tab.isEmpty()) {
+            diagram->hide();
             diagram->clear();
             preview->setPlainText("Local · " + QSysInfo::machineHostName() + " / " + item->text(1) +
                                   "\nSpace: " + current.space + "\nEmpty space · No open or parked tabs.");
@@ -1455,6 +1460,7 @@ private:
         current.revision = tab["revision"].toString();
         const auto icon = map(tab, current.pane());
         diagram->setPixmap(icon.pixmap(144, 88));
+        diagram->show();
         QString text = "Local · " + QSysInfo::machineHostName() + " / " + item->text(1) + " / " + r["purpose"].toString("Terminal")
             + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
         if (kind->currentIndex() == SearchFilter::Processes)

@@ -133,7 +133,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix pressure --alerts [--after REV] --instance BOOT KEEPER  (wait only for warning changes)\n\
   gentrix retention PANE [--actions] [--target JSON] | cache [--instance BOOT KEEPER]\n\
   gentrix release-cache PANE CACHED_FRAME EVICTIONS --target JSON  (encoded viewport only)\n\
-  gentrix search [QUERY|task:PREFIX|label:TEXT|name:TEXT] [--instance BOOT KEEPER]\n\
+  gentrix search [QUERY] [--instance BOOT KEEPER]\n\
+      search and browse: words, label:TEXT (exact purpose), name:TEXT (names and paths), or an ID prefix:\n\
+      task:PREFIX | pane:PREFIX | run:PREFIX | tab:PREFIX | space:PREFIX | project:PREFIX\n\
   gentrix processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix search-blocked SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix search-branches [--branch TEXT] [--space ID] [--layout REV] [--instance BOOT KEEPER]\n\

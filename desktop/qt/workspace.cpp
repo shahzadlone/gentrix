@@ -1153,6 +1153,18 @@ public:
                 painter.drawLine(center + QPointF(0, 3), center + QPointF(5, 3));
             }
         }
+        // A deep or highly uneven split can be smaller than the gutter.
+        // Mark the selected cell last, without distorting the layout or
+        // letting a neighboring fill cover the marker in hash order.
+        if (!highlight.isEmpty() && proposed.isEmpty()) {
+            const auto cell = cells.constFind(highlight);
+            if (cell != cells.cend() && (cell->width() < 6 || cell->height() < 6)) {
+                painter.setPen(QPen(colors.base().color(), 1));
+                painter.setBrush(colors.link());
+                painter.drawEllipse(cell->center(), 5, 5);
+                painter.setBrush(Qt::NoBrush);
+            }
+        }
         if (outline.width() > 4 && outline.height() > 4) {
             painter.setPen(QPen(colors.linkVisited().color(), 2));
             painter.drawRect(outline.adjusted(1, 1, -1, -1));

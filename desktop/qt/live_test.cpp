@@ -2920,9 +2920,22 @@ private slots:
         auto *preview = scope->findChild<QPlainTextEdit *>("searchPreview");
         QTRY_VERIFY(preview->toPlainText().contains("6 destinations"));
         QVERIFY(first->isChecked() && !scope->findChild<QPushButton *>("searchJump")->isEnabled());
+        auto *map = scope->findChild<QLabel *>("searchMap");
+        QVERIFY(!map->isVisible());
         QTest::keyClick(query, Qt::Key_Down);
         QTRY_VERIFY(preview->toPlainText().contains(panes[2]));
+        QTRY_VERIFY(map->isVisible() && map->width() >= map->pixmap().deviceIndependentSize().width());
+        const auto image = map->pixmap().toImage();
+        QVERIFY(!image.isNull());
+        const auto marked = map->palette().link().color();
+        int span = 0;
+        for (int x = 0; x < image.width(); ++x)
+            if (image.pixelColor(x, image.height() / 2) == marked) ++span;
+        QVERIFY(span >= 4);
         if (!capture.isEmpty()) QVERIFY(scope->grab().save(capture + ".tab-panes.png", "PNG"));
+        scope->resize(480, scope->height());
+        QTRY_VERIFY(map->width() >= image.deviceIndependentSize().width() && preview->width() > 100);
+        QVERIFY(!map->geometry().intersects(preview->geometry()));
         QTest::keyClick(scope, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));

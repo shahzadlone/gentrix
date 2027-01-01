@@ -319,7 +319,7 @@ def group_journey(screen, desk, bus, source, right, bottom):
     focus_window(screen, 'Search · Local')
     query = focused('Search local tasks and spaces')
     assert read_node(bus, query).text == 'tab:' + description.split(' · ID ')[-1]
-    wait_for(lambda: any(n.showing and '3 destinations' in (n.text or '') for n in scan(bus)[0].values()), 'no implicit split')
+    wait_for(lambda: '3 destinations' in prop(read_node(bus, query).obj, 'Accessible', 'Description'), 'no implicit split')
     type_keys(screen, ['Escape'])
     desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
     screen.conn.sync()
@@ -558,7 +558,8 @@ def search_journey(screen, desk, bus, events, binary, source, locations, destina
     wait_for(lambda: read_node(bus, query).focused, 'return to search field')
     type_keys(screen, ['Control_L+a', *'label', 'Shift_L+semicolon', 'Shift_L+t', *'win'])
     wait_for(lambda: read_node(bus, query).text == 'label:Twin' and
-             'No destination selected' in prop(read_node(bus, query).obj, 'Accessible', 'Description'), 'explicit choice required')
+             'No destination selected · Ambiguous purpose · 2 matches' in
+             prop(read_node(bus, query).obj, 'Accessible', 'Description'), 'explicit choice required')
     choose('Down', 1)
     tree = choose('End', 2)
     capture_desktop(screen, '.search.png')
