@@ -788,6 +788,8 @@ Use the branch and tray buttons below **Agents** to switch views in this window.
 
 Choose **Settings → Tabs → Agents view** to review and save the default. Or stage `gentrix config tab-display agents=inbox < draft.toml` (or `agents=nested_sub_agents`). Reloading a valid profile restores its default without changing which sessions are pinned.
 
+**Local readiness** and `gentrix config show` report the profile’s Agents default and the question policy that would apply after starting delivery. These aren’t live status checks. If grouped alerts exclude questions, the badge stays available but no question summaries appear.
+
 **Back**, **Forward** and **Last task** restore the Agents view, fold, filter and reading position for a saved visit. The focused pin can be different from the first visible row. A removed pin stays removed; pinning the same session again doesn’t restore the old choice. Counts always come from the current delivery check. Returning never starts checks or overrides a newer profile.
 
 With **Question Inbox → Delivery** running, the next check also shows **Needs you** under Agents. This counts active questions matching pins, not all sessions in the desk badge. Filter to those pins, or fold Agents and keep the waiting count. Open a pin and choose **Needs you** to recheck just its counted revisions. **Open questions** still checks the whole session. If delivery loses coverage, the filter pauses and all pins stay reachable. Stopping delivery removes the counts, not the pins.

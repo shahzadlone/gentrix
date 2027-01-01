@@ -1593,6 +1593,9 @@ class RuntimeConfig(LocalDesk):
         self.cli('open', '--', '/bin/cat')
         self.assertNotIn('questionDelivery', json.loads(self.cli('tabs')))
         self.assertNotIn('questionDelivery', json.loads(self.cli('config', 'desktop')))
+        readiness = ' '.join(json.loads(self.cli('config', 'show'))['readiness'])
+        self.assertIn('Agents default: Nested sub-agents', readiness)
+        self.assertIn('badge only. No grouped summaries', readiness)
         self.assertEqual(json.loads(self.cli('desk', '--workspace-ui'))['questionDelivery'],
                          dict(grouped=False, quietHours=None, coalesceMs=800))
         path = self.root / '.config/gentrix/gentrix.toml'
@@ -1600,6 +1603,11 @@ class RuntimeConfig(LocalDesk):
         for notify, grouped in (('failure', False), ('question', True)):
             path.write_text('schema=1\n[navigation]\nalerts="grouped"\n[attention]\nquiet_hours="22:00-07:30"\n'
                             f'coalesce_ms=0\nnotify=["{notify}"]\n')
+            readiness = ' '.join(json.loads(self.cli('config', 'show'))['readiness'])
+            self.assertIn('Saving does not start checks', readiness)
+            self.assertEqual('grouped summaries after 0 ms' in readiness, grouped)
+            self.assertEqual('Questions are excluded' in readiness, not grouped)
+            self.assertEqual('22:00-07:30' in readiness, grouped)
             for command in [('config', 'desktop', '--local-font'), ('tabs', '--workspace-ui')]:
                 self.assertEqual(json.loads(self.cli(*command))['questionDelivery'],
                                  dict(grouped=grouped, quietHours='22:00-07:30', coalesceMs=0))

@@ -4161,6 +4161,10 @@ private slots:
         QTRY_VERIFY(apply->isEnabled() && edit->isEnabled());
         QVERIFY(draft->toPlainText().contains("coalesce_ms = 1250 # unsaved"));
         QVERIFY(draft->toPlainText().contains("23:15-06:30"));
+        auto *readiness = settings->findChild<QPlainTextEdit *>("profileReadiness");
+        QVERIFY(readiness->toPlainText().contains("grouped summaries after 1250 ms, local quiet hours: 23:15-06:30"));
+        QVERIFY(!holdClient(qApp, "gents"));
+        if (!capture.isEmpty()) QVERIFY(settings->grab().save(capture + ".delivery-readiness.png", "PNG"));
         QFile file(".config/gentrix/gentrix.toml");
         QVERIFY(file.open(QIODevice::ReadOnly));
         QVERIFY(!file.readAll().contains("grouped"));
@@ -4174,6 +4178,8 @@ private slots:
         QTRY_COMPARE(modal(), settings);
         QTRY_VERIFY(apply->isEnabled());
         QVERIFY(!draft->toPlainText().contains("quiet_hours"));
+        QVERIFY(readiness->toPlainText().contains("local quiet hours: off"));
+        QVERIFY(!readiness->toPlainText().contains("23:15-06:30"));
         apply->click();
         QTRY_VERIFY(edit->isEnabled() && !apply->isEnabled());
         QTest::keyClick(settings, Qt::Key_Escape);
@@ -4594,6 +4600,9 @@ private slots:
         QTRY_VERIFY(apply->isEnabled());
         QVERIFY(draft->toPlainText().contains("633 # unsaved"));
         QVERIFY(strip->isHidden());
+        auto *readiness = settings->findChild<QPlainTextEdit *>("profileReadiness");
+        QVERIFY(readiness->toPlainText().contains("Agents default: Inbox"));
+        QCOMPARE(rail->view(), "nested_sub_agents");
         apply->click();
         QTRY_VERIFY(strip->isVisible() && strip->width() == 224);
         QCOMPARE(rail->view(), "inbox");

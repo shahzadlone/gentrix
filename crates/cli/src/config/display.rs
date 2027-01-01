@@ -431,7 +431,7 @@ pub(super) fn alerts(args: &[String]) -> io::Result<()> {
         source,
         settings: serde_json::json!({"delivery":{
             "alerts":profile.intent["navigation"]["alerts"],
-            "questions":if attention["notify"].as_array().unwrap().iter().any(|r| r == "question") { "on" } else { "off" },
+            "questions":if super::model::includes_questions(&profile.intent) { "on" } else { "off" },
             "coalesce_ms":attention["coalesce_ms"],
             "quiet_hours":attention["quiet_hours"].as_str().unwrap_or("off")
         }}),

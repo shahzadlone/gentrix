@@ -141,7 +141,7 @@ fn desktop(resolved: &Resolved, local_font: bool) -> Value {
         data["tabDisplay"]["agents"] = navigation["agents"].clone();
         let attention = &resolved.intent["attention"];
         data["questionDelivery"] = serde_json::json!({
-            "grouped":navigation["alerts"] == "grouped" && attention["notify"].as_array().is_some_and(|routes| routes.iter().any(|route| route == "question")),
+            "grouped":model::grouped_questions(&resolved.intent),
             "quietHours":attention["quiet_hours"], "coalesceMs":attention["coalesce_ms"]
         });
     }

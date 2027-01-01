@@ -526,6 +526,18 @@ fn list(node: &Node<'_>, path: &str, limit: usize, valid: impl Fn(&str) -> bool)
     Ok(Value::Array(output))
 }
 
+pub(super) fn includes_questions(intent: &Value) -> bool {
+    intent["attention"]["notify"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|route| route == "question")
+}
+
+pub(super) fn grouped_questions(intent: &Value) -> bool {
+    intent["navigation"]["alerts"] == "grouped" && includes_questions(intent)
+}
+
 fn readiness(intent: &Value) -> Vec<String> {
     use super::NewSpace;
     let workspace = &intent["workspace"];
@@ -544,13 +556,34 @@ fn readiness(intent: &Value) -> Vec<String> {
             workspace["startup"]
         ));
     }
+    notes.push(if intent["navigation"]["agents"] == "inbox" {
+        "Agents default: Inbox. Pins with active questions come first after a delivery check."
+            .into()
+    } else {
+        "Agents default: Nested sub-agents. Pins stay in window order; the current Gents adapter reports no parent sessions.".into()
+    });
+    let attention = &intent["attention"];
+    let policy = if grouped_questions(intent) {
+        let quiet = attention["quiet_hours"].as_str().unwrap_or("off");
+        format!(
+            "grouped summaries after {} ms, local quiet hours: {quiet}.",
+            attention["coalesce_ms"]
+        )
+    } else if intent["navigation"]["alerts"] == "grouped" {
+        "badge only. Questions are excluded from grouped summaries.".into()
+    } else {
+        "badge only. No grouped summaries.".into()
+    };
+    notes.push(format!(
+        "Question delivery after Start in the desktop Inbox: {policy} Saving does not start checks."
+    ));
     let appearance = &intent["appearance"];
     notes.extend([
         format!("Terminal font {} at {} px. Check the local face and glyph fallback in Appearance → Type. Desktop sizes adapt to 8–64 px.",
             appearance["font"], appearance["size"]),
         "The desktop uses the chosen palette, panel finish, scene, motion and row density. Leading view is unavailable.".into(),
         "Bay defaults and the empty Bay timer are unavailable.".into(),
-        "Question delivery uses alerts, quiet hours and grouping only after Start in the desktop Inbox. Approval and failure alerts, agent views, order, pins and empty-space visibility are unavailable.".into(),
+        "Approval and failure alerts, profile grouping and sort order, route pins and empty-space visibility are unavailable.".into(),
         "Desktop terminal bindings use Ctrl+Shift for Primary. Review system, input method and nested terminal conflicts. Unavailable actions send no input.".into(),
     ]);
     if intent.get("layout").is_some() {
