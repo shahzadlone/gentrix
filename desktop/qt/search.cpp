@@ -1,3 +1,4 @@
+#include "announce.h"
 #include "boot_clock.h"
 #include "colors.h"
 #include "search.h"
@@ -120,6 +121,34 @@ public:
         if (!fixed.isEmpty()) return "Tab · " + fixed;
         return reported.isEmpty() ? QString() : "App · " + reported;
     }
+
+    QString address() const
+    {
+        return "task:" + record["task"].toString() + " · Pane " + record["target"].toObject()["pane"].toString();
+    }
+
+    QString position() const
+    {
+        return QString("Result %1 of %2").arg(number).arg(total);
+    }
+
+    // Built on demand: filtering, sorting and grouping can each change the
+    // visible rank. A tab header never identifies its first child as chosen.
+    QVariant data(int column, int role) const override
+    {
+        if (role != Qt::AccessibleDescriptionRole || column != 0)
+            return QTreeWidgetItem::data(column, role);
+        if (!number || isHidden()) return {};
+        auto info = position() + " · Local · " + text(1) + " · " + text(4) + " · Space " + record["space"].toString();
+        if (record["task"].isString()) {
+            info += " · Tab " + record["tab"].toString();
+            if (members.isEmpty()) info += " · " + address();
+            else info += QString(" · Matching panes: %1").arg(members.size());
+        }
+        return info;
+    }
+
+    int number = 0, total = 0;
 
     QString paneLabel() const
     {
@@ -303,9 +332,12 @@ public:
             words = scope.query.simplified().split(' ', Qt::SkipEmptyParts);
         const QSignalBlocker blocker(this);
         Destination *match = nullptr;
+        int matches = 0;
         for (int i = 0; i < topLevelItemCount(); ++i) {
             auto *entry = static_cast<Destination *>(topLevelItem(i));
+            entry->number = 0;
             entry->filter(scope, by, words);
+            if (!entry->isHidden()) ++matches;
             const auto &r = entry->record;
             if (origin && !entry->isHidden() && r["space"] == origin->space && r["tab"].toString() == origin->tab &&
                 r["task"].toString() == origin->task && r["target"].toObject() == origin->target)
@@ -319,12 +351,24 @@ public:
                 if (entry->isHidden()) continue;
                 auto *&head = groups[entry->record["tab"].toString()];
                 if (!head) head = entry;
-                else entry->setHidden(true);
+                else {
+                    entry->setHidden(true);
+                    --matches;
+                }
                 head->members.append(entry);
                 if (match == entry) match = head;
             }
             for (auto *head : std::as_const(groups)) head->showTab();
         }
+        for (int i = 0, number = 0; number < matches && i < topLevelItemCount(); ++i) {
+            auto *entry = static_cast<Destination *>(topLevelItem(i));
+            if (entry->isHidden()) continue;
+            entry->number = ++number;
+            entry->total = matches;
+        }
+        // Qt's accessible tree uses the laid-out row order. Finish pending
+        // hides and moves before a selection event exposes the new ranks.
+        executeDelayedItemsLayout();
         // A branch is neither a project nor a task identity. The same
         // label can describe unrelated roots and many panes in one root.
         auto *first = topLevelItem(0);
@@ -679,6 +723,7 @@ public:
         activation.bind(history, [this] { inspectHistory(); });
         box->addLayout(panel);
         auto *actions = new QHBoxLayout;
+        guide->setObjectName("searchGuide");
         guide->setWordWrap(true);
         actions->addWidget(guide, 1);
         resources->setObjectName("searchResources");
@@ -741,9 +786,13 @@ public:
         actions->addWidget(history);
         box->addLayout(actions);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        installListKeys(query, rows, keys);
         query->installEventFilter(this);
         rows->installEventFilter(this);
-        installListKeys(query, rows, keys);
+        rows->viewport()->installEventFilter(this);
+        connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+            if (offscreen()) activation.cancel();
+        });
         connect(query, &QLineEdit::textChanged, this, [this] {
             blurredRange.reset();
             filterRows();
@@ -878,15 +927,38 @@ private:
         });
     }
 
+    bool offscreen() const
+    {
+        const auto *item = rows->currentItem();
+        if (!item || !item->isSelected() || item->isHidden()) return false;
+        const auto rect = rows->visualItemRect(item);
+        return rect.isEmpty() || !rows->viewport()->rect().contains(rect.center());
+    }
+
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (object != query && object != rows) {
+            if (event->type() == QEvent::Resize && offscreen()) activation.cancel();
+            return false;
+        }
         // A click on Jump or Down into results can clear the line edit's
         // selection before the visit is accepted. Keep its direction too.
         if (object == query) {
             if (event->type() == QEvent::FocusOut) blurredRange = queryRange();
             if (event->type() == QEvent::FocusIn) blurredRange.reset();
         }
-        if (activation.filter(object, event)) return true;
+        if (activation.filter(object, event)) {
+            // A return ticket can deliberately put the reading anchor far
+            // from the selected row. Reveal it without committing that key.
+            if (event->type() == QEvent::KeyPress && !static_cast<QKeyEvent *>(event)->isAutoRepeat() &&
+                go->isEnabled() && offscreen()) {
+                activation.cancel();
+                rows->scrollToItem(rows->currentItem(), QAbstractItemView::PositionAtCenter);
+                guide->setText("Selection shown · Check the preview and press Enter again to jump.");
+                announce(guide, guide->text());
+            }
+            return true;
+        }
         if (activation.composing() || event->type() != QEvent::KeyPress) return false;
         const auto *key = static_cast<QKeyEvent *>(event);
         if (layoutCommit(*key)) return false;
@@ -894,10 +966,12 @@ private:
             if (!key->isAutoRepeat()) refresh->click();
             return true;
         }
-        if (object == query && key->key() == Qt::Key_Down && !key->modifiers() && !rows->currentItem()) {
-            auto *first = rows->topLevelItem(0);
-            if (first && !first->isHidden()) {
-                rows->setCurrentItem(first);
+        if (object == query && key->key() == Qt::Key_Down && !key->modifiers()) {
+            auto *item = rows->currentItem() ? rows->currentItem() : rows->topLevelItem(0);
+            if (item && !item->isHidden()) {
+                if (!item->isSelected())
+                    rows->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                rows->scrollToItem(item);
                 rows->setFocus();
                 return true;
             }
@@ -1204,8 +1278,12 @@ private:
         selectRow();
         if (restore) {
             returning->top.restore(rows);
-            if (!returning->selected.space.isEmpty() && !rows->currentItem() && rows->topLevelItem(0) && !rows->topLevelItem(0)->isHidden())
-                preview->setPlainText("Previous destination no longer matches. Press Down or select a result to preview it.");
+            if (!returning->selected.space.isEmpty() && !rows->currentItem()) {
+                const bool alternatives = rows->topLevelItem(0) && !rows->topLevelItem(0)->isHidden();
+                if (alternatives) preview->setPlainText("Previous destination no longer matches. Press Down or select a result to preview it.");
+                guide->setText("Previous destination unavailable · No replacement selected.");
+                if (QApplication::activeModalWidget() == this) announce(guide, guide->text());
+            }
             returning.reset();
         }
     }
@@ -1302,8 +1380,10 @@ private:
         pane->clear();
         const auto *item = static_cast<Destination *>(rows->currentItem());
         if (item && item->isSelected() && !item->isHidden() && item->members.size() > 1) {
-            for (const auto *entry : item->members)
+            for (const auto *entry : item->members) {
                 pane->addItem("Pane · " + entry->paneLabel(), entry->record["task"].toString());
+                pane->setItemData(pane->count() - 1, entry->address(), Qt::AccessibleDescriptionRole);
+            }
             if (returning) pane->setCurrentIndex(pane->findData(returning->selected.task));
             else pane->setCurrentIndex(ambiguity.isEmpty() ? 0 : -1);
         }
@@ -1334,6 +1414,12 @@ private:
         auto *item = rows->currentItem();
         const bool choosePane = pane->count() && pane->currentIndex() < 0;
         const bool selected = item && !item->isHidden() && item->isSelected() && !choosePane;
+        const bool chosen = selected || choosePane;
+        query->setAccessibleDescription(chosen ? static_cast<Destination *>(item)->position() + " · Down to review" :
+            !loaded ? "No destination available" : "No destination selected");
+        pane->setAccessibleDescription(choosePane ? "No matching pane selected" : !pane->count() ? QString() :
+            QString("Pane %1 of %2 · ").arg(pane->currentIndex() + 1).arg(pane->count()) +
+                pane->currentData(Qt::AccessibleDescriptionRole).toString());
         if (!selected) {
             current = {};
             preview->setPlainText(choosePane ? "This tab has several matching tasks. Choose a matching pane to preview it."
