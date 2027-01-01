@@ -506,7 +506,7 @@ private:
             text += "\nSpace " + ticket.space + " · Layout revision " + scope["layoutRevision"].toString();
         if (!ticket.space.isEmpty() && ticket.task.isEmpty()) {
             text += "\nNo open tabs in this space.";
-            if (!example.isEmpty() && name != "space.list")
+            if (!example.isEmpty() && !read["scope"].toObject().contains("space"))
                 text += " This example is host-wide, not limited to this space.";
         }
         if (!ticket.task.isEmpty()) {

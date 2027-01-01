@@ -13,6 +13,8 @@ from runtime import BIN, LocalDesk, OP, stop
 
 
 class Events(LocalDesk):
+    gents_reads = {'gents.adapter': 'adapter', 'gents.runtime': 'runtime', 'gents.read': 'list', 'gents.inbox': 'inbox'}
+
     def connect(self, required, optional=()):
         stream = socket.socket(socket.AF_UNIX)
         self.addCleanup(stream.close)
@@ -201,8 +203,7 @@ class Events(LocalDesk):
                 self.assertEqual(tuple(command[-3:]), guard)
                 self.cli(*command[:-1], '7'*32, failure='Stale')
             if command[0] == 'gents':
-                verbs = {'gents.adapter': 'adapter', 'gents.runtime': 'runtime', 'gents.read': 'list', 'gents.inbox': 'inbox'}
-                self.assertEqual(command[1:], [verbs[name], *guard])
+                self.assertEqual(command[1:], [self.gents_reads[name], *guard])
                 self.assertEqual(json.loads(self.cli(*command, failure='NotConfigured')), {'refused': 'not_configured'})
                 continue
             result = self.cli(*command)
@@ -332,6 +333,13 @@ class Events(LocalDesk):
         other = self.cli('space-new', 'Elsewhere')
         space = requests['space']['space.list']
         self.cli('observe', data=json.dumps(space).encode(), failure='Stale')
+        processes = requests['space']['run.processes']
+        self.cli('observe', data=json.dumps(processes).encode(), failure='Stale')
+        self.cli('observe', data=json.dumps(dict(processes, scope=dict(host=owner))).encode(), failure='Unsupported')
+        for request in (space, requests['task']['run.processes'], requests['host']['storage.stage']):
+            self.cli('observe', data=json.dumps(dict(request, state='open')).encode(), failure='Invalid')
+        for state in ('ended', '', 'Open', None, False, '--instance'):
+            self.cli('observe', data=json.dumps(dict(processes, state=state)).encode(), failure='Invalid')
         layout = json.loads(self.cli('tabs'))['layout']
         self.cli('move', address['tab'], '1', address['space'], other, layout['revision'])
         moved = json.loads(self.cli('observe', data=json.dumps(task).encode()))
@@ -741,7 +749,24 @@ os.write(1, b'\r\nclosed')
             sample = json.loads(self.cli(*args, 'space:' + space, *instance))
             expected = dict(space=space, layoutRevision=layout['revision'], empty=empty)
             example = sample['examples'].pop('space.list')
+            jobs = sample['examples'].pop('run.processes')
             self.assertEqual(sample, dict(desk, scope=expected))
+            self.assertEqual(jobs['request']['scope'], example['request']['scope'])
+            command = shlex.split(jobs['command'])
+            self.assertEqual(command, ['gentrix', 'processes', '--space', space, '--layout', layout['revision'], *guard])
+            direct = json.loads(self.cli(*command[1:]))
+            for state in (None, 'open', 'parked'):
+                request = dict(jobs['request'], state=state) if state else jobs['request']
+                result = json.loads(self.cli('observe', data=json.dumps(request).encode()))
+                self.assertEqual((result['space'], result['state'], result['revision']), (space, state, layout['revision']))
+                wanted = [t for t in layout['tabs'] if t.get('space', home) == space and
+                          (not state or (t['hold'] is not None) == (state == 'parked'))]
+                count = sum(1 + len(t['splits']) for t in wanted)
+                self.assertEqual((result['eligible'], result['scanned'], result['observed']), (count, count, count))
+                self.assertEqual({r['tab'] for r in result['results']}, {t['id'] for t in wanted})
+                self.assertNotIn('secret', json.dumps(result))
+                if state is None:
+                    self.assertEqual([r['target'] for r in result['results']], [r['target'] for r in direct['results']])
             scoped = shlex.split(example['command'])
             self.assertEqual(scoped, ['gentrix', 'spaces', '--explain', space, '--layout', layout['revision'], *guard])
             counts = dict(instance=owner, revision=layout['revision'], space=space, open=int(not empty), parked=parked, ended=0)
@@ -751,8 +776,7 @@ os.write(1, b'\r\nclosed')
                 program, command, *options = shlex.split(example['command'])
                 self.assertEqual(program, 'gentrix')
                 if command == 'gents':
-                    self.assertIn(options[0], ('runtime', 'list', 'inbox'))
-                    self.assertEqual(tuple(options[1:]), guard)
+                    self.assertEqual(options, [self.gents_reads[name], *guard])
                     continue
                 self.assertIn(command, ['describe', 'health', 'storage', 'journal', 'footprint', 'cache', 'pending',
                                         'projects', 'temporary', 'events', 'resources', 'memory', 'pressure', 'build-gate'])

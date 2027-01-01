@@ -292,6 +292,7 @@ pub(super) fn example(method: &str, context: &Scope) -> Option<Example> {
             version: VERSION,
             capability: preview.method(),
             scope,
+            state: None,
             page: None,
             wait: None,
             preview: Some(preview),

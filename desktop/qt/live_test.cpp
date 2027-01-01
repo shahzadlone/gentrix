@@ -12392,6 +12392,16 @@ private slots:
             dialog->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(dialog));
             if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".methods-empty.png", "PNG"));
+            query->setText("run.processes");
+            QVERIFY(request->isEnabled() && copy->isEnabled() && scopeNote->text().contains("Space at this revision"));
+            QVERIFY(details->toPlainText().contains("open and parked") && !details->toPlainText().contains("host-wide"));
+            QVERIFY(!details->toPlainText().contains(panes[1]));
+            copy->click();
+            const auto processSample = QApplication::clipboard()->text();
+            request->click();
+            const auto processRead = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
+            QCOMPARE(processRead["capability"].toString(), "run.processes");
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".methods-processes.png", "PNG"));
             query->setText("space.list");
             QVERIFY(copy->isEnabled() && details->toPlainText().contains("Only this space"));
             QVERIFY(!details->toPlainText().contains("host-wide"));
@@ -12402,6 +12412,8 @@ private slots:
             request->click();
             const auto pinned = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
             QCOMPARE(pinned["capability"].toString(), "space.list");
+            QCOMPARE(processRead["scope"], pinned["scope"]);
+            QCOMPARE(processSample, QString(sample).replace("spaces --explain", "processes --space"));
             const auto space = pinned["scope"].toObject()["space"].toObject();
             QCOMPARE(space["instance"].toObject(), owner);
             QCOMPARE(space["id"].toString(), panes[2]);

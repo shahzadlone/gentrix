@@ -168,6 +168,7 @@ pub(super) fn example(method: &str, context: &Scope) -> Option<Example> {
             version: VERSION,
             capability,
             scope,
+            state: None,
             page: None,
             wait: Some(wait),
             preview: None,
