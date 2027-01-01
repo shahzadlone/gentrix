@@ -465,7 +465,7 @@ private:
         auto *tab = dynamic_cast<TabButton *>(object);
         if (!tab)
             return QScrollArea::eventFilter(object, event);
-        if (activation.filter(tab, pressed || middle ? nullptr : tab, event)) {
+        if (activation.filter(tab, pressed || middle ? nullptr : tab, event, tab->previewPanes)) {
             if (activation.armed() && revealFocused(tab)) activation.cancel();
             return true;
         }

@@ -19,7 +19,9 @@ public:
     {
         setObjectName("moreTabsList");
         setAccessibleName("More tabs");
-        setAccessibleDescription(strip->accessibleDescription() + ". Ctrl+C copies the tab ID. Release Enter or Space to open the highlighted tab. Escape returns.");
+        const auto preview = static_cast<TabButton *>(highlight)->previewPanes ? QString(" J previews panes without switching.") : QString();
+        setAccessibleDescription(strip->accessibleDescription() + ". Ctrl+C copies the tab ID." + preview +
+                                 " Release Enter or Space to open the highlighted tab. Escape returns.");
         deskStyle(this, "QListWidget { border: 1px solid palette(link); background: palette(window); }"
                       "QListWidget::item { padding: 6px; } QListWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }"
                       "QListWidget::item:disabled { color: palette(shadow); }");
@@ -104,7 +106,7 @@ protected:
             auto *item = currentItem();
             if (item && item->isSelected() && !item->isHidden()) choice = target(item);
         }
-        if (activation.filter(this, choice, event)) {
+        if (activation.filter(this, choice, event, choice ? choice->previewPanes : nullptr)) {
             if (activation.armed() && revealFocusedRow(this)) cancel();
             return true;
         }

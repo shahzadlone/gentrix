@@ -315,6 +315,15 @@ def group_journey(screen, desk, bus, source, right, bottom):
                                  n.name.startswith('Terminal · ')), None), 'named map without a painted label')
     description = prop(tab.obj, 'Accessible', 'Description')
     assert description.startswith('Tab 1 of 1') and source in description and tab.name[-6:] in description, description
+    type_keys(screen, ['j'])
+    focus_window(screen, 'Search · Local')
+    query = focused('Search local tasks and spaces')
+    assert read_node(bus, query).text == 'tab:' + description.split(' · ID ')[-1]
+    wait_for(lambda: any(n.showing and '3 destinations' in (n.text or '') for n in scan(bus)[0].values()), 'no implicit split')
+    type_keys(screen, ['Escape'])
+    desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+    screen.conn.sync()
+    focused(tab.name)
     type_keys(screen, ['Shift_L+r'])
     focus_window(screen, 'Set divider share')
     share = focused('Left share')

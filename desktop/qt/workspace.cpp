@@ -1582,7 +1582,7 @@ private:
         sharePair->setEnabled(balance->isEnabled());
         emphasize->setEnabled(balance->isEnabled() && !floating);
         undoSizes->setEnabled(!priorSizes.isEmpty() && !single());
-        const auto tip = "Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename" +
+        const auto tip = "Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename · J to preview panes" +
                          "\nN minimizes one pane · Shift+N minimizes all · U restores all" +
                          (!readOnly ? QString("\nT moves a pane to another tab") : QString()) +
                          "\nF floats or docks · Shift+F moves a float" +
@@ -2032,20 +2032,8 @@ public:
             inspectEarlierLayouts(earlier->window(), owner, snapshot["earlierLayouts"].toObject(), savedMap, !this->readOnly);
         });
         connect(recovery, &QPushButton::clicked, this, [this] { reviewSaved({}); });
-        const auto browseDesk = [this, savedMap](const SearchFilter &scope) {
-            if (this->fence.composing || QApplication::activeModalWidget()) return;
-            cancelTravel();
-            searchTasks(search->window(), snapshot["layout"].toObject()["instance"].toObject(), currentSpace, scope, recent,
-                        windowNames(true), this->fence.keys->listKeys("search"),
-                        [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedMap,
-                        [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab, SearchFilter selection) {
-                return reviewOriginalHold(dialog, target, tab, std::move(selection));
-            }, [this](Ticket ticket, SearchFilter selection) {
-                travel({std::move(ticket), std::move(selection)}, Direction::Jump);
-            });
-        };
-        connect(search, &QPushButton::clicked, this, [this, browseDesk] { browseDesk(filter); });
-        connect(allTabs, &QPushButton::clicked, this, [this, browseDesk] {
+        connect(search, &QPushButton::clicked, this, [this] { browseDesk(filter); });
+        connect(allTabs, &QPushButton::clicked, this, [this] {
             if (filter.kind == SearchFilter::Tabs) browseDesk(filter);
             else browseDesk({{}, {}, "Open", SearchFilter::Tabs});
         });
@@ -2335,6 +2323,26 @@ private:
                               data["keyboard"].toObject(), data["intent"].toObject()["appearance"].toObject(), navigation);
             reloadProfile();
         }, setting, action, std::move(window), *guide);
+    }
+
+    void browseDesk(const SearchFilter &scope)
+    {
+        if (fence.composing || QApplication::activeModalWidget()) return;
+        cancelTravel();
+        searchTasks(search->window(), snapshot["layout"].toObject()["instance"].toObject(), currentSpace, scope, recent,
+                    windowNames(true), fence.keys->listKeys("search"),
+                    [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedPreview(),
+                    [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab, SearchFilter selection) {
+            return reviewOriginalHold(dialog, target, tab, std::move(selection));
+        }, [this](Ticket ticket, SearchFilter selection) {
+            travel({std::move(ticket), std::move(selection)}, Direction::Jump);
+        });
+    }
+
+    void previewTab(const QString &id)
+    {
+        if (busy || !byId.contains(id) || QApplication::mouseButtons()) return;
+        browseDesk({"tab:" + id, currentSpace, "Open", SearchFilter::Tasks});
     }
 
     WindowNames windowNames(bool includeReported) const
@@ -2635,6 +2643,10 @@ private:
         add(back, "navigation.back", "Return to the previous location in this window.", true);
         add(forward, "navigation.forward", "Revisit the next location in this window.", true);
         add(reload, "refresh", "Reconnect the original desk and refresh the local profile. No job is restarted.");
+        items.append({"tab.panes", "Preview tab panes", "Search the open panes in this tab. Choose a pane to inspect before jumping.",
+                      fence.keys->shortcut("tab.panes"), bool(active()), true, [this, current, id = ticket.tab] {
+            if (current()) previewTab(id);
+        }});
         items.append({"tab.rename", "Rename tab", "Edit this window’s label and icon. Clear the name to use the program title.",
                       fence.keys->shortcut("tab.rename"), bool(active()), true, [this, current] {
             if (current() && active())
@@ -2968,6 +2980,10 @@ private:
                 item.action->trigger();
                 return true;
             }
+        }
+        if (command == "tab.panes") {
+            previewTab(active()->id);
+            return true;
         }
         if (command == "tab.rename") {
             active()->renameTab();
@@ -4284,6 +4300,13 @@ private:
                 };
                 page->bindButton(strip.add(id, page));
                 connect(page->button->pin, &QAction::triggered, this, &Workspace::controls);
+                auto *preview = new QAction("Preview tab panes…", page->button);
+                preview->setObjectName("previewTabPanes");
+                page->button->previewPanes = preview;
+                page->button->addAction(preview);
+                connect(preview, &QAction::triggered, page, [this, id, space = currentSpace] {
+                    if (space == currentSpace) previewTab(id);
+                });
                 if (!readOnly) {
                     auto taskAction = [this, page](const TaskReview &choice, auto review) {
                         auto *action = new QAction(choice.title, page->button);

@@ -101,6 +101,7 @@ fn implemented(action: &str) -> bool {
             | "tab.picker"
             | "tab.all"
             | "tab.list"
+            | "tab.panes"
             | "tab.last"
             | "tab.close"
             | "tab.new"

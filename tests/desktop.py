@@ -2006,6 +2006,9 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(self.status(tabs[0])['grants']['writer']['generation'], '1')
 
     def test_revised_splits_cancel_only_their_own_held_tab_choices(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"leader j"="tab.panes"\n')
         tabs = [self.cli('open', '--', '/bin/cat') for _ in range(3)]
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
@@ -2013,7 +2016,7 @@ os.write(1, b'\x1b]2;done\x07complete')
         sp.run([self.bin / 'gentrix-qt-test', '--revised-tabs', *tabs], cwd=self.root, env=env, timeout=25, check=True)
         current = json.loads(self.cli('tabs'))['layout']['tabs']
         self.assertEqual([tab['root']['pane'] for tab in current], tabs)
-        self.assertEqual([tab['revision'] for tab in current], ['1', '5', '3'])
+        self.assertEqual([tab['revision'] for tab in current], ['1', '6', '3'])
         self.assertEqual(self.cli('capture', tabs[0]), 'draftsafe')
         self.assertEqual(self.status(tabs[0])['grants']['writer']['generation'], '1')
         for tab in current[1:]:

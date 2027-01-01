@@ -119,8 +119,8 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
         return {"Local keeper · New name pending", {"space.create", "space.open"},
                 "space_created after creation. An optional shell has a separate opened event and operation.",
                 "No automatic undo. Creating the space does not prove a shell started."};
-    if (id == "tab.all")
-        return {"Local keeper · All spaces", {"task.search", "tab.inspect"},
+    if (id == "tab.all" || id == "tab.panes")
+        return {id == "tab.panes" ? tab + " · Open panes in this space" : QString("Local keeper · All spaces"), {"task.search", "tab.inspect"},
                 "No event for browsing. Jump checks the selected pane and tab again. No input or size control requested.",
                 "Escape cancels. After a jump, use Back to return to the original location."};
     if (id == "tab.picker")

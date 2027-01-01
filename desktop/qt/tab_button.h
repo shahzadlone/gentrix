@@ -25,7 +25,7 @@ public:
                owner->window()->isActiveWindow() && !composing;
     }
 
-    bool filter(QWidget *owner, QAbstractButton *choice, QEvent *event)
+    bool filter(QWidget *owner, QAbstractButton *choice, QEvent *event, QAction *preview = nullptr)
     {
         switch (event->type()) {
         case QEvent::FocusOut:
@@ -51,7 +51,8 @@ public:
         const auto &key = *static_cast<QKeyEvent *>(event);
         const bool press = event->type() == QEvent::KeyPress;
         if (press && !key.isAutoRepeat()) cancel();
-        if (key.key() != Qt::Key_Return && key.key() != Qt::Key_Enter && key.key() != Qt::Key_Space)
+        const bool inspect = preview && key.key() == Qt::Key_J;
+        if (!inspect && key.key() != Qt::Key_Return && key.key() != Qt::Key_Enter && key.key() != Qt::Key_Space)
             return false;
         event->accept();
         if (key.isAutoRepeat()) return true;
@@ -59,10 +60,16 @@ public:
         if (press) {
             if (valid) {
                 pending = choice;
+                inspecting = inspect;
                 stroke = strokeId(key);
             }
-        } else if (std::exchange(pending, {}) == choice && valid && stroke == strokeId(key)) {
-            choice->click();
+        } else if (std::exchange(pending, {}) == choice && valid && inspecting == inspect && stroke == strokeId(key)) {
+            if (inspect) {
+                // Retire the inline chooser before opening Search. Return
+                // focus to this tab, without selecting its terminal.
+                if (owner != choice) choice->setFocus(Qt::ShortcutFocusReason);
+                preview->trigger();
+            } else choice->click();
         }
         return true;
     }
@@ -70,7 +77,7 @@ public:
 private:
     QPointer<QAbstractButton> pending;
     quint64 stroke = 0;
-    bool composing = false;
+    bool composing = false, inspecting = false;
 };
 
 // Presentation only. Keep the original program title for inspection,
@@ -156,6 +163,7 @@ public:
 
     const QString id;
     QAction *pin = new QAction(this);
+    QAction *previewPanes = nullptr;
     bool pinned = false;
 
     void describe(const QString &tip, const QString &description)

@@ -1781,7 +1781,7 @@ private slots:
         QTRY_VERIFY(list->currentRow() == end && visible(list) && tabs->maximum() > 0);
         const auto target = list->currentItem()->data(Qt::UserRole).toString();
         QCOMPARE(target, panes[2]);
-        for (auto key : {Qt::Key_Space, Qt::Key_Return}) {
+        for (auto key : {Qt::Key_Space, Qt::Key_Return, Qt::Key_J}) {
             tabs->setValue(0);
             QVERIFY(!visible(list));
             QTest::keyClick(list, key);
@@ -1811,7 +1811,7 @@ private slots:
             QTest::keyClick(first, Qt::Key_End);
             const auto shown = [last, strip] { return strip->viewport()->rect().contains(last->mapTo(strip->viewport(), last->rect().center())); };
             QTRY_VERIFY(last->hasFocus() && shown() && scroll->value() > 0);
-            for (auto key : {Qt::Key_Return, Qt::Key_Space, Qt::Key_P, Qt::Key_Home}) {
+            for (auto key : {Qt::Key_Return, Qt::Key_Space, Qt::Key_P, Qt::Key_Home, Qt::Key_J}) {
                 scroll->setValue(0);
                 QVERIFY2(!shown(), qPrintable(QString("direction %1 key %2, x=%3, scroll=%4 of %5")
                     .arg(direction).arg(key).arg(last->x()).arg(scroll->value()).arg(scroll->maximum())));
@@ -2837,6 +2837,16 @@ private slots:
         QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
         screen->setFocus();
         QTest::keyClicks(screen, "draft");
+        QTest::keyClick(screen, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_J);
+        auto *scope = QApplication::activeModalWidget();
+        QVERIFY(scope && scope->objectName() == "taskSearch");
+        QCOMPARE(scope->findChild<QLineEdit *>("searchQuery")->text(), "tab:" + tabId(first));
+        QTRY_VERIFY(scope->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[1]));
+        QTest::keyClick(scope, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(screen->hasFocus());
         auto split = [&](const QString &root, int revision) {
             QProcess peer;
             peer.start(QCoreApplication::applicationDirPath() + "/gentrix",
@@ -2896,9 +2906,49 @@ private slots:
         QVERIFY(list && list->hasFocus() && first->isChecked());
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".revised-tabs.png", "PNG"));
-        QTest::mousePress(list->viewport(), Qt::LeftButton, {}, hit);
+        QTest::keyPress(list, Qt::Key_J);
+        split(panes[2], 5);
+        QTest::keyRelease(list, Qt::Key_J);
+        QVERIFY(!QApplication::activeModalWidget() && first->isChecked() && list->hasFocus());
+        QTest::keyClick(list, Qt::Key_J);
+        scope = QApplication::activeModalWidget();
+        QVERIFY(scope && scope->objectName() == "taskSearch");
+        auto *query = scope->findChild<QLineEdit *>("searchQuery");
+        QCOMPARE(query->text(), "tab:" + tabId(second));
+        QCOMPARE(scope->findChild<QComboBox *>("searchKind")->currentText(), "Tasks");
+        QCOMPARE(scope->findChild<QComboBox *>("searchState")->currentText(), "Open");
+        auto *preview = scope->findChild<QPlainTextEdit *>("searchPreview");
+        QTRY_VERIFY(preview->toPlainText().contains("6 destinations"));
+        QVERIFY(first->isChecked() && !scope->findChild<QPushButton *>("searchJump")->isEnabled());
+        QTest::keyClick(query, Qt::Key_Down);
+        QTRY_VERIFY(preview->toPlainText().contains(panes[2]));
+        if (!capture.isEmpty()) QVERIFY(scope->grab().save(capture + ".tab-panes.png", "PNG"));
+        QTest::keyClick(scope, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(!list && first->isChecked() && second->hasFocus());
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QVERIFY(!back->isEnabled());
+        QTest::keyClick(second, Qt::Key_J);
+        scope = QApplication::activeModalWidget();
+        QVERIFY(scope);
+        query = scope->findChild<QLineEdit *>("searchQuery");
+        QTRY_VERIFY(scope->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains("6 destinations"));
+        QTest::keyClick(query, Qt::Key_Down);
+        QTest::keyClick(scope->findChild<QTreeWidget *>("searchResults"), Qt::Key_Return);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(second->isChecked() && back->isEnabled());
+        back->click();
+        QTRY_VERIFY(screen->hasFocus() && first->isChecked());
+        second->setFocus();
+        QTest::keyClick(second, Qt::Key_M);
+        list = desk->findChild<QListWidget *>("moreTabsList");
+        QVERIFY(list && list->hasFocus());
+        const auto currentHit = list->visualItemRect(list->currentItem()).center();
+        QTest::mousePress(list->viewport(), Qt::LeftButton, {}, currentHit);
         split(panes[3], 2);
-        QTest::mouseRelease(list->viewport(), Qt::LeftButton, {}, hit);
+        QTest::mouseRelease(list->viewport(), Qt::LeftButton, {}, currentHit);
         QTRY_VERIFY(!list && second->isChecked());
         first->click();
         QTRY_VERIFY(screen->hasFocus());
