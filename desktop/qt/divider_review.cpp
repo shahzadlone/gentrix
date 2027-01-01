@@ -1,13 +1,18 @@
 #include "divider_review.h"
 #include "colors.h"
+#include "list_activation.h"
 
+#include <QComboBox>
 #include <QDialog>
 #include <QEvent>
 #include <QGridLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPainter>
 #include <QPushButton>
+#include <QSignalBlocker>
+#include <QSpinBox>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <utility>
@@ -21,81 +26,107 @@ QString ratio(int first, int span)
 
 class Review final : public QDialog {
 public:
-    Review(QWidget *page, QWidget *root, QWidget *active, bool emphasize)
-        : QDialog(page->window()), active(active), emphasize(emphasize)
+    Review(QWidget *page, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
+           std::function<void(const DividerSizes &, const DividerSizes &)> commit)
+        : QDialog(page->window()), root(root), active(active), mode(mode)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
-        setWindowTitle(emphasize ? "Emphasize pane" : "Balance splits");
+        const bool custom = mode == DividerMode::Share;
+        const bool emphasize = mode == DividerMode::Emphasize;
+        setWindowTitle(custom ? "Set divider share" : emphasize ? "Emphasize pane" : "Balance splits");
         setObjectName("dividerReview");
-        const auto action = emphasize ? QString("Emphasize") : QString("Balance");
         auto *box = new QVBoxLayout(this);
         box->setContentsMargins(18, 16, 18, 16);
         box->setSpacing(10);
         auto *title = new QLabel(windowTitle() + " · Tab " + page->objectName().left(6));
         title->setStyleSheet("font-size: 17px; font-weight: 600");
         box->addWidget(title);
-        auto *detail = new QLabel(emphasize ? "Give pane " + active->objectName().left(6) +
-            " at least two thirds of each pair on its path, where space allows." :
+        auto *detail = new QLabel(custom ? QString("Choose the left or top share of a visible pair. The line marks the selected divider.") :
+            emphasize ? "Give pane " + active->objectName().left(6) + " at least two thirds of each pair on its path, where space allows." :
             QString("Center each visible divider where space allows. Floating and minimized panes stay in place."));
         detail->setWordWrap(true);
         box->addWidget(detail);
+        if (custom) {
+            auto *controls = new QHBoxLayout;
+            selector = new QComboBox;
+            selector->setObjectName("dividerTarget");
+            selector->setAccessibleName("Visible divider and path");
+            selector->setMinimumContentsLength(18);
+            selector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            controls->addWidget(selector, 1);
+            side = new QLabel;
+            share = new QSpinBox;
+            share->setObjectName("dividerShare");
+            share->setRange(10, 90);
+            share->setSuffix("%");
+            share->setMinimumWidth(84);
+            side->setBuddy(share);
+            controls->addWidget(side);
+            controls->addWidget(share);
+            box->addLayout(controls);
+        }
         auto *maps = new QGridLayout;
         box->addLayout(maps);
-        const auto preview = [this, maps](int column, const QString &name, const QPixmap &image) {
-            auto *label = new QLabel;
-            label->setAccessibleName(name + " · Visible tiles");
-            label->setPixmap(image);
+        const auto preview = [maps](int column, const QString &name, QLabel *image) {
+            image->setAccessibleName(name + " · Visible tiles");
             maps->addWidget(new QLabel(name), 0, column, Qt::AlignCenter);
-            maps->addWidget(label, 1, column, Qt::AlignCenter);
+            maps->addWidget(image, 1, column, Qt::AlignCenter);
         };
-        before.fill(palette().base().color());
-        after.fill(palette().base().color());
+        preview(0, "Now", beforeMap);
+        preview(1, "After", afterMap);
         changes->setObjectName("dividerChanges");
         changes->setRootIsDecorated(false);
+        changes->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         changes->setSelectionMode(QAbstractItemView::NoSelection);
         changes->setHeaderLabels({"Divider", "Now", "After", "Minimum size"});
         changes->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         changes->header()->setStretchLastSection(false);
-        for (int i : {1, 2, 3})
-            changes->header()->setSectionResizeMode(i, QHeaderView::ResizeToContents);
-        draw(root, before.rect(), after.rect(), root->size(), {});
-        changes->setColumnHidden(3, !limited);
-        preview(0, "Now", before);
-        preview(1, "After", after);
-        const auto count = changes->topLevelItemCount();
-        if (count) {
-            changes->setFixedHeight(changes->header()->sizeHint().height() + changes->sizeHintForRow(0) * qMin(count, 5) + 6);
-            box->addWidget(changes);
-        } else {
-            changes->hide();
-        }
-        note = new QLabel(changed ? "This window only. Terminals set to fit on divider moves will resize. Undo sizes with F6, then Ctrl+Z." :
-                                   limited ? "Already at the limit. No divider will move." : "No visible divider needs to change.");
+        for (int i : {1, 2, 3}) changes->header()->setSectionResizeMode(i, QHeaderView::ResizeToContents);
+        box->addWidget(changes);
         note->setObjectName("dividerStatus");
-        if (limited) note->setText(note->text() + " Enlarge the window for more room.");
         note->setWordWrap(true);
         box->addWidget(note);
         auto *actions = new QHBoxLayout;
         box->addLayout(actions);
         actions->addStretch();
-        auto *cancel = new QPushButton(changed ? "Cancel" : "Close");
-        cancel->setDefault(true);
+        auto *cancel = new QPushButton("Cancel");
+        cancel->setAutoDefault(!custom);
+        cancel->setDefault(!custom);
         actions->addWidget(cancel);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        if (changed) {
-            apply = new QPushButton(action);
-            apply->setObjectName("dividerApply");
-            apply->setAutoDefault(false);
-            deskStyle(apply, "QPushButton { background: palette(highlight); color: palette(highlighted-text); font-weight: 600; } QPushButton:focus { border: 2px solid palette(window-text); }");
-            actions->addWidget(apply);
-            connect(apply, &QPushButton::clicked, this, &QDialog::accept);
+        apply = new QPushButton(custom ? "Apply share" : emphasize ? "Emphasize" : "Balance");
+        apply->setObjectName("dividerApply");
+        apply->setAutoDefault(false);
+        deskStyle(apply, "QPushButton:enabled { background: palette(highlight); color: palette(highlighted-text); font-weight: 600; } QPushButton:focus { border: 2px solid palette(window-text); }");
+        actions->addWidget(apply);
+        activation.bind(apply, [this, owner = QPointer(page), commit = std::move(commit)] {
+            if (!valid()) return;
+            // Do not commit under a newer modal opened by a close handler.
+            if (acceptLayer(this) && owner && owner->isVisible() && valid()) commit(original, proposed);
+        });
+        capture(root, {}, initial);
+        if (custom) {
+            selector->setCurrentIndex(selected);
+            choose(selected);
+            connect(selector, &QComboBox::currentIndexChanged, this, &Review::choose);
+            connect(share, &QSpinBox::valueChanged, this, [this] { previewSizes(); });
+            connect(share->findChild<QLineEdit *>(), &QLineEdit::textChanged, this, [this] {
+                activation.cancel();
+                apply->setEnabled(changed && share->hasAcceptableInput() && !stale);
+            });
+            share->setFocus();
+            share->selectAll();
+        } else {
+            previewSizes();
+            if (!changed) {
+                delete std::exchange(apply, nullptr);
+                cancel->setText("Close");
+            }
+            cancel->setFocus();
         }
-        if (limited) resize(610, sizeHint().height());
-        cancel->setFocus();
+        if (limited || custom) resize(610, sizeHint().height());
     }
-
-    DividerSizes original, proposed;
 
 private:
     static std::pair<int, int> minimums(QSplitter *split)
@@ -108,33 +139,92 @@ private:
         return {minimum(0), minimum(1)};
     }
 
-    void accept() override
+    static QWidget *visibleChild(QSplitter *split)
     {
-        if (!apply || !apply->isEnabled()) return;
-        // A new font or a terminal control can raise a minimum even if no
-        // visible boundary has moved yet. Never silently clamp on approval.
+        return split->widget(split->widget(0)->isHidden() ? 1 : 0);
+    }
+
+    // Freeze the physical order and constraints once. Changing the percentage
+    // must never silently adopt a new minimum or another divider.
+    void capture(QWidget *node, const QString &path, QSplitter *initial)
+    {
+        node->installEventFilter(this);
+        auto *split = qobject_cast<QSplitter *>(node);
+        if (!split) return;
+        if (!split->handle(1)->isVisible()) return capture(visibleChild(split), path, initial);
+        const bool columns = split->orientation() == Qt::Horizontal;
+        const auto caption = path + (columns ? "Left / Right" : "Top / Bottom");
+        if (selector) {
+            if (initial ? initial == split : split->isAncestorOf(active)) selected = original.size();
+            const auto fork = split->property("fork").toString();
+            selector->addItem("Divider " + fork + " · " + caption, fork);
+        }
+        original.append({split, split->sizes()});
+        limits.append(minimums(split));
+        captions.append(caption);
+        capture(split->widget(0), path + (columns ? "Left › " : "Top › "), initial);
+        capture(split->widget(1), path + (columns ? "Right › " : "Bottom › "), initial);
+    }
+
+    bool valid()
+    {
+        if (stale) return false;
         for (qsizetype i = 0; i < original.size(); ++i) {
             const auto &entry = original[i];
-            if (entry.split->sizes() != entry.sizes || minimums(entry.split) != limits[i]) {
+            if (!entry.split || entry.split->count() != 2 || !entry.split->handle(1)->isVisible() ||
+                entry.split->sizes() != entry.sizes || minimums(entry.split) != limits[i]) {
+                stale = true;
                 note->setText("Pane sizes changed. Close and review again. No divider was moved.");
                 apply->setEnabled(false);
-                return;
+                return false;
             }
         }
-        QDialog::accept();
+        return true;
+    }
+
+    void choose(int index)
+    {
+        selected = index;
+        const auto &entry = original.at(index);
+        const auto label = entry.split->orientation() == Qt::Horizontal ? QString("Left share") : QString("Top share");
+        side->setText(label);
+        share->setAccessibleName(label);
+        selector->setToolTip(selector->currentText());
+        const QSignalBlocker block(share);
+        share->setValue(qRound(100.0 * entry.sizes[0] / (entry.sizes[0] + entry.sizes[1])));
+        previewSizes();
+    }
+
+    void previewSizes()
+    {
+        activation.cancel();
+        if (!valid()) return;
+        changed = limited = false;
+        changes->clear();
+        proposed.clear();
+        before.fill(palette().base().color());
+        after.fill(palette().base().color());
+        draw(root, before.rect(), after.rect(), root->size());
+        beforeMap->setPixmap(before);
+        afterMap->setPixmap(after);
+        changes->setColumnHidden(3, !limited);
+        const int count = changes->topLevelItemCount();
+        changes->setVisible(count > 0);
+        if (count) changes->setFixedHeight(changes->header()->sizeHint().height() + changes->sizeHintForRow(0) * qMin(count, 5) + 6);
+        note->setText(changed ? "This window only. Terminals set to fit on divider moves will resize. Undo sizes with F6, then Ctrl+Z." :
+                      limited ? "Already at the limit. No divider will move." : "No visible divider needs to change.");
+        if (limited) note->setText(note->text() + " Enlarge the window for more room.");
+        apply->setEnabled(changed);
     }
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        // The review describes a particular set of visible boundaries.
-        if (isVisible() && (event->type() == QEvent::Resize || event->type() == QEvent::Hide))
-            reject();
+        if (isVisible() && (event->type() == QEvent::Resize || event->type() == QEvent::Hide)) reject();
         return QDialog::eventFilter(object, event);
     }
 
-    void draw(QWidget *node, QRectF now, QRectF next, QSize room, const QString &path)
+    void draw(QWidget *node, QRectF now, QRectF next, QSize room)
     {
-        node->installEventFilter(this);
         auto *split = qobject_cast<QSplitter *>(node);
         if (!split) {
             const auto color = node == active ? palette().link() : palette().shadow();
@@ -142,33 +232,28 @@ private:
             QPainter(&after).fillRect(next.adjusted(1, 1, -1, -1), color);
             return;
         }
-        if (!split->handle(1)->isVisible()) {
-            draw(split->widget(split->widget(0)->isHidden() ? 1 : 0), now, next, room, path);
-            return;
-        }
+        if (!split->handle(1)->isVisible()) return draw(visibleChild(split), now, next, room);
+        const auto index = proposed.size();
+        const bool chosen = selector && index == selected;
         const bool columns = split->orientation() == Qt::Horizontal;
-        const auto extent = [columns](QSize size) { return columns ? size.width() : size.height(); };
-        const auto sizes = split->sizes();
+        const auto &sizes = original.at(index).sizes;
         const int total = sizes[0] + sizes[1];
-        const int span = extent(room) - split->handleWidth();
+        const int span = (columns ? room.width() : room.height()) - split->handleWidth();
         const double prior = double(sizes[0]) / total;
-        double target = qAbs(sizes[0] - sizes[1]) <= 1 ? prior : 0.5;
-        if (emphasize) {
-            target = prior;
-            if (split->isAncestorOf(active)) {
-                auto *first = split->widget(0);
-                target = first == active || first->isAncestorOf(active) ? qMax(prior, 2.0 / 3) : qMin(prior, 1.0 / 3);
-            }
+        double target = prior;
+        if (chosen) target = share->value() / 100.0;
+        else if (mode == DividerMode::Balance && qAbs(sizes[0] - sizes[1]) > 1) target = 0.5;
+        else if (mode == DividerMode::Emphasize && split->isAncestorOf(active)) {
+            auto *first = split->widget(0);
+            target = first == active || first->isAncestorOf(active) ? qMax(prior, 2.0 / 3) : qMin(prior, 1.0 / 3);
         }
-        const auto [low, high] = limits.emplaceBack(minimums(split));
+        const auto [low, high] = limits.at(index);
         const int requested = qRound(span * target);
         const int first = qBound(low, requested, span - high);
-        original.append({split, sizes});
         proposed.append({split, {first, span - first}});
         const bool moved = qAbs(qint64(first) * total - qint64(span) * sizes[0]) * 2 > total;
         changed |= moved;
-        if (moved || requested != first) {
-            const auto caption = path + (columns ? "Left / Right" : "Top / Bottom");
+        if (chosen || moved || requested != first) {
             QString limit;
             if (requested != first) {
                 limited = true;
@@ -176,7 +261,10 @@ private:
                 const auto side = columns ? (leading ? "Left" : "Right") : (leading ? "Top" : "Bottom");
                 limit = QString("%1 · %2 px").arg(side).arg(leading ? low : high);
             }
-            new QTreeWidgetItem(changes, {caption, ratio(sizes[0], total), ratio(first, span), limit});
+            const auto result = ratio(first, span);
+            new QTreeWidgetItem(changes, {captions[index], ratio(sizes[0], total), result, limit});
+            if (chosen) share->setAccessibleDescription(selector->currentText() + " · After: " + result +
+                (limit.isEmpty() ? QString() : " · Minimum: " + limit));
         }
         const auto part = [columns](QRectF rect, double fraction, int index) {
             if (columns) {
@@ -191,30 +279,43 @@ private:
         for (int i : {0, 1}) {
             const int length = i ? span - first : first;
             const auto child = columns ? QSize(length, room.height()) : QSize(room.width(), length);
-            const auto name = columns ? (i ? "Right" : "Left") : (i ? "Bottom" : "Top");
-            draw(split->widget(i), part(now, prior, i), part(next, double(first) / span, i), child, path + name + " › ");
+            draw(split->widget(i), part(now, prior, i), part(next, double(first) / span, i), child);
+        }
+        if (chosen) {
+            const auto mark = [&](QPixmap &map, const QRectF &rect) {
+                QPainter painter(&map);
+                painter.setPen(QPen(palette().linkVisited().color(), 2));
+                painter.drawLine(columns ? rect.topRight() : rect.bottomLeft(), rect.bottomRight());
+            };
+            mark(before, part(now, prior, 0));
+            mark(after, part(next, double(first) / span, 0));
         }
     }
 
-    QWidget *active;
-    bool emphasize;
-    bool changed = false, limited = false;
+    QWidget *root, *active;
+    DividerMode mode;
+    DividerSizes original, proposed;
     QList<std::pair<int, int>> limits;
-    QLabel *note;
+    QStringList captions;
+    int selected = 0;
+    bool changed = false, limited = false, stale = false;
+    QComboBox *selector = nullptr;
+    QSpinBox *share = nullptr;
+    QLabel *side = nullptr, *note = new QLabel, *beforeMap = new QLabel, *afterMap = new QLabel;
     QPushButton *apply = nullptr;
     QPixmap before{208, 112}, after{208, 112};
     QTreeWidget *changes = new QTreeWidget(this);
+    ButtonActivation activation{this};
 };
 } // namespace
 
-QDialog *reviewDividers(QWidget *page, QWidget *root, QWidget *active, bool emphasize,
+QDialog *reviewDividers(QWidget *page, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
                          std::function<void(const DividerSizes &, const DividerSizes &)> apply)
 {
-    auto *dialog = new Review(page, root, active, emphasize);
-    QObject::connect(dialog, &QDialog::accepted, page, [dialog, apply = std::move(apply)] {
-        apply(dialog->original, dialog->proposed);
+    auto *dialog = new Review(page, root, active, mode, initial, std::move(apply));
+    QObject::connect(dialog, &QDialog::finished, page, [page] {
+        if (!QApplication::activeModalWidget() && page->isVisible()) page->setFocus();
     });
-    QObject::connect(dialog, &QDialog::finished, page, [page] { page->setFocus(); });
     dialog->open();
     return dialog;
 }

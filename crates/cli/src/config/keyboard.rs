@@ -125,6 +125,7 @@ fn implemented(action: &str) -> bool {
                 | "minimizeAll"
                 | "restoreAll"
                 | "emphasize"
+                | "share"
                 | "undoSizes"
         )) | Some(("pane" | "tab" | "task", "next" | "previous"))
     ) || action

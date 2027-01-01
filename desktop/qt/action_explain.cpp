@@ -159,6 +159,10 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 "opened for a new shell, or transferred for both tabs when moving an existing pane. The source is chosen in review.",
                 launch + " Moving back needs another review; retired tabs cannot be restored.", window ? "" : "pane.split"};
     }
+    if (id == "pane.share")
+        return {tab + " · This window · Divider pending", {},
+                "No shared layout event. Terminals set to fit may resize after confirmation.",
+                "Use Undo sizes in this window before another divider, tiling or visibility change."};
     if (id.startsWith("pane.")) {
         const bool all = id == "pane.restoreAll" || id == "pane.minimizeAll" || id == "pane.equalize" || id == "pane.undoSizes";
         QString undo;

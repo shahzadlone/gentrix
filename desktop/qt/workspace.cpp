@@ -299,8 +299,9 @@ public:
                     break;
                 }
         });
-        balance = visibility("balanceSplits", "Balance visible splits…", Qt::Key_B, [this] { reviewSizes(false); });
-        emphasize = visibility("emphasizePane", "Emphasize active pane…", Qt::Key_E, [this] { reviewSizes(true); });
+        sharePair = visibility("shareDivider", "Set divider share…", Qt::SHIFT | Qt::Key_R, [this] { reviewSizes(DividerMode::Share); });
+        balance = visibility("balanceSplits", "Balance visible splits…", Qt::Key_B, [this] { reviewSizes(DividerMode::Balance); });
+        emphasize = visibility("emphasizePane", "Emphasize active pane…", Qt::Key_E, [this] { reviewSizes(DividerMode::Emphasize); });
         undoSizes = visibility("undoSizes", "Undo divider sizes", Qt::CTRL | Qt::Key_Z, [this] {
             if (fence.composing || rebuilding || priorSizes.isEmpty())
                 return;
@@ -324,16 +325,16 @@ public:
         });
     }
 
-    void reviewSizes(bool enlarge)
+    void reviewSizes(DividerMode mode, QSplitter *initial = nullptr)
     {
-        if (fence.composing || rebuilding || single() || visibleTiles < 2)
+        if (fence.composing || rebuilding || single() || visibleTiles < 2 || QApplication::activeModalWidget())
             return;
         if (!isVisible())
             button->click();
         auto *leaf = leaves.value(current);
-        if (single() || (enlarge && floats.contains(leaf)))
+        if (single() || (mode == DividerMode::Emphasize && floats.contains(leaf)))
             return;
-        placement = reviewDividers(this, box->itemAt(0)->widget(), leaf, enlarge,
+        placement = reviewDividers(this, box->itemAt(0)->widget(), leaf, mode, initial,
             [this](const DividerSizes &original, const DividerSizes &proposed) {
                 if (rebuilding || single() || fence.composing)
                     return;
@@ -350,6 +351,9 @@ public:
                 before.insert(pane, pane->size());
         previousEdge.reset();
         for (const auto &entry : sizes) {
+            // Reapplying an unrelated constrained pair would replace its
+            // preferred weights with the temporary visible pixel sizes.
+            if (entry.split->sizes() == entry.sizes) continue;
             entry.split->setSizes(entry.sizes);
             if (!savedSizes.isEmpty())
                 savedSizes[entry.split] = entry.split->sizes();
@@ -849,6 +853,14 @@ public:
             auto *added = ensure(branch["target"].toObject());
             split->insertWidget(targetFirst(side) ? 0 : 1, added);
             split->setProperty("targetFirst", targetFirst(side));
+            split->setProperty("fork", fork);
+            auto *handle = split->handle(1);
+            auto *share = new QAction("Set divider share…", handle);
+            share->setObjectName("setDividerShare");
+            handle->addAction(share);
+            connect(share, &QAction::triggered, this, [this, split] {
+                if (split->handle(1)->isVisible()) reviewSizes(DividerMode::Share, split);
+            });
             dividers.insert(fork, split);
             connect(split, &QSplitter::splitterMoved, this, [this] { updateMap(); });
             added->show();
@@ -1122,7 +1134,8 @@ public:
             PaneCommand{"pane.restoreAll", restoreAll, "Show the minimized panes of this tab in their previous positions."},
             PaneCommand{"pane.equalize", balance, "Review centering visible dividers in this window."},
             PaneCommand{"pane.emphasize", emphasize, "Preview enlarging this tile without hiding its neighbors."},
-            PaneCommand{"pane.undoSizes", undoSizes, "Restore the sizes before the last balance or emphasis in this window."},
+            PaneCommand{"pane.share", sharePair, "Preview a percentage from the left or top of a visible divider in this window."},
+            PaneCommand{"pane.undoSizes", undoSizes, "Restore the sizes before the last divider review in this window."},
             PaneCommand{"pane.rotate", rearrange, "Preview a change to this tab’s shared layout before applying it."},
             PaneCommand{"pane.close", leaves.size() > 1 ? links.value(current)->remove : nullptr,
                         "Review irreversibly removing this finished split in every window. Never signals a job."},
@@ -1511,6 +1524,7 @@ private:
         moveFloat->setEnabled(!collapsed() && floating && !single());
         resizePair->setEnabled(visibleTiles > 1 && !single() && !floating);
         balance->setEnabled(visibleTiles > 1 && !single());
+        sharePair->setEnabled(balance->isEnabled());
         emphasize->setEnabled(balance->isEnabled() && !floating);
         undoSizes->setEnabled(!priorSizes.isEmpty() && !single());
         const auto tip = "Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename" +
@@ -1556,7 +1570,7 @@ private:
     QHash<QWidget *, PaneFloat *> floats;
     int visibleTiles = 0;
     QAction *floatPane = nullptr, *moveFloat = nullptr;
-    QAction *balance = nullptr, *emphasize = nullptr, *undoSizes = nullptr;
+    QAction *balance = nullptr, *emphasize = nullptr, *sharePair = nullptr, *undoSizes = nullptr;
     PaneTray *tray = nullptr;
     QLabel *empty = nullptr;
     QAction *minimizeOne = nullptr, *minimizeAll = nullptr, *restoreAll = nullptr;

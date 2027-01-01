@@ -1710,6 +1710,7 @@ with open('typed', 'wb', buffering=0) as f:
 [bindings]
 "leader e" = "pane.emphasize"
 "leader u" = "pane.undoSizes"
+"leader d" = "pane.share"
 "leader t" = "pane.transfer"
 "leader m" = "pane.minimize"
 "leader r" = "pane.restoreAll"
