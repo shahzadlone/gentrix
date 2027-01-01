@@ -464,7 +464,8 @@ QStringList evidenceCommand(const QJsonObject &instance, const QJsonObject &key,
 
 class FileCheck final : public QDialog {
 public:
-    FileCheck(QWidget *parent, const QJsonObject &owner, const QJsonObject &evidence, const QString &root, bool earlier)
+    FileCheck(QDialog *parent, const QJsonObject &owner, const QJsonObject &evidence, const QString &root, bool earlier,
+              std::function<void(const QString &)> report)
         : QDialog(parent), instance(owner), record(evidence), root(root), earlier(earlier)
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -514,6 +515,18 @@ public:
         box->addWidget(result, 1);
         auto *actions = new QHBoxLayout;
         actions->addStretch();
+        onCard->setObjectName("showFileEvidence");
+        onCard->setToolTip("Show this check’s paths, dates and digests on this card only. No file contents or reread.");
+        onCard->setAutoDefault(false);
+        onCard->setEnabled(false);
+        actions->addWidget(onCard);
+        activation.bind(onCard, [this, parent, report = std::move(report)] {
+            auto observation = "Past file check · Not refreshed with launch evidence\nPath: " + path->text() +
+                               "\n" + result->toPlainText() + "\nProject root: " + this->root;
+            if (compare->isChecked()) observation += "\nSeparate copy: " + copy->text();
+            else if (!expected->text().isEmpty()) observation += "\nExpected SHA-256: " + expected->text();
+            if (acceptLayer(this, parent)) report(observation);
+        });
         inspect->setObjectName("recoveryFileCheck");
         inspect->setAutoDefault(false);
         inspect->setEnabled(false);
@@ -531,6 +544,7 @@ private:
     void reset()
     {
         activation.cancel();
+        onCard->setEnabled(false);
         result->clear();
         inspect->setEnabled(!path->text().isEmpty() && (!compare->isChecked() || !copy->text().isEmpty()));
     }
@@ -547,6 +561,7 @@ private:
     void read()
     {
         inspect->setEnabled(false);
+        onCard->setEnabled(false);
         path->setReadOnly(true);
         expected->setReadOnly(true);
         compare->setEnabled(false);
@@ -591,6 +606,7 @@ private:
                         "\nProject file · " + facts(file);
             if (paired) text += "\nSeparate copy · " + facts(other);
             result->setPlainText(text);
+            onCard->setEnabled(true);
         }, QJsonDocument(request).toJson(QJsonDocument::Compact));
     }
     const QJsonObject instance, record;
@@ -601,6 +617,7 @@ private:
     QLineEdit *copy = new QLineEdit;
     QPlainTextEdit *result = new QPlainTextEdit;
     QPushButton *inspect = new QPushButton("Check file");
+    QPushButton *onCard = new QPushButton("Show on card");
     ButtonActivation activation{this};
 };
 
@@ -630,6 +647,28 @@ public:
         details->setReadOnly(true);
         details->setTabChangesFocus(true);
         box->addWidget(details, 1);
+        auto *past = new QPlainTextEdit;
+        past->setObjectName("recoveryFileObservation");
+        past->setAccessibleName("Past file check, independent of launch evidence");
+        past->setReadOnly(true);
+        past->setTabChangesFocus(true);
+        past->setMinimumHeight(5 * past->fontMetrics().lineSpacing() + 30);
+        past->hide();
+        auto *clear = new QPushButton("Clear file check");
+        clear->setObjectName("clearFileEvidence");
+        clear->setAutoDefault(false);
+        clear->hide();
+        auto *comparison = new QHBoxLayout;
+        comparison->addWidget(past, 1);
+        comparison->addWidget(clear);
+        box->addLayout(comparison);
+        activation.bind(clear, [this, box, comparison, past, clear] {
+            box->setStretchFactor(comparison, 0);
+            past->clear();
+            past->hide();
+            clear->hide();
+            details->setFocus();
+        });
         const auto anchor = item.position(checkpoint["recoveryFocus"].toObject());
         auto observation = [this, box, anchor](const QString &name, const QString &initial, QPushButton *button, auto inspect) {
             auto *line = new QHBoxLayout;
@@ -676,7 +715,15 @@ public:
         file->setObjectName("checkRecoveryFile");
         file->setAutoDefault(false);
         actions->addWidget(file);
-        activation.bind(file, [this] { new FileCheck(this, instance, checked, root, earlier); });
+        activation.bind(file, [this, box, comparison, past, clear] {
+            new FileCheck(this, instance, checked, root, earlier, [box, comparison, past, clear](const QString &observation) {
+                box->setStretchFactor(comparison, 1);
+                past->setPlainText(observation);
+                past->show();
+                clear->show();
+                past->setFocus();
+            });
+        });
         refresh->setObjectName("refreshEvidence");
         refresh->setAutoDefault(false);
         actions->addWidget(refresh);

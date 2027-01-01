@@ -443,6 +443,17 @@ os.write(1, b'\r\nnew-cut')
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
     def test_cold_card_dates_only_the_selected_snapshot_and_keeps_file_recovery_unknown(self):
+        root = self.root / 'adopted'
+        root.mkdir()
+        proof = root / 'proof.txt'
+        proof.write_text('private-file-body')
+        plan = json.loads(self.cli('project-review', root))
+        project = self.cli('project-add', root, plan['review'])
+        self.pane = self.cli('project-open', project, json.loads(self.cli('tabs'))['layout']['space'])
+        self.cli('send', self.pane, data=b"seq 1 18000; printf 'private-%s\\n' screen; exec cat\n")
+        self.cli('wait-output', self.pane, '4', '--screen', 'private-screen')
+        address = json.loads(self.cli('address', self.pane))
+        self.scope = ('task:' + address['task'], '--target', json.dumps(address['target']))
         first = self.save()
         direct = self.save()
         path = self.export(first, self.root)
@@ -465,6 +476,7 @@ os.write(1, b'\r\nnew-cut')
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([self.bin / 'gentrix-qt-test', '--saved-output', 'card-text', self.pane, restored['cut']['task']],
                cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(proof.read_text(), 'private-file-body')
         self.assertEqual(self.files(), original)
         self.assertEqual(json.loads(self.cli('list')), [])
 
