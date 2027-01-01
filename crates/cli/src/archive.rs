@@ -217,6 +217,16 @@ fn approval() -> Result<String, Refusal> {
     Ok(value)
 }
 
+fn scope(task: &str, exact: &str) -> Result<(TaskId, Target), Refusal> {
+    let Selector::Task(task) = selector(task, false).map_err(|_| Refusal::Invalid)? else {
+        return Err(Refusal::Invalid);
+    };
+    Ok((
+        task,
+        serde_json::from_str(exact).map_err(|_| Refusal::Invalid)?,
+    ))
+}
+
 fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
     match args {
         [group, verb, id, folder]
@@ -234,10 +244,7 @@ fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
         [verb, task, flag, exact]
             if matches!(verb.as_str(), "review" | "save") && flag == "--target" =>
         {
-            let Selector::Task(task) = selector(task, false).map_err(|_| Refusal::Invalid)? else {
-                return Err(Refusal::Invalid);
-            };
-            let target = serde_json::from_str(exact).map_err(|_| Refusal::Invalid)?;
+            let (task, target) = scope(task, exact)?;
             let approval = (verb == "save").then(approval).transpose()?;
             let mut archive = Archive::load()?;
             let index = archive.free()?;
@@ -262,16 +269,30 @@ fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
             )?;
             Ok(json!({"id":id,"savedUnixMs":saved_unix_ms}))
         }
-        [verb] if verb == "list" => {
+        [verb, args @ ..] if verb == "list" => {
+            let selection = match args {
+                [] => None,
+                [task, flag, exact] if flag == "--target" => Some(scope(task, exact)?),
+                _ => return Err(Refusal::Invalid),
+            };
             let archive = Archive::load()?;
             let mut entries = Vec::new();
             for slot in archive.slots.iter().flatten() {
                 if let Some(saved) = &slot.saved {
-                    entries.push(saved.entry(slot.revision));
+                    let cut = &saved.text.cut;
+                    if selection.is_none_or(|pair| pair == (cut.task, cut.target)) {
+                        entries.push(saved.entry(slot.revision));
+                    }
                 }
             }
+            // An unreadable slot cannot be attributed to any particular run.
             let unavailable = archive.slots.iter().filter(|s| s.is_none()).count();
-            Ok(json!({"entries":entries,"unavailable":unavailable,"limit":SLOTS.len()}))
+            let mut reply =
+                json!({"entries":entries,"unavailable":unavailable,"limit":SLOTS.len()});
+            if let Some((task, target)) = selection {
+                reply["scope"] = json!({"task":task,"target":target});
+            }
+            Ok(reply)
         }
         [verb, id] if matches!(verb.as_str(), "read" | "discard-review" | "discard") => {
             let id: OperationId = id.parse().map_err(|_| Refusal::Invalid)?;

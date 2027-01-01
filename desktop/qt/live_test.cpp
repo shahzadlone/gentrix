@@ -24714,7 +24714,7 @@ private slots:
     {
         const auto mode = panes[1], pane = panes[2], task = panes[3];
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
-        const bool observer = mode == "observer";
+        const bool observer = mode == "observer" || mode == "card-text";
         const bool fromTree = observer || mode == "position" || mode == "rectangle" || mode == "run-copy";
         auto desk = makeDesk({}, observer);
         desk->resize(1210, 745);
@@ -24805,6 +24805,58 @@ private slots:
                 ++iterator;
             }
             QVERIFY(detail->toPlainText().contains(task) && !detail->toPlainText().contains("private-screen"));
+            if (mode == "card-text") {
+                const auto restored = qEnvironmentVariable("GENTRIX_TEST_RESTORED");
+                const auto direct = qEnvironmentVariable("GENTRIX_TEST_DIRECT");
+                const auto source = qEnvironmentVariable("GENTRIX_TEST_SOURCE");
+                const auto hidden = qEnvironmentVariable("GENTRIX_TEST_HIDDEN");
+                QTest::keyClick(button(modal(), "checkRecovery"), Qt::Key_Space);
+                auto *card = modal();
+                QVERIFY(card && card->objectName() == "recoveryCard");
+                auto *local = card->findChild<QLabel *>("recoverySnapshotStatus");
+                auto *external = card->findChild<QLabel *>("recoveryCopyStatus");
+                auto *again = button(card, "refreshEvidence");
+                QTRY_VERIFY(again->isEnabled());
+                QVERIFY(local->text().contains("No snapshot selected") && external->text().contains("Not checked"));
+                for (const auto &id : {direct, restored}) {
+                    const auto before = local->text();
+                    QTest::keyClick(button(card, "checkRecoverySnapshots"), Qt::Key_Space);
+                    auto *collection = modal();
+                    QVERIFY(collection && collection->objectName() == "savedOutput");
+                    auto *rows = collection->findChild<QTreeWidget *>("outputRows");
+                    auto *show = button(collection, "showSnapshotEvidence");
+                    QTRY_COMPARE(rows->topLevelItemCount(), 2);
+                    auto *item = rows->topLevelItem(0);
+                    if (item->text(4) != id) item = rows->topLevelItem(1);
+                    QCOMPARE(item->text(4), id);
+                    rows->setCurrentItem(item);
+                    QVERIFY(show && show->isEnabled());
+                    QTest::mousePress(show, Qt::LeftButton);
+                    button(collection, "refreshOutput")->click();
+                    QVERIFY(!show->isEnabled());
+                    QTRY_VERIFY(show->isEnabled());
+                    QTest::mouseRelease(show, Qt::LeftButton);
+                    QCOMPARE(local->text(), before);
+                    QCOMPARE(modal(), collection);
+                    QCOMPARE(rows->currentItem()->text(4), id);
+                    QVERIFY(!collection->findChild<QPlainTextEdit *>("snapshotScreen"));
+                    QTest::keyClick(show, Qt::Key_Space);
+                    QTRY_COMPARE(modal(), card);
+                    const auto observation = local->text();
+                    QVERIFY(observation.contains(id) && observation.contains("Saved text checked") && observation.contains("Collection incomplete"));
+                    QVERIFY(observation.contains("Earlier history lost") && !observation.contains(hidden) && !observation.contains("private-"));
+                    QCOMPARE(observation.contains("Saved directly"), id == direct);
+                    QCOMPARE(observation.contains("Restored ") && observation.contains(source), id == restored);
+                    again->click();
+                    QTRY_VERIFY(again->isEnabled());
+                    QCOMPARE(local->text(), observation);
+                    QVERIFY(external->text().contains("Not checked"));
+                    QVERIFY(card->findChild<QPlainTextEdit *>("recoveryEvidence")->toPlainText().contains("last successful restore: unknown"));
+                }
+                if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".restored-evidence.png", "PNG"));
+                QCOMPARE(QApplication::clipboard()->text(), "untouched");
+                return;
+            }
             auto *openText = button(modal(), "interruptedOutput");
             QVERIFY(openText->isVisible() && openText->isEnabled());
             QTest::keyClick(openText, Qt::Key_Space);

@@ -380,6 +380,62 @@ os.write(1, b'\r\nnew-cut')
         self.assertIsNotNone(self.keeper.poll())
         self.assertEqual(path.read_bytes(), body)
 
+    def test_scoped_list_never_substitutes_a_different_task_run_or_keeper(self):
+        first = self.save()
+        original = self.scope
+        task, _, exact = original
+        expected = json.loads(exact)
+        pane = self.cli('open', '--', '/bin/sh', '-c', 'echo other-secret; exec cat')
+        self.cli('wait-output', pane, '3', '--screen', 'other-secret')
+        address = json.loads(self.cli('address', pane))
+        self.scope = ('task:' + address['task'], '--target', json.dumps(address['target']))
+        second = self.save()
+        stop(self.node)
+        stop(self.keeper)
+        result = self.archive('list', *original)
+        self.assertEqual(result['scope'], dict(task=task[5:], target=expected))
+        self.assertEqual([entry['id'] for entry in result['entries']], [first])
+        for hidden in (second, pane, address['task'], 'private-screen', 'other-secret'):
+            self.assertNotIn(hidden, str(result))
+        for mismatch in (address['target'], dict(expected, run=address['target']['run']),
+                         dict(expected, instance=dict(expected['instance'], keeper='a' * 32))):
+            self.assertEqual(self.archive('list', task, '--target', json.dumps(mismatch))['entries'], [])
+        self.assertEqual(self.archive('list', self.scope[0], '--target', exact)['entries'], [])
+        for invalid in [(task,), (pane, '--target', exact), (task, '--target', '{}'), ('label:test', '--target', exact)]:
+            self.archive('list', *invalid, failure='Invalid')
+        (self.area / 'text-2').write_bytes(b'torn')
+        self.assertEqual(self.archive('list', *original), dict(result, unavailable=1))
+        self.assertEqual(self.archive('list', *self.scope)['entries'], [])
+        self.assertIsNotNone(self.keeper.poll())
+        self.assertIsNotNone(self.node.poll())
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
+    def test_cold_card_dates_only_the_selected_snapshot_and_keeps_file_recovery_unknown(self):
+        first = self.save()
+        direct = self.save()
+        path = self.export(first, self.root)
+        self.archive('discard', first, review=self.archive('discard-review', first)['review'])
+        plan = self.archive('restore', 'review', path, review=self.archive('check-copy', path)['review'])
+        restored = self.archive('restore', 'save', path, review=plan['review'])
+        other = self.cli('open', '--', '/bin/cat')
+        address = json.loads(self.cli('address', other))
+        self.scope = ('task:' + address['task'], '--target', json.dumps(address['target']))
+        hidden = self.save()
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        (self.area / 'text-4').write_bytes(b'torn')
+        original = self.files()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_TEST_RESTORED=restored['id'],
+                   GENTRIX_TEST_SOURCE=first, GENTRIX_TEST_DIRECT=direct, GENTRIX_TEST_HIDDEN=hidden)
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--saved-output', 'card-text', self.pane, restored['cut']['task']],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(self.files(), original)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_offline_restore_preserves_cut_and_origin_but_never_resurrects_approvals(self):
         first = self.save()
         expected = self.archive('read', first)

@@ -72,7 +72,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix guide example remote|bay  (built-in sample only; no connections or saved matches)\n\
   gentrix recovery-focus [save none|REV task:ID --target JSON [--track-output] [--position JSON] | forget REV]  (device only)\n\
   gentrix archive review|save task:ID --target JSON  (local encrypted screen and recent history)\n\
-  gentrix archive list | archive read|discard-review|discard ID  (offline)\n\
+  gentrix archive list [task:ID --target JSON] | archive read|discard-review|discard ID  (offline)\n\
   gentrix archive export review|save ID DIRECTORY  (one encrypted copy; save takes review on stdin)\n\
   gentrix archive check-copy|read-copy FILE  (offline; read-copy takes review on stdin)\n\
   gentrix archive restore review|save FILE  (stdin: check-copy review, then restore review; new encrypted slot only)\n\

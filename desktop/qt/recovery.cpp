@@ -490,7 +490,7 @@ public:
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("recoveryCard");
         setWindowTitle("Recovery evidence · Local · Read only");
-        resize(685, 515);
+        resize(745, 600);
         auto *box = new QVBoxLayout(this);
         auto *scope = new QLabel("task:" + item.task + "\n" + savedThrough(checkpoint) + " · Generation " + serial);
         scope->setTextFormat(Qt::PlainText);
@@ -502,23 +502,31 @@ public:
         details->setReadOnly(true);
         details->setTabChangesFocus(true);
         box->addWidget(details, 1);
-        auto *copies = new QHBoxLayout;
-        auto *last = new QLabel("Encrypted terminal text · Not checked in this window.");
-        last->setObjectName("recoveryCopyStatus");
-        last->setTextFormat(Qt::PlainText);
-        last->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
-        last->setWordWrap(true);
-        copies->addWidget(last, 1);
+        const auto anchor = item.position(checkpoint["recoveryFocus"].toObject());
+        auto observation = [this, box, anchor](const QString &name, const QString &initial, QPushButton *button, auto inspect) {
+            auto *line = new QHBoxLayout;
+            auto *last = new QLabel(initial);
+            last->setObjectName(name);
+            last->setTextFormat(Qt::PlainText);
+            last->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
+            last->setWordWrap(true);
+            line->addWidget(last, 1);
+            button->setAutoDefault(false);
+            line->addWidget(button);
+            box->addLayout(line);
+            activation.bind(button, [this, last, anchor, inspect] {
+                inspect(this, key["task"].toString(), key["target"].toObject(), anchor,
+                        [last](const QString &result) { last->setText(result); });
+            });
+        };
+        auto *local = new QPushButton("Saved text…");
+        local->setObjectName("checkRecoverySnapshots");
+        local->setToolTip("Check this run’s saved and restored snapshots. The login keyring may ask for access.");
+        observation("recoverySnapshotStatus", "Saved text · No snapshot selected for this card.", local, inspectSavedOutput);
         auto *check = new QPushButton("Check text copy…");
         check->setObjectName("checkRecoveryCopy");
-        check->setAutoDefault(false);
         check->setToolTip("Check one encrypted copy for this exact run with the original keyring. No text opened or restored.");
-        copies->addWidget(check);
-        box->addLayout(copies);
-        activation.bind(check, [this, last, anchor = item.position(checkpoint["recoveryFocus"].toObject())] {
-            checkSavedCopy(this, key["task"].toString(), key["target"].toObject(), anchor,
-                           [last](const QString &result) { last->setText(result); });
-        });
+        observation("recoveryCopyStatus", "Separate text copy · Not checked in this window.", check, checkSavedCopy);
         auto *caution = new QLabel("This checks the local launch, not commands run inside the terminal. Verify any external result with its issuer before repeating work.");
         caution->setWordWrap(true);
         box->addWidget(caution);
@@ -633,7 +641,7 @@ private:
                         state == "missing" ? "Original directory missing." : "Could not verify directory identity.";
             }
             text += "\nNo automatic file scan. Unsaved changes: unknown.\n"
-                    "\nBackup freshness and last successful restore: unknown.\nA readable text copy is not a restore or a backup of this job’s files.";
+                    "\nWorkspace files · Backup freshness and last successful restore: unknown.\nRestoring terminal text does not restore files or jobs.";
             details->setPlainText(text);
         });
     }

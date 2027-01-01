@@ -498,7 +498,8 @@ private:
 
 class Collection final : public QDialog {
 public:
-    explicit Collection(QWidget *parent, SavedScope selection = {}) : QDialog(parent), scope(std::move(selection))
+    explicit Collection(QWidget *parent, SavedScope selection = {}, std::function<void(const QString &)> report = {})
+        : QDialog(parent), scope(std::move(selection))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -536,6 +537,26 @@ public:
             });
         });
         actions->addStretch();
+        if (report) {
+            show = new QPushButton("Show on card");
+            show->setObjectName("showSnapshotEvidence");
+            show->setAutoDefault(false);
+            show->setToolTip("Show when this snapshot was checked, saved and, if applicable, restored. No text will open.");
+            actions->addWidget(show);
+            activation.bind(show, [this, report = std::move(report)] {
+                auto *row = rows->currentItem();
+                if (!row || !row->isSelected()) return;
+                const auto entry = row->data(0, Qt::UserRole).toJsonObject();
+                const auto cut = entry["cut"].toObject();
+                const auto from = provenance(entry);
+                report("Saved text checked " + checkedAt + (complete ? "" : " · Collection incomplete") +
+                       "\nSnapshot: " + entry["id"].toString() + " · Saved " + when(entry) +
+                       "\nFrame " + scope.frame(cut) + QString(" · %1 older rows omitted").arg(cut["omittedRows"].toInt()) +
+                       (cut["historyGap"].toBool() ? " · Earlier history lost" : "") +
+                       "\n" + (from.isEmpty() ? "Saved directly · No restore recorded for this snapshot." : from));
+                accept();
+            });
+        }
         view->setObjectName("readOutput");
         view->setAutoDefault(false);
         actions->addWidget(view);
@@ -551,6 +572,7 @@ public:
         connect(rows, &QTreeWidget::itemSelectionChanged, this, [this] {
             activation.cancel();
             view->setEnabled(rows->currentItem() && rows->currentItem()->isSelected());
+            if (show) show->setEnabled(view->isEnabled());
         });
         activation.bind(view, [this] {
             auto *row = rows->currentItem();
@@ -576,15 +598,20 @@ private:
         refresh->setEnabled(false);
         rows->clear();
         view->setEnabled(false);
+        if (show) show->setEnabled(false);
         status->setText("Checking this device’s saved text. The keyring may ask you to unlock it…");
-        fetch(this, {"archive", "list"}, [this, initial, previous, issued](const QJsonObject &data) {
+        QStringList args{"archive", "list"};
+        if (!scope.task.isEmpty())
+            args << "task:" + scope.task << "--target" << QString::fromUtf8(QJsonDocument(scope.target).toJson(QJsonDocument::Compact));
+        fetch(this, args, [this, initial, previous, issued](const QJsonObject &data) {
             if (issued != generation) return;
             refresh->setEnabled(true);
-            if (!data["entries"].isArray() || !data["unavailable"].isDouble()) {
+            if (!scope.matches(data["scope"].toObject()) || !data["entries"].isArray() || !data["unavailable"].isDouble()) {
                 status->setText(failure(data));
                 return;
             }
             complete = data["unavailable"].toInt() == 0;
+            if (show) checkedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
             QTreeWidgetItem *match = nullptr;
             for (const auto &value : data["entries"].toArray()) {
                 const auto entry = value.toObject();
@@ -607,6 +634,8 @@ private:
     const SavedScope scope;
     bool complete = false;
     quint64 generation = 0;
+    QString checkedAt;
+    QPushButton *show = nullptr;
     QLabel *status = note("outputStatus");
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *refresh = new QPushButton("Refresh"), *view = new QPushButton("Read snapshot…");
@@ -629,7 +658,8 @@ void checkSavedCopy(QWidget *parent, const QString &task, const QJsonObject &tar
     new CheckCopy(parent, {task, target, anchor}, std::move(report));
 }
 
-void inspectSavedOutput(QWidget *parent, const QString &task, const QJsonObject &target, const OutputAnchor &anchor)
+void inspectSavedOutput(QWidget *parent, const QString &task, const QJsonObject &target, const OutputAnchor &anchor,
+                        std::function<void(const QString &)> report)
 {
-    new Collection(parent, {task, target, anchor});
+    new Collection(parent, {task, target, anchor}, std::move(report));
 }
