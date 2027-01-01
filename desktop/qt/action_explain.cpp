@@ -34,6 +34,8 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
     if (setting || id == "settings.open")
         return {"Local profile", {}, "None. Opening Settings does not write the file.",
                 "Discard the draft before applying. Restoring a saved value needs another reviewed change."};
+    if (id == "keyboard.help")
+        return {"This window’s active shortcuts", {}, "No action runs. Searching and checking keys do not send terminal input.", close};
     if (id == "keyboard.recover")
         return {"This window’s shortcuts", {}, "None. No profile write.", "Switch back in this window; profile shortcuts need a valid mapping."};
     if (id == "guide")

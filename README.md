@@ -181,6 +181,8 @@ Keep one primary `leader` and add another way into the same key table with `"ctr
 
 If Gentrix and tmux both use `Ctrl+B`, press and release `Ctrl+B` twice, then `D` without Ctrl, to detach the first tmux client. For a second tmux inside it with the same default prefix and `send-prefix` binding, use two such pairs before `D`. Detaching a client does not exit the program inside the session.
 
+Press **Leader → ?** (Shift+/ on a US keyboard) or choose **Search → Actions → Shortcut help** (`keyboard.help`). Filter by a key, action or effect such as `detach` or `reload`. The list shows this window’s active keys, including temporary built-ins, not a draft in Settings. Down enters the results. **Check a key…** tries a shortcut without running it. Escape returns to the list, then to the desk. To bind a profile reload and desk reconnect, assign `refresh` in Settings.
+
 To send a shortcut to a nested program, press and release **Leader → V** (`terminal.quote`), then press the key you want, for example **F6** or **Ctrl+Shift+F**. Only that press and release go to the focused writer, using the program’s keyboard mode. Holding the key doesn’t repeat it. Even a paste shortcut sends the key, not the clipboard. Escape cancels, as do a click, focus loss, composition or a 2.2-second timeout. System shortcuts may never reach Gentrix.
 
 `Alt+Shift` plus an arrow previews a split without launching. Override chords under `[bindings]` in Settings. On Linux `primary` means `Ctrl+Shift` in a terminal, so `primary+k` leaves `Ctrl+K` to the program. For example:

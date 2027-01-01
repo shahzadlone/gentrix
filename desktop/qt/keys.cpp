@@ -349,8 +349,11 @@ void KeyTable::showGuide(const QStringList &entries)
             html += "</tr>";
     }
     html += "</table>";
-    if (count < entries.size())
-        html += "More keys in footer tooltip";
+    if (count < entries.size()) {
+        const auto help = shortcut("keyboard.help");
+        html += &entries == &this->entries && !help.isEmpty() ? "Search all shortcuts: " + help.toHtmlEscaped()
+                                                             : QString("More keys in footer tooltip");
+    }
     panel->setText(html);
     panel->setMaximumWidth(width);
     panel->adjustSize();

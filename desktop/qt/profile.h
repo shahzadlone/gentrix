@@ -37,6 +37,7 @@ struct ProfileWindow {
 };
 
 std::unique_ptr<QWidget> makeSettings();
+void openShortcutHelp(QWidget *parent, const QJsonObject &keyboard, bool safeKeys);
 void openProfile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
                  const QString &setting, const QString &action, ProfileWindow window, GuideBar &guide);
 

@@ -2578,7 +2578,7 @@ while True:
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
         source = ('schema=1\nlist_keys.search_next="ctrl+j"\n[bindings]\n"ctrl+b"="leader"\n"ctrl+a"="leader.alternate"\n"leader f"="tab.rename"\n'
-                  '"leader r"="pane.next"\n"alt+g"="files.open"\n"ctrl+j"="terminal.find"\n')
+                  '"leader r"="pane.next"\n"alt+g"="files.open"\n"ctrl+j"="terminal.find"\n"alt+y"="refresh"\n')
         profile.write_text(source)
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):

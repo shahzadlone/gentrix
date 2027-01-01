@@ -293,6 +293,8 @@ class Config(unittest.TestCase):
 "leader x"="tab.close"
 "leader v"="pane.next"
 "alt+u"="terminal.quote"
+"leader ?"="refresh"
+"alt+h"="keyboard.help"
 '''
         plan = self.config('plan', '-', data=source)
         self.assertFalse(self.path.exists())
@@ -306,6 +308,11 @@ class Config(unittest.TestCase):
         self.assertEqual(len(winners), len(keyboard['rules']))
         self.assertEqual(winners[True, 'ctrl+b']['action'], 'leader.send')
         self.assertEqual(winners[True, 'v']['shadows'], 'terminal.quote')
+        self.assertEqual(winners[True, 'shift+/']['shadows'], 'keyboard.help')
+        self.assertEqual(winners[True, 'shift+/']['action'], 'refresh')
+        for chord in ((True, 'shift+/'), (False, 'alt+h')):
+            self.assertTrue(winners[chord]['available'])
+            self.assertEqual(winners[chord]['contexts'], ['terminal'])
         self.assertEqual(winners[False, 'alt+u']['contexts'], ['terminal'])
         self.assertTrue(winners[False, 'alt+u']['available'])
         self.assertIn('Escape cancels', ' '.join(winners[False, 'alt+u']['warnings']))

@@ -140,7 +140,7 @@ impl Chord {
 
 #[rustfmt::skip]
 pub(in crate::config) const ACTIONS: &[&str] = &[
-    "leader", "leader.alternate", "leader.send", "palette",
+    "leader", "leader.alternate", "leader.send", "palette", "keyboard.help", "refresh",
     "split.left", "split.right", "split.up", "split.down", "split.window",
     "resize.left", "resize.right", "resize.up", "resize.down",
     "pane.left", "pane.right", "pane.up", "pane.down", "pane.zoom", "pane.close",

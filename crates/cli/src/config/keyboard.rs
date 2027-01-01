@@ -14,6 +14,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("alt+shift+down", "split.down"),
     ("alt+shift+w", "split.window"),
     ("leader p", "palette"),
+    ("leader shift+/", "keyboard.help"),
     ("leader v", "terminal.quote"),
     ("leader z", "pane.zoom"),
     ("leader =", "pane.equalize"),
@@ -92,6 +93,8 @@ fn implemented(action: &str) -> bool {
             | "leader.alternate"
             | "leader.send"
             | "palette"
+            | "keyboard.help"
+            | "refresh"
             | "settings.open"
             | "navigation.back"
             | "navigation.forward"

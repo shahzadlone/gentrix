@@ -2675,6 +2675,10 @@ private:
                           {}, true, false, [this, current] {
                 if (current()) guide->openGuide(pages->window());
             }});
+        items.append({"keyboard.help", "Shortcut help", "Filter the shortcuts active in this window or check a key without running it.",
+                      fence.keys->shortcut("keyboard.help"), !fence.keys->installedKeys().isEmpty(), true, [this, current] {
+            if (current()) openShortcutHelp(pages->window(), fence.keys->installedKeys(), safeKeys);
+        }});
         items.append({"keyboard.recover", safeKeys ? "Restore profile shortcuts" : "Use built-in shortcuts",
                       "Switch terminal and list shortcuts for this window only. The saved profile is unchanged.",
                       {}, !(safeKeys ? profileKeys : builtins).isEmpty(), false, [this, current, enable = !safeKeys] {
@@ -2706,7 +2710,7 @@ private:
         }
         add(back, "navigation.back", "Return to the previous location in this window.", true);
         add(forward, "navigation.forward", "Revisit the next location in this window.", true);
-        add(reload, "refresh", "Reconnect the original desk and refresh the local profile. No job is restarted.");
+        add(reload, "refresh", "Reconnect the original desk and refresh the local profile. No job is restarted.", true);
         items.append({"tab.panes", "Preview tab panes", "Search the open panes in this tab. Choose a pane to inspect before jumping.",
                       fence.keys->shortcut("tab.panes"), bool(active()), true, [this, current, id = ticket.tab] {
             if (current()) previewTab(id);
@@ -3011,6 +3015,10 @@ private:
             return true;
         }
         if (!fromTerminal) return false;
+        if (command == "keyboard.help") {
+            openShortcutHelp(pages->window(), fence.keys->installedKeys(), safeKeys);
+            return true;
+        }
         const int position = taskPosition(command);
         if (position || command == "task.next" || command == "task.previous") {
             if (busy) return false;
@@ -3067,6 +3075,7 @@ private:
             return true;
         }
         auto *button = command == "palette" ? search : command == "settings.open" ? settings :
+                       command == "refresh" ? reload :
                        command == "navigation.back" ? back : command == "navigation.forward" ? forward :
                        command == "task.last" ? last : nullptr;
         if (!button)

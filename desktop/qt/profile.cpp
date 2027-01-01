@@ -252,6 +252,133 @@ void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &or
     }
 }
 
+void addShortcutDetails(QVBoxLayout *keyBox, FilteredTree *shortcuts, QLabel *shortcutInfo)
+{
+    auto *details = new QScrollArea;
+    details->setFrameShape(QFrame::NoFrame);
+    details->setWidgetResizable(true);
+    details->setFixedHeight(3 * shortcutInfo->fontMetrics().lineSpacing() + 4);
+    details->setAccessibleName("Shortcut scope and warnings");
+    shortcutInfo->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    details->setWidget(shortcutInfo);
+    keyBox->addWidget(details);
+    QObject::connect(shortcuts, &QTreeWidget::currentItemChanged, shortcutInfo, [shortcutInfo, details](QTreeWidgetItem *row) {
+        shortcutInfo->setText(row ? row->data(0, Qt::UserRole + 3).toString() : "Select a shortcut for details.");
+        details->verticalScrollBar()->setValue(0);
+    });
+}
+
+QTreeWidgetItem *matchingShortcuts(QLineEdit *shortcutSearch, FilteredTree *shortcuts)
+{
+    const auto terms = shortcutSearch->text().simplified().split(' ', Qt::SkipEmptyParts);
+    QTreeWidgetItem *first = nullptr;
+    int matches = 0;
+    for (int i = 0; i < shortcuts->topLevelItemCount(); ++i) {
+        auto *row = shortcuts->topLevelItem(i);
+        const auto text = row->data(0, Qt::UserRole + 1).toString();
+        const bool match = std::all_of(terms.cbegin(), terms.cend(), [&](const QString &term) {
+            return text.contains(term, Qt::CaseInsensitive);
+        });
+        row->setHidden(!match);
+        matches += match;
+        if (!first && match)
+            first = row;
+    }
+    filtered(shortcutSearch, shortcuts, matches, "shortcuts");
+    return first;
+}
+
+// Both views use effective physical winners. Only Settings has the source
+// origins of individual list motions and can offer to reset a profile key.
+int populateShortcuts(FilteredTree *shortcuts, const QJsonObject &keyboard, const QJsonObject *origins)
+{
+    shortcuts->clear();
+    const auto leader = keyboard["leader"].toString();
+    const auto alternates = alternateLeaders(keyboard);
+    const auto timeout = QString::number(keyboard["timeoutMs"].toInt() / 1000.0);
+    int issues = 0;
+    bool refreshBound = false;
+    const auto rules = keyboard["rules"].toArray();
+    for (const auto &value : rules) {
+        const auto rule = value.toObject();
+        const auto action = rule["action"].toString();
+        const auto origin = rule["origin"].toString();
+        const auto source = rule["source"].toString();
+        const auto chord = rule["chord"].toString();
+        const bool leaf = rule["afterLeader"].toBool();
+        const auto sequence = leaf ? leader + " → " + chord : chord;
+        const auto shadow = rule["shadows"].toString();
+        QStringList notes;
+        if (!rule["available"].toBool())
+            notes << "Unavailable in this desktop. Nothing will be sent.";
+        for (const auto &warning : rule["warnings"].toArray())
+            notes << warning.toString();
+        if (!shadow.isEmpty())
+            notes << "Overrides " + shadow + " where this shortcut applies.";
+        const auto contexts = rule["contexts"].toArray();
+        const bool desk = contexts.contains("desk"), inspector = contexts.contains("inspector");
+        const auto state = !rule["available"].toBool() ? "Unavailable" : !notes.isEmpty() ? "Check" :
+                           origin == "window" ? "Window" : desk ? "Terminal + desk" : inspector ? "Terminal + panel" : "Terminal";
+        issues += !notes.isEmpty();
+        const QStringList columns{sequence, action, state, origin};
+        auto *row = new QTreeWidgetItem(shortcuts, columns);
+        if (!notes.isEmpty())
+            row->setForeground(2, shortcuts->palette().color(QPalette::LinkVisited));
+        if (leaf || action == "leader" || action == "leader.alternate")
+            notes << "Release " + (leaf ? leader : chord) + " first. " + timeout + " s · Esc cancels.";
+        if (leaf && !alternates.isEmpty())
+            notes << (source == "leader leader" ? "Or repeat the same alternate leader: " : "Also after: ")
+                     + alternates.join(", ") + '.';
+        if (action == "leader.send")
+            notes << "Sends the original leader once to the same writer only.";
+        if (action == "keyboard.help") notes << "Search shortcuts or check a key without running it.";
+        if (action == "window.close") notes << "Detach this window. The jobs keep running.";
+        if (shadow == "window.close") notes << "Use the window controls to detach instead.";
+        if (action == "refresh") {
+            refreshBound = true;
+            notes << "Reload the local profile and reconnect this desk. Jobs do not restart.";
+        }
+        const auto detail = source + "  ·  " + (origin == "window" ? "Window shortcut" :
+            desk ? "Terminal and workspace controls, including empty spaces, outside text fields, dialogs, Review and composition" :
+            inspector ? "Terminal and Files/Changes controls, outside text fields, Review and composition" :
+            "Focused terminal only, outside Review and composition") + "\n" + notes.join(' ');
+        row->setData(0, Qt::UserRole, "binding:" + source);
+        row->setData(0, Qt::AccessibleDescriptionRole, action + " · " + state + " · " + origin);
+        row->setData(0, Qt::UserRole + 3, detail.trimmed());
+        row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
+        if (origin == "profile") row->setData(0, Qt::UserRole + 2, source);
+    }
+    const auto lists = keyboard["lists"].toObject();
+    for (auto scope = lists.begin(); scope != lists.end(); ++scope) {
+        auto name = scope.key();
+        name[0] = name.at(0).toUpper();
+        const auto motions = scope.value().toObject();
+        for (auto motion = motions.begin(); motion != motions.end(); ++motion) {
+            const auto key = "list_keys." + scope.key() + '_' + motion.key();
+            const auto chord = motion.value().toString();
+            const auto origin = origins ? origins->value(key).toString("desktop") : QString("active");
+            const QStringList columns{chord, key, name + " list", origin};
+            const auto detail = "List navigation · " + name + ' ' + motion.key().replace('_', ' ') +
+                (origin == "desktop" ? " · Default" : "") +
+                (chord == "off" ? " · Off leaves the key to query editing." : " · Does not bind terminal input.");
+            auto *row = new QTreeWidgetItem(shortcuts, columns);
+            row->setData(0, Qt::UserRole, key);
+            row->setData(0, Qt::AccessibleDescriptionRole, key + " · " + origin + " · List only");
+            row->setData(0, Qt::UserRole + 3, detail);
+            row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
+        }
+    }
+    if (!origins && !refreshBound) {
+        const QStringList columns{"Unbound", "refresh", "Actions", "desk"};
+        auto *row = new QTreeWidgetItem(shortcuts, columns);
+        const QString detail = "Search → Actions → Refresh · Reload the local profile and reconnect this desk. Jobs do not restart.";
+        row->setData(0, Qt::AccessibleDescriptionRole, detail);
+        row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
+        row->setData(0, Qt::UserRole + 3, detail);
+    }
+    return issues;
+}
+
 class Profile final : public QDialog {
 public:
     Profile(QWidget *parent, const QJsonObject &instance, std::function<void(const QJsonObject &)> applied,
@@ -423,14 +550,7 @@ public:
         connect(customize, &QPushButton::clicked, this, [edit, guide] { edit(editAppearance, guide); });
         keyBox->addWidget(shortcuts, 1);
         installListKeys(shortcutSearch, shortcuts, {}, ListEntry::FirstIfEmpty);
-        auto *details = new QScrollArea;
-        details->setFrameShape(QFrame::NoFrame);
-        details->setWidgetResizable(true);
-        details->setFixedHeight(3 * shortcutInfo->fontMetrics().lineSpacing() + 4);
-        details->setAccessibleName("Shortcut scope and warnings");
-        shortcutInfo->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-        details->setWidget(shortcutInfo);
-        keyBox->addWidget(details);
+        addShortcutDetails(keyBox, shortcuts, shortcutInfo);
         resetKey->setToolTip("Remove just the selected profile chord from the draft and review the resulting shortcuts.");
         approval.bind(resetKey, [this] {
             const auto chord = selectedChord();
@@ -445,10 +565,6 @@ public:
         tabs->addTab(keyboard, "Shortcuts");
         connect(tabs, &QTabWidget::currentChanged, this, [this] { approval.cancel(); });
         connect(shortcutSearch, &QLineEdit::textChanged, this, [this] { filterShortcuts(); });
-        connect(shortcuts, &QTreeWidget::currentItemChanged, this, [this, details](QTreeWidgetItem *row) {
-            shortcutInfo->setText(row ? row->data(0, Qt::UserRole + 3).toString() : "Select a shortcut for details.");
-            details->verticalScrollBar()->setValue(0);
-        });
         connect(shortcuts, &QTreeWidget::currentItemChanged, this, &Profile::updateResetKey);
         connect(shortcuts, &QTreeWidget::itemSelectionChanged, this, &Profile::updateResetKey);
         right->addWidget(tabs, 3);
@@ -608,18 +724,7 @@ private:
 
     void filterShortcuts(const SettingsPlace *previousPlace = nullptr)
     {
-        const auto text = shortcutSearch->text().trimmed();
-        QTreeWidgetItem *first = nullptr;
-        int matches = 0;
-        for (int i = 0; i < shortcuts->topLevelItemCount(); ++i) {
-            auto *row = shortcuts->topLevelItem(i);
-            const bool match = row->data(0, Qt::UserRole + 1).toString().contains(text, Qt::CaseInsensitive);
-            row->setHidden(!match);
-            matches += match;
-            if (!first && match)
-                first = row;
-        }
-        filtered(shortcutSearch, shortcuts, matches, "shortcuts");
+        auto *first = matchingShortcuts(shortcutSearch, shortcuts);
         if (!previousPlace) shortcuts->setCurrentItem(first);
         else if (!previousPlace->restore(shortcuts))
             shortcutInfo->setText(previousPlace->selected.isValid() ? "Previous binding no longer listed. Select another shortcut."
@@ -646,74 +751,7 @@ private:
     {
         const SettingsPlace place(shortcuts);
         const bool initial = !shortcuts->topLevelItemCount();
-        shortcuts->clear();
-        const auto leader = keyboard["leader"].toString();
-        const auto alternates = alternateLeaders(keyboard);
-        const auto timeout = QString::number(keyboard["timeoutMs"].toInt() / 1000.0);
-        int issues = 0;
-        const auto rules = keyboard["rules"].toArray();
-        for (const auto &value : rules) {
-            const auto rule = value.toObject();
-            const auto action = rule["action"].toString();
-            const auto origin = rule["origin"].toString();
-            const auto source = rule["source"].toString();
-            const auto chord = rule["chord"].toString();
-            const bool leaf = rule["afterLeader"].toBool();
-            const auto sequence = leaf ? leader + " → " + chord : chord;
-            const auto shadow = rule["shadows"].toString();
-            QStringList notes;
-            if (!rule["available"].toBool())
-                notes << "Unavailable in this desktop. Nothing will be sent.";
-            for (const auto &warning : rule["warnings"].toArray())
-                notes << warning.toString();
-            if (!shadow.isEmpty())
-                notes << "Overrides " + shadow + " where this shortcut applies.";
-            const auto contexts = rule["contexts"].toArray();
-            const bool desk = contexts.contains("desk"), inspector = contexts.contains("inspector");
-            const auto state = !rule["available"].toBool() ? "Unavailable" : !notes.isEmpty() ? "Check" :
-                               origin == "window" ? "Window" : desk ? "Terminal + desk" : inspector ? "Terminal + panel" : "Terminal";
-            issues += !notes.isEmpty();
-            const QStringList columns{sequence, action, state, origin};
-            auto *row = new QTreeWidgetItem(shortcuts, columns);
-            if (!notes.isEmpty())
-                row->setForeground(2, palette().color(QPalette::LinkVisited));
-            if (leaf || action == "leader" || action == "leader.alternate")
-                notes << "Release " + (leaf ? leader : chord) + " first. " + timeout + " s · Esc cancels.";
-            if (leaf && !alternates.isEmpty())
-                notes << (source == "leader leader" ? "Or repeat the same alternate leader: " : "Also after: ")
-                         + alternates.join(", ") + '.';
-            if (action == "leader.send")
-                notes << "Sends the original leader once to the same writer only.";
-            const auto detail = source + "  ·  " + (origin == "window" ? "Window shortcut" :
-                desk ? "Terminal and workspace controls, including empty spaces, outside text fields, dialogs, Review and composition" :
-                inspector ? "Terminal and Files/Changes controls, outside text fields, Review and composition" :
-                "Focused terminal only, outside Review and composition") + "\n" + notes.join(' ');
-            row->setData(0, Qt::UserRole, "binding:" + source);
-            row->setData(0, Qt::AccessibleDescriptionRole, action + " · " + state + " · " + origin);
-            row->setData(0, Qt::UserRole + 3, detail.trimmed());
-            row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
-            if (origin == "profile") row->setData(0, Qt::UserRole + 2, source);
-        }
-        const auto lists = keyboard["lists"].toObject();
-        for (auto scope = lists.begin(); scope != lists.end(); ++scope) {
-            auto name = scope.key();
-            name[0] = name.at(0).toUpper();
-            const auto motions = scope.value().toObject();
-            for (auto motion = motions.begin(); motion != motions.end(); ++motion) {
-                const auto key = "list_keys." + scope.key() + '_' + motion.key();
-                const auto chord = motion.value().toString();
-                const auto origin = origins.value(key).toString("desktop");
-                const QStringList columns{chord, key, name + " list", origin};
-                const auto detail = "List navigation · " + name + ' ' + motion.key().replace('_', ' ') +
-                    (origin == "desktop" ? " · Default" : "") +
-                    (chord == "off" ? " · Off leaves the key to query editing." : " · Does not bind terminal input.");
-                auto *row = new QTreeWidgetItem(shortcuts, columns);
-                row->setData(0, Qt::UserRole, key);
-                row->setData(0, Qt::AccessibleDescriptionRole, key + " · " + origin + " · List only");
-                row->setData(0, Qt::UserRole + 3, detail);
-                row->setData(0, Qt::UserRole + 1, columns.join(' ') + ' ' + detail);
-            }
-        }
+        const int issues = populateShortcuts(shortcuts, keyboard, &origins);
         tabs->setTabText(2, (preview ? QString("Proposed shortcuts") : QString("Shortcuts")) +
                          (issues ? QString(" · %1 to check").arg(issues) : QString()));
         filterShortcuts(initial ? nullptr : &place);
@@ -1000,6 +1038,56 @@ private:
 };
 
 } // namespace
+
+void openShortcutHelp(QWidget *parent, const QJsonObject &keyboard, bool safeKeys)
+{
+    using namespace ProfileUi;
+    auto *dialog = new QDialog(parent);
+    dialog->setAttribute(Qt::WA_WindowPropagation);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setObjectName("shortcutHelp");
+    dialog->setWindowTitle("Shortcut help");
+    dialog->resize(740, 510);
+    auto *box = new QVBoxLayout(dialog);
+    auto *scope = label("shortcutMode");
+    scope->setText(safeKeys ? "Built-in shortcuts active in this window" : "Active shortcuts in this window");
+    auto *bar = new QHBoxLayout;
+    bar->addWidget(scope, 1);
+    auto *probe = button("helpProbe", "Check a key…");
+    bar->addWidget(probe);
+    box->addLayout(bar);
+    auto *query = new QLineEdit;
+    query->setObjectName("helpQuery");
+    query->setAccessibleName("Filter active shortcuts");
+    query->setPlaceholderText("Search by key, action or effect");
+    query->setClearButtonEnabled(true);
+    box->addWidget(query);
+    auto *rows = table("helpRows", "Active shortcuts", {"Physical sequence", "Action", "Status", "Origin"});
+    rows->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    box->addWidget(rows, 1);
+    auto *info = label("helpDetail");
+    addShortcutDetails(box, rows, info);
+    auto *footer = new QHBoxLayout;
+    footer->addWidget(new QLabel("Down to review · No shortcuts run here · Esc to return"), 1);
+    auto *close = button("helpClose", "Close");
+    footer->addWidget(close);
+    box->addLayout(footer);
+    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+    QObject::connect(probe, &QPushButton::clicked, dialog, [dialog, keyboard, scope] {
+        checkShortcuts(dialog, keyboard, scope->text());
+    });
+    installListKeys(query, rows, {}, ListEntry::FirstIfEmpty);
+    populateShortcuts(rows, keyboard, nullptr);
+    const auto filter = [query, rows, info] {
+        auto *first = matchingShortcuts(query, rows);
+        rows->setCurrentItem(first);
+        if (!first) info->setText("No matching shortcuts");
+    };
+    QObject::connect(query, &QLineEdit::textChanged, dialog, filter);
+    filter();
+    query->setFocus();
+    dialog->open();
+}
 
 std::unique_ptr<QWidget> makeSettings()
 {
