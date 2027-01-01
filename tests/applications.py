@@ -173,6 +173,80 @@ class Applications(LocalDesk):
         os.write(fd, b'\x1d')
         self.assertEqual(writer.wait(timeout=3), 0)
 
+    def test_browse_inspects_the_listed_address_without_opening_a_screen(self):
+        from layout import Layout
+        label = 'Private build'
+        done = self.cli('open', '--purpose', label, '--', '/bin/true')
+        self.cli('wait', done, '3')
+        pane = self.cli('split', done, 'right', '1', '--purpose', label, '--',
+                        '/bin/sh', '-c', 'echo private-output; exec cat')
+        self.cli('wait-output', pane, '3', '--screen', 'private-output')
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        review, close, _ = Layout.review(self, tab, done, command='close-pane')
+        os.write(review, f'close {done}\n'.encode())
+        close.communicate(timeout=4)
+        self.assertEqual(close.returncode, 0)
+        root = self.root / 'private-root'
+        root.mkdir()
+        plan = json.loads(self.cli('project-review', root))
+        project = self.cli('project-add', root, plan['review'])
+        other = self.cli('space-new', 'Elsewhere')
+        peer = self.cli('project-open', project, other)
+        row = json.loads(self.cli('address', pane))
+        layout = json.loads(self.cli('tabs'))['layout']
+        target = row['target']
+        grants = self.status(pane)['grants']
+        picker, process = self.terminal('browse')
+        until(picker, b'q Quit')
+
+        def inspect(key):
+            os.write(picker, key)
+            text = until(picker, b'i Back | q Quit').decode()
+            for private in (label, 'private-output', 'private-root', 'Elsewhere'):
+                self.assertNotIn(private, text)
+            return text
+
+        os.write(picker, b'i')
+        until(picker, b'Check the selection')
+        os.write(picker, b'g')
+        until(picker, b'q Quit')
+        text = inspect(b'i')
+        for field in ('task', 'space', 'tab'):
+            self.assertIn(field + ':' + row[field], text)
+        for field in ('pane', 'run', 'attempt'):
+            self.assertIn(field + ':' + target[field], text)
+        for field, value in target['instance'].items():
+            self.assertIn(field + ':' + value, text)
+        self.assertIn('Same label: 2 (incl. removed)', text)
+        self.assertIn('Tab revision: ' + row['tabRevision'], text)
+        self.assertIn('Layout revision: ' + layout['revision'], text)
+        self.assertIn('Occupant: ' + target['occupant'], text)
+        self.assertNotIn('project:', text)
+        self.cli('park', row['tab'], row['tabRevision'], 'unlimited')
+        self.assertIn('Tab state: open', inspect(b'\r'))
+        os.write(picker, b'i\r')
+        self.assertNotIn(b'private-output', until(picker, b'q Quit'))
+        os.write(picker, b'\r')
+        self.assertNotIn(b'private-output', until(picker, b'Placement changed'))
+        self.assertIn('Tab state: parked', inspect(b'i'))
+        termios.tcsetwinsize(picker, (5, 40))
+        process.send_signal(signal.SIGWINCH)
+        self.assertIn(row['task'].encode(), until(picker, b'i Back | q Quit'))
+        self.assertIn(row['tab'], inspect(b'\x1b[6~'))
+        self.assertIn(target['instance']['keeper'], inspect(b'G'))
+        self.assertIn(row['task'], inspect(b'g'))
+        os.write(picker, b'\x1d')
+        self.assertIn(row['task'].encode(), until(picker, b'q Quit'))
+        os.write(picker, b'G')
+        selection = until(picker, b'q Quit')
+        self.assertIn(json.loads(self.cli('address', peer))['task'].encode(), selection)
+        inspect(b'i')
+        self.assertIn('project:' + project, inspect(b'fff'))
+        os.write(picker, b'q')
+        self.assertEqual(process.wait(timeout=3), 0)
+        self.assertEqual(self.status(pane)['grants'], grants)
+        self.assertTrue(json.loads(self.cli('address', pane))['parked'])
+
     def test_browse_retains_finished_parked_frame_and_never_follows_a_replaced_keeper(self):
         picker, process = self.terminal('browse')
         self.assertIn(b'No matching panes', until(picker, b'q Quit'))

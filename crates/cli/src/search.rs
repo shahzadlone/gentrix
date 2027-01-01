@@ -94,7 +94,14 @@ pub fn list(client: &mut Client, query: &str) -> io::Result<()> {
 
 // Freeze the placement shown in the terminal picker, not just the task.
 // A subsequent Resolve on the projection connection must still match it.
-pub(super) fn choices(client: &mut Client, query: &str) -> io::Result<Vec<(Location, String)>> {
+pub(super) struct Choice {
+    pub location: Location,
+    pub space_name: String,
+    pub layout_revision: Revision,
+    pub purpose_matches: Option<usize>,
+}
+
+pub(super) fn choices(client: &mut Client, query: &str) -> io::Result<Vec<Choice>> {
     with_matches(client, query, |search| {
         let revisions: HashMap<_, _> = search
             .layout
@@ -118,7 +125,12 @@ pub(super) fn choices(client: &mut Client, query: &str) -> io::Result<Vec<(Locat
                     ended: row.ended,
                     closed: None,
                 };
-                Ok((location, row.space_name.to_owned()))
+                Ok(Choice {
+                    location,
+                    space_name: row.space_name.to_owned(),
+                    layout_revision: search.layout.revision,
+                    purpose_matches: row.purpose_matches,
+                })
             })
             .collect()
     })

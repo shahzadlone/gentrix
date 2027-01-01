@@ -11,7 +11,7 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-const HELP: &str = "Arrows Choose | / Filter | Enter View | r Refresh | q Quit";
+const HELP: &str = "Arrows Choose | / Filter | i IDs | Enter View | r Refresh | q Quit";
 
 // Only local chrome supplies terminal controls. In particular a name must
 // not be able to reverse the order of the status, address or selection mark.
@@ -27,9 +27,72 @@ fn label(text: &str) -> impl Iterator<Item = char> + '_ {
     })
 }
 
+fn state(row: &Location) -> &'static str {
+    if row.ended {
+        "ended"
+    } else if row.parked {
+        "parked"
+    } else {
+        "open"
+    }
+}
+
+// A page of the existing list snapshot, not a Resolve or a terminal
+// read. All lines fit the minimum width, including the full attempt ID.
+struct Address {
+    text: String,
+    top: usize,
+}
+
+impl Address {
+    fn new(choice: &search::Choice) -> Self {
+        let row = &choice.location;
+        let target = row.target;
+        let mut text = String::with_capacity(512);
+        writeln!(text, "task:{}", row.task).unwrap();
+        writeln!(text, "Tab state: {}", state(row)).unwrap();
+        if let Some(count) = choice.purpose_matches {
+            writeln!(text, "Same label: {count} (incl. removed)").unwrap();
+        }
+        writeln!(text, "space:{}", row.space).unwrap();
+        writeln!(text, "tab:{}", row.tab).unwrap();
+        writeln!(text, "Tab revision: {}", row.tab_revision.0).unwrap();
+        writeln!(text, "pane:{}", target.pane).unwrap();
+        writeln!(text, "Occupant: {}", target.occupant.0).unwrap();
+        writeln!(text, "run:{}", target.run).unwrap();
+        writeln!(text, "attempt:{}", target.attempt).unwrap();
+        if let Some(project) = row.project {
+            writeln!(text, "project:{project}").unwrap();
+        }
+        writeln!(text, "Layout revision: {}", choice.layout_revision.0).unwrap();
+        writeln!(text, "boot:{}", target.instance.boot).unwrap();
+        writeln!(text, "keeper:{}", target.instance.keeper).unwrap();
+        Self { text, top: 0 }
+    }
+
+    fn draw(&mut self, out: &mut String, height: usize) {
+        let lines = self.text.lines().count();
+        let page = height - 2;
+        self.top = self.top.min(lines.saturating_sub(page));
+        write!(
+            out,
+            "Local | Address at listing | {}-{}/{lines}",
+            self.top + 1,
+            (self.top + page).min(lines)
+        )
+        .unwrap();
+        for line in self.text.lines().skip(self.top).take(page) {
+            out.push_str("\r\n");
+            out.push_str(line);
+        }
+        write!(out, "\x1b[{height};1Hj/k Scroll | i Back | q Quit").unwrap();
+    }
+}
+
 #[derive(Default)]
 struct Picker {
-    rows: Vec<(Location, String)>,
+    rows: Vec<search::Choice>,
+    address: Option<Address>,
     selected: Option<usize>,
     top: usize,
     message: &'static str,
@@ -39,7 +102,7 @@ struct Picker {
 
 impl Picker {
     fn current(&self) -> Option<&Location> {
-        self.selected.map(|i| &self.rows[i].0)
+        self.selected.map(|i| &self.rows[i].location)
     }
 
     fn refresh(&mut self, client: &mut Client, query: &str) -> io::Result<()> {
@@ -47,7 +110,7 @@ impl Picker {
         let previous = self.current();
         let selected = previous.and_then(|old| {
             rows.iter()
-                .position(|(row, _)| row.task == old.task && row.target == old.target)
+                .position(|row| row.location.task == old.task && row.location.target == old.target)
         });
         if previous.is_some() && selected.is_none() {
             self.message = "Original no longer listed. Choose again.";
@@ -80,6 +143,11 @@ impl Picker {
             screen.paint(out.as_bytes())?;
             return Ok(0);
         }
+        if let Some(address) = &mut self.address {
+            address.draw(out, height);
+            screen.paint(out.as_bytes())?;
+            return Ok(height - 2);
+        }
         let page = height - 3;
         if let Some(filter) = &self.filter {
             filter.draw(out, cols);
@@ -103,20 +171,15 @@ impl Picker {
         if self.rows.is_empty() {
             out.push_str("\r\nNo matching panes. r to check again.");
         }
-        for (i, (row, space)) in self.rows.iter().enumerate().skip(self.top).take(page) {
+        for (i, choice) in self.rows.iter().enumerate().skip(self.top).take(page) {
+            let row = &choice.location;
+            let space = &choice.space_name;
             out.push_str(if Some(i) == self.selected {
                 "\r\n\x1b[7m> "
             } else {
                 "\r\n  "
             });
-            let state = if row.ended {
-                "ended"
-            } else if row.parked {
-                "parked"
-            } else {
-                "open"
-            };
-            write!(out, "{state:6}  {:.8}  ", row.task.to_string()).unwrap();
+            write!(out, "{:6}  {:.8}  ", state(row), row.task.to_string()).unwrap();
             let room = cols - 23;
             let space_cols = (room / 3).min(space.chars().count());
             out.extend(label(row.purpose.as_deref().unwrap_or("Terminal")).take(room - space_cols));
@@ -126,16 +189,16 @@ impl Picker {
         }
         write!(out, "\x1b[{};1H", height - 1).unwrap();
         if let Some(i) = self.selected {
-            write!(out, "task:{}", self.rows[i].0.task).unwrap();
+            write!(out, "task:{}", self.rows[i].location.task).unwrap();
             if cols >= 80 {
-                write!(out, " | tab:{}", self.rows[i].0.tab).unwrap();
+                write!(out, " | tab:{}", self.rows[i].location.tab).unwrap();
             }
         } else {
             out.push_str("Choose a pane to inspect its screen.");
         }
         write!(out, "\x1b[{height};1H").unwrap();
         let help = if cols < HELP.len() {
-            "j/k | / Find | Enter View | r | q Quit"
+            "j/k | / Find | i IDs | Enter | q Quit"
         } else {
             HELP
         };
@@ -240,6 +303,30 @@ pub(crate) fn browse(mut client: Client, initial: &str) -> io::Result<()> {
             }
             let Some(key) = key.command() else { continue };
             picker.message = "";
+            if let Some(address) = &mut picker.address {
+                match key {
+                    b'q' | 3 => return Ok(()),
+                    b'i' | 0x1d => {
+                        picker.address = None;
+                        break;
+                    }
+                    _ if page == 0 || ready.resized => (),
+                    b'g' => address.top = 0,
+                    b'G' => address.top = usize::MAX,
+                    b'j' | b'f' => {
+                        address.top = address
+                            .top
+                            .saturating_add(if key == b'f' { page } else { 1 })
+                    }
+                    b'k' | b'b' => {
+                        address.top = address
+                            .top
+                            .saturating_sub(if key == b'b' { page } else { 1 })
+                    }
+                    _ => (),
+                }
+                continue;
+            }
             match key {
                 b'q' | 3 | 0x1d => return Ok(()),
                 b'r' => {
@@ -248,6 +335,16 @@ pub(crate) fn browse(mut client: Client, initial: &str) -> io::Result<()> {
                 }
                 _ if page == 0 || ready.resized => (),
                 b'/' => picker.filter = Some(Filter::default()),
+                b'i' => {
+                    if let Some(index) = picker.selected
+                        && !moved
+                    {
+                        picker.address = Some(Address::new(&picker.rows[index]));
+                    } else {
+                        picker.message = "Check the selection before i.";
+                    }
+                    break;
+                }
                 b'\r' | b'\n' => {
                     if let Some(row) = picker.current()
                         && !moved
