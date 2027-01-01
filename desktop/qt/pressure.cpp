@@ -392,21 +392,26 @@ bool PressureNotice::receive(const QJsonObject &instance, const QJsonObject &dat
 {
     const auto revision = data["revision"].toString().toULongLong();
     const auto prior = snapshot["revision"].toString().toULongLong();
+    const bool speaking = QAccessible::isActive() && QApplication::activeWindow() == window() && !QApplication::activeModalWidget();
     if (instance.isEmpty() || (!owner.isEmpty() && instance != owner) || data["instance"] != instance ||
         !revision || revision < prior || (verified && revision == prior) || !data["alerts"].isArray() || !data["sampledMs"].isString()) {
+        const bool paused = verified;
         verified = false;
         setText("Memory watch paused");
         setToolTip(sharedPressure() ? "Background and motion remain paused. Refresh to check the original keeper." :
                                       "Refresh the workspace to check the original keeper. No recovery inferred.");
         setAccessibleName(text() + " · " + toolTip());
         setVisible(!snapshot.isEmpty());
+        if (speaking && paused) announce(this, text());
         emit changed();
         return false;
     }
     owner = instance;
     verified = true;
-    snapshot = data;
     const auto alerts = data["alerts"].toArray();
+    const auto previous = speaking ? snapshot["alerts"].toArray() : QJsonArray();
+    const auto previousText = text();
+    snapshot = data;
     QStringList lines;
     QSet<QString> shared;
     bool critical = false, warning = false, unknown = false;
@@ -437,6 +442,22 @@ bool PressureNotice::receive(const QJsonObject &instance, const QJsonObject &dat
     setToolTip(lines.isEmpty() ? QString("No current warnings") : lines.join('\n'));
     setAccessibleName(text() + " · " + toolTip());
     setVisible(!alerts.isEmpty() || deferred);
+    // An admission change or a different list of affected runs isn't a
+    // fresh incident. A new episode can have the very same badge text.
+    if (speaking && !alerts.isEmpty()) {
+        bool notify = previousText != text();
+        if (!notify && previous != alerts) {
+            QSet<QString> priorEpisodes;
+            for (const auto &value : previous) priorEpisodes.insert(identity(value.toObject()));
+            for (const auto &value : alerts) {
+                if (!priorEpisodes.contains(identity(value.toObject()))) {
+                    notify = true;
+                    break;
+                }
+            }
+        }
+        if (notify) announce(this, text());
+    }
     emit changed();
     return true;
 }

@@ -1,5 +1,6 @@
 """Explicit foreground builds, never real memory exhaustion or host policy changes."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -217,7 +218,8 @@ time.sleep(15)
         after = self.status(other)
         self.assertEqual((after['target'], after['pid'], after['exit']), (neighbor['target'], neighbor['pid'], None))
 
-    def inspect_scope(self, command, high=64):
+    @contextmanager
+    def sampled_build(self, high):
         pane, before = self.managed_task(high)
         os.mkfifo(self.root / 'finish')
         # Hold the tiny test scope just below memory.high. Going over
@@ -251,10 +253,20 @@ else:
         self.cli('send', pane, data=b'[]\n')
         self.cli('wait-output', pane, '4', '--screen', 'sample-build')
         build, = json.loads(self.cli('memory', pane))['builds']
+        try:
+            yield pane, before, build
+        finally:
+            with open(os.open(self.root / 'finish', os.O_WRONLY | os.O_NONBLOCK), 'wb') as out:
+                out.write(b'done')
+        self.cli('wait-output', pane, '4', '--screen', 'answered-0')
+        self.assertEqual(json.loads((self.root / 'result').read_text())[0], 0)
+        self.returned(pane, before)
+
+    def inspect_scope(self, command, high=64):
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        try:
+        with self.sampled_build(high) as (pane, before, build):
             sp.run([BIN / 'gentrix-qt-test', command, json.dumps(before['target']), build['origin']['build']],
                    cwd=self.root, env=env, check=True, timeout=20)
             if command == '--build-warning':
@@ -268,12 +280,19 @@ else:
                 self.assertEqual(risk['groups'][0]['inode'], build['origin']['inode'])
                 reasons = risk['groups'][0]['zone']['episode']['reasons']
                 self.assertIn('high', [r['signal'] for r in reasons])
-        finally:
-            with open(os.open(self.root / 'finish', os.O_WRONLY | os.O_NONBLOCK), 'wb') as out:
-                out.write(b'done')
-        self.cli('wait-output', pane, '4', '--screen', 'answered-0')
-        self.assertEqual(json.loads((self.root / 'result').read_text())[0], 0)
-        self.returned(pane, before)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == os.environ.get('GENTRIX_TEST_ATSPI') == '1',
+                         'needs user systemd, Xvfb and the Linux accessibility bridge')
+    def test_pressure_speaks_once_without_exposing_the_build_or_stealing_input(self):
+        from accessibility import run_reader
+        draft = self.cli('open', '--', '/bin/cat')
+        with self.sampled_build(16) as (_, before, build):
+            run_reader(self, 'pressure', draft, str(BIN / 'gentrix'), build['origin']['inode'])
+            self.assertEqual(json.loads(self.cli('build-gate'))['builds'], {'revision': '2', 'deferred': False})
+            self.assertEqual(self.cli('capture', draft), 'ab')
+            self.assertEqual(self.status(draft)['grants']['writer']['generation'], '1')
+            current, = json.loads(self.cli('memory'))['builds']
+            self.assertEqual(current['origin']['run'], before['target']['run'])
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1' and (BIN / 'gentrix-qt-test').is_file(),
                          'needs a live user systemd manager and Qt test executable')

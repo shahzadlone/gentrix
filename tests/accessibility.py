@@ -880,6 +880,31 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
     wait_for(lambda: current().focused and 'Input enabled' in mode(), 'writer ready')
     if journey == 'focus':
         return focus_journey(screen, bus, events, current, press, find, return_to_desk, announcements)
+    if journey == 'pressure':
+        cli, inode = tab, ended_pane
+        type_keys(screen, ['a'])
+        wait_for(lambda: 'a' in current().text, 'initial draft')
+        # Keep this build within its small private scope for the actual
+        # pressure sampler's dwell period. Never simulate a desktop event.
+        deadline = time.monotonic() + 14
+        while not announcements() and time.monotonic() < deadline:
+            time.sleep(.05)
+        expect(['Memory pressure · 1'])
+        alert = events.announcements[0][0]
+        def label():
+            return read_node(bus, alert).name
+        assert 'Build group ' + inode in label() and 'Near reclaim threshold' in label(), label()
+        assert current().focused
+        capture_desktop(screen, '.memory-warning.png')
+        keeper = json.loads(sp.check_output([cli, 'build-gate'], timeout=2))['instance']
+        for version, action in enumerate(('defer', 'allow')):
+            sp.run([cli, 'build-gate', action, str(version), '--instance', keeper['boot'], keeper['keeper']],
+                   check=True, timeout=2, stdout=sp.DEVNULL)
+            wait_for(lambda: ('New Gentrix builds deferred' in label()) == (action == 'defer'), action)
+            assert announcements() == ['Memory pressure · 1'] and current().focused, events.announcements
+        type_keys(screen, ['b'])
+        wait_for(lambda: 'ab' in current().text, 'uninterrupted draft')
+        return
     if journey == 'processes':
         type_keys(screen, ['a'])
         wait_for(lambda: 'a' in current().text, 'original draft')
@@ -1255,7 +1280,7 @@ def reader(binary, journey, source, tab=None, other=None):
                 return settings_journey(screen, window, bus, events, source)
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
-            if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes'):
+            if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes', 'pressure'):
                 return review_journey(screen, window, bus, events, journey, source, tab, other)
             assert journey in ('split', 'pinyin', 'accent')
             names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']
