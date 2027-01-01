@@ -7,6 +7,8 @@
 #include <QComboBox>
 #include <QFrame>
 #include <QMenu>
+#include <QPainter>
+#include <QWidgetAction>
 #include <QToolButton>
 #include <QLabel>
 #include <QMessageBox>
@@ -33,6 +35,110 @@ QPushButton *action(QHBoxLayout *bar, const QString &name, const QString &text)
     bar->addWidget(button);
     return button;
 }
+Qt::Orientation placementAxis(const QString &side)
+{
+    return side == "left" || side == "right" ? Qt::Horizontal : Qt::Vertical;
+}
+
+// Read the private splitters in place. A proposal never reparents a view,
+// changes its size or captures any of the text it is displaying.
+class PlacementMap final : public QWidget {
+public:
+    enum Change { Current, Rotate, Resize, Balance, Swap, Place };
+
+    PlacementMap(QMenu *menu, QWidget *tree, QWidget *source)
+        : QWidget(menu), tree(tree), source(source), pair(static_cast<QSplitter *>(source->parentWidget()))
+    {
+        setObjectName("focusPlacementMap");
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setFixedSize(288, 84 + fontMetrics().lineSpacing() * 2);
+        auto *item = new QWidgetAction(menu);
+        item->setDefaultWidget(this);
+        item->setEnabled(false);
+        menu->addAction(item);
+        setAccessibleName("Current Focus layout · A is the selected link");
+    }
+
+    void offer(QAction *action, Change proposal, QWidget *other = nullptr, const QString &edge = {})
+    {
+        connect(action, &QAction::hovered, this, [this, action, proposal, other, edge] {
+            change = proposal;
+            target = other;
+            side = edge;
+            setAccessibleName("Focus preview · " + action->text() + " · " + source->accessibleName() +
+                              (other ? " · Target: " + other->accessibleName() : QString()));
+            update();
+        });
+    }
+
+private:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        const auto colors = window()->palette();
+        p.setPen(colors.windowText().color());
+        const int line = fontMetrics().lineSpacing();
+        const int half = width() / 2;
+        p.drawText(0, 0, half, line, Qt::AlignCenter, "Before");
+        p.drawText(half, 0, half, line, Qt::AlignCenter, change == Resize ? "Divider" : "After");
+        p.drawText(0, height() - line, width(), line, Qt::AlignCenter,
+                   target ? "A  Selected link     B  Target" : "A  Selected link");
+        const auto draw = [&](QWidget *view, QRectF cell) {
+            if (cell.width() <= 2 || cell.height() <= 2) return;
+            const bool active = view == source;
+            p.fillRect(cell.adjusted(1, 1, -1, -1), active ? colors.link() : colors.mid());
+            if (!active && view != target) return;
+            p.setPen(active ? colors.base().color() : colors.windowText().color());
+            if (cell.width() >= 14 && cell.height() >= line)
+                p.drawText(cell, Qt::AlignCenter, active ? "A" : "B");
+            else p.drawEllipse(cell.center(), 2, 2);
+        };
+        const auto visit = [&](auto &&visit, QWidget *seat, const QRectF &cell, Change mode) -> void {
+            if (auto *fork = qobject_cast<QSplitter *>(seat)) {
+                auto *first = fork->widget(0), *second = fork->widget(1);
+                if (fork == pair && mode == Place) {
+                    visit(visit, first == source ? second : first, cell, mode);
+                    return;
+                }
+                auto axis = fork->orientation();
+                const auto sizes = fork->sizes();
+                const int total = sizes.first() + sizes.last();
+                double fraction = mode == Balance || !total ? 0.5 : double(sizes.first()) / total;
+                if (fork == pair && mode == Rotate) {
+                    if (axis == Qt::Vertical) {
+                        std::swap(first, second);
+                        fraction = 1.0 - fraction;
+                    }
+                    axis = axis == Qt::Horizontal ? Qt::Vertical : Qt::Horizontal;
+                }
+                const auto [a, b] = splitCells(cell, axis, fraction);
+                visit(visit, first, a, mode);
+                visit(visit, second, b, mode);
+                if (fork == pair && mode == Resize) {
+                    p.setPen(QPen(colors.windowText().color(), 3));
+                    p.drawLine(axis == Qt::Horizontal ? a.topRight() : a.bottomLeft(), a.bottomRight());
+                }
+            } else if (mode == Place && seat == target) {
+                auto [a, b] = splitCells(cell, placementAxis(side), 0.5);
+                if (targetFirst(side)) std::swap(a, b);
+                draw(target, a);
+                draw(source, b);
+            } else {
+                if (mode == Swap) seat = seat == target ? source : seat == source ? target : seat;
+                draw(seat, cell);
+            }
+        };
+        const QRectF bounds(6, line + 4, half - 12, height() - 2 * line - 8);
+        visit(visit, tree, bounds, Current);
+        visit(visit, tree, bounds.translated(half, 0), change);
+    }
+
+    QWidget *const tree, *const source;
+    QSplitter *const pair;
+    Change change = Current;
+    QWidget *target = nullptr;
+    QString side;
+};
 } // namespace
 
 struct FocusDesk::View final : QFrame {
@@ -319,10 +425,10 @@ void FocusDesk::lift(View *source)
 
 void FocusDesk::insert(View *source, View *anchor, const QString &side)
 {
-    auto *pair = divider(side == "left" || side == "right" ? Qt::Horizontal : Qt::Vertical);
+    auto *pair = divider(placementAxis(side));
     replace(anchor, pair);
     pair->addWidget(anchor);
-    pair->insertWidget(side == "left" || side == "above" ? 0 : 1, source);
+    pair->insertWidget(targetFirst(side) ? 0 : 1, source);
     source->show();
     anchor->show();
     pair->setSizes({10000, 10000});
@@ -378,27 +484,34 @@ void FocusDesk::arrange(View *source)
         return isVisible() && revision == cut && !QApplication::activeModalWidget() && window()->isActiveWindow();
     };
     auto *pair = static_cast<QSplitter *>(source->parentWidget());
-    menu->addAction("Rotate pair clockwise", this, [this, current, pair, source] {
+    connect(this, &FocusDesk::layoutChanged, menu, &QMenu::close);
+    auto *map = new PlacementMap(menu, tree->itemAt(0)->widget(), source);
+    auto *turn = menu->addAction("Rotate pair clockwise", this, [this, current, pair, source] {
         if (!current()) return;
         rotate(pair);
         source->detail->setFocus();
     });
-    menu->addAction("Resize pair…", this, [current, pair] {
+    map->offer(turn, PlacementMap::Rotate);
+    auto *resize = menu->addAction("Resize pair…", this, [current, pair] {
         if (current()) pair->handle(1)->setFocus();
     });
-    menu->addAction("Balance all pairs", this, [this, current] {
+    map->offer(resize, PlacementMap::Resize);
+    auto *balance = menu->addAction("Balance all pairs", this, [this, current] {
         if (!current()) return;
         for (auto *branch : scroll->findChildren<QSplitter *>()) branch->setSizes({10000, 10000});
         revised();
     });
+    map->offer(balance, PlacementMap::Balance);
     menu->addSeparator();
     for (auto *target : std::as_const(views)) {
         if (target == source) continue;
         auto *choices = menu->addMenu(target->accessibleName().replace('&', "&&"));
+        map->offer(choices->menuAction(), PlacementMap::Current, target);
         for (const QString side : {"left", "right", "above", "below", ""}) {
-            choices->addAction(side.isEmpty() ? "Swap" : "Place " + side, this, [this, current, source, target, side] {
+            auto *offer = choices->addAction(side.isEmpty() ? "Swap" : "Place " + side, this, [this, current, source, target, side] {
                 if (current()) moveView(source, target, side);
             });
+            map->offer(offer, side.isEmpty() ? PlacementMap::Swap : PlacementMap::Place, target, side);
         }
     }
     menu->popup(source->grip->mapToGlobal(source->grip->rect().bottomLeft()));

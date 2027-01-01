@@ -89,11 +89,6 @@ QString paneId(const QJsonValue &target)
     return target.toObject()["pane"].toString();
 }
 
-bool targetFirst(const QString &side)
-{
-    return side == "left" || side == "above";
-}
-
 class WindowNameDialog final : public QDialog {
 public:
     WindowNameDialog(QWidget *parent, const QString &address, const QString &fixed, const QString &live = {},
@@ -1158,16 +1153,9 @@ public:
         QHash<QString, QRectF> cells;
         cells.insert(paneId(tab["root"]), bounds);
         const auto divide = [&cells](const QString &anchor, const QString &id, const QString &side, double fraction) {
-            auto a = cells.value(anchor), b = a;
-            if (side == "left" || side == "right") {
-                a.setWidth(a.width() * fraction);
-                b.setLeft(a.right());
-            } else {
-                a.setHeight(a.height() * fraction);
-                b.setTop(a.bottom());
-            }
-            if (side == "left" || side == "above")
-                std::swap(a, b);
+            const auto axis = side == "left" || side == "right" ? Qt::Horizontal : Qt::Vertical;
+            auto [a, b] = splitCells(cells.value(anchor), axis, fraction);
+            if (targetFirst(side)) std::swap(a, b);
             cells.insert(anchor, a);
             cells.insert(id, b);
         };

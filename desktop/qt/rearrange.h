@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QIcon>
 #include <QJsonObject>
+#include <QRectF>
 #include <QSet>
 #include <QStringList>
 #include <functional>
@@ -31,6 +32,26 @@ struct GripHost {
 
 QToolButton *makeGrip(const QString &pane);
 void placeGrip(QToolButton *grip, const GripHost *host);
+
+inline bool targetFirst(const QString &side)
+{
+    return side == "left" || side == "above";
+}
+
+// Physical order, independent of the UI's reading direction. The fraction
+// is the share of the left or upper child, not necessarily the incoming one.
+inline std::pair<QRectF, QRectF> splitCells(QRectF cell, Qt::Orientation axis, double fraction)
+{
+    auto second = cell;
+    if (axis == Qt::Horizontal) {
+        cell.setWidth(cell.width() * fraction);
+        second.setLeft(cell.right());
+    } else {
+        cell.setHeight(cell.height() * fraction);
+        second.setTop(cell.bottom());
+    }
+    return {cell, second};
+}
 
 inline QString forkId(const QJsonObject &branch, int index)
 {
