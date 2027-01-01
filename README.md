@@ -540,7 +540,9 @@ Inside a Gentrix terminal, `gentrix address --caller` checks the inherited task 
 
 **Search → Actions → Compare task resources** (also in **Settings → Data health → Viewport cache**) compares local layout tasks across spaces, including parked and ended tabs and removed panes. Temporary recovery shells aren’t layout tasks. Sort by estimated resident memory, cumulative CPU time, observed processes, retained rows or encoded cache bytes. Filter by ID or state, or use `task:`, `space:`, `tab:`, `pane:` or `run:` with an ID prefix.
 
-Press Down to browse results, Up from the first row to return to the filter, or F5 to refresh. **Details** or Enter takes a fresh sample of the selected task without changing tabs or taking control. If the selection has scrolled out of view, check the revealed row and repeat the action. Changing the selection, sorting, scrolling or refreshing cancels a held action.
+Press Down to browse results, Up from the first row to return to the filter, or F5 to refresh. While sampling, you can still filter, select and scroll the previous results. Details stay disabled until the new sample arrives. A failed refresh clears the unverified results.
+
+**Details** or Enter takes a fresh sample of the selected task without changing tabs or taking control. If the selection has scrolled out of view, check the revealed row and repeat the action. Changing the selection, sorting, scrolling or refreshing cancels a held action.
 
 `gentrix resources [--instance BOOT KEEPER]` reads the same report. A layout change during the scan invalidates it. Each task has its own observation interval. `cpuTicks` and `residentBytes` sum the observed non-zombie processes. An incomplete walk can miss work, including children still writing after their leader exits. Unknown counters are `null`, not zero. Terminal retention is sampled separately and may be unavailable. Cache bytes are memory, not disk usage.
 

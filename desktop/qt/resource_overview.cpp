@@ -264,7 +264,7 @@ private:
     void describe()
     {
         const auto *row = selected();
-        details->setEnabled(row && row->text(Observation) != "Owner unavailable");
+        details->setEnabled(!sampling && row && row->text(Observation) != "Owner unavailable");
         if (!row) {
             selection->setText(pin.task.isEmpty() ? "Select a task for details." : "Original task not shown. Select a task for details.");
             return;
@@ -309,6 +309,7 @@ private:
             text += seconds ? QString(" · Last sampled %1 s ago").arg(*seconds) : " · Sample age unavailable";
             text += QString(" · %1 ms scan span").arg(end - start);
         }
+        if (sampling) text.prepend("Refreshing · Previous sample for reading only · ");
         status->setText(text);
     }
 
@@ -351,24 +352,30 @@ private:
     void read()
     {
         cancelChoice();
-        const auto place = TreePlace::capture(rows);
-        loaded = false;
-        clock.stop();
-        memory->reset();
+        sampling = true;
         refresh->setEnabled(false);
         details->setEnabled(false);
-        rows->clear();
-        selection->clear();
-        status->setText("Sampling local task resources…");
+        memory->setEnabled(false);
+        if (loaded) summarize();
+        else status->setText("Sampling local task resources…");
         fetch(this, {"resources", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
-              [this, place](const QJsonObject &reply) {
-            refresh->setEnabled(true);
+              [this](const QJsonObject &reply) {
+            // Reading can continue during a slow scan. Keep the last user
+            // choice and scroll position, not those at request time.
+            cancelChoice();
+            const auto place = TreePlace::capture(rows);
+            clock.stop();
+            const QSignalBlocker block(rows);
             rows->setSortingEnabled(false);
+            rows->clear();
             loaded = populate(reply);
-            if (!loaded)
-                rows->clear();
+            if (!loaded) rows->clear();
             rows->setSortingEnabled(true);
+            sampling = false;
+            refresh->setEnabled(true);
+            memory->setEnabled(true);
             if (!loaded) {
+                selection->clear();
                 memory->reset();
                 status->setText("No verified sample. The keeper changed, is offline or does not support resource reporting.");
                 return;
@@ -396,7 +403,7 @@ private:
     QTimer clock;
     quint64 start = 0, end = 0;
     int shown = 0;
-    bool loaded = false, incomplete = false, chooseFirst = true;
+    bool loaded = false, sampling = false, incomplete = false, chooseFirst = true;
 };
 } // namespace
 
