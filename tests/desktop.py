@@ -2984,6 +2984,12 @@ with open('gate') as f:
         self.assertEqual(args[-3:], ['--instance', leader['target']['instance']['boot'], leader['target']['instance']['keeper']])
         check = json.loads(self.cli(*args))
         self.assertEqual((check['observed'], check['outcome'], check['newBytes'], check['eof']), (True, 'match', '12', True))
+        name, *args = shlex.split((self.root / 'literal-command').read_text())
+        self.assertEqual(name, 'gentrix')
+        self.assertNotIn('last bytes', str(args))
+        private = json.loads(self.cli(*args, data=b'last bytes'))
+        self.assertEqual((private['observed'], private['until'], private['target'], private['physical'], private['line']),
+                         (True, 'recent', leader['target'], True, True))
         self.cli('park', tab, '1', 'unlimited')
         held, = json.loads(self.cli('parked'))['layout']['tabs']
         fd, end, _ = Layout.review(self, held, held['hold']['operation'], options=['--operation', runtime.OP])

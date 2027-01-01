@@ -183,6 +183,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix output-cursor PANE [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix wait-output [--observe] PANE SECONDS --after CURSOR [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix wait-output [--observe] PANE SECONDS (--screen TEXT | --recent ROWS TEXT) [--physical] [--line] [--target JSON] [--instance BOOT KEEPER]\n\
+  gentrix wait-output [--observe] PANE SECONDS --stdin (--screen | --recent ROWS) [--physical] [--line] [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix split PANE left|right|above|below REV [open options except --space]\n\
   gentrix arrange-review TAB REV ACTION [--instance BOOT KEEPER]  (read-only before and after)\n\
   gentrix arrange TAB REV [--operation ID] ACTION [--instance BOOT KEEPER]\n\

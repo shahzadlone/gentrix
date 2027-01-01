@@ -182,21 +182,10 @@ fn first(grid: &Grid, history: &[HistoryRow], needle: &str) -> Option<(Point, Po
     None
 }
 
-fn literal(bytes: &mut Vec<u8>) -> io::Result<&str> {
-    io::stdin().take(4097).read_to_end(bytes)?;
-    let query = std::str::from_utf8(bytes).map_err(|_| io::Error::other("Expected UTF-8"))?;
-    if query.is_empty() || query.len() > 4096 || query.chars().any(char::is_control) {
-        return Err(io::Error::other(
-            "Expected 1..4096 literal UTF-8 bytes on stdin without controls or trailing newline",
-        ));
-    }
-    Ok(query)
-}
-
 pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
     let scope = Scope::parse(args)?;
-    let mut bytes = zeroize::Zeroizing::new(Vec::with_capacity(4097));
-    let query = literal(&mut bytes)?;
+    let bytes = output::read_literal()?;
+    let query = bytes.as_str();
     let (layout, _) = tabs::tabs(client)?;
     if scope.revision.is_some_and(|r| r != layout.revision) {
         return print_outcome(Outcome::Refused(Refusal::Stale));

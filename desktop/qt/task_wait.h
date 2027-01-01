@@ -5,12 +5,15 @@
 #include "list_activation.h"
 #include "search.h"
 
+#include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QFormLayout>
+#include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <climits>
 
 // Independent of Activity refresh and the desk's current input owner. A wait
@@ -40,12 +43,39 @@ public:
         condition->addItem("Pane is removed or its tab ends", "pane");
         condition->addItem("Original tab ends", "tab");
         condition->addItem("New output since a mark", "bytes");
+        condition->addItem("Text appears on screen", "screen");
+        condition->addItem("Text appears on screen or in recent history", "recent");
         form->addRow("&Wait until", condition);
         mark->setObjectName("waitMark");
         mark->setAutoDefault(false);
         mark->setToolTip("Read only the current output counter. A new mark replaces the previous baseline.");
         form->addRow(mark);
         activation.bind(mark, [this] { begin(true); });
+        auto *options = new QVBoxLayout(match);
+        options->setContentsMargins(0, 0, 0, 0);
+        literal->setObjectName("waitLiteral");
+        literal->setAccessibleName("Private literal output pattern");
+        literal->setInputMethodHints(Qt::ImhSensitiveData | Qt::ImhNoPredictiveText);
+        literal->setPlaceholderText("Exact text · case sensitive · spaces count");
+        options->addWidget(literal);
+        auto *modifiers = new QHBoxLayout;
+        recent->setObjectName("waitHistory");
+        recent->setAccessibleName("Preceding history rows to check");
+        recent->setRange(1, 64);
+        recent->setValue(64);
+        recent->setSuffix(" history rows");
+        line->setObjectName("waitLine");
+        physical->setObjectName("waitPhysical");
+        physical->setToolTip("Do not join soft wraps, including at the history boundary");
+        modifiers->addWidget(recent);
+        modifiers->addWidget(line);
+        modifiers->addWidget(physical);
+        modifiers->addStretch();
+        options->addLayout(modifiers);
+        form->addRow(match);
+        connect(literal, &QLineEdit::textChanged, this, &TaskWait::preview);
+        connect(recent, &QSpinBox::valueChanged, this, &TaskWait::preview);
+        for (auto *option : {line, physical}) connect(option, &QCheckBox::toggled, this, &TaskWait::preview);
         seconds->setObjectName("waitSeconds");
         seconds->setRange(0, 86400);
         seconds->setSuffix(" s");
@@ -81,7 +111,7 @@ public:
             const int pin = args.indexOf("--target");
             if (pin >= 0) args[pin + 1] = "'" + args[pin + 1] + "'";
             QApplication::clipboard()->setText("gentrix " + args.join(' '));
-            announce(result, "Wait command copied. Not run.");
+            announce(result, textWait() ? "Command copied without the pattern. Supply the literal on stdin without a newline." : "Wait command copied. Not run.");
         });
         guard.setSingleShot(true);
         connect(&guard, &QTimer::timeout, this, [this] { cancel("No reply. The outcome is unknown."); });
@@ -92,12 +122,32 @@ public:
     }
 
 private:
+    bool textWait() const
+    {
+        const auto value = condition->currentData();
+        return value == "screen" || value == "recent";
+    }
+
     void preview()
     {
         activation.cancel();
         start->setText(seconds->value() ? "Start wait" : "Check now");
         const auto until = condition->currentData().toString();
         mark->setVisible(until == "bytes");
+        match->setVisible(textWait());
+        recent->setVisible(until == "recent");
+        if (textWait()) {
+            const auto text = literal->text();
+            const bool invalid = text.toUtf8().size() > 4096 || std::any_of(text.cbegin(), text.cend(), [](QChar c) {
+                return c.category() == QChar::Other_Control;
+            });
+            start->setEnabled(!text.isEmpty() && !invalid);
+            copy->setEnabled(true);
+            explanation->setText("Checks the current frame first. A quick redraw can hide a match. Matching text does not prove success. Copy command omits the pattern.");
+            result->setText(invalid ? "Use up to 4096 UTF-8 bytes without controls or a trailing newline." :
+                "Read-only. The pattern goes to the local client on stdin, not the task or clipboard.");
+            return;
+        }
         start->setEnabled(until != "bytes" || !cursor.isEmpty());
         copy->setEnabled(start->isEnabled());
         if (until == "bytes") {
@@ -123,7 +173,7 @@ private:
             args << "wait-close" << "--observe" << ticket.tab << limit;
         } else {
             if (marking) args << "output-cursor";
-            else if (until == "bytes") args << "wait-output" << "--observe";
+            else if (until == "bytes" || textWait()) args << "wait-output" << "--observe";
             else if (until == "pane") args << "wait-close" << "--observe" << "--pane";
             else args << "wait" << "--observe";
             args << "task:" + ticket.task;
@@ -131,6 +181,13 @@ private:
                 args << limit;
                 if (until == "exit") args << "--exit";
                 if (until == "bytes") args << "--after" << cursor;
+                if (textWait()) {
+                    args << "--stdin";
+                    if (until == "recent") args << "--recent" << QString::number(recent->value());
+                    else args << "--screen";
+                    if (line->isChecked()) args << "--line";
+                    if (physical->isChecked()) args << "--physical";
+                }
             }
             args << "--target" << QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact));
         }
@@ -151,6 +208,7 @@ private:
         start->setEnabled(false);
         seconds->setEnabled(false);
         condition->setEnabled(false);
+        match->setEnabled(false);
         result->setText("Checking… Cancelling or closing stops only this wait.");
         // The child owns the actual deadline. A stalled transport is not
         // evidence that the condition was still pending at that deadline.
@@ -164,7 +222,7 @@ private:
             } else {
                 finish(observation(data));
             }
-        }, {}, FetchLifetime::Subscription);
+        }, textWait() ? literal->text().toUtf8() : QByteArray(), FetchLifetime::Subscription);
     }
 
     void cancel(const QString &message)
@@ -178,6 +236,7 @@ private:
         guard.stop();
         activation.cancel();
         condition->setEnabled(true);
+        match->setEnabled(true);
         seconds->setEnabled(true);
         mark->setEnabled(true);
         preview();
@@ -205,7 +264,10 @@ private:
         if (data["refused"] == "stale") return "Keeper changed or the original target no longer matches. Reopen Activity to choose a new target.";
         if (data["refused"] == "offline") return "Terminal unavailable. This check cannot confirm exit or drained output. Check Activity for the last observations.";
         if (data["refused"] == "unsupported") return "This keeper does not support the selected wait. No completion inferred.";
-        if (data["refused"] == "gap") return condition->currentData() == "bytes" ? "Output counter gap. Check the original task before making a new mark." : "Gap in activity. Closure could not be verified. Check again for a fresh snapshot.";
+        if (data["refused"] == "gap") {
+            if (textWait()) return "The frame or history changed before the check finished. No match inferred.";
+            return condition->currentData() == "bytes" ? "Output counter gap. Check the original task before making a new mark." : "Gap in activity. Closure could not be verified. Check again for a fresh snapshot.";
+        }
         const QString unknown = "Could not verify the original target or result. No completion inferred. Refresh Activity.";
         const auto until = condition->currentData().toString();
         if (until == "tab" && data["refused"] == "retired")
@@ -218,6 +280,22 @@ private:
         const bool observed = data["observed"].toBool();
         const QString pending = seconds->value() ? "Time limit reached. Condition not observed." : "Not observed at this check.";
         if (until != "tab" && data["target"] != ticket.target) return unknown;
+        if (textWait()) {
+            const auto outcome = data["outcome"].toString();
+            const auto frame = data["frame"].toString();
+            const int rows = data["historyRows"].toInt(-1);
+            const bool history = until == "recent" && !data["alternate"].toBool();
+            if (!data["alternate"].isBool() || !data["existing"].isBool() || frame.isEmpty() ||
+                data["physical"] != physical->isChecked() || data["line"] != line->isChecked() ||
+                (observed ? outcome != "match" : (outcome != "deadline" && outcome != "eof") || data["existing"].toBool()) ||
+                (history ? !data["historyGap"].isBool() || rows < 0 || rows > recent->value() : !data["historyGap"].isNull() || rows != 0))
+                return unknown;
+            QString state = observed ? (data["existing"].toBool() ? "Matched the first frame checked." : "Matched a later frame.") :
+                outcome == "eof" ? "Output closed without a match." : pending;
+            state += "\nFrame " + frame + (data["alternate"].toBool() ? " · Alternate screen only" : " · Screen");
+            if (history) state += QString(" + %1 history rows").arg(rows) + (data["historyGap"].toBool() ? " · Earlier history lost" : "");
+            return state;
+        }
         if (until == "bytes") {
             if (!verifiedCounter(data) || !data["eof"].isBool() || cursor.isEmpty()) return unknown;
             const auto parsed = data["parsed"].toString().toULongLong();
@@ -252,6 +330,10 @@ private:
     QLabel *explanation = new QLabel, *result = new QLabel;
     QPushButton *start = new QPushButton, *stop = new QPushButton("Cancel wait");
     QPushButton *copy = new QPushButton("Copy command"), *mark = new QPushButton("Mark output");
+    QWidget *match = new QWidget;
+    QLineEdit *literal = new QLineEdit;
+    QSpinBox *recent = new QSpinBox;
+    QCheckBox *line = new QCheckBox("Whole line"), *physical = new QCheckBox("Physical rows");
     QString cursor;
     quint64 baseline = 0;
     ButtonActivation activation{this};

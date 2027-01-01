@@ -95,8 +95,8 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
     if !supported(client) || !client.supports("tab.inspect") {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));
     }
-    let mut bytes = Zeroizing::new(Vec::with_capacity(4097));
-    let query = literal(&mut bytes)?;
+    let bytes = output::read_literal()?;
+    let query = bytes.as_str();
     let units = query.encode_utf16().count();
     let (layout, _) = tabs::tabs(client)?;
     if scope.revision.is_some_and(|r| r != layout.revision) {

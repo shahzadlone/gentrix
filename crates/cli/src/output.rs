@@ -98,6 +98,25 @@ fn advance(
     }
 }
 
+fn validate_literal(query: &str) -> io::Result<()> {
+    if query.is_empty() || query.len() > 4096 || query.chars().any(char::is_control) {
+        return Err(io::Error::other(
+            "Expected 1..4096 literal UTF-8 bytes without controls or trailing newline",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn read_literal() -> io::Result<zeroize::Zeroizing<String>> {
+    let mut query = zeroize::Zeroizing::new(String::with_capacity(4097));
+    io::stdin()
+        .take(4097)
+        .read_to_string(&mut query)
+        .map_err(|_| io::Error::other("Expected UTF-8 on stdin"))?;
+    validate_literal(&query)?;
+    Ok(query)
+}
+
 struct Pattern<'a> {
     text: &'a str,
     physical: bool,
@@ -192,9 +211,15 @@ pub fn wait(
     args: &[String],
     observe: bool,
 ) -> io::Result<()> {
-    let deadline =
-        Instant::now() + Duration::from_secs(seconds.parse::<u32>().map_err(|_| invalid())?.into());
-    let (count, text, options) = match args {
+    let timeout = Duration::from_secs(seconds.parse::<u32>().map_err(|_| invalid())?.into());
+    let count = |rows: &str| {
+        let count = rows.parse::<u32>().map_err(|_| invalid())?;
+        if !(1..=64).contains(&count) {
+            return Err(io::Error::other("expected 1..64 recent history rows"));
+        }
+        Ok(count)
+    };
+    let (count, literal, options) = match args {
         [flag, cursor, rest @ ..]
             if flag == "--after" && check_pin(target, rest, observe)?.is_empty() =>
         {
@@ -206,7 +231,12 @@ pub fn wait(
                 }
                 return Err(io::Error::other("Stale or invalid output cursor"));
             }
-            let p = advance(client, target, OutputMark::Parsed(Revision(n)), deadline)?;
+            let p = advance(
+                client,
+                target,
+                OutputMark::Parsed(Revision(n)),
+                Instant::now() + timeout,
+            )?;
             return finish(
                 counters(p, Some(n)),
                 observe,
@@ -215,35 +245,39 @@ pub fn wait(
                 p.eof,
             );
         }
-        [flag, text, rest @ ..] if flag == "--screen" => (0, text, rest),
-        [flag, rows, text, rest @ ..] if flag == "--recent" => {
-            let count = rows.parse::<u32>().map_err(|_| invalid())?;
-            if !(1..=64).contains(&count) {
-                return Err(io::Error::other("expected 1..64 recent history rows"));
-            }
-            (count, text, rest)
+        [flag, text, rest @ ..] if flag == "--screen" => (0, Some(text), rest),
+        [flag, rows, text, rest @ ..] if flag == "--recent" => (count(rows)?, Some(text), rest),
+        [input, flag, rest @ ..] if input == "--stdin" && flag == "--screen" => (0, None, rest),
+        [input, flag, rows, rest @ ..] if input == "--stdin" && flag == "--recent" => {
+            (count(rows)?, None, rest)
         }
         _ => return Err(invalid()),
     };
-    if text.is_empty() || text.len() > 4096 || text.chars().any(char::is_control) {
-        return Err(io::Error::other(
-            "expected 1..4096 UTF-8 bytes without controls",
-        ));
-    }
-    let mut pattern = Pattern {
-        text,
-        physical: false,
-        line: false,
-        partial: String::new(),
-    };
-    // Consume the literal first: "--target" is also valid screen text.
+    // Check the full destination and flags before accepting private input.
+    // A literal in the original argument form can still be an option name.
+    let (mut physical, mut line) = (false, false);
     for option in check_pin(target, options, observe)? {
         match option.as_str() {
-            "--physical" if !pattern.physical => pattern.physical = true,
-            "--line" if !pattern.line => pattern.line = true,
+            "--physical" if !physical => physical = true,
+            "--line" if !line => line = true,
             _ => return Err(invalid()),
         }
     }
+    let input;
+    let text = if let Some(value) = literal {
+        validate_literal(value)?;
+        value.as_str()
+    } else {
+        input = read_literal()?;
+        input.as_str()
+    };
+    let mut pattern = Pattern {
+        text,
+        physical,
+        line,
+        partial: String::new(),
+    };
+    let deadline = Instant::now() + timeout;
     let mut grid = client.viewport(target, None)?.ok_or_else(invalid)?;
     let mut existing = true;
     loop {

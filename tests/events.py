@@ -415,6 +415,62 @@ os.write(1, b'\r\nsecret-last')
         self.assertEqual(check('screen', 'eof', '--screen', 'no-such-text', seconds='3')['resume'], final['resume'])
         self.assertFalse(check('recent', 'eof', '--recent', '64', 'no-such-text')['existing'])
 
+    def test_private_wait_input_is_bounded_exact_and_never_a_terminal_argument(self):
+        pane = self.cli('open', '--grid', '16x2', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'x\r\n' * 18000 + 'private  pattern界\r\n--stdin'.encode())
+assert os.read(0, 1) == b'!'
+os.write(1, b'\r\nfinished')
+''')
+        self.cli('wait-output', pane, '5', '--screen', '--stdin')
+        before = self.status(pane)
+        target = before['target']
+        guard = ['--instance', target['instance']['boot'], target['instance']['keeper']]
+        pin = ['--target', json.dumps(target), *guard]
+        base = ['wait-output', '--observe', pane, '0', '--stdin']
+        pattern = 'private  pattern界'.encode()
+        def check(*args, data=pattern):
+            reply = self.cli(*base, *args, *pin, data=data)
+            self.assertNotIn('pattern', reply)
+            return json.loads(reply)
+        self.assertEqual(check('--screen')['outcome'], 'deadline')
+        self.assertEqual(check('--recent', '1', '--physical')['outcome'], 'deadline')
+        self.assertEqual(check('--recent', '1', '--line', data=pattern[1:])['outcome'], 'deadline')
+        self.assertEqual(check('--recent', '1', data=b'private pattern')['outcome'], 'deadline')
+        matched = check('--recent', '1', '--line')
+        self.assertTrue(matched['existing'] and matched['historyGap'])
+        self.assertEqual(matched['historyRows'], 1)
+        self.assertEqual(check('--screen', data=b'x'*4096)['outcome'], 'deadline')
+        for args in (['--screen'], ['--recent', '64']):
+            cut = json.loads(self.cli(*base, *args, *guard, data=b'--stdin'))
+            self.assertTrue(cut['observed'])
+        for data, reason in [(b'', '1..4096'), (b'x'*4097, '1..4096'), (b'x\n', '1..4096'),
+                             (b'\0', '1..4096'), (b'\xff', 'UTF-8')]:
+            self.cli(*base, '--screen', data=data, failure=reason)
+        for count in ['0', '65']:
+            self.cli(*base, '--recent', count, data=pattern, failure='1..64')
+        stale = self.cli(*base, '--screen', '--target', json.dumps(dict(target, occupant='2')), data=b'', failure='Stale')
+        self.assertEqual(json.loads(stale), {'refused': 'stale'})
+        self.assertEqual(self.status(pane), before)
+        waiting = sp.Popen([BIN / 'gentrix', 'wait-output', '--observe', pane, '5', '--stdin', '--screen', '--line', *pin],
+                           stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE, env=self.env, cwd=self.root)
+        self.addCleanup(stop, waiting)
+        waiting.stdin.write(b'finished')
+        waiting.stdin.close()
+        waiting.stdin = None
+        with self.assertRaises(sp.TimeoutExpired):
+            waiting.wait(timeout=.2)
+        self.assertNotIn('finished', str(waiting.args))
+        self.cli('send', pane, data=b'!')
+        stdout, stderr = waiting.communicate(timeout=4)
+        self.assertEqual(waiting.returncode, 0, stderr)
+        self.assertNotIn(b'finished', stdout + stderr)
+        self.assertEqual((json.loads(stdout)['outcome'], json.loads(stdout)['existing']), ('match', False))
+        self.cli('wait', pane, '3')
+        self.assertEqual(check('--screen', data=b'absent')['outcome'], 'eof')
+        self.cli('wait-output', pane, '0', '--stdin', '--screen', data=b'absent', failure='end of output')
+
     def test_output_pin_does_not_consume_literal_option_text(self):
         pane = self.cli('open', '--grid', '20x2', '--', '/bin/printf', '--target\na\nb')
         target = json.loads(self.cli('wait', pane, '3'))['target']
