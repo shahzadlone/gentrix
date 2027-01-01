@@ -188,8 +188,15 @@ public:
             if (members.isEmpty()) {
                 info += " · " + address();
                 if (!alias.isEmpty()) info += " · Pane alias: " + alias;
-            }
-            else info += QString(" · Matching panes: %1").arg(members.size());
+                if (!treeWidget()->isColumnHidden(6) && !text(6).isEmpty())
+                    info += " · Process at check: " + text(6);
+                if (!treeWidget()->isColumnHidden(7)) {
+                    if (inclusion.isString()) info += " · Project HEAD at check: " + text(7);
+                    else if (inclusion.isObject()) info += " · Reported block · Unverified";
+                    else if (inclusion.isNull()) info += " · In selected space · Reports not checked";
+                    else if (!readers.isEmpty()) info += " · Read-only viewers: " + text(7);
+                }
+            } else info += QString(" · Matching panes: %1").arg(members.size());
         }
         return info;
     }
@@ -1321,8 +1328,12 @@ private:
                     checkingBranches() ? "No verified sample. Refresh the desk list, then check branches again." :
                     data["refused"] == "unsupported" ? "This keeper cannot check counts without report text." :
                     "No verified sample. Refresh the desk list, then check reports again.");
-                return;
             }
+            // Announce coverage, never the query, a process name or an ID.
+            // A lost selection after rechecking still gets the final word.
+            if (isActiveWindow() && QApplication::activeModalWidget() == this)
+                announce(sampleCoverage, sampleCoverage->text());
+            if (!ok) return;
             sampled = true;
             sample->setText(checkingProcesses() ? "Refresh processes" : checkingBranches() ? "Recheck branches" : "Recheck reports");
             projectRows();

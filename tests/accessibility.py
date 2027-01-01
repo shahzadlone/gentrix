@@ -104,6 +104,17 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
             self.assertEqual(self.status(pane)['grants'], grants)
             self.assertEqual(json.loads(self.cli('address', pane))['space'], space)
 
+    def test_process_coverage_omits_names_and_only_the_scoped_cell_reports_the_pid(self):
+        pane = self.cli('open', '--purpose', 'PrivateWorker', '--', '/bin/cat')
+        unopened = self.cli('space-new', 'Unopened')
+        other = self.cli('open', '--space', unopened, '--purpose', 'Unrelated', '--', '/bin/cat')
+        before = self.status(other)
+        run_reader(self, 'processes', pane, str(self.status(pane)['pid']))
+        self.assertEqual(self.cli('capture', pane), 'ab')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(self.cli('capture', other), '')
+        self.assertEqual(self.status(other)['grants'], before['grants'])
+
     def test_actions_and_activity_focus_the_filtered_program_not_the_hidden_first_row(self):
         path = self.root / '.config/gentrix/gentrix.toml'
         path.parent.mkdir(parents=True)
@@ -869,6 +880,53 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
     wait_for(lambda: current().focused and 'Input enabled' in mode(), 'writer ready')
     if journey == 'focus':
         return focus_journey(screen, bus, events, current, press, find, return_to_desk, announcements)
+    if journey == 'processes':
+        type_keys(screen, ['a'])
+        wait_for(lambda: 'a' in current().text, 'original draft')
+        type_keys(screen, ['Control_L+Shift_L+p'])
+        focus_window(screen, 'Search · Local')
+        query = find('Search local tasks and spaces')
+        kind = wait_for(lambda: next((a for a, n in scan(bus)[0].items() if n.showing and
+                         n.role == 'combo-box' and n.name == 'All destinations'), None), 'search type selector')
+        def focus(address):
+            for _ in range(8):
+                if read_node(bus, address).focused:
+                    return
+                type_keys(screen, ['Tab' if address == kind else 'Shift_L+Tab'])
+            assert read_node(bus, address).focused, read_node(bus, address)
+        def detail(node):
+            return prop(node.obj, 'Accessible', 'Description')
+        worker_pid = tab
+        wait_for(lambda: 'Result 1 of 2' in detail(read_node(bus, query)), 'initial search ready')
+        focus(kind)
+        type_keys(screen, ['Down', 'Down', 'Down'])
+        find('Read processes')
+        assert announcements() == []
+        focus(query)
+        type_keys(screen, [*worker_pid])
+        assert detail(read_node(bus, query)) == 'No destination selected'
+        press('Read processes')
+        expect(['Tasks checked: 2/2 · Processes observed: 2 · Jump opens the task, not the sampled PID.'])
+        focus(query)
+        wait_for(lambda: 'Result 1 of 1' in detail(read_node(bus, query)), 'sampled PID')
+        worker = focused_cell(screen, bus, events, 'Down', 'PrivateWorker')
+        assert 'Process at check: cat · PID ' + worker_pid in detail(worker) and source in detail(worker), detail(worker)
+        capture_desktop(screen, '.process-scope.png')
+        type_keys(screen, ['Up'])
+        wait_for(lambda: read_node(bus, query).focused, 'back to the sampled query')
+        focus(kind)
+        type_keys(screen, ['Home'])
+        focus(query)
+        type_keys(screen, ['Control_L+a', *'privateworker'])
+        worker = focused_cell(screen, bus, events, 'Down', 'PrivateWorker')
+        assert 'Process at check:' not in detail(worker) and source in detail(worker), detail(worker)
+        assert len(announcements()) == 1
+        type_keys(screen, ['Escape'])
+        return_to_desk()
+        wait_for(lambda: current().focused, 'returned terminal')
+        type_keys(screen, ['b'])
+        wait_for(lambda: 'ab' in current().text, 'returned input')
+        return
     if journey == 'folders':
         type_keys(screen, ['a'])
         wait_for(lambda: 'a' in current().text, 'original draft')
@@ -1197,7 +1255,7 @@ def reader(binary, journey, source, tab=None, other=None):
                 return settings_journey(screen, window, bus, events, source)
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
-            if journey in ('park', 'end', 'focus', 'panels', 'folders'):
+            if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes'):
                 return review_journey(screen, window, bus, events, journey, source, tab, other)
             assert journey in ('split', 'pinyin', 'accent')
             names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']

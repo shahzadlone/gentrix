@@ -24818,6 +24818,9 @@ private slots:
         QCOMPARE(QApplication::activeModalWidget(), dialog);
         const auto firstLookup = "viewer:" + firstName.section(' ', 1);
         const auto secondLookup = "viewer:" + other->findChild<QLabel *>("brand")->text().section(' ', 1);
+        const auto readerDetail = results->currentItem()->data(0, Qt::AccessibleDescriptionRole).toString();
+        QVERIFY(readerDetail.contains("Read-only viewers: " + firstLookup.mid(7) + ", " + secondLookup.mid(7)));
+        QVERIFY(!readerDetail.contains("Process at check:"));
         query->setText(firstLookup);
         QVERIFY(reveal->isEnabled() && windows->count() == 1 && windows->currentText().startsWith(firstName));
         QTest::keyPress(query, Qt::Key_Return);
@@ -26788,6 +26791,7 @@ private slots:
         QTest::keyClick(rows, Qt::Key_Down);
         QVERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[3]));
         QVERIFY(preview->toPlainText().contains("two/work") && preview->toPlainText().contains("topic/twin"));
+        QVERIFY(rows->currentItem()->data(0, Qt::AccessibleDescriptionRole).toString().contains("Project HEAD at check: topic/twin"));
         query->setFocus();
         QTest::keyPress(query, Qt::Key_Return);
         check->click();
@@ -26899,6 +26903,7 @@ private slots:
         QTRY_VERIFY(jump->isEnabled() && coverage->text().contains("3/3 checked"));
         QCOMPARE(visible(), QStringList({panes[1].left(10), panes[2].left(10), panes[4].left(10)}));
         QVERIFY(preview->toPlainText().contains("Reports not checked"));
+        QVERIFY(rows->currentItem()->data(0, Qt::AccessibleDescriptionRole).toString().contains("Reports not checked"));
         state->setCurrentText("Parked");
         QVERIFY(!jump->isEnabled() && preview->toPlainText().contains(panes[4]));
         QVERIFY(dialog->findChild<QPushButton *>("searchParked")->isEnabled());
@@ -26907,6 +26912,8 @@ private slots:
         rows->setCurrentItem(rows->topLevelItem(1));
         QVERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[2]));
         QVERIFY(preview->toPlainText().contains("Unverified") && !preview->toPlainText().contains("private", Qt::CaseInsensitive));
+        const auto detail = rows->currentItem()->data(0, Qt::AccessibleDescriptionRole).toString();
+        QVERIFY(detail.contains("Reported block · Unverified") && !detail.contains("private", Qt::CaseInsensitive));
         query->setFocus();
         query->setSelection(3, -2);
         QTest::keyPress(query, Qt::Key_Return);
