@@ -4,8 +4,8 @@
 #include <QLabel>
 
 // The Linux bridge does not forward generic Alert events as announcements.
-// Keep the result readable on the label even without an announcement listener.
-inline void announce(QLabel *source, const QString &message)
+// Keep the result visible even without an announcement listener.
+inline void announce(QWidget *source, const QString &message)
 {
     if (!source->isVisible()) return;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)

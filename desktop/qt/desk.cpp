@@ -5,6 +5,7 @@
 #include "scene.h"
 #include "search.h"
 #include "spaces.h"
+#include "announce.h"
 #include "tab_list.h"
 #include "terminal.h"
 #include "temporary.h"
@@ -109,6 +110,11 @@ public:
         connect(more, &QToolButton::clicked, this, [this] { showList(active); });
         for (auto *bar : {horizontalScrollBar(), verticalScrollBar()}) {
             connect(bar, &QScrollBar::valueChanged, this, &Tabs::counts);
+            connect(bar, &QScrollBar::valueChanged, this, [this] {
+                // An arrow or wheel can hide a focused tab without a
+                // focus change. Never let the old release open it.
+                if (activation.armed() && !inSight(focusWidget())) activation.cancel();
+            });
             connect(bar, &QScrollBar::rangeChanged, this, &Tabs::counts);
         }
         connect(&scroll, &QTimer::timeout, this, [this] {
@@ -199,7 +205,7 @@ public:
         visible.insert(id, tab);
         const int index = positionOf(tab);
         connect(tab->pin, &QAction::triggered, this, [this, tab, id] {
-            if (pressed || middle)
+            if (pressed || middle || (tab->hasFocus() && revealFocused(tab)))
                 return;
             priorClick.clear();
             if (tab->pinned)
@@ -459,8 +465,10 @@ private:
         auto *tab = dynamic_cast<TabButton *>(object);
         if (!tab)
             return QScrollArea::eventFilter(object, event);
-        if (activation.filter(tab, pressed || middle ? nullptr : tab, event))
+        if (activation.filter(tab, pressed || middle ? nullptr : tab, event)) {
+            if (activation.armed() && revealFocused(tab)) activation.cancel();
             return true;
+        }
         if (middle == tab && (event->type() == QEvent::UngrabMouse || event->type() == QEvent::Hide ||
                               event->type() == QEvent::TouchCancel))
             middle.clear();
@@ -483,6 +491,7 @@ private:
             break;
         case QEvent::KeyPress: {
             auto *key = static_cast<QKeyEvent *>(event);
+            if (!key->isAutoRepeat()) revealedMove = false;
             const int index = row->indexOf(tab);
             int next = index;
             switch (key->key()) {
@@ -511,6 +520,7 @@ private:
             }
             if (!pressed && next >= 0 && next < row->count()) {
                 if (key->modifiers() == Qt::ControlModifier) {
+                    if (revealedMove || (revealedMove = revealFocused(tab))) return true;
                     // Home and End stay within the current reorder group.
                     while (next != index && !sameGroup(tab, static_cast<TabButton *>(row->itemAt(next)->widget())))
                         next += next > index ? -1 : 1;
@@ -677,6 +687,19 @@ private:
             revealFocus = true;
             relayout.start(0);
         }
+    }
+
+    bool inSight(QWidget *tab) const
+    {
+        return tab && viewport()->rect().contains(tab->mapTo(viewport(), tab->rect().center()));
+    }
+
+    bool revealFocused(QWidget *tab)
+    {
+        if (inSight(tab)) return false;
+        revealTab(tab);
+        announce(tab, "Focused tab shown. Check it and press again.");
+        return true;
     }
 
     void revealTab(QWidget *tab)
@@ -916,6 +939,7 @@ private:
     QToolButton *before = new QToolButton(this), *after = new QToolButton(this), *edge = nullptr;
     QToolButton *more = new QToolButton(this);
     TabActivation activation;
+    bool revealedMove = false;
     QPointer<TabList> choices;
     QPointer<QWidget> revealed;
     QTimer relayout, scroll;

@@ -8,6 +8,7 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QScrollBar>
 
 // An inline chooser rather than a popup: passive layout reconciliation must
 // continue while the user is reading. Keep row positions pinned until closed.
@@ -47,6 +48,7 @@ public:
         refreshBindings();
         connect(this, &QListWidget::currentItemChanged, this, &TabList::cancel);
         connect(this, &QListWidget::itemSelectionChanged, this, &TabList::cancel);
+        connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &TabList::cancel);
         connect(this, &QListWidget::itemClicked, this, &TabList::choose);
         place();
         show();
@@ -102,12 +104,15 @@ protected:
             auto *item = currentItem();
             if (item && item->isSelected() && !item->isHidden()) choice = target(item);
         }
-        if (activation.filter(this, choice, event)) return true;
+        if (activation.filter(this, choice, event)) {
+            if (activation.armed() && revealFocusedRow(this)) cancel();
+            return true;
+        }
         if (event->type() == QEvent::KeyPress) {
             const auto &key = *static_cast<QKeyEvent *>(event);
             if (key.matches(QKeySequence::Copy)) {
                 cancel();
-                if (activation.available(this, choice) && !key.isAutoRepeat() && !layoutCommit(key))
+                if (activation.available(this, choice) && !key.isAutoRepeat() && !layoutCommit(key) && !revealFocusedRow(this))
                     choice->copyId();
                 return true;
             }
@@ -117,7 +122,9 @@ protected:
 
     bool viewportEvent(QEvent *event) override
     {
-        if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::TouchCancel || event->type() == QEvent::Hide)
+        if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::TouchCancel || event->type() == QEvent::Hide ||
+            (event->type() == QEvent::Resize && currentItem() &&
+             !viewport()->rect().contains(0, visualItemRect(currentItem()).center().y())))
             cancel();
         return QListWidget::viewportEvent(event);
     }

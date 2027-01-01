@@ -202,6 +202,8 @@ These actions have no default shortcut. Bind them in Settings for use from a ter
 
 **More tabs** (`tab.list`) opens only the current space’s tab list even when every tab fits. Escape returns to the originating pane if it is still visible.
 
+If scrolling hides the focused destination in **More tabs**, the tab strip or **Spaces**, the first keyboard action shows it without opening it. Check the focus outline and press again. This also applies to copying a tab ID from **More tabs**, or pinning and moving the focused tab on the strip. Scrolling the destination away and back cancels a held choice.
+
 Right-click a tab and choose **Copy tab ID**, or highlight it in **More tabs** and press **Ctrl+C**. This copies the full tab ID without opening the tab, even if it’s pinned. **Copy task reference** on the tab menu instead copies the task address of that tab’s selected pane.
 
 **New tab** or **Alt+T** (`tab.picker`) opens a chooser. Its shortcut also works on workspace controls outside text fields, even in an empty space. The empty-space footer shows your current binding. **Terminal** offers a plain shell at Home, a reviewed folder or a project. **Task views** opens Files, Changes, Activity or Gents sessions without creating a tab. **`tab.new` starts a terminal immediately at Home** and its shortcut works only in a focused terminal. Both launch shortcuts are unavailable in read-only windows.

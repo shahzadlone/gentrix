@@ -1870,6 +1870,25 @@ os.write(1, b'\x1b]2;done\x07complete')
             self.assertEqual(current['grants']['size'], old['grants']['size'])
             self.assertEqual(self.cli('capture', pane), expected)
 
+    def test_scroll_reveals_focused_tab_or_space_without_opening_copying_or_reordering(self):
+        # A cold desk claims only its first writer. A hidden visit would
+        # leave a grant generation behind even without subsequent typing.
+        panes = [self.cli('open', '--', '/bin/cat') for _ in range(32)]
+        for i in range(17):
+            self.cli('space-new', f'Work {i}')
+        layout = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--hidden-destination', panes[0], layout['tabs'][-1]['id']],
+               env=env, cwd=self.root, timeout=30, check=True)
+        self.assertEqual(self.cli('capture', panes[0]), 'heldsafe')
+        self.assertEqual(self.status(panes[0])['grants']['writer']['generation'], '1')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        for pane in panes[1:]:
+            self.assertEqual(self.cli('capture', pane), '')
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
+
     def test_rail_release_never_enters_a_changed_launcher_or_revised_split(self):
         origin = self.cli('open', '--', '/bin/cat')
         self.cli('space-new', 'Bench')

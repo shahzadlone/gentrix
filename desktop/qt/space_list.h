@@ -11,6 +11,7 @@
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QListWidget>
+#include <QScrollBar>
 #include <utility>
 
 // The selection is the displayed workspace. The focused row is only a
@@ -26,6 +27,7 @@ public:
         });
         setAccessibleDescription("Arrows explore spaces. Enter opens one. Escape returns to the active space.");
         connect(this, &QListWidget::currentItemChanged, this, [this] { pending = QPersistentModelIndex(); });
+        connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { pending = QPersistentModelIndex(); });
     }
 
     // A space ID survives a different last tab, a new split or a previously
@@ -102,7 +104,9 @@ private:
 
     bool viewportEvent(QEvent *event) override
     {
-        if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::TouchCancel || event->type() == QEvent::Hide)
+        if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::TouchCancel || event->type() == QEvent::Hide ||
+            (event->type() == QEvent::Resize && pending.isValid() &&
+             !viewport()->rect().contains(0, visualRect(pending).center().y())))
             pending = QPersistentModelIndex();
         return QListWidget::viewportEvent(event);
     }
@@ -153,6 +157,7 @@ private:
         case Qt::Key_Escape:
             if (plain && !event->isAutoRepeat()) {
                 pointer = changed = false;
+                if (event->key() != Qt::Key_Escape && revealFocusedRow(this)) return;
                 pending = indexFromItem(event->key() == Qt::Key_Escape ? active : currentItem());
                 stroke = strokeId(*event);
             }

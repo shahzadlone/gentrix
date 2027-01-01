@@ -15,6 +15,7 @@
 // Position and labels may change, but never substitute another button.
 class TabActivation {
 public:
+    bool armed() const { return !pending.isNull(); }
     void cancel() { pending.clear(); }
     void revoke(QAbstractButton *button) { if (pending == button) cancel(); }
 

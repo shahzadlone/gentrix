@@ -1,3 +1,4 @@
+#include "announce.h"
 #include "colors.h"
 #include "keys.h"
 
@@ -8,9 +9,21 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QTreeWidget>
 #include <QStringList>
 #include <utility>
+
+bool revealFocusedRow(QListWidget *list)
+{
+    auto *item = list->currentItem();
+    if (!item || item->isHidden()) return false;
+    const auto bounds = list->visualItemRect(item);
+    if (list->viewport()->rect().contains(0, bounds.center().y()) && !bounds.isEmpty()) return false;
+    list->scrollToItem(item, QAbstractItemView::PositionAtCenter);
+    announce(list, "Focused row shown. Check it and press again.");
+    return true;
+}
 
 quint64 strokeId(const QKeyEvent &event)
 {

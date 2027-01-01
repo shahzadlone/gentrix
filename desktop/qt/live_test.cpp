@@ -1553,6 +1553,113 @@ private slots:
         desk->resize(before);
     }
 
+    void hiddenDestination()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1260, 660);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *strip = desk->findChild<QScrollArea *>("tabStrip");
+        auto *row = strip->widget()->layout();
+        QTRY_VERIFY(row->count() == 32 && rail->count() == 18 && rail->isEnabled());
+        const int end = row->count() - 1;
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "held");
+        const auto visible = [](QListWidget *list) {
+            return list->viewport()->rect().contains(list->visualItemRect(list->currentItem()).center());
+        };
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        rail->setFocus();
+        QTest::keyClick(rail, Qt::Key_End);
+        auto *spaces = rail->verticalScrollBar();
+        QTRY_VERIFY(rail->currentRow() == 17 && visible(rail) && spaces->maximum() > 0);
+        spaces->setValue(0);
+        QVERIFY(!visible(rail));
+        QTest::keyClick(rail, Qt::Key_Return);
+        QVERIFY(visible(rail) && rail->currentRow() == 17 && rail->item(0)->isSelected());
+        QVERIFY(origin->isVisible() && !back->isEnabled());
+        QTest::keyPress(rail, Qt::Key_Return);
+        spaces->setValue(0);
+        spaces->setValue(spaces->maximum());
+        QTest::keyRelease(rail, Qt::Key_Return);
+        QVERIFY(origin->isVisible() && !back->isEnabled());
+        const auto point = rail->visualItemRect(rail->currentItem()).center();
+        QTest::mousePress(rail->viewport(), Qt::LeftButton, {}, point);
+        spaces->setValue(0);
+        spaces->setValue(spaces->maximum());
+        QTest::mouseRelease(rail->viewport(), Qt::LeftButton, {}, point);
+        QVERIFY(origin->isVisible() && !back->isEnabled());
+        QTest::keyClick(rail, Qt::Key_Return);
+        QTRY_VERIFY(rail->item(17)->isSelected() && back->isEnabled());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClick(origin, Qt::Key_F6);
+        const auto at = [row](int i) { return qobject_cast<QPushButton *>(row->itemAt(i)->widget()); };
+        auto *first = at(0), *last = at(end);
+        QTest::keyClick(first, Qt::Key_M);
+        QPointer<QListWidget> list = desk->findChild<QListWidget *>("moreTabsList");
+        QVERIFY(list && list->hasFocus());
+        QTest::keyClick(list, Qt::Key_End);
+        auto *tabs = list->verticalScrollBar();
+        QTRY_VERIFY(list->currentRow() == end && visible(list) && tabs->maximum() > 0);
+        const auto target = list->currentItem()->data(Qt::UserRole).toString();
+        QCOMPARE(target, panes[2]);
+        for (auto key : {Qt::Key_Space, Qt::Key_Return}) {
+            tabs->setValue(0);
+            QVERIFY(!visible(list));
+            QTest::keyClick(list, key);
+            QVERIFY(list && list->hasFocus() && visible(list) && list->currentRow() == end && first->isChecked());
+            QTest::keyPress(list, key);
+            tabs->setValue(0);
+            tabs->setValue(tabs->maximum());
+            QTest::keyRelease(list, key);
+            QVERIFY(list && list->hasFocus() && first->isChecked());
+        }
+        QApplication::clipboard()->setText("untouched");
+        tabs->setValue(0);
+        QTest::keyClick(list, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), "untouched");
+        QVERIFY(visible(list) && first->isChecked());
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".tab-reveal.png", "PNG"));
+        QTest::keyClick(list, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), target);
+        QTest::keyClick(list, Qt::Key_Escape);
+        QTRY_VERIFY(!list && last->hasFocus());
+        QTest::keyClick(last, Qt::Key_Home);
+        QTRY_VERIFY(first->hasFocus());
+        auto *scroll = strip->horizontalScrollBar();
+        for (auto direction : {Qt::LeftToRight, Qt::RightToLeft}) {
+            desk->setLayoutDirection(direction);
+            QTRY_VERIFY((first->x() > last->x()) == (direction == Qt::RightToLeft) && !scroll->value());
+            QTest::keyClick(first, Qt::Key_End);
+            const auto shown = [last, strip] { return strip->viewport()->rect().contains(last->mapTo(strip->viewport(), last->rect().center())); };
+            QTRY_VERIFY(last->hasFocus() && shown() && scroll->value() > 0);
+            for (auto key : {Qt::Key_Return, Qt::Key_Space, Qt::Key_P, Qt::Key_Home}) {
+                scroll->setValue(0);
+                QVERIFY2(!shown(), qPrintable(QString("direction %1 key %2, x=%3, scroll=%4 of %5")
+                    .arg(direction).arg(key).arg(last->x()).arg(scroll->value()).arg(scroll->maximum())));
+                QTest::keyClick(last, key, key == Qt::Key_Home ? Qt::ControlModifier : Qt::NoModifier);
+                QVERIFY(shown() && last->hasFocus() && first->isChecked());
+                QVERIFY(at(end) == last && !last->toolTip().contains("Pinned"));
+            }
+            QTest::keyPress(last, Qt::Key_Return);
+            scroll->setValue(0);
+            scroll->setValue(scroll->maximum());
+            QTest::keyRelease(last, Qt::Key_Return);
+            QVERIFY(first->isChecked() && last->hasFocus());
+            QTest::keyClick(last, Qt::Key_Home);
+            QTRY_VERIFY(first->hasFocus());
+        }
+        QTest::keyClick(first, Qt::Key_Escape);
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "safe");
+        QTRY_VERIFY(origin->toPlainText().contains("heldsafe"));
+    }
+
     void heldSpaceVisit()
     {
         auto desk = makeDesk({}, false);
@@ -27592,6 +27699,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "stackedPanes"});
     }
+    if (test.panes.size() == 3 && test.panes.first() == "--hidden-destination")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "hiddenDestination"});
     if (test.panes.size() == 2 && test.panes.first() == "--held-space")
         return QTest::qExec(&test, QStringList{app.applicationName(), "heldSpaceVisit"});
     if (test.panes.size() == 3 && test.panes.first() == "--space-visits")

@@ -12,7 +12,11 @@
 class QKeyEvent;
 class QLabel;
 class QLineEdit;
+class QListWidget;
 class QTreeWidget;
+
+// The focused destination need not be the selected (active) space.
+bool revealFocusedRow(QListWidget *list);
 
 // Borrow keys only inside this filter and its results, never window-wide.
 enum class ListEntry { Current, FirstIfEmpty };
