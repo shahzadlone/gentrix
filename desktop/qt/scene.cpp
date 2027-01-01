@@ -273,7 +273,31 @@ bool DeskScene::systemReducedMotion() const
 
 QString DeskScene::resolveMotion(const QString &requested) const
 {
-    return pressured || systemReducedMotion() ? QStringLiteral("Still") : requested;
+    return pressured || preference == Rendering::Battery || systemReducedMotion() ? QStringLiteral("Still") : requested;
+}
+
+QString DeskScene::renderingName(Rendering mode)
+{
+    switch (mode) {
+    case Rendering::Battery: return "Battery";
+    case Rendering::Balanced: return "Balanced";
+    case Rendering::Performance: return "Performance";
+    }
+    Q_UNREACHABLE();
+}
+
+int DeskScene::hiddenInterval() const
+{
+    if (pressured || preference == Rendering::Battery) return 1000;
+    return preference == Rendering::Performance ? 125 : 250;
+}
+
+void DeskScene::setRendering(Rendering mode)
+{
+    if (preference == mode) return;
+    preference = mode;
+    syncClock();
+    emit renderingChanged();
 }
 
 void DeskScene::setMemoryPressure(bool active)
@@ -287,7 +311,7 @@ void DeskScene::setMemoryPressure(bool active)
     }
     syncClock();
     update();
-    emit memoryPressureChanged(active);
+    emit renderingChanged();
 }
 
 void DeskScene::deferBackground()

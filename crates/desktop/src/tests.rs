@@ -126,6 +126,41 @@ fn rejects_incompatible_frames_and_invalid_handles_before_starting() {
 }
 
 #[test]
+fn hidden_projection_wakes_on_reveal_faster_policy_or_close_without_delaying_input() {
+    for (interval, active) in [(Some(0), true), (Some(125), true), (None, false)] {
+        let mut view = GxView::new().unwrap();
+        let reader = Arc::clone(&view.mailbox);
+        reader.publish(Some(screen(1)), Some((GX_WRITER, String::new())));
+        assert_eq!(take(&mut view).state, GX_WRITER);
+        // SAFETY: the caller owns the view, the worker only holds its mailbox.
+        unsafe { gx_projection_interval(&view, 1000) };
+        let (tx, rx) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            tx.send(None).unwrap();
+            tx.send(Some(reader.next_projection())).unwrap();
+        });
+        assert_eq!(rx.recv().unwrap(), None);
+        assert!(send(&mut view, b"typed"));
+        assert_eq!(&*view.mailbox.next_input().unwrap().bytes, b"typed");
+        assert_eq!(
+            rx.recv_timeout(Duration::from_millis(30)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
+        if let Some(ms) = interval {
+            // SAFETY: the view is still borrowed only on this thread.
+            unsafe { gx_projection_interval(&view, ms) };
+        } else {
+            view.mailbox.close();
+        }
+        assert_eq!(
+            rx.recv_timeout(Duration::from_millis(600)).unwrap(),
+            Some(active)
+        );
+        worker.join().unwrap();
+    }
+}
+
+#[test]
 fn hidden_reader_cannot_cancel_a_pending_grant_or_survive_as_an_input_route() {
     let target = serde_json::to_vec(&screen(1).target).unwrap();
     for mode in [GX_COLD_VIEW, GX_COLD_IDLE] {

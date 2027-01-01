@@ -7,7 +7,7 @@ use std::{
     io::{self, Read, Write},
     os::fd::{AsRawFd, FromRawFd, RawFd},
     sync::{Arc, Condvar, Mutex, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const PENDING_BYTES: usize = gentrix_protocol::PASTE_MAX;
@@ -39,7 +39,7 @@ pub(super) struct Gesture {
 struct State {
     wake: Option<File>,
     observer: Option<Interrupt>,
-    hidden: bool,
+    projection_interval: Duration,
     pending: Option<Update>,
     mode: u32,
     writer: Option<ViewId>,
@@ -99,7 +99,7 @@ impl Mailbox {
             state: Mutex::new(State {
                 wake,
                 observer: None,
-                hidden: false,
+                projection_interval: Duration::ZERO,
                 pending: None,
                 mode: GX_VIEW,
                 writer: None,
@@ -140,25 +140,32 @@ impl Mailbox {
         true
     }
 
-    pub fn set_visible(&self, visible: bool) {
+    pub fn set_projection_interval(&self, milliseconds: u32) {
+        let interval = Duration::from_millis(milliseconds.min(1000).into());
         let mut s = self.state.lock().unwrap();
-        s.hidden = !visible;
-        if visible {
+        if interval < s.projection_interval {
             self.revealed.notify_one();
         }
+        s.projection_interval = interval;
     }
 
     // Only the viewport worker waits here, and only after a changed cut.
     // Do not steal the input worker's wake or delay first attach/verification.
     pub fn next_projection(&self) -> bool {
-        let s = self.state.lock().unwrap();
-        if !s.hidden || !s.active() {
+        let mut s = self.state.lock().unwrap();
+        if s.projection_interval.is_zero() || !s.active() {
             return s.active();
         }
-        let (s, _) = self
-            .revealed
-            .wait_timeout_while(s, Duration::from_millis(250), |s| s.hidden && s.active())
-            .unwrap();
+        // Measure from the same cut across rate changes and spurious wakes.
+        // A slower choice extends the deadline without waking the worker.
+        let start = Instant::now();
+        while s.active() {
+            let remaining = s.projection_interval.saturating_sub(start.elapsed());
+            if remaining.is_zero() {
+                break;
+            }
+            (s, _) = self.revealed.wait_timeout(s, remaining).unwrap();
+        }
         s.active()
     }
 

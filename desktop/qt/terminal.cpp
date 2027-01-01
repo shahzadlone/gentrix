@@ -830,9 +830,15 @@ private:
         updateMode();
     }
 
+    void paceReader(bool visible)
+    {
+        readerHidden = !visible;
+        gx_projection_interval(view, visible ? 0 : scene ? scene->hiddenInterval() : 250);
+    }
+
     void hideReader()
     {
-        gx_visible(view, false);
+        paceReader(false);
         if (!cold || !notifier || !notifier->isEnabled() || recovery || requesting || draining ||
             maintenance || sizing->controlling() || controls || writable())
             return;
@@ -847,7 +853,9 @@ private:
 
     void listen(int fd)
     {
-        gx_visible(view, isVisible());
+        // An attached tab can remain hidden for its entire lifetime.
+        bindScene();
+        paceReader(isVisible());
         notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
         connect(notifier, &QSocketNotifier::activated, this, &Terminal::take);
     }
@@ -1174,21 +1182,29 @@ private:
         if (sleeping && !recovery && frame.state != GX_ERROR)
             startReader();
         else
-            gx_visible(view, true);
-        auto *owner = window()->findChild<DeskScene *>("deskScene");
+            paceReader(true);
+        bindScene();
+        syncTraces();
+        present();
+    }
+
+    void bindScene()
+    {
+        auto *owner = window()->findChild<DeskScene *>("deskScene", Qt::FindDirectChildrenOnly);
         if (scene != owner) {
             if (scene)
                 disconnect(scene, nullptr, this, nullptr);
             scene = owner;
             if (scene) {
                 connect(scene, &DeskScene::tracePolicyChanged, this, &Terminal::syncTraces);
+                connect(scene, &DeskScene::renderingChanged, this, [this] {
+                    if (readerHidden && !sleeping) paceReader(false);
+                });
                 connect(scene, &DeskScene::typeChanged, this, &Terminal::applyType);
                 connect(scene, &DeskScene::finishChanged, this, [this] { update(); });
                 applyType();
             }
         }
-        syncTraces();
-        present();
     }
 
     void applyType()
@@ -2102,6 +2118,7 @@ private:
     QSocketNotifier *notifier = nullptr;
     GxFrame frame{};
     QPointer<DeskScene> scene;
+    bool readerHidden = true;
     QPointer<QAction> indicator;
     CursorTrace shadow{viewport(), CursorTrace::Pointer}, echo{viewport(), CursorTrace::Caret};
     std::optional<QPoint> lastPointer;

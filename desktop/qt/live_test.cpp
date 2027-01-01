@@ -1609,6 +1609,10 @@ private slots:
         QTRY_VERIFY(list->hasFocus() && !first->isVisible() && !top->isVisible() && !bottom->isVisible());
         QCOMPARE(list->menu()->actions().size(), 3);
         QVERIFY(!split->isEnabled() && park->isEnabled());
+        // Change policy after hiding. The keeper must still answer every
+        // query in the burst, while this window skips intermediate titles.
+        auto *scene = desk->findChild<DeskScene *>("deskScene");
+        scene->setRendering(DeskScene::Rendering::Battery);
         QSignalSpy titles(top, &QWidget::windowTitleChanged);
         QElapsedTimer burst;
         burst.start();
@@ -1625,7 +1629,8 @@ private slots:
         };
         QTRY_VERIFY(finished());
         QCOMPARE(top->windowTitle(), "done");
-        QVERIFY(titles.count() <= 1 + burst.elapsed() / 250);
+        QVERIFY(titles.count() <= 1 + burst.elapsed() / 1000);
+        scene->setRendering(DeskScene::Rendering::Balanced);
         QVERIFY(top->toPlainText().contains("ready") && !top->toPlainText().contains("complete"));
         if (!capture.isEmpty())
             QVERIFY(desk->grab().save(capture + ".minimize-all.png", "PNG"));
@@ -14929,6 +14934,15 @@ private slots:
         QCOMPARE(row("pixels")->text(1), "8");
         QVERIFY(!row("speed") && !row("intensity"));
         close();
+        auto *renderScene = desk->findChild<DeskScene *>("deskScene");
+        renderScene->setRendering(DeskScene::Rendering::Battery);
+        inspect();
+        QVERIFY(hashes[0] != baseline[0] && hashes[1] != baseline[1]);
+        QCOMPARE(row("hidden_interval_ms")->text(1), "1000");
+        QCOMPARE(row("hidden_interval_ms")->text(2), "1000");
+        QVERIFY(view->findChild<QLabel *>("projectionNotes")->text().contains("Battery"));
+        close();
+        renderScene->setRendering(DeskScene::Rendering::Balanced);
         const QString adapted = "schema=1\n[appearance]\nfont='GX Missing Face 0087'\nsize=1\nbackground='Off'\n"
                                 "speed=128\nmotion='Subtle'\npointer_shadow=false\n[appearance.custom]\nbase='#123456'\n"
                                 "[bindings]\n'ctrl+b'='leader'\n[navigation]\npark_seconds=91\ntab_width=210\n";
@@ -16069,6 +16083,10 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(&example));
         QCOMPARE(scene.size(), example.size());
         QVERIFY(scene.testAttribute(Qt::WA_TransparentForMouseEvents));
+        scene.setRendering(DeskScene::Rendering::Battery);
+        scene.configure({{"motion", "Expressive"}});
+        QVERIFY(!scene.running() && !scene.pointerShadow() && !scene.caretEcho());
+        scene.setRendering(DeskScene::Rendering::Performance);
         if (qEnvironmentVariableIntValue("GENTRIX_REDUCE_MOTION")) {
             QVERIFY(!scene.running());
             QCOMPARE(scene.effectiveMotion(), "Still");

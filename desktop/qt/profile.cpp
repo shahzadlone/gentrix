@@ -426,7 +426,7 @@ public:
         header->addWidget(health);
         if (window.power) {
             auto *power = button("profilePower", "Power…");
-            power->setAccessibleDescription("Review sleep prevention on this keeper, separate from the profile.");
+            power->setAccessibleDescription("Adjust this window’s rendering or review keeper sleep prevention, separate from the profile.");
             connect(power, &QPushButton::clicked, this, [this, show = std::move(window.power)] { show(this); });
             header->addWidget(power);
         }

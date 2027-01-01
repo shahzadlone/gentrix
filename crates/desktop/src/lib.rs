@@ -13,7 +13,7 @@ use gentrix_protocol::{
 use mailbox::{Delivery, Mailbox};
 use std::{io, panic, ptr, slice, sync::Arc};
 
-const GX_ABI: u32 = 17;
+const GX_ABI: u32 = 18;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -360,11 +360,11 @@ pub unsafe extern "C" fn gx_notify_fd(view: *const GxView) -> i32 {
 /// # Safety
 /// `view` must be null or live and borrowed on its owning thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn gx_visible(view: *const GxView, visible: bool) {
+pub unsafe extern "C" fn gx_projection_interval(view: *const GxView, milliseconds: u32) {
     let _ = panic::catch_unwind(|| {
         // SAFETY: the handle is borrowed on the caller thread for this call.
         if let Some(v) = unsafe { view.as_ref() } {
-            v.mailbox.set_visible(visible);
+            v.mailbox.set_projection_interval(milliseconds);
         }
     });
 }

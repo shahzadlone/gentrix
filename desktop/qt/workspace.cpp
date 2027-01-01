@@ -2393,7 +2393,7 @@ public:
             // Observers have no profile editor. Expose only the keeper snapshot.
             observePower = actions->add("Power…");
             observePower->setObjectName("observePower");
-            observePower->setAccessibleDescription("Inspect sleep prevention on this keeper · Read-only");
+            observePower->setAccessibleDescription("Adjust this window’s rendering or inspect keeper sleep prevention · Read-only keeper");
             connect(observePower, &QPushButton::clicked, this, [this] {
                 showPower(observePower->window(), snapshot["layout"].toObject()["instance"].toObject(), {}, true);
             });

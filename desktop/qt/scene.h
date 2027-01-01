@@ -12,6 +12,11 @@ class DeskScene final : public QWidget {
     Q_OBJECT
 
 public:
+    enum class Rendering { Battery, Balanced, Performance };
+    void setRendering(Rendering mode);
+    Rendering rendering() const { return preference; }
+    static QString renderingName(Rendering mode);
+    int hiddenInterval() const;
     explicit DeskScene(QWidget *parent);
     void configure(const QJsonObject &appearance);
     void deferBackground();
@@ -33,7 +38,7 @@ public:
 
 signals:
     void motionChanged();
-    void memoryPressureChanged(bool active);
+    void renderingChanged();
     void tracePolicyChanged();
     void typeChanged();
     void finishChanged();
@@ -54,6 +59,7 @@ private:
     int requestedSize = 0;
     QString background = QStringLiteral("Matrix");
     QString finish = QStringLiteral("Outline");
+    Rendering preference = Rendering::Balanced;
     QString preferred = QStringLiteral("Expressive");
     QString motion;
     double intensity = 1;

@@ -580,9 +580,11 @@ public:
         auto *root = parent;
         while (root->parentWidget()) root = root->parentWidget();
         if (auto *desk = root->findChild<DeskScene *>("deskScene", Qt::FindDirectChildrenOnly)) {
+            sample->scene->setRendering(desk->rendering());
             sample->scene->setMemoryPressure(desk->memoryPressure());
-            connect(desk, &DeskScene::memoryPressureChanged, this, [this](bool active) {
-                sample->scene->setMemoryPressure(active);
+            connect(desk, &DeskScene::renderingChanged, this, [this, desk] {
+                sample->scene->setRendering(desk->rendering());
+                sample->scene->setMemoryPressure(desk->memoryPressure());
                 display();
             });
         }
@@ -688,6 +690,8 @@ private:
         auto title = (preview.isEmpty() ? "Sample · " : "Preview · ") + name;
         if (sample->scene->memoryPressure())
             title += " · Memory pressure · Effects paused";
+        else if (sample->scene->rendering() == DeskScene::Rendering::Battery)
+            title += " · Battery · Effects paused";
         else if (frozen)
             title += " · Still preview";
         else if (sample->scene->effectiveMotion() != shown["motion"].toString())

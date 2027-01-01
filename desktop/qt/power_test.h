@@ -1,6 +1,9 @@
 #pragma once
 
 #include "desk.h"
+#include "scene.h"
+
+#include <QComboBox>
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -48,6 +51,18 @@ inline void powerTest(const QString &pane)
     QVERIFY(dialog->findChild<QRadioButton *>("powerNever")->isChecked());
     QVERIFY(state->text().contains("Never") && state->text().contains("Default") && state->text().contains("Revision 0"));
     QVERIFY(!dialog->findChild<QPushButton *>("powerApply")->isEnabled());
+    auto *rendering = dialog->findChild<QComboBox *>("powerRendering");
+    auto *effect = dialog->findChild<QLabel *>("powerRenderingEffect");
+    auto *scene = desk->findChild<DeskScene *>("deskScene", Qt::FindDirectChildrenOnly);
+    QVERIFY(rendering && effect && scene);
+    QCOMPARE(rendering->currentText(), "Balanced");
+    QVERIFY(effect->text().contains("4 updates/s"));
+    QTest::keyClick(rendering, Qt::Key_Up);
+    QCOMPARE(rendering->currentText(), "Battery");
+    QCOMPARE(scene->effectiveMotion(), "Still");
+    QVERIFY(!scene->pointerShadow() && !scene->caretEcho());
+    QCOMPARE(scene->hiddenInterval(), 1000);
+    QVERIFY(!dialog->findChild<QPushButton *>("powerApply")->isEnabled());
     QTest::keyClick(active, Qt::Key_Space);
     QVERIFY(dialog->findChild<QPushButton *>("powerApply")->isEnabled());
     QTest::keyClick(dialog, Qt::Key_Escape);
@@ -64,6 +79,21 @@ inline void powerTest(const QString &pane)
     auto *refresh = dialog->findChild<QPushButton *>("powerRefresh");
     state = dialog->findChild<QLabel *>("powerState");
     QTRY_VERIFY(active->isEnabled());
+    rendering = dialog->findChild<QComboBox *>("powerRendering");
+    effect = dialog->findChild<QLabel *>("powerRenderingEffect");
+    QCOMPARE(rendering->currentText(), "Battery");
+    QTest::keyClick(rendering, Qt::Key_End);
+    QCOMPARE(rendering->currentText(), "Performance");
+    QVERIFY(effect->text().contains("8 updates/s"));
+    QCOMPARE(scene->hiddenInterval(), 125);
+    scene->setMemoryPressure(true);
+    QVERIFY(effect->text().contains("Memory pressure"));
+    QCOMPARE(scene->hiddenInterval(), 1000);
+    QCOMPARE(rendering->currentText(), "Performance");
+    scene->setMemoryPressure(false);
+    QCOMPARE(scene->hiddenInterval(), 125);
+    QVERIFY(effect->text().contains("8 updates/s"));
+    QVERIFY(!apply->isEnabled());
     const auto identity = dialog->findChild<QLabel *>("powerOwner")->text();
     QVERIFY(identity.contains(QSysInfo::machineHostName()) && identity.contains(owner["keeper"].toString()) &&
             identity.contains(owner["boot"].toString()));
@@ -117,6 +147,12 @@ inline void powerTest(const QString &pane)
     QVERIFY(state->text().contains("Never") && state->text().contains("Selected"));
     QVERIFY(dialog->findChild<QLabel *>("powerOwner")->text().contains("Read-only"));
     QVERIFY(!dialog->findChild<QPushButton *>("powerApply") && !dialog->findChild<QRadioButton *>());
+    rendering = dialog->findChild<QComboBox *>("powerRendering");
+    QCOMPARE(rendering->currentText(), "Balanced");
+    QTest::keyClick(rendering, Qt::Key_Up);
+    QCOMPARE(observer->findChild<DeskScene *>("deskScene")->hiddenInterval(), 1000);
+    QCOMPARE(scene->hiddenInterval(), 125);
+    QCOMPARE(power()["power"].toObject()["revision"].toString(), "3");
     QTest::keyClick(dialog, Qt::Key_Escape);
     QTRY_VERIFY(!modal());
 }

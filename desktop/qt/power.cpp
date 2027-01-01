@@ -5,8 +5,10 @@
 #include "list_activation.h"
 #include "profile_import.h"
 #include "search.h"
+#include "scene.h"
 
 #include <QButtonGroup>
+#include <QComboBox>
 #include <QDialog>
 #include <QRadioButton>
 #include <QScreen>
@@ -43,7 +45,7 @@ QString refusal(const QJsonValue &reason)
     if (reason == "stale") return "The original keeper, run or revision changed.";
     if (reason == "busy") return "The keeper is busy.";
     if (reason == "exited") return "The original task leader exited.";
-    if (reason == "offline") return "The keeper is offline.";
+    if (reason == "offline") return "The host or sleep service did not respond.";
     return reason.isString() ? "Request refused: " + reason.toString() + "." : "No verified reply.";
 }
 
@@ -57,7 +59,7 @@ public:
         setObjectName("powerDialog");
         const auto machine = QSysInfo::machineHostName();
         setWindowTitle("Power · Local · " + machine);
-        resize(QSize(650, readOnly ? 390 : 550).boundedTo(screen()->availableGeometry().size()));
+        resize(QSize(660, readOnly ? 495 : 640).boundedTo(screen()->availableGeometry().size()));
         deskStyle(this, "QLabel#powerState { font-weight: 600; }"
                         "QPushButton#powerApply:enabled { background: palette(alternate-base); color: palette(link); }");
         auto *box = new QVBoxLayout(this);
@@ -70,19 +72,23 @@ public:
         content->addWidget(identity);
         content->addWidget(state);
         auto *scope = label("powerScope");
-        scope->setText("One setting for all local workspaces on this keeper. It survives closing windows and restarting the node, "
+        scope->setText("Sleep prevention covers all local workspaces on this keeper. It survives closing windows and restarting the node, "
                        "but resets to Never when the keeper stops. It is not saved in the profile.");
         content->addWidget(scope);
         if (!readOnly) addChoices(content);
+        auto *root = parent;
+        while (root->parentWidget()) root = root->parentWidget();
+        if (auto *scene = root->findChild<DeskScene *>("deskScene", Qt::FindDirectChildrenOnly))
+            addRendering(content, scene);
         content->addStretch();
-        scroll->setAccessibleName("Keeper and sleep prevention");
+        scroll->setAccessibleName("Keeper sleep prevention and window rendering");
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setWidgetResizable(true);
         scroll->setWidget(body);
         box->addWidget(scroll, 1);
         auto *impact = label("powerImpact");
         impact->setText("Preventing system sleep can drain the battery. Display blanking, screen lock and system settings stay unchanged. "
-                        "To release, choose Never and Apply in a writable window.");
+                        "To release, choose Never and Apply sleep in a writable window.");
         box->addWidget(impact);
         box->addWidget(status);
         auto *bar = new QHBoxLayout;
@@ -102,6 +108,45 @@ public:
     }
 
 private:
+    void addRendering(QVBoxLayout *box, DeskScene *scene)
+    {
+        using Mode = DeskScene::Rendering;
+        auto *row = new QHBoxLayout;
+        auto *title = new QLabel("Rendering · This window only");
+        auto *mode = new QComboBox;
+        mode->setObjectName("powerRendering");
+        mode->setAccessibleName(title->text());
+        title->setBuddy(mode);
+        for (const auto value : {Mode::Battery, Mode::Balanced, Mode::Performance})
+            mode->addItem(DeskScene::renderingName(value), int(value));
+        row->addWidget(title);
+        row->addWidget(mode, 1);
+        box->addSpacing(8);
+        box->addLayout(row);
+        auto *detail = label("powerRenderingEffect");
+        box->addWidget(detail);
+        auto explain = [this, scene, mode, detail] {
+            activation.cancel();
+            mode->setCurrentIndex(mode->findData(int(scene->rendering())));
+            const QString effect = scene->memoryPressure() ? "Memory pressure overrides rendering. Effects paused." :
+                                   scene->rendering() == Mode::Battery ? "Decorative motion paused." :
+                                   scene->rendering() == Mode::Performance ? "Faster previews can use more CPU." : "Default rate.";
+            const auto rate = scene->hiddenInterval() == 1000 ? QString("once per second")
+                : QString("%1 updates/s").arg(1000 / scene->hiddenInterval());
+            detail->setText(effect + " Busy hidden panes: up to " + rate + ". Applies immediately until this window closes. "
+                            "No change to running tasks, output collection or sleep.");
+            mode->setAccessibleDescription(detail->text());
+        };
+        explain();
+        connect(scene, &DeskScene::renderingChanged, this, [explain, detail] {
+            explain();
+            announce(detail, detail->text());
+        });
+        connect(mode, &QComboBox::activated, scene, [scene, mode](int index) {
+            scene->setRendering(Mode(mode->itemData(index).toInt()));
+        });
+    }
+
     void addChoices(QVBoxLayout *box)
     {
         auto *heading = new QLabel("Prevent system sleep");
@@ -129,7 +174,7 @@ private:
             "Task: " + ticket.task + " · Run: " + ticket.target["run"].toString() + " · " + lifetime->text());
         continuous = add("powerContinuous", "Continuous");
         continuous->setAccessibleDescription("Prevent sleep even when no task is running.");
-        apply = button("powerApply", "Apply");
+        apply = button("powerApply", "Apply sleep");
         connect(choices, &QButtonGroup::buttonToggled, this, [this](QAbstractButton *, bool checked) {
             activation.cancel();
             if (checked) preview();
@@ -221,7 +266,7 @@ private:
         if (!destinationId(ticket.task) || !compatible(ticket.target)) {
             task->setText("No compatible task. Focus a live pane and reopen Settings.");
         } else if (!held.isEmpty() && held != ticket.target) {
-            task->setText("Another run is selected. Choose Never and Apply before selecting a different run.");
+            task->setText("Another run is selected. Choose Never and Apply sleep before selecting a different run.");
         } else {
             const auto identity = "Task: " + ticket.task + "\nRun: " + ticket.target["run"].toString();
             if (!held.isEmpty()) {

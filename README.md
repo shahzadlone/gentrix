@@ -526,7 +526,7 @@ From the CLI, use `gentrix paste-status PANE [--target JSON]` and `gentrix ack-p
 
 ### Keep the local machine awake
 
-In **Settings → Power…**, check the machine and current request. **Never** is the default. Gentrix asks Linux to block system sleep only. The display can blank and the screen can lock as usual. Keeping a machine awake uses more battery. Other inhibitors and host policy still apply; forced sleep and power loss are possible.
+In **Settings → Power…**, check the machine and current request. Choose a mode and **Apply sleep**. **Never** is the default. Gentrix asks Linux to block system sleep only. The display can blank and the screen can lock as usual. Keeping a machine awake uses more battery. Other inhibitors and host policy still apply; forced sleep and power loss are possible. An observer can check the request with **Power…** but cannot change it.
 
 - **Active work** follows the selected task’s exact leader, even after moving or parking its tab. An idle shell still counts. Exit or loss of the original leader releases the request, even if a child stays alive. A replacement pane never inherits it.
 - **Continuous** lasts until you choose **Never**, the keeper exits or the inhibitor is lost. Closing the window or restarting the node does not release it.
@@ -543,6 +543,16 @@ gentrix power never REV --instance BOOT KEEPER
 ```
 
 The `host.power` example in `gentrix describe --examples` is inspection only. `task_unavailable` means the leader could no longer be verified, not proof of an exit. `inhibitor_lost` means the sleep request could no longer be verified. Neither causes a restart.
+
+### Adjust rendering in this window
+
+In **Power…**, **Rendering** takes effect immediately in this window only, including in an observer. It does not need **Apply sleep**. It never changes the profile, host power policy, sleep request, running tasks or keyboard control. Each new window starts on **Balanced**.
+
+- **Battery** pauses decorative motion and samples busy hidden panes at most once a second.
+- **Balanced** follows the appearance settings and samples up to four times a second.
+- **Performance** samples up to eight times a second. Fresher hidden titles and status can cost more CPU.
+
+Shared memory pressure temporarily pauses effects and reduces hidden sampling to once a second without changing the selection. Reduced motion still wins over all modes. Showing a pane cancels the sampling delay. Idle panes do not gain a periodic refresh.
 
 ### Identify the right job
 
@@ -1520,7 +1530,7 @@ Right-click a terminal and choose **Minimize pane in this window**, or press `F6
 
 Choose a pane on the minimized strip or open its count menu to see all of them. **Updated** means the view changed while hidden. **Finished** and **Offline** are separate states. Drag **Move** to a corner, click it to cycle, or focus it and use arrow keys. **Restore all** or `F6` then `U` restores the split layout. Jumping to an exact pane from Search restores just that pane.
 
-The keeper continues reading output and answering terminal queries while a pane is hidden. This window samples busy hidden panes at most four times a second, so intermediate titles can be skipped. Showing a pane resumes live updates without replaying input or leaving Review.
+The keeper continues reading output and answering terminal queries while a pane is hidden. [Window rendering](#adjust-rendering-in-this-window) limits how often busy hidden panes update, so intermediate titles can be skipped. Showing a pane resumes live updates without replaying input or leaving Review.
 
 `gentrix reconnect BOOT KEEPER` uses the two IDs from `layout.instance` in a prior `gentrix tabs` result. It can restart a missing node and read the current layout, but never starts a keeper, launches a shell or requests a writer. A different boot or keeper is not a continuation.
 

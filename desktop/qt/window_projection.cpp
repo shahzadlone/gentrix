@@ -67,11 +67,13 @@ Projection resolve(const DeskScene &scene, const QJsonObject &look, const QJsonO
     const auto header = raw.fontTable("head");
     view.dependencies = {{"qt", qVersion()}, {"platform", QGuiApplication::platformName()},
                          {"reducedMotion", scene.systemReducedMotion()}, {"memoryPressure", scene.memoryPressure()},
+                         {"rendering", DeskScene::renderingName(scene.rendering())},
                          {"family", face.family()}, {"style", face.styleName()},
                          {"fontHeader", QString::fromLatin1(header.toHex())}};
     if (header.isEmpty()) view.notes << "Primary font revision unavailable.";
     if (!type.warning.isEmpty()) view.notes << type.warning;
     if (scene.memoryPressure()) view.notes << "Memory pressure pauses background and motion. The saved preference is unchanged.";
+    if (scene.rendering() == DeskScene::Rendering::Battery) view.notes << "Battery pauses motion in this window only.";
     if (scene.systemReducedMotion() && look["motion"].toString("Expressive") != "Still")
         view.notes << "Reduced motion overrides the profile.";
     if (look["theme"] == "Custom" && deskContrastAdjusted(look)) view.notes << "Custom colors adjusted for contrast.";
@@ -81,6 +83,7 @@ Projection resolve(const DeskScene &scene, const QJsonObject &look, const QJsonO
     fields["font_style"] = face.styleName();
     fields["pixels"] = type.font.pixelSize();
     fields["motion"] = motion;
+    fields["hidden_interval_ms"] = scene.hiddenInterval();
     fields["density"] = look["density"].toString("Roomy");
     fields["finish"] = look["finish"].toString("Outline");
     fields["pointer_shadow"] = live ? scene.pointerShadow() : motion == "Expressive" && look["pointer_shadow"].toBool();
@@ -162,7 +165,7 @@ void inspectPresentation(QWidget *parent, const DeskScene &scene, const QJsonObj
     notes->setVisible(!lines.isEmpty());
     body->addWidget(notes);
     auto *explain = label("projectionDependencies");
-    explain->setText(QString("Local SHA-256 · Dependencies: Qt %1 / %2, reduced motion, memory pressure and primary font identity. "
+    explain->setText(QString("Local SHA-256 · Dependencies: Qt %1 / %2, window rendering, reduced motion, memory pressure and primary font identity. "
                              "Not a check of every glyph or installed tool. Keep these device details private.")
                          .arg(qVersion(), QGuiApplication::platformName()));
     body->addWidget(explain);
