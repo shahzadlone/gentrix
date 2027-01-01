@@ -45,6 +45,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -90,9 +91,11 @@ bool targetFirst(const QString &side)
 
 class TabNameDialog final : public QDialog {
 public:
-    TabNameDialog(QWidget *parent, const QString &id, const QString &initial) : QDialog(parent)
+    TabNameDialog(QWidget *parent, const QString &id, const QString &fixed, const QString &live, TabMark mark)
+        : QDialog(parent), originalMark(mark), initialLive(fixed.isEmpty() ? live : QString())
     {
         setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
         setWindowTitle("Rename tab");
         auto *box = new QVBoxLayout(this);
         auto *target = new QLabel("Local · Tab " + id);
@@ -101,9 +104,26 @@ public:
         field->setAccessibleName("Fixed tab name in this window");
         field->setPlaceholderText("Use live title");
         field->setClearButtonEnabled(true);
-        field->setText(initial);
+        field->setText(fixed.isEmpty() ? live : fixed);
         field->selectAll();
         box->addWidget(field);
+        auto *row = new QHBoxLayout;
+        auto *label = new QLabel("Tab &icon");
+        label->setBuddy(icons);
+        row->addWidget(label);
+        icons->setObjectName("tabIcon");
+        icons->setAccessibleDescription("Shown beside the split map in this window only.");
+        for (const auto shape : {TabMark::None, TabMark::Circle, TabMark::Diamond, TabMark::Square, TabMark::Triangle}) {
+            QPixmap image(16, 16);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            drawTabMark(painter, shape, {8, 8}, parent->palette().buttonText().color());
+            painter.end();
+            icons->addItem(QIcon(image), tabMarkName(shape), QVariant::fromValue(shape));
+        }
+        icons->setCurrentIndex(icons->findData(QVariant::fromValue(mark)));
+        row->addWidget(icons, 1);
+        box->addLayout(row);
         auto *hint = new QLabel;
         hint->setWordWrap(true);
         hint->setMinimumWidth(360);
@@ -117,8 +137,7 @@ public:
         field->installEventFilter(this);
         const auto check = [this, hint, target] {
             activation.cancel();
-            const auto text = field->text();
-            const auto name = QStringView(text).trimmed();
+            const auto name = this->name();
             const bool valid = validName(name);
             save->setEnabled(valid);
             const QString message = !valid ? "Use up to 50 characters with a visible name and no control or direction marks." :
@@ -130,12 +149,20 @@ public:
             if (isVisible()) announce(field, message);
         };
         connect(field, &QLineEdit::textChanged, this, check);
+        connect(icons, &QComboBox::currentIndexChanged, this, check);
         check();
         activation.bind(save, [this] { accept(); });
         activation.bind(cancel, [this] { reject(); });
     }
 
-    QString name() const { return field->text().trimmed(); }
+    TabMark icon() const { return icons->currentData().value<TabMark>(); }
+    QString name() const
+    {
+        // Changing just the icon must not freeze a title, even if the
+        // program changed it while this dialog was open.
+        if (icon() != originalMark && field->text() == initialLive) return {};
+        return field->text().trimmed();
+    }
 
 private:
     static bool validName(QStringView name)
@@ -171,7 +198,10 @@ private:
         return QDialog::eventFilter(object, event);
     }
 
+    const TabMark originalMark;
+    const QString initialLive;
     QLineEdit *field = new QLineEdit;
+    QComboBox *icons = new QComboBox;
     QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
     QPushButton *save = buttons->button(QDialogButtonBox::Save), *cancel = buttons->button(QDialogButtonBox::Cancel);
     FormActivation activation{this, save};
@@ -378,8 +408,9 @@ public:
     {
         if (fence.composing || rebuilding || !button)
             return;
-        auto *dialog = new TabNameDialog(button, id, fixedName.isEmpty() ? reportedName() : fixedName);
+        auto *dialog = new TabNameDialog(button, id, fixedName, reportedName(), mark);
         connect(dialog, &QDialog::accepted, this, [this, dialog] {
+            mark = dialog->icon();
             fixedName = dialog->name();
             updateTitle();
         });
@@ -1532,7 +1563,7 @@ private:
             state += " · Zoomed";
         if (tray && tray->count())
             state += QString(" · %1 minimized").arg(tray->count());
-        button->setTitle(name, fixedName.isEmpty(), state);
+        button->setTitle(name, fixedName.isEmpty(), state, mark);
         if (compact && position)
             position->setText(QString("Pane %1 of %2").arg(ordered.indexOf(leaves.value(current)) + 1).arg(ordered.size()));
         const auto task = tasks.value(current);
@@ -1604,6 +1635,7 @@ private:
     QLabel *empty = nullptr;
     QAction *minimizeOne = nullptr, *minimizeAll = nullptr, *restoreAll = nullptr;
     QString fixedName;
+    TabMark mark = TabMark::None;
     bool titlePending = false;
     QJsonObject tree;
     QHash<QString, QString> tasks;
@@ -2603,7 +2635,7 @@ private:
         add(back, "navigation.back", "Return to the previous location in this window.", true);
         add(forward, "navigation.forward", "Revisit the next location in this window.", true);
         add(reload, "refresh", "Reconnect the original desk and refresh the local profile. No job is restarted.");
-        items.append({"tab.rename", "Rename tab", "Edit this window’s label. Clear it to use the program title.",
+        items.append({"tab.rename", "Rename tab", "Edit this window’s label and icon. Clear the name to use the program title.",
                       fence.keys->shortcut("tab.rename"), bool(active()), true, [this, current] {
             if (current() && active())
                 active()->renameTab();

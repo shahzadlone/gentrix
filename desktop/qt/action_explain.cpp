@@ -39,7 +39,7 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
     if (id == "guide")
         return {"Local practice desk", {}, none, "Leave the guide. Practice never moves a live job."};
     if (id == "tab.rename")
-        return {tab + " · This window", {}, "None. A label is not an address.", "Rename again, or clear the label to follow the program title."};
+        return {tab + " · This window", {}, "None. Neither a label nor an icon is an address.", "Rename again, clear the label to follow the program title or choose No icon."};
     if (id == "activity")
         return {"All local tabs and programs", {"events.subscribe", "program.reports", "gents.link", "gents.link_check"},
                 "None. Opening reads the local job snapshot. Program reports are private terminal claims. Linked history looks up the saved Gents reference for one task. Only Check request asks Gents for its state.", close};

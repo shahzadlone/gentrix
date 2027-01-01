@@ -98,6 +98,37 @@ inline QString shortTabLabel(const QFontMetrics &metrics, const QString &name, c
     return title.isEmpty() ? address.right(6) : title + address;
 }
 
+// A small user-chosen shape in the padding, never a replacement for a live
+// pane map or a glyph supplied by the foreground program.
+enum class TabMark { None, Circle, Diamond, Square, Triangle };
+
+inline QString tabMarkName(TabMark mark)
+{
+    switch (mark) {
+    case TabMark::Circle: return "Circle";
+    case TabMark::Diamond: return "Diamond";
+    case TabMark::Square: return "Square";
+    case TabMark::Triangle: return "Triangle";
+    case TabMark::None: return "No icon";
+    }
+    Q_UNREACHABLE();
+}
+
+inline void drawTabMark(QPainter &p, TabMark mark, QPoint center, const QColor &ink)
+{
+    p.translate(center);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(ink);
+    switch (mark) {
+    case TabMark::Circle: p.drawEllipse(QPoint(), 5, 5); break;
+    case TabMark::Diamond: p.drawPolygon(QPolygon{{0, -6}, {6, 0}, {0, 6}, {-6, 0}}); break;
+    case TabMark::Square: p.drawRect(-5, -5, 10, 10); break;
+    case TabMark::Triangle: p.drawPolygon(QPolygon{{0, -6}, {6, 5}, {-6, 5}}); break;
+    case TabMark::None: break;
+    }
+}
+
 // The title follows the chosen tab identity. Shortcuts follow the visible
 // position. Never put a binding in QPushButton::shortcut or resize on Alt.
 class TabButton final : public QPushButton {
@@ -141,11 +172,16 @@ public:
     QString fullTitle() const
     {
         if (name.isEmpty()) return text();
-        return (reported ? programLabel(source, false) : source) + " · " + id.left(6) + suffix;
+        return (reported ? programLabel(source, false) : source) + " · " + id.left(6) + suffix + markDescription();
     }
 
-    void setTitle(const QString &title, bool live, const QString &state)
+    void setTitle(const QString &title, bool live, const QString &state, TabMark icon)
     {
+        if (icon != mark) {
+            mark = icon;
+            updateDescription();
+            update();
+        }
         if (source == title && reported == live && suffix == state && !name.isEmpty()) return;
         source = title;
         reported = live;
@@ -250,6 +286,10 @@ protected:
             option.text = metrics.elidedText(label, Qt::ElideRight, qMax(1, room)).replace('&', "&&");
             QStylePainter(this).drawControl(QStyle::CE_PushButton, option);
         }
+        if (mark != TabMark::None) {
+            QPainter painter(this);
+            drawTabMark(painter, mark, {width() - 9, height() / 2}, palette().buttonText().color());
+        }
         if (pinned) {
             // A mark in the button padding cannot be forged by an OSC title.
             QPainter painter(this);
@@ -264,6 +304,7 @@ protected:
 
 private:
     bool showId() const { return mode == "full" || mode == "smart"; }
+    QString markDescription() const { return mark == TabMark::None ? QString() : " · " + tabMarkName(mark) + " icon"; }
 
     void updateLabel()
     {
@@ -289,13 +330,14 @@ private:
             const auto tip = location + '\n' + fullTitle() + '\n' + details;
             setToolTip("<qt>" + tip.toHtmlEscaped().replace('\n', "<br>") + "</qt>");
         } else {
-            setToolTip(location + '\n' + details);
+            setToolTip(location + markDescription() + '\n' + details);
         }
-        setAccessibleDescription(location + " · " + summary + " · ID " + id);
+        setAccessibleDescription(location + markDescription() + " · " + summary + " · ID " + id);
     }
 
     QString location, details, summary, overlay;
     QString source, name, suffix, mode;
+    TabMark mark = TabMark::None;
     bool reported = false;
     int position = 0;
     bool rail = false, even = false;

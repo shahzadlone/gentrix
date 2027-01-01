@@ -979,6 +979,19 @@ def reader(binary, journey, source, tab=None, other=None):
             assert active.name == 'App · Build & Test: final verification across two terminals · ' + tab[:6], active.name
             detail = prop(active.obj, 'Accessible', 'Description')
             assert detail.startswith('Tab 1 of 1') and tab in detail and 'Reported title' in detail, detail
+            # An icon-only edit must not turn the overlong live title into
+            # a fixed label, or silently truncate it to make it fit.
+            type_keys(screen, ['F2'])
+            focus_window(screen, 'Rename tab')
+            type_keys(screen, ['Tab'])
+            wait_for(lambda: any(n.showing and n.focused and n.role == 'combo-box' for n in scan(bus)[0].values()),
+                     'keyboard access to tab icon')
+            type_keys(screen, ['Down', 'Shift_L+Tab', 'Return'])
+            window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+            screen.conn.sync()
+            wait_for(lambda: read_node(bus, button).focused and 'Circle icon' in
+                     prop(read_node(bus, button).obj, 'Accessible', 'Description'), 'tab icon announced')
+            assert read_node(bus, button).name == active.name
             # The long guest title isn't a valid fixed label. The reason
             # and full address must be available without leaving the field.
             for name, value in (('builder', 'builder · ' + tab[:6]), ('', active.name)):

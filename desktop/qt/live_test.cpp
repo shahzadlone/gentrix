@@ -2423,6 +2423,12 @@ private slots:
             QTest::keyRelease(field, Qt::Key_Return);
             QVERIFY(save->isEnabled() && dialog->isVisible());
             if (origin == a && expected == "run &X") {
+                auto *icons = dialog->findChild<QComboBox *>("tabIcon");
+                QCOMPARE(icons->currentText(), "No icon");
+                QTest::mousePress(save, Qt::LeftButton);
+                icons->setCurrentIndex(icons->findText("Diamond"));
+                QTest::mouseRelease(save, Qt::LeftButton);
+                QVERIFY(dialog->isVisible() && !first->accessibleDescription().contains("Diamond icon"));
                 QTest::keyPress(field, Qt::Key_Return);
                 QVERIFY(dialog->isVisible());
                 field->setText("a different draft");
@@ -2452,9 +2458,12 @@ private slots:
                 const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
                 if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".tab-rename.png", "PNG"));
             }
-            if (cancel)
+            if (cancel) {
+                auto *icons = dialog->findChild<QComboBox *>("tabIcon");
+                QCOMPARE(icons->currentText(), "Diamond");
+                icons->setCurrentIndex(icons->findText("Square"));
                 QTest::keyClick(dialog, Qt::Key_Escape);
-            else if (origin == a)
+            } else if (origin == a)
                 QTest::keyClick(field, Qt::Key_Return);
             else
                 QTest::mouseClick(save, Qt::LeftButton);
@@ -2463,6 +2472,7 @@ private slots:
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         };
         rename(a, "run &X", "  Trail &X  ", false);
+        QVERIFY(first->accessibleDescription().contains("Diamond icon"));
         QVERIFY(first->text().startsWith("Trail &&X") && first->shortcut().isEmpty());
         a->setFocus();
         QTest::keyClicks(a, "a");
@@ -2476,6 +2486,7 @@ private slots:
         QTRY_VERIFY(observed->text().contains("App · new name"));
         QCOMPARE(tabId(observed), id);
         QVERIFY(first->text().startsWith("Trail &&X"));
+        QVERIFY(!observed->accessibleDescription().contains("Diamond icon"));
         auto search = [](QWidget *window, const QString &term) {
             window->findChild<QPushButton *>("searchTasks")->click();
             auto *dialog = QApplication::activeModalWidget();
@@ -2520,6 +2531,7 @@ private slots:
         QVERIFY(list && list->hasFocus());
         QCOMPARE(list->item(1)->data(Qt::UserRole).toString(), tabId(second));
         QVERIFY(list->item(1)->text().startsWith("Trail &X"));
+        QVERIFY(list->item(0)->text().contains("Diamond icon") && !list->item(1)->text().contains("Diamond icon"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(desk->grab().save(capture + ".titles.png", "PNG"));
@@ -2560,9 +2572,20 @@ private slots:
         QTest::mouseClick(a->viewport(), Qt::LeftButton);
         QTRY_VERIFY(a->hasFocus());
         rename(a, "Trail &X", "no", true);
+        QVERIFY(first->accessibleDescription().contains("Diamond icon"));
         QVERIFY(first->text().startsWith("Trail &&X"));
         rename(a, "Trail &X", "  ", false);
         QTRY_VERIFY(first->text().contains("App · new name"));
+        QVERIFY(first->accessibleDescription().contains("Diamond icon"));
+        first->setFocus();
+        QTest::keyClick(first, Qt::Key_F2);
+        dialog = QApplication::activeModalWidget();
+        auto *icons = dialog->findChild<QComboBox *>("tabIcon");
+        icons->setCurrentIndex(icons->findText("No icon"));
+        QTest::keyClick(dialog->findChild<QLineEdit *>("tabName"), Qt::Key_Return);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QVERIFY(!first->accessibleDescription().contains("Diamond icon") && first->accessibleDescription().contains("Reported title"));
         a->setFocus();
         QTest::keyClicks(a, "b");
         QTRY_VERIFY(first->text().startsWith("Terminal · "));
@@ -3851,6 +3874,17 @@ private slots:
         QTest::keyClick(terminal, Qt::Key_F6);
         QTest::keyClick(first, Qt::Key_P);
         QVERIFY(first->accessibleDescription().startsWith("Pinned") && first->text().isEmpty());
+        const auto pinnedMap = first->icon().cacheKey();
+        QTest::keyClick(first, Qt::Key_F2);
+        auto *editor = QApplication::activeModalWidget();
+        auto *shapes = editor->findChild<QComboBox *>("tabIcon");
+        shapes->setCurrentIndex(shapes->findText("Triangle"));
+        QTest::keyClick(editor->findChild<QLineEdit *>("tabName"), Qt::Key_Return);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(first->hasFocus() && first->accessibleDescription().contains("Triangle icon"));
+        QVERIFY(first->text().isEmpty() && first->toolTip().contains("Triangle icon"));
+        QCOMPARE(first->icon().cacheKey(), pinnedMap);
         if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".maps-only.png", "PNG"));
         QTest::keyClick(first, Qt::Key_M);
         auto *maps = desk->findChild<QListWidget *>("moreTabsList");
@@ -3879,6 +3913,7 @@ private slots:
         QCOMPARE(second->text(), QString("1"));
         QCOMPARE(first->accessibleName(), "App · Build & Test · " + id.left(6));
         QVERIFY(first->accessibleDescription().startsWith("Tab 2 of 2"));
+        QVERIFY(first->accessibleDescription().contains("Triangle icon") && !second->accessibleDescription().contains("Triangle icon"));
         QVERIFY(first->isChecked() && tabId(first) == id);
         QTest::keyClick(first, Qt::Key_M);
         auto *chooser = desk->findChild<QListWidget *>("moreTabsList");
@@ -3931,6 +3966,7 @@ private slots:
         QTRY_VERIFY(terminal->hasFocus() && keys->text().contains("F6"));
         auto *restored = qobject_cast<QPushButton *>(row->itemAt(1)->widget());
         QVERIFY(restored->text() == "2" && tabId(restored) == id);
+        QVERIFY(restored->accessibleDescription().contains("Triangle icon"));
         write("tab_labels='full'\nstatus_order=[]\n");
         QTRY_VERIFY(!indicators->isVisible() && restored->text().contains(id.left(6)));
         QTest::keyClicks(terminal, "def");
@@ -8463,7 +8499,7 @@ private slots:
             close();
             field->setText("rename tab");
             QTest::keyClick(rows, Qt::Key_F1);
-            inspect("A label is not an address");
+            inspect("Neither a label nor an icon is an address");
             QVERIFY(!copy->isEnabled());
             close();
             field->setText("tab");
