@@ -30,9 +30,15 @@ public:
         auto *filters = new QHBoxLayout;
         search->setObjectName("projectFilter");
         search->setAccessibleName("Find projects and their original panes");
-        search->setPlaceholderText("Filter by folder, space, purpose, tab name, state or ID");
+        search->setPlaceholderText(filterHint);
         search->setClearButtonEnabled(true);
         filters->addWidget(search, 1);
+        branches->setObjectName("projectBranches");
+        branches->setAutoDefault(false);
+        branches->setEnabled(false);
+        branches->setToolTip("Read local HEAD names in all saved projects, including hidden rows. No Git commands.");
+        filters->addWidget(branches);
+        activation.bind(branches, [this] { checkBranches(); });
         all->setObjectName("projectAll");
         unbound->setObjectName("projectUnbound");
         for (auto *button : {all, unbound}) {
@@ -41,11 +47,18 @@ public:
             filters->addWidget(button);
         }
         box->addLayout(filters);
-        catalog->setHeaderLabels({"Name", "Root", "Status", "Project ID", "Tabs", "Panes"});
+        catalog->setHeaderLabels({"Name", "Root", "Status", "Project ID", "Tabs", "Panes", "Branch at check"});
         catalog->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         catalog->header()->moveSection(4, 1);
         catalog->header()->moveSection(5, 2);
+        catalog->header()->moveSection(6, 3);
+        catalog->hideColumn(6);
         box->addWidget(catalog, 2);
+        branchState->setObjectName("projectBranchState");
+        branchState->setTextFormat(Qt::PlainText);
+        branchState->setWordWrap(true);
+        branchState->hide();
+        box->addWidget(branchState);
         coverage->setObjectName("projectCoverage");
         coverage->setWordWrap(true);
         coverage->setTextFormat(Qt::PlainText);
@@ -111,6 +124,7 @@ public:
         activation.cancel();
         ++generation;
         loaded = stale = false;
+        forgetBranches();
         current = {};
         panes->clear();
         tabs.clear();
@@ -142,6 +156,8 @@ public:
         if (!loaded) return false;
         activation.cancel();
         stale = true;
+        cancelCheck();
+        branches->setEnabled(false);
         go->setEnabled(false);
         return true;
     }
@@ -164,6 +180,7 @@ public:
         const auto chosen = preserve ? current : visit.origin;
         const QSignalBlocker block(panes);
         if (preserve) {
+            forgetBranches();
             panes->clear();
             tabs.clear();
         }
@@ -192,6 +209,7 @@ public:
         panes->setCurrentItem(selected);
         initialized = loaded = true;
         stale = false;
+        branches->setEnabled(catalog->topLevelItemCount() > 0);
         search->setEnabled(true);
         filter(preserve);
         place.restore(panes);
@@ -204,6 +222,89 @@ public:
 
 private:
     static inline const QString None = QStringLiteral("unbound");
+    static inline const QString filterHint = QStringLiteral("Filter by folder, space, purpose, tab name, state or ID");
+
+    void cancelCheck()
+    {
+        delete std::exchange(check, nullptr);
+    }
+
+    void forgetBranches()
+    {
+        cancelCheck();
+        names.clear();
+        catalog->hideColumn(6);
+        branchState->hide();
+        branches->setEnabled(false);
+        search->setPlaceholderText(filterHint);
+    }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        cancelCheck();
+        QWidget::hideEvent(event);
+    }
+
+    void checkBranches()
+    {
+        if (!loaded || stale || check) return;
+        branches->setEnabled(false);
+        branchState->setText(names.isEmpty() ? "Checking all saved roots…" : "Checking all saved roots · previous names still shown…");
+        branchState->show();
+        check = new QObject(this);
+        fetch(check, {"projects", "--branches", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+              [this](const QJsonObject &data) {
+            check->deleteLater();
+            check = nullptr;
+            branches->setEnabled(true);
+            const auto top = TreePlace::capture(catalog), original = TreePlace::capture(panes);
+            QHash<QString, QJsonObject> byId;
+            for (const auto &v : data["projects"].toArray()) {
+                const auto r = v.toObject();
+                byId.insert(r["project"].toString(), r);
+            }
+            const int count = catalog->topLevelItemCount();
+            bool valid = data["instance"] == instance && byId.size() == count && data["projects"].toArray().size() == count;
+            for (int i = 0; valid && i < count; ++i) {
+                const auto *row = catalog->topLevelItem(i);
+                const auto r = byId.value(row->text(3));
+                const auto state = r["state"].toString();
+                valid = r["root"] == row->text(1) && (state == "named" ? !r["branch"].toString().isEmpty() :
+                    state == "detached" || state == "plain" || state == "unavailable" || state == "unchecked");
+            }
+            names.clear();
+            if (!valid) {
+                catalog->hideColumn(6);
+                for (int i = 0; i < count; ++i) catalog->topLevelItem(i)->setText(6, {});
+                branchState->setText("Branch check unavailable or project list changed. Refresh Projects, then check again.");
+            } else {
+                int unchecked = 0, unavailable = 0;
+                for (int i = 0; i < count; ++i) {
+                    auto *row = catalog->topLevelItem(i);
+                    const auto id = row->text(3);
+                    const auto r = byId.value(id);
+                    const auto state = r["state"].toString();
+                    if (state == "named") {
+                        names.insert(id, r["branch"].toString());
+                        row->setText(6, names.value(id));
+                    } else {
+                        row->setText(6, "(" + state + ")");
+                        unchecked += state == "unchecked";
+                        unavailable += state == "unavailable";
+                    }
+                }
+                catalog->showColumn(6);
+                branchState->setText(QString("HEAD at check · %1 named · %2 unavailable · %3 unchecked · Refresh clears branch names")
+                                     .arg(names.size()).arg(unavailable).arg(unchecked));
+            }
+            search->setPlaceholderText(names.isEmpty() ? filterHint : "Filter by branch, folder, space, purpose, tab name, state or ID");
+            // Never promote a newly visible match to the user's selection.
+            filter(true);
+            top.restore(catalog);
+            original.restore(panes);
+            announce(branchState, branchState->text());
+        });
+    }
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
@@ -221,7 +322,17 @@ private:
             return true;
         }
         if (object == search && (key->key() == Qt::Key_Down || key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)) {
-            if (!composing && !key->isAutoRepeat() && panes->currentItem()) panes->setFocus();
+            if (!composing && !key->isAutoRepeat()) {
+                if (!panes->currentItem()) {
+                    for (int i = 0; i < panes->topLevelItemCount(); ++i) {
+                        auto *row = panes->topLevelItem(i);
+                        if (row->isHidden()) continue;
+                        panes->setCurrentItem(row);
+                        break;
+                    }
+                }
+                if (panes->currentItem()) panes->setFocus();
+            }
             return true;
         }
         return false;
@@ -253,7 +364,7 @@ private:
             const auto target = r["target"].toObject();
             const bool keep = words.isEmpty() || matches(host + QStringList{row->text(0), row->text(1), row->text(2), row->text(3),
                 row->text(5), r["root"].toString(), r["task"].toString(), r["tab"].toString(), r["space"].toString(),
-                target["pane"].toString(), target["run"].toString(), id}.join(' '));
+                target["pane"].toString(), target["run"].toString(), id, names.value(id)}.join(' '));
             row->setData(0, Qt::UserRole + 1, keep);
             if (!keep) continue;
             layouts[id].insert(r["tab"].toString());
@@ -268,7 +379,7 @@ private:
             const auto id = row->text(3);
             row->setText(4, QString::number(layouts.value(id).size()));
             row->setText(5, QString::number(counts.value(id)));
-            row->setHidden(!counts.contains(id) && !matches(host + row->text(1) + ' ' + row->text(2) + ' ' + id));
+            row->setHidden(!counts.contains(id) && !matches(host + row->text(1) + ' ' + row->text(2) + ' ' + id + ' ' + names.value(id)));
             if (row->isHidden()) continue;
             ++groups;
             if (id == scope) chosen = row;
@@ -322,6 +433,8 @@ private:
         diagram->setPixmap(visit.map(tab, current.pane()).pixmap(144, 88));
         const auto project = r["project"].isString() ? r["root"].toString("Root unavailable") + " · " + r["project"].toString() : QString("No project");
         QString text = project + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
+        const auto branch = names.value(r["project"].toString());
+        if (!branch.isEmpty()) text += "\nBranch at check: " + branch;
         if (r["parked"].toBool()) text.prepend("Recover this tab from Parked first.\n");
         else if (r["ended"].toBool()) text.prepend("Ended tab. No program will be restarted.\n");
         else go->setEnabled(!stale);
@@ -334,6 +447,10 @@ private:
     std::function<void()> changed;
     QString scope;
     QHash<QString, QJsonObject> tabs;
+    QHash<QString, QString> names;
+    QPushButton *branches = new QPushButton("Check branches");
+    QLabel *branchState = new QLabel;
+    QObject *check = nullptr;
     Ticket current;
     quint64 generation = 0;
     bool loaded = false, initialized = false, composing = false, stale = false;

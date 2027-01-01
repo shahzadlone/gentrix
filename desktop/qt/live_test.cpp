@@ -20823,6 +20823,92 @@ private slots:
         QCOMPARE(unified->toPlainText(), full);
     }
 
+    void projectBranches()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        desk->findChild<QPushButton *>("projects")->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "projectsDialog");
+        auto *roots = dialog->findChild<QTreeWidget *>("projectList");
+        auto *rows = dialog->findChild<QTreeWidget *>("projectPanes");
+        auto *query = dialog->findChild<QLineEdit *>("projectFilter");
+        auto *detail = dialog->findChild<QPlainTextEdit *>("projectOriginal");
+        auto *go = dialog->findChild<QPushButton *>("projectVisit");
+        auto *open = dialog->findChild<QPushButton *>("projectOpen");
+        auto *refresh = dialog->findChild<QPushButton *>("projectsRefresh");
+        auto *check = dialog->findChild<QPushButton *>("projectBranches");
+        auto *hint = dialog->findChild<QLabel *>("projectBranchState");
+        QTRY_VERIFY(check->isEnabled() && rows->topLevelItemCount() == 3);
+        QVERIFY(roots->isColumnHidden(6) && !hint->isVisible());
+        const auto root = [&](int index) { return roots->findItems(panes[index], Qt::MatchExactly, 3).value(0); };
+        check->click();
+        auto *pending = holdClient(qApp, "projects");
+        QVERIFY(pending && pending->arguments().value(1) == "--branches");
+        query->setFocus();
+        query->setText("fix/api studio");
+        query->setSelection(6, -3);
+        QVERIFY(!rows->currentItem() && !go->isEnabled() && !open->isEnabled());
+        QTRY_VERIFY(check->isEnabled());
+        QVERIFY(query->hasFocus() && query->selectedText() == "/ap" && query->cursorPosition() == 3);
+        QVERIFY(!rows->currentItem() && !go->isEnabled() && !open->isEnabled());
+        QVERIFY(root(2)->isHidden() && !root(3)->isHidden() && root(4)->isHidden());
+        QCOMPARE(root(3)->text(6), "fix/api");
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(go->isEnabled() && rows->hasFocus() && detail->toPlainText().contains(panes[5]));
+        QVERIFY(detail->toPlainText().contains("Branch at check: fix/api"));
+        query->setText("idle");
+        QVERIFY(root(2)->isHidden() && root(3)->isHidden() && !root(4)->isHidden());
+        QVERIFY(!go->isEnabled() && !open->isEnabled());
+        query->clear();
+        roots->setCurrentItem(root(3));
+        QVERIFY(open->isEnabled() && go->isEnabled());
+        check->click();
+        rows->setFocus();
+        QTest::keyPress(rows, Qt::Key_Return);
+        QTRY_VERIFY(check->isEnabled());
+        QTest::keyRelease(rows, Qt::Key_Return);
+        QVERIFY(QApplication::activeModalWidget() == dialog && rows->hasFocus());
+        QCOMPARE(roots->currentItem(), root(3));
+        QVERIFY(detail->toPlainText().contains(panes[5]));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".project-branches.png", "PNG"));
+        check->click();
+        pending = holdClient(qApp, "projects");
+        QVERIFY(pending && pending->waitForReadyRead(5000));
+        QTest::keyClick(rows, Qt::Key_F5);
+        QVERIFY(!check->isEnabled() && !refresh->isEnabled());
+        QTRY_VERIFY(refresh->isEnabled() && check->isEnabled());
+        QVERIFY(roots->isColumnHidden(6) && !hint->isVisible() && !detail->toPlainText().contains("fix/api"));
+        QCOMPARE(roots->currentItem(), root(3));
+        check->click();
+        QTRY_VERIFY(check->isEnabled() && !roots->isColumnHidden(6));
+        QProcess command;
+        command.start(QCoreApplication::applicationDirPath() + "/gentrix", {"project-add", panes[6], panes[7]});
+        QVERIFY(command.waitForFinished(3000) && !command.exitCode());
+        check->click();
+        QTRY_VERIFY(check->isEnabled() && hint->text().contains("Refresh Projects"));
+        QVERIFY(roots->isColumnHidden(6) && root(3)->text(6).isEmpty());
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled() && roots->topLevelItemCount() == 4);
+        check->click();
+        QTRY_VERIFY(check->isEnabled() && !roots->isColumnHidden(6));
+        QCOMPARE(roots->findItems("(plain)", Qt::MatchExactly, 6).size(), 1);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void refreshProjects()
     {
         auto desk = makeDesk({}, false);
@@ -25750,6 +25836,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() >= 6 && test.panes.first() == "--originals")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectOriginals"});
+    if (test.panes.size() == 8 && test.panes.first() == "--project-branches")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "projectBranches"});
     if (test.panes.size() == 8 && test.panes.first() == "--refresh-projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "refreshProjects"});
     if (test.panes.size() == 4 && test.panes.first() == "--worktrees")

@@ -546,6 +546,61 @@ class Projects(LocalDesk):
             (root / f'overflow-{n}').touch()
         self.assertEqual(page('Exhausted'), {'refused':'exhausted'})
 
+    def test_saved_project_branches_include_empty_projects_and_never_substitute_a_new_root(self):
+        original = self.layout()
+        args = ['projects', '--branches', '--instance', original['instance']['boot'], original['instance']['keeper']]
+        self.assertEqual(json.loads(self.cli(*args)), {'instance': original['instance'], 'projects': []})
+        roots = [self.root / label / 'work' for label in ('one', 'two', 'plain', 'missing', 'changed')]
+        for root in roots:
+            root.mkdir(parents=True)
+        main, link, plain, missing, changed = roots
+        self.git(main, 'init', '-q', '-b', 'topic/slash')
+        self.git(main, 'fast-import', '--quiet', data=b'commit refs/heads/topic/slash\n'
+                 b'committer Test <test@example.invalid> 1000000000 +0000\ndata 4\nbase\n\ndone\n')
+        self.git(main, 'worktree', 'add', '--quiet', '--detach', link)
+        saved = [self.add(root) for root in roots]
+        missing.rmdir()
+        changed.rename(self.root / 'moved')
+        changed.mkdir()
+        self.git(changed, 'init', '-q', '-b', 'private-wrong-root')
+        trace = self.root / 'git-trace'
+        self.env['GIT_TRACE'] = str(trace)
+        self.assertNotIn('topic/slash', self.cli('projects'))
+        self.assertEqual(json.loads(self.cli('search-branches'))['eligible'], 0)
+        result = json.loads(self.cli(*args))
+        self.assertEqual(result['instance'], original['instance'])
+        by_id = {r['project']: (r['root'], r['state'], r['branch']) for r in result['projects']}
+        self.assertEqual([by_id[i] for i in saved], [(str(main),'named','topic/slash'), (str(link),'detached',None),
+            (str(plain),'plain',None), (str(missing),'unavailable',None), (str(changed),'unavailable',None)])
+        self.assertFalse(trace.exists())
+        self.assertEqual(self.layout(), original)
+        self.cli(*args[:-1], 'f' * 32, failure='Stale')
+
+    def test_project_branch_filter_preserves_live_focus_and_cancels_superseded_checks(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        group = self.cli('space-new', 'Studio')
+        projects = []
+        for n, branch in enumerate(('feature/api', 'fix/api', 'archive/idle')):
+            folder = self.root / f'twin-{n}' / 'work'
+            folder.mkdir(parents=True)
+            self.git(folder, 'init', '-q', '-b', branch)
+            projects.append(self.add(folder))
+        peers = [self.cli('project-open', p, group) for p in projects[:2]]
+        before = self.layout()
+        extra = self.root / 'added'
+        extra.mkdir()
+        proof = self.review(extra)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--project-branches', origin, *projects, peers[1], extra, proof['review']],
+               env=env, cwd=self.root, timeout=25, check=True)
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        for pane in peers:
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
+
     def test_branch_search_uses_one_local_head_per_bound_root_and_exact_current_placement(self):
         main, link, plain = (self.root / name for name in ('main', 'other', 'plain'))
         main.mkdir()

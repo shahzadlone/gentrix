@@ -87,7 +87,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix spaces | space-new [--operation ID] NAME  (both accept --instance BOOT KEEPER)\n\
   gentrix spaces --explain SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (both accept --instance BOOT KEEPER)\n\
-  gentrix projects [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
+  gentrix projects [--branches] [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
   gentrix project-discover PATH [--review NAME PIN] [--instance BOOT KEEPER]  (direct child checkout markers only)\n\
   gentrix project-import FILE [--review ROW PIN [--locate DIRECTORY]] [--instance BOOT KEEPER]  (local .code-workspace folders only)\n\
   gentrix files PROJECT_ID [--instance BOOT KEEPER]  (directory request on stdin; {} for root)\n\
@@ -920,6 +920,7 @@ fn run() -> io::Result<()> {
         }
         ("space-new", args) => spaces::create(&mut client, args)?,
         ("projects", []) => projects::list(&mut client)?,
+        ("projects", [flag]) if flag == "--branches" => checkout::branch::catalog(&mut client)?,
         ("files", [id]) => files::list(&mut client, id)?,
         ("files-find", [id]) => files::search(&mut client, id)?,
         ("files-check", [id]) => files::check(&mut client, id)?,

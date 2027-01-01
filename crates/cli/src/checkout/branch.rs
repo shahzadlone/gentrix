@@ -4,6 +4,56 @@ use super::*;
 use crate::project_file::Regular;
 use gentrix_local::project::files::{beneath, display_control, version};
 
+// Project discovery includes inactive projects, unlike task-scoped search.
+// Keep an observation for every ID; a budget cutoff isn't a plain folder.
+pub(crate) fn catalog(client: &mut Client) -> io::Result<()> {
+    #[derive(Serialize)]
+    struct Row<'a> {
+        project: ProjectId,
+        root: &'a str,
+        state: &'static str,
+        branch: Option<String>,
+    }
+    #[derive(Serialize)]
+    struct Report<'a> {
+        instance: Instance,
+        projects: Vec<Row<'a>>,
+    }
+    if !client.supports("project.inspect") {
+        return print_outcome(Outcome::Refused(Refusal::Unsupported));
+    }
+    let saved = projects::catalog(client)?;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let projects = saved
+        .iter()
+        .map(|project| {
+            let (state, branch) = if Instant::now() >= deadline {
+                ("unchecked", None)
+            } else {
+                match read(project) {
+                    Ok(Head::Branch(name)) => ("named", Some(name)),
+                    Ok(Head::Detached) => ("detached", None),
+                    Ok(Head::Plain) => ("plain", None),
+                    Err(_) => ("unavailable", None),
+                }
+            };
+            Row {
+                project: project.id,
+                root: &project.root,
+                state,
+                branch,
+            }
+        })
+        .collect();
+    if projects::catalog(client)? != saved {
+        return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    print_private(&Report {
+        instance: client.instance(),
+        projects,
+    })
+}
+
 pub(crate) enum Head {
     Plain,
     Detached,
