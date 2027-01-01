@@ -1239,7 +1239,7 @@ The footer shows the confirmed operation ID. With **Expressive** motion the acti
 
 Find a parked tab by this window’s fixed tab name or a pane alias. The preview shows which pane owns the alias. **Recover** still restores the whole tab with its previous selection. If the selected row has scrolled out of view, **Recover** and **Review End now…** reveal it first. Check the preview and repeat the action.
 
-While Parked is open, a hold recovered or replaced elsewhere stays visible as **Hold changed**. You can still inspect the original tab, but cannot recover or end it from that row. Other holds stay available. If the connection is lost, refresh the desk and reopen Parked before acting.
+While Parked is open, a hold recovered or replaced elsewhere stops counting toward **Needs review** and **Needs you**. If that row drops out of a filter, no other tab is selected. Clear the filter to inspect the original **Hold changed** row. You cannot recover or end it from that row. Other holds stay available. On disconnect the counts become unknown. Refresh the desk and reopen Parked before acting.
 
 From **Search** or **All tabs**, select a parked result and choose **Review in Parked…**. This checks the original hold and shows only that whole tab. Cancel returns to the same search. **Recover** restores the whole tab and reveals the pane you chose, even if minimized. If another window already recovered and parked it again, close Search and refresh the desk before reviewing the new hold. In Parked, use `name:` to search names or aliases that look like addresses.
 

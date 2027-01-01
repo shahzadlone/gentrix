@@ -4546,7 +4546,7 @@ with open('typed', 'wb', buffering=0) as out:
     def test_open_shelf_retires_only_changed_holds_and_stops_on_disconnect(self):
         panes = [self.cli('open', '--', '/bin/cat') for _ in range(3)]
         for pane in panes:
-            self.cli('park', json.loads(self.cli('address', pane))['tab'], '1', '600')
+            self.cli('park', json.loads(self.cli('address', pane))['tab'], '1', '1s')
         first, second, third = json.loads(self.cli('parked'))['layout']['tabs']
         first_hold, second_hold = [tab['hold']['operation'] for tab in (first, second)]
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')

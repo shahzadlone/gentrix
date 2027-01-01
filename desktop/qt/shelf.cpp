@@ -85,6 +85,7 @@ public:
         search->addWidget(query, 1);
         scope->setObjectName("shelfScope");
         scope->setAccessibleName("Parked tab scope");
+        scope->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         scope->addItems({"This space", "All parked", "Needs review · all spaces"});
         search->addWidget(scope);
         box->addLayout(search);
@@ -109,7 +110,7 @@ public:
         attention->addWidget(needs);
         connect(needs, &QCheckBox::clicked, this, [this] {
             needs->setEnabled(sampled || needs->isChecked());
-            filterQuestions();
+            filterEvidence();
         });
         questionState->setObjectName("shelfQuestionState");
         questionState->setTextFormat(Qt::PlainText);
@@ -124,6 +125,7 @@ public:
         auto *panel = new QHBoxLayout;
         diagram->setObjectName("shelfMap");
         diagram->setAccessibleName("Parked split layout");
+        diagram->setMinimumWidth(144);
         panel->addWidget(diagram);
         preview->setObjectName("shelfPreview");
         preview->setAccessibleName("Selected tab and terminal observations");
@@ -229,14 +231,34 @@ private:
         describe();
     }
 
+    void retireEvidence(Parked *row)
+    {
+        if (std::exchange(row->due, false)) --due;
+        row->questions.clear();
+        row->setText(5, {});
+    }
+
     void disconnected()
     {
-        activation.cancel();
+        offline = true;
         holdNotice = "Could not verify holds. Refresh the desk and reopen Parked.";
-        check->setEnabled(false);
+        if (countdown) countdown->stop();
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *row = static_cast<Parked *>(rows->topLevelItem(i));
+            retireEvidence(row);
+            if (row->notice.isEmpty()) row->setText(4, "Not verified");
+        }
+        scope->setItemText(2, "Needs review · all spaces (unknown)");
         delete std::exchange(questionRead, nullptr);
-        questionState->setText("Desk unavailable · Cannot verify parked questions.");
-        describe();
+        sampled = false;
+        check->setEnabled(false);
+        needs->setEnabled(needs->isChecked());
+        inspect->hide();
+        rows->hideColumn(5);
+        questionState->setText("Desk unavailable · Review and question counts unknown.");
+        filterEvidence();
+        if (selected()) describe();
+        announce(questionState, questionState->text());
     }
 
     // The desk defers reconciliation under a modal review. Observe the same
@@ -263,7 +285,8 @@ private:
             const auto previous = holdNotice;
             holdNotice = editable && !data["storageFault"].toString().isEmpty() ? "Storage blocked. Inspect only." : QString();
             bool redraw = previous != holdNotice;
-            bool watching = false;
+            bool watching = false, refilter = false;
+            const int previousDue = due;
             for (int i = 0; i < rows->topLevelItemCount(); ++i) {
                 auto *row = static_cast<Parked *>(rows->topLevelItem(i));
                 if (!row->notice.isEmpty()) continue;
@@ -280,8 +303,12 @@ private:
                     continue;
                 }
                 redraw |= row == selected();
+                refilter |= !row->isHidden() && (scope->currentIndex() == 2 || needs->isChecked());
+                retireEvidence(row);
             }
-            if (redraw) changed();
+            if (previousDue != due) showDueCount();
+            if (refilter) filterEvidence();
+            if (redraw && (!refilter || selected())) changed();
             if (watching)
                 watcher.arm(owner["keeper"].toString(), revision, unavailable.size(), [this](bool changed) {
                     if (!isVisible()) return;
@@ -387,10 +414,15 @@ private:
         if (!ticking)
             countdown->stop();
         if (previous != due) {
-            scope->setItemText(2, QString("Needs review · all spaces (%1)").arg(due));
+            showDueCount();
             if (scope->currentIndex() == 2)
                 applyFilter(false);
         }
+    }
+
+    void showDueCount()
+    {
+        scope->setItemText(2, QString("Needs review · all spaces (%1)").arg(due));
     }
 
     // Unlike `list`, `jobs` supplies keeper-observed executable basenames
@@ -512,14 +544,14 @@ private:
             questionState->setText(report.status);
             needs->setEnabled(sampled || needs->isChecked());
             inspect->setVisible(sampled);
-            filterQuestions();
+            filterEvidence();
             announce(questionState, report.status);
         });
     }
 
     // A late result can hide the selected hold. Don't arm another Recover
     // destination or restore a hidden selection when the filter clears.
-    void filterQuestions()
+    void filterEvidence()
     {
         activation.cancel();
         applyFilter(false);
@@ -608,7 +640,8 @@ private:
         review->setEnabled(ready);
         if (!row) {
             diagram->clear();
-            preview->setPlainText(firstVisible() ? "Select a tab to review it. No job ended." :
+            preview->setPlainText(offline ? holdNotice :
+                                  firstVisible() ? "Select a tab to review it. No job ended." :
                                   needs->isChecked() && !sampled ? "Questions unknown. Check again or clear Needs you." :
                                   checking ? "Checking parked programs…" : "No matching parked tabs.");
             return;
@@ -660,7 +693,7 @@ private:
     QCheckBox *needs = new QCheckBox("Needs you");
     QLabel *questionState = new QLabel("Gents not checked · Separate from deadline review");
     QObject *questionRead = nullptr;
-    bool sampled = false;
+    bool sampled = false, offline = false;
     int checking = 0;
     QList<Parked *> timed;
     const bool editable;

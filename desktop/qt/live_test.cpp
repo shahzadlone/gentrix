@@ -18120,6 +18120,9 @@ private slots:
         auto *first = rows->topLevelItem(0), *second = rows->topLevelItem(1), *third = rows->topLevelItem(2);
         QTRY_VERIFY(recover->isEnabled() && end->isEnabled() && preview->toPlainText().contains(panes[1]));
         QCOMPARE(rows->currentItem(), first);
+        auto *scope = dialog->findChild<QComboBox *>("shelfScope");
+        QTRY_VERIFY(scope->itemText(2).endsWith("(3)"));
+        scope->setCurrentIndex(2);
         oneVisibleRow(rows);
         revealSelectedRow(rows, {recover, end});
         query->setFocus();
@@ -18134,7 +18137,14 @@ private slots:
         QVERIFY(!recover->isEnabled() && !end->isEnabled());
         QTest::mouseRelease(recover, Qt::LeftButton);
         QCOMPARE(QApplication::activeModalWidget(), dialog);
-        QCOMPARE(rows->currentItem(), first);
+        QVERIFY(first->isHidden() && !second->isHidden() && !rows->currentItem());
+        QVERIFY(scope->currentText().endsWith("(2)"));
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        scope->setCurrentIndex(1);
+        QVERIFY(!first->isHidden());
+        rows->setCurrentItem(first);
+        QVERIFY(!recover->isEnabled() && !end->isEnabled());
         QVERIFY(preview->toPlainText().contains("This hold changed") && preview->toPlainText().contains(panes[1]));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".shelf-changed.png", "PNG"));
@@ -18150,6 +18160,7 @@ private slots:
         puts("shelf-reading");
         fflush(stdout);
         QTRY_COMPARE_WITH_TIMEOUT(third->text(4), "Hold changed", 3000);
+        QVERIFY(scope->itemText(2).endsWith("(1)"));
         QCOMPARE(preview->textCursor().selectedText(), selected);
         QVERIFY(preview->hasFocus() && recover->isEnabled() && end->isEnabled());
         QCOMPARE(rows->currentItem(), second);
@@ -18165,6 +18176,12 @@ private slots:
         QCOMPARE(rows->currentItem(), second);
         QCOMPARE(query->text(), "hold:" + panes[2]);
         QVERIFY(preview->toPlainText().contains(panes[2]));
+        QCOMPARE(second->text(4), "Not verified");
+        scope->setCurrentIndex(2);
+        QVERIFY(scope->currentText().endsWith("(unknown)") && second->isHidden() && !rows->currentItem());
+        QVERIFY(preview->toPlainText().contains("Could not verify holds"));
+        QTRY_VERIFY(scope->width() >= scope->sizeHint().width());
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".shelf-disconnected.png", "PNG"));
         QTest::keyClick(rows, Qt::Key_Return);
         QCOMPARE(QApplication::activeModalWidget(), dialog);
         QTest::keyClick(dialog, Qt::Key_Escape);
@@ -18248,7 +18265,12 @@ private slots:
         QTest::keyRelease(inspect, Qt::Key_Space);
         QCOMPARE(modal(), dialog);
         QVERIFY(!inspect->isEnabled() && !recover->isEnabled() && !end->isEnabled());
-        QVERIFY(preview->toPlainText().contains(panes[4]));
+        QVERIFY(split->isHidden() && split->text(5).isEmpty() && !rows->currentItem());
+        needs->click();
+        QVERIFY(!rows->currentItem() && !split->isHidden() && first->text(5) == "0");
+        rows->setCurrentItem(split);
+        QVERIFY(preview->toPlainText().contains(panes[4]) && preview->toPlainText().contains("This hold changed"));
+        QVERIFY(!inspect->isEnabled() && !recover->isEnabled() && !end->isEnabled());
         QTest::keyClick(dialog, Qt::Key_Escape);
     }
 
