@@ -2123,6 +2123,72 @@ done
         self.assertEqual(self.cli('capture', origin), 'draft-kept')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_project_visibility_is_atomic_and_undo_never_overwrites_an_edit_or_repair(self):
+        projects = []
+        for i in range(3):
+            root = self.root / str(i) / 'duplicate'
+            root.mkdir(parents=True)
+            projects.append(dict(project=self.add(root), root=str(root)))
+        first, second, third = projects
+        layout = self.layout()
+        guard = ['--instance', layout['instance']['boot'], layout['instance']['keeper']]
+        def submit(revision, changes, failure=None):
+            return json.loads(self.cli('project-visibility', revision, *guard,
+                                       data=json.dumps(dict(changes=changes)).encode(), failure=failure))
+        def read():
+            return json.loads(self.cli('projects', '--personal', *guard))['organization']
+        initial = [dict(first, visibility='hidden'), dict(second, visibility='archived')]
+        for bad in [[], initial * 33, initial + [initial[0]], [dict(first, visibility='stop')]]:
+            submit('none', bad, 'Invalid')
+        submit('none', [initial[0], dict(initial[1], root=first['root'])], 'Stale')
+        self.assertEqual(read(), dict(revision=None, v1={}))
+        prior = submit('none', initial)
+        all_archived = [dict(row, visibility='archived') for row in projects]
+        changed = submit(prior['revision'], all_archived)
+        self.assertEqual(changed['undo']['changes'], [initial[0], dict(third, visibility='shown')])
+        self.assertEqual(submit(changed['revision'], all_archived), dict(revision=changed['revision'], undo=dict(changes=[])))
+        submit(prior['revision'], prior['undo']['changes'], 'Stale')
+        self.restart()
+        self.assertEqual(read()['visibility'], {p['project']: 'archived' for p in projects})
+        inverse = submit(changed['revision'], changed['undo']['changes'])
+        self.assertEqual(read()['visibility'], {p['project']: p['visibility'] for p in initial})
+        details = dict(alias='A', pinned=True, goal='Test', tags=[])
+        self.cli('project-organize', second['project'], inverse['revision'], *guard,
+                 data=json.dumps(dict(root=second['root'], details=details)).encode())
+        submit(inverse['revision'], inverse['undo']['changes'], 'Stale')
+        applied = submit(read()['revision'], all_archived)
+        before = read()
+        self.assertEqual(before['v1'], {second['project']: details})
+        moved = (self.root / third['root']).rename(self.root / 'other')
+        self.repair_apply(self.repair_review(third['project'], moved))
+        submit(applied['revision'], applied['undo']['changes'], 'Stale')
+        self.assertEqual(read(), before)
+        self.assertEqual(self.layout(), layout)
+        self.assertEqual(list(moved.iterdir()), [])
+
+    def test_archive_and_undo_keep_the_current_project_and_every_terminal_reachable(self):
+        groups = []
+        for i in range(3):
+            root = self.root / str(i) / 'same'
+            root.mkdir(parents=True)
+            groups.append(self.add(root))
+        space = self.layout()['space']
+        other = self.cli('space-new', 'Elsewhere')
+        origin = self.cli('project-open', groups[0], space)
+        peers = [self.cli('project-open', p, other) for p in groups[1:]]
+        layout = self.layout()
+        grants = [self.status(p)['grants'] for p in peers]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--project-visibility', origin, *groups, peers[0]],
+               cwd=self.root, env=env, check=True, timeout=25)
+        self.assertEqual(self.layout(), layout)
+        self.assertNotIn('visibility', json.loads(self.cli('projects', '--personal'))['organization'])
+        self.assertEqual([self.status(p)['grants'] for p in peers], grants)
+        self.assertIn('echo draft-kept', self.cli('capture', origin))
+        self.assertEqual(len(json.loads(self.cli('list'))), 3)
+
     def test_private_project_details_follow_identity_not_root_and_never_change_approvals(self):
         for parent in ('one', 'two'):
             (self.root / parent / 'work').mkdir(parents=True)

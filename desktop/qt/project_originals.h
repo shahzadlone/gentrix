@@ -9,6 +9,7 @@
 #include "visible_message.h"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QInputMethodEvent>
@@ -39,6 +40,21 @@ public:
         search->setToolTip("ID prefixes: task:  pane:  run:  tab:  space:  project:\nUse name: for names and paths that look like IDs.");
         search->setClearButtonEnabled(true);
         filters->addWidget(search, 1);
+        visibility->setObjectName("projectVisibility");
+        visibility->setAccessibleName("Project visibility");
+        visibility->addItem("Usual", "usual");
+        visibility->addItem("Any visibility", "any");
+        visibility->addItem("Hidden", "hidden");
+        visibility->addItem("Archived", "archived");
+        visibility->setToolTip("Usual keeps the current project. Searching, choosing groups or using Needs you also includes hidden and archived projects. Other views apply strictly.");
+        visibility->hide();
+        filters->addWidget(visibility);
+        connect(visibility, &QComboBox::currentIndexChanged, this, [this] {
+            this->visit.returning.reset();
+            subset.clear();
+            scope.clear();
+            filter(true);
+        });
         branches->setObjectName("projectBranches");
         branches->setAutoDefault(false);
         branches->setEnabled(false);
@@ -178,7 +194,8 @@ public:
             this->visit.jump({current, search->text(), scope, project, record["root"].toString(),
                 search->text().trimmed().isEmpty() || DestinationAddress::parse(search->text().trimmed()) ? QString() : names.value(project),
                 blurredRange ? *blurredRange : SearchFilter::QueryRange::capture(search),
-                TreePlace::capture(this->catalog), std::move(top), needs->isChecked() ? byTask.value(current.task) : QSet<QString>{}, subset});
+                TreePlace::capture(this->catalog), std::move(top), needs->isChecked() ? byTask.value(current.task) : QSet<QString>{}, subset,
+                visibility->currentData().toString()});
         });
     }
 
@@ -228,6 +245,8 @@ public:
             visit.returning.reset();
             subset.clear();
             scope = selected;
+            const QSignalBlocker guard(visibility);
+            visibility->setCurrentIndex(0);
             search->clear();
         }
         read([this](const QJsonObject &data) {
@@ -280,14 +299,30 @@ public:
             panes->clear();
             tabs.clear();
         }
+        projectStates.clear();
+        originProject.clear();
+        int hidden = 0, archived = 0;
         projectTerms.clear();
         projectAliases.clear();
         for (int i = 0; i < catalog->topLevelItemCount(); ++i) {
             const auto *item = catalog->topLevelItem(i);
             const auto id = item->text(3);
+            const auto state = item->data(0, Qt::UserRole + 2).toString();
+            if (state == "hidden" || state == "archived") {
+                projectStates.insert(id, state);
+                hidden += state == "hidden";
+                archived += state == "archived";
+            }
             projectTerms.insert(id, item->text(0) + " " + item->text(8));
             const auto alias = item->data(0, Qt::UserRole + 1).toString();
             if (!alias.isEmpty()) projectAliases.insert(id, alias);
+        }
+        {
+            const QSignalBlocker guard(visibility);
+            if (visit.returning) visibility->setCurrentIndex(visibility->findData(visit.returning->visibility));
+            visibility->setItemText(2, QString("Hidden · %1").arg(hidden));
+            visibility->setItemText(3, QString("Archived · %1").arg(archived));
+            visibility->setVisible(hidden || archived || visibility->currentIndex() > 0);
         }
         revision = data["layout"].toObject()["revision"].toString();
         for (const auto &value : data["layout"].toObject()["tabs"].toArray()) {
@@ -301,6 +336,7 @@ public:
             const auto root = r["root"].toString();
             const auto tab = r["tab"].toString();
             const auto pane = r["target"].toObject()["pane"].toString();
+            if (r["task"] == visit.origin.task && r["target"] == visit.origin.target) originProject = project;
             QString state = r["ended"].toBool() ? "Ended" : r["parked"].toBool() ? "Parked" : "Open";
             if (r["ownerUnavailable"].toBool()) state += " · Owner unavailable";
             const auto name = projectAliases.value(project, project == None ? "No project" : root.isEmpty() ? "Root unavailable" : root == "/" ? root : root.section('/', -1));
@@ -652,6 +688,13 @@ private:
             return true;
         };
         const QString host = "Local " + QSysInfo::machineHostName() + " ";
+        const auto view = visibility->currentData().toString();
+        const auto included = [&](const QString &id) {
+            if (view == "any") return true;
+            if (view != "usual") return projectStates.value(id) == view;
+            return !projectStates.contains(id) || id == originProject || needs->isChecked() ||
+                   !text.isEmpty() || subset.contains(id);
+        };
         QHash<QString, QSet<QString>> layouts, projectQuestions;
         QSet<QString> matchingQuestions;
         QHash<QString, int> counts;
@@ -673,10 +716,11 @@ private:
                 keep = matches(host + fields.join(' '));
             }
             const auto linked = byTask.constFind(r["task"].toString());
-            if (needs->isChecked() && linked == byTask.cend()) keep = false;
+            // Putting a root away filters panes, not its outstanding questions.
+            if (keep && linked != byTask.cend()) projectQuestions[id].unite(*linked);
+            if (!included(id) || (needs->isChecked() && linked == byTask.cend())) keep = false;
             row->setData(0, Qt::UserRole + 1, keep);
             if (!keep) continue;
-            if (linked != byTask.cend()) projectQuestions[id].unite(*linked);
             layouts[id].insert(r["tab"].toString());
             ++counts[id];
             ++total;
@@ -684,6 +728,7 @@ private:
         const QSignalBlocker guard(catalog);
         QTreeWidgetItem *chosen = nullptr;
         int groups = counts.value(None) > 0;
+        int putAway = 0;
         for (int i = 0; i < catalog->topLevelItemCount(); ++i) {
             auto *row = catalog->topLevelItem(i);
             const auto id = row->text(3);
@@ -692,7 +737,9 @@ private:
             row->setText(7, sampled ? QString::number(projectQuestions.value(id).size()) : QString());
             const bool matchesRoot = !needs->isChecked() && (address ? address->matchesProject(id) :
                 matches(host + row->text(1) + ' ' + row->text(2) + ' ' + (namesOnly ? QString{} : id) + ' ' + names.value(id) + ' ' + projectTerms.value(id)));
-            row->setHidden((!subset.isEmpty() && !subset.contains(id)) || (!counts.contains(id) && !matchesRoot));
+            const bool omitted = !included(id);
+            putAway += omitted && view == "usual";
+            row->setHidden(omitted || (!subset.isEmpty() && !subset.contains(id)) || (!counts.contains(id) && !matchesRoot));
             if (row->isHidden()) continue;
             ++groups;
             if (id == scope) chosen = row;
@@ -704,8 +751,8 @@ private:
         unbound->setEnabled(counts.contains(None));
         unbound->setChecked(scope == None);
         all->setText(QString("All projects · %1").arg(total));
-        all->setVisible(groups > 1 || !subset.isEmpty());
-        all->setEnabled(groups > 1 || !subset.isEmpty());
+        all->setVisible(groups > 1 || putAway || !subset.isEmpty());
+        all->setEnabled(groups > 1 || putAway || !subset.isEmpty());
         all->setChecked(scope.isEmpty() && subset.isEmpty());
         choose->setEnabled(!stale && (catalog->topLevelItemCount() || !subset.isEmpty()));
         choose->setText(subset.isEmpty() ? QString("Choose groups…") : QString("Chosen groups · %1…").arg(subset.size()));
@@ -738,13 +785,16 @@ private:
             .arg(visibleTabs.size()).arg(visibleTabs.size() == 1 ? "tab" : "tabs").arg(visible).arg(visible == 1 ? "pane" : "panes");
         if (sampled) {
             for (auto it = projectQuestions.cbegin(); it != projectQuestions.cend(); ++it) {
-                if ((!scope.isEmpty() && it.key() != scope) || (!subset.isEmpty() && !subset.contains(it.key()))) continue;
+                if (!included(it.key()) || (!scope.isEmpty() && it.key() != scope) ||
+                    (!subset.isEmpty() && !subset.contains(it.key()))) continue;
                 matchingQuestions.unite(it.value());
             }
             summary += QString("%1 distinct active Gents question%2 at check").arg(matchingQuestions.size())
                        .arg(matchingQuestions.size() == 1 ? "" : "s");
         } else summary += needs->isChecked() ? "Needs you unknown · Check questions or clear this filter" :
                                             "Layout snapshot, not agent or request counts";
+        if (putAway) summary += QString(" · %1 put away · Search to include").arg(putAway);
+        if (view == "usual" && projectStates.contains(originProject)) summary += " · Current project included";
         coverage->setText(summary);
         preview();
         changed();
@@ -806,6 +856,9 @@ private:
     QHash<QString, QJsonObject> tabs;
     QHash<QString, QString> names;
     QHash<QString, QString> projectTerms, projectAliases;
+    QHash<QString, QString> projectStates;
+    QString originProject;
+    QComboBox *visibility = new QComboBox;
     QPushButton *branches = new QPushButton("Check branches");
     QLabel *branchState = new QLabel;
     QObject *check = nullptr;

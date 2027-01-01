@@ -32,6 +32,17 @@ impl Details {
 struct Book {
     revision: Option<OperationId>,
     v1: BTreeMap<ProjectId, Details>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    visibility: BTreeMap<ProjectId, Visibility>,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Visibility {
+    #[default]
+    Shown,
+    Hidden,
+    Archived,
 }
 
 impl Book {
@@ -48,7 +59,12 @@ impl Book {
             .map_err(|_| Refusal::StorageBlocked)?
             .unwrap_or_default();
         if book.v1.len() > 64
-            || (!book.v1.is_empty() && book.revision.is_none())
+            || book.visibility.len() > 64
+            || book
+                .visibility
+                .values()
+                .any(|kind| *kind == Visibility::Shown)
+            || ((!book.v1.is_empty() || !book.visibility.is_empty()) && book.revision.is_none())
             || book
                 .v1
                 .values()
@@ -57,6 +73,27 @@ impl Book {
             return Err(Refusal::StorageBlocked);
         }
         Ok((record, book))
+    }
+
+    fn for_revision(expected: &str) -> Result<(private::Record, Self), Refusal> {
+        let expected = if expected == "none" {
+            None
+        } else {
+            Some(expected.parse().map_err(|_| Refusal::Invalid)?)
+        };
+        let (record, book) = Self::open()?;
+        if book.revision != expected {
+            return Err(Refusal::Stale);
+        }
+        Ok((record, book))
+    }
+
+    fn save(mut self, record: private::Record, changed: bool) -> io::Result<Option<OperationId>> {
+        if changed {
+            self.revision = Some(Client::operation_id()?);
+            record.publish(&self)?;
+        }
+        Ok(self.revision)
     }
 }
 
@@ -71,6 +108,8 @@ pub(crate) fn list(client: &mut Client) -> io::Result<()> {
     let mut projects: Vec<_> = catalog.iter().map(Entry::from).collect();
     let organization = Book::open().ok().map(|(_, mut book)| {
         book.v1.retain(|id, _| projects.iter().any(|p| p.id == *id));
+        book.visibility
+            .retain(|id, _| projects.iter().any(|p| p.id == *id));
         if !book.v1.is_empty() {
             projects.sort_by_key(|p| !book.v1.get(&p.id).is_some_and(|d| d.pinned));
         }
@@ -91,11 +130,6 @@ pub(crate) fn edit(client: &mut Client, id: &str, expected: &str) -> io::Result<
         details: Details,
     }
     let id = id.parse().map_err(io::Error::other)?;
-    let expected = if expected == "none" {
-        None
-    } else {
-        Some(expected.parse().map_err(io::Error::other)?)
-    };
     let change: Change = match bounded_request(32 << 10) {
         Ok(value) => value,
         Err(reason) => return print_outcome(Outcome::Refused(reason)),
@@ -111,13 +145,10 @@ pub(crate) fn edit(client: &mut Client, id: &str, expected: &str) -> io::Result<
     {
         return print_outcome(Outcome::Refused(Refusal::Stale));
     }
-    let (record, mut book) = match Book::open() {
+    let (record, mut book) = match Book::for_revision(expected) {
         Ok(state) => state,
         Err(reason) => return print_outcome(Outcome::Refused(reason)),
     };
-    if book.revision != expected {
-        return print_outcome(Outcome::Refused(Refusal::Stale));
-    }
     let changed = if change.details == Details::default() {
         book.v1.remove(&id).is_some()
     } else if book.v1.get(&id) == Some(&change.details) {
@@ -129,10 +160,71 @@ pub(crate) fn edit(client: &mut Client, id: &str, expected: &str) -> io::Result<
         book.v1.insert(id, change.details);
         true
     };
-    if changed {
-        book.revision = Some(Client::operation_id()?);
-        record.publish(&book)?;
+    let revision = book.save(record, changed)?;
+    print_private(&serde_json::json!({"project":id, "revision":revision, "changed":changed}))
+}
+
+// The inverse contains only changes actually made. Its revision fences the
+// entire operation, including changes in a different Projects window.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Placement {
+    project: ProjectId,
+    root: String,
+    visibility: Visibility,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Batch {
+    changes: Vec<Placement>,
+}
+
+pub(crate) fn visibility(client: &mut Client, expected: &str) -> io::Result<()> {
+    let mut batch: Batch = match bounded_request(CONTROL_MAX) {
+        Ok(batch) => batch,
+        Err(reason) => return print_outcome(Outcome::Refused(reason)),
+    };
+    if batch.changes.is_empty() || batch.changes.len() > 64 {
+        return print_outcome(Outcome::Refused(Refusal::Invalid));
     }
-    drop(record);
-    print_private(&serde_json::json!({"project":id, "revision":book.revision, "changed":changed}))
+    let saved = catalog(client)?;
+    for (i, item) in batch.changes.iter().enumerate() {
+        if batch.changes[..i].iter().any(|p| p.project == item.project) {
+            return print_outcome(Outcome::Refused(Refusal::Invalid));
+        }
+        if !saved
+            .iter()
+            .any(|p| p.id == item.project && p.root == item.root)
+        {
+            return print_outcome(Outcome::Refused(Refusal::Stale));
+        }
+    }
+    let (record, mut book) = match Book::for_revision(expected) {
+        Ok(state) => state,
+        Err(reason) => return print_outcome(Outcome::Refused(reason)),
+    };
+    batch.changes.retain_mut(|item| {
+        let previous = match item.visibility {
+            Visibility::Shown => book.visibility.remove(&item.project),
+            kind => book.visibility.insert(item.project, kind),
+        }
+        .unwrap_or_default();
+        let changed = previous != item.visibility;
+        item.visibility = previous;
+        changed
+    });
+    if book.visibility.len() > 64 {
+        return print_outcome(Outcome::Refused(Refusal::Exhausted));
+    }
+    let revision = book.save(record, !batch.changes.is_empty())?;
+    #[derive(Serialize)]
+    struct Receipt {
+        revision: Option<OperationId>,
+        undo: Batch,
+    }
+    print_private(&Receipt {
+        revision,
+        undo: batch,
+    })
 }

@@ -587,6 +587,10 @@ public:
         auto *heading = new QHBoxLayout;
         heading->addWidget(machine, 1);
         heading->addWidget(personalState);
+        heading->addWidget(undoVisibility);
+        heading->addWidget(triage);
+        undoVisibility->hide();
+        triage->setToolTip("Hide, archive or restore several projects on this device. No terminal or folder changes.");
         heading->addWidget(organize);
         personalState->setObjectName("projectPersonalStatus");
         box->addLayout(heading);
@@ -668,6 +672,10 @@ public:
         catalogChoice.bind(checkout, guide, [this] { inspectCheckout(); });
         catalogChoice.bind(worktrees, guide, [this] { listWorktrees(); });
         catalogChoice.bind(organize, guide, [this] { editProject(); });
+        activation.bind(triage, [this] { reviewVisibility(); });
+        activation.bind(undoVisibility, [this] {
+            if (!inverse.isEmpty()) setVisibility(inverse, true);
+        });
         connect(list, &QTreeWidget::itemSelectionChanged, this, &ProjectsDialog::selectionChanged);
         catalogChoice.bind(repair, guide, [this] {
             repairId = selectedId();
@@ -1257,6 +1265,8 @@ private:
         add->setVisible(!adding);
         refresh->setVisible(!adding);
         organize->setVisible(!adding);
+        triage->setVisible(!adding);
+        undoVisibility->setVisible(!adding && !inverse.isEmpty());
         personalState->setVisible(!adding);
         launch->setVisible(!adding);
         checkout->setVisible(!adding);
@@ -1325,6 +1335,113 @@ private:
         }
     }
 
+    void reviewVisibility()
+    {
+        if (!catalogAvailable || active || personal.isEmpty()) return;
+        auto *dialog = new QDialog(this);
+        dialog->setObjectName("projectTriage");
+        dialog->setWindowTitle("Projects · Change visibility");
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->resize(860, 440);
+        auto *box = new QVBoxLayout(dialog);
+        box->addWidget(note("This device’s Projects list only. Includes roots outside the filter. Hidden and archived projects stay searchable. "
+                            "Shells keep running, questions stay open and no files or settings are deleted."));
+        auto *rows = new QTreeWidget;
+        rows->setObjectName("projectTriageRows");
+        rows->setAccessibleName("Choose saved roots with Space");
+        rows->setRootIsDecorated(false);
+        rows->setHeaderLabels({"Project", "Visibility", "Saved root", "Project ID"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        box->addWidget(rows, 1);
+        const auto selected = selectedId();
+        for (int i = 0; i < list->topLevelItemCount(); ++i) {
+            auto *item = list->topLevelItem(i);
+            const auto id = item->text(3);
+            auto *row = new QTreeWidgetItem(rows, {visibleMessage(item->text(0)), item->data(0, Qt::UserRole + 2).toString(),
+                                                  visibleMessage(item->text(1)), id});
+            row->setData(0, Qt::UserRole, item->text(1));
+            row->setCheckState(0, id == selected ? Qt::Checked : Qt::Unchecked);
+            if (id == selected) rows->setCurrentItem(row);
+        }
+        auto *bar = new QHBoxLayout;
+        auto *choice = new QComboBox;
+        choice->setObjectName("projectTriageAction");
+        choice->setAccessibleName("New visibility");
+        choice->addItem("Hide", "hidden");
+        choice->addItem("Archive", "archived");
+        choice->addItem("Restore", "shown");
+        auto *count = note({});
+        auto *cancelEdit = button("", "Cancel");
+        auto *apply = button("projectTriageApply", "Apply");
+        bar->addWidget(choice);
+        bar->addWidget(count, 1);
+        bar->addWidget(cancelEdit);
+        bar->addWidget(apply);
+        box->addLayout(bar);
+        auto *gesture = new ButtonActivation(dialog);
+        gesture->setParent(dialog);
+        const auto update = [rows, choice, count, apply, gesture] {
+            gesture->cancel();
+            int selected = 0, changes = 0;
+            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+                auto *item = rows->topLevelItem(i);
+                if (item->checkState(0) != Qt::Checked) continue;
+                ++selected;
+                changes += choice->currentData().toString() != item->text(1);
+            }
+            count->setText(QString("%1 selected · %2 changes").arg(selected).arg(changes));
+            apply->setEnabled(changes > 0);
+        };
+        connect(choice, &QComboBox::currentIndexChanged, dialog, update);
+        connect(rows, &QTreeWidget::itemChanged, dialog, update);
+        connect(cancelEdit, &QPushButton::clicked, dialog, &QDialog::reject);
+        gesture->bind(apply, [this, dialog, rows, choice] {
+            QJsonArray changes;
+            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+                auto *item = rows->topLevelItem(i);
+                if (item->checkState(0) != Qt::Checked) continue;
+                changes.append(QJsonObject{{"project", item->text(3)}, {"root", item->data(0, Qt::UserRole).toString()},
+                                           {"visibility", choice->currentData().toString()}});
+            }
+            if (acceptLayer(dialog, this)) setVisibility({{"changes", changes}}, false);
+        });
+        update();
+        dialog->open();
+        rows->setFocus();
+    }
+
+    void setVisibility(const QJsonObject &batch, bool undo)
+    {
+        if (active || !catalogAvailable || !writable || personal.isEmpty()) return;
+        const auto revision = personal["revision"].toString("none");
+        if (undo && undoRevision != revision) return;
+        pending = true;
+        setEnabled(false);
+        personalState->setText("Saving visibility…");
+        run({"project-visibility", revision}, [this, undo](const Reply &reply) {
+            pending = false;
+            setEnabled(true);
+            const auto result = QJsonDocument::fromJson(reply.output).object();
+            const auto receipt = result["undo"].toObject();
+            if (!reply.success || !receipt["changes"].isArray() || !validId(result["revision"].toString())) {
+                const auto why = result["refused"].toString();
+                personalState->setText(why == "stale" ? "Projects changed · Not saved · Refresh to review" :
+                    why == "busy" ? "Private records busy · Try again" : "Visibility not confirmed · Refresh before making changes");
+                if (why != "busy") {
+                    undoVisibility->setEnabled(false);
+                    triage->setEnabled(false);
+                }
+                announce(personalState, personalState->text());
+                return;
+            }
+            inverse = undo ? QJsonObject{} : receipt;
+            undoRevision = result["revision"].toString();
+            undoVisibility->setText(QString("Undo visibility · %1").arg(receipt["changes"].toArray().size()));
+            refreshCatalog();
+        }, QJsonDocument(batch).toJson(QJsonDocument::Compact));
+    }
+
     void editProject()
     {
         const auto id = selectedId();
@@ -1353,6 +1470,11 @@ private:
         if (!personal["v1"].isObject() || (!personal["revision"].isNull() && !validId(personal["revision"].toString()))) personal = {};
         personalState->setText(personal.isEmpty() ? "Personal details unavailable · Refresh to check again" : QString());
         const auto labels = personal.value("v1").toObject();
+        const auto states = personal.value("visibility").toObject();
+        if (!personal.isEmpty() && personal.value("revision").toString() != undoRevision) inverse = {};
+        undoVisibility->setVisible(!inverse.isEmpty());
+        undoVisibility->setEnabled(writable && !personal.isEmpty());
+        triage->setEnabled(writable && !personal.isEmpty() && !report["projects"].toArray().isEmpty());
         QSet<QString> ids;
         QTreeWidgetItem *selected = nullptr;
         bool descriptions = false;
@@ -1366,11 +1488,14 @@ private:
             ids.insert(id);
             const auto details = labels[id].toObject();
             const auto alias = details["alias"].toString();
-            const auto title = (details["pinned"].toBool() ? QStringLiteral("Pinned · ") : QString()) +
+            const auto visibility = states[id].toString("shown");
+            const QString prefix = visibility == "hidden" ? "Hidden · " : visibility == "archived" ? "Archived · " : "";
+            const auto title = prefix + (details["pinned"].toBool() ? QStringLiteral("Pinned · ") : QString()) +
                                (alias.isEmpty() ? name : alias + " · " + name);
             auto *item = new QTreeWidgetItem(list, {title, root, state, id});
             item->setData(0, Qt::UserRole, id);
             item->setData(0, Qt::UserRole + 1, alias);
+            item->setData(0, Qt::UserRole + 2, visibility);
             QStringList description;
             for (const auto &tag : details["tags"].toArray()) description << tag.toString();
             if (!details["goal"].toString().isEmpty()) description << details["goal"].toString();
@@ -1390,7 +1515,7 @@ private:
         if (!originals->freeze()) return load(selectedId());
         activation.cancel();
         catalogAvailable = false;
-        for (auto *button : {refresh, add, launch, capped, checkout, worktrees, repair, organize}) button->setEnabled(false);
+        for (auto *button : {refresh, add, launch, capped, checkout, worktrees, repair, organize, triage, undoVisibility}) button->setEnabled(false);
         launch->setAccessibleDescription({});
         launch->setToolTip({});
         status->setText("Refreshing projects and original panes · Showing the previous list…");
@@ -1435,6 +1560,8 @@ private:
         refresh->setEnabled(false);
         status->setText(receipt + "Checking local project roots…");
         organize->setEnabled(false);
+        triage->setEnabled(false);
+        undoVisibility->setEnabled(false);
         personalState->clear();
         run({"projects", "--personal"}, [this, selection, receipt](const Reply &reply) {
             refresh->setEnabled(true);
@@ -1667,6 +1794,10 @@ private:
     QLabel *status = note({});
     QPushButton *refresh = button("projectsRefresh", "Refresh");
     QPushButton *organize = button("projectOrganize", "Organize…");
+    QPushButton *triage = button("projectTriageOpen", "Visibility…");
+    QPushButton *undoVisibility = button("projectUndoVisibility", "Undo visibility");
+    QJsonObject inverse;
+    QString undoRevision;
     QLabel *personalState = note({});
     QJsonObject personal;
     QPointer<ProjectEditor> editor;

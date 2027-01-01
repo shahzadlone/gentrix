@@ -94,6 +94,7 @@ struct ProjectReading {
     SearchFilter::QueryRange range;
     TreePlace catalog, panes;
     QSet<QString> questions, groups;
+    QString visibility;
 };
 
 struct ProjectVisit {

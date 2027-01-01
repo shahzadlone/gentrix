@@ -7270,9 +7270,11 @@ private slots:
             QVERIFY(roots->topLevelItemCount() == 1 && roots->topLevelItem(0)->text(7) == "1");
             auto *all = explorer->findChild<QPushButton *>("projectAll");
             all->click();
-            QVERIFY(total->text().contains("3 panes") && total->text().contains("1 distinct"));
+            QVERIFY(roots->topLevelItem(0)->isHidden() && total->text().contains("1 put away"));
+            QVERIFY(total->text().contains("2 panes") && total->text().contains("1 distinct"));
             needs->setFocus();
             QTest::keyClick(needs, Qt::Key_Space);
+            QVERIFY(!roots->topLevelItem(0)->isHidden() && roots->topLevelItem(0)->text(0).contains("Archived"));
             QVERIFY(total->text().contains("2 panes") && total->text().contains("1 distinct"));
             QVERIFY(!originals->currentItem() && !go->isEnabled());
             chooseProjectGroups(explorer, {roots->topLevelItem(0)->text(3)});
@@ -26189,6 +26191,85 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
     }
 
+    void projectVisibility()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo draft");
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        desk->findChild<QPushButton *>("projects")->click();
+        auto *dialog = modal();
+        QVERIFY(dialog && dialog->objectName() == "projectsDialog");
+        auto *roots = dialog->findChild<QTreeWidget *>("projectList");
+        auto *view = dialog->findChild<QComboBox *>("projectVisibility");
+        auto *query = dialog->findChild<QLineEdit *>("projectFilter");
+        auto *total = dialog->findChild<QLabel *>("projectCoverage");
+        auto *open = dialog->findChild<QPushButton *>("projectOpen");
+        auto *undo = dialog->findChild<QPushButton *>("projectUndoVisibility");
+        auto *refresh = dialog->findChild<QPushButton *>("projectsRefresh");
+        auto *go = dialog->findChild<QPushButton *>("projectVisit");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("projectOriginal");
+        QTRY_VERIFY(query->isEnabled() && roots->topLevelItemCount() == 3);
+        QVERIFY(!undo->isVisible() && !view->isVisible());
+        dialog->findChild<QPushButton *>("projectTriageOpen")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "projectTriage");
+        auto *review = modal();
+        auto *rows = review->findChild<QTreeWidget *>("projectTriageRows");
+        auto *action = review->findChild<QComboBox *>("projectTriageAction");
+        auto *apply = review->findChild<QPushButton *>("projectTriageApply");
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *row = rows->topLevelItem(i);
+            const auto id = row->text(3);
+            row->setCheckState(0, id == panes[2] || id == panes[3] ? Qt::Checked : Qt::Unchecked);
+        }
+        QTest::mousePress(apply, Qt::LeftButton);
+        action->setCurrentIndex(action->findData("archived"));
+        QTest::mouseRelease(apply, Qt::LeftButton);
+        QCOMPARE(modal(), review);
+        if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".project-visibility.png", "PNG"));
+        QTest::keyClick(apply, Qt::Key_Space);
+        QTRY_VERIFY(modal() == dialog && refresh->isEnabled() && undo->isVisible());
+        QVERIFY(view->isVisible() && undo->text().contains("2"));
+        const auto root = [roots](const QString &id) { return roots->findItems(id, Qt::MatchExactly, 3).value(0); };
+        QVERIFY(!root(panes[2])->isHidden() && root(panes[3])->isHidden() && !root(panes[4])->isHidden());
+        QVERIFY(total->text().contains("Current project included") && total->text().contains("1 put away"));
+        QVERIFY(go->isEnabled() && preview->toPlainText().contains(panes[1]));
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".project-archived.png", "PNG"));
+        dialog->findChild<QPushButton *>("projectAll")->click();
+        query->setText("project:" + panes[3]);
+        QVERIFY(!root(panes[3])->isHidden() && !open->isEnabled() && go->isEnabled());
+        QVERIFY(preview->toPlainText().contains(panes[5]));
+        query->clear();
+        QVERIFY(root(panes[3])->isHidden());
+        view->setCurrentIndex(view->findData("archived"));
+        QVERIFY(!root(panes[2])->isHidden() && !root(panes[3])->isHidden() && root(panes[4])->isHidden());
+        QVERIFY(total->text().contains("2 panes"));
+        query->setText("project:" + panes[4]);
+        QVERIFY(total->text().contains("0 panes") && !go->isEnabled() && !open->isEnabled());
+        query->clear();
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled() && undo->isEnabled());
+        QCOMPARE(view->currentData().toString(), "archived");
+        undo->click();
+        QTRY_VERIFY(refresh->isEnabled() && !undo->isVisible());
+        QVERIFY(total->text().contains("0 panes") && !go->isEnabled() && !open->isEnabled());
+        view->setCurrentIndex(0);
+        QVERIFY(total->text().contains("3 panes"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("echo draft-kept"));
+    }
+
     void organizeProject()
     {
         auto desk = makeDesk({}, false);
@@ -32650,6 +32731,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectOriginals"});
     if (test.panes.size() == 8 && test.panes.first() == "--project-branches")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectBranches"});
+    if (test.panes.size() == 6 && test.panes.first() == "--project-visibility")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "projectVisibility"});
     if (test.panes.size() == 5 && test.panes.first() == "--organize-project")
         return QTest::qExec(&test, QStringList{app.applicationName(), "organizeProject"});
     if (test.panes.size() == 6 && test.panes.first() == "--project-visits")
