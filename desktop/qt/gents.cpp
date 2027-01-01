@@ -31,8 +31,7 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
-namespace {
-QString repair(const QString &issue)
+QString gentsRepair(const QString &issue)
 {
     if (issue == "not_configured")
         return "Not configured. Set GENTRIX_GENTS_RC8 and GENTRIX_GENTS_HOME for the Gentrix node. A plain terminal still works.";
@@ -65,6 +64,7 @@ QString repair(const QString &issue)
     return "Could not verify this response. Check the original Gentrix node and Gents version.";
 }
 
+namespace {
 QString noReply(const QString &selection)
 {
     if (selection == "terminal_no_message") return "Gents recorded no final message.";
@@ -123,7 +123,7 @@ void readText(QWidget *owner, const QJsonObject &scope, const QStringList &guard
     fetch(dialog, args + guard, [key, reply, origin, status, body](const QJsonObject &data) {
         const auto lifecycle = data["lifecycle"].toString();
         if (data["key"] != key || lifecycle.isEmpty() || (!reply && !data["content"].isString())) {
-            status->setText(repair(data["refused"].toString()));
+            status->setText(gentsRepair(data["refused"].toString()));
             return;
         }
         if (!reply) {
@@ -139,7 +139,7 @@ void readText(QWidget *owner, const QJsonObject &scope, const QStringList &guard
             (selection == "terminal_message" ? !message["content"].isString() || !message["partial"].isBool() ||
                 !message["recovered"].isBool() || !message["sequence"].isDouble() || !message["createdAt"].isString()
                 : !data["message"].isNull())) {
-            status->setText(repair({}));
+            status->setText(gentsRepair({}));
             return;
         }
         origin->setText(origin->text() + "\nDocument: " + data["documentId"].toString());
@@ -232,7 +232,7 @@ public:
                 request["operation"].toString().size() != 32 || token.size() != 64) {
                 status->setText(issue == "conflict" ? "This task already has a history link. Nothing changed." :
                     issue == "stale" || !request.isEmpty() ? "The original task or placement changed. Reopen from that task. Nothing saved." :
-                    "Cannot save a link. " + repair(issue));
+                    "Cannot save a link. " + gentsRepair(issue));
                 return;
             }
             proof->setPlainText(linkDetails(request));
@@ -344,7 +344,7 @@ void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &
         const auto observed = data["observedUnixMs"].toString().toLongLong(&valid);
         if (data["key"] != key || data["documentId"].toString().isEmpty() || !valid ||
             !data["lifecycle"].isString() || !records.isArray()) {
-            status->setText(repair(data["refused"].toString()));
+            status->setText(gentsRepair(data["refused"].toString()));
             return;
         }
         origin->setText(origin->text() + " · Document: " + data["documentId"].toString());
@@ -870,7 +870,7 @@ private:
             if (data["scope"] != scope || !records.isArray() ||
                 (!queued && (!data["sessionCount"].isString() || !data["limited"].isBool())) ||
                 std::any_of(requests.cbegin(), requests.cend(), missingIdentity)) {
-                status->setText(repair(data["refused"].toString()) + (rows->topLevelItemCount() ?
+                status->setText(gentsRepair(data["refused"].toString()) + (rows->topLevelItemCount() ?
                     " Previous request list for reading only. Refresh before acting." : ""));
                 return;
             }
@@ -1442,7 +1442,7 @@ private:
             evidenceFor(rows->topLevelItem(i), false);
         if (attention) attention->reload();
         busy(false);
-        QString message = repair(data["refused"].toString());
+        QString message = gentsRepair(data["refused"].toString());
         if (rows->topLevelItemCount()) message += " Last snapshot retained. Refresh to verify before acting.";
         status->setText(message);
     }
@@ -1549,7 +1549,7 @@ private:
                 const auto issue = data["refused"].toString();
                 if (issue == "storage_blocked" || issue == "unsupported" || issue == "limit") {
                     controls();
-                    status->setText(issue == "storage_blocked" ? "Task links unavailable. Check local storage." : repair(issue));
+                    status->setText(issue == "storage_blocked" ? "Task links unavailable. Check local storage." : gentsRepair(issue));
                     return;
                 }
                 return failed(data, rows->currentItem());
@@ -1717,7 +1717,7 @@ private:
                     message = "Gents accepted a response · " + when + "\nRequest: " + observation["requestId"].toString() +
                         " · State: " + observation["lifecycle"].toString() + "\nDocument: " + observation["documentId"].toString();
                 } else {
-                    message = "Resolution unknown. " + repair(result["refused"].toString());
+                    message = "Resolution unknown. " + gentsRepair(result["refused"].toString());
                 }
                 outcome->setText(visibleMessage(message));
                 const auto selection = selected();
@@ -1941,7 +1941,7 @@ private:
         const auto installation = data["installation"].toString(), node = data["nodeDid"].toString();
         if (!valid || installation.isEmpty() || node.isEmpty() || data["readiness"].toString().isEmpty() ||
             (!count.isNull() && !count.isDouble())) {
-            status->setText((oldSource ? QString(sourceWarning) + " " : stale ? QString(staleWarning) + " " : QString()) + repair(data["refused"].toString()));
+            status->setText((oldSource ? QString(sourceWarning) + " " : stale ? QString(staleWarning) + " " : QString()) + gentsRepair(data["refused"].toString()));
             return;
         }
         const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);
@@ -1968,7 +1968,7 @@ private:
         const auto sessions = data["sessions"].toArray();
         if (!data["sessions"].isArray() || data["exact"] != exact ||
             (exact && (wanted.isEmpty() || sessions.size() != 1 || sessions.first().toObject()["scope"] != wanted))) {
-            auto message = repair(data["refused"].toString());
+            auto message = gentsRepair(data["refused"].toString());
             if (!exact && rows->topLevelItemCount()) {
                 stale = true;
                 actionsFor(false);
@@ -2142,7 +2142,7 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
                 bool valid = false;
                 const auto observed = sample["observedUnixMs"].toString().toLongLong(&valid);
                 if (data["link"] != link || !valid || sample["lifecycle"].toString().isEmpty() || !sample["terminal"].isBool()) {
-                    status->setText("Request status unknown. " + repair(data["refused"].toString()));
+                    status->setText("Request status unknown. " + gentsRepair(data["refused"].toString()));
                     return;
                 }
                 const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);

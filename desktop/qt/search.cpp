@@ -569,7 +569,7 @@ public:
         output->setObjectName("searchOutput");
         output->setAutoDefault(false);
         output->setEnabled(false);
-        output->setToolTip("Choose which local terminal screens to read. The search above never reads terminal text.");
+        output->setToolTip("Scan screens, marked commands or linked Gents prompts on request. The search above never reads their text.");
         top->addWidget(output);
         activation.bind(output, [this, keys, jump] {
             if (lookup) describe();

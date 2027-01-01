@@ -363,7 +363,7 @@ pub struct GentsProgress {
 }
 
 /// Reading content requires a separate capability and an exact physical request.
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GentsMessageKey {
     pub scope: GentsScope,

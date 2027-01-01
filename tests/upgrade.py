@@ -47,6 +47,8 @@ class Upgrade(runtime.LocalDesk):
         original = initial['target']['instance']
         self.cli('terminal', pane, 'reset', failure='unavailable on this host')
         self.assertEqual(json.loads(self.cli('gents', 'runtime', failure='Unsupported')), {'refused': 'unsupported'})
+        self.assertEqual(json.loads(self.cli('gents', 'search-linked', '--instance', original['boot'], original['keeper'],
+                                            data=b'preserved', failure='Unsupported')), {'refused': 'unsupported'})
         runtime.stop(self.node)
         self.install(self.current, 'gentrix-node')
         self.node = self.service('gentrix-node')

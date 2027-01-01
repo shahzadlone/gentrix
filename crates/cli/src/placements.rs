@@ -7,10 +7,10 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct TaskPlacement {
     pub task: TaskId,
     pub target: Target,
-    space: SpaceId,
+    pub space: SpaceId,
     tab: TabId,
     tab_revision: Revision,
-    state: &'static str,
+    pub state: &'static str,
 }
 
 /// Layout order first, then removed panes at their original placement. The

@@ -3,6 +3,7 @@
 #include "fetch.h"
 #include "keys.h"
 #include "list_activation.h"
+#include "palette.h"
 #include "visible_message.h"
 
 #include <QCheckBox>
@@ -28,9 +29,10 @@ public:
     {
         const auto point = [](const QJsonObject &p) { return QPoint(p["column"].toInt(), p["row"].toInt()); };
         anchor.frame = hit["frame"].toString();
-        if (hit.contains("commandStart")) {
-            commandStart = hit["commandStart"].toInt(-1);
-            commandEnd = hit["commandEnd"].toInt(-1);
+        pin = hit["pin"].toObject();
+        if (!pin.isEmpty() || hit.contains("commandStart")) {
+            rangeStart = hit[pin.isEmpty() ? "commandStart" : "promptStart"].toInt(-1);
+            rangeEnd = hit[pin.isEmpty() ? "commandEnd" : "promptEnd"].toInt(-1);
         } else {
             anchor.start = point(hit["start"].toObject());
             anchor.end = point(hit["end"].toObject());
@@ -39,38 +41,43 @@ public:
         setText(0, record["purpose"].toString("Terminal"));
         setText(1, record["spaceName"].toString());
         setText(2, active ? "Open" : hit["state"] == "ended" ? "Ended" : "Parked");
-        setText(3, commandStart >= 0 ? "Last command" : anchor.start.y() < 0 ? QString("History %1").arg(anchor.start.y()) :
+        setText(3, !pin.isEmpty() ? "Linked prompt" : rangeStart >= 0 ? "Last command" : anchor.start.y() < 0 ? QString("History %1").arg(anchor.start.y()) :
             QString(hit["alternate"].toBool() ? "Alternate %1" : "Screen %1").arg(anchor.start.y() + 1));
         setText(4, ticket.task.left(10));
     }
     Ticket ticket;
     OutputAnchor anchor;
-    int commandStart = -1, commandEnd = -1;
+    QJsonObject pin;
+    int rangeStart = -1, rangeEnd = -1;
     bool active;
 };
 
-// A command hit is relative to a marked range, never a screen coordinate.
-// Do not fall back to the whole terminal (or a later command) on a gap.
-void readCommand(QDialog *parent, const Match &hit, const QString &literal, const QJsonObject &instance)
+// Offsets into verified text, never screen coordinates. No fallback to a
+// terminal, newer prompt or another physical document when a cut is gone.
+void readPrivateMatch(QDialog *parent, const Match &hit, const QString &literal, const QJsonObject &instance)
 {
+    const auto pin = hit.pin;
+    const bool prompt = !pin.isEmpty();
+    const auto task = hit.ticket.task;
     auto *dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setAttribute(Qt::WA_WindowPropagation);
-    dialog->setObjectName("commandMatch");
-    dialog->setWindowTitle("Last marked command · Private display text");
+    dialog->setObjectName(prompt ? "promptMatch" : "commandMatch");
+    dialog->setWindowTitle(prompt ? "Linked Gents prompt · Private input" : "Last marked command · Private display text");
     dialog->resize(720, 320);
     auto *box = new QVBoxLayout(dialog);
     const auto frame = hit.anchor.frame;
     const auto target = hit.ticket.target;
-    const int start = hit.commandStart, end = hit.commandEnd;
-    box->addWidget(new QLabel("task:" + hit.ticket.task + " · Frame " + frame));
-    auto *status = new QLabel("Checking the original command…");
-    status->setObjectName("commandStatus");
+    const int start = hit.rangeStart, end = hit.rangeEnd;
+    box->addWidget(new QLabel("task:" + task + (prompt ? QString(" · Saved request") : " · Frame " + frame)));
+    auto *status = new QLabel(prompt ? "Checking the original linked prompt…" : "Checking the original command…");
+    status->setObjectName(prompt ? "promptStatus" : "commandStatus");
     status->setWordWrap(true);
     box->addWidget(status);
     auto *text = new QPlainTextEdit;
-    text->setObjectName("commandText");
-    text->setAccessibleName("Displayed command at the matching frame");
+    text->setObjectName(prompt ? "promptText" : "commandText");
+    text->setAccessibleName(prompt ? "Verified input for the linked request" : "Displayed command at the matching frame");
+    text->setAcceptDrops(false);
     text->setReadOnly(true);
     box->addWidget(text, 1);
     auto *close = new QPushButton("Back to matches");
@@ -79,32 +86,36 @@ void readCommand(QDialog *parent, const Match &hit, const QString &literal, cons
     QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
     dialog->open();
     text->setFocus();
-    fetch(dialog, {"command-at", hit.ticket.pane(), frame, "--target", QString::fromUtf8(QJsonDocument(target).toJson(QJsonDocument::Compact)),
-                   "--instance", instance["boot"].toString(), instance["keeper"].toString()},
-          [dialog, text, status, frame, target, start, end, literal](const QJsonObject &data) {
+    QStringList args = prompt ? QStringList{"gents", "linked-prompt", "task:" + task} : QStringList{"command-at", hit.ticket.pane(), frame};
+    args << "--target" << QString::fromUtf8(QJsonDocument(target).toJson(QJsonDocument::Compact))
+         << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
+    fetch(dialog, args, [=](const QJsonObject &data) {
         if (!dialog->isVisible()) return;
-        const auto raw = data["command"].toString();
-        if (data["target"] != target || data["frame"] != frame || end > raw.size() ||
-            QStringView(raw).sliced(start, end - start) != literal) {
-            status->setText(data["refused"] == "gap" ? "The frame changed. Scan again to check the current command." :
+        const auto raw = data[prompt ? "prompt" : "command"].toString();
+        const bool verified = prompt ? data["pin"] == pin && data["task"] == task : data["frame"] == frame;
+        if (!verified || data["target"] != target || end > raw.size() || QStringView(raw).sliced(start, end - start) != literal) {
+            const auto issue = data["refused"].toString();
+            if (prompt) status->setText(issue == "stale" ? "This prompt no longer matches. Scan again." : gentsRepair(issue));
+            else status->setText(issue == "gap" ? "The frame changed. Scan again to check the current command." :
                 "Original marked command unavailable. No other text was opened.");
             return;
         }
         QString display;
-        const QStringView command(raw);
-        appendVisible(display, command.left(start));
+        const QStringView body(raw);
+        appendVisible(display, body.left(start));
         const int begin = display.size();
-        appendVisible(display, command.sliced(start, end - start));
+        appendVisible(display, body.sliced(start, end - start));
         const int finish = display.size();
-        appendVisible(display, command.sliced(end));
+        appendVisible(display, body.sliced(end));
         text->setPlainText(display);
         auto cursor = text->textCursor();
         cursor.setPosition(begin);
         cursor.setPosition(finish, QTextCursor::KeepAnchor);
         text->setTextCursor(cursor);
         text->centerCursor();
-        status->setText("Terminal-reported boundaries · Soft wraps joined · Not proof of execution. No input sent.");
-    });
+        status->setText(prompt ? "Stored Gents input · Not proof of delivery. No read mark changed." :
+            "Terminal-reported boundaries · Soft wraps joined · Not proof of execution. No input sent.");
+    }, prompt ? QJsonDocument(pin).toJson(QJsonDocument::Compact) : QByteArray());
 }
 
 class OutputSearch final : public QDialog {
@@ -131,8 +142,8 @@ public:
         }
         auto *box = new QVBoxLayout(this);
         source->setObjectName("outputSource");
-        source->setAccessibleName("Terminal text to scan");
-        source->addItems({"Screen output", "Last marked command"});
+        source->setAccessibleName("Private text to scan");
+        source->addItems({"Screen output", "Last marked command", "Linked Gents prompts"});
         privacy->setWordWrap(true);
         box->addWidget(privacy);
         auto *scopeBar = new QHBoxLayout;
@@ -146,7 +157,10 @@ public:
         state->setObjectName("outputState");
         state->setAccessibleName("Tab state to scan");
         state->addItems({"All states", "Open", "Parked", "Ended"});
-        space->setCurrentIndex(qMax(0, space->findData(scope.space)));
+        if (!scope.space.isEmpty()) {
+            if (space->findData(scope.space) < 0) space->addItem("Unavailable space", scope.space);
+            space->setCurrentIndex(space->findData(scope.space));
+        }
         state->setCurrentIndex(qMax(0, state->findText(scope.state)));
         recent->setObjectName("outputRecent");
         scopeBar->addWidget(source);
@@ -177,6 +191,7 @@ public:
         query->installEventFilter(this);
         rows->installEventFilter(this);
         details->setObjectName("outputMatchDetails");
+        details->setMinimumHeight(2 * details->fontMetrics().lineSpacing());
         details->setWordWrap(true);
         details->setTextFormat(Qt::PlainText);
         details->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
@@ -202,7 +217,7 @@ public:
         activation.bind(scan, [this] { start(); });
         activation.bind(read, [this] {
             const auto *m = current();
-            if (command()) readCommand(this, *m, query->text(), instance);
+            if (command() || prompts()) readPrivateMatch(this, *m, query->text(), instance);
             else showEvidence(this, m->ticket, "Output match · Frame " + m->anchor.frame + " · No job started.", m->anchor);
         });
         activation.bind(go, [this, jump = std::move(jump)] {
@@ -217,7 +232,17 @@ public:
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        return activation.filter(object, event, object == query ? scan : nullptr);
+        if (activation.filter(object, event, object == query ? scan : nullptr)) return true;
+        if (object == query && event->type() == QEvent::KeyPress && !activation.composing() &&
+            !rows->currentItem() && rows->topLevelItemCount()) {
+            const auto &key = *static_cast<QKeyEvent *>(event);
+            if (key.key() == Qt::Key_Down && !key.modifiers() && !layoutCommit(key)) {
+                rows->setCurrentItem(rows->topLevelItem(0));
+                rows->setFocus();
+                return true;
+            }
+        }
+        return false;
     }
 
     Match *current() const
@@ -234,22 +259,31 @@ private:
         read->setEnabled(m);
         go->setEnabled(m && m->active);
         if (!m) {
-            details->clear();
+            if (prompts() && rows->topLevelItemCount()) details->setText("Press Down to choose a task. No prompt selected.");
+            else details->clear();
             return;
         }
-        details->setText("task:" + m->ticket.task + " · Frame " + m->anchor.frame + "\nPane: " + m->ticket.pane() +
-            (m->active ? " · Jump opens the current task, not the old frame." : " · Read only. No recovery or restart."));
+        details->setText("task:" + m->ticket.task + (prompts() ? QString(" · Linked request") : " · Frame " + m->anchor.frame) +
+            "\nPane: " + m->ticket.pane() + (!m->active ? QString(" · Read only. No recovery or restart.") : prompts() ?
+                QString(" · Jump focuses the terminal, not the conversation.") : QString(" · Jump opens the current task, not the old frame.")));
     }
 
     bool command() const { return source->currentIndex() == 1; }
+    bool prompts() const { return source->currentIndex() == 2; }
 
     void invalidate()
     {
         delete pending;
         pending = nullptr;
-        recent->setVisible(!command());
-        rows->headerItem()->setText(3, command() ? "Source" : "First row");
-        privacy->setText(command() ?
+        recent->setVisible(!command() && !prompts());
+        setWindowTitle(prompts() ? "Find in linked Gents prompts · Local" : "Find in terminal output · Local");
+        rows->setAccessibleName(prompts() ? "Linked task matches without text" : "Terminal matches without text");
+        query->setAccessibleName(prompts() ? "Case-sensitive Gents prompt text" : "Case-sensitive terminal text");
+        scan->setText(prompts() ? "Scan prompts" : "Scan");
+        rows->headerItem()->setText(3, command() || prompts() ? "Source" : "First row");
+        privacy->setText(prompts() ?
+            "Scan prompts reads private input from Gents for saved task links in this scope only. Up to 8 distinct requests. "
+            "The query stays local. No terminal output, replies or read marks." : command() ?
             "Scan checks only the last completed command marked by each terminal (OSC 133). No screen fallback. "
             "The query stays local. Reading a match reveals that private command." :
             "Scan reads the selected terminals’ current screens, not files or saved snapshots. "
@@ -272,14 +306,15 @@ private:
         invalidate();
         pending = new QObject(this);
         scan->setEnabled(false);
-        status->setText(command() ? "Checking marked commands…" : "Checking the selected screens…");
-        QStringList args{"search-output", "--layout", revision};
+        status->setText(prompts() ? "Checking linked prompts…" : command() ? "Checking marked commands…" : "Checking the selected screens…");
+        QStringList args = prompts() ? QStringList{"gents", "search-linked"} : QStringList{"search-output"};
+        args << "--layout" << revision;
         if (space->currentIndex())
             args << "--space" << space->currentData().toString();
         if (state->currentIndex())
             args << "--state" << state->currentText().toLower();
         if (command()) args << "--command";
-        else if (recent->isChecked()) args << "--recent" << "64";
+        else if (!prompts() && recent->isChecked()) args << "--recent" << "64";
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
         fetch(pending, args, [this](const QJsonObject &data) {
             if (!isVisible()) return;
@@ -287,8 +322,9 @@ private:
             pending = nullptr;
             scan->setEnabled(!query->text().isEmpty());
             if (data["instance"] != instance || data["revision"] != revision || !data["results"].isArray() ||
-                command() != data.contains("missingCommands")) {
+                command() != data.contains("missingCommands") || prompts() != data.contains("unlinked")) {
                 status->setText(data["refused"] == "stale" ? "Layout changed. Reopen Search before scanning again." :
+                    prompts() ? gentsRepair(data["refused"].toString()) :
                     command() && data["refused"] == "unsupported" ? "This keeper does not support marked commands." :
                     "Scan unavailable. No verified results.");
                 return;
@@ -297,11 +333,13 @@ private:
                 const auto hit = value.toObject();
                 const auto entry = tasks.value(hit["task"].toString());
                 const auto expectedState = entry["ended"].toBool() ? "ended" : entry["parked"].toBool() ? "parked" : "open";
-                const auto start = hit["commandStart"].toInt(-1);
-                if (entry.isEmpty() || hit["state"] != expectedState || hit["frame"].toString().isEmpty() ||
+                const auto start = hit[prompts() ? "promptStart" : "commandStart"].toInt(-1);
+                const auto end = hit[prompts() ? "promptEnd" : "commandEnd"].toInt(-1);
+                if (entry.isEmpty() || hit["state"] != expectedState ||
+                    (prompts() ? hit["pin"].toObject().isEmpty() : hit.contains("pin") || hit["frame"].toString().isEmpty()) ||
                     (space->currentIndex() && hit["space"] != space->currentData().toString()) ||
                     (state->currentIndex() && hit["state"] != state->currentText().toLower()) ||
-                    (command() ? start < 0 || hit["commandEnd"].toInt(-1) != qint64(start) + query->text().size() : hit.contains("commandStart")) ||
+                    (command() || prompts() ? start < 0 || end != qint64(start) + query->text().size() : hit.contains("commandStart")) ||
                     hit["target"] != entry["target"] || hit["space"] != entry["space"] ||
                     hit["tab"] != entry["tab"] || hit["tabRevision"] != revisions.value(hit["tab"].toString())) {
                     invalidate();
@@ -310,11 +348,16 @@ private:
                 }
                 new Match(rows, entry, hit);
             }
-            rows->setCurrentItem(rows->topLevelItem(0));
+            rows->setCurrentItem(prompts() && rows->topLevelItemCount() > 1 ? nullptr : rows->topLevelItem(0));
             QString summary = QString("%1 matched · %2 of %3 scanned").arg(rows->topLevelItemCount())
                 .arg(data["scanned"].toInt()).arg(data["eligible"].toInt());
             if (data["limited"].toBool()) summary += " · Scan limit reached. Narrow the scope.";
-            if (data["unavailable"].toInt()) summary += " · Some frames unavailable";
+            if (prompts()) {
+                summary += QString(" · %1 unlinked · %2 unavailable").arg(data["unlinked"].toInt()).arg(data["unavailable"].toInt());
+                if (!rows->currentItem()) select();
+                const auto issues = data["issues"].toArray();
+                if (!issues.isEmpty()) summary += "\n" + gentsRepair(issues.first().toString());
+            } else if (data["unavailable"].toInt()) summary += " · Some frames unavailable";
             if (data["missingCommands"].toInt()) summary += QString(" · %1 without a complete mark").arg(data["missingCommands"].toInt());
             if (data["unsupportedCommands"].toInt()) summary += QString(" · %1 unsupported").arg(data["unsupportedCommands"].toInt());
             if (data["historyGaps"].toInt()) summary += " · Earlier history lost";

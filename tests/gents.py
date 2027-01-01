@@ -216,6 +216,120 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(list(self.runtime.iterdir()), [])
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_linked_search_reports_oversized_input_and_a_real_partial_walk(self):
+        self.configure(CLI)
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        group = self.cli('space-new', 'Overflow')
+        for i in range(9):
+            self.query('utils', 'debug', 'request', 'submit', '--content', 'match-' + ('x' * 32768 if not i else str(i)),
+                       '--no-wait', '--session-id', 'bulk')
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        scope = session['scope']
+        entries = json.loads(self.cli('gents', 'queue', json.dumps(scope)))['entries']
+        self.assertEqual(len(entries), 9)
+        for i, item in enumerate(entries):
+            pane = self.cli('open', *(['--space', group] if i == 8 else []), '--', '/bin/cat')
+            location = json.loads(self.cli('address', pane))
+            key = dict(scope=scope, requestId=item['requestId'], createdAt=item['createdAt'], documentId=item['documentId'])
+            plan = json.loads(self.cli('gents', 'link-review', 'task:' + location['task'], '--target',
+                                       json.dumps(location['target']), *guard, data=json.dumps(key).encode()))
+            self.cli('gents', 'link', plan['review'], *guard, data=json.dumps(plan['request']).encode())
+        def scan(*args):
+            return json.loads(self.cli('gents', 'search-linked', *args, *guard, data=b'match-'))
+        report = scan()
+        self.assertTrue(report['limited'])
+        self.assertEqual((report['eligible'], report['unavailable'], report['issues']), (9, 1, ['limit']))
+        self.assertLessEqual(report['documents'], 8)
+        self.assertEqual(report['scanned'] + report['unavailable'], report['documents'])
+        self.assertEqual(len(report['results']), report['scanned'])
+        self.assertNotIn(location['task'], [hit['task'] for hit in report['results']])
+        narrowed = scan('--space', group)
+        self.assertFalse(narrowed['limited'])
+        self.assertEqual([hit['task'] for hit in narrowed['results']], [location['task']])
+
+    def test_linked_prompt_search_is_scoped_private_deduplicated_and_never_follows_latest(self):
+        self.configure(CLI)
+        origin = self.cli('open', '--', '/bin/cat')
+        group = self.cli('space-new', 'Group')
+        folder = self.root / 'same'
+        folder.mkdir()
+        panes = [self.cli('open', '--cwd', folder, '--purpose', 'Twin', '--', '/bin/cat') for _ in range(3)]
+        links = [json.loads(self.cli('address', pane)) for pane in panes]
+        owner = links[0]['target']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        text = 'prefix 𝄞\u202e private-phrase\nsecond line'
+        def submit(session, content):
+            self.query('utils', 'debug', 'request', 'submit', '--content', content, '--no-wait', '--session-id', session)
+        for session in ('room-one', 'room-two'):
+            submit(session, text)
+        keys = {}
+        for row in json.loads(self.cli('gents', 'list'))['sessions']:
+            scope = row['scope']
+            entry, = json.loads(self.cli('gents', 'updates', json.dumps(scope)))['requests']
+            keys[scope['sessionId']] = dict(scope=scope, requestId=entry['requestId'], createdAt=entry['createdAt'],
+                                           documentId=entry['update']['documentId'])
+        def address(row):
+            return ['task:' + row['task'], '--target', json.dumps(row['target'])]
+        for row, session in zip(links, ['room-one', 'room-two', 'room-one'], strict=True):
+            plan = json.loads(self.cli('gents', 'link-review', *address(row), *guard, data=json.dumps(keys[session]).encode()))
+            self.cli('gents', 'link', plan['review'], *guard, data=json.dumps(plan['request']).encode())
+        submit('room-one', 'different-newer-prompt')
+        def scan(*args, query=b'private-phrase'):
+            public = self.cli('gents', 'search-linked', *args, *guard, data=query)
+            for secret in ['private-phrase', 'second line', 'room-one', 'room-two', 'different-newer', 'Twin',
+                           *[key[k] for key in keys.values() for k in ['requestId', 'documentId']]]:
+                self.assertNotIn(secret, public)
+            return json.loads(public)
+        def read(row, pin, failure=None):
+            result = self.cli('gents', 'linked-prompt', *address(row), *guard, data=json.dumps(pin).encode(), failure=failure)
+            return json.loads(result)
+        report = scan()
+        self.assertEqual((report['eligible'], report['scanned'], report['unlinked'], report['documents'], report['unavailable'],
+                          report['limited'], report['issues']), (4, 3, 1, 2, 0, False, []))
+        self.assertEqual([m['task'] for m in report['results']], [r['task'] for r in links])
+        first, second, duplicate = report['results']
+        self.assertEqual((first['promptStart'], first['promptEnd']), (11, 25))
+        self.assertNotEqual(first['pin'], duplicate['pin'])
+        self.assertNotEqual(first['pin'], second['pin'])
+        self.assertEqual(read(first, first['pin']), dict(task=first['task'], target=first['target'], pin=first['pin'], prompt=text))
+        self.assertEqual(read(duplicate, first['pin'], 'Stale'), {'refused': 'stale'})
+        self.assertEqual(read(second, dict(second['pin'], sample=first['pin']['sample']), 'Stale'), {'refused': 'stale'})
+        self.assertEqual(scan(query=b'different-newer')['results'], [])
+        self.assertEqual(scan('--space', group)['eligible'], 0)
+        for row in links:
+            revision = json.loads(self.cli('tabs'))['layout']['revision']
+            self.cli('move', row['tab'], row['tabRevision'], row['space'], group, revision)
+        self.cli('gents', 'search-linked', '--layout', report['revision'], *guard, data=b'x', failure='Stale')
+        self.cli('gents', 'search-linked', '--space', 'f' * 32, *guard, data=b'x', failure='Missing')
+        self.cli('gents', 'search-linked', '--instance', owner['boot'], 'f' * 32, data=b'x', failure='Stale')
+        self.cli('gents', 'search-linked', '--recent', '2', *guard, data=b'x', failure='Gentrix')
+        self.cli('gents', 'search-linked', '--command', *guard, data=b'x', failure='Gentrix')
+        self.cli('gents', 'search-linked', *guard, data=b'x\n', failure='1..4096')
+        self.assertEqual(read(first, first['pin'])['prompt'], text)
+        self.cli('park', duplicate['tab'], '2', 'unlimited')
+        held, = scan('--space', group, '--state', 'parked')['results']
+        self.assertEqual((held['target'], held['space'], held['pin']), (duplicate['target'], group, duplicate['pin']))
+        grants = [self.status(p)['grants'] for p in panes]
+        journal = self.cli('journal')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--linked-search', origin, *panes], cwd=self.root, env=env, timeout=40, check=True)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertEqual([self.status(p)['grants'] for p in panes], grants)
+        self.assertEqual(self.cli('journal'), journal)
+        self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
+        self.assertEqual(self.query('sessions', 'show', 'room-one')['request_count'], 2)
+        runtime.stop(self.server)
+        self.assertEqual(scan('--space', first['space'])['unlinked'], 1)
+        offline = scan('--space', group, '--state', 'parked')
+        self.assertEqual((offline['scanned'], offline['unavailable'], offline['issues'], offline['results']),
+                         (0, 1, ['runtime_unavailable'], []))
+        self.assertEqual(read(first, first['pin'], 'RuntimeUnavailable'), {'refused': 'runtime_unavailable'})
+        self.assertEqual(read(first, duplicate['pin'], 'Stale'), {'refused': 'stale'})
+
     def test_exact_task_history_survives_moves_lost_ack_and_cold_offline_recovery(self):
         from events import Events
         self.configure(CLI)

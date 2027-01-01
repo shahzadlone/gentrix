@@ -146,6 +146,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents link REVIEW --instance BOOT KEEPER  (reviewed request on stdin; no launch or delivery)\n\
   gentrix gents linked task:ID --target JSON --instance BOOT KEEPER  (saved reference only)\n\
   gentrix gents link-check task:ID --target JSON --instance BOOT KEEPER  (ask Gents for that request’s status only)\n\
+  gentrix gents search-linked [--space ID] [--state open|parked|ended] [--layout REV] --instance BOOT KEEPER  (literal on stdin; reads private linked prompts)\n\
+  gentrix gents linked-prompt task:ID --target JSON --instance BOOT KEEPER  (pin on stdin; one verified private prompt)\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
   gentrix gents updates SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (include document and completion evidence)\n\
   gentrix gents read-state [--instance BOOT KEEPER]  (updates snapshot on stdin; local read marks only)\n\
@@ -670,6 +672,14 @@ fn run() -> io::Result<()> {
             if matches!(verb.as_str(), "queue-review" | "queue-move") && expected.is_some() =>
         {
             gents_move::run(&mut client, args)?;
+        }
+        ("gents", [verb, args @ ..]) if verb == "search-linked" && expected.is_some() => {
+            search::prompts::scan(&mut client, args)?
+        }
+        ("gents", [verb, task, flag, target])
+            if verb == "linked-prompt" && flag == "--target" && expected.is_some() =>
+        {
+            search::prompts::read(&mut client, task, serde_json::from_str(target)?)?
         }
         ("gents", [verb]) if verb == "read-state" => attention::reads::project()?,
         ("gents", [verb, revision])

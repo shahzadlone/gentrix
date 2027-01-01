@@ -18243,6 +18243,101 @@ private slots:
         QTest::keyClick(dialog, Qt::Key_Escape);
     }
 
+    void linkedSearch()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        QTRY_VERIFY(search->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        QTRY_VERIFY(origin->toPlainText().contains("draft"));
+        search->click();
+        auto *parent = modal();
+        auto *open = parent->findChild<QPushButton *>("searchOutput");
+        QTRY_VERIFY(open->isEnabled());
+        parent->findChild<QComboBox *>("searchSpace")->setCurrentText("Group");
+        parent->findChild<QLineEdit *>("searchQuery")->setText("Twin");
+        open->click();
+        auto *dialog = modal();
+        auto *source = dialog->findChild<QComboBox *>("outputSource");
+        auto *state = dialog->findChild<QComboBox *>("outputState");
+        auto *query = dialog->findChild<QLineEdit *>("outputQuery");
+        auto *scan = dialog->findChild<QPushButton *>("outputScan");
+        auto *rows = dialog->findChild<QTreeWidget *>("outputMatches");
+        auto *read = dialog->findChild<QPushButton *>("outputRead");
+        auto *jump = dialog->findChild<QPushButton *>("outputJump");
+        auto *status = dialog->findChild<QLabel *>("outputCoverage");
+        auto *details = dialog->findChild<QLabel *>("outputMatchDetails");
+        source->setCurrentText("Linked Gents prompts");
+        QVERIFY(query->text().isEmpty() && !scan->isEnabled());
+        QCOMPARE(dialog->findChild<QComboBox *>("outputSpace")->currentText(), "Group");
+        query->setText("private-phrase");
+        QVERIFY(status->text().contains("Choose Scan") && !rows->currentItem());
+        state->setCurrentText("Parked");
+        scan->click();
+        QTRY_VERIFY(read->isEnabled() && details->text().contains(panes[4]));
+        QVERIFY(!jump->isEnabled());
+        QTest::mousePress(read, Qt::LeftButton);
+        state->setCurrentText("Open");
+        QTest::mouseRelease(read, Qt::LeftButton);
+        QVERIFY(modal() == dialog && !read->isEnabled());
+        query->setFocus();
+        QTest::keyClick(query, Qt::Key_Return);
+        QTRY_VERIFY(status->text().contains("2 matched · 2 of 2 scanned"));
+        QVERIFY(!rows->currentItem() && !jump->isEnabled() && !read->isEnabled());
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(rows->hasFocus() && details->text().contains(panes[2]));
+        QTest::keyClick(rows, Qt::Key_Down);
+        QVERIFY(details->text().contains(panes[3]) && !details->text().contains("private-phrase"));
+        QTRY_VERIFY(details->visibleRegion().boundingRect().height() >= 2 * details->fontMetrics().lineSpacing());
+        QVERIFY(read->isEnabled() && jump->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".linked-search.png", "PNG"));
+        QTest::keyClick(rows, Qt::Key_Return);
+        auto *preview = modal();
+        QVERIFY(preview && preview->objectName() == "promptMatch");
+        auto *text = preview->findChild<QPlainTextEdit *>("promptText");
+        QTRY_COMPARE(text->textCursor().selectedText(), QString("private-phrase"));
+        QVERIFY(text->isReadOnly() && text->toPlainText().contains("⟨U+202E⟩") && text->toPlainText().endsWith("second line"));
+        if (!capture.isEmpty()) QVERIFY(preview->grab().save(capture + ".linked-prompt.png", "PNG"));
+        QTest::keyClick(preview, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        dialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
+        QTest::mouseClick(jump, Qt::LeftButton);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[3]));
+        auto *viewer = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(viewer->hasFocus() && !viewer->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(search->isEnabled());
+        search->click();
+        parent = modal();
+        open = parent->findChild<QPushButton *>("searchOutput");
+        QTRY_VERIFY(open->isEnabled());
+        QCOMPARE(parent->findChild<QLineEdit *>("searchQuery")->text(), "Twin");
+        open->click();
+        dialog = modal();
+        QVERIFY(dialog->findChild<QLineEdit *>("outputQuery")->text().isEmpty());
+        QCOMPARE(dialog->findChild<QComboBox *>("outputSource")->currentIndex(), 0);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), parent);
+        QTest::keyClick(parent, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(back->isEnabled());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void commandSearch()
     {
         auto desk = makeDesk({}, false);
@@ -25401,6 +25496,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "buildResources"});
     if (test.panes.size() == 6 && test.panes.first() == "--resource-overview")
         return QTest::qExec(&test, QStringList{app.applicationName(), "memoryEvidence", "pressureEpisodes", "resourceComparison"});
+    if (test.panes.size() == 5 && test.panes.first() == "--linked-search")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "linkedSearch"});
     if (test.panes.size() == 3 && test.panes.first() == "--command-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "commandSearch"});
     if (test.panes.size() == 4 && test.panes.first() == "--output-search")
