@@ -7183,6 +7183,50 @@ private slots:
         work->close();
     }
 
+    static void chooseProjectGroups(QWidget *explorer, const QStringList &ids, bool exercise = false)
+    {
+        auto *choose = explorer->findChild<QPushButton *>("projectChooseGroups");
+        QVERIFY(choose && choose->isEnabled());
+        choose->setFocus();
+        QTest::keyClick(choose, Qt::Key_Space);
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "projectGroups");
+        auto *rows = dialog->findChild<QTreeWidget *>("projectGroupChoices");
+        auto *apply = dialog->findChild<QPushButton *>("projectApplyGroups");
+        QTRY_VERIFY(rows->hasFocus());
+        const auto toggle = [rows](QTreeWidgetItem *row) {
+            rows->setCurrentItem(row);
+            QTest::keyClick(rows, Qt::Key_Space);
+        };
+        if (exercise) {
+            QVERIFY(apply->isEnabled() && rows->currentItem());
+            toggle(rows->currentItem());
+            QVERIFY(!apply->isEnabled());
+        }
+        int checked = 0;
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *row = rows->topLevelItem(i);
+            bool wanted = ids.contains(row->text(2));
+            if ((row->checkState(0) == Qt::Checked) != wanted) toggle(row);
+            checked += row->checkState(0) == Qt::Checked;
+        }
+        QCOMPARE(checked, ids.size());
+        QVERIFY(apply->isEnabled());
+        if (exercise) {
+            QTest::mousePress(apply, Qt::LeftButton);
+            toggle(rows->topLevelItem(0));
+            toggle(rows->topLevelItem(0));
+            QTest::mouseRelease(apply, Qt::LeftButton);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".choose-groups.png", "PNG"));
+        }
+        QTest::keyClick(apply, Qt::Key_Space);
+        QTRY_COMPARE(QApplication::activeModalWidget(), explorer);
+        explorer->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(explorer));
+    }
+
     void questionTasks()
     {
         const bool earlier = panes[2] == "earlier";
@@ -7229,6 +7273,14 @@ private slots:
             QVERIFY(total->text().contains("3 panes") && total->text().contains("1 distinct"));
             needs->setFocus();
             QTest::keyClick(needs, Qt::Key_Space);
+            QVERIFY(total->text().contains("2 panes") && total->text().contains("1 distinct"));
+            QVERIFY(!originals->currentItem() && !go->isEnabled());
+            chooseProjectGroups(explorer, {roots->topLevelItem(0)->text(3)});
+            if (QTest::currentTestFailed()) return;
+            QVERIFY(total->text().contains("1 pane") && total->text().contains("1 distinct"));
+            QVERIFY(!explorer->findChild<QPushButton *>("projectOpen")->isEnabled());
+            chooseProjectGroups(explorer, {roots->topLevelItem(0)->text(3), QString()});
+            if (QTest::currentTestFailed()) return;
             QVERIFY(total->text().contains("2 panes") && total->text().contains("1 distinct"));
             QVERIFY(!originals->currentItem() && !go->isEnabled());
             if (!capture.isEmpty()) QVERIFY(explorer->grab().save(capture + ".project-questions.png", "PNG"));
@@ -7313,6 +7365,7 @@ private slots:
             go = explorer->findChild<QPushButton *>("projectVisit");
             QTRY_VERIFY(verify->isEnabled());
             QVERIFY(explorer->findChild<QCheckBox *>("projectNeedsYou")->isChecked());
+            QVERIFY(explorer->findChild<QPushButton *>("projectChooseGroups")->text().contains("2"));
             QVERIFY(!go->isEnabled() && !originals->currentItem() && originals->isColumnHidden(6));
             verify->click();
             QTRY_VERIFY_WITH_TIMEOUT(go->isEnabled(), 9000);
@@ -25611,6 +25664,35 @@ private slots:
         QVERIFY(detail->toPlainText().contains(panes[1]));
         QVERIFY(!detail->toPlainText().contains("source-draft"));
         QVERIFY(go->isEnabled() && launch->isEnabled());
+        chooseProjectGroups(dialog, {panes[4], QString()}, true);
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(coverage->text().contains("3 tabs · 4 panes"));
+        QVERIFY(!roots->currentItem() && !rows->currentItem() && !launch->isEnabled() && !go->isEnabled());
+        QVERIFY(!all->isChecked() && !none->isChecked());
+        query->setText("project:" + panes[3]);
+        QVERIFY(coverage->text().contains("0 panes") && !go->isEnabled() && all->isVisible());
+        auto *choose = dialog->findChild<QPushButton *>("projectChooseGroups");
+        choose->click();
+        auto *groups = QApplication::activeModalWidget();
+        QVERIFY(groups && groups->objectName() == "projectGroups");
+        auto *options = groups->findChild<QTreeWidget *>("projectGroupChoices");
+        QCOMPARE(options->topLevelItemCount(), 3);
+        auto *outside = options->findItems(panes[3], Qt::MatchExactly, 2).value(0);
+        QVERIFY(outside && outside->text(1).contains("Tree A/work") && outside->checkState(0) == Qt::Unchecked);
+        options->setCurrentItem(outside);
+        QTest::keyClick(options, Qt::Key_Space);
+        QTest::keyClick(groups, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        dialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
+        QVERIFY(coverage->text().contains("0 panes") && !launch->isEnabled());
+        query->clear();
+        auto *update = dialog->findChild<QPushButton *>("projectsRefresh");
+        update->click();
+        QVERIFY(!choose->isEnabled() && !go->isEnabled());
+        QTRY_VERIFY(choose->isEnabled() && update->isEnabled());
+        QVERIFY(coverage->text().contains("3 tabs · 4 panes") && !launch->isEnabled());
+        if (!screenshot.isEmpty()) QVERIFY(dialog->grab().save(screenshot + ".chosen-groups.png", "PNG"));
         all->click();
         QVERIFY(!launch->isEnabled());
         QVERIFY(coverage->text().contains("4 tabs · 5 panes"));
@@ -26117,6 +26199,9 @@ private slots:
         if (QTest::currentTestFailed()) return;
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".project-return.png", "PNG"));
+        chooseProjectGroups(dialog, {panes[2], QString()});
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(!roots->currentItem() && go->isEnabled());
         query->setText("feature/ studio");
         check->click();
         QTRY_VERIFY(check->isEnabled());
@@ -26138,6 +26223,8 @@ private slots:
             if (QTest::currentTestFailed()) return;
             QCOMPARE(query->text(), "feature/ studio");
             QVERIFY(roots->isColumnHidden(6) && !go->isEnabled() && !rows->currentItem());
+            QVERIFY(dialog->findChild<QPushButton *>("projectChooseGroups")->text().contains("2"));
+            QVERIFY(!dialog->findChild<QPushButton *>("projectOpen")->isEnabled());
             QVERIFY(detail->toPlainText().contains("Check branches") && !holdClient(qApp, "projects"));
             if (changed) {
                 QFile head(panes[5]);

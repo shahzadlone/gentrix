@@ -6,6 +6,7 @@
 #include "announce.h"
 #include "fetch.h"
 #include "visible_choice.h"
+#include "visible_message.h"
 
 #include <QCheckBox>
 #include <QHeaderView>
@@ -71,6 +72,11 @@ public:
         questionState->setWordWrap(true);
         questionState->setTextFormat(Qt::PlainText);
         attention->addWidget(questionState, 1);
+        choose->setObjectName("projectChooseGroups");
+        choose->setAutoDefault(false);
+        choose->setToolTip("Filter originals by several project IDs, including No project. This does not select a shell destination.");
+        activation.bind(choose, [this] { chooseGroups(); });
+        attention->addWidget(choose);
         box->addLayout(attention);
         catalog->setHeaderLabels({"Name", "Root", "Status", "Project ID", "Tabs", "Panes", "Branch at check", "Needs you"});
         catalog->hideColumn(7);
@@ -126,7 +132,7 @@ public:
         });
         bottom->addLayout(visitActions);
         box->addLayout(bottom);
-        for (QWidget *control : QList<QWidget *>{search, catalog, panes, all, unbound, go, detail, questions, needs, reviewQuestions})
+        for (QWidget *control : QList<QWidget *>{search, catalog, panes, all, unbound, choose, go, detail, questions, needs, reviewQuestions})
             control->installEventFilter(this);
         connect(all, &QPushButton::clicked, this, [this] { group({}); });
         connect(unbound, &QPushButton::clicked, this, [this] { group(None); });
@@ -168,7 +174,7 @@ public:
             this->visit.jump({current, search->text(), scope, project, record["root"].toString(),
                 search->text().trimmed().isEmpty() || DestinationAddress::parse(search->text().trimmed()) ? QString() : names.value(project),
                 blurredRange ? *blurredRange : SearchFilter::QueryRange::capture(search),
-                TreePlace::capture(this->catalog), std::move(top), needs->isChecked() ? byTask.value(current.task) : QSet<QString>{}});
+                TreePlace::capture(this->catalog), std::move(top), needs->isChecked() ? byTask.value(current.task) : QSet<QString>{}, subset});
         });
     }
 
@@ -208,7 +214,7 @@ public:
         detail->clear();
         diagram->clear();
         coverage->setText("Reading original panes…");
-        for (auto *button : {all, unbound}) button->setEnabled(false);
+        for (auto *button : {all, unbound, choose}) button->setEnabled(false);
         search->setEnabled(false);
     }
 
@@ -216,6 +222,7 @@ public:
     {
         if (!selected.isEmpty()) {
             visit.returning.reset();
+            subset.clear();
             scope = selected;
             search->clear();
         }
@@ -235,6 +242,7 @@ public:
         clearReveal();
         visit.returning.reset();
         stale = true;
+        choose->setEnabled(false);
         cancelCheck();
         reviewQuestions->setEnabled(false);
         cancelQuestions();
@@ -339,6 +347,7 @@ private:
         const bool waitQuestions = selected && !point.questions.isEmpty() && !sampled;
         if ((!point.branch.isEmpty() && point.branch != names.value(point.project)) ||
             (!point.questions.isEmpty() && !point.questions.intersects(byTask.value(point.selected.task)))) selected = nullptr;
+        subset = point.groups;
         scope = selected ? point.scope : QString();
         panes->setCurrentItem(selected);
         filter(true);
@@ -529,9 +538,88 @@ private:
         return false;
     }
 
+    void chooseGroups()
+    {
+        auto *dialog = new QDialog(this);
+        dialog->setWindowTitle("Projects · Choose groups");
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setObjectName("projectGroups");
+        dialog->resize(800, 420);
+        auto *layout = new QVBoxLayout(dialog);
+        auto *note = new QLabel("Choose groups with Space or the checkboxes. The current search and Needs you still apply. "
+                                "Choosing groups does not select a root for Open shell.");
+        note->setWordWrap(true);
+        layout->addWidget(note);
+        auto *rows = new QTreeWidget;
+        rows->setObjectName("projectGroupChoices");
+        rows->setAccessibleName("Project groups to include, including groups hidden by the current search");
+        rows->setRootIsDecorated(false);
+        rows->setHeaderLabels({"Group", "Saved root", "Project ID"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        layout->addWidget(rows, 1);
+        QSet<QString> missing = subset;
+        const auto add = [&](const QString &name, const QString &root, const QString &id) {
+            auto *item = new QTreeWidgetItem(rows, {visibleMessage(name), visibleMessage(root), id == None ? QString() : id});
+            item->setData(0, Qt::UserRole, id);
+            item->setData(0, Qt::AccessibleDescriptionRole, item->text(1) + " · " + item->text(2));
+            item->setCheckState(0, missing.remove(id) || scope == id ? Qt::Checked : Qt::Unchecked);
+            if (item->checkState(0) == Qt::Checked && !rows->currentItem()) rows->setCurrentItem(item);
+        };
+        add("No project", {}, None);
+        for (int i = 0; i < catalog->topLevelItemCount(); ++i) {
+            const auto *row = catalog->topLevelItem(i);
+            add(row->text(0), row->text(1), row->text(3));
+        }
+        // A saved filter can outlast a catalog entry. Do not substitute a
+        // matching path, or discard the constraint and expose all projects.
+        for (const auto &id : std::as_const(missing).values()) add("Not in catalog", {}, id);
+        auto *bar = new QHBoxLayout;
+        auto *count = new QLabel;
+        bar->addWidget(count, 1);
+        auto *cancel = new QPushButton("Cancel");
+        auto *apply = new QPushButton("Filter originals");
+        apply->setObjectName("projectApplyGroups");
+        for (auto *button : {cancel, apply}) {
+            button->setAutoDefault(false);
+            bar->addWidget(button);
+        }
+        layout->addLayout(bar);
+        auto *gesture = new ButtonActivation(dialog);
+        gesture->setParent(dialog);
+        const auto update = [rows, count, apply, gesture] {
+            gesture->cancel();
+            int selected = 0;
+            for (int i = 0; i < rows->topLevelItemCount(); ++i)
+                selected += rows->topLevelItem(i)->checkState(0) == Qt::Checked;
+            count->setText(QString("%1 of %2 groups selected").arg(selected).arg(rows->topLevelItemCount()));
+            apply->setEnabled(selected > 0);
+        };
+        connect(rows, &QTreeWidget::itemChanged, dialog, update);
+        connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
+        gesture->bind(apply, [this, dialog, rows] {
+            QSet<QString> ids;
+            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+                const auto *item = rows->topLevelItem(i);
+                if (item->checkState(0) == Qt::Checked) ids.insert(item->data(0, Qt::UserRole).toString());
+            }
+            if (!acceptLayer(dialog, qobject_cast<QDialog *>(window()))) return;
+            visit.returning.reset();
+            scope.clear();
+            subset = std::move(ids);
+            filter(true);
+            choose->setFocus();
+            announce(coverage, coverage->text());
+        });
+        update();
+        dialog->open();
+        rows->setFocus();
+    }
+
     void group(const QString &id)
     {
         visit.returning.reset();
+        subset.clear();
         scope = id;
         if (loaded) filter();
     }
@@ -588,8 +676,9 @@ private:
             row->setText(4, QString::number(layouts.value(id).size()));
             row->setText(5, QString::number(counts.value(id)));
             row->setText(7, sampled ? QString::number(projectQuestions.value(id).size()) : QString());
-            row->setHidden(!counts.contains(id) && (needs->isChecked() || !(address ? address->matchesProject(id) :
-                matches(host + row->text(1) + ' ' + row->text(2) + ' ' + (namesOnly ? QString{} : id) + ' ' + names.value(id)))));
+            const bool matchesRoot = !needs->isChecked() && (address ? address->matchesProject(id) :
+                matches(host + row->text(1) + ' ' + row->text(2) + ' ' + (namesOnly ? QString{} : id) + ' ' + names.value(id)));
+            row->setHidden((!subset.isEmpty() && !subset.contains(id)) || (!counts.contains(id) && !matchesRoot));
             if (row->isHidden()) continue;
             ++groups;
             if (id == scope) chosen = row;
@@ -601,9 +690,11 @@ private:
         unbound->setEnabled(counts.contains(None));
         unbound->setChecked(scope == None);
         all->setText(QString("All projects · %1").arg(total));
-        all->setVisible(groups > 1);
-        all->setEnabled(groups > 1);
-        all->setChecked(scope.isEmpty());
+        all->setVisible(groups > 1 || !subset.isEmpty());
+        all->setEnabled(groups > 1 || !subset.isEmpty());
+        all->setChecked(scope.isEmpty() && subset.isEmpty());
+        choose->setEnabled(!stale && (catalog->topLevelItemCount() || !subset.isEmpty()));
+        choose->setText(subset.isEmpty() ? QString("Choose groups…") : QString("Chosen groups · %1…").arg(subset.size()));
         const QSignalBlocker block(panes);
         QTreeWidgetItem *first = nullptr;
         QSet<QString> visibleTabs;
@@ -611,7 +702,9 @@ private:
         for (int i = 0; i < panes->topLevelItemCount(); ++i) {
             auto *row = panes->topLevelItem(i);
             const auto r = row->data(0, Qt::UserRole).toJsonObject();
-            row->setHidden(!row->data(0, Qt::UserRole + 1).toBool() || (!scope.isEmpty() && r["project"].toString(None) != scope));
+            const auto id = r["project"].toString(None);
+            row->setHidden(!row->data(0, Qt::UserRole + 1).toBool() || (!scope.isEmpty() && id != scope) ||
+                           (!subset.isEmpty() && !subset.contains(id)));
             if (row->isHidden()) continue;
             if ((!first && !preserve) || row == panes->currentItem()) first = row;
             const auto tab = r["tab"].toString();
@@ -629,9 +722,10 @@ private:
         auto summary = QString("Originals · %1 %2 · %3 %4 · ")
             .arg(visibleTabs.size()).arg(visibleTabs.size() == 1 ? "tab" : "tabs").arg(visible).arg(visible == 1 ? "pane" : "panes");
         if (sampled) {
-            if (scope.isEmpty()) {
-                for (const auto &group : std::as_const(projectQuestions)) matchingQuestions.unite(group);
-            } else matchingQuestions = projectQuestions.value(scope);
+            for (auto it = projectQuestions.cbegin(); it != projectQuestions.cend(); ++it) {
+                if ((!scope.isEmpty() && it.key() != scope) || (!subset.isEmpty() && !subset.contains(it.key()))) continue;
+                matchingQuestions.unite(it.value());
+            }
             summary += QString("%1 distinct active Gents question%2 at check").arg(matchingQuestions.size())
                        .arg(matchingQuestions.size() == 1 ? "" : "s");
         } else summary += needs->isChecked() ? "Needs you unknown · Check questions or clear this filter" :
@@ -690,6 +784,8 @@ private:
     const QJsonObject instance;
     std::function<void()> changed;
     QString scope;
+    QSet<QString> subset;
+    QPushButton *choose = new QPushButton("Choose groups…");
     QHash<QString, QJsonObject> tabs;
     QHash<QString, QString> names;
     QPushButton *branches = new QPushButton("Check branches");
