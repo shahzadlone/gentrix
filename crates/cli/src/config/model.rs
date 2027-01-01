@@ -180,7 +180,7 @@ const NAVIGATION: Fields = &[
     ("tab_fill", OptionalChoice(&["natural", "even"])),
     (
         "tab_labels",
-        OptionalChoice(&["full", "name", "position", "smart"]),
+        OptionalChoice(&["full", "name", "position", "smart", "maps"]),
     ),
     ("status_order", OptionalOrder(STATUS_ITEMS)),
     (

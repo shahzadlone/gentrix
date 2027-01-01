@@ -52,7 +52,8 @@ public:
                 labels[i] += i ? " · 1 pane" : " · 2 panes";
         }
         const auto edge = shown["tab_edge"].toString();
-        setAccessibleDescription("Tabs at the " + edge + ": " + labels[0] + ", " + labels[1]);
+        const auto what = mode == "maps" ? QString("Maps only · two panes, one pane") : labels[0] + ", " + labels[1];
+        setAccessibleDescription("Tabs at the " + edge + ": " + what);
         setToolTip(accessibleDescription());
         update();
     }
@@ -80,8 +81,9 @@ private:
         p.setFont(label);
         const auto metrics = p.fontMetrics();
         const bool detailed = shown["tabs"] == "detailed_maps";
+        const bool mapsOnly = shown["tab_labels"] == "maps";
         const int map = detailed ? 24 : 16;
-        const int row = qMax(map, metrics.height()) + 8;
+        const int row = (mapsOnly ? map : qMax(map, metrics.height())) + 8;
         const auto area = rect().adjusted(8, header, -8, -8);
         const int side = qMin(shown["tab_width"].toInt(), area.width() - 54);
         auto pane = area;
@@ -100,22 +102,24 @@ private:
         for (int i = 0; i < 2; ++i) {
             const auto &text = labels[i];
             const int half = (area.width() - 4) / 2;
-            const int textWidth = metrics.horizontalAdvance(text);
+            const int textWidth = mapsOnly ? 0 : metrics.horizontalAdvance(text);
             const int natural = textWidth + map + 24;
             const int span = vertical ? side : shown["tab_fill"] == "even" ? half : qMin(half, natural);
             const QRect tab(x, y, span, row);
             p.setBrush(i ? colors.button() : colors.alternateBase());
             p.setPen((i ? colors.mid() : colors.brightText()).color());
             p.drawRoundedRect(tab, 5, 5);
-            const QRect icon(x + 6, y + (row - map) / 2 + 2, map, map - 4);
+            const QRect icon(mapsOnly ? x + (span - map) / 2 : x + 6, y + (row - map) / 2 + 2, map, map - 4);
             p.fillRect(icon, i ? colors.mid() : colors.brightText());
             if (!i)
                 p.fillRect(icon.center().x(), icon.y(), 2, icon.height(), colors.base());
-            p.setPen((i ? colors.buttonText() : colors.link()).color());
-            const auto bounds = tab.adjusted(map + 12, 0, -4, 0);
-            const auto label = !addresses[i].isEmpty() && textWidth > bounds.width() ?
-                shortTabLabel(metrics, names[i], addresses[i], bounds.width() - metrics.horizontalAdvance(addresses[i])) : text;
-            p.drawText(bounds, Qt::AlignVCenter, metrics.elidedText(label, Qt::ElideRight, bounds.width()));
+            if (!mapsOnly) {
+                p.setPen((i ? colors.buttonText() : colors.link()).color());
+                const auto bounds = tab.adjusted(map + 12, 0, -4, 0);
+                const auto label = !addresses[i].isEmpty() && textWidth > bounds.width() ?
+                    shortTabLabel(metrics, names[i], addresses[i], bounds.width() - metrics.horizontalAdvance(addresses[i])) : text;
+                p.drawText(bounds, Qt::AlignVCenter, metrics.elidedText(label, Qt::ElideRight, bounds.width()));
+            }
             if (vertical)
                 y += row + 4;
             else
@@ -172,7 +176,7 @@ public:
         auto *content = new QVBoxLayout(body);
         content->addWidget(sample);
         auto *help = new QLabel("F6 reveals the tabs. Smart removes common spinners and shows Terminal for "
-                                "shell or path titles. More tabs keeps the original text.");
+                                "shell or path titles. Maps only hides strip text. More tabs keeps the original text.");
         help->setWordWrap(true);
         content->addWidget(help);
         auto *form = new QFormLayout;
@@ -391,7 +395,7 @@ private:
     QComboBox *visibility = choice("tabVisibility", {{"Always", "always"}, {"Two or more tabs", "multiple"},
                                                     {"On hover", "hover"}, {"Hidden until F6", "hidden"}});
     QComboBox *labels = choice("tabLabels", {{"Name and ID", "full"}, {"Name without ID", "name"},
-                                             {"Position only", "position"}, {"Smart name and ID", "smart"}});
+                                             {"Position only", "position"}, {"Smart name and ID", "smart"}, {"Maps only", "maps"}});
     QComboBox *fill = choice("tabFill", {{"Fit to labels", "natural"}, {"Fill evenly", "even"}});
     QSpinBox *width = number("tabWidth", 140, 400, 210, " px");
     QSpinBox *text = number("tabText", 75, 150, 100, "%");

@@ -1029,6 +1029,7 @@ layout="PrivateLayout"
             ('bottom', 'multiple', 'even', 400, 75, 'name'),
             ('left', 'hover', 'natural', 140, 150, 'position'),
             ('right', 'hidden', 'even', 280, 125, 'smart'),
+            ('top', 'hover', 'natural', 210, 150, 'maps'),
         ]:
             with self.subTest(edge=edge):
                 display = dict(tab_edge=edge, tab_visibility=visibility, tab_fill=fill, tab_width=width,

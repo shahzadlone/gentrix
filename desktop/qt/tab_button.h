@@ -194,12 +194,22 @@ public:
         rail = vertical;
         even = stretch;
         setFont(font);
+        const bool restoreTip = mode == "maps" && labels != mode;
         mode = labels;
         if (reported) name = programLabel(source, mode == "smart");
         updateLabel();
+        if (restoreTip) updateDescription();
         setSizePolicy(rail ? QSizePolicy::Ignored : even ? QSizePolicy::Expanding : QSizePolicy::Fixed,
                       QSizePolicy::Fixed);
         updateGeometry();
+    }
+
+    QSize sizeHint() const override
+    {
+        auto size = QPushButton::sizeHint();
+        // Leave room for a position keycap without reflow on Alt.
+        if (mode == "maps") size.setWidth(qMax(size.width(), fontMetrics().horizontalAdvance("Alt+9") + 34));
+        return size;
     }
 
     QSize minimumSizeHint() const override
@@ -208,7 +218,7 @@ public:
         if (rail)
             size.setWidth(1);
         else if (even)
-            size.setWidth(140);
+            size.setWidth(mode == "maps" ? sizeHint().width() : 140);
         return size;
     }
 
@@ -227,7 +237,7 @@ protected:
             const bool identity = overlay.isEmpty() && showId() && !name.isEmpty();
             const auto address = identity ? " · " + id.left(6) : QString();
             const int reserved = identity ? metrics.horizontalAdvance(address) : 0;
-            if (!overlay.isEmpty() || room < option.iconSize.width() + 4 + qMax(70, reserved + 44))
+            if (!overlay.isEmpty() || (mode != "maps" && room < option.iconSize.width() + 4 + qMax(70, reserved + 44)))
                 option.icon = {};
             if (!option.icon.isNull())
                 room -= option.iconSize.width() + 4;
@@ -260,6 +270,11 @@ private:
         if (name.isEmpty()) return;
         const auto spoken = name + " · " + id.left(6) + suffix;
         if (accessibleName() != spoken) setAccessibleName(spoken);
+        if (mode == "maps") {
+            setText({});
+            updateDescription();
+            return;
+        }
         auto label = mode == "position" ? QString::number(position) : fontMetrics().elidedText(name, Qt::ElideRight, 176);
         if (showId())
             label += " · " + id.left(6);
@@ -269,7 +284,13 @@ private:
 
     void updateDescription()
     {
-        setToolTip(location + '\n' + details);
+        if (mode == "maps") {
+            // A live program title must never become tooltip markup.
+            const auto tip = location + '\n' + fullTitle() + '\n' + details;
+            setToolTip("<qt>" + tip.toHtmlEscaped().replace('\n', "<br>") + "</qt>");
+        } else {
+            setToolTip(location + '\n' + details);
+        }
         setAccessibleDescription(location + " · " + summary + " · ID " + id);
     }
 

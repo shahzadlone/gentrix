@@ -73,6 +73,9 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
             self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
     def test_arrange_group_announces_both_members_and_returns_to_original_writer(self):
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        path.write_text('schema=1\nnavigation.tab_labels="maps"\n')
         pane = self.cli('open', '--', '/bin/cat')
         right = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
         bottom = self.cli('split', right, 'below', '2', '--', '/bin/cat')
@@ -307,7 +310,12 @@ def group_journey(screen, desk, bus, source, right, bottom):
     wait_for(lambda: 'Input enabled' in prop(read_node(bus, terminal).obj, 'Accessible', 'Description'), 'writer grant')
     type_keys(screen, ['a'])
     wait_for(lambda: 'a' in read_node(bus, terminal).text, 'original input')
-    type_keys(screen, ['F6', 'Shift_L+r'])
+    type_keys(screen, ['F6'])
+    tab = wait_for(lambda: next((n for n in scan(bus)[0].values() if n.showing and n.focused and
+                                 n.name.startswith('Terminal · ')), None), 'named map without a painted label')
+    description = prop(tab.obj, 'Accessible', 'Description')
+    assert description.startswith('Tab 1 of 1') and source in description and tab.name[-6:] in description, description
+    type_keys(screen, ['Shift_L+r'])
     focus_window(screen, 'Set divider share')
     share = focused('Left share')
     def outcome():
