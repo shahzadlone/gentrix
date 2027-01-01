@@ -131,7 +131,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix address PANE|task:ID|label:TEXT|--caller [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix address --explain label:TEXT|task:PREFIX|pane:PREFIX|run:PREFIX|tab:PREFIX|space:PREFIX|project:PREFIX [--instance BOOT KEEPER]  (task candidates only)\n\
   gentrix address --explain --stdin [--instance BOOT KEEPER]  (same selector on stdin, no trailing newline)\n\
-  gentrix jobs PANE [--resources] [--target JSON]\n\
+  gentrix jobs PANE [--resources | --foreground] [--target JSON]\n\
   gentrix resources [--instance BOOT KEEPER]  (compare local task samples without attaching)\n\
   gentrix memory [PANE [--target JSON]] [--instance BOOT KEEPER]  (host and keeper or task leader pressure)\n\
   gentrix pressure [PANE [--target JSON]] [--instance BOOT KEEPER]  (shared sustained memory warnings)\n\
@@ -1186,14 +1186,19 @@ fn run() -> io::Result<()> {
                     let args = pinned(target, args)?;
                     let action = match args {
                         [] => Action::Processes { target },
+                        [flag] if flag == "--foreground" => Action::Processes { target },
                         [flag] if flag == "--resources" => Action::Resources { target },
                         _ => return Err(invalid()),
                     };
-                    let Outcome::Processes(tree) = tabs::checked(&mut client, action)? else {
+                    let resources = matches!(action, Action::Resources { .. });
+                    let Outcome::Processes(mut tree) = tabs::checked(&mut client, action)? else {
                         return Err(invalid());
                     };
-                    if tree.status.target != target || tree.sample.is_none() != args.is_empty() {
+                    if tree.status.target != target || tree.sample.is_some() != resources {
                         return Err(invalid());
+                    }
+                    if !resources && !args.is_empty() {
+                        search::foreground(&mut tree);
                     }
                     println!("{}", serde_json::to_string(&tree)?);
                 }

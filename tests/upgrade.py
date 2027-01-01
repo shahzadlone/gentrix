@@ -215,6 +215,9 @@ class Upgrade(runtime.LocalDesk):
         legacy = json.loads(self.cli('jobs', pane))
         self.assertEqual(legacy['status']['target'], initial['target'])
         self.assertNotIn('sample', legacy)
+        focused = json.loads(self.cli('jobs', pane, '--foreground'))
+        self.assertEqual(focused['status']['target'], initial['target'])
+        self.assertEqual([p['pid'] for p in focused['processes']], [initial['pid']])
         self.cli('capture', pane, '--command', failure='Unsupported')
         self.assertEqual(json.loads(self.cli('search-output', '--command', data=b'preserved', failure='Unsupported')),
                          {'refused': 'unsupported'})

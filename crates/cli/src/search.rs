@@ -336,6 +336,33 @@ struct ProcessSearch {
     results: Vec<ProcessMatch>,
 }
 
+// The keeper walks parents before children. Start at the leaves to include
+// each observed wrapper once, even for pipelines and nested foreground jobs.
+// A process group is not evidence of which process sent an OSC record.
+pub(super) fn foreground(tree: &mut ProcessTree) {
+    let Some(group) = tree.status.foreground else {
+        tree.incomplete |= tree.status.exit.is_none();
+        tree.processes.clear();
+        return;
+    };
+    let mut visible = HashSet::new();
+    for p in tree.processes.iter().rev() {
+        if matches!(p.state.as_str(), "Z" | "X" | "x") {
+            continue;
+        }
+        if p.group == group || visible.contains(&p.pid) {
+            visible.insert(p.pid);
+            if p.pid != tree.status.pid {
+                visible.insert(p.parent);
+            }
+        }
+    }
+    tree.processes
+        .retain(|p| visible.contains(&p.pid) && !matches!(p.state.as_str(), "Z" | "X" | "x"));
+    tree.incomplete |=
+        visible.len() != tree.processes.len() || (visible.is_empty() && tree.status.exit.is_none());
+}
+
 // An explicit process search is separate from the fast task index. Bound
 // both the walk and the result even if many tasks have large process trees.
 pub(super) fn processes(client: &mut Client, query: &str) -> io::Result<()> {

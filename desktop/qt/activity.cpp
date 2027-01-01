@@ -16,6 +16,7 @@
 #include "palette.h"
 #include <QApplication>
 #include <QClipboard>
+#include <QDateTime>
 #include <QDialog>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -110,6 +111,113 @@ public:
     QString details;
 };
 
+// This is a later kernel observation, not an attribution of the selected
+// report. Keep the caller's private text and record selection untouched.
+class Foreground final : public QDialog {
+public:
+    Foreground(QWidget *parent, const Ticket &source) : QDialog(parent), ticket(source)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("foregroundJobs");
+        setWindowTitle("Foreground jobs · Local");
+        resize(760, 380);
+        auto *layout = new QVBoxLayout(this);
+        auto *note = new QLabel("task:" + ticket.task + " · Run: " + ticket.target["run"].toString() +
+            "\nThe foreground group can change while a report stays visible. This check cannot identify the report’s author, "
+            "verify an agent or tell whether a turn finished.");
+        note->setTextFormat(Qt::PlainText);
+        note->setWordWrap(true);
+        layout->addWidget(note);
+        summary->setObjectName("foregroundStatus");
+        summary->setTextFormat(Qt::PlainText);
+        summary->setWordWrap(true);
+        layout->addWidget(summary);
+        rows->setObjectName("foregroundProcesses");
+        rows->setAccessibleName("Observed foreground group and ancestors");
+        rows->setHeaderLabels({"Executable", "Observed role", "PID", "Parent", "Group", "Start tick"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        rows->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        layout->addWidget(rows);
+        auto *bar = new QHBoxLayout;
+        bar->addStretch();
+        check->setObjectName("foregroundRefresh");
+        check->setAutoDefault(false);
+        bar->addWidget(check);
+        auto *close = new QPushButton("Close");
+        bar->addWidget(close);
+        layout->addLayout(bar);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(check, &QPushButton::clicked, this, &Foreground::read);
+        open();
+        rows->setFocus();
+        read();
+    }
+
+private:
+    void read()
+    {
+        check->setEnabled(false);
+        summary->setText(previousGroup ? "Checking again · Previous observation only." : "Checking the original run…");
+        fetch(this, {"jobs", "task:" + ticket.task, "--foreground", "--target",
+                     QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact))},
+              [this](const QJsonObject &sample) {
+            check->setEnabled(true);
+            const auto status = sample["status"].toObject();
+            if (status["target"] != ticket.target || !sample["processes"].isArray() || !sample["incomplete"].isBool()) {
+                summary->setText("Could not verify the original run. Any rows below are from the previous check.");
+                return;
+            }
+            const auto group = status["foreground"].toInt();
+            const auto leader = status["pid"].toInt();
+            const bool partial = sample["incomplete"].toBool();
+            const auto when = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+            QString text = QString("Leader PID %1 · ").arg(leader);
+            if (!status["exit"].isNull()) {
+                const auto code = status["exit"].toInt();
+                text += code < 0 ? QString("Signal %1").arg(-code) : QString("Exited (%1)").arg(code);
+                text += status["eof"].toBool() ? " · Output drained" : " · Output still open";
+            } else {
+                text += group ? QString("Foreground group %1").arg(group) : QString("Foreground group unknown");
+            }
+            if (partial) text += " · Incomplete observation";
+            rows->clear();
+            QHash<int, QTreeWidgetItem *> parents;
+            QHash<int, QJsonArray> observed;
+            for (const auto &value : sample["processes"].toArray()) {
+                const auto p = value.toObject();
+                const auto pid = p["pid"].toInt(), parent = p["parent"].toInt(), pgid = p["group"].toInt();
+                const auto role = pgid == group ? (pid == leader ? "Leader · Foreground" : "Foreground")
+                                                : (pid == leader ? "Leader · Ancestor" : "Ancestor");
+                auto *row = new QTreeWidgetItem(QStringList{p["executable"].toString("Unknown"), role,
+                    QString::number(pid), QString::number(parent), QString::number(pgid), p["startedTicks"].toString()});
+                if (auto *ancestor = parents.value(parent)) ancestor->addChild(row);
+                else rows->addTopLevelItem(row);
+                parents.insert(pid, row);
+                observed.insert(pid, {p["startedTicks"], p["executable"], parent, pgid});
+            }
+            rows->expandAll();
+            if (previousGroup && group && previousGroup != group) {
+                text += QString("\nForeground group changed since the last check (was %1).").arg(previousGroup);
+            } else if (group && !partial && previousGroup == group && !previous.isEmpty()) {
+                text += previous == observed ? "\nNo change observed in group membership, executables or ancestry."
+                                             : "\nGroup number unchanged · Membership, executable or ancestry changed.";
+            }
+            previousGroup = group;
+            previous = partial ? QHash<int, QJsonArray>{} : std::move(observed);
+            summary->setText(text + "\nReceived " + when + " · Terminal frame " + status["frame"].toString());
+            announce(summary, summary->text());
+        });
+    }
+
+    const Ticket ticket;
+    int previousGroup = 0;
+    QHash<int, QJsonArray> previous;
+    QLabel *summary = new QLabel;
+    QTreeWidget *rows = new QTreeWidget;
+    QPushButton *check = new QPushButton("Check again");
+};
+
 // Keep guest messages out of the desk-wide activity snapshot and away
 // from its stop controls. Read only for the explicitly selected run.
 class Reports final : public QDialog {
@@ -147,6 +255,12 @@ public:
         detail->setAccessibleName("Unverified program title and message");
         layout->addWidget(detail, 1);
         auto *actions = new QHBoxLayout;
+        auto *jobs = new QPushButton("Check foreground…");
+        jobs->setObjectName("reportForeground");
+        jobs->setAutoDefault(false);
+        jobs->setToolTip("Read the current process group and its ancestors separately. No arguments, environment or provider check.");
+        actions->addWidget(jobs);
+        connect(jobs, &QPushButton::clicked, this, [this] { new Foreground(this, ticket); });
         actions->addStretch();
         refresh->setAutoDefault(false);
         refresh->setObjectName("reportRefresh");

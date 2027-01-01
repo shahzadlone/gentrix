@@ -79,6 +79,14 @@ exit 23
         self.assertNotIn('sample', tree)
         self.assertTrue(all('usage' not in p for p in tree['processes']))
         task = 'task:' + json.loads(self.cli('address', pane))['task']
+        raw = self.cli('jobs', task, '--foreground', '--target', json.dumps(status['target']))
+        self.assertNotIn('private', raw)
+        self.assertNotIn(str(self.root), raw)
+        focus = json.loads(raw)
+        self.assertFalse(focus['incomplete'])
+        self.assertEqual(focus['status']['foreground'], os.getpgid(fg))
+        self.assertEqual([p['pid'] for p in focus['processes']], [leader, fg, grandchild])
+        self.assertEqual([p['parent'] for p in focus['processes'][1:]], [leader, fg])
         def counters(pid):
             fields = Path(f'/proc/{pid}/stat').read_bytes().rsplit(b')', 1)[1].split()
             return [int(fields[i]) for i in (11, 12, 21)]
@@ -105,6 +113,7 @@ exit 23
         self.assertEqual(self.status(pane)['grants'], status['grants'])
         wrong = dict(status['target'], occupant='2')
         self.cli('jobs', task, '--resources', '--target', json.dumps(wrong), failure='Stale')
+        self.cli('jobs', task, '--foreground', '--target', json.dumps(wrong), failure='Stale')
         from events import Events
         rpc = Events.connect(self, ['run.resources'])
         self.assertEqual(rpc(resources={'target': wrong}), {'refused': 'stale'})
@@ -174,6 +183,7 @@ exit 23
         self.assertEqual(ended['status']['exit'], 23)
         self.assertTrue(ended['status']['eof'])
         self.assertEqual(ended['processes'], [])
+        self.assertEqual(json.loads(self.cli('jobs', task, '--foreground')), ended)
         self.assertIn('retained-output', self.cli('capture', pane))
         after = json.loads(self.cli('jobs', pane, '--resources'))
         self.assertEqual(after['processes'], [])
@@ -396,6 +406,37 @@ input()
         self.assertEqual(self.status(other)['grants']['writer']['generation'], '0')
 
 
+    def test_foreground_follows_the_pipeline_not_the_retained_app_claim(self):
+        os.mkfifo(self.root / 'handoff')
+        gate = open(self.root / 'handoff', 'r+b', buffering=0)
+        self.addCleanup(gate.close)
+        pane = self.cli('open', '--', '/bin/sh', '-i', '-c', r'''
+printf '\033]7501;state=idle:app=gents\007'
+/bin/cat < handoff | /bin/cat
+printf 'returned-to-leader\n'
+read answer
+''')
+        leader = self.status(pane)['pid']
+        gate.write(b'pipeline-ready\n')
+        self.cli('wait-output', pane, '3', '--screen', 'pipeline-ready')
+        def focus():
+            raw = self.cli('jobs', pane, '--foreground')
+            self.assertNotIn('gents', raw)
+            return json.loads(raw)
+        sample = focus()
+        group = sample['status']['foreground']
+        self.assertNotEqual(group, leader)
+        self.assertFalse(sample['incomplete'])
+        self.assertEqual([p['executable'] for p in sample['processes'] if p['group'] == group], ['cat', 'cat'])
+        self.assertEqual([p['pid'] for p in sample['processes'] if p['group'] != group], [leader])
+        gate.close()
+        self.cli('wait-output', pane, '3', '--screen', 'returned-to-leader')
+        after = focus()
+        self.assertEqual(after['status']['foreground'], leader)
+        self.assertEqual([p['pid'] for p in after['processes']], [leader])
+        claim, = json.loads(self.cli('reports', pane))['osc7501']
+        self.assertEqual((claim['state'], claim['app']), ('idle', 'gents'))
+
     def test_reaped_leader_is_not_proof_of_an_empty_pty(self):
         release = self.fifo('release')
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', '''
@@ -420,6 +461,10 @@ with open('release') as gate:
         self.cli('wait', pane, '0', failure='timed out')
         self.assertTrue(tree['incomplete'])
         self.assertEqual(tree['processes'], [])
+        foreground = json.loads(self.cli('jobs', pane, '--foreground'))
+        self.assertTrue(foreground['incomplete'])
+        self.assertEqual(foreground['processes'], [])
+        self.assertEqual((foreground['status']['exit'], foreground['status']['eof']), (17, False))
         partial = json.loads(self.cli('jobs', pane, '--resources'))
         self.assertTrue(partial['incomplete'])
         self.assertEqual(partial['processes'], [])

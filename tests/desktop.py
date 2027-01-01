@@ -3432,8 +3432,15 @@ with open('gate') as f:
         profile.write_text('schema=1\n[list_keys]\nactivity_next="ctrl+k"\nactivity_previous="ctrl+j"\n')
         origin = self.cli('open', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Other')
-        watched = self.cli('open', '--space', space, '--', '/bin/sh', '-c',
-                           r'''printf '\033]7501;state=idle:app=builder\007\033]7501;state=blocked:kind=permission:id=review/test:progress=30:title=UmV2aWV3IGJ1aWxk:msg=PGI+Q29udGludWU/PC9iPuKArg==\007'; exec /bin/cat''')
+        os.mkfifo(self.root / 'handoff')
+        self.addCleanup(os.close, os.open(self.root / 'handoff', os.O_RDWR | os.O_NONBLOCK))
+        watched = self.cli('open', '--space', space, '--', '/bin/sh', '-i', '-c',
+                           r'''printf '\033]7501;state=idle:app=builder\007\033]7501;state=blocked:kind=permission:id=review/test:progress=30:title=UmV2aWV3IGJ1aWxk:msg=PGI+Q29udGludWU/PC9iPuKArg==\007'
+/bin/sh -c 'printf child-ready; read step < handoff'
+read original
+printf 'returned:%s\n' "$original"
+read rest''')
+        self.cli('wait-output', watched, '3', '--screen', 'child-ready')
         self.cli('send', watched, data=b'private-screen\n')
         self.cli('wait-output', watched, '3', '--screen', 'private-screen')
         os.mkfifo(self.root / 'release')
