@@ -4398,6 +4398,8 @@ private slots:
         confirm->setFocus();
         QTest::keyClick(confirm, Qt::Key_Space);
         QVERIFY(ack->isEnabled());
+        coverConfirmation(dialog, ack);
+        QVERIFY(confirm->isChecked() && refresh->isEnabled());
         ack->setFocus();
         if (!capture.isEmpty() && mode == "native") QVERIFY(dialog->grab().save(capture + ".paste-ack.png", "PNG"));
         if (mode == "race") {
@@ -4538,6 +4540,8 @@ private slots:
         if (QTest::currentTestFailed()) return;
         clean->setFocus();
         QTest::keyClick(clean, Qt::Key_Space);
+        coverConfirmation(dialog, apply);
+        QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
         apply->setFocus();
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".controls.png", "PNG"));
         QTest::keyClick(apply, Qt::Key_Space);
@@ -4646,6 +4650,11 @@ private slots:
         QTRY_VERIFY(fitText->isEnabled());
         QVERIFY(hint->text().contains("240 × 32"));
         text->setValue(40);
+        QTest::mousePress(fitText, Qt::LeftButton);
+        reader->resize(1690, 880);
+        QTest::mouseRelease(fitText, Qt::LeftButton);
+        QCOMPARE(other->font().pixelSize(), 40);
+        reader->resize(1900, 920);
         fitText->setFocus();
         QTest::keyClick(fitText, Qt::Key_Space);
         const int fitted = text->value();
@@ -4961,8 +4970,10 @@ private slots:
         QCOMPARE(columns->maximum(), 512);
         QCOMPARE(rows->maximum(), 256);
         QVERIFY(request->isEnabled() && !apply->isEnabled() && !follow->isChecked());
+        coverConfirmation(dialog, request);
         QTest::mouseClick(request, Qt::LeftButton);
         QTRY_VERIFY(status->text().contains("Size control granted"));
+        coverConfirmation(dialog, release);
         QVERIFY(!QFile::exists("sizes"));
         columns->setValue(512);
         rows->setValue(256);
@@ -4974,6 +4985,18 @@ private slots:
         QVERIFY(!apply->isEnabled());
         columns->setValue(96);
         rows->setValue(30);
+        QTest::mousePress(apply, Qt::LeftButton);
+        rows->setValue(31);
+        rows->setValue(30);
+        QTest::mouseRelease(apply, Qt::LeftButton);
+        QVERIFY(apply->isEnabled() && status->text().contains("Size control granted"));
+        QTest::keyPress(apply, Qt::Key_Space);
+        columns->setValue(97);
+        QTest::keyRelease(apply, Qt::Key_Space);
+        QVERIFY(apply->isEnabled() && status->text().contains("Size control granted"));
+        columns->setValue(96);
+        coverConfirmation(dialog, apply);
+        QVERIFY(!QFile::exists("sizes"));
         QTest::mouseClick(apply, Qt::LeftButton);
         QVERIFY(!apply->isEnabled());
         QTRY_VERIFY(status->text().contains("Resize applied"));

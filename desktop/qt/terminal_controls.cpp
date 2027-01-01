@@ -1,6 +1,7 @@
 #include "terminal_controls.h"
 #include "boot_clock.h"
 #include "fetch.h"
+#include "list_activation.h"
 #include "sizing.h"
 
 #include <QApplication>
@@ -92,12 +93,15 @@ TerminalControls::TerminalControls(QWidget *parent, GxView *view, SizeControl *s
     box->addLayout(buttons);
     connect(close, &QPushButton::clicked, this, &QDialog::reject);
     connect(refresh, &QPushButton::clicked, this, &TerminalControls::sample);
-    connect(clean, &QCheckBox::toggled, this, [this](bool checked) {
+    auto *activation = new ButtonActivation(this);
+    activation->setParent(this);
+    connect(clean, &QCheckBox::toggled, this, [this, activation](bool checked) {
+        activation->cancel();
         apply->setEnabled(checked && !owner.isEmpty());
         ack->setEnabled(checked && !interruption.isEmpty());
     });
-    connect(ack, &QPushButton::clicked, this, &TerminalControls::acknowledge);
-    connect(apply, &QPushButton::clicked, this, &TerminalControls::yieldInput);
+    activation->bind(ack, [this] { acknowledge(); });
+    activation->bind(apply, [this] { yieldInput(); });
     sample();
     open();
     close->setFocus();

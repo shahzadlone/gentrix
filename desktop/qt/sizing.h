@@ -4,6 +4,7 @@
 #include <QByteArray>
 #include <QToolButton>
 
+class ButtonActivation;
 class QCheckBox;
 class QDialog;
 class QLabel;
@@ -70,6 +71,7 @@ private:
     QSpinBox *textSize = nullptr;
     QPushButton *resetText = nullptr;
     QDialog *dialog = nullptr;
+    ButtonActivation *activation = nullptr;
     QLabel *actual, *hint, *status;
     QSpinBox *columns, *rows;
     QCheckBox *follow;

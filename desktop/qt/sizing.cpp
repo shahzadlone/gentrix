@@ -307,6 +307,7 @@ bool SizeControl::eventFilter(QObject *watched, QEvent *event)
 
 void SizeControl::updateTextFit()
 {
+    activation->cancel();
     // Measure candidates off-screen. Changing the actual font during the
     // search would move the scroll anchor and could change the viewport.
     int low = textSize->minimum(), high = textSize->maximum();
@@ -350,6 +351,8 @@ void SizeControl::openDialog()
 void SizeControl::createDialog()
 {
     dialog = new QDialog(this);
+    activation = new ButtonActivation(dialog);
+    activation->setParent(dialog);
     dialog->setAttribute(Qt::WA_WindowPropagation);
     dialog->setObjectName("sizeDialog");
     dialog->setWindowTitle("Terminal size");
@@ -398,10 +401,10 @@ void SizeControl::createDialog()
     textHint = label({});
     textHint->setObjectName("viewTextHint");
     screen->viewport()->installEventFilter(this);
-    connect(fitText, &QPushButton::clicked, this, [this] { applyText(fitPixels); });
+    activation->bind(fitText, [this] { applyText(fitPixels); });
     applyText(localPixels);
     connect(textSize, &QSpinBox::valueChanged, this, &SizeControl::applyText);
-    connect(resetText, &QPushButton::clicked, this, [this] { applyText(0); });
+    activation->bind(resetText, [this] { applyText(0); });
     actual = label({});
     actual->setObjectName("sizeActual");
     label("One view can control the terminal size for everyone. Taking control does not resize the terminal "
@@ -452,15 +455,15 @@ void SizeControl::createDialog()
     box->addLayout(buttons);
     dialog->resize(520, 490);
 
-    connect(request, &QPushButton::clicked, this, &SizeControl::requestControl);
-    connect(release, &QPushButton::clicked, this, [this] { submit({0, 0}); });
+    activation->bind(request, [this] { requestControl(); });
+    activation->bind(release, [this] { submit({0, 0}); });
     connect(columns, &QSpinBox::valueChanged, this, &SizeControl::updateChoice);
     connect(rows, &QSpinBox::valueChanged, this, &SizeControl::updateChoice);
-    connect(fit, &QPushButton::clicked, this, [this] { choose(estimate()); });
-    connect(fitViewers, &QPushButton::clicked, this, [this] {
-        if (canFitViewers() && QApplication::activeModalWidget() == dialog) new ViewerFit(this);
+    activation->bind(fit, [this] { choose(estimate()); });
+    activation->bind(fitViewers, [this] {
+        if (canFitViewers()) new ViewerFit(this);
     });
-    connect(apply, &QPushButton::clicked, this, [this] { submit({columns->value(), rows->value()}); });
+    activation->bind(apply, [this] { submit({columns->value(), rows->value()}); });
     connect(follow, &QCheckBox::clicked, this, &SizeControl::refresh);
     connect(closeButton, &QPushButton::clicked, dialog, &QDialog::accept);
 }
@@ -520,6 +523,7 @@ void SizeControl::refresh()
 
 void SizeControl::updateChoice()
 {
+    activation->cancel();
     const QSize choice(columns->value(), rows->value());
     const bool valid = supported(choice);
     hint->setText(valid ? "Fit pane estimates the visible grid. Review the numbers before applying."
