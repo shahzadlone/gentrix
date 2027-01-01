@@ -308,7 +308,13 @@ public:
             if (!isVisible())
                 button->click();
             if (!single()) {
-                setDividers(std::exchange(priorSizes, {}));
+                editDividers([this] {
+                    for (const auto &entry : std::as_const(priorSizes)) {
+                        entry.split->restoreState(entry.state);
+                        if (!entry.docked.isEmpty()) savedSizes[entry.split] = entry.docked;
+                    }
+                    priorSizes.clear();
+                });
                 setFocus();
             }
         });
@@ -335,29 +341,32 @@ public:
         if (single() || (mode == DividerMode::Emphasize && floats.contains(leaf)))
             return;
         placement = reviewDividers(this, box->itemAt(0)->widget(), leaf, mode, initial,
-            [this](const DividerSizes &original, const DividerSizes &proposed) {
+            [this](const DividerSizes &proposed) {
                 if (rebuilding || single() || fence.composing)
                     return;
-                priorSizes = original;
-                setDividers(proposed);
+                editDividers([&] {
+                    priorSizes.clear();
+                    for (const auto &entry : proposed) {
+                        auto *split = entry.split.data();
+                        if (split->sizes() == entry.sizes) continue;
+                        // Undo must restore the preferred weights, not the
+                        // temporary pixels at a narrow window's minimum.
+                        priorSizes.append({split, split->saveState(), savedSizes.value(split)});
+                        split->setSizes(entry.sizes);
+                        if (!savedSizes.isEmpty()) savedSizes[split] = split->sizes();
+                    }
+                });
             });
     }
 
-    void setDividers(const DividerSizes &sizes)
+    void editDividers(auto edit)
     {
         QHash<QWidget *, QSize> before;
         for (auto *pane : std::as_const(ordered))
             if (!floats.contains(pane))
                 before.insert(pane, pane->size());
         previousEdge.reset();
-        for (const auto &entry : sizes) {
-            // Reapplying an unrelated constrained pair would replace its
-            // preferred weights with the temporary visible pixel sizes.
-            if (entry.split->sizes() == entry.sizes) continue;
-            entry.split->setSizes(entry.sizes);
-            if (!savedSizes.isEmpty())
-                savedSizes[entry.split] = entry.split->sizes();
-        }
+        edit();
         updateMap();
         // A leaf can change at every level; submit only its final geometry.
         for (auto it = before.cbegin(); it != before.cend(); ++it)
@@ -1575,7 +1584,12 @@ private:
     QHash<QString, QSplitter *> dividers;
     QList<std::pair<QString, QList<int>>> displaced;
     QHash<QSplitter *, QList<int>> savedSizes;
-    DividerSizes priorSizes;
+    struct PriorDivider {
+        QSplitter *split;
+        QByteArray state;
+        QList<int> docked;
+    };
+    QList<PriorDivider> priorSizes;
     QWidget *canvas, *pager = nullptr;
     QVBoxLayout *box;
     QLabel *position = nullptr;

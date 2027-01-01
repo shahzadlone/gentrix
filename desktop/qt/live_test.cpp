@@ -1036,6 +1036,42 @@ private slots:
         const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
         QTRY_VERIFY(left->testAttribute(Qt::WA_InputMethodEnabled) && top->testAttribute(Qt::WA_InputMethodEnabled)
                     && bottom->testAttribute(Qt::WA_InputMethodEnabled));
+        // Both levels hit a minimum when this desk narrows. Undo while
+        // narrow or after widening must recover the same preferred sizes.
+        auto *balance = tab->findChild<QAction *>("balanceSplits");
+        auto *undo = tab->findChild<QAction *>("undoSizes");
+        const auto normal = desk->size();
+        const QSize wide(2220, 1420);
+        desk->resize(wide);
+        QTRY_VERIFY(root->width() > 1600 && branch->height() > 1100);
+        root->setSizes({510, 1490});
+        branch->setSizes({250, 1200});
+        const auto across = root->sizes(), down = branch->sizes();
+        for (bool widenFirst : {false, true}) {
+            desk->resize(1200, 680);
+            QTRY_VERIFY(root->width() < 1100 && branch->height() < 600);
+            const auto compactColumns = root->sizes(), compactRows = branch->sizes();
+            QVERIFY(compactColumns[0] > (compactColumns[0] + compactColumns[1]) * 0.26);
+            QVERIFY(compactRows[0] > (compactRows[0] + compactRows[1]) * 0.18);
+            balance->trigger();
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "dividerReview");
+            dialog->findChild<QPushButton *>("dividerApply")->click();
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QVERIFY(undo->isEnabled() && root->sizes() != compactColumns && branch->sizes() != compactRows);
+            if (widenFirst) desk->resize(wide);
+            undo->trigger();
+            if (!widenFirst) {
+                QCOMPARE(root->sizes(), compactColumns);
+                QCOMPARE(branch->sizes(), compactRows);
+                desk->resize(wide);
+            }
+            QTRY_COMPARE(root->sizes(), across);
+            QCOMPARE(branch->sizes(), down);
+            QVERIFY(!undo->isEnabled());
+        }
+        desk->resize(normal);
         root->setSizes({530, 470});
         branch->setSizes({450, 550});
         const auto columns = root->sizes(), rows = branch->sizes();

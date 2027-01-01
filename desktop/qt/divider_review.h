@@ -17,4 +17,4 @@ struct DividerSize {
 using DividerSizes = QList<DividerSize>;
 enum class DividerMode { Balance, Emphasize, Share };
 QDialog *reviewDividers(QWidget *page, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
-                         std::function<void(const DividerSizes &, const DividerSizes &)> apply);
+                         std::function<void(const DividerSizes &)> apply);

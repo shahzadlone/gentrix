@@ -37,7 +37,7 @@ QString ratio(int first, int span)
 class Review final : public QDialog {
 public:
     Review(QWidget *page, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
-           std::function<void(const DividerSizes &, const DividerSizes &)> commit)
+           std::function<void(const DividerSizes &)> commit)
         : QDialog(page->window()), root(root), active(active), mode(mode)
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -113,7 +113,7 @@ public:
         activation.bind(apply, [this, owner = QPointer(page), commit = std::move(commit)] {
             if (!valid()) return;
             // Do not commit under a newer modal opened by a close handler.
-            if (acceptLayer(this) && owner && owner->isVisible() && valid()) commit(original, proposed);
+            if (acceptLayer(this) && owner && owner->isVisible() && valid()) commit(proposed);
         });
         capture(root, {}, initial);
         if (custom) {
@@ -310,7 +310,7 @@ private:
 } // namespace
 
 QDialog *reviewDividers(QWidget *page, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
-                         std::function<void(const DividerSizes &, const DividerSizes &)> apply)
+                         std::function<void(const DividerSizes &)> apply)
 {
     auto *dialog = new Review(page, root, active, mode, initial, std::move(apply));
     QObject::connect(dialog, &QDialog::finished, page, [page] {

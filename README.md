@@ -1219,7 +1219,7 @@ On the focused tab, press `B` for **Balance visible splits** or `E` for **Emphas
 
 Right-click a divider and choose **Set divider share…**, press `F6` then `Shift+R` or bind `pane.share`. Pick a visible divider by its ID and path. Set the **Left share** for columns or **Top share** for rows (10–90%). This is a share of that pair, not the whole tab. The preview shows the actual split after minimum sizes are applied. The sides stay physical even in a right-to-left window. Hidden dividers aren’t available until their panes are visible again.
 
-Press `F6` then `Ctrl+Z` to undo the last balance, emphasis or percentage change in this window before another divider, tiling or visibility edit. By default these changes do not resize the underlying PTYs.
+Press `F6` then `Ctrl+Z` to undo the last balance, emphasis or percentage change in this window before another divider, tiling or visibility edit. Undo restores your preferred proportions even if the window was too narrow to show them. By default these changes do not resize the underlying PTYs.
 
 Click a terminal’s **columns × rows** to inspect its actual grid. Request size control separately from input. Set dimensions or preview a fit to the pane, then apply the resize. Only the size controller can opt into fitting on committed divider moves. A drag preview or cancelled move never resizes the PTY. Closing the dialog keeps control; release it before parking or resizing from another client. A disconnected controller must request a new grant.
 
