@@ -48,6 +48,7 @@ private:
         auto *page = host->page;
         const auto point = page->mapFromGlobal(global);
         if (!page->rect().contains(point)) {
+            if (!host->transfer) return {};
             auto *top = page->window();
             auto *over = dynamic_cast<TabButton *>(top->childAt(top->mapFromGlobal(global)));
             if (over && over->id != page->objectName())
@@ -169,26 +170,17 @@ private:
             return;
         const bool current = !event->buttons() && pressed == host->revision;
         const bool open = current && !marker && rect().contains(event->position().toPoint());
-        QStringList args;
-        const bool confirmed = current && marker && marker->displayed() &&
-                               hit(event->globalPosition().toPoint()) == drop;
-        const auto tab = confirmed ? drop.tab : QString();
-        if (confirmed && !drop.pane.isEmpty()) {
-            args = {"arrange", host->page->objectName(), pressed};
-            if (drop.side.isEmpty())
-                args << "swap" << pane << drop.pane;
-            else
-                args << "place" << pane << drop.side << drop.pane;
-        }
+        const auto target = current && marker && marker->displayed() && hit(event->globalPosition().toPoint()) == drop
+            ? drop : Drop{};
+        const auto revision = pressed;
         cancel();
         if (open) {
             click();
         } else {
             host->leaves.value(pane)->setFocus();
-            if (!tab.isEmpty())
-                host->transfer(pane, tab);
-            else if (!args.isEmpty())
-                host->commit(std::move(args));
+            if (!host || host->revision != revision) return;
+            if (!target.tab.isEmpty()) host->transfer(pane, target.tab);
+            else if (!target.pane.isEmpty()) host->place(pane, target.pane, target.side);
         }
     }
 

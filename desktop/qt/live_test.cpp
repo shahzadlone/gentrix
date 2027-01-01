@@ -8781,6 +8781,117 @@ private slots:
         work->close();
     }
 
+    void arrangeFocus(QWidget *focus)
+    {
+        auto *desk = focus->window();
+        desk->resize(1440, 1024);
+        auto *first = focus->findChild<QWidget *>("focus-1");
+        auto *second = focus->findChild<QWidget *>("focus-2");
+        auto *third = focus->findChild<QWidget *>("focus-3");
+        QVERIFY(first && second && third);
+        auto *reader = first->findChild<QPlainTextEdit *>("focusSource");
+        auto *grip = first->findChild<QToolButton *>("paneGrip");
+        QTRY_VERIFY(grip->isVisible() && first->width() > 340 && first->height() > 250);
+        reader->selectAll();
+        const auto selected = reader->textCursor().selectedText();
+        QVERIFY(!selected.isEmpty());
+        auto *nested = qobject_cast<QSplitter *>(first->parentWidget());
+        QVERIFY(nested && nested->orientation() == Qt::Vertical && nested->widget(1) == third);
+        auto *root = qobject_cast<QSplitter *>(nested->parentWidget());
+        QVERIFY(root && root->orientation() == Qt::Horizontal && root->widget(1) == second);
+        auto *seam = root->handle(1);
+        const auto sizes = root->sizes();
+        seam->setFocus();
+        QTest::keyClick(seam, Qt::Key_Right);
+        QVERIFY(root->sizes().first() > sizes.first());
+        const auto resized = root->sizes();
+        auto drag = [&](QWidget *target, QPoint dest, const QString &label, bool cancel) {
+            const auto p = grip->mapFromGlobal(target->mapToGlobal(dest));
+            QTest::mousePress(grip, Qt::LeftButton);
+            QTest::mouseMove(grip, p);
+            auto *offer = desk->findChild<QLabel *>("dropCell");
+            QVERIFY(offer && offer->isVisible() && offer->text().contains(label));
+            offer->repaint();
+            if (cancel) QTest::keyClick(grip, Qt::Key_Escape);
+            QTest::mouseRelease(grip, Qt::LeftButton, {}, p);
+            QVERIFY(!QApplication::activeModalWidget() && !holdClient(qApp, "arrange"));
+            QCOMPARE(reader->textCursor().selectedText(), selected);
+            QVERIFY(grip->isVisible() && reader->isReadOnly());
+        };
+        drag(second, second->rect().center(), "Swap", true);
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(root->sizes(), resized);
+        QCOMPARE(nested->widget(0), first);
+        drag(second, second->rect().center(), "Swap", false);
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(root->widget(1), first);
+        QCOMPARE(nested->widget(0), second);
+        QCOMPARE(root->sizes(), resized);
+        drag(third, QPoint(4, third->height() / 2), "left", false);
+        if (QTest::currentTestFailed()) return;
+        auto *pair = qobject_cast<QSplitter *>(first->parentWidget());
+        QVERIFY(pair && pair->orientation() == Qt::Horizontal && pair->widget(0) == first && pair->widget(1) == third);
+        QCOMPARE(nested->widget(0), second);
+        QCOMPARE(nested->widget(1), pair);
+        auto menu = [&] {
+            grip->setFocus();
+            QTest::keyClick(grip, Qt::Key_Return);
+            return qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        };
+        auto *placement = menu();
+        QVERIFY(placement && placement->objectName() == "focusPlacement");
+        QTest::keyClick(placement, Qt::Key_Down);
+        QVERIFY(placement->activeAction()->text().contains("Rotate"));
+        QTest::keyClick(placement, Qt::Key_Return);
+        pair = qobject_cast<QSplitter *>(first->parentWidget());
+        QVERIFY(pair && pair->orientation() == Qt::Vertical && pair->widget(0) == first && pair->widget(1) == third);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        placement = menu();
+        QVERIFY(placement);
+        QTest::keyClick(placement, Qt::Key_Up);
+        auto *last = placement->activeAction();
+        QVERIFY(last && last->menu());
+        QTest::keyClick(placement, Qt::Key_Right);
+        auto *choices = last->menu();
+        QTRY_VERIFY(choices->isVisible());
+        if (!choices->activeAction()) QTest::keyClick(choices, Qt::Key_Down);
+        QVERIFY(choices->activeAction() && choices->activeAction()->text() == "Place left");
+        QTest::keyClick(choices, Qt::Key_Return);
+        pair = qobject_cast<QSplitter *>(first->parentWidget());
+        QVERIFY(pair && pair->orientation() == Qt::Horizontal && pair->widget(0) == first && pair->widget(1) == third);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        auto *cut = pair->handle(1);
+        QTRY_VERIFY(cut->isVisible() && pair->width() > 680 && first->width() > 300 && third->width() > 300);
+        cut->setFocus();
+        QTest::keyClick(cut, Qt::Key_End);
+        QVERIFY2(pair->sizes().first() > pair->sizes().last(), qPrintable(QString("Pair %1 / %2, minimum %3 / %4")
+            .arg(first->width()).arg(third->width()).arg(first->minimumSizeHint().width()).arg(third->minimumSizeHint().width())));
+        placement = menu();
+        QVERIFY(placement);
+        for (int i = 0; i < 3; ++i) QTest::keyClick(placement, Qt::Key_Down);
+        QVERIFY(placement->activeAction() && placement->activeAction()->text().contains("Balance"));
+        QTest::keyClick(placement, Qt::Key_Return);
+        QTRY_VERIFY(qAbs(pair->sizes().first() - pair->sizes().last()) <= 1);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".focus-pairs.png", "PNG"));
+        focus->findChild<QPushButton *>("focusExit")->click();
+        QTRY_VERIFY(!focus->isVisible());
+        desk->findChild<QPushButton *>("focusToggle")->click();
+        QTRY_VERIFY(focus->isVisible() && grip->isVisible());
+        QCOMPARE(first->parentWidget(), pair);
+        QCOMPARE(reader->textCursor().selectedText(), selected);
+        third->findChild<QPushButton *>("focusRemove")->click();
+        QCOMPARE(nested->widget(1), first);
+        second->findChild<QPushButton *>("focusRemove")->click();
+        QCOMPARE(reader->textCursor().selectedText(), selected);
+        QVERIFY(!grip->isVisible() && !focus->findChild<QSplitter *>());
+        first->findChild<QPushButton *>("focusRemove")->click();
+    }
+
     void agentVisits()
     {
         auto desk = makeDesk({}, false);
@@ -8894,6 +9005,10 @@ private slots:
         board->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(board));
         QTest::keyClick(observed, Qt::Key_Space);
+        for (int i = 0; i < 2; ++i) {
+            QTest::keyClick(observed, Qt::Key_Down);
+            QTest::keyClick(observed, Qt::Key_Space);
+        }
         board->findChild<QPushButton *>("gatherKeep")->click();
         QTest::keyClick(board, Qt::Key_Escape);
         desk->activateWindow();
@@ -8907,8 +9022,9 @@ private slots:
         check->click();
         QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
         QVERIFY(focus->findChild<QLabel *>("focusNotice")->text().contains("unknown"));
-        QVERIFY(focus->findChild<QLabel *>("focusState")->text().startsWith("Unknown"));
-        focus->findChild<QPushButton *>("focusRemove")->click();
+        for (auto *state : focus->findChildren<QLabel *>("focusState")) QVERIFY(state->text().startsWith("Unknown"));
+        arrangeFocus(focus);
+        if (QTest::currentTestFailed()) return;
         QTRY_VERIFY(origin->hasFocus() && !toggle->isChecked() && toggle->text() == "Focus");
         QCOMPARE(pins->count(), 12);
         QTest::keyClicks(origin, "-safe");
@@ -9072,14 +9188,13 @@ private slots:
         auto *focus = desk->findChild<QWidget *>("focusDesk");
         toggle->click();
         QTRY_VERIFY(focus->isVisible() && !terminal->isVisible());
-        QCOMPARE(focus->findChildren<QWidget *>("focusView").size(), 2);
+        QCOMPARE(focus->findChildren<QPlainTextEdit *>("focusSource").size(), 2);
         QVERIFY(!holdClient(qApp, "gents"));
         auto *check = focus->findChild<QPushButton *>("focusRefresh");
         check->click();
         QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
-        for (auto *card : focus->findChildren<QWidget *>("focusView")) {
-            auto *source = card->findChild<QPlainTextEdit *>("focusSource");
-            const auto state = card->findChild<QLabel *>("focusState")->text();
+        for (auto *source : focus->findChildren<QPlainTextEdit *>("focusSource")) {
+            const auto state = source->parentWidget()->findChild<QLabel *>("focusState")->text();
             QVERIFY(source->isReadOnly() && !source->toPlainText().contains("original"));
             if (source->toPlainText().contains(previous["installation"].toString())) QVERIFY(state.startsWith("Not listed"));
             else QVERIFY(source->toPlainText().contains(current["installation"].toString()) && state.contains("Requests: 1"));
@@ -9163,11 +9278,11 @@ private slots:
         QTRY_COMPARE(toggle->text(), "Focus · 2");
         QCOMPARE(pins->currentRow(), 0);
         QVERIFY(pins->hasFocus() && !add->isEnabled() && !holdClient(qApp, "gents"));
-        const auto cards = focus->findChildren<QWidget *>("focusView");
+        const auto cards = focus->findChildren<QPlainTextEdit *>("focusSource");
         QCOMPARE(cards.size(), 2);
-        for (auto *card : cards) {
-            if (!card->findChild<QPlainTextEdit *>("focusSource")->toPlainText().contains(current["installation"].toString())) continue;
-            card->findChild<QPushButton *>("focusRemove")->click();
+        for (auto *source : cards) {
+            if (!source->toPlainText().contains(current["installation"].toString())) continue;
+            source->parentWidget()->findChild<QPushButton *>("focusRemove")->click();
         }
         QTRY_COMPARE(toggle->text(), "Focus · 1");
         pins->setFocus();

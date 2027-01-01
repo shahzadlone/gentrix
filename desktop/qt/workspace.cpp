@@ -1717,7 +1717,12 @@ private:
     };
     std::optional<Edge> previousEdge;
     QHash<QString, QWidget *> leaves;
-    GripHost gripHost{this, revision, leaves, commit, transfer};
+    GripHost gripHost{this, revision, leaves, [this](const QString &source, const QString &target, const QString &side) {
+        QStringList args{"arrange", id, revision};
+        if (side.isEmpty()) args << "swap" << source << target;
+        else args << "place" << source << side << target;
+        commit(std::move(args));
+    }, [this](QString source, QString tab) { transfer(std::move(source), std::move(tab)); }};
     QHash<QString, QSplitter *> dividers;
     QList<std::pair<QString, QList<int>>> displaced;
     QHash<QSplitter *, QList<int>> savedSizes;

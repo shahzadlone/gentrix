@@ -15,8 +15,8 @@ struct GripHost {
     QWidget *page;
     const QString &revision;
     const QHash<QString, QWidget *> &leaves;
-    const std::function<void(QStringList)> &commit;
-    const std::function<void(QString, QString)> &transfer;
+    std::function<void(const QString &, const QString &, const QString &)> place;
+    std::function<void(QString, QString)> transfer;
 };
 
 QToolButton *makeGrip(const QString &pane);

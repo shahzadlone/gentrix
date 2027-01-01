@@ -2,10 +2,12 @@
 
 #include "list_activation.h"
 #include "palette.h"
+#include "rearrange.h"
 
 #include <QWidget>
 
-class QGridLayout;
+class QVBoxLayout;
+class QSplitter;
 class QLabel;
 class QScrollArea;
 
@@ -31,20 +33,29 @@ signals:
 private:
     struct View;
     void updateCount();
-    void arrange();
+    void revised();
+    void replace(QWidget *seat, QWidget *next);
+    void lift(View *source);
+    void insert(View *source, View *anchor, const QString &side);
+    void moveView(View *source, View *target, const QString &side);
+    void arrange(View *source);
+    void rotate(QSplitter *pair);
+    QSplitter *divider(Qt::Orientation axis);
     void refresh();
     void confirmClear();
     void remove(View *view);
-    bool eventFilter(QObject *target, QEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     QScrollArea *scroll;
-    QGridLayout *grid;
+    QVBoxLayout *tree;
     QLabel *summary, *notice;
     QPushButton *pins, *projects, *compare, *check, *clear;
     QJsonObject owner;
     QList<View *> views;
     QHash<QJsonValue, View *> included;
-    int columns = 0;
+    quint64 serial = 0, generation = 0;
+    QString revision;
+    QHash<QString, QWidget *> seats;
+    GripHost grips;
     QObject *reader = nullptr;
     ButtonActivation activation;
 };

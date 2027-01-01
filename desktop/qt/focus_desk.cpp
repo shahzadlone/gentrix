@@ -1,10 +1,12 @@
 #include "focus_desk.h"
 #include "agent_rail.h"
+#include "arrange.h"
 #include "announce.h"
 #include "visible_message.h"
 
 #include <QFrame>
-#include <QGridLayout>
+#include <QMenu>
+#include <QToolButton>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -33,21 +35,28 @@ QPushButton *action(QHBoxLayout *bar, const QString &name, const QString &text)
 } // namespace
 
 struct FocusDesk::View final : QFrame {
-    explicit View(const GatherSession &session) : source{session.scope, session.origins, {}}
+    View(const GatherSession &session, const QString &id) : source{session.scope, session.origins, {}}
     {
-        setObjectName("focusView");
+        setObjectName(id);
         setFrameShape(QFrame::StyledPanel);
         auto *box = new QVBoxLayout(this);
         auto *title = label("focusSession");
         const auto name = visibleMessage(source.scope["sessionId"].toString()) + " · " + AgentRail::sessionKey(source.scope).left(8);
         title->setText(name + " · Read only");
         setAccessibleName(title->text());
-        box->addWidget(title);
+        auto *header = new QHBoxLayout;
+        grip = makeGrip(id);
+        grip->setAccessibleName("Arrange in Focus · " + name);
+        grip->setToolTip("Place this link beside another or swap positions · Click for choices · Escape cancels");
+        header->addWidget(grip);
+        header->addWidget(title, 1);
+        box->addLayout(header);
         state = label("focusState");
         state->setText("Not checked in Focus");
         box->addWidget(state);
         detail = new QPlainTextEdit;
         detail->setObjectName("focusSource");
+        setFocusProxy(detail);
         detail->setAccessibleName("Sources at addition and exact identity of " + name);
         detail->setReadOnly(true);
         detail->setTabChangesFocus(true);
@@ -62,12 +71,16 @@ struct FocusDesk::View final : QFrame {
         box->addLayout(bar);
     }
     const GatherSession source;
+    QToolButton *grip;
     QLabel *state;
     QPlainTextEdit *detail;
     QPushButton *saved, *remove;
 };
 
-FocusDesk::FocusDesk(QWidget *parent) : QWidget(parent), activation(parent->window())
+FocusDesk::FocusDesk(QWidget *parent) : QWidget(parent), scroll(new QScrollArea),
+    grips{scroll->viewport(), revision, seats, [this](const QString &from, const QString &to, const QString &side) {
+        moveView(static_cast<View *>(seats.value(from)), static_cast<View *>(seats.value(to)), side);
+    }, {}}, activation(parent->window())
 {
     hide();
     setObjectName("focusDesk");
@@ -92,14 +105,13 @@ FocusDesk::FocusDesk(QWidget *parent) : QWidget(parent), activation(parent->wind
     box->addLayout(bar);
     notice = label("focusNotice");
     box->addWidget(notice);
-    scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     auto *surface = new QWidget;
-    grid = new QGridLayout(surface);
-    grid->setContentsMargins(0, 0, 0, 0);
+    tree = new QVBoxLayout(surface);
+    tree->setContentsMargins(0, 0, 0, 0);
+    tree->setSizeConstraint(QLayout::SetMinimumSize);
     scroll->setWidget(surface);
-    scroll->viewport()->installEventFilter(this);
     box->addWidget(scroll, 1);
     setFocusProxy(exit);
     activation.bind(exit, [this] { emit leave(); });
@@ -125,7 +137,28 @@ int FocusDesk::keep(const QList<GatherSession> &sessions)
     const auto before = views.size();
     for (const auto &session : sessions) {
         if (included.contains(session.scope)) continue;
-        auto *view = new View(session);
+        auto *view = new View(session, "focus-" + QString::number(++serial));
+        placeGrip(view->grip, &grips);
+        connect(view->grip, &QToolButton::clicked, this, [this, view] { arrange(view); });
+        seats.insert(view->objectName(), view);
+        if (views.isEmpty()) {
+            tree->addWidget(view);
+            view->show();
+        } else {
+            // Fill the shallowest seat first. Do not rebuild existing pairs
+            // or rebalance the user's cuts when another link arrives.
+            auto *anchor = tree->itemAt(0)->widget();
+            QList<QWidget *> queue{anchor};
+            int depth = 0;
+            while (auto *split = qobject_cast<QSplitter *>(queue.first())) {
+                queue.removeFirst();
+                queue.append(split->widget(0));
+                queue.append(split->widget(1));
+            }
+            anchor = queue.first();
+            for (auto *p = anchor->parentWidget(); p != scroll->widget(); p = p->parentWidget()) ++depth;
+            insert(view, static_cast<View *>(anchor), depth % 2 ? "below" : "right");
+        }
         views.append(view);
         included.insert(session.scope, view);
         activation.bind(view->remove, [this, view] { remove(view); });
@@ -178,30 +211,127 @@ void FocusDesk::updateCount()
         "No links yet. In Projects, check links and choose Gather. Or open Pins. Check the sessions to keep, then choose Add to Focus. No terminal is started.");
     clear->setEnabled(count);
     available(owner, pins->isEnabled(), projects->isEnabled());
-    columns = 0;
-    arrange();
+    for (auto *view : std::as_const(views)) view->grip->setVisible(count > 1);
+    revised();
     emit countChanged(count);
 }
 
-bool FocusDesk::eventFilter(QObject *target, QEvent *event)
+void FocusDesk::revised()
 {
-    if (target == scroll->viewport() && event->type() == QEvent::Resize) arrange();
-    return false;
+    revision = QString::number(++generation);
+    activation.cancel();
 }
 
-void FocusDesk::arrange()
+QSplitter *FocusDesk::divider(Qt::Orientation axis)
 {
-    const int fit = qMax(1, scroll->viewport()->width() / 330);
-    const int next = qMin(fit, int(views.size()));
-    if (next == columns) return;
-    columns = next;
-    activation.cancel();
-    for (int i = 0; i < views.size(); ++i) {
-        auto *view = views.at(i);
-        grid->removeWidget(view);
-        grid->addWidget(view, i / columns, i % columns);
-        view->show();
+    return makeDivider(axis, this, [this](QSplitter *) { revised(); });
+}
+
+void FocusDesk::replace(QWidget *seat, QWidget *next)
+{
+    if (auto *parent = qobject_cast<QSplitter *>(seat->parentWidget()))
+        parent->replaceWidget(parent->indexOf(seat), next);
+    else delete tree->replaceWidget(seat, next);
+    next->show();
+}
+
+// Remove only the vacated fork. Its sibling inherits the whole seat,
+// including any nested cuts. Never destroy or reconstruct a reader.
+void FocusDesk::lift(View *source)
+{
+    auto *pair = qobject_cast<QSplitter *>(source->parentWidget());
+    auto *sibling = pair->widget(1 - pair->indexOf(source));
+    source->setParent(scroll->widget());
+    sibling->setParent(scroll->widget());
+    replace(pair, sibling);
+    delete pair;
+}
+
+void FocusDesk::insert(View *source, View *anchor, const QString &side)
+{
+    auto *pair = divider(side == "left" || side == "right" ? Qt::Horizontal : Qt::Vertical);
+    replace(anchor, pair);
+    pair->addWidget(anchor);
+    pair->insertWidget(side == "left" || side == "above" ? 0 : 1, source);
+    source->show();
+    anchor->show();
+    pair->setSizes({10000, 10000});
+}
+
+void FocusDesk::moveView(View *source, View *target, const QString &side)
+{
+    if (side.isEmpty()) {
+        auto *from = static_cast<QSplitter *>(source->parentWidget());
+        auto *to = static_cast<QSplitter *>(target->parentWidget());
+        if (from == to) {
+            const auto sizes = from->sizes();
+            from->insertWidget(0, from->widget(1));
+            from->setSizes(sizes);
+        } else {
+            auto *placeholder = new QWidget;
+            replace(source, placeholder);
+            replace(target, source);
+            replace(placeholder, target);
+            delete placeholder;
+        }
+    } else {
+        lift(source);
+        insert(source, target, side);
     }
+    revised();
+    source->detail->setFocus();
+    scroll->ensureWidgetVisible(source->grip);
+}
+
+void FocusDesk::rotate(QSplitter *pair)
+{
+    const bool across = pair->orientation() == Qt::Horizontal;
+    auto *next = divider(across ? Qt::Vertical : Qt::Horizontal);
+    const auto sizes = pair->sizes();
+    auto *first = pair->widget(0), *second = pair->widget(1);
+    replace(pair, next);
+    next->addWidget(across ? first : second);
+    next->addWidget(across ? second : first);
+    first->show();
+    second->show();
+    next->setSizes(across ? sizes : QList<int>{sizes.last(), sizes.first()});
+    delete pair;
+    revised();
+}
+
+void FocusDesk::arrange(View *source)
+{
+    auto *menu = new QMenu(source->grip);
+    menu->setObjectName("focusPlacement");
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    const auto current = [this, cut = revision] {
+        return isVisible() && revision == cut && !QApplication::activeModalWidget() && window()->isActiveWindow();
+    };
+    auto *pair = static_cast<QSplitter *>(source->parentWidget());
+    menu->addAction("Rotate pair clockwise", this, [this, current, pair, source] {
+        if (!current()) return;
+        rotate(pair);
+        source->detail->setFocus();
+    });
+    menu->addAction("Resize pair…", this, [current, pair] {
+        if (current()) pair->handle(1)->setFocus();
+    });
+    menu->addAction("Balance all pairs", this, [this, current] {
+        if (!current()) return;
+        for (auto *branch : scroll->findChildren<QSplitter *>()) branch->setSizes({10000, 10000});
+        revised();
+    });
+    menu->addSeparator();
+    for (auto *target : std::as_const(views)) {
+        if (target == source) continue;
+        auto *choices = menu->addMenu(target->accessibleName().replace('&', "&&"));
+        for (const QString side : {"left", "right", "above", "below", ""}) {
+            choices->addAction(side.isEmpty() ? "Swap" : "Place " + side, this, [this, current, source, target, side] {
+                if (current()) moveView(source, target, side);
+            });
+        }
+    }
+    menu->popup(source->grip->mapToGlobal(source->grip->rect().bottomLeft()));
 }
 
 void FocusDesk::refresh()
@@ -227,7 +357,9 @@ void FocusDesk::remove(View *view)
     const auto index = views.indexOf(view);
     included.remove(view->source.scope);
     views.removeAt(index);
-    grid->removeWidget(view);
+    seats.remove(view->objectName());
+    if (views.isEmpty()) tree->removeWidget(view);
+    else lift(view);
     view->hide();
     view->deleteLater();
     updateCount();
@@ -248,8 +380,9 @@ void FocusDesk::confirmClear()
     connect(ask, &QDialog::finished, this, [this, ask, confirm] {
         if (ask->clickedButton() != confirm) return;
         disconnect(this, &FocusDesk::countChanged, ask, &QDialog::reject);
-        for (auto *view : std::as_const(views)) delete view;
+        delete tree->itemAt(0)->widget();
         views.clear();
+        seats.clear();
         included.clear();
         updateCount();
         emit leave();
