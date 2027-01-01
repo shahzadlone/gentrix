@@ -262,6 +262,8 @@ class OperationDesk(ReceiptDesk):
         first = self.cli('open', '--', '/bin/sh', '-i')
         original = self.status(first)
         space = self.cli('space-new', 'Other')
+        if mode == 'warm':
+            self.cli('open', '--operation', 'e' * 32, '--', '/nonexistent/gentrix-test', failure='LaunchFailed')
         job = self.unreceipted(runtime.OP, '--space', space)
         runtime.stop(self.node)
         if mode == 'cold':

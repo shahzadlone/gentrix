@@ -36,6 +36,7 @@
 #include <QSysInfo>
 #include <QTimer>
 #include <QTreeWidget>
+#include <QUuid>
 #include <QVBoxLayout>
 #include <utility>
 
@@ -459,8 +460,8 @@ private:
 class ProjectsDialog final : public QDialog {
 public:
     ProjectsDialog(QWidget *parent, const QString &space, const QString &spaceName,
-                   const QJsonObject &layout, ProjectVisit visit, bool writable, std::function<void(QStringList)> openShell)
-        : QDialog(parent), space(space), writable(writable),
+                   const QJsonObject &layout, ProjectVisit visit, bool writable, ReviewLog record, std::function<void(QStringList)> openShell)
+        : QDialog(parent), space(space), writable(writable), record(std::move(record)),
           guard{"--instance", layout["instance"].toObject()["boot"].toString(), layout["instance"].toObject()["keeper"].toString()}
     {
         const auto instance = layout["instance"].toObject();
@@ -1391,6 +1392,7 @@ private:
             action->setEnabled(false);
         if (!repairId.isEmpty()) {
             status->setText("Updating the project path…");
+            record(relocation["operation"].toString(), "Repair project path");
             run({"project-repair", "apply", digest}, [this](const Reply &reply) {
                 pending = false;
                 cancel->setEnabled(true);
@@ -1406,14 +1408,16 @@ private:
                     status->setText("Path update refused. Check both paths and review again.\n" + reply.detail);
                 } else {
                     cancel->setText("Close");
-                    status->setText("Result unknown. Do not repeat the update. Check the original operation:\ngentrix inspect "
+                    status->setText("Result unknown. Do not repeat the update. Read the journal in Operations or check separately:\ngentrix inspect "
                         + relocation["operation"].toString() + " " + guard.join(' '));
                 }
             }, QJsonDocument(relocation).toJson(QJsonDocument::Compact));
             return;
         }
         status->setText("Saving the project…");
-        run({"project-add", reviewedPath, digest}, [this](const Reply &reply) {
+        const auto operation = QUuid::createUuid().toString(QUuid::Id128);
+        record(operation, "Save project");
+        run({"project-add", reviewedPath, digest, "--operation", operation}, [this, operation](const Reply &reply) {
             pending = false;
             cancel->setEnabled(true);
             cancel->setFocus();
@@ -1428,7 +1432,8 @@ private:
             }
             if (reply.refusal.isEmpty()) {
                 cancel->setText("Close");
-                status->setText("Result unknown. Check Projects before trying again.\n" + reply.detail);
+                status->setText("Result unknown. Do not repeat the save. Read the journal in Operations or check separately:\ngentrix receipt "
+                    + operation + " " + guard.join(' '));
                 return;
             }
             pages->setEnabled(true);
@@ -1498,6 +1503,7 @@ private:
 
     const QString space;
     const bool writable;
+    const ReviewLog record;
     const QStringList guard;
     QStackedWidget *pages = new QStackedWidget;
     QWidget *form = new QWidget;
@@ -1846,7 +1852,7 @@ void ProjectInspector::refresh()
 }
 
 void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &layout,
-                  ProjectVisit visit, bool writable, std::function<void(QStringList)> openShell)
+                  ProjectVisit visit, bool writable, ReviewLog record, std::function<void(QStringList)> openShell)
 {
-    new ProjectsDialog(parent, space, spaceName, layout, std::move(visit), writable, std::move(openShell));
+    new ProjectsDialog(parent, space, spaceName, layout, std::move(visit), writable, std::move(record), std::move(openShell));
 }

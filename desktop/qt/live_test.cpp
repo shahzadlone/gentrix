@@ -7127,7 +7127,8 @@ private slots:
         QTRY_VERIFY(modal() && modal()->objectName() == "operationsDialog");
         auto *operations = modal();
         auto *id = operations->findChild<QLineEdit *>("operationId");
-        auto *inspect = operations->findChild<QPushButton *>("inspectOperation");
+        auto *inspect = operations->findChild<QPushButton *>("readOperation");
+        QVERIFY(!operations->findChild<QPushButton *>("inspectOperation")->isVisible());
         auto *details = operations->findChild<QPlainTextEdit *>("operationDetails");
         auto *log = operations->findChild<QListWidget *>("pendingOperations");
         QTRY_VERIFY_WITH_TIMEOUT(id->isEnabled() && log->count() == 1, 9000);
@@ -22357,6 +22358,7 @@ private slots:
         auto *save = dialog->findChild<QPushButton *>("projectSave");
         auto *preview = dialog->findChild<QPlainTextEdit *>("projectPreview");
         auto *state = dialog->findChild<QLabel *>("projectsStatus");
+        QString repairOperation;
         for (int pass : {0, 1, 2}) {
             const auto from = panes[pass == 2 ? 3 : 2], to = panes[pass == 2 ? 2 : 3];
             QTRY_VERIFY(list->topLevelItemCount() == 1 && list->topLevelItem(0)->text(2) == "missing");
@@ -22395,9 +22397,52 @@ private slots:
             QVERIFY(child && child->arguments().value(1) == "apply");
             child->closeReadChannel(QProcess::StandardOutput);
             QTRY_VERIFY(state->text().contains("Result unknown") && state->text().contains("gentrix inspect "));
+            repairOperation = state->text().section("gentrix inspect ", 1).section(' ', 0, 0);
             QVERIFY(!save->isEnabled() && !review->isEnabled() && !path->isEnabled());
             QTest::keyClick(dialog, Qt::Key_Escape);
         }
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        projects->click();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "projectsDialog");
+        auto *add = dialog->findChild<QPushButton *>("projectAdd");
+        QTRY_VERIFY(add->isEnabled());
+        add->click();
+        dialog->findChild<QLineEdit *>("projectPath")->setText("private extra root");
+        dialog->findChild<QPushButton *>("projectReview")->click();
+        save = dialog->findChild<QPushButton *>("projectSave");
+        QTRY_VERIFY(save->isEnabled());
+        save->click();
+        auto *saving = holdClient(qApp, "project-add");
+        QVERIFY(saving && saving->arguments().value(3) == "--operation");
+        const auto saveOperation = saving->arguments().value(4);
+        saving->closeReadChannel(QProcess::StandardOutput);
+        state = dialog->findChild<QLabel *>("projectsStatus");
+        QTRY_VERIFY(state->text().contains("gentrix receipt " + saveOperation));
+        QVERIFY(!save->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->findChild<QPushButton *>("operations")->click();
+        auto *history = QApplication::activeModalWidget();
+        QVERIFY(history && history->objectName() == "operationsDialog");
+        auto *log = history->findChild<QListWidget *>("pendingOperations");
+        auto *read = history->findChild<QPushButton *>("readOperation");
+        auto *details = history->findChild<QPlainTextEdit *>("operationDetails");
+        QTRY_VERIFY(log->isEnabled() && log->count() == 3);
+        for (int row : {0, 1}) {
+            log->setCurrentRow(row);
+            QCOMPARE(log->currentItem()->data(Qt::UserRole).toString(), row ? repairOperation : saveOperation);
+            QVERIFY(!log->currentItem()->text().contains("private extra root"));
+            read->click();
+            QTRY_VERIFY(read->isEnabled());
+            const auto text = details->toPlainText();
+            QVERIFY2(text.contains(row ? "Project path update recorded" : "Project adoption recorded"), qPrintable(text));
+            QCOMPARE(text.contains(panes[4]), row == 1);
+            QVERIFY(!text.contains(panes[2]) && !text.contains(panes[3]) && !text.contains("private extra root"));
+        }
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(history->grab().save(capture + ".repair-receipt.png", "PNG"));
+        QTest::keyClick(history, Qt::Key_Escape);
         QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -23876,7 +23921,8 @@ private slots:
             QTRY_COMPARE(rows->count(), 1);
             auto *details = dialog->findChild<QPlainTextEdit *>("operationDetails");
             auto *dismiss = dialog->findChild<QPushButton *>("dismissReminder");
-            auto *inspect = dialog->findChild<QPushButton *>("inspectOperation");
+            auto *read = dialog->findChild<QPushButton *>("readOperation");
+            QVERIFY(!dialog->findChild<QPushButton *>("inspectOperation")->isVisible());
             const auto original = project ? "Project: " + panes[2] :
                                   startup ? "Original space: " + panes[2] : "Anchor: " + panes[1];
             QVERIFY(rows->item(0)->text().contains(project || startup ? "New tab reminder" : "Split reminder"));
@@ -23884,8 +23930,9 @@ private slots:
             QVERIFY(details->toPlainText().contains(original));
             QVERIFY(details->toPlainText().contains(panes[2]));
             QVERIFY(!details->toPlainText().contains("private project"));
-            QTest::mouseClick(inspect, Qt::LeftButton);
+            QTest::mouseClick(read, Qt::LeftButton);
             QTRY_VERIFY(details->toPlainText().contains("Pane: " + panes[3]));
+            QVERIFY(details->toPlainText().contains("Published receipt"));
             QVERIFY(details->toPlainText().contains(original));
             QVERIFY(details->toPlainText().contains(panes[4]));
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -24410,10 +24457,16 @@ private slots:
             QVERIFY(dialog);
             auto *id = dialog->findChild<QLineEdit *>("operationId");
             auto *details = dialog->findChild<QPlainTextEdit *>("operationDetails");
-            auto *inspect = dialog->findChild<QPushButton *>("inspectOperation");
+            auto *inspect = dialog->findChild<QPushButton *>(readOnly ? "readOperation" : "inspectOperation");
             auto *finish = dialog->findChild<QPushButton *>("finishRequest");
             QTRY_VERIFY(id->text() == panes[2] && inspect->isEnabled());
+            QCOMPARE(dialog->findChild<QPushButton *>("inspectOperation")->isVisible(), !readOnly);
             QVERIFY(!finish->isVisible());
+            id->setFocus();
+            QTest::keyClick(id, Qt::Key_Return);
+            QVERIFY(holdClient(qApp, "receipt") && !holdClient(qApp, "inspect"));
+            QTRY_VERIFY(inspect->isEnabled() && details->toPlainText().contains("No reservation found"));
+            QVERIFY(!finish->isVisible() && QApplication::activeModalWidget() == dialog);
             const auto mode = panes[3];
             const bool folder = panes.size() == 5;
             const auto verify = [&](const QString &directory) {
@@ -24639,6 +24692,8 @@ private slots:
         QCOMPARE(id->text(), panes[1]);
         QVERIFY(!inspect->isEnabled() && !forget->isEnabled() && !rows->currentItem());
         QVERIFY(details->toPlainText().contains("Earlier keeper") && details->toPlainText().contains(panes[4]));
+        auto *read = dialog->findChild<QPushButton *>("readOperation");
+        QVERIFY(!read->isEnabled());
         copy->click();
         QCOMPARE(QApplication::clipboard()->text(), panes[1]);
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -24655,6 +24710,18 @@ private slots:
         QVERIFY(!inspect->isEnabled() && forget->isEnabled());
         id->selectAll();
         QTest::keyClicks(id, panes[5]);
+        QTest::mousePress(read, Qt::LeftButton);
+        id->setText(panes[2]);
+        id->setText(panes[5]);
+        QTest::mouseRelease(read, Qt::LeftButton);
+        QVERIFY(!holdClient(qApp, "receipt"));
+        read->click();
+        QVERIFY(holdClient(qApp, "receipt"));
+        id->setText(panes[2]);
+        id->setText(panes[5]);
+        QTRY_VERIFY(read->isEnabled());
+        QVERIFY(!details->toPlainText().contains("Launch recorded"));
+        id->setFocus();
         QTest::keyClick(id, Qt::Key_Return);
         QTRY_VERIFY(details->toPlainText().contains("Launch recorded") && details->toPlainText().contains(panes[6]));
         QVERIFY(!details->toPlainText().contains(panes[4]));
@@ -24691,6 +24758,18 @@ private slots:
         QVERIFY(details->toPlainText().contains(panes[4]));
         QVERIFY(!details->toPlainText().contains("private purpose"));
         QCOMPARE(inspect->isEnabled(), !cold);
+        auto *read = dialog->findChild<QPushButton *>("readOperation");
+        QCOMPARE(read->isEnabled(), !cold);
+        if (!cold) {
+            rows->setFocus();
+            QTest::keyClick(rows, Qt::Key_Return);
+            QVERIFY(holdClient(qApp, "receipt") && !holdClient(qApp, "inspect"));
+            QTRY_VERIFY(read->isEnabled() && details->toPlainText().contains("Reservation found. No published receipt"));
+            QVERIFY(!dialog->findChild<QPushButton *>("finishRequest")->isVisible());
+            QVERIFY(!details->toPlainText().contains(panes[3]));
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".operations-pending.png", "PNG"));
+        }
         QTest::mouseClick(dialog->findChild<QPushButton *>("copyOperation"), Qt::LeftButton);
         QCOMPARE(QApplication::clipboard()->text(), panes[2]);
         puts("list-ready");
@@ -24701,6 +24780,11 @@ private slots:
             QVERIFY(details->toPlainText().contains("Same boot ID"));
             QVERIFY(!inspect->isEnabled());
         } else {
+            if (offline) {
+                read->click();
+                QTRY_VERIFY(read->isEnabled() && details->toPlainText().contains("No confirmed result"));
+                QVERIFY(!holdClient(qApp, "inspect"));
+            }
             QTest::mouseClick(inspect, Qt::LeftButton);
             QTRY_VERIFY(inspect->isEnabled());
             if (offline) {
@@ -24719,6 +24803,13 @@ private slots:
                 QTest::mouseClick(reload, Qt::LeftButton);
                 QTRY_COMPARE(rows->count(), 0);
                 QCOMPARE(id->text(), panes[2]);
+                read->click();
+                QTRY_VERIFY(read->isEnabled() && details->toPlainText().contains("Published receipt · Launch recorded"));
+                QVERIFY(details->toPlainText().contains(panes[3]));
+                id->setText(QString(32, 'e'));
+                read->click();
+                QTRY_VERIFY(read->isEnabled() && details->toPlainText().contains("Recorded refusal: launch_failed"));
+                QVERIFY(!details->toPlainText().contains(panes[3]));
                 id->selectAll();
                 QTest::keyClicks(id, QString(32, '0'));
                 QVERIFY(!inspect->isEnabled());

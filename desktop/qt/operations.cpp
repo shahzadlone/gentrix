@@ -99,8 +99,13 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance, const QStr
         return label + "\nTask: task:" + link["task"].toString() + "\nPane: " + target["pane"].toString() +
                "\nRun: " + target["run"].toString() + "\nAttempt: " + target["attempt"].toString();
     }
-    if (data["adopted"].isObject())
-        return "Project adoption recorded.\nProject: " + data["adopted"].toObject()["id"].toString();
+    const auto adopted = data["adopted"].toObject()["id"].toString();
+    if (data.size() == 1 && canonicalId(adopted))
+        return "Project adoption recorded.\nProject: " + adopted;
+    const auto movedRoot = data["project_relocated"].toObject();
+    const auto project = movedRoot["project"].toObject()["id"].toString();
+    if (data.size() == 1 && movedRoot["instance"] == instance && movedRoot["operation"] == operation && canonicalId(project))
+        return "Project path update recorded. Check Projects for the current location.\nProject: " + project;
     const auto file = data["file_created"].toObject();
     if (file["operation"] == operation && file["instance"] == instance)
         return "File creation recorded. This does not confirm the current file or its contents."
@@ -183,10 +188,27 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance, const QStr
     return "No verified receipt for this keeper. Nothing retried.";
 }
 
+QString journalEntry(const QJsonObject &data, const QJsonObject &instance, const QString &operation)
+{
+    if (data.isEmpty() || (data.size() == 1 && data["refused"].isString()))
+        return "Journal read · " + receipt(data, instance, operation);
+    if (data["instance"] == instance && data["operation"] == operation) {
+        if (data["state"] == "unpublished" && data["outcome"].isNull())
+            return "Reservation found. No published receipt. The request may still be running. Do not repeat it.";
+        const auto outcome = data["outcome"].toObject();
+        if (data["state"] == "published" && outcome.size() == 1) {
+            if (outcome["refused"].isString())
+                return "Recorded refusal: " + outcome["refused"].toString() + ". This was the original request's result.";
+            return "Published receipt · " + receipt(outcome, instance, operation);
+        }
+    }
+    return "Could not verify the journal entry for this operation. Nothing retried.";
+}
+
 class Operations final : public QDialog {
 public:
     Operations(QWidget *parent, QJsonObject instance, bool blocked, bool readOnly, const QList<LayoutRequest> &recent)
-        : QDialog(parent), instance(std::move(instance)), blocked(blocked), readOnly(readOnly), recent(recent)
+        : QDialog(parent), instance(std::move(instance)), blocked(blocked), recent(recent)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("operationsDialog");
@@ -197,7 +219,7 @@ public:
                 selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
             QListWidget::item { padding: 5px; }
             QLineEdit:focus, QListWidget:focus { border-color: palette(bright-text); }
-            QPushButton#inspectOperation:enabled { background: palette(alternate-base); color: palette(link); }
+            QPushButton#readOperation:enabled { background: palette(alternate-base); color: palette(link); }
         )");
         auto *box = new QVBoxLayout(this);
         auto *title = new QHBoxLayout;
@@ -211,8 +233,9 @@ public:
         rows->setObjectName("pendingOperations");
         rows->setAccessibleName("Private launch reminders, pending reservations and recent workspace and recovery requests");
         box->addWidget(rows, 1);
-        auto *note = new QLabel("Reminders track launches. Pending means a reservation had no published receipt. "
-                               "Neither proves success or failure. Release Enter in the list or ID field to inspect without retrying.");
+        auto *note = new QLabel(readOnly ?
+            "Read-only window. Enter reads the journal without recording a result or retrying the request." :
+            "Enter reads the journal without changing it. Inspect receipt can record a confirmed result or offer a separate launch review. Neither retries the request.");
         note->setWordWrap(true);
         box->addWidget(note);
         auto *line = new QHBoxLayout;
@@ -221,8 +244,10 @@ public:
         id->setPlaceholderText("Select a reservation or enter an operation ID");
         line->addWidget(id, 1);
         copy->setObjectName("copyOperation");
+        read->setObjectName("readOperation");
         inspect->setObjectName("inspectOperation");
-        for (auto *button : {copy, inspect}) {
+        inspect->setVisible(!readOnly);
+        for (auto *button : {copy, read, inspect}) {
             line->addWidget(button);
             button->setAutoDefault(false);
         }
@@ -263,7 +288,8 @@ public:
         });
         connect(id, &QLineEdit::textEdited, rows, [this] { rows->setCurrentRow(-1); });
         activation.bind(copy, [this] { QApplication::clipboard()->setText(id->text()); });
-        activation.bind(inspect, [this] { lookup(); });
+        activation.bind(read, [this] { lookup(false); });
+        if (!readOnly) activation.bind(inspect, [this] { lookup(true); });
         open();
         load();
     }
@@ -271,7 +297,7 @@ public:
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        return activation.filter(object, event, object == id ? inspect : nullptr);
+        return activation.filter(object, event, object == id ? read : nullptr);
     }
 
     QStringList guard() const
@@ -373,7 +399,8 @@ private:
         const auto ticket = tickets.value(operation);
         const bool conflict = (owners.contains(operation) && owners.value(operation) != owner) ||
                               (!ticket.isEmpty() && ticket["instance"] != owner);
-        inspect->setEnabled(valid && !blocked && !conflict && owner == instance && id->isEnabled());
+        read->setEnabled(valid && !blocked && !conflict && owner == instance && id->isEnabled());
+        inspect->setEnabled(read->isEnabled() && !inspect->isHidden());
         copy->setEnabled(valid);
         dismiss->setEnabled(!ticket.isEmpty() && !conflict && id->isEnabled());
         authority = "Keeper: " + owner["keeper"].toString() + "\nBoot: " + owner["boot"].toString() + "\n";
@@ -430,15 +457,21 @@ private:
         });
     }
 
-    void lookup()
+    void lookup(bool reconcile)
     {
         const auto operation = id->text();
         busy(true);
-        details->setPlainText(authority + "Checking the original operation…");
-        fetch(this, QStringList{"inspect", operation} + guard(), [this, operation, issued = revision](const QJsonObject &data) {
+        details->setPlainText(authority + (reconcile ? "Checking the original operation…" : "Reading the journal…"));
+        fetch(this, QStringList{reconcile ? "inspect" : "receipt", operation} + guard(),
+              [this, operation, reconcile, issued = revision](const QJsonObject &data) {
             if (issued != revision || QApplication::activeModalWidget() != this)
                 return busy(false);
-            if (readOnly || data["refused"] != "missing" || !tickets.contains(operation)
+            if (!reconcile) {
+                busy(false);
+                details->setPlainText(authority + journalEntry(data, instance, operation));
+                return;
+            }
+            if (data["refused"] != "missing" || !tickets.contains(operation)
                 || unresolved.contains(operation) || tickets.value(operation)["instance"] != instance) {
                 busy(false);
                 details->setPlainText(authority + receipt(data, instance, operation));
@@ -532,7 +565,7 @@ private:
     }
 
     const QJsonObject instance;
-    const bool blocked, readOnly;
+    const bool blocked;
     const QList<LayoutRequest> recent;
     QJsonObject selectedOwner = instance;
     quint64 revision = 0;
@@ -548,9 +581,10 @@ private:
     QPlainTextEdit *details = new QPlainTextEdit;
     QLabel *summary = new QLabel;
     QPushButton *reload = new QPushButton("Refresh list");
+    QPushButton *read = new QPushButton("Read journal");
     QPushButton *inspect = new QPushButton("Inspect receipt");
     QPushButton *copy = new QPushButton("Copy ID");
-    ListActivation activation{this, rows, inspect};
+    ListActivation activation{this, rows, read};
 };
 } // namespace
 

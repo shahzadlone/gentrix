@@ -1909,7 +1909,7 @@ public:
             };
             const auto ticket = route.origin;
             openProjects(projects->window(), currentSpace, name, layout, std::move(route),
-                !this->readOnly && !storageBlocked, [this, space = currentSpace, layout, ticket](const QStringList &proposal) {
+                !this->readOnly && !storageBlocked, referenceLog(), [this, space = currentSpace, layout, ticket](const QStringList &proposal) {
                     if (currentLaunch(layout, space, ticket))
                         allocate(proposal);
                     else {

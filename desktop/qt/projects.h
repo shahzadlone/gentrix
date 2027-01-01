@@ -1,6 +1,7 @@
 #pragma once
 
 #include "search.h"
+#include "review_log.h"
 #include <QCache>
 #include <QSet>
 #include <QString>
@@ -103,4 +104,4 @@ struct ProjectVisit {
 };
 
 void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &layout,
-                  ProjectVisit visit, bool writable, std::function<void(QStringList)> openShell);
+                  ProjectVisit visit, bool writable, ReviewLog record, std::function<void(QStringList)> openShell);

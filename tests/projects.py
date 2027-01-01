@@ -2099,6 +2099,8 @@ done
         self.assertFalse(json.loads(self.cli('list')))
 
     def test_repair_dialog_revokes_old_choices_and_lost_replies_without_launching(self):
+        extra = self.root / 'private extra root'
+        extra.mkdir()
         root = self.root / 'old checkout'
         root.mkdir()
         project = self.add(root)
@@ -2110,7 +2112,11 @@ done
             env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
         sp.run([self.bin / 'gentrix-qt-test', '--repair-project', origin, root, moved, project],
                env=env, cwd=self.root, timeout=30, check=True)
-        self.assertEqual(self.projects(), [dict(id=project, root=str(root), name=root.name, state='available')])
+        projects = {row['root']: row for row in self.projects()}
+        self.assertEqual(set(projects), {str(root), str(extra)})
+        self.assertEqual(projects[str(root)], dict(id=project, root=str(root), name=root.name, state='available'))
+        self.assertNotEqual(projects[str(extra)]['id'], project)
+        self.assertEqual(list(extra.iterdir()), [])
         self.assertEqual(list(root.iterdir()), [])
         self.assertEqual(self.layout(), before)
         self.assertEqual(self.cli('capture', origin), 'draft-kept')
