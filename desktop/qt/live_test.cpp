@@ -166,6 +166,14 @@ static void replaceReview(QWidget *desk, QPushButton *button, QWidget *closing, 
     QVERIFY(!winner.isVisible());
 }
 
+static QString spokenRow(QTreeWidget *rows, int visibleIndex, int count, int column = 0)
+{
+    auto *table = QAccessible::queryAccessibleInterface(rows)->tableInterface();
+    if (!table || table->rowCount() != count) return {};
+    auto *cell = table->cellAt(visibleIndex, column);
+    return cell ? cell->text(QAccessible::Description) : QString{};
+}
+
 // Fit one real metadata row, so even two-result fixtures can exercise
 // the reading position independently of selection.
 static void oneVisibleRow(QTreeWidget *rows)
@@ -6771,6 +6779,9 @@ private slots:
         auto *notice = dialog->findChild<QLabel *>("gentsAttention");
         QTRY_VERIFY(snooze->isEnabled() && !restore->isEnabled());
         QVERIFY(notice->text().contains("Active: 2 · Snoozed: 0"));
+        const auto spoken = spokenRow(rows, 1, 2);
+        QVERIFY(spoken.startsWith("Question 2 of 2 · Active") && spoken.contains(panes[5]));
+        QVERIFY(!spoken.contains(panes[4]) && !spoken.contains("Which file?"));
         auto *oldest = dialog->findChild<QPushButton *>("gentsOldestActive");
         auto *filter = dialog->findChild<QLineEdit *>("gentsInboxFind");
         auto *matches = dialog->findChild<QLabel *>("gentsInboxMatches");
@@ -6884,6 +6895,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
         QTRY_VERIFY(notice->text().contains("Active: 1 · Snoozed: 0 · Unverified: 1"));
         QCOMPARE(rows->currentItem()->text(4), "Unverified");
+        QVERIFY(spokenRow(rows, 1, 2).contains("Unverified"));
         QCOMPARE(route->toPlainText(), address);
         QVERIFY(!links->isEnabled());
         QVERIFY(!read->isEnabled() && !snooze->isEnabled() && !restore->isEnabled() && oldest->isEnabled());
@@ -6902,6 +6914,11 @@ private slots:
         QTest::keyClick(oldest, Qt::Key_Space);
         QTRY_VERIFY(rows->hasFocus() && rows->currentItem() == rows->topLevelItem(0));
         QVERIFY(modal() == dialog && route->toPlainText().contains(panes[4]));
+        rows->clearSelection();
+        QVERIFY(!read->isEnabled() && route->toPlainText().isEmpty());
+        QTest::keyClick(oldest, Qt::Key_Space);
+        QVERIFY(read->isEnabled() && route->toPlainText().contains(panes[4]));
+        QVERIFY(spokenRow(rows, 0, 2).contains(panes[4]));
         QTest::keyClick(rows, Qt::Key_F, Qt::ControlModifier);
         QTRY_VERIFY(filter->hasFocus());
         filter->setText("Which file?");
@@ -6923,6 +6940,8 @@ private slots:
         QVERIFY(!snooze->isEnabled() && read->isEnabled() && refresh->isEnabled());
         QCOMPARE(rows->topLevelItemCount(), 2);
         QVERIFY(rows->currentItem()->text(4).startsWith("Snoozed · ~"));
+        QVERIFY(spokenRow(rows, 0, 1).startsWith("Question 1 of 1 · Snoozed"));
+        QVERIFY(spokenRow(rows, 0, 1).contains(panes[5]));
         QCOMPARE(rows->topLevelItem(0)->text(4), "Active");
         QVERIFY(notice->text().contains("Active: 1 · Snoozed: 1"));
         QVERIFY(!oldest->isEnabled()); // no active matches, even with one active elsewhere
@@ -7062,6 +7081,7 @@ private slots:
         QVERIFY(rows->selectedItems().isEmpty() && !read->isEnabled());
         auto *row = rows->topLevelItem(0);
         QCOMPARE(row->text(0), doc);
+        QVERIFY(spokenRow(rows, 0, 1).startsWith("Question 1 of 1 · Open") && spokenRow(rows, 0, 1).contains(doc));
         const auto stamp = row->text(1), request = row->text(3);
         QVERIFY(!stamp.isEmpty() && !request.isEmpty());
         for (int i = 0; i < rows->columnCount(); ++i) {
@@ -7408,6 +7428,10 @@ private slots:
         const auto doc = rows->currentItem()->text(9);
         const auto other = rows->topLevelItem(1)->text(4);
         QVERIFY(!doc.isEmpty() && target->text().contains(doc));
+        const auto spoken = spokenRow(rows, 0, 2);
+        QVERIFY(spoken.startsWith("Request 1 of 2 · pending · Unread") && spoken.contains(doc) && spoken.contains(request));
+        QVERIFY(!spoken.contains("same private text") && !spoken.contains(other));
+        QCOMPARE(spokenRow(rows, 0, 2, rows->currentColumn()), spoken);
         QVERIFY(mark->isEnabled() && !undo->isEnabled() && !history->findChild<QPlainTextEdit *>("gentsMessageBody"));
         for (auto *button : {mark, input, history->findChild<QPushButton *>("gentsReadReply"),
                              history->findChild<QPushButton *>("gentsReadUsage"), history->findChild<QPushButton *>("gentsReadTools")}) {
@@ -7430,6 +7454,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(undo->isEnabled(), 9000);
         QVERIFY(!next->isEnabled() && summary->text().contains("1 unread of 2"));
         QCOMPARE(rows->currentItem()->text(7), "Read");
+        QVERIFY(spokenRow(rows, 0, 1).startsWith("Request 1 of 1 · pending · Read"));
         input->click();
         QTRY_VERIFY(modal() && modal()->objectName() == "gentsMessage");
         auto *body = modal()->findChild<QPlainTextEdit *>("gentsMessageBody");
@@ -7452,11 +7477,15 @@ private slots:
         QCOMPARE(rows->currentItem()->text(9), doc);
         QCOMPARE(rows->currentItem()->text(1), "interrupted");
         QCOMPARE(rows->currentItem()->text(7), "Unread");
+        const auto interrupted = spokenRow(rows, 0, 1);
+        QVERIFY2(interrupted.startsWith("Request 1 of 1 · interrupted · Unread") && interrupted.contains(doc), qPrintable(interrupted));
         QVERIFY(rows->currentItem()->text(8).contains('T'));
         mark->click();
         QTRY_VERIFY_WITH_TIMEOUT(undo->isEnabled(), 9000);
         field->setText(other);
         QVERIFY(!mark->isEnabled() && !undo->isEnabled() && target->text().isEmpty());
+        const auto replacement = spokenRow(rows, 0, 1);
+        QVERIFY(replacement.contains(other) && !replacement.contains(doc));
         next->click();
         QCOMPARE(rows->currentItem()->text(4), other);
         input->click();
@@ -7724,6 +7753,9 @@ private slots:
         QCOMPARE(matches->text(), "Showing 1 of 2");
         QTest::keyClick(filter, Qt::Key_Down);
         QVERIFY(message->isEnabled() && rows->currentItem() == rows->topLevelItem(1));
+        const auto spoken = spokenRow(rows, 0, 1);
+        QVERIFY(spoken.startsWith("Pending 1 of 1 · Queue position: 2") && spoken.contains(panes[6]));
+        QVERIFY(!spoken.contains(panes[5]) && !spoken.contains("two identical messages"));
         QVERIFY(!queue->findChild<QPushButton *>("gentsEarlier") && !queue->findChild<QPushButton *>("gentsLater"));
         refresh->click();
         QVERIFY(!message->isEnabled());
@@ -8163,6 +8195,9 @@ private slots:
             QVERIFY(!copy->isEnabled() && !inspect->isEnabled() && !history->isEnabled() && details->toPlainText().isEmpty());
             search->setText("ORIGINAL");
             QCOMPARE(found->text(), "Showing 1 of 2");
+            const auto spoken = spokenRow(rows, 0, 1);
+            QVERIFY(spoken.startsWith("Session 1 of 1") && spoken.contains(scope["requesterDid"].toString()));
+            QVERIFY(!spoken.contains("private-message-original"));
             QVERIFY(!copy->isEnabled() && !inspect->isEnabled());
             QTest::keyClick(search, Qt::Key_Down);
             QCOMPARE(rows->currentItem(), original);
@@ -8447,6 +8482,9 @@ private slots:
                 QVERIFY(chosen->text().contains(document) && home->isEnabled() && read->isEnabled());
                 QVERIFY(requests->currentItem() == requests->topLevelItem(requests->topLevelItemCount() - 1));
                 QCOMPARE(requests->currentItem()->text(7), "Saved");
+                const int count = requests->topLevelItemCount();
+                const auto spoken = spokenRow(requests, count - 1, count);
+                QVERIFY(spoken.startsWith("Linked request") && spoken.contains(document));
                 if (index == 2) {
                     auto *filter = history->findChild<QLineEdit *>("gentsRequestFind");
                     const auto newer = requests->topLevelItem(0)->text(9);

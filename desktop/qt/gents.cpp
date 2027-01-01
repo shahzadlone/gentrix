@@ -12,6 +12,7 @@
 #include "tree_place.h"
 #include "visible_choice.h"
 
+#include <QAccessible>
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
@@ -366,11 +367,71 @@ void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &
     }, QJsonDocument(key).toJson(QJsonDocument::Compact));
 }
 
+// Derive spoken metadata from the current cells, not a cached selection or
+// a private message. A filtered rank is not a new issuer queue position.
+class GentsRows final : public QTreeWidget {
+public:
+    enum Kind { Session, History, Pending, Inbox, Question };
+
+    QTreeWidgetItem *append(Kind kind, const QStringList &cells = {}) { return new Row(this, kind, cells); }
+
+    int publish()
+    {
+        shown = 0;
+        for (int i = 0; i < topLevelItemCount(); ++i) {
+            auto *row = static_cast<Row *>(topLevelItem(i));
+            row->number = row->isHidden() ? 0 : ++shown;
+        }
+        // Qt caches tree cells by visible slot, even when filtering hides
+        // the occupant without changing the model. Retire those identities
+        // before the next focus event, including for in-process readers.
+        executeDelayedItemsLayout();
+        QAccessibleTableModelChangeEvent reset(this, QAccessibleTableModelChangeEvent::ModelReset);
+        if (QAccessible::isActive())
+            QAccessible::updateAccessibility(&reset);
+        else if (auto *view = QAccessible::queryAccessibleInterface(this); view && view->tableInterface())
+            view->tableInterface()->modelChange(&reset);
+        return shown;
+    }
+
+private:
+    int shown = 0;
+    struct Row final : QTreeWidgetItem {
+        Row(GentsRows *tree, Kind kind, const QStringList &cells) : QTreeWidgetItem(tree, cells), kind(kind) {}
+        int number = 0;
+        const Kind kind;
+
+        QVariant data(int column, int role) const override
+        {
+            if (role != Qt::AccessibleDescriptionRole || (column && treeWidget()->header()->visualIndex(column) != 0))
+                return QTreeWidgetItem::data(column, role);
+            if (!number || isHidden()) return {};
+            const auto position = QString(" %1 of %2 · ").arg(number).arg(static_cast<GentsRows *>(treeWidget())->shown);
+            switch (kind) {
+            case Session:
+                return "Session" + position + text(1) + " · Agent: " + text(2) + " · Requester: " +
+                       visibleMessage(data(0, Qt::UserRole).toJsonObject()["requesterDid"].toString()) + " · Created: " + text(4);
+            case History:
+                return (text(RequestMarks::State) == "Saved" ? "Linked request" : "Request") + position + text(1) +
+                       " · " + text(RequestMarks::State) + " · ID: " + text(4) + " · Document: " + text(RequestMarks::Document);
+            case Pending:
+                return "Pending" + position + "Queue position: " + text(1) + " · Group: " + text(2) +
+                       " · Request: " + text(4) + " · Document: " + text(3);
+            case Inbox:
+                return "Question" + position + text(4) + " · Deadline: " + text(2) + " · Document: " + text(3);
+            case Question:
+                return "Question" + position + text(5) + " · Deadline: " + text(2) + " · Document: " + text(0);
+            }
+            return {};
+        }
+    };
+};
+
 // Only the metadata already in this snapshot is searchable. A current
 // keyboard index is not evidence of a selection (e.g. after Ctrl+click).
 class GentsFind final : public QWidget {
 public:
-    GentsFind(QTreeWidget *tree, QPushButton *refresh, QLabel *hint, const QString &name, const QString &prompt)
+    GentsFind(GentsRows *tree, QPushButton *refresh, QLabel *hint, const QString &name, const QString &prompt)
         : rows(tree), refresh(refresh)
     {
         auto *bar = new QHBoxLayout(this);
@@ -409,7 +470,6 @@ public:
     void apply()
     {
         const auto term = query->text().trimmed();
-        int visible = 0;
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *row = rows->topLevelItem(i);
             bool show = term.isEmpty();
@@ -421,8 +481,8 @@ public:
             }
             if (!show && row == rows->currentItem()) rows->setCurrentItem(nullptr);
             row->setHidden(!show);
-            if (show) ++visible;
         }
+        const int visible = rows->publish();
         matches->setText(term.isEmpty() ? QString() : QString("Showing %1 of %2").arg(visible).arg(rows->topLevelItemCount()));
     }
 
@@ -462,7 +522,7 @@ private:
         return true;
     }
 
-    QTreeWidget *rows;
+    GentsRows *rows;
     QPushButton *refresh;
     bool composing = false;
     QLineEdit *query = new QLineEdit;
@@ -918,7 +978,7 @@ private:
                           << request["requestId"].toString() << request["claimedAt"].toString("unknown") << request["retries"].toString("unknown")
                           << QString() << update["terminalizedAt"].toString("—") << update["documentId"].toString();
                 }
-                auto *row = new QTreeWidgetItem(rows, cells);
+                auto *row = rows->append(queued ? GentsRows::Pending : GentsRows::History, cells);
                 // This dialog is already bound to the exact session. Physical
                 // identity does not include the lifecycle or queue position.
                 const QStringList key{cells[4], cells[0], cells[queued ? 3 : RequestMarks::Document]};
@@ -932,8 +992,6 @@ private:
                     ambiguous |= linkedRow != nullptr;
                     linkedRow = row;
                     row->setText(RequestMarks::State, "Saved");
-                    row->setData(RequestMarks::State, Qt::AccessibleDescriptionRole,
-                                 "Linked request " + cells[4] + " · " + cells[1] + " · Document: " + cells[RequestMarks::Document]);
                 }
                 if (key == original) match = row;
             }
@@ -1003,7 +1061,7 @@ private:
     QPushButton *reply = nullptr;
     QPushButton *usage = nullptr;
     QPushButton *tools = nullptr;
-    QTreeWidget *rows = new QTreeWidget;
+    GentsRows *rows = new GentsRows;
     ListActivation activation{this, rows, message};
     VisibleChoice choice{rows, activation};
     QPushButton *refresh = new QPushButton("Refresh");
@@ -1030,7 +1088,7 @@ public:
         bar->addWidget(oldest);
         activation.bind(oldest, [this] {
             if (auto *row = firstActive()) {
-                this->rows->setCurrentItem(row);
+                this->rows->setCurrentItem(row, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
                 this->rows->scrollToItem(row);
                 this->rows->setFocus();
             }
@@ -1254,14 +1312,15 @@ void questionColumns(QTreeWidget *rows, bool inbox)
     if (inbox) rows->header()->setSectionResizeMode(3, QHeaderView::Stretch);
 }
 
-QTreeWidgetItem *questionRow(QTreeWidget *rows, const QJsonObject &entry, bool inbox)
+QTreeWidgetItem *questionRow(GentsRows *rows, const QJsonObject &entry, bool inbox)
 {
     const auto item = entry["item"].toObject();
     const auto owner = entry["scope"].toObject();
     const auto doc = visibleMessage(item["documentId"].toString());
     const auto asked = visibleMessage(item["createdAt"].toString());
     const auto deadline = visibleMessage(item["deadlineAt"].toString("None"));
-    auto *row = new QTreeWidgetItem(rows, inbox ? QStringList{visibleMessage(owner["sessionId"].toString()), asked, deadline, doc}
+    auto *row = rows->append(inbox ? GentsRows::Inbox : GentsRows::Question,
+        inbox ? QStringList{visibleMessage(owner["sessionId"].toString()), asked, deadline, doc}
         : QStringList{doc, visibleMessage(item["updatedAt"].toString()), deadline, visibleMessage(item["requestId"].toString()), asked});
     row->setData(0, Qt::UserRole, entry);
     if (inbox)
@@ -1576,6 +1635,7 @@ private:
                     match = row;
             }
             if (find) find->apply();
+            else rows->publish();
             rows->setCurrentItem(match);
             block.unblock();
             if (attention)
@@ -1803,6 +1863,7 @@ private:
                     rows->setCurrentItem(nullptr);
                     delete row;
                     if (find) find->apply();
+                    else rows->publish();
                     status->setText("Gents confirmed the selected question is closed. Refresh the list.");
                 } else {
                     evidenceFor(row, open);
@@ -1827,7 +1888,7 @@ private:
     QJsonObject displayed;
     QPlainTextEdit *route = nullptr;
     QuestionAttention *attention = nullptr;
-    QTreeWidget *rows = new QTreeWidget;
+    GentsRows *rows = new GentsRows;
     QPushButton *read = new QPushButton("Read private question");
     QPushButton *originTasks = new QPushButton("Find linked tasks…");
     ListActivation activation{this, rows, read};
@@ -2067,7 +2128,7 @@ private:
             // the inventory updates just that row, never its neighbours.
             auto *row = exact ? rows->currentItem() : nullptr;
             if (!row) {
-                row = new QTreeWidgetItem(rows);
+                row = rows->append(GentsRows::Session);
                 row->setData(0, Qt::UserRole, key);
                 row->setText(0, key["sessionId"].toString());
                 row->setText(4, key["createdAt"].toString());
@@ -2109,7 +2170,7 @@ private:
     static constexpr auto staleWarning = "Previous session list for reading only. Choose Read sessions to verify the list again.";
     QJsonObject scope;
     QLabel *status = new QLabel("No provider read yet.");
-    QTreeWidget *rows = new QTreeWidget;
+    GentsRows *rows = new GentsRows;
     QPlainTextEdit *details = new QPlainTextEdit;
     QPushButton *runtime = new QPushButton("Check runtime");
     QPushButton *list = new QPushButton("Read sessions");
@@ -2126,7 +2187,7 @@ private:
 
 QWidget *practiceInbox(const QJsonArray &questions, const QJsonObject &chosen)
 {
-    auto *rows = new QTreeWidget;
+    auto *rows = new GentsRows;
     questionColumns(rows, true);
     rows->setAccessibleName("Practice question inbox · sample metadata only");
     rows->setFocusPolicy(Qt::NoFocus);
@@ -2138,6 +2199,7 @@ QWidget *practiceInbox(const QJsonArray &questions, const QJsonObject &chosen)
         row->setText(4, "Active");
         if (entry == chosen) rows->setCurrentItem(row);
     }
+    rows->publish();
     return rows;
 }
 

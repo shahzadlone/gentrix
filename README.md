@@ -791,6 +791,8 @@ Marks are private to this device. A finished request becomes unread even if you 
 
 **Ctrl+F** in Gents sessions, Request history or Pending queue searches the current metadata snapshot, not message text or omitted history. Down or Enter selects a visible match; Escape clears the filter first. In these lists and the Inbox, Home and End select the first and last visible matches. Hiding a selected row drops its actions. Refresh keeps the filter. Queue positions always refer to the full order; clear the filter and select a message again before reviewing a move.
 
+Screen readers can identify a session by requester or a request or question by document ID. Row descriptions include the position among visible matches. A filtered queue also reports the original position in the full queue. Reading these descriptions never opens a private message or changes a read mark.
+
 Press F5 in the filter or list to refresh metadata in Gents sessions, Request history, Pending queue or the Inbox. The first visible record keeps its place if it still matches, even if new rows arrived above it or the selected record is offscreen. Reading position is separate from selection. A missing record never hands its actions to the next row.
 
 If the selected row has scrolled out of view, the first action brings it back without reading private text, copying identifiers, marking an update, snoozing a question or reviewing a move. Check the selection and repeat the action. Scrolling cancels a held press and interrupts a pending private question or linked-task lookup. **Next unread** and **Oldest active** still navigate without opening anything.
