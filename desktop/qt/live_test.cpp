@@ -41,6 +41,7 @@
 #include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QTableWidget>
 #include <QTreeWidget>
 #include <QPainter>
 #include <cmath>
@@ -7268,6 +7269,7 @@ private slots:
             QVERIFY(total->text().contains("0 panes") && !go->isEnabled());
         } else {
             QVERIFY(roots->topLevelItemCount() == 1 && roots->topLevelItem(0)->text(7) == "1");
+            QCOMPARE(roots->topLevelItem(0)->text(10), "Delivered");
             auto *all = explorer->findChild<QPushButton *>("projectAll");
             all->click();
             QVERIFY(roots->topLevelItem(0)->isHidden() && total->text().contains("1 put away"));
@@ -26404,6 +26406,133 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
     }
 
+    void projectBoard()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        desk->findChild<QPushButton *>("projects")->click();
+        auto *dialog = modal();
+        QVERIFY(dialog && dialog->objectName() == "projectsDialog");
+        auto *roots = dialog->findChild<QTreeWidget *>("projectList");
+        const auto root = [roots](const QString &id) { return roots->findItems(id, Qt::MatchExactly, 3).value(0); };
+        auto *open = dialog->findChild<QPushButton *>("projectBoardOpen");
+        auto *undo = dialog->findChild<QPushButton *>("projectUndoOrganization");
+        auto *refresh = dialog->findChild<QPushButton *>("projectsRefresh");
+        auto *filter = dialog->findChild<QLineEdit *>("projectFilter");
+        QTRY_VERIFY(open->isEnabled() && filter->isEnabled());
+        const auto a = panes[2], b = panes[3], c = panes[4];
+        QVERIFY(root(b)->isHidden() && !roots->isColumnHidden(10));
+        filter->setText(a);
+        roots->setCurrentItem(root(a));
+        open->click();
+        auto *board = modal();
+        QVERIFY(board && board->objectName() == "projectBoard");
+        auto *grid = board->findChild<QTableWidget *>("boardCards");
+        auto *name = board->findChild<QLineEdit *>("boardName");
+        auto *search = board->findChild<QLineEdit *>("boardFilter");
+        auto *destination = board->findChild<QComboBox *>("boardDestination");
+        auto *review = board->findChild<QPlainTextEdit *>("boardReview");
+        auto button = [&board](const char *id) { return board->findChild<QPushButton *>(id); };
+        const auto card = [&grid](const QString &id) -> QTableWidgetItem * {
+            for (int i = 0; i < grid->rowCount(); ++i)
+                for (int j = 0; j < grid->columnCount(); ++j)
+                    if (auto *item = grid->item(i, j); item && item->data(Qt::UserRole) == id) return item;
+            return nullptr;
+        };
+        QVERIFY(card(a) && !card(b) && !card(c) && grid->currentItem() == card(a));
+        QVERIFY(!button("boardRemove")->isEnabled()); // occupied by a filtered card
+        name->setText("Delivered");
+        button("boardRename")->click();
+        QVERIFY(review->toPlainText().contains(b) && review->toPlainText().contains(root(b)->text(1)));
+        name->setText("DELIVERED");
+        QVERIFY(!button("boardAdd")->isEnabled() && !button("boardSave")->isEnabled());
+        name->setText("In review");
+        button("boardAdd")->click();
+        button("boardLeft")->click();
+        QCOMPARE(destination->currentText(), "In review");
+        QTest::mousePress(button("boardMove"), Qt::LeftButton);
+        destination->setCurrentText("Delivered");
+        destination->setCurrentText("In review");
+        QTest::mouseRelease(button("boardMove"), Qt::LeftButton);
+        QCOMPARE(card(a)->column(), 0);
+        button("boardMove")->click();
+        QCOMPARE(card(a)->column(), 1);
+        board->findChild<QCheckBox *>("boardAll")->click();
+        QVERIFY(card(b) && card(c));
+        grid->setCurrentItem(card(c));
+        destination->setCurrentText("Delivered");
+        button("boardMove")->click();
+        QVERIFY(card(c)->column() == 2 && review->toPlainText().contains(c));
+        name->setText("Empty");
+        button("boardAdd")->click();
+        button("boardRemove")->click();
+        QCOMPARE(grid->columnCount(), 3);
+        if (!capture.isEmpty()) QVERIFY(board->grab().save(capture + ".project-board.png", "PNG"));
+        search->setText("in review");
+        QVERIFY(card(a) && !card(b) && !card(c) && !button("boardMove")->isEnabled());
+        QTest::mousePress(button("boardSave"), Qt::LeftButton);
+        search->clear();
+        QTest::mouseRelease(button("boardSave"), Qt::LeftButton);
+        QCOMPARE(modal(), board);
+        button("boardSave")->click();
+        QTRY_VERIFY(modal() == dialog && refresh->isEnabled());
+        QCOMPARE(filter->text(), a);
+        QCOMPARE(roots->currentItem(), root(a));
+        QCOMPARE(root(a)->text(10), "In review");
+        QCOMPARE(root(b)->text(10), "Delivered");
+        QCOMPARE(root(c)->text(10), "Delivered");
+        filter->setText("Delivered");
+        QVERIFY(root(a)->isHidden() && !root(b)->isHidden() && !root(c)->isHidden());
+        filter->clear();
+        QVERIFY(undo->isEnabled() && undo->text() == "Undo board");
+        undo->click();
+        QTRY_VERIFY(refresh->isEnabled() && !undo->isVisible());
+        QCOMPARE(root(b)->text(10), "Review");
+        QCOMPARE(root(a)->text(10), "Unassigned");
+        open->click();
+        board = modal();
+        board->findChild<QLineEdit *>("boardName")->setText("Discard me");
+        button("boardAdd")->click();
+        QTest::keyClick(board, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        open->click();
+        board = modal();
+        grid = board->findChild<QTableWidget *>("boardCards");
+        QCOMPARE(grid->columnCount(), 2);
+        grid->setCurrentItem(card(a));
+        button("boardMove")->click();
+        const auto binary = QCoreApplication::applicationDirPath() + "/gentrix";
+        QProcess peer;
+        peer.start(binary, {"projects", "--personal"});
+        QVERIFY(peer.waitForFinished(3000) && !peer.exitCode());
+        const auto revision = QJsonDocument::fromJson(peer.readAllStandardOutput()).object()["organization"].toObject()["revision"].toString();
+        peer.start(binary, {"project-organize", c, revision});
+        QJsonObject details{{"alias", "Other window"}, {"pinned", false}, {"goal", ""}, {"tags", QJsonArray{}}};
+        peer.write(QJsonDocument(QJsonObject{{"root", root(c)->text(1)}, {"details", details}}).toJson());
+        peer.closeWriteChannel();
+        QVERIFY(peer.waitForFinished(3000) && !peer.exitCode());
+        button("boardSave")->click();
+        QTRY_VERIFY(board->isEnabled() && !button("boardSave")->isEnabled());
+        QVERIFY(modal() == board && board->findChild<QPlainTextEdit *>("boardReview")->toPlainText().contains(a));
+        QTest::keyClick(board, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void projectOrder()
     {
         auto desk = makeDesk({}, false);
@@ -33081,6 +33210,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectBranches"});
     if (test.panes.size() == 3 && test.panes.first() == "--project-tools")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectTools"});
+    if (test.panes.size() == 5 && test.panes.first() == "--project-board")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "projectBoard"});
     if (test.panes.size() == 5 && test.panes.first() == "--project-groups")
         return QTest::qExec(&test, QStringList{app.applicationName(), "nestedProjects"});
     if (test.panes.size() == 4 && test.panes.first() == "--project-order")

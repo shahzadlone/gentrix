@@ -72,6 +72,33 @@ impl Details {
     }
 }
 
+// Delivery is a manual classification of saved roots. A missing card is
+// unassigned, never inferred from a program, question, branch or exit.
+#[derive(Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct Column {
+    name: String,
+    projects: Vec<ProjectId>,
+}
+
+fn valid_columns(columns: &[Column]) -> bool {
+    if columns.len() > 12 {
+        return false;
+    }
+    let mut cards = std::collections::BTreeSet::new();
+    let mut names = std::collections::BTreeSet::new();
+    columns.iter().all(|column| {
+        column.name.len() <= 48
+            && valid_title(&column.name)
+            && !column.name.eq_ignore_ascii_case("unassigned")
+            && names.insert(column.name.to_lowercase())
+            && column
+                .projects
+                .iter()
+                .all(|id| cards.len() < 64 && cards.insert(*id))
+    })
+}
+
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Book {
@@ -81,6 +108,8 @@ struct Book {
     visibility: BTreeMap<ProjectId, Visibility>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     order: Vec<ProjectId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    columns: Vec<Column>,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -117,7 +146,11 @@ impl Book {
                 .iter()
                 .enumerate()
                 .any(|(i, id)| book.order[..i].contains(id))
-            || ((!book.v1.is_empty() || !book.visibility.is_empty() || !book.order.is_empty())
+            || !valid_columns(&book.columns)
+            || ((!book.v1.is_empty()
+                || !book.visibility.is_empty()
+                || !book.order.is_empty()
+                || !book.columns.is_empty())
                 && book.revision.is_none())
             || book
                 .v1
@@ -184,6 +217,9 @@ pub(crate) fn list(client: &mut Client) -> io::Result<()> {
         book.visibility
             .retain(|id, _| projects.iter().any(|p| p.id == *id));
         book.order.retain(|id| catalog_order.contains(id));
+        for column in &mut book.columns {
+            column.projects.retain(|id| catalog_order.contains(id));
+        }
         if !book.v1.is_empty() {
             catalog_order.sort_by_key(|id| !book.pinned(*id));
         }
@@ -256,28 +292,78 @@ struct Order {
     reset: bool,
 }
 
-pub(crate) fn order(client: &mut Client, expected: &str) -> io::Result<()> {
-    let mut proposal: Order = match bounded_request(CONTROL_MAX) {
-        Ok(order) => order,
-        Err(reason) => return print_outcome(Outcome::Refused(reason)),
-    };
-    if proposal.roots.is_empty() || proposal.roots.len() > 64 {
-        return print_outcome(Outcome::Refused(Refusal::Invalid));
+fn review_roots(roots: &[Root], saved: &[Project]) -> Result<(), Refusal> {
+    if roots.is_empty() || roots.len() > 64 {
+        return Err(Refusal::Invalid);
     }
-    let mut saved = catalog(client)?;
-    if saved.len() != proposal.roots.len() {
-        return print_outcome(Outcome::Refused(Refusal::Stale));
+    if saved.len() != roots.len() {
+        return Err(Refusal::Stale);
     }
-    for (i, row) in proposal.roots.iter().enumerate() {
-        if proposal.roots[..i].iter().any(|r| r.project == row.project) {
-            return print_outcome(Outcome::Refused(Refusal::Invalid));
+    for (i, row) in roots.iter().enumerate() {
+        if roots[..i].iter().any(|r| r.project == row.project) {
+            return Err(Refusal::Invalid);
         }
         if !saved
             .iter()
             .any(|p| p.id == row.project && p.root == row.root)
         {
-            return print_outcome(Outcome::Refused(Refusal::Stale));
+            return Err(Refusal::Stale);
         }
+    }
+    Ok(())
+}
+
+pub(crate) fn board(client: &mut Client, expected: &str) -> io::Result<()> {
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Board {
+        roots: Vec<Root>,
+        columns: Vec<Column>,
+    }
+    #[derive(Serialize)]
+    struct Receipt {
+        revision: Option<OperationId>,
+        undo: Option<Board>,
+    }
+    let mut proposed: Board = match bounded_request(CONTROL_MAX) {
+        Ok(value) => value,
+        Err(reason) => return print_outcome(Outcome::Refused(reason)),
+    };
+    if !valid_columns(&proposed.columns) {
+        return print_outcome(Outcome::Refused(Refusal::Invalid));
+    }
+    let saved = catalog(client)?;
+    if let Err(reason) = review_roots(&proposed.roots, &saved) {
+        return print_outcome(Outcome::Refused(reason));
+    }
+    let known = |id: &ProjectId| saved.iter().any(|p| p.id == *id);
+    if !proposed.columns.iter().flat_map(|c| &c.projects).all(known) {
+        return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    let (record, mut book) = match Book::for_revision(expected) {
+        Ok(state) => state,
+        Err(reason) => return print_outcome(Outcome::Refused(reason)),
+    };
+    if !book.columns.iter().flat_map(|c| &c.projects).all(known) {
+        return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    let changed = proposed.columns != book.columns;
+    std::mem::swap(&mut proposed.columns, &mut book.columns);
+    let revision = book.save(record, changed)?;
+    print_private(&Receipt {
+        revision,
+        undo: changed.then_some(proposed),
+    })
+}
+
+pub(crate) fn order(client: &mut Client, expected: &str) -> io::Result<()> {
+    let mut proposal: Order = match bounded_request(CONTROL_MAX) {
+        Ok(order) => order,
+        Err(reason) => return print_outcome(Outcome::Refused(reason)),
+    };
+    let mut saved = catalog(client)?;
+    if let Err(reason) = review_roots(&proposal.roots, &saved) {
+        return print_outcome(Outcome::Refused(reason));
     }
     let (record, mut book) = match Book::for_revision(expected) {
         Ok(state) => state,

@@ -7,6 +7,7 @@
 #include "projects.h"
 #include "project_originals.h"
 #include "project_order.h"
+#include "project_board.h"
 #include "project_mark.h"
 #include "start_folder.h"
 #include "project_clone.h"
@@ -608,6 +609,8 @@ public:
         heading->addWidget(machine, 1);
         heading->addWidget(personalState);
         heading->addWidget(undoOrganization);
+        heading->addWidget(board);
+        board->setToolTip("Review delivery columns for saved projects · Not agent state");
         heading->addWidget(reorder);
         heading->addWidget(triage);
         undoOrganization->hide();
@@ -695,6 +698,12 @@ public:
         catalogChoice.bind(worktrees, guide, [this] { listWorktrees(); });
         catalogChoice.bind(organize, guide, [this] { editProject(); });
         activation.bind(triage, [this] { reviewVisibility(); });
+        activation.bind(board, [this] {
+            if (!catalogAvailable || active || personal.isEmpty()) return;
+            auto *dialog = new ProjectBoard(this, list, personal.value("columns").toArray(), selectedId(), this->writable,
+                [this](ProjectBoard *review, const QJsonObject &batch) { saveOrganization(batch, false, review); });
+            dialog->open();
+        });
         activation.bind(reorder, [this] {
             if (!catalogAvailable || active || personal.isEmpty()) return;
             ProjectOrder::review(this, list, catalogOrder, personal, selectedId(),
@@ -1294,6 +1303,7 @@ private:
         organize->setVisible(!adding);
         triage->setVisible(!adding);
         reorder->setVisible(!adding);
+        board->setVisible(!adding);
         undoOrganization->setVisible(!adding && !inverse.isEmpty());
         personalState->setVisible(!adding);
         launch->setVisible(!adding);
@@ -1440,36 +1450,41 @@ private:
         rows->setFocus();
     }
 
-    void saveOrganization(const QJsonObject &batch, bool undo)
+    void saveOrganization(const QJsonObject &batch, bool undo, ProjectBoard *review = nullptr)
     {
         if (active || !catalogAvailable || !writable || personal.isEmpty()) return;
         const auto revision = personal["revision"].toString("none");
         if (undo && undoRevision != revision) return;
         pending = true;
         setEnabled(false);
-        const bool order = batch.contains("roots");
-        const bool grouping = !order && batch["changes"].toArray().first().toObject().contains("group");
-        personalState->setText(order ? "Saving order…" : grouping ? "Saving groups…" : "Saving visibility…");
-        run({order ? "project-order" : grouping ? "project-group" : "project-visibility", revision}, [this, undo, order, grouping](const Reply &reply) {
+        const bool delivery = batch.contains("columns");
+        const bool order = batch.contains("roots") && !delivery;
+        const bool grouping = !order && !delivery && batch["changes"].toArray().first().toObject().contains("group");
+        const auto command = delivery ? "project-board" : order ? "project-order" : grouping ? "project-group" : "project-visibility";
+        personalState->setText(delivery ? "Saving board…" : order ? "Saving order…" : grouping ? "Saving groups…" : "Saving visibility…");
+        run({command, revision}, [this, undo, order, grouping, delivery, review = QPointer<ProjectBoard>(review)](const Reply &reply) {
             pending = false;
             setEnabled(true);
             const auto result = QJsonDocument::fromJson(reply.output).object();
             const auto receipt = result["undo"].toObject();
-            if (!reply.success || !receipt[order ? "roots" : "changes"].isArray() || !validId(result["revision"].toString())) {
+            if (!reply.success || !receipt[delivery ? "columns" : order ? "roots" : "changes"].isArray() || !validId(result["revision"].toString())) {
                 const auto why = result["refused"].toString();
                 personalState->setText(why == "stale" ? "Projects changed · Not saved · Refresh to review" :
                     why == "busy" ? "Private records busy · Try again" : "Save not confirmed · Refresh before making changes");
                 if (why != "busy") {
                     undoOrganization->setEnabled(false);
                     reorder->setEnabled(false);
+                    board->setEnabled(false);
                     triage->setEnabled(false);
                 }
-                announce(personalState, personalState->text());
+                if (review) review->failed(personalState->text(), why == "busy");
+                else announce(personalState, personalState->text());
                 return;
             }
+            if (review) review->accept();
             inverse = undo ? QJsonObject{} : receipt;
             undoRevision = result["revision"].toString();
-            undoOrganization->setText(order ? "Undo order" : QString(grouping ? "Undo group · %1" : "Undo visibility · %1").arg(receipt["changes"].toArray().size()));
+            undoOrganization->setText(delivery ? "Undo board" : order ? "Undo order" : QString(grouping ? "Undo group · %1" : "Undo visibility · %1").arg(receipt["changes"].toArray().size()));
             refreshCatalog();
         }, QJsonDocument(batch).toJson(QJsonDocument::Compact));
     }
@@ -1503,6 +1518,13 @@ private:
         personalState->setText(personal.isEmpty() ? "Personal details unavailable · Refresh to check again" : QString());
         const auto labels = personal.value("v1").toObject();
         const auto states = personal.value("visibility").toObject();
+        QHash<QString, QString> delivery;
+        const auto columns = personal.value("columns").toArray();
+        for (const auto &value : columns) {
+            const auto column = value.toObject();
+            for (const auto &id : column["projects"].toArray()) delivery.insert(id.toString(), column["name"].toString());
+        }
+        board->setEnabled(!personal.isEmpty() && !report["projects"].toArray().isEmpty());
         if (!personal.isEmpty() && personal.value("revision").toString() != undoRevision) inverse = {};
         catalogOrder = report["catalogOrder"].toArray();
         undoOrganization->setVisible(!inverse.isEmpty());
@@ -1537,12 +1559,14 @@ private:
             item->setText(8, description.join(" · "));
             descriptions |= !description.isEmpty();
             item->setText(9, details["group"].toString());
+            if (!columns.isEmpty()) item->setText(10, delivery.value(id, "Unassigned"));
             grouped |= !item->text(9).isEmpty();
             if (id == selection)
                 selected = item;
         }
         list->setColumnHidden(8, !descriptions);
         list->setColumnHidden(9, !grouped);
+        list->setColumnHidden(10, columns.isEmpty());
         if (selected)
             list->setCurrentItem(selected);
         return true;
@@ -1553,7 +1577,7 @@ private:
         if (!originals->freeze()) return load(selectedId());
         activation.cancel();
         catalogAvailable = false;
-        for (auto *button : {refresh, add, launch, capped, checkout, worktrees, repair, organize, triage, reorder, undoOrganization}) button->setEnabled(false);
+        for (auto *button : {refresh, add, launch, capped, checkout, worktrees, repair, organize, triage, reorder, board, undoOrganization}) button->setEnabled(false);
         launch->setAccessibleDescription({});
         launch->setToolTip({});
         status->setText("Refreshing projects and original panes · Showing the previous list…");
@@ -1601,6 +1625,7 @@ private:
         triage->setEnabled(false);
         undoOrganization->setEnabled(false);
         reorder->setEnabled(false);
+        board->setEnabled(false);
         personalState->clear();
         run({"projects", "--personal"}, [this, selection, receipt](const Reply &reply) {
             refresh->setEnabled(true);
@@ -1835,6 +1860,7 @@ private:
     QPushButton *organize = button("projectOrganize", "Organize…");
     QPushButton *triage = button("projectTriageOpen", "Visibility…");
     QPushButton *reorder = button("projectReorder", "Order…");
+    QPushButton *board = button("projectBoardOpen", "Work board…");
     QPushButton *undoOrganization = button("projectUndoOrganization", "Undo");
     QJsonArray catalogOrder;
     QJsonObject inverse;

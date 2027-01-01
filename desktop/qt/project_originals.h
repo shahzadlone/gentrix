@@ -101,7 +101,7 @@ public:
         activation.bind(choose, [this] { chooseGroups(); });
         attention->addWidget(choose);
         box->addLayout(attention);
-        catalog->setHeaderLabels({"Name", "Root", "Status", "Project ID", "Tabs", "Panes", "Branch at check", "Needs you", "Tags / goal", "Group"});
+        catalog->setHeaderLabels({"Name", "Root", "Status", "Project ID", "Tabs", "Panes", "Branch at check", "Needs you", "Tags / goal", "Group", "Delivery"});
         catalog->header()->setSectionResizeMode(9, QHeaderView::Interactive);
         catalog->setColumnWidth(9, 155);
         catalog->hideColumn(9);
@@ -115,6 +115,8 @@ public:
         catalog->header()->moveSection(6, 3);
         catalog->header()->moveSection(8, 4);
         catalog->header()->moveSection(9, 1);
+        catalog->header()->moveSection(10, 2);
+        catalog->setColumnHidden(10, true);
         catalog->hideColumn(6);
         box->addWidget(catalog, 2);
         branchState->setObjectName("projectBranchState");
@@ -342,7 +344,7 @@ public:
                 hidden += state == "hidden";
                 archived += state == "archived";
             }
-            auto terms = item->text(0) + " " + item->text(8) + " " + item->text(9);
+            auto terms = item->text(0) + " " + item->text(8) + " " + item->text(9) + " " + item->text(10);
             if (!item->icon(0).isNull()) {
                 marks.insert(id, item);
                 terms += " " + item->data(0, Qt::AccessibleDescriptionRole).toString();

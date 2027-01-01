@@ -2226,6 +2226,73 @@ done
         self.assertEqual(book['visibility'], {members[1]['project']: 'hidden'})
         self.assertEqual([book['v1'][m['project']]['group'] for m in members], ['Team/Saved', 'Team/Saved/Review', 'Away/Review'])
 
+    def test_board_requires_reviewed_roots_disjoint_cards_and_current_private_revision(self):
+        roots = []
+        for i in range(2):
+            folder = self.root / str(i) / 'same'
+            folder.mkdir(parents=True)
+            roots.append(dict(project=self.add(folder), root=str(folder)))
+        a, b = (r['project'] for r in roots)
+        def read():
+            return json.loads(self.cli('projects', '--personal'))['organization']
+        def apply(rev, columns, failure=None, roots=roots):
+            return json.loads(self.cli('project-board', rev, data=json.dumps(dict(roots=roots, columns=columns)).encode(), failure=failure))
+        proposal = [dict(name='Review', projects=[b]), dict(name='Delivered', projects=[])]
+        for bad in ('', '  cut', 'a\nb', 'a\u202eb', 'é' * 25, 'Unassigned', 'REVIEW'):
+            apply('none', [proposal[0], dict(name=bad, projects=[a])], 'Invalid')
+        for cards in ([b], [a, a]):
+            apply('none', [proposal[0], dict(name='Ready', projects=cards)], 'Invalid')
+        apply('none', [dict(name=str(i), projects=[]) for i in range(13)], 'Invalid')
+        apply('none', [dict(name='Review', projects=['1' * 32])], 'Stale')
+        apply('none', proposal, 'Stale', roots[:1])
+        apply('none', proposal, 'Invalid', [roots[0]] * 2)
+        apply('none', proposal, 'Stale', [roots[0], dict(roots[1], root=roots[0]['root'])])
+        saved = apply('none', proposal)
+        self.assertEqual(saved['undo'], dict(roots=roots, columns=[]))
+        self.assertEqual(apply(saved['revision'], proposal), dict(revision=saved['revision'], undo=None))
+        self.assertNotIn('Delivered', self.cli('projects'))
+        self.restart(cold=True)
+        self.assertEqual(read()['columns'], proposal)
+        changed = apply(saved['revision'], [dict(name='é' * 24, projects=[b, a]), *[dict(name=str(i), projects=[]) for i in range(11)]])
+        apply(saved['revision'], [], 'Stale')
+        self.assertEqual(read()['columns'][0]['projects'], [b, a])
+        self.assertEqual(changed['undo']['columns'], proposal)
+        restored = apply(changed['revision'], changed['undo']['columns'])
+        self.assertEqual(read()['columns'], proposal)
+        extra = self.root / 'extra'
+        extra.mkdir()
+        self.add(extra)
+        apply(restored['revision'], [], 'Stale')
+        self.assertEqual(read()['columns'], proposal)
+
+    def test_work_board_moves_saved_roots_outside_filter_without_touching_live_terminals(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        other = self.cli('space-new', 'Other')
+        roots = []
+        for i in range(3):
+            folder = self.root / str(i) / 'same'
+            folder.mkdir(parents=True)
+            roots.append(dict(project=self.add(folder), root=str(folder)))
+        a, b, c = (r['project'] for r in roots)
+        hidden = dict(changes=[dict(roots[1], visibility='hidden')])
+        saved = json.loads(self.cli('project-visibility', 'none', data=json.dumps(hidden).encode()))
+        delivery = dict(roots=roots, columns=[dict(name='Review', projects=[b])])
+        self.cli('project-board', saved['revision'], data=json.dumps(delivery).encode())
+        live = self.cli('project-open', a, other)
+        before, grants = self.layout(), self.status(live)['grants']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--project-board', origin, a, b, c],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(self.status(live)['grants'], grants)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        book = json.loads(self.cli('projects', '--personal'))['organization']
+        self.assertEqual(book['columns'], delivery['columns'])
+        self.assertEqual(book['visibility'], {b: 'hidden'})
+        self.assertEqual(book['v1'][c]['alias'], 'Other window')
+
     def test_personal_order_rejects_incomplete_stale_or_cross_pin_reviews_and_appends_new_roots(self):
         def add(n):
             folder = self.root / str(n) / 'work'
