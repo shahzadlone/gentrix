@@ -1,6 +1,8 @@
 #include "announce.h"
 #include "colors.h"
 #include "fetch.h"
+#include "list_activation.h"
+#include "pane_paths.h"
 #include "park.h"
 #include "lifecycle.h"
 #include "scene.h"
@@ -16,6 +18,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
 #include <QSocketNotifier>
@@ -66,6 +69,12 @@ public:
         connect(this->map.scene, &DeskScene::motionChanged, this, &ReviewDiagram::settle);
     }
 
+    void inspect(const QString &id)
+    {
+        inspected = id;
+        update();
+    }
+
     void removed()
     {
         committed = true;
@@ -98,10 +107,15 @@ private:
             p.setPen(QPen(palette().windowText(), 1., Qt::DashLine));
             p.drawRect(tile);
             paintRemoval(p, tile, palette().linkVisited().color(), phase, map.scene->effectiveMotion() == "Subtle");
+            if (it.key() == inspected) {
+                p.setPen(QPen(palette().windowText(), 2));
+                p.drawRect(tile.adjusted(-1, -1, 1, 1));
+            }
         }
     }
     ReviewMap map;
     const QString pane;
+    QString inspected;
     QVariantAnimation clock{this};
     bool committed = false;
 };
@@ -136,12 +150,11 @@ public:
             const auto version = tab["tab"].toObject();
             const auto place = version.isEmpty() ? QString("Temporary shell") : "Tab " + version["tab"].toString() +
                                " · Revision " + version["revision"].toString();
-            path->setText("Local · " + QSysInfo::machineHostName() + " / " + space + "\n" + place + "\nPane " + pane +
-                          " · Run " + tab["target"].toObject()["run"].toString() +
+            path->setText("Local · " + QSysInfo::machineHostName() + " / " + space + "\n" + place +
                           (tab["hold"].isString() ? "\nParked · Hold stays in place: " + tab["hold"].toString() : QString()));
         } else if (!pane.isEmpty())
-            path->setText(path->text() + "\nPane " + pane + (removing ? " · Only this pane will be removed." :
-                          " · This pane stays open. Other jobs are not included."));
+            path->setText(path->text() + (removing ? "\nOnly this pane will be removed." :
+                          "\nThis pane stays open. Other jobs are not included."));
         path->setTextFormat(Qt::PlainText);
         path->setWordWrap(true);
         auto *scope = new QHBoxLayout;
@@ -159,6 +172,21 @@ public:
         members->header()->setStretchLastSection(false);
         members->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         box->addWidget(members, 1);
+        detail->setObjectName("endIdentity");
+        detail->setAccessibleName("Inspected pane and run");
+        detail->setReadOnly(true);
+        detail->setTabChangesFocus(true);
+        detail->setFixedHeight((emergency ? 2 : 3) * detail->fontMetrics().lineSpacing() + 14);
+        box->addWidget(detail);
+        if (pane.isEmpty()) {
+            detail->hide();
+            connect(members, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *row) {
+                inspectMember(row ? row->text(0) : QString());
+            });
+        } else {
+            // Identify the one exact run before offering to release input.
+            inspectMember(pane);
+        }
         auto *warning = new QLabel(emergency ?
             "Emergency stop requests SIGTERM for this process only. Unsaved work can be lost. "
             "No durable record. Only the latest emergency receipt for this job stays on this keeper. "
@@ -167,7 +195,7 @@ public:
             "Other panes stay open. No signal is sent and no files are deleted. Cancel and park the tab to keep this layout." : !pane.isEmpty() ?
             "Stopping this job may lose unfinished input and unsaved work. Gentrix requests SIGTERM only for "
             "the reviewed process. It does not force a kill." :
-            "This cannot be undone. Unfinished input and unsaved work can be lost. "
+            "End now applies to the whole tab, not just the selected pane. This cannot be undone. Unfinished input and unsaved work can be lost. "
             "Gentrix requests SIGTERM only for the active leaders listed above. "
             "It does not force a kill or delete files.");
         warning->setObjectName("endWarning");
@@ -203,7 +231,7 @@ public:
             check->setObjectName("stopInspect");
             check->setAutoDefault(false);
             buttons->addWidget(check);
-            connect(check, &QPushButton::clicked, this, [this, check, leaf = QPointer<QWidget>(leaf)] {
+            activation.bind(check, [this, check, leaf = QPointer<QWidget>(leaf)] {
                 check->hide();
                 cancel->setFocus();
                 if (!checkSelection()) return;
@@ -225,9 +253,12 @@ public:
         confirm->setEnabled(false);
         buttons->addWidget(confirm);
         box->addLayout(buttons);
-        connect(saved, &QCheckBox::toggled, confirm, &QPushButton::setEnabled);
+        connect(saved, &QCheckBox::toggled, this, [this](bool checked) {
+            activation.cancel();
+            confirm->setEnabled(checked);
+        });
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        connect(confirm, &QPushButton::clicked, this, &EndDialog::submit);
+        activation.bind(confirm, [this] { submit(); });
         deadline.setSingleShot(true);
         connect(&deadline, &QTimer::timeout, this, &EndDialog::lost);
         cancel->setFocus();
@@ -409,6 +440,24 @@ private:
         }
     }
 
+    // The selected row identifies a member, never a subset to submit. Use
+    // the proposal's immutable target even after the live layout has moved.
+    void inspectMember(const QString &id)
+    {
+        activation.cancel();
+        if (diagram) diagram->inspect(id);
+        if (id.isEmpty()) {
+            detail->clear();
+            detail->hide();
+            return;
+        }
+        const auto target = emergency ? tab["target"].toObject() : tabTarget(tab, QLatin1StringView("pane"), id);
+        auto text = "Pane " + id + " · Run " + target["run"].toString();
+        if (!emergency) text += "\n" + dockedPanePath(tab, id);
+        detail->setPlainText(text);
+        detail->show();
+    }
+
     void showScope(const QJsonObject &data)
     {
         const auto rows = data["members"].toArray();
@@ -427,6 +476,7 @@ private:
             new QTreeWidgetItem(members, {row["pane"].toString(), row["program"].toString("—"),
                                  QString::number(row["pid"].toInt()), row["frame"].toString(), state});
         }
+        members->setCurrentItem(members->topLevelItem(0));
         status->setText(QString("At review: %1 active · %2 exited. Unsaved work unknown.\n"
                                 "Review valid for at most 60 seconds. Changed work blocks confirmation. Enter cancels.")
                         .arg(active).arg(rows.size() - active) + (emergency ? lookup() : QString()));
@@ -488,6 +538,8 @@ private:
     bool sent = false;
     ReviewDiagram *diagram = nullptr;
     QTreeWidget *members = new QTreeWidget;
+    QPlainTextEdit *detail = new QPlainTextEdit;
+    ButtonActivation activation{this};
     QCheckBox *saved = new QCheckBox("I checked every pane and saved the work I need.");
     QLabel *status = new QLabel("Checking processes and the original hold…");
     QPushButton *cancel = new QPushButton("Cancel"), *confirm = new QPushButton("End now");

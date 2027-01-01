@@ -15698,10 +15698,18 @@ private slots:
             QVERIFY(confirm && !confirm->isEnabled() && saved && status);
             QCOMPARE(bool(release), i == 0);
             if (release) {
+                const auto *target = dialog->findChild<QPlainTextEdit *>("endIdentity");
+                QVERIFY(target->isVisible() && target->toPlainText().startsWith("Pane " + panes[i] + " · Run "));
+                coverConfirmation(dialog, release);
                 QVERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+                dialog->activateWindow();
+                QVERIFY(QTest::qWaitForWindowActive(dialog));
                 release->click();
             }
             QTRY_VERIFY2_WITH_TIMEOUT(saved->isEnabled(), qPrintable(status->text()), 3000);
+            const auto identity = dialog->findChild<QPlainTextEdit *>("endIdentity")->toPlainText();
+            QVERIFY(identity.startsWith("Pane " + panes[i] + " · Run ") && !identity.contains("Divider"));
+            QVERIFY(!identity.contains("Only pane"));
             auto *members = dialog->findChild<QTreeWidget *>("endMembers");
             QCOMPARE(members->topLevelItemCount(), 1);
             QCOMPARE(members->topLevelItem(0)->text(0), panes[i]);
@@ -15709,6 +15717,7 @@ private slots:
             if (!capture.isEmpty() && i == 1)
                 QVERIFY(dialog->grab().save(capture + ".emergency.png", "PNG"));
             saved->click();
+            coverConfirmation(dialog, confirm);
             confirm->click();
             QTRY_VERIFY2_WITH_TIMEOUT(status->text().contains("does not prove exit"), qPrintable(status->text()), 3000);
             QVERIFY(status->text().contains("gentrix emergency-inspect") && status->text().contains(panes[i]));
@@ -15895,6 +15904,10 @@ private slots:
         QCOMPARE(members->topLevelItemCount(), 1);
         QCOMPARE(members->topLevelItem(0)->text(0), panes[1]);
         QVERIFY(members->topLevelItem(0)->text(4).contains("18"));
+        auto *identity = dialog->findChild<QPlainTextEdit *>("endIdentity");
+        const auto exact = "Pane " + panes[1] + " · Run " + panes[3] + "\nDivider 2 · Right";
+        QVERIFY(identity && identity->isVisible() && identity->isReadOnly());
+        QCOMPARE(identity->toPlainText(), exact);
         auto *map = dialog->findChild<QWidget *>("endMap");
         QVERIFY(map && map->isVisible());
         auto *effect = map->findChild<QVariantAnimation *>("endTransition");
@@ -15907,6 +15920,8 @@ private slots:
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".remove.png", "PNG"));
         saved->click();
+        coverConfirmation(dialog, confirm);
+        QCOMPARE(effect->state(), QAbstractAnimation::Stopped);
         const bool lost = panes.value(4) == "lost";
         if (lost) loseReviewReply(dialog);
         else QTest::mouseClick(confirm, Qt::LeftButton);
@@ -15914,6 +15929,7 @@ private slots:
         const auto operation = status->text().right(32);
         QCOMPARE(members->topLevelItem(0)->text(4), "Exited · 18");
         QCOMPARE(members->topLevelItem(0)->text(5), "Removed");
+        QCOMPARE(identity->toPlainText(), exact);
         QCOMPARE(effect->state(), QAbstractAnimation::Paused);
         effect->setCurrentTime(effect->duration() / 2);
         const auto halfway = map->grab().toImage();
@@ -16301,6 +16317,8 @@ private slots:
             auto *saved = dialog->findChild<QCheckBox *>("endSaved");
             auto *state = dialog->findChild<QLabel *>("endStatus");
             QVERIFY(inspect && inspect->isEnabled() && !confirm->isEnabled());
+            QCOMPARE(dialog->findChild<QPlainTextEdit *>("endIdentity")->toPlainText(),
+                     "Pane " + panes[2] + " · Run " + run + "\nDivider 2 · Right");
             if (!pass) {
                 QTest::keyClick(cancel, Qt::Key_Return);
                 QTRY_COMPARE(modal(), warning);
@@ -16312,6 +16330,8 @@ private slots:
             auto *members = dialog->findChild<QTreeWidget *>("endMembers");
             QCOMPARE(members->topLevelItemCount(), 1);
             QCOMPARE(members->topLevelItem(0)->text(0), panes[2]);
+            QCOMPARE(dialog->findChild<QPlainTextEdit *>("endIdentity")->toPlainText(),
+                     "Pane " + panes[2] + " · Run " + run + "\nDivider 2 · Right");
             saved->click();
             if (pass == 1) {
                 QVERIFY(update(2, {}));
@@ -16388,6 +16408,8 @@ private slots:
         QTest::keyClick(cancel, Qt::Key_Return);
         QTRY_VERIFY(!QApplication::activeModalWidget() && target->testAttribute(Qt::WA_InputMethodEnabled));
         open();
+        coverConfirmation(dialog, inspect);
+        QVERIFY(target->testAttribute(Qt::WA_InputMethodEnabled));
         inspect->click();
         QTRY_VERIFY_WITH_TIMEOUT(saved->isEnabled() || cancel->text() == "Close", 3000);
         if (panes[0] == "denied") {
@@ -16410,9 +16432,13 @@ private slots:
         QCOMPARE(members->topLevelItemCount(), 1);
         QCOMPARE(members->topLevelItem(0)->text(0), panes[2]);
         QVERIFY(members->topLevelItem(0)->text(1).endsWith("/cat"));
+        const auto identity = dialog->findChild<QPlainTextEdit *>("endIdentity")->toPlainText();
+        QVERIFY(identity.startsWith("Pane " + panes[2] + " · Run ") && identity.endsWith("Divider 2 · Right"));
+        QVERIFY(!identity.contains("private"));
         if (!capture.isEmpty() && panes[0] == "approved")
             QVERIFY(dialog->grab().save(capture + ".stop-job.png", "PNG"));
         saved->click();
+        coverConfirmation(dialog, confirm);
         QVERIFY(confirm->isEnabled());
         if (panes[0] == "disconnect") {
             QFile notify;
@@ -16516,6 +16542,18 @@ private slots:
         QVERIFY(members->topLevelItem(0)->text(1).endsWith("/cat"));
         QVERIFY(members->topLevelItem(1)->text(4).contains("23"));
         QVERIFY(status->text().contains("1 active · 1 exited"));
+        auto *identity = dialog->findChild<QPlainTextEdit *>("endIdentity");
+        QVERIFY(identity && identity->isVisible() && identity->isReadOnly());
+        const auto top = identity->toPlainText();
+        QVERIFY(top.startsWith("Pane " + panes[1] + " · Run ") && top.endsWith("Divider 2 · Top"));
+        const auto firstMap = map->grab().toImage();
+        members->setFocus();
+        QTest::keyClick(members, Qt::Key_Down);
+        const auto bottom = identity->toPlainText();
+        QVERIFY(bottom.startsWith("Pane " + panes[2] + " · Run ") && bottom.endsWith("Divider 2 · Bottom"));
+        QVERIFY(map->grab().toImage() != firstMap && !confirm->isEnabled());
+        QVERIFY(dialog->findChild<QLabel *>("endWarning")->text().contains("whole tab"));
+        QCOMPARE(effect->state(), QAbstractAnimation::Stopped);
         QSignalSpy canceled(effect, &QAbstractAnimation::stateChanged);
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
@@ -16529,6 +16567,22 @@ private slots:
         QTest::keyClick(saved, Qt::Key_Space);
         QCOMPARE(effect->state(), QAbstractAnimation::Stopped);
         QVERIFY(confirm->isEnabled());
+        members = dialog->findChild<QTreeWidget *>("endMembers");
+        identity = dialog->findChild<QPlainTextEdit *>("endIdentity");
+        QCOMPARE(identity->toPlainText(), top);
+        coverConfirmation(dialog, confirm);
+        QTest::mousePress(confirm, Qt::LeftButton);
+        members->setCurrentItem(members->topLevelItem(1));
+        QCOMPARE(identity->toPlainText(), bottom);
+        members->setCurrentItem(members->topLevelItem(0));
+        QTest::mouseRelease(confirm, Qt::LeftButton);
+        QVERIFY(confirm->isEnabled() && !status->text().contains("Operation "));
+        QTest::keyPress(confirm, Qt::Key_Space);
+        saved->click();
+        saved->click();
+        QTest::keyRelease(confirm, Qt::Key_Space);
+        QVERIFY(confirm->isEnabled() && !status->text().contains("Operation "));
+        QCOMPARE(map->grab().toImage(), before);
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".end-checked.png", "PNG"));
         if (panes[0] == "disconnect") {
@@ -16581,6 +16635,8 @@ private slots:
             QCOMPARE(members->topLevelItem(1)->text(4), "Exited · 23");
             QCOMPARE(members->topLevelItem(0)->text(5), "requested");
             QCOMPARE(members->topLevelItem(1)->text(5), "exited");
+            members->setCurrentItem(members->topLevelItem(1));
+            QCOMPARE(identity->toPlainText(), bottom);
             QVERIFY(status->text().contains("does not prove exit") && status->text().contains("Already exited: 1"));
             const auto mode = desk->findChild<DeskScene *>("deskScene")->effectiveMotion();
             if (mode == "Still") {

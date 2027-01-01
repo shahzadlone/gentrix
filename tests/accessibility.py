@@ -799,10 +799,15 @@ def review_journey(screen, desk, bus, events, source, tab, ended_pane=None):
         press('Review End now for selected tab')
         focus_window(screen, 'End parked tab now?')
         press('I checked every pane and saved the work I need.', 'toggle')
+        identity = find('Inspected pane and run')
+        route = read_node(bus, identity).text
+        assert route.startswith('Pane ' + ended_pane + ' · Run ') and route.endswith('Only pane'), route
+        assert 'private-output' not in route
         assert announcements() == steps
         press('End now')
         result = steps + ['Tab ended. Already exited: 1.']
         expect(result)
+        assert read_node(bus, identity).text == route
         capture_desktop(screen, '.ended.png')
         press('Close')
         wait_for(lambda: not any(n.showing and n.name == 'Parked · 1' for n in scan(bus)[0].values()), 'hold retired')

@@ -12,6 +12,7 @@
 #include "method_scope.h"
 #include "palette.h"
 #include "pane_float.h"
+#include "pane_paths.h"
 #include "pane_transfer.h"
 #include "pane_tray.h"
 #include "lifecycle.h"
@@ -1775,17 +1776,6 @@ struct LocalLaunch {
     SplitPlan split;
     bool independent = false;
 };
-
-QJsonObject tabTarget(const QJsonObject &tab, QLatin1StringView field, const QString &id)
-{
-    const auto root = tab["root"].toObject();
-    if (root[field] == id) return root;
-    for (const auto &branch : tab["splits"].toArray()) {
-        const auto target = branch.toObject()["target"].toObject();
-        if (target[field] == id) return target;
-    }
-    return {};
-}
 
 Ticket locate(const QJsonObject &layout, const QString &pane)
 {

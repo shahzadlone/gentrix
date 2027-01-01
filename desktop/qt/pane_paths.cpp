@@ -8,10 +8,20 @@
 #include <QPlainTextEdit>
 #include <QVBoxLayout>
 
-namespace {
+QJsonObject tabTarget(const QJsonObject &tab, QLatin1StringView field, const QString &id)
+{
+    const auto root = tab["root"].toObject();
+    if (root[field] == id) return root;
+    for (const auto &branch : tab["splits"].toArray()) {
+        const auto target = branch.toObject()["target"].toObject();
+        if (target[field] == id) return target;
+    }
+    return {};
+}
+
 // Walk only this leaf's ancestors in reverse replay order. Coordinate
 // rounding can erase an entire subtree on a deep or uneven miniature.
-QString position(const QJsonObject &tab, QString pane)
+QString dockedPanePath(const QJsonObject &tab, QString pane)
 {
     const auto branches = tab["splits"].toArray();
     QStringList path;
@@ -27,10 +37,13 @@ QString position(const QJsonObject &tab, QString pane)
         path.prepend(QString("Divider %1 · %2").arg(forkId(branch, i), edge));
         pane = anchor;
     }
-    return QString("Tab %1 · Revision %2\n").arg(tab["id"].toString(), tab["revision"].toString()) +
-           (path.isEmpty() ? QString("Only pane") : path.join('\n'));
+    return path.isEmpty() ? QString("Only pane") : path.join('\n');
 }
-} // namespace
+
+static QString position(const QJsonObject &tab, const QString &pane)
+{
+    return QString("Tab %1 · Revision %2\n").arg(tab["id"].toString(), tab["revision"].toString()) + dockedPanePath(tab, pane);
+}
 
 PanePaths::PanePaths(QDialog *review, ButtonActivation &activation, const QString &selected)
     : QPushButton("Pane &paths…", review), selected(selected)

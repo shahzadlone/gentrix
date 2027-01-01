@@ -1103,7 +1103,9 @@ Select a whole tab and release Enter in the search field or results to recover i
 
 If a reply to **End now**, **Stop job** or **Remove finished pane** is lost, the desktop checks that operation once on the original keeper. It never repeats the action. If the result stays unknown, use **Operations → Inspect receipt** or `gentrix inspect OPERATION --instance BOOT KEEPER` before taking further action. Emergency stops have a separate, volatile receipt.
 
-**At review** keeps the original process state and exit code beside **Result**. The dashed cells in the review diagram mark the layout in scope. Their fill disappears only after a confirmed End or pane removal. A partial End leaves the tab parked. Check each result: an individual job may already have received a signal.
+**At review** keeps the original process state and exit code beside **Result**. Use Up and Down in the process list to inspect the exact pane, run and path through the shared dividers. The solid outline follows the inspected pane. **End now still applies to the whole tab.** Changing rows, withdrawing consent or opening another dialog cancels a held confirmation. Emergency review identifies one run without inferring a divider path.
+
+The dashed cells in the review diagram mark the layout in scope. Their fill disappears only after a confirmed End or pane removal. A partial End leaves the tab parked. Check each result: an individual job may already have received a signal.
 
 For scripts, inspect `gentrix park-review TAB REV` and disconnect writers and size controllers first. `gentrix park TAB REV` holds the whole layout, including every split. Output continues but a new writer or resize requires recovery. `gentrix parked` shows the holds. Use `gentrix recover TAB REV HOLD_OPERATION` with the **parked** revision and original hold operation. Recovery restores eligibility for a new grant, never an old writer.
 
