@@ -608,8 +608,7 @@ public:
         deskStyle(this, R"(
             QLineEdit, QTreeWidget { background: palette(base); border: 1px solid palette(mid); padding: 6px; }
             QLineEdit:focus, QTreeWidget:focus { border-color: palette(bright-text); }
-            QTreeWidget::item { padding: 5px; }
-            QTreeWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+            rows(tasks)
             QHeaderView::section { border: none; background: palette(button); padding: 5px; }
         )");
         auto *box = new QVBoxLayout(this);

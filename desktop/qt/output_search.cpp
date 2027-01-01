@@ -128,7 +128,7 @@ public:
         setObjectName("outputSearch");
         setWindowTitle("Find in terminal output · Local");
         resize(800, 480);
-        deskStyle(this, "QTreeWidget::item { padding: 5px; } QTreeWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }");
+        deskStyle(this, "rows(tasks)");
         const auto layout = snapshot["layout"].toObject();
         instance = layout["instance"].toObject();
         revision = layout["revision"].toString();

@@ -27,6 +27,7 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <utility>
 
 namespace {
@@ -365,6 +366,33 @@ public:
             });
             ++i;
         }
+        auto *rows = new QGridLayout;
+        left->addLayout(rows);
+        rows->addWidget(new QLabel("Task rows"), 0, 0);
+        density->setObjectName("densityChoice");
+        density->setAccessibleName("Task row density");
+        density->setAccessibleDescription("Spacing in Spaces, Search, Activity, Parked and Recovery. No change to terminal text.");
+        density->addItems({"Roomy", "Compact"});
+        rows->addWidget(density, 1, 0);
+        rowSample->setObjectName("densitySample");
+        rowSample->setAccessibleName("Example task rows");
+        rowSample->setProperty("deskStyle", "QTreeWidget { background: palette(base); color: palette(text); border: 1px solid palette(mid); } rows(tasks)");
+        rowSample->setHeaderHidden(true);
+        rowSample->setRootIsDecorated(false);
+        rowSample->setFocusPolicy(Qt::NoFocus);
+        rowSample->setSelectionMode(QAbstractItemView::NoSelection);
+        rowSample->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        rowSample->setColumnCount(2);
+        new QTreeWidgetItem(rowSample, {"Build", "Running"});
+        new QTreeWidgetItem(rowSample, {"Docs", "Parked"});
+        rows->addWidget(rowSample, 0, 1, 2, 1);
+        rows->setColumnStretch(1, 1);
+        connect(density, &QComboBox::currentTextChanged, this, [this](const QString &value) {
+            if (!loading) {
+                look.insert("density", value);
+                display();
+            }
+        });
         auto *right = new QVBoxLayout;
         right->setSpacing(8);
         content->addLayout(right, 6);
@@ -578,7 +606,8 @@ private:
         if (!preview.isEmpty())
             shown.insert("theme", preview);
         const auto name = shown["theme"].toString();
-        if (lastTheme != name || (name == "Custom" && lastCustom != shown["custom"].toObject())) {
+        const bool recolor = lastTheme != name || (name == "Custom" && lastCustom != shown["custom"].toObject());
+        if (recolor) {
             lastTheme = name;
             lastCustom = shown["custom"].toObject();
             palette = deskColors(shown);
@@ -591,6 +620,12 @@ private:
             if (deskContrastAdjusted(shown))
                 info += "\nCustom colors adjusted for contrast in this preview. Saved swatches stay exact.";
             contrast->setText(info);
+        }
+        const bool compact = shown["density"] == "Compact";
+        if (recolor || rowSample->property("compactRows").toBool() != compact) {
+            rowSample->setProperty("compactRows", compact);
+            refreshDeskStyle(rowSample, palette);
+            rowSample->setFixedHeight(2 * rowSample->sizeHintForRow(0) + 2 * rowSample->frameWidth());
         }
         const bool expressive = shown["motion"] == "Expressive";
         shadow->setEnabled(expressive);
@@ -612,7 +647,7 @@ private:
     QStringList changes() const
     {
         QStringList changes;
-        for (auto key : {"theme", "background", "speed", "intensity", "motion", "pointer_shadow", "caret_echo", "font", "size"})
+        for (auto key : {"theme", "background", "speed", "intensity", "motion", "density", "pointer_shadow", "caret_echo", "font", "size"})
             if (look[key] != original[key])
                 changes << QString(key) + '=' + look[key].toVariant().toString();
         const auto custom = look["custom"].toObject();
@@ -656,6 +691,7 @@ private:
             for (const auto &key : {"intensity", "speed"})
                 percentages[key]->setValue(look[key].toInt());
             motion->setCurrentText(look["motion"].toString());
+            density->setCurrentText(look["density"].toString());
             shadow->setChecked(look["pointer_shadow"].toBool());
             echo->setChecked(look["caret_echo"].toBool());
             body->setEnabled(true);
@@ -676,6 +712,8 @@ private:
     Sample *sample = new Sample;
     QLabel *heading = new QLabel, *contrast = new QLabel, *status = new QLabel;
     QComboBox *motion = new QComboBox;
+    QComboBox *density = new QComboBox;
+    QTreeWidget *rowSample = new QTreeWidget;
     QCheckBox *shadow = new QCheckBox("Pointer shadow"), *echo = new QCheckBox("Caret echo");
     bool frozen = false;
     QPushButton *practice = new QPushButton("Guided setup…");

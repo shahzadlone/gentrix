@@ -969,7 +969,7 @@ layout="PrivateLayout"
         self.assertEqual(self.config('desktop'), dict(present=True, tabStyle='mini_maps', tabWheel=None, tabDisplay={},
                                                       appearance=dict(theme='Source', background='Matrix',
                                                                       motion='Expressive', speed=100, intensity=100,
-                                                                      pointer_shadow=True, caret_echo=True),
+                                                                      pointer_shadow=True, caret_echo=True, density='Roomy'),
                                                       keyboard=applied['keyboard']))
         for setting in ('standard', 'deliberate', 'fast', 'off'):
             self.path.write_text(f'schema=1\n[navigation]\ntab_wheel="{setting}"\n')
@@ -1213,7 +1213,7 @@ layout="PrivateLayout"
         self.path.symlink_to(self.home / 'absent')
         self.assertEqual(self.config('appearance', data=raw)['source'].encode(), raw)
         data = self.config('appearance', 'theme=Custom', 'background=Aurora', 'intensity=10', 'speed=200',
-                           'custom.base=#abdeef', 'custom.secondary=#1144aa', data=raw)
+                           'custom.base=#abdeef', 'custom.secondary=#1144aa', 'density=Compact', data=raw)
         edited = data['source'].encode()
         self.assertIn(b'effect = "Aurora" # preview', edited)
         self.assertIn(b'font = "Draft Mono"', edited)
@@ -1224,9 +1224,10 @@ layout="PrivateLayout"
         self.assertEqual(data['appearance']['custom']['secondary'], '#1144aa')
         self.assertEqual(data['appearance']['background'], 'Aurora')
         self.assertEqual(data['appearance']['speed'], 200)
+        self.assertEqual(data['appearance']['density'], 'Compact')
         self.assertTrue(self.path.is_symlink())
         self.assertFalse(self.path.exists())
-        for args in [('motion=Still', 'motion=Subtle'), ('effect=Off',), ('theme=Unlisted',),
+        for args in [('motion=Still', 'motion=Subtle'), ('effect=Off',), ('theme=Unlisted',), ('density=compact',),
                      ('intensity=9',), ('speed=201',), ('custom.panel=#00f',), ('workspace.auto_start=true',),
                      ('custom.secondary=#123456"\n[workspace]\nauto_start=true',)]:
             result = self.invoke('appearance', *args, data=raw)
@@ -1304,7 +1305,7 @@ layout="test"
         look = self.config('desktop')
         self.assertNotIn('Unshared', str(look))
         self.assertEqual(look['appearance'], dict(theme='Delft', background='Contours', intensity=10,
-                                                  speed=200, motion='Subtle', pointer_shadow=True, caret_echo=True))
+                                                  speed=200, motion='Subtle', pointer_shadow=True, caret_echo=True, density='Roomy'))
         self.path.write_bytes(source.replace(b'Delft', b'Custom'))
         custom = self.config('desktop')['appearance']
         self.assertEqual(custom.pop('custom'), dict(base='#004400', panel='#116611', accent='#ffee11',

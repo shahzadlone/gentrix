@@ -1845,7 +1845,7 @@ public:
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         deskStyle(list, R"(
             QListWidget { border: none; outline: 0; }
-            QListWidget::item { padding: 7px 3px; border-radius: 6px; }
+            QListWidget::item { padding: rows(spaces) 3px; border-radius: 6px; }
             QListWidget::item:selected { background: palette(alternate-base); color: palette(link); }
             QListWidget::item:focus { border: 1px solid palette(link); }
         )");

@@ -765,8 +765,7 @@ public:
         deskStyle(this, R"(
             QTreeWidget { background: palette(base); border: 1px solid palette(mid); padding: 5px; }
             QTreeWidget:focus { border-color: palette(bright-text); }
-            QTreeWidget::item { padding: 5px; }
-            QTreeWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+            rows(tasks)
             QLabel#recoveryTime { color: palette(link-visited); font-weight: 600; }
             QLabel#recoveryFacts { color: palette(light); }
         )");

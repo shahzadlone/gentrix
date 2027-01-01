@@ -85,6 +85,9 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
             self.assertEqual(json.loads(self.cli('address', pane))['space'], space)
 
     def test_actions_and_activity_focus_the_filtered_program_not_the_hidden_first_row(self):
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        path.write_text('schema=1\nappearance.density="Compact"\n')
         source = self.cli('open', '--', '/bin/cat')
         group = self.cli('space-new', 'Group')
         twins = [self.cli('open', '--space', group, '--', '/bin/cat') for _ in range(2)]

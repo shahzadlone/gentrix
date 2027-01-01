@@ -30,6 +30,19 @@ void refreshDeskStyle(QWidget *widget, const QPalette &palette)
     auto sheet = widget->property("deskStyle").toString();
     if (sheet.isEmpty())
         return;
+    if (sheet.contains("rows(")) {
+        // Dialogs inherit their owning desk's density. Customize has its own
+        // example, independent of the applied profile in the same window.
+        auto *owner = widget;
+        while (owner->parentWidget() && !owner->property("compactRows").isValid())
+            owner = owner->parentWidget();
+        const bool compact = owner->property("compactRows").toBool();
+        sheet.replace("rows(spaces)", compact ? "3px" : "7px");
+        sheet.replace("rows(tasks)", QStringLiteral(
+            "QTreeWidget::item { padding: %1px 5px; } "
+            "QTreeWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }")
+            .arg(compact ? 1 : 5));
+    }
     static const struct { const char *token; QPalette::ColorRole role; } roles[] = {
         {"palette(base)", QPalette::Base}, {"palette(window)", QPalette::Window},
         {"palette(window-text)", QPalette::WindowText}, {"palette(text)", QPalette::Text},

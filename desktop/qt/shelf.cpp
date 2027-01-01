@@ -67,8 +67,7 @@ public:
             QLineEdit, QComboBox, QTreeWidget { background: palette(base); border: 1px solid palette(mid);
                 padding: 6px; selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
             QLineEdit:focus, QComboBox:focus, QTreeWidget:focus { border-color: palette(bright-text); }
-            QTreeWidget::item { padding: 5px; }
-            QTreeWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+            rows(tasks)
             QHeaderView::section { background: palette(button); border: none; padding: 6px; }
             QPushButton#shelfRecover:enabled { background: palette(alternate-base); color: palette(link); }
             QPushButton#shelfEnd:enabled { color: palette(link-visited); }

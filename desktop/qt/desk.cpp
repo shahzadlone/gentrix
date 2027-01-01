@@ -1026,8 +1026,17 @@ public:
         scene->configure(look);
         const auto base = look["theme"].toString("Source");
         const auto colors = base == "Custom" ? look["custom"].toObject() : QJsonObject();
-        if (base == theme && colors == custom)
+        const bool compact = look["density"] == "Compact";
+        const bool resizeRows = compact != property("compactRows").toBool();
+        if (resizeRows) setProperty("compactRows", compact);
+        if (base == theme && colors == custom) {
+            if (resizeRows) {
+                for (auto *widget : findChildren<QWidget *>())
+                    if (widget->property("deskStyle").toString().contains("rows("))
+                        refreshDeskStyle(widget, palette());
+            }
             return false;
+        }
         theme = base;
         custom = colors;
         const bool adjusted = base == "Custom" && deskContrastAdjusted(look);
