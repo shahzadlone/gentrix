@@ -195,6 +195,11 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(mixed['node']['version'], report['nodeVersion'])
         self.assertEqual(report['nodeVersion'], report['clientVersion'])
         self.assertIsNone(mixed['keeper'])
+        impact = json.loads(self.cli('health', '--impact'))
+        self.assertIsNone(impact['temporary'])
+        exposed, = impact['tasks']
+        self.assertEqual(exposed['target'], initial['target'])
+        self.assertIsNone(exposed['ownerUnavailable'])
         self.assertNotIn('keeperVersion', report)
         self.assertNotIn('negotiation', report)
         self.assertNotIn('host.power', json.dumps(report))

@@ -52,6 +52,42 @@ class Events(LocalDesk):
     def events(self, *args):
         return json.loads(self.cli('events', *args))
 
+    def test_restart_impact_keeps_a_drained_terminal_until_its_leader_exits(self):
+        os.mkfifo(self.root / 'release')
+        fd = os.open(self.root / 'release', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, fd)
+        pane = self.cli('open', '--purpose', 'private-title', '--', '/usr/bin/python3', '-c', '''
+import os, select, signal
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+gate = os.open('release', os.O_RDONLY)
+os.write(1, b'private-output')
+os.closerange(0, 3)
+if select.select([gate], [], [], 20)[0]:
+    os._exit(9)
+''')
+        cut = self.events()
+        program, = cut['snapshot']['programs']
+        if not program['eof']:
+            page = self.events('--after', cut['resume'], '--wait', '3000')
+            program = page['events'][-1]['activity']['program']
+        self.assertEqual((program['exit'], program['eof']), (None, True))
+        target = program['target']
+        owner = target['instance']
+        args = ('health', '--impact', '--instance', owner['boot'], owner['keeper'])
+        before = self.status(pane)
+        raw = self.cli(*args)
+        for secret in ('private-', 'release', str(self.root), 'grants', 'pid'):
+            self.assertNotIn(secret, raw)
+        report = json.loads(raw)
+        self.assertEqual(report['instance'], owner)
+        self.assertEqual(report['sequence'], self.events()['snapshot']['cursor']['sequence'])
+        entry, = report['tasks']
+        self.assertEqual((entry['target'], entry['exit'], entry['eof']), (target, None, True))
+        self.assertEqual(self.status(pane), before)
+        os.write(fd, b'go')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 9)
+        self.assertEqual(json.loads(self.cli(*args))['tasks'], [])
+
     def test_controls_pin_one_terminal_and_observe_distinct_owners_without_requesting_grants(self):
         pane = self.cli('open', '--', '/bin/cat')
         peer = self.cli('open', '--', '/bin/cat')

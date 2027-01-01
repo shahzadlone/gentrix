@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 pub(super) mod export;
+mod impact;
 mod investigate;
 
 #[derive(Serialize, Deserialize)]
@@ -212,6 +213,7 @@ pub(super) fn show(client: &mut Client, args: &[String]) -> io::Result<()> {
     let redacted = match args {
         [] => false,
         [flag] if flag == "--redacted" => true,
+        [flag] if flag == "--impact" => return impact::show(client),
         [flag] if flag == "--components" => return print_private(&components(client, false)?),
         _ => return Err(invalid()),
     };

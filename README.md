@@ -491,6 +491,16 @@ To reopen a saved report without a desk, run `gentrix-qt --settings` and choose 
 
 The CLI can export the same reviewed report offline. Keep the redacted JSON from `gentrix health --redacted` unchanged, including its whitespace. Pass it on stdin to `gentrix diagnostics review DIRECTORY`. Check the returned path and byte count, then pass the same bytes to `gentrix diagnostics save DIRECTORY REVIEW` using the returned `review` value. A changed folder or report requires a new review. If the result is unknown, check the destination before trying again.
 
+### Before restarting a service
+
+**Data health → Runtime → Restart impact…** or `gentrix health --impact [--instance BOOT KEEPER]` checks the connected keeper without attaching to a terminal or restarting anything. Closing a window drops its connections. Restarting only the node disconnects clients but leaves the keeper in place. Check original receipts before repeating work. Replacing the keeper can interrupt jobs and loses volatile state.
+
+- `tasks` includes every layout record without **both** a confirmed leader exit and drained output, across all spaces, including parked tabs and panes hidden in a window. A child can keep writing after its leader exits. A drained terminal does not mean its leader exited. `programs` counts the full layout sample, including finished records.
+- `ownerUnavailable: true` records lost contact, not an exit. `null` means that service cannot report owner loss. `revision` and `sequence` identify the layout and event cut used for these rows.
+- `temporary` is a separate observation outside the layout. All published temporary records are listed, even if finished, because they disappear with the keeper. `null` means inventory unavailable, not an empty list. A missing status is not a completion.
+
+Filter by ID or placement state and press F5 to recheck. Keep the exact IDs private. The list excludes terminal contents and is not included in redacted diagnostics. An empty list is **not clearance to restart**: launches in progress, detached descendants, independent builds and unsaved files are not covered.
+
 ### If storage is blocked
 
 `gentrix storage` reports the node's last known storage fault (`access`, `locked`, `full`, `damaged`, `unavailable` or `null`). When the catalog or layout store cannot be trusted, the desktop shows a warning instead of creating a fresh shell. Live terminals still support `list`, `attach`, `capture`, input and resize under their existing permission rules. Saved launches, tab changes and durable receipt lookups are blocked. A missing reply after dispatch remains `Unknown`, not a failed launch.

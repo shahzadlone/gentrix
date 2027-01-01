@@ -231,6 +231,8 @@ static void whileAltHeld(QWidget *target, Qt::Key key)
 }
 
 #include "power_test.h"
+#include "restart_impact.h"
+#include "restart_impact_test.h"
 
 class LiveTest final : public QObject {
     Q_OBJECT
@@ -242,6 +244,7 @@ public:
 
 private slots:
     void powerReview() { powerTest(panes[1]); }
+    void restartImpact() { restartImpactTest(panes); }
 
     void nativePath()
     {
@@ -12779,6 +12782,18 @@ private slots:
         QCOMPARE(effect->toPlainText(), full);
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(health->grab().save(capture + ".gaps.png", "PNG"));
+        auto *impact = health->findChild<QPushButton *>("healthImpact");
+        QVERIFY(impact && impact->isVisible());
+        QTest::mouseClick(impact, Qt::LeftButton);
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "restartImpact");
+        auto *risks = QApplication::activeModalWidget();
+        auto *records = risks->findChild<QTreeWidget *>("impactRows");
+        QTRY_COMPARE(records->topLevelItemCount(), 1);
+        QCOMPARE(records->topLevelItem(0)->data(0, Qt::UserRole).toJsonObject(), pin.target);
+        QVERIFY(!risks->findChild<QPlainTextEdit *>("impactDetail")->toPlainText().contains("echo preserved"));
+        if (!capture.isEmpty()) QVERIFY(risks->grab().save(capture + ".impact-older.png", "PNG"));
+        QTest::keyClick(risks, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), health);
         QTest::keyClick(gaps, Qt::Key_Escape);
         QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
@@ -36079,6 +36094,22 @@ private slots:
         };
         if (observer) {
             const auto session = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+            const auto original = session["target"].toObject();
+            showRestartImpact(desk.get(), original["instance"].toObject());
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "restartImpact");
+            auto *risk = QApplication::activeModalWidget();
+            auto *inventory = risk->findChild<QTreeWidget *>("impactRows");
+            QTRY_COMPARE(inventory->topLevelItemCount(), 1);
+            auto *query = risk->findChild<QLineEdit *>("impactFilter");
+            query->setText(session["operation"].toString());
+            QTRY_VERIFY(inventory->currentItem() && !inventory->currentItem()->isHidden());
+            QCOMPARE(inventory->currentItem()->data(0, Qt::UserRole).toJsonObject(), original);
+            const auto details = risk->findChild<QPlainTextEdit *>("impactDetail")->toPlainText();
+            QVERIFY(details.contains(original["run"].toString()) && details.contains(session["operation"].toString()));
+            QVERIFY(!details.contains("Local repair") && !details.contains("echo retained"));
+            if (!capture.isEmpty()) QVERIFY(risk->grab().save(capture + ".impact-temporary.png", "PNG"));
+            QTest::keyClick(risk, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
             for (const auto key : {QString("operation"), QString("run")}) {
                 auto stale = session;
                 if (key == "operation")
@@ -36544,6 +36575,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "removeSplit"});
     }
+    if (!test.panes.isEmpty() && test.panes.first() == "--restart-impact")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "restartImpact"});
     if (test.panes.size() == 2 && test.panes.first() == "--power")
         return QTest::qExec(&test, QStringList{app.applicationName(), "powerReview"});
     if (test.panes.size() == 2 && test.panes.first() == "--build-gate")

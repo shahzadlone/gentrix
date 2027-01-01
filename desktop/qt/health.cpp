@@ -8,6 +8,7 @@
 #include "private_copy.h"
 #include "recovery.h"
 #include "resource_overview.h"
+#include "restart_impact.h"
 #include "saved_output.h"
 
 #include <QApplication>
@@ -519,6 +520,12 @@ public:
                                    "Capability gaps, uptime, transport and desktop details stay out of redacted diagnostics.");
         explain->setWordWrap(true);
         stack->addWidget(explain);
+        auto *impact = new QPushButton("Restart impact…");
+        impact->setObjectName("healthImpact");
+        impact->setAutoDefault(false);
+        impact->setAccessibleDescription("Inspect unfinished work across all spaces and temporary shells. Does not restart any service.");
+        activation.bind(impact, [this] { showRestartImpact(this, this->instance); });
+        stack->addWidget(impact, 0, Qt::AlignLeft);
         coverage->setObjectName("healthCoverage");
         coverage->setWordWrap(true);
         stack->addWidget(coverage);

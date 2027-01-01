@@ -999,6 +999,16 @@ class Layout(LocalDesk):
         # A live writer and size controller belong only to the new tab now.
         self.cli('park', tab['id'], '4', '--operation', OP)
         self.cli('park', fresh, '1', failure='Conflict')
+        impact = self.cli('health', '--impact')
+        self.assertNotIn('private-dra', impact)
+        self.assertNotIn(str(root), impact)
+        rows = {row['target']['pane']: row for row in json.loads(impact)['tasks']}
+        self.assertEqual(set(rows), {middle, last, shell})
+        for pane in (middle, last):
+            self.assertEqual((rows[pane]['state'], rows[pane]['tab'], rows[pane]['tabRevision']), ('parked', tab['id'], '5'))
+        self.assertEqual((rows[shell]['task'], rows[shell]['tab'], rows[shell]['space'], rows[shell]['state']),
+                         (address['task'], fresh, space, 'open'))
+        self.assertEqual(self.status(shell)['grants'], original['grants'])
         for pane in (middle, last):
             self.cli('send', pane, data=b'blocked', failure='Busy')
         os.write(fd, b'ft > proof; echo saved-$$\n')
@@ -1621,6 +1631,9 @@ while True: signal.pause()
             self.assertEqual(json.loads(self.cli('address', '--explain', key)), removed)
         recorded = next(t for t in json.loads(self.cli('resources'))['tasks'] if t['task'] == location['task'])
         self.assertEqual((recorded['state'], recorded['exit'], recorded['eof']), ('removed', 19, True))
+        impact = json.loads(self.cli('health', '--impact'))
+        self.assertEqual(impact['programs'], 3)
+        self.assertEqual({t['target']['pane'] for t in impact['tasks']}, {sibling, other})
         self.assertEqual((recorded['tab'], recorded['target']), (tab['id'], location['target']))
         pin = json.dumps(location['target'])
         owner = location['target']['instance']
@@ -1713,6 +1726,9 @@ with open('release') as gate:
             result = json.loads(self.cli('wait', pane, '3', '--exit'))
             self.assertEqual((result['exit'], result['eof']), (7, False))
             target = result['target']
+            impact = json.loads(self.cli('health', '--impact'))
+            leader = next(t for t in impact['tasks'] if t['target'] == target)
+            self.assertEqual((leader['exit'], leader['eof'], leader['ownerUnavailable']), (7, False, False))
             owner = target['instance']
             key = 'task:' + json.loads(self.cli('address', pane))['task']
             pin = ['--target', json.dumps(target), '--instance', owner['boot'], owner['keeper']]
@@ -1731,6 +1747,8 @@ with open('release') as gate:
             os.write(fd, b'done\n')
         self.assertEqual(json.loads(self.cli('wait', '--observe', key, '3', *pin)),
                          dict(until='drain', observed=True, target=target, exit=7, eof=True))
+        remaining, = json.loads(self.cli('health', '--impact'))['tasks']
+        self.assertEqual(remaining['target']['pane'], shell)
         self.assertEqual(self.cli('capture', pane), 'final bytes')
         self.assertEqual(self.tabs(), [tab])
         self.cli('wait-close', '--pane', pane, '0', failure='timed out')
