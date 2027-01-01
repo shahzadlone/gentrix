@@ -132,7 +132,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix processes [QUERY] [--instance BOOT KEEPER] | evidence task:ID [--target JSON]\n\
   gentrix search-blocked SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix search-branches [--branch TEXT] [--space ID] [--layout REV] [--instance BOOT KEEPER]\n\
-  gentrix search-output [--space ID] [--state open|parked|ended] [--recent 1..64] [--layout REV] [--instance BOOT KEEPER]\n\
+  gentrix search-output [--space ID] [--state open|parked|ended] [--recent 1..64|--command] [--layout REV] [--instance BOOT KEEPER]\n\
+  gentrix command-at PANE FRAME --target JSON --instance BOOT KEEPER  (one private marked command)\n\
       literal case-sensitive text on stdin, no newline; returns positions without text\n\
   gentrix tabs [--instance BOOT KEEPER] | parked [--instance BOOT KEEPER] | saved [--instance BOOT KEEPER]\n\
   gentrix storage [--explain] [--instance BOOT KEEPER] | journal [--instance BOOT KEEPER]\n\
@@ -543,6 +544,7 @@ fn run() -> io::Result<()> {
             | "browse"
             | "search"
             | "search-output"
+            | "command-at"
             | "search-blocked"
             | "search-branches"
             | "address"
@@ -1320,28 +1322,42 @@ fn run() -> io::Result<()> {
                 ("wait-output", [seconds, args @ ..]) => {
                     output::wait(&mut client, target, seconds, args)?
                 }
+                ("command-at", [frame, flag, json]) if flag == "--target" && expected.is_some() => {
+                    if serde_json::from_str::<Target>(json)? != target {
+                        return print_outcome(Outcome::Refused(Refusal::Stale));
+                    }
+                    let frame = Revision(frame.parse().map_err(|_| invalid())?);
+                    match client.marked(target, Some(frame), MarkedScope::Command, false)? {
+                        Ok(cut) => {
+                            #[derive(serde::Serialize)]
+                            struct Command {
+                                target: Target,
+                                frame: Revision,
+                                command: String,
+                            }
+                            print_private(&Command {
+                                target,
+                                frame,
+                                command: cut.into_text(),
+                            })?;
+                        }
+                        Err(reason) => print_outcome(Outcome::Refused(reason))?,
+                    }
+                }
                 ("capture", [option]) => {
                     let scope = match option.as_str() {
                         "--command" => MarkedScope::Command,
                         "--output" => MarkedScope::Output,
                         _ => return Err(invalid()),
                     };
-                    let rows = client
+                    let cut = client
                         .marked(target, None, scope, false)?
                         .map_err(|reason| {
                             io::Error::other(format!(
                                 "Marked display range unavailable: {reason:?}"
                             ))
                         })?;
-                    let mut out = io::stdout().lock();
-                    let mut newline = false;
-                    for row in rows {
-                        if newline {
-                            out.write_all(b"\n")?;
-                        }
-                        out.write_all(row.text.as_bytes())?;
-                        newline = !row.wrapped;
-                    }
+                    io::stdout().lock().write_all(cut.into_text().as_bytes())?;
                 }
                 ("capture", []) => {
                     let snapshot = client.snapshot(target, None)?.ok_or_else(invalid)?;

@@ -18243,6 +18243,95 @@ private slots:
         QTest::keyClick(dialog, Qt::Key_Escape);
     }
 
+    void commandSearch()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(search->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        QTRY_VERIFY(origin->toPlainText().contains("draft"));
+        search->click();
+        auto *parent = modal();
+        auto *open = parent->findChild<QPushButton *>("searchOutput");
+        QTRY_VERIFY(open->isEnabled());
+        open->click();
+        auto *dialog = modal();
+        QVERIFY(dialog && dialog != parent);
+        auto *source = dialog->findChild<QComboBox *>("outputSource");
+        auto *recent = dialog->findChild<QCheckBox *>("outputRecent");
+        auto *query = dialog->findChild<QLineEdit *>("outputQuery");
+        auto *scan = dialog->findChild<QPushButton *>("outputScan");
+        auto *rows = dialog->findChild<QTreeWidget *>("outputMatches");
+        auto *read = dialog->findChild<QPushButton *>("outputRead");
+        auto *jump = dialog->findChild<QPushButton *>("outputJump");
+        auto *status = dialog->findChild<QLabel *>("outputCoverage");
+        recent->click();
+        query->setText("draft-only");
+        scan->click();
+        source->setCurrentText("Last marked command");
+        QVERIFY(!recent->isVisible() && !jump->isEnabled() && scan->isEnabled());
+        scan->click();
+        QTRY_VERIFY(status->text().contains("0 matched · 1 of 2 scanned"));
+        QVERIFY(status->text().contains("1 without a complete mark") && !read->isEnabled());
+        query->setText("ABcd");
+        query->setFocus();
+        QTest::keyPress(query, Qt::Key_Return);
+        source->setCurrentIndex(0);
+        QVERIFY(recent->isChecked() && recent->isVisible());
+        source->setCurrentIndex(1);
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(status->text().contains("Choose Scan") && !read->isEnabled());
+        QTest::keyClick(query, Qt::Key_Return);
+        QTRY_VERIFY(read->isEnabled() && jump->isEnabled());
+        QCOMPARE(rows->currentItem()->text(3), "Last command");
+        QVERIFY(dialog->findChild<QLabel *>("outputMatchDetails")->text().contains(panes[2]));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".command-search.png", "PNG"));
+        rows->setFocus();
+        QTest::keyClick(rows, Qt::Key_Return);
+        auto *preview = modal();
+        QVERIFY(preview && preview->objectName() == "commandMatch");
+        auto *text = preview->findChild<QPlainTextEdit *>("commandText");
+        QTRY_COMPARE(text->textCursor().selectedText(), QString("ABcd"));
+        QVERIFY(text->isReadOnly());
+        QCOMPARE(text->toPlainText(), QString("01234567ABcd\n"));
+        if (!capture.isEmpty()) QVERIFY(preview->grab().save(capture + ".command-read.png", "PNG"));
+        QTest::keyClick(preview, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        QFile advance("advance");
+        QVERIFY(advance.open(QIODevice::WriteOnly));
+        advance.close();
+        QProcess client;
+        client.start(QCoreApplication::applicationDirPath() + "/gentrix", {"wait-output", panes[2], "3", "--screen", "later"});
+        QVERIFY(client.waitForFinished(4000) && !client.exitCode());
+        read->click();
+        preview = modal();
+        QVERIFY(preview && preview->objectName() == "commandMatch");
+        QTRY_VERIFY(preview->findChild<QLabel *>("commandStatus")->text().contains("frame changed"));
+        QVERIFY(preview->findChild<QPlainTextEdit *>("commandText")->toPlainText().isEmpty());
+        QTest::keyClick(preview, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        QTest::mousePress(jump, Qt::LeftButton);
+        source->setCurrentIndex(0);
+        QTest::mouseRelease(jump, Qt::LeftButton);
+        QVERIFY(modal() == dialog && !jump->isEnabled() && !read->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), parent);
+        QVERIFY(parent->findChild<QLineEdit *>("searchQuery")->text().isEmpty());
+        QTest::keyClick(parent, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void outputSearch()
     {
         auto desk = makeDesk({}, false);
@@ -25312,6 +25401,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "buildResources"});
     if (test.panes.size() == 6 && test.panes.first() == "--resource-overview")
         return QTest::qExec(&test, QStringList{app.applicationName(), "memoryEvidence", "pressureEpisodes", "resourceComparison"});
+    if (test.panes.size() == 3 && test.panes.first() == "--command-search")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "commandSearch"});
     if (test.panes.size() == 4 && test.panes.first() == "--output-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "outputSearch"});
     if (test.panes.size() == 5 && test.panes.first() == "--prefix-search")

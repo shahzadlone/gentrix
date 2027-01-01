@@ -89,8 +89,8 @@ fn load(
         socket.set_nonblocking(false)?;
         socket.set_write_timeout(Some(Duration::from_secs(5)))?;
         match client.marked(target, Some(frame), scope, styled)? {
-            Ok(rows) => {
-                let mut body = serde_json::to_vec(&rows)?;
+            Ok(cut) => {
+                let mut body = serde_json::to_vec(&cut.rows)?;
                 body.push(b'+');
                 return socket.write_all(&body);
             }

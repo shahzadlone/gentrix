@@ -3172,6 +3172,29 @@ input()
         self.assertEqual(ui.returncode, 0, tail)
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_command_search_keeps_private_matches_separate_from_terminal_output(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        group = self.cli('space-new', 'Group')
+        pane = self.cli('open', '--space', group, '--grid', '12x6', '--', '/usr/bin/python3', '-c', r'''
+import os, time, tty
+tty.setraw(0)
+os.write(1, b'\x1b]133;A\x07$ \x1b]133;B\x0701234567ABcd\r\n\x1b]133;C\x07output-only\r\n'
+            b'\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07draft-only')
+while not os.path.exists('advance'): time.sleep(.01)
+os.write(1, b'\r\n\x1b]133;C\x07later\r\n\x1b]133;D;0\x07')
+os.read(0, 1)
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'draft-only')
+        before = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--command-search', origin, pane], env=env, cwd=self.root, timeout=25, check=True)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertEqual(before['grants'], self.status(pane)['grants'])
+        self.assertEqual(self.cli('capture', pane, '--command'), 'draft-only')
+
     def test_output_search_reads_only_on_request_and_drops_the_private_query(self):
         origin = self.cli('open', '--', '/bin/sh', '-i')
         group = self.cli('space-new', 'Group')

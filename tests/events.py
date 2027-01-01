@@ -353,6 +353,63 @@ os.write(1, b'closed')
             self.assertEqual((page['target'], page['historyRows'], page['existing']), (target, 1, True))
         self.cli('wait-output', pane, '0', '--screen', '--target', '--physical', failure='end of output')
 
+    def test_command_search_never_falls_back_to_a_screen_or_later_frame(self):
+        group = self.cli('space-new', 'Marked')
+        pane = self.cli('open', '--space', group, '--grid', '12x5', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, ('\x1b]133;A\x07$ \x1b]133;B\x0701234567ABcd 𝄞needle\r\n'
+             '\x1b]133;C;cmdline_url=metadata\x07result-only\r\n\x1b]133;D;0\x07'
+             '\x1b]133;A\x07$ \x1b]133;B\x07draft').encode())
+assert os.read(0, 1) == b'1'
+os.write(1, b'\r\n\x1b]133;C\x07unfinished')
+assert os.read(0, 1) == b'2'
+os.write(1, b'\x1b]133;D;0\x07\x1b[?1049h\x1b[Halt-only')
+os.read(0, 1)
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'draft')
+        unmarked = self.cli('open', '--', '/bin/sh', '-c', 'printf "ABcd 𝄞needle"; exec cat')
+        self.cli('wait-output', unmarked, '3', '--screen', 'needle')
+        before = self.status(pane)
+        target = before['target']
+        owner = target['instance']
+        pin = ['--instance', owner['boot'], owner['keeper']]
+        def scan(text, *args):
+            raw = self.cli('search-output', '--command', *args, *pin, data=text.encode())
+            for word in ('needle', 'draft', 'result-only', 'metadata'):
+                self.assertNotIn(word, raw)
+            return json.loads(raw)
+        all_ = scan('ABcd')
+        self.assertEqual((all_['eligible'], all_['scanned'], all_['missingCommands'], all_['unsupportedCommands']), (2, 1, 1, 0))
+        hit, = all_['results']
+        self.assertEqual(hit['target'], target)
+        self.assertEqual((hit['commandStart'], hit['commandEnd'], hit['frame']), (8, 12, before['frame']))
+        self.assertNotIn('start', hit)
+        for word in ('draft', 'result-only', 'metadata', 'Needle', 'needle$'):
+            self.assertFalse(scan(word)['results'])
+        self.assertEqual(scan('needle', '--space', group)['results'][0]['commandStart'], 15)
+        read = ['command-at', pane, hit['frame'], '--target', json.dumps(target), *pin]
+        self.assertEqual(json.loads(self.cli(*read)), dict(target=target, frame=hit['frame'], command='01234567ABcd 𝄞needle\n'))
+        self.cli('command-at', unmarked, *read[2:], failure='Stale')
+        self.cli(*read[:-1], 'f' * 32, failure='Stale')
+        self.cli(*read[:-3], failure='Gentrix')
+        for flags in [('--command', '--recent', '1'), ('--recent', '1', '--command'), ('--command', '--command')]:
+            self.cli('search-output', *flags, data=b'ABcd', failure='Gentrix')
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+        self.cli('send', pane, data=b'1')
+        self.cli('wait-output', pane, '3', '--screen', 'unfinished')
+        self.assertEqual(json.loads(self.cli(*read, failure='Gap')), {'refused': 'gap'})
+        incomplete = scan('draft', '--space', group)
+        self.assertEqual((incomplete['scanned'], incomplete['missingCommands'], incomplete['results']), (0, 1, []))
+        self.cli('send', pane, data=b'2')
+        self.cli('wait-output', pane, '3', '--screen', 'alt-only')
+        alt = scan('alt-only', '--space', group)
+        self.assertEqual((alt['scanned'], alt['unsupportedCommands'], alt['results']), (0, 1, []))
+        self.cli('park', hit['tab'], hit['tabRevision'], 'unlimited')
+        self.assertEqual(scan('draft', '--state', 'parked')['eligible'], 1)
+        self.assertEqual(scan('draft', '--state', 'open')['eligible'], 1)
+        self.cli('search-output', '--command', '--layout', all_['revision'], data=b'x', failure='Stale')
+
     def test_output_search_limits_disclosure_and_binds_physical_offsets(self):
         group = self.cli('space-new', 'Group')
         pane = self.cli('open', '--space', group, '--grid', '12x3', '--', '/usr/bin/python3', '-c', r'''

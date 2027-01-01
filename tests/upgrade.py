@@ -177,6 +177,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(legacy['status']['target'], initial['target'])
         self.assertNotIn('sample', legacy)
         self.cli('capture', pane, '--command', failure='Unsupported')
+        self.assertEqual(json.loads(self.cli('search-output', '--command', data=b'preserved', failure='Unsupported')),
+                         {'refused': 'unsupported'})
         for method in ('terminal.maintain', 'pane.transfer', 'shell.directory', 'shell.split_directory', 'shell.first_slot',
                        'run.stop', 'pane.close', 'run.emergency', 'pane.retention', 'viewport.release', 'pane.arrange_history'):
             with socket.socket(socket.AF_UNIX) as sock:

@@ -7,6 +7,32 @@ use gentrix_protocol::*;
 pub use grid::Grid;
 use std::io;
 
+/// A single complete OSC 133 range from one presentation. Positions in
+/// this text are not screen coordinates: the prompt may share its row.
+pub struct MarkedCut {
+    pub frame: Revision,
+    pub rows: Vec<HistoryRow>,
+}
+
+impl MarkedCut {
+    pub fn into_text(self) -> String {
+        let mut rows = self.rows.into_iter();
+        let Some(first) = rows.next() else {
+            return String::new();
+        };
+        let mut text = first.text;
+        let mut wrapped = first.wrapped;
+        for row in rows {
+            if !wrapped {
+                text.push('\n');
+            }
+            text.push_str(&row.text);
+            wrapped = row.wrapped;
+        }
+        text
+    }
+}
+
 pub struct Client {
     peer: Peer,
 }
@@ -199,7 +225,7 @@ impl Client {
         frame: Option<Revision>,
         scope: MarkedScope,
         styled: bool,
-    ) -> io::Result<Result<Vec<HistoryRow>, Refusal>> {
+    ) -> io::Result<Result<MarkedCut, Refusal>> {
         match self.request(Action::Marked {
             target,
             frame,
@@ -226,7 +252,7 @@ impl Client {
                 })
                 && rows.iter().map(|row| row.text.len()).sum::<usize>() <= 64 * 1024 =>
             {
-                Ok(Ok(rows))
+                Ok(Ok(MarkedCut { frame: cut, rows }))
             }
             _ => Err(unexpected()),
         }

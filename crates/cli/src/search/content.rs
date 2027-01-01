@@ -9,6 +9,7 @@ struct Scope {
     state: Option<State>,
     revision: Option<Revision>,
     recent: u32,
+    command: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
@@ -22,7 +23,15 @@ enum State {
 impl Scope {
     fn parse(mut args: &[String]) -> io::Result<Self> {
         let mut scope = Self::default();
-        while let [flag, value, rest @ ..] = args {
+        while !args.is_empty() {
+            if args[0] == "--command" && !scope.command && scope.recent == 0 {
+                scope.command = true;
+                args = &args[1..];
+                continue;
+            }
+            let [flag, value, rest @ ..] = args else {
+                return Err(invalid());
+            };
             match flag.as_str() {
                 "--space" if scope.space.is_none() => {
                     scope.space = Some(value.parse().map_err(io::Error::other)?)
@@ -42,7 +51,7 @@ impl Scope {
                     }
                     scope.revision = Some(Revision(n));
                 }
-                "--recent" if scope.recent == 0 => {
+                "--recent" if !scope.command && scope.recent == 0 => {
                     scope.recent = value.parse().map_err(|_| invalid())?;
                     if !(1..=64).contains(&scope.recent) {
                         return Err(io::Error::other("Expected 1..64 recent rows"));
@@ -51,9 +60,6 @@ impl Scope {
                 _ => return Err(invalid()),
             }
             args = rest;
-        }
-        if !args.is_empty() {
-            return Err(invalid());
         }
         Ok(scope)
     }
@@ -75,11 +81,37 @@ struct Hit {
     tab_revision: Revision,
     state: State,
     frame: Revision,
-    alternate: bool,
-    history_rows: usize,
-    history_gap: Option<bool>,
-    start: Point,
-    end: Point,
+    #[serde(flatten)]
+    position: Position,
+}
+
+#[derive(Serialize)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+enum Position {
+    Output {
+        alternate: bool,
+        history_rows: usize,
+        history_gap: Option<bool>,
+        start: Point,
+        end: Point,
+    },
+    Command {
+        command_start: usize,
+        command_end: usize,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+enum Coverage {
+    Output {
+        history_gaps: usize,
+        alternate_screens: usize,
+    },
+    Command {
+        missing_commands: usize,
+        unsupported_commands: usize,
+    },
 }
 
 #[derive(Serialize)]
@@ -91,8 +123,8 @@ struct Report {
     scanned: usize,
     unavailable: usize,
     limited: bool,
-    history_gaps: usize,
-    alternate_screens: usize,
+    #[serde(flatten)]
+    coverage: Coverage,
     results: Vec<Hit>,
 }
 
@@ -168,12 +200,20 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
     {
         return print_outcome(Outcome::Refused(Refusal::Missing));
     }
-    // Negotiate only mapped rows on the viewport connection. No images,
-    // guest titles, input or size control. History stays on the first peer.
-    let mut view = Client::text_view()?;
-    if view.instance() != layout.instance {
-        return print_outcome(Outcome::Refused(Refusal::Stale));
-    }
+    // Command search never requests a viewport. In particular, a missing
+    // mark cannot silently expand the read to an unfinished input line.
+    let mut view = if scope.command {
+        if !client.supports("pane.marked") {
+            return print_outcome(Outcome::Refused(Refusal::Unsupported));
+        }
+        None
+    } else {
+        let view = Client::text_view()?;
+        if view.instance() != layout.instance {
+            return print_outcome(Outcome::Refused(Refusal::Stale));
+        }
+        Some(view)
+    };
     let tasks: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b.task)).collect();
     let mut report = Report {
         instance: layout.instance,
@@ -182,8 +222,17 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
         scanned: 0,
         unavailable: 0,
         limited: false,
-        history_gaps: 0,
-        alternate_screens: 0,
+        coverage: if scope.command {
+            Coverage::Command {
+                missing_commands: 0,
+                unsupported_commands: 0,
+            }
+        } else {
+            Coverage::Output {
+                history_gaps: 0,
+                alternate_screens: 0,
+            }
+        },
         results: Vec::new(),
     };
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -205,23 +254,76 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
                 report.limited = true;
                 continue;
             }
-            let Some(grid) = view.viewport(target, None)? else {
-                return Err(invalid());
-            };
-            let (history, gap) = match output::recent(client, &grid, scope.recent) {
-                Ok(result) => result,
-                Err(Refusal::Gap | Refusal::Busy | Refusal::Exhausted) => {
-                    // A changed cut cannot prove absence. Never splice its
-                    // old screen onto the new history or rescan it silently.
-                    report.unavailable += 1;
-                    continue;
+            let observed = match &mut report.coverage {
+                Coverage::Command {
+                    missing_commands,
+                    unsupported_commands,
+                } => {
+                    let cut = match client.marked(target, None, MarkedScope::Command, false)? {
+                        Ok(cut) => cut,
+                        Err(Refusal::Missing) => {
+                            *missing_commands += 1;
+                            continue;
+                        }
+                        Err(Refusal::Unsupported) => {
+                            *unsupported_commands += 1;
+                            continue;
+                        }
+                        Err(
+                            Refusal::Gap | Refusal::Busy | Refusal::Exhausted | Refusal::Offline,
+                        ) => {
+                            report.unavailable += 1;
+                            continue;
+                        }
+                        Err(reason) => return print_outcome(Outcome::Refused(reason)),
+                    };
+                    let frame = cut.frame;
+                    let text = zeroize::Zeroizing::new(cut.into_text());
+                    text.find(query).map(|at| {
+                        let command_start = text[..at].encode_utf16().count();
+                        let command_end = command_start + query.encode_utf16().count();
+                        (
+                            frame,
+                            Position::Command {
+                                command_start,
+                                command_end,
+                            },
+                        )
+                    })
                 }
-                Err(reason) => return print_outcome(Outcome::Refused(reason)),
+                Coverage::Output {
+                    history_gaps,
+                    alternate_screens,
+                } => {
+                    let Some(grid) = view.as_mut().unwrap().viewport(target, None)? else {
+                        return Err(invalid());
+                    };
+                    let (history, gap) = match output::recent(client, &grid, scope.recent) {
+                        Ok(result) => result,
+                        Err(Refusal::Gap | Refusal::Busy | Refusal::Exhausted) => {
+                            report.unavailable += 1;
+                            continue;
+                        }
+                        Err(reason) => return print_outcome(Outcome::Refused(reason)),
+                    };
+                    *history_gaps += usize::from(gap == Some(true));
+                    *alternate_screens += usize::from(grid.modes.alternate);
+                    first(&grid, &history, query).map(|(start, end)| {
+                        (
+                            grid.frame,
+                            Position::Output {
+                                alternate: grid.modes.alternate,
+                                history_rows: history.len(),
+                                history_gap: gap,
+                                start,
+                                end,
+                            },
+                        )
+                    })
+                }
             };
             report.scanned += 1;
-            report.history_gaps += usize::from(gap == Some(true));
-            report.alternate_screens += usize::from(grid.modes.alternate);
-            if let Some((start, end)) = first(&grid, &history, query) {
+            if let Some((frame, position)) = observed {
                 report.results.push(Hit {
                     task: *tasks.get(&target.run).ok_or_else(invalid)?,
                     target,
@@ -229,12 +331,8 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
                     tab: tab.id,
                     tab_revision: tab.revision,
                     state,
-                    frame: grid.frame,
-                    alternate: grid.modes.alternate,
-                    history_rows: history.len(),
-                    history_gap: gap,
-                    start,
-                    end,
+                    frame,
+                    position,
                 });
             }
         }
