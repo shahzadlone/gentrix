@@ -11,7 +11,7 @@
 #include "recovery.h"
 #include "saved_output.h"
 #include "keys.h"
-#include "list_activation.h"
+#include "visible_choice.h"
 #include "memory_strip.h"
 #include "visible_message.h"
 #include <QApplication>
@@ -789,10 +789,6 @@ public:
         installListKeys(query, rows, keys, ListEntry::FirstIfEmpty);
         query->installEventFilter(this);
         rows->installEventFilter(this);
-        rows->viewport()->installEventFilter(this);
-        connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
-            if (offscreen()) activation.cancel();
-        });
         connect(query, &QLineEdit::textChanged, this, [this] {
             blurredRange.reset();
             filterRows();
@@ -927,20 +923,9 @@ private:
         });
     }
 
-    bool offscreen() const
-    {
-        const auto *item = rows->currentItem();
-        if (!item || !item->isSelected() || item->isHidden()) return false;
-        const auto rect = rows->visualItemRect(item);
-        return rect.isEmpty() || !rows->viewport()->rect().contains(rect.center());
-    }
-
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (object != query && object != rows) {
-            if (event->type() == QEvent::Resize && offscreen()) activation.cancel();
-            return false;
-        }
+        if (object != query && object != rows) return false;
         // A click on Jump or Down into results can clear the line edit's
         // selection before the visit is accepted. Keep its direction too.
         if (object == query) {
@@ -951,9 +936,7 @@ private:
             // A return ticket can deliberately put the reading anchor far
             // from the selected row. Reveal it without committing that key.
             if (event->type() == QEvent::KeyPress && !static_cast<QKeyEvent *>(event)->isAutoRepeat() &&
-                go->isEnabled() && offscreen()) {
-                activation.cancel();
-                rows->scrollToItem(rows->currentItem(), QAbstractItemView::PositionAtCenter);
+                go->isEnabled() && choice.reveal()) {
                 guide->setText("Selection shown · Check the preview and press Enter again to jump.");
                 announce(guide, guide->text());
             }
@@ -1530,6 +1513,7 @@ private:
     QAction *taskAddress, *paneId, *exactTarget, *tabId;
     bool addressOffered = false;
     ListActivation activation{this, rows, go};
+    VisibleChoice choice{rows, activation};
     ViewerPicker *viewers = new ViewerPicker(this, activation);
     QHash<QString, QJsonObject> tabs;
     Ticket current;

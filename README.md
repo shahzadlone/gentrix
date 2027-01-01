@@ -562,7 +562,9 @@ When a task prefix matches several tasks, Search waits for you to type more digi
 
 In Search and **Actions and settings**, Enter opens the selected result on release. Changing the query, selection or filter, refreshing process matches, leaving the control or starting text composition cancels a held Enter. A setting that arrives while Enter is held won’t open on that release. Check the preview and press Enter again.
 
-Search remembers the selected destination separately from the rows you were reading. If the selection is offscreen, Enter shows it first. Check the preview and press Enter again to jump. Scrolling the selection out of view cancels a held Enter, even if you scroll back. Down from the query brings the choice into view and focuses the list. A screen reader can inspect the first cell for its filtered position, space and full destination IDs. **All tabs** describes the group separately from the matching pane. A lost choice is announced without its name or ID.
+If the selection is offscreen in either list, Enter shows it first. Check the preview and press Enter again. In **Actions and settings**, this also applies to **Open**, **Edit shortcut** and **Explain** (F1). Scrolling the list vertically cancels a held Enter, even if you scroll back. Down from the query brings the choice into view and focuses the list.
+
+Search remembers the selected destination separately from the rows you were reading. A screen reader can inspect the first cell for its filtered position, space and full destination IDs. **All tabs** describes the group separately from the matching pane. A lost choice is announced without its name or ID.
 
 **View in new window** opens a separate read-only terminal for the selected task or process result. It checks the original task, occupant and tab revision before showing output. A parked, ended or changed destination cannot be opened from an old preview. Neither input nor size control is requested. Closing either window leaves the other window and the job running.
 

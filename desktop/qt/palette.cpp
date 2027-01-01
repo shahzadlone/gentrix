@@ -1,7 +1,8 @@
 #include "palette.h"
 #include "fetch.h"
 #include "keys.h"
-#include "list_activation.h"
+#include "announce.h"
+#include "visible_choice.h"
 
 #include <QAction>
 #include <QDialog>
@@ -83,7 +84,7 @@ private:
 
 class Palette final : public QDialog {
 public:
-   Palette(QDialog *search, const QJsonObject &keys, const QString &context, QList<DeskCommand> commands,
+    Palette(QDialog *search, const QJsonObject &keys, const QString &context, QList<DeskCommand> commands,
             QStringList &recent, SettingsRoute settings, ExplainRoute explain)
         : QDialog(search), recent(recent), settings(std::move(settings)), explain(std::move(explain))
     {
@@ -118,7 +119,6 @@ public:
         detail->setWordWrap(true);
         box->addWidget(detail);
         auto *footer = new QHBoxLayout;
-        auto *note = new QLabel;
         note->setWordWrap(true);
         note->setObjectName("paletteStatus");
         footer->addWidget(note, 1);
@@ -138,7 +138,7 @@ public:
         connect(rows, &QTreeWidget::currentItemChanged, this, &Palette::describe);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Palette::describe);
         activation.bind(inspect, [this] {
-            if (const auto *row = current())
+            if (const auto *row = reviewed())
                 this->explain(this, row->command, row->setting);
         });
         rows->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -158,11 +158,11 @@ public:
             menu->popup(rows->viewport()->mapToGlobal(point));
         });
         activation.bind(edit, [this] {
-            if (auto *row = current(); row && row->command.bindable && this->settings)
+            if (auto *row = reviewed(); row && row->command.bindable && this->settings)
                 this->settings(this, {}, row->command.id);
         });
         activation.bind(go, [this, search] {
-            auto *row = current();
+            auto *row = reviewed();
             if (!row || !row->command.available)
                 return;
             const auto &command = row->command;
@@ -186,13 +186,13 @@ public:
         query->setFocus();
         open();
         if (!this->settings) {
-            note->setText("Read-only desk · Settings unavailable");
+            status("Read-only desk · Settings unavailable");
             return;
         }
-        note->setText("Reading setting names…");
-        fetch(this, {"config", "keys"}, [this, note](const QJsonObject &data) {
+        status("Reading setting names…");
+        fetch(this, {"config", "keys"}, [this](const QJsonObject &data) {
             if (!data["keys"].isArray()) {
-                note->setText("Setting names unavailable · Open Settings to check the profile");
+                status("Setting names unavailable · Open Settings to check the profile");
                 return;
             }
             auto *selected = current();
@@ -203,14 +203,18 @@ public:
             }
             // A late catalog lookup must not redirect an existing choice.
             filter(selected, cleared);
-            note->setText(data["warning"].toBool() ? "Last approved profile · Check Settings" : "Release Enter to open · Esc returns to Search");
+            status(data["warning"].toBool() ? "Last approved profile · Check Settings" : "Release Enter to open · Esc returns to Search");
         });
     }
 
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (activation.filter(object, event)) return true;
+        if (activation.filter(object, event)) {
+            if (event->type() == QEvent::KeyPress && !static_cast<QKeyEvent *>(event)->isAutoRepeat() && go->isEnabled())
+                reviewed(); // Reveal on press, never dispatch on the matching release.
+            return true;
+        }
         if (activation.composing() || (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride))
             return false;
         const auto &key = *static_cast<QKeyEvent *>(event);
@@ -218,6 +222,20 @@ private:
         event->accept();
         if (event->type() == QEvent::KeyPress && !key.isAutoRepeat()) inspect->click();
         return true;
+    }
+
+    void status(const QString &message)
+    {
+        guidance = message;
+        note->setText(message);
+    }
+
+    const Choice *reviewed()
+    {
+        if (!choice.reveal()) return current();
+        note->setText("Selection shown · Check the preview and repeat the action.");
+        announce(note, note->text());
+        return nullptr;
     }
 
     Choice *current() const
@@ -245,6 +263,7 @@ private:
     void describe()
     {
         activation.cancel();
+        note->setText(guidance);
         const auto *row = current();
         const bool canOpen = row && row->command.available;
         const bool canEdit = settings && row && row->command.bindable;
@@ -263,9 +282,12 @@ private:
     QLineEdit *query = new QLineEdit;
     QTreeWidget *rows = new QTreeWidget;
     QLabel *detail = new QLabel;
+    QLabel *note = new QLabel;
+    QString guidance;
     QPushButton *inspect = new QPushButton("Explain…");
     QPushButton *edit = new QPushButton("Edit shortcut…"), *go = new QPushButton("Open");
     ListActivation activation{this, rows, go};
+    VisibleChoice choice{rows, activation};
 };
 } // namespace
 
