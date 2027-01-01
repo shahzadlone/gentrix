@@ -1,4 +1,5 @@
 #include "method_scope.h"
+#include "arrange.h"
 #include "list_activation.h"
 #include "palette.h"
 
@@ -142,19 +143,21 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 "No undo. Retained output remains read-only for the life of the keeper."};
     if (id == "pane.rotate")
         return {tab + " · Shared layout", {"pane.arrange", "pane.arrange_history"}, "rearranged on commit. The event does not contain the previous layout.",
-                "Review shared Undo or Redo on this tab if available. A later edit may replace that history."};
+                "Review shared Undo or Redo on this tab if available. A later edit may replace that history.", "pane.arrange"};
     if (id == "pane.transfer")
         return {pane + " · Destination tab pending", {"pane.transfer"}, "transferred for each tab under one operation. The same job continues.",
                 "Reposition with a new review. A retired tab ID cannot be reused.", "pane.transfer"};
     if (id.startsWith("split.")) {
-        QStringList choices{"pane.transfer"};
+        QStringList choices{"pane.transfer", "pane.split"};
         if (scope.project.isEmpty())
-            choices << "pane.split" << "shell.split_directory" << "shell.managed" << "run.managed";
+            choices << "shell.split_directory" << "shell.managed" << "run.managed";
         else
             choices << "project.open";
-        return {"Anchor: " + pane + (scope.project.isEmpty() ? QString() : " · Project " + scope.project), choices,
+        const bool window = id == "split.window";
+        const auto edge = window ? QString("Float here · Check the shared dock side in Split") : "Incoming side: " + splitSide(id);
+        return {"Anchor: " + pane + (scope.project.isEmpty() ? QString() : " · Project " + scope.project) + "\n" + edge, choices,
                 "opened for a new shell, or transferred for both tabs when moving an existing pane. The source is chosen in review.",
-                launch + " Moving back needs another review; retired tabs cannot be restored."};
+                launch + " Moving back needs another review; retired tabs cannot be restored.", window ? "" : "pane.split"};
     }
     if (id.startsWith("pane.")) {
         const bool all = id == "pane.restoreAll" || id == "pane.minimizeAll" || id == "pane.equalize" || id == "pane.undoSizes";
@@ -249,9 +252,23 @@ private:
             QString text = "Target: " + route.target + "\n\nEvent: " + route.event + "\nUndo: " + route.undo;
             if (!route.example.isEmpty()) {
                 const auto sample = data["examples"].toObject()[route.example].toObject();
-                example = sample["command"].toString();
+                auto boundary = sample["boundary"].toString();
+                if (route.example == "pane.split") {
+                    // Discovery's example is always right. Use the chosen
+                    // physical edge, never a label or shell substitution.
+                    const auto request = sample["request"].toObject();
+                    const auto tab = request["scope"].toObject()["tab"].toObject();
+                    const auto preview = request["preview"].toObject();
+                    if (request["capability"] == "pane.split" && request["version"] == 1 && tab["instance"] == scope.instance &&
+                        tab["id"] == ticket.tab && preview["revision"] == ticket.revision && preview["kind"] == "split" &&
+                        preview["anchor"] == ticket.pane()) {
+                        example = "gentrix split-review " + ticket.tab + " " + ticket.revision + " " + ticket.pane() + " " +
+                            splitSide(id) + " --instance " + scope.instance["boot"].toString() + " " + scope.instance["keeper"].toString();
+                        boundary = "New leaf only. No folder, program, divider size or input selected.";
+                    }
+                } else example = sample["command"].toString();
                 if (!example.isEmpty()) {
-                    text += "\n\nRead or preview only · " + sample["boundary"].toString() + "\n" + example;
+                    text += "\n\nRead or preview only · " + boundary + "\n" + example;
                     copy->setEnabled(true);
                 }
             }

@@ -7,8 +7,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
-// Copy the exact observation sent to the client, never the proposed edit
-// in its reply (which can include fresh operation and destination IDs).
+// Copy a pinned observation, never the proposed edit in its reply (which
+// can include fresh operation and destination IDs).
 class LayoutPreview final : public QPushButton {
 public:
     explicit LayoutPreview(ButtonActivation &activation)
@@ -65,7 +65,6 @@ public:
         setEnabled(true);
     }
 
-private:
     static QByteArray single(const QJsonObject &owner, const QJsonValue &id, const QJsonValue &revision,
                              const QString &method, QJsonObject fields)
     {
@@ -74,6 +73,7 @@ private:
         return encode({{"tab", pin}}, method, fields);
     }
 
+private:
     static QByteArray encode(const QJsonObject &scope, const QString &method, const QJsonObject &fields)
     {
         const QJsonObject read{{"version", 1}, {"capability", method}, {"scope", scope}, {"preview", fields}};

@@ -1192,6 +1192,10 @@ Use `gentrix-qt --cwd ./work` to start in a specific directory instead. A clean 
 
 **Window** (`Alt+Shift+W`, action `split.window`) previews a new floating pane inside the workspace. Unlike **Float this pane**, it leaves the original pane in place. The preview names the shared dock position, Right or Below. Other windows and recovery use that tile. The percentage controls its share when docked, not the floating frame size. If you keep typing before a launch reply arrives, the new shell stays tiled without taking focus or input.
 
+Use **Copy request** in Split to check the new pane’s shared placement with `gentrix observe`. For **Window**, this copies the dock side, not the floating rectangle. Neither the local percentage nor the chosen folder or limits are included. If you choose an existing pane, copy its transfer request in **Review move…** instead. Changing the choice or share while holding a button cancels that press.
+
+In Actions, **F1** on a directional split offers a `split-review` command for that exact side. For **Window**, choose the placement first: the dock side depends on the available space.
+
 To bring an existing job here, pick a side or **Window**, then choose **Open here… → Existing tab**. Select a pane, choose **Use here**, then **Review move…**. Only other open tabs in this space and project are eligible. Unpin a tab before moving its last pane. Cancel the review to change the placement, share or source. Confirming moves the same pane without launching a shell. The move affects all windows; only this one applies the chosen floating or tiled view.
 
 Drag a divider to resize this window’s layout. Both the tab and space maps follow the drag; Escape before release undoes it. Press `F6`, then `R` on a tab to focus the divider beside its active pane. Use axis arrows, Shift for finer steps, Home/End for limits and Enter or double-click to center that pair. Escape returns to the pane. Right-click a divider for sizing controls.

@@ -2614,7 +2614,7 @@ private:
         }
         const auto best = page->bestSplit();
         page->placement = chooseSplit(page, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
-                    page->id, page->current, project, best,
+                    target, project, best,
                     [page, best](const QString &side, int percent) {
                         return page->preview(side == "window" ? best : side, percent, side == "window");
                     }, existing,
@@ -2765,8 +2765,7 @@ private:
             return true;
         }
         if (command.startsWith("split.") && split->isEnabled()) {
-            const auto side = command.mid(6);
-            placement(side == "up" ? "above" : side == "down" ? "below" : side);
+            placement(splitSide(command));
             return true;
         }
         if (command.startsWith("pane.")) {

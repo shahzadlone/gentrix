@@ -1,7 +1,8 @@
 #include "colors.h"
 #include "arrange.h"
 #include "keys.h"
-#include "list_activation.h"
+#include "layout_preview.h"
+#include "search.h"
 #include "scene.h"
 #include "tool_picker.h"
 
@@ -24,6 +25,54 @@
 #include <utility>
 
 namespace {
+class SplitDialog final : public QDialog {
+public:
+    using QDialog::QDialog;
+    ButtonActivation activation{this};
+    quint64 intent = 0;
+
+    void changed()
+    {
+        activation.cancel();
+        ++intent;
+    }
+};
+
+// A wrapped destination can take another line after the dialog is shown.
+// Shrink the miniature, never the native caption or its shortcut.
+class SplitEdge final : public QToolButton {
+public:
+    SplitEdge()
+    {
+        setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        setIconSize(full);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    }
+
+    QSize sizeHint() const override
+    {
+        // The preferred size must not fall with the current icon size.
+        auto size = QToolButton::sizeHint();
+        size.setWidth(qMax(size.width(), full.width() + 16));
+        size.rheight() += full.height() - iconSize().height();
+        return size;
+    }
+
+    QSize minimumSizeHint() const override { return sizeHint() - QSize(0, full.height() - 32); }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QToolButton::resizeEvent(event);
+        const auto room = full.height() - qMax(0, sizeHint().height() - height());
+        const auto fitted = full.scaled(full.width(), qMax(1, room), Qt::KeepAspectRatio);
+        if (fitted != iconSize()) setIconSize(fitted);
+    }
+
+private:
+    static constexpr QSize full{136, 74};
+};
+
 class SplitContent final : public QPushButton {
 public:
     SplitContent() : QPushButton("&Open here…")
@@ -291,20 +340,27 @@ void moveDivider(QSplitter *branch, int percent)
     static_cast<Seam *>(branch->handle(1))->step(percent);
 }
 
-QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, const QString &pane,
+QString splitSide(const QString &action)
+{
+    const auto side = action.mid(6);
+    return side == "up" ? "above" : side == "down" ? "below" : side;
+}
+
+QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target,
                      const QString &project, const QString &best, std::function<QIcon(const QString &, int)> preview,
                      const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource, bool)> commit,
                      const QString &selected, const KeyTable &keys)
 {
-    auto *dialog = new QDialog(parent->window());
+    const auto pane = target.pane();
+    auto *dialog = new SplitDialog(parent->window());
     dialog->setAttribute(Qt::WA_WindowPropagation);
     QObject::connect(dialog, &QDialog::rejected, parent, [parent] { parent->setFocus(); });
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle("Split pane");
     dialog->setObjectName("splitPlacement");
     auto *box = new QVBoxLayout(dialog);
-    box->setContentsMargins(18, 16, 18, 16);
-    box->setSpacing(10);
+    box->setContentsMargins(18, 12, 18, 12);
+    box->setSpacing(7);
     auto label = [box](const QString &text) {
         auto *line = new QLabel(text);
         line->setTextFormat(Qt::PlainText);
@@ -314,7 +370,7 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
     };
     auto *heading = label("Split · Local · " + QSysInfo::machineHostName() + " / " + space);
     heading->setStyleSheet("font-size: 17px; font-weight: 600");
-    label("Tab " + tab + "\nPane " + pane)->setObjectName("splitTarget");
+    label("Tab " + target.tab + " · Revision " + target.revision + "\nPane " + pane)->setObjectName("splitTarget");
     auto *options = new QHBoxLayout;
     box->addLayout(options);
     auto *fit = new QPushButton("&Best fit · " + best);
@@ -337,7 +393,14 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
     auto *grid = new QGridLayout;
     box->addLayout(grid);
     auto *group = new QButtonGroup(dialog);
-    label("Local dock share · Minimum tile sizes may limit it.");
+    auto *handoff = new QHBoxLayout;
+    box->addLayout(handoff);
+    const QString dockNote = "Copy: dock side and IDs only. Minimum pane sizes may limit the local share.";
+    auto *boundary = new QLabel(dockNote);
+    boundary->setWordWrap(true);
+    handoff->addWidget(boundary, 1);
+    auto *copy = new LayoutPreview(dialog->activation);
+    handoff->addWidget(copy);
     auto *content = new SplitContent;
     auto *choice = label("Select a side or Window to continue.");
     choice->setObjectName("splitChoice");
@@ -358,16 +421,18 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
     const auto path = project.isEmpty() ? QDir::homePath() : "Project " + project;
     for (const auto &side : {QString("left"), QString("right"), QString("above"), QString("below"), QString("window")}) {
         const bool window = side == "window";
-        auto *item = new QToolButton;
+        auto *item = window ? new QToolButton : new SplitEdge;
         item->setObjectName(side);
         item->setCheckable(true);
-        item->setToolButtonStyle(window ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonTextUnderIcon);
         const auto action = "split." + (side == "above" ? QString("up") : side == "below" ? QString("down") : side);
         const auto mapping = keys.shortcut(action);
         item->setText(side.left(1).toUpper() + side.mid(1) + "  ·  " + (mapping.isEmpty() ? "Unbound" : mapping));
-        item->setIconSize(window ? QSize(96, 52) : QSize(136, 74));
-        if (window)
+        if (window) {
+            item->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            item->setIconSize(QSize(96, 52));
+            item->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
             item->setToolTip("Float the incoming pane here. Its shared tile docks " + best + ".");
+        }
         item->setIcon(preview(side, share->value()));
         if (side == best)
             QObject::connect(fit, &QPushButton::clicked, item, &QToolButton::click);
@@ -377,20 +442,26 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
             QToolButton:checked { color: palette(link); background: palette(alternate-base); border-color: palette(bright-text); }
             QToolButton:focus { border-color: palette(window-text); }
         )");
-        item->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
         group->addButton(item);
         grid->addWidget(item, i / 2, i % 2, 1, window ? 2 : 1);
         ++i;
         if (selected == side)
             item->setChecked(true);
     }
-    const auto describe = [dialog, group, content, choice, open, path, best, project] {
-        open->setDown(false);
+    const auto describe = [dialog, group, content, choice, open, path, best, project, copy, boundary, dockNote, target] {
+        dialog->changed();
+        copy->reset();
         auto *button = group->checkedButton();
         if (!button) return;
         const auto side = button->objectName();
         content->setEnabled(true);
         const bool moving = !content->source.tab.isEmpty();
+        copy->setVisible(!moving);
+        boundary->setText(moving ? "Copy the transfer request in Review move." : dockNote);
+        if (!moving) {
+            copy->verified(LayoutPreview::single(target.target["instance"].toObject(), target.tab, target.revision, "pane.split",
+                {{"kind", "split"}, {"anchor", target.pane()}, {"side", side == "window" ? best : side}}));
+        }
         const auto where = side == "window" ? "Float here · Other windows and recovery: tile " + best : side;
         const auto pending = project.isEmpty() ? QString("Folder pending review") : path + " · Limits pending review";
         choice->setText(moving ? "Move pane " + content->source.pane + " · " + where + " · Same job and folder. No new shell." :
@@ -401,14 +472,13 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         if (dialog->isVisible()) dialog->adjustSize();
     };
     QObject::connect(group, &QButtonGroup::buttonToggled, dialog, describe);
-    QObject::connect(share, &QSpinBox::valueChanged, open, [open] { open->setDown(false); });
-    QObject::connect(content, &QPushButton::clicked, dialog,
+    QObject::connect(share, &QSpinBox::valueChanged, dialog, &SplitDialog::changed);
+    dialog->activation.bind(content,
                      [dialog, parent, space, pane, project, group, share, content, existing, describe, keys = keys.listKeys("palette")] {
-        if (QApplication::activeModalWidget() != dialog) return;
         const auto side = group->checkedButton()->objectName();
         const auto percent = share->value();
-        const auto select = [content, describe, group, share, side, percent](const SplitSource &source, bool folder) {
-            if (side != group->checkedButton()->objectName() || percent != share->value()) return;
+        const auto select = [content, describe, dialog, offered = dialog->intent](const SplitSource &source, bool folder) {
+            if (offered != dialog->intent) return;
             content->source = source;
             content->folder = folder;
             describe();
@@ -431,8 +501,7 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, 
         for (auto *button : group->buttons())
             button->setIcon(preview(button->objectName(), percent));
     });
-    QObject::connect(open, &QPushButton::clicked, dialog, [dialog, group, share, content, pane, best, commit = std::move(commit)] {
-        if (QApplication::activeModalWidget() != dialog) return;
+    dialog->activation.bind(open, [dialog, group, share, content, pane, best, commit = std::move(commit)] {
         const auto side = group->checkedButton()->objectName();
         const bool window = side == "window";
         const SplitPlan plan{pane, window ? best : side, share->value(), window};

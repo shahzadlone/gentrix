@@ -17,7 +17,9 @@ struct SplitSource {
     QString tab, pane, label;
 };
 
-QDialog *chooseSplit(QWidget *parent, const QString &space, const QString &tab, const QString &pane,
+struct Ticket;
+QString splitSide(const QString &action);
+QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target,
                      const QString &project, const QString &best, std::function<QIcon(const QString &, int)> preview,
                      const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource, bool)> commit,
                      const QString &selected, const class KeyTable &keys);

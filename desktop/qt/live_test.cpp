@@ -455,8 +455,22 @@ private slots:
             dialog->findChild<QSpinBox *>("splitShare")->setValue(39);
             auto *open = dialog->findChild<QPushButton *>("splitOpen");
             QVERIFY(open->text().contains("Review move"));
+            auto *copy = dialog->findChild<QPushButton *>("copyLayoutPreview");
+            QVERIFY(copy && !copy->isVisible() && !copy->isEnabled());
+            const auto captions = [dialog] {
+                for (const auto *name : {"left", "right", "above", "below"}) {
+                    auto *edge = dialog->findChild<QToolButton *>(name);
+                    QVERIFY(edge->isVisible() && edge->iconSize().height() >= 32);
+                    QVERIFY(edge->height() >= edge->iconSize().height() + edge->fontMetrics().height() + 16);
+                }
+            };
+            dialog->resize(dialog->width(), 500);
+            captions();
             if (!capture.isEmpty())
                 QVERIFY(dialog->grab().save(capture + ".existing.png", "PNG"));
+            dialog->resize(dialog->width(), 720);
+            captions();
+            QCOMPARE(dialog->findChild<QToolButton *>("left")->iconSize(), QSize(136, 74));
             open->setFocus();
             QTest::keyClick(open, Qt::Key_Space);
         };
@@ -538,6 +552,14 @@ private slots:
         auto *content = dialog->findChild<QPushButton *>("splitContent");
         QVERIFY(!content->isEnabled());
         dialog->findChild<QToolButton *>("window")->click();
+        content->click();
+        auto *share = dialog->findChild<QSpinBox *>("splitShare");
+        share->setValue(35);
+        share->setValue(50);
+        pickTool(panes[2], "Move pane");
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(dialog->findChild<QLabel *>("splitChoice")->text().startsWith("New pane"));
+        QVERIFY(dialog->findChild<QPushButton *>("copyLayoutPreview")->isEnabled());
         content->click();
         pickTool(panes[2], "Move pane");
         dialog->findChild<QPushButton *>("splitOpen")->click();
@@ -8175,14 +8197,37 @@ private slots:
             const auto heading = dialog->findChild<QLabel *>("explainHeading")->text();
             QVERIFY(heading.contains("Read-only window") && heading.contains("Unavailable here"));
         } else {
-            QTest::keyClick(field, Qt::Key_F1);
-            inspect("Anchor: Pane " + panes[1]);
-            QVERIFY(!copy->isEnabled() && details->toPlainText().contains("pane.transfer"));
-            QVERIFY(details->toPlainText().contains("pane.split") && details->toPlainText().contains("shell.split_directory"));
-            QVERIFY(details->toPlainText().contains("shell.managed") && details->toPlainText().contains("run.managed"));
-            close();
-            QCOMPARE(field->text(), "split ri");
-            QCOMPARE(rows->currentItem()->text(0), "Split right");
+            for (const auto &side : {QString("right"), QString("left"), QString("above"), QString("below"), QString("window")}) {
+                const auto title = "Split " + side;
+                field->setText(title);
+                QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == title);
+                QTest::keyClick(field, Qt::Key_F1);
+                inspect("Anchor: Pane " + panes[1]);
+                const auto text = details->toPlainText();
+                QVERIFY(text.contains("pane.transfer") && text.contains("pane.split") && text.contains("shell.split_directory"));
+                QVERIFY(text.contains("shell.managed") && text.contains("run.managed"));
+                if (side == "window") {
+                    QVERIFY(!copy->isEnabled() && text.contains("Check the shared dock side"));
+                } else {
+                    QVERIFY(copy->isEnabled() && text.contains("Incoming side: " + side));
+                    copy->click();
+                    auto words = QApplication::clipboard()->text().split(' ');
+                    QCOMPARE(words.takeFirst(), "gentrix");
+                    QCOMPARE(words.first(), "split-review");
+                    QProcess client;
+                    client.start(QCoreApplication::applicationDirPath() + "/gentrix", words);
+                    QVERIFY(client.waitForFinished(4000) && !client.exitCode());
+                    const auto placement = QJsonDocument::fromJson(client.readAllStandardOutput()).object()["placement"].toObject();
+                    QCOMPARE(placement["side"].toString(), side);
+                    QCOMPARE(placement["anchor"].toObject()["pane"].toString(), panes[1]);
+                    const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                    if (!capture.isEmpty() && side == "below") QVERIFY(dialog->grab().save(capture + ".explain-split.png", "PNG"));
+                }
+                close();
+                QCOMPARE(field->text(), title);
+                QCOMPARE(rows->currentItem()->text(0), title);
+            }
+            QApplication::clipboard()->setText("original");
             field->setText("Activity");
             QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == "Activity");
             explain->click();
@@ -9446,6 +9491,11 @@ private slots:
             const auto preview = window->icon().pixmap(192, 104).toImage();
             percent->setValue(37);
             QVERIFY(preview != window->icon().pixmap(192, 104).toImage());
+            QJsonObject result;
+            copiedPaneReview(dialog, tabId(desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>()), "pane.split",
+                {{"kind", "split"}, {"anchor", panes[2]}, {"side", "right"}, {"revision", "1"}}, result);
+            QCOMPARE(result["project"].isString(), project);
+            QVERIFY(!QApplication::clipboard()->text().contains("window"));
             if (!capture.isEmpty() && project)
                 QVERIFY(dialog->grab().save(capture + ".window-choice.png", "PNG"));
         };
@@ -9547,6 +9597,8 @@ private slots:
             auto *percent = dialog->findChild<QSpinBox *>("splitShare");
             auto *apply = dialog->findChild<QPushButton *>("splitOpen");
             QVERIFY(fit && percent && apply && !apply->isEnabled());
+            auto *copy = dialog->findChild<QPushButton *>("copyLayoutPreview");
+            QVERIFY(copy && !copy->isEnabled());
             fit->click();
             QVERIFY(apply->isEnabled());
             if (count < 2)
@@ -9564,6 +9616,39 @@ private slots:
             percent->setValue(requested);
             const auto after = item->icon().pixmap(192, 104).toImage();
             QVERIFY(before != after);
+            if (!count) {
+                auto *content = dialog->findChild<QPushButton *>("splitContent");
+                QApplication::clipboard()->setText("prior");
+                for (auto *button : {copy, content, apply}) {
+                    for (int change = 0; change < 3; ++change) {
+                        QTest::mousePress(button, Qt::LeftButton);
+                        QTest::mouseMove(button, QPoint(-10, -10));
+                        if (!change) {
+                            dialog->findChild<QToolButton *>("below")->click();
+                            item->click();
+                        } else if (change == 1) {
+                            percent->setValue(87);
+                            percent->setValue(requested);
+                        } else {
+                            QEvent lost(QEvent::UngrabMouse);
+                            QApplication::sendEvent(button, &lost);
+                        }
+                        QTest::mouseMove(button, button->rect().center());
+                        QTest::mouseRelease(button, Qt::LeftButton);
+                        QCOMPARE(QApplication::activeModalWidget(), dialog);
+                        QCOMPARE(QApplication::clipboard()->text(), "prior");
+                        QVERIFY(!holdClient(desk.get(), "allocate"));
+                    }
+                    coverConfirmation(dialog, button);
+                    QCOMPARE(QApplication::clipboard()->text(), "prior");
+                }
+            }
+            QJsonObject proposed;
+            copiedPaneReview(dialog, tabId(desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>()), "pane.split",
+                {{"kind", "split"}, {"anchor", panes.last()}, {"side", side}, {"revision", QString::number(count + 1)}}, proposed);
+            const auto pairPreview = proposed["after"].toObject();
+            QCOMPARE(pairPreview["children"].toArray().at(first ? 0 : 1).toString(), "new");
+            QCOMPARE(pairPreview["axis"].toString(), horizontal ? "horizontal" : "vertical");
             if (!count) {
                 QCOMPARE(after.pixelColor(81, 8), desk->palette().shadow().color());
                 QCOMPARE(before.pixelColor(81, 8), desk->palette().link().color());
@@ -15127,6 +15212,24 @@ private slots:
             QTest::keyClick(shell, Qt::Key_Space, Qt::ControlModifier);
             QTest::keyClick(shell, key);
         };
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        QApplication::activeModalWidget()->findChild<QPushButton *>("searchActions")->click();
+        auto *palette = QApplication::activeModalWidget();
+        auto *query = palette->findChild<QLineEdit *>("paletteQuery");
+        query->setText("pane.rotate");
+        QTest::keyClick(query, Qt::Key_F1);
+        auto *explanation = QApplication::activeModalWidget();
+        QVERIFY(explanation && explanation->objectName() == "actionExplanation");
+        auto *copyRotation = explanation->findChild<QPushButton *>("explainCopy");
+        QTRY_VERIFY(copyRotation->isEnabled());
+        copyRotation->click();
+        QVERIFY(QApplication::clipboard()->text().startsWith("gentrix arrange-review " + tabId(tab) + " 3 rotate --instance "));
+        QTest::keyClick(explanation, Qt::Key_Escape);
+        QTest::keyClick(palette, Qt::Key_Escape);
+        QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(shell->hasFocus());
         auto *columns = branch(a), *rows = branch(b);
         QVERIFY(columns && rows);
         columns->setSizes({580, 420});
