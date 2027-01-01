@@ -104,11 +104,21 @@ QString mapSummary(const QJsonObject &data, int &current)
                     if (controls.isEmpty()) state << "controls unknown";
                     else {
                         state << (controls["writerHere"].toBool() ? "writer here" : "no local writer");
-                        if (controls["sizeChannelHere"].toBool()) state << "size channel here";
+                        if (controls["sizeChannelHere"].toBool()) state << "size here: " + controls["sizeActivity"].toString();
+                        if (controls["dividerFit"] != "off") state << "divider fitting " + controls["dividerFit"].toString();
                         if (controls["review"].toBool()) state << "Review";
                         if (controls["keyboardFocus"].toBool()) state << "keyboard focus";
                     }
                     text += "      " + state.join(" · ") + '\n';
+                    if (!controls.isEmpty()) {
+                        const auto grid = [](const QJsonObject &size) {
+                            return QString("%1 × %2").arg(size["cols"].toInt()).arg(size["rows"].toInt());
+                        };
+                        const auto shown = controls["displayedGrid"].toObject(), received = controls["receivedGrid"].toObject();
+                        text += "      Displayed grid " + grid(shown);
+                        if (shown != received) text += " · Last received " + grid(received);
+                        text += '\n';
+                    }
                 }
                 for (const auto &reader : pane["viewers"].toArray())
                     text += "      Read-only viewer " + reader.toString() + " in this app\n";

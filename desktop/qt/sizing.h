@@ -25,12 +25,14 @@ public:
     int textOverride() const { return localPixels; }
     void applyText(int pixels);
     bool controlling() const { return fd >= 0; }
+    QJsonObject localStatus() const;
     bool owns(const QString &sample) const { return controlling() && !generation.isEmpty() && generation == sample; }
 
 private:
     enum class Pending { None, Grant, Resize, Release };
     class ViewerFit;
     bool canFitViewers() const;
+    bool canFitDivider() const;
     bool available() const;
     void openDialog();
     void createDialog();

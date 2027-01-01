@@ -169,16 +169,19 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 "opened for a new shell, or transferred for both tabs when moving an existing pane. The source is chosen in review.",
                 launch + " Moving back needs another review; retired tabs cannot be restored.", window ? "" : "pane.split"};
     }
-    if (id == "pane.share")
-        return {tab + " · This window · Divider pending", {},
-                "No shared layout event. Terminals set to fit may resize after confirmation.",
-                "Use Undo sizes in this window before another divider, tiling or visibility change."};
+    if (id == "pane.share" || id == "pane.equalize" || id == "pane.emphasize")
+        return {(id == "pane.emphasize" ? pane : tab) + " · This window" + (id == "pane.share" ? " · Divider pending" : ""),
+                {"task.resolve", "terminal.resize"},
+                "Confirmation rechecks the original tab. No shared layout event. A terminal set to fit here may resize for everyone and produce a program event.",
+                "Use Undo sizes before another divider, tiling or visibility change. Undo may resize again; it cannot undo a program’s response."};
+    if (id == "pane.undoSizes")
+        return {tab + " · This window", {"terminal.resize"},
+                "Restores previous divider sizes. A terminal set to fit here may resize for everyone and produce a program event.",
+                "No redo. Adjust dividers again in this window."};
     if (id.startsWith("pane.")) {
-        const bool all = id == "pane.restoreAll" || id == "pane.minimizeAll" || id == "pane.equalize" || id == "pane.undoSizes";
+        const bool all = id == "pane.restoreAll" || id == "pane.minimizeAll";
         QString undo;
-        if (id == "pane.equalize" || id == "pane.emphasize")
-            undo = "Use Undo sizes in this window while available.";
-        else if (id == "pane.restoreAll" || id == "pane.undoSizes" || id == "pane.moveFloat")
+        if (id == "pane.restoreAll" || id == "pane.moveFloat")
             undo = "Adjust the view again. There is no shared layout history for this change.";
         else if (id.startsWith("pane.minimize"))
             undo = "Restore panes from this window’s tray.";

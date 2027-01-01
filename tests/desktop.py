@@ -3085,6 +3085,8 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(self.cli('capture', root), 'private-draft')
         programs = {p['target']['pane']:p['grants'] for p in json.loads(self.cli('list'))}
         self.assertEqual(programs[root]['writer']['generation'], '1')
+        self.assertEqual(programs[root]['size'], dict(generation='1', owner=None))
+        self.assertEqual(self.status(root)['size'], dict(cols=92, rows=27))
         for pane in [*cold, parked, peer, child]:
             for channel in ('writer', 'size'):
                 self.assertEqual(programs[pane][channel]['generation'], '0')

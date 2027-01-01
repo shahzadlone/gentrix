@@ -543,11 +543,28 @@ QSize SizeControl::estimate() const
     return boundedGrid(textCapacity(*screen, screen->font()));
 }
 
+bool SizeControl::canFitDivider() const
+{
+    return controlling() && follow->isChecked() && available() && !held && screen->viewport()->isVisible() &&
+           !screen->viewport()->size().isEmpty() && !screen->window()->isMinimized();
+}
+
+QJsonObject SizeControl::localStatus() const
+{
+    const auto dimensions = [](QSize size) {
+        return QJsonObject{{"cols", size.width()}, {"rows", size.height()}};
+    };
+    const auto phase = pending == Pending::Grant ? "requesting" : pending == Pending::Resize ? "resizing" :
+                       pending == Pending::Release ? "releasing" : controlling() ? "controlled" : "none";
+    const auto fitting = !controlling() || !follow->isChecked() ? "off" : canFitDivider() ? "ready" : "paused";
+    // Neither a request nor a resize receipt proves a new frame arrived.
+    return {{"sizeChannelHere", controlling()}, {"sizeActivity", phase}, {"dividerFit", fitting},
+            {"displayedGrid", dimensions(displayed)}, {"receivedGrid", dimensions(grid)}};
+}
+
 void SizeControl::commitDivider()
 {
-    if (!controlling() || !follow->isChecked() || !available() || held ||
-        !screen->viewport()->isVisible() || screen->viewport()->size().isEmpty() || screen->window()->isMinimized())
-        return;
+    if (!canFitDivider()) return;
     // Fast keyboard steps can outrun a receipt. Keep only the latest committed
     // geometry; never read a later (possibly still dragging) preview in receive.
     if (pending == Pending::Resize)

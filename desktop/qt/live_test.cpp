@@ -9033,6 +9033,17 @@ private slots:
             QTest::keyClick(dialog, Qt::Key_Escape);
             QTRY_COMPARE(modal(), palette);
         };
+        if (!observer) {
+            for (const auto *command : {"pane.share", "pane.equalize", "pane.emphasize", "pane.undoSizes"}) {
+                field->setText(command);
+                QVERIFY(explain->isEnabled() && !go->isEnabled());
+                QTest::keyClick(field, Qt::Key_F1);
+                inspect("resize for everyone");
+                QVERIFY(!copy->isEnabled() && details->toPlainText().contains("terminal.resize"));
+                if (QString(command) != "pane.undoSizes") QVERIFY(details->toPlainText().contains("task.resolve"));
+                close();
+            }
+        }
         field->setText("task.switch");
         QVERIFY(explain->isEnabled() && go->isEnabled());
         QTest::keyClick(field, Qt::Key_F1);
@@ -9239,6 +9250,16 @@ private slots:
         QTRY_COMPARE(leaf->parentWidget()->objectName(), "paneFloat");
         sibling->findChild<QAction *>("minimizePane")->trigger();
         QTRY_VERIFY(!sibling->isVisible() && leaf->isVisible());
+        auto *size = leaf->findChild<QToolButton *>("sizeControl");
+        size->click();
+        auto *controller = QApplication::activeModalWidget();
+        QVERIFY(controller && controller->objectName() == "sizeDialog");
+        controller->findChild<QPushButton *>("sizeRequest")->click();
+        QCOMPARE(localPaneControls(leaf, pin.target).toObject()["sizeActivity"].toString(), "requesting");
+        auto *follow = controller->findChild<QCheckBox *>("sizeFollow");
+        QTRY_VERIFY(follow->isEnabled());
+        follow->click();
+        controller->findChild<QPushButton *>("sizeClose")->click();
         openObserver(pin);
         QTRY_COMPARE(openViewers(pin).size(), 1);
         QPointer<QWidget> reader = openViewers(pin).first().window;
@@ -9353,6 +9374,15 @@ private slots:
             QCOMPARE(controls["keyboardFocus"], QJsonValue(false));
             const bool writer = owner == desk.get();
             QCOMPARE(controls["writerHere"], QJsonValue(writer));
+            QCOMPARE(controls["sizeChannelHere"], QJsonValue(writer));
+            QCOMPARE(controls["sizeActivity"].toString(), writer ? "controlled" : "none");
+            QCOMPARE(controls["dividerFit"].toString(), writer ? "paused" : "off"); // controller is floating
+            QCOMPARE(controls["review"], QJsonValue(!writer));
+            QCOMPARE(controls["displayedGrid"].toObject(), (QJsonObject{{"cols", 80}, {"rows", 24}}));
+            QCOMPARE(controls["receivedGrid"].toObject(), (QJsonObject{{"cols", writer ? 80 : 92}, {"rows", writer ? 24 : 27}}));
+            QVERIFY(tree->toPlainText().contains("Displayed grid 80 × 24"));
+            QCOMPARE(tree->toPlainText().contains("Last received 92 × 27"), !writer);
+            QCOMPARE(tree->toPlainText().contains("divider fitting paused"), writer);
             QCOMPARE(data["readOnly"], QJsonValue(!writer));
             QCOMPARE(view["floating"], QJsonValue(writer));
             QCOMPARE(split["view"].toObject()["minimized"], QJsonValue(writer));
@@ -9439,8 +9469,31 @@ private slots:
         QTRY_VERIFY(other->findChild<QWidget *>(pin.pane()));
         QTRY_VERIFY(other->findChild<QWidget *>(pin.pane())->findChild<QPlainTextEdit *>()->toPlainText().contains("private-draft"));
         auto *otherLeft = other->findChild<QWidget *>(pin.pane());
+        auto *held = otherLeft->findChild<QPlainTextEdit *>();
+        held->setTextCursor(held->document()->find("private-draft"));
+        QTRY_VERIFY(localPaneControls(otherLeft, pin.target).toObject()["review"].toBool());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        size->click();
+        QCOMPARE(QApplication::activeModalWidget(), controller);
+        controller->findChild<QSpinBox *>("sizeColumns")->setValue(92);
+        controller->findChild<QSpinBox *>("sizeRows")->setValue(27);
+        controller->findChild<QPushButton *>("sizeApply")->click();
+        QCOMPARE(localPaneControls(leaf, pin.target).toObject()["sizeActivity"].toString(), "resizing");
+        QTRY_VERIFY(controller->findChild<QLabel *>("sizeStatus")->text().contains("Resize applied"));
+        controller->findChild<QPushButton *>("sizeClose")->click();
+        QTRY_COMPARE(otherLeft->findChild<QToolButton *>("sizeControl")->text(), "92×27");
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        screen->setFocus();
+        QTRY_VERIFY(screen->hasFocus());
+        screen->setTextCursor(screen->document()->find("private-draft"));
+        QTRY_COMPARE(localPaneControls(leaf, pin.target).toObject()["dividerFit"].toString(), "paused");
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_COMPARE(localPaneControls(leaf, pin.target).toObject()["dividerFit"].toString(), "ready");
         otherLeft->setMinimumWidth(otherLeft->width() - 20);
         inspect(other.get(), second);
+        QCOMPARE(held->textCursor().selectedText(), "private-draft");
         QVERIFY(first["window"] != second["window"]);
         QCOMPARE(first["layoutRevision"], second["layoutRevision"]);
         QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));

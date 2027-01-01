@@ -362,8 +362,11 @@ public:
         const auto local = terminalControlScope(view);
         if (local["target"] != target) return QJsonValue::Null;
         // Neither the writer token nor a selection, title or position is public.
-        return QJsonObject{{"writerHere", local["writer"].isString()}, {"sizeChannelHere", sizing->controlling()},
-                           {"review", review->isChecked()}, {"keyboardFocus", hasFocus()}};
+        auto state = sizing->localStatus();
+        state["writerHere"] = local["writer"].isString();
+        state["review"] = review->isChecked();
+        state["keyboardFocus"] = hasFocus();
+        return state;
     }
 
     PaneVisit visit(const QJsonObject &target) const

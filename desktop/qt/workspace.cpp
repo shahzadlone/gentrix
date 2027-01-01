@@ -464,8 +464,17 @@ public:
     {
         auto *leaf = leaves.value(target["pane"].toString());
         if (!leaf || rebuilding) return QJsonValue::Null;
-        QJsonObject local{{"floating", floats.contains(leaf)}, {"minimized", tray && tray->contains(leaf)},
-                          {"visible", leaf->isVisible()}, {"controls", localPaneControls(leaf, target)}};
+        const bool floating = floats.contains(leaf);
+        auto controls = localPaneControls(leaf, target);
+        // A live size channel can outlast the visible pair. Floating and
+        // single-pane views receive no committed divider geometry.
+        if ((floating || single() || visibleTiles < 2) && controls["dividerFit"] == "ready") {
+            auto paused = controls.toObject();
+            paused["dividerFit"] = "paused";
+            controls = paused;
+        }
+        QJsonObject local{{"floating", floating}, {"minimized", tray && tray->contains(leaf)},
+                          {"visible", leaf->isVisible()}, {"controls", controls}};
         if (leaf->isVisible()) {
             const auto point = leaf->mapTo(window(), QPoint());
             local["rect"] = QJsonObject{{"x", point.x()}, {"y", point.y()}, {"width", leaf->width()}, {"height", leaf->height()}};
