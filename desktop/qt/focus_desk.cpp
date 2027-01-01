@@ -222,6 +222,9 @@ FocusDesk::FocusDesk(QWidget *parent) : QWidget(parent), scroll(new QScrollArea)
     auto *top = new QHBoxLayout;
     summary = label("focusSummary");
     top->addWidget(summary, 1);
+    fromHome = action(top, "focusHomeLink", "Home link…");
+    fromHome->setToolTip("Review the saved Gents reference for the pane you left. No session lookup by title or terminal contents.");
+    activation.bind(fromHome, [this] { inspectGentsLink(window(), owner, origin.task, origin.target); });
     auto *exit = action(top, "focusExit", "Exit Focus");
     box->addLayout(top);
     auto *bar = new QHBoxLayout;
@@ -350,6 +353,14 @@ QList<GatherSession> FocusDesk::links() const
     return result;
 }
 
+void FocusDesk::setHome(Ticket ticket)
+{
+    activation.cancel();
+    origin = std::move(ticket);
+    fromHome->setAccessibleDescription(origin.task.isEmpty() ? "No home pane" :
+        "Review the saved reference for task:" + origin.task + " · Pane: " + origin.pane() + ". No Gents connection.");
+}
+
 void FocusDesk::available(const QJsonObject &instance, bool havePins, bool haveProjects)
 {
     if (owner != instance) {
@@ -358,6 +369,7 @@ void FocusDesk::available(const QJsonObject &instance, bool havePins, bool haveP
         for (auto *view : std::as_const(views)) view->state->setText("Unknown · Check this source again");
     }
     const bool ready = !owner.isEmpty();
+    fromHome->setEnabled(ready && haveProjects && !origin.task.isEmpty() && origin.target["instance"] == owner);
     sessions->setEnabled(ready);
     pins->setEnabled(ready && havePins);
     projects->setEnabled(haveProjects);

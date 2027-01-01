@@ -3673,7 +3673,7 @@ private:
         fence.keys->cancel();
         actions->reflect(focusToggle, true);
         if (focusDesk->isHidden()) {
-            focusHome = active() ? locate(snapshot["layout"].toObject(), active()->current) : Ticket{};
+            focusDesk->setHome(active() ? locate(snapshot["layout"].toObject(), active()->current) : Ticket{});
             pages->hide();
         }
         focusDesk->enter();
@@ -3689,7 +3689,7 @@ private:
         controls();
         if (!restore) return;
         // Never direct the next key to a replacement in the old slot.
-        if (active() && locate(snapshot["layout"].toObject(), active()->current) == focusHome) active()->setFocus();
+        if (active() && locate(snapshot["layout"].toObject(), active()->current) == focusDesk->home()) active()->setFocus();
         else if (!active() && launcher) launcher->setFocus();
         else toggle->setFocus();
     }
@@ -4853,7 +4853,6 @@ private:
     WorkspaceActions *actions;
     QPushButton *focusToggle;
     FocusDesk *focusDesk;
-    Ticket focusHome;
     ShelfMotion *motion;
     ShelfClock shelfClock;
     bool folded = false, compact = false, narrow = false;

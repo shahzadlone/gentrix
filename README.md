@@ -1110,6 +1110,8 @@ In Gather, press Space on rows to choose a set, then use **Chosen only**. If you
 
 **Focus**, beside Projects, keeps read-only Gents links in this window. Check rows in Gather and choose **Add to Focus**. Only visible checked rows count. Adding a session twice keeps its existing view and reading position. From a pin’s menu, **Add to Focus** opens the desk directly. A link is independent of its pin. Neither path attaches a terminal or takes editing or resize control.
 
+**Home link…** checks the local history reference saved for the pane you left when entering Focus. It never guesses from the terminal title. In **Linked history**, choose **Add to Focus** to keep that session and its recorded task path, even offline. This also works from Activity or a recovery card. The path is where the reference was saved, not necessarily where the task is now. **Preview original…** checks the destination before you jump. An existing reader keeps its original paths and selection.
+
 No pins yet? In Focus choose **Sessions…** to open Work, then **Read sessions**. Select a row, **Inspect exact session**, then **Add to Focus**. Close Work to see the link. From a link, **Inspect…** checks that same identity again. If the runtime changed, Work keeps the original identifiers visible and won’t open another session of the same name.
 
 In **Agents**, use the arrows to reach a pin and press **Shift+F** to add it. In Focus, hovering a pin also shows **Add** or **Kept**. Click **Add** or press **Shift+F** from the pin list while pointing at that row. A terminal or text field keeps its own keystrokes. Enter still inspects the session.

@@ -11107,6 +11107,26 @@ private slots:
             QVERIFY(text.contains("Session: " + record["session"].toString()));
             QVERIFY(!text.contains("private-history-") && !text.contains("newer"));
             QVERIFY(progress->text().contains("not been checked"));
+            if (!limited) {
+                auto *keep = link->findChild<QPushButton *>("gentsLinkedKeep");
+                QVERIFY(keep && keep->isEnabled());
+                keep->click();
+                QVERIFY(!keep->isEnabled() && progress->text().contains("not been checked"));
+                auto *focus = desk->findChild<QWidget *>("focusDesk");
+                const auto readers = focus->findChildren<QPlainTextEdit *>("focusSource");
+                QCOMPARE(readers.size(), index - 1);
+                int matches = 0;
+                for (auto *reader : readers) {
+                    const auto path = reader->toPlainText();
+                    QVERIFY(!path.contains(document) && !path.contains("private-history-"));
+                    if (!path.contains("task:" + task)) continue;
+                    ++matches;
+                    QVERIFY(path.contains("Placement at review · Space: " + record["space"].toString()));
+                    QVERIFY(path.startsWith("Session: " + record["session"].toString() + "\n"));
+                }
+                QCOMPARE(matches, 1);
+                QVERIFY(focus->isHidden() && !holdClient(qApp, "gents"));
+            }
             auto *context = link->findChild<QPushButton *>("gentsLinkedContext");
             QVERIFY(context && context->isEnabled());
             QTest::mousePress(context, Qt::LeftButton);
@@ -11190,6 +11210,8 @@ private slots:
                 QTRY_VERIFY(modal()->findChild<QPushButton *>("gentsCheckRequest")->isEnabled());
                 QCOMPARE(modal()->findChild<QPlainTextEdit *>("gentsLinkedDetails")->toPlainText(), text);
                 QVERIFY(modal()->findChild<QLabel *>("gentsLinkedStatus")->text().contains("not been checked"));
+                auto *kept = modal()->findChild<QPushButton *>("gentsLinkedKeep");
+                QVERIFY(kept && !kept->isEnabled() && kept->text() == "Kept in Focus");
                 QTest::keyClick(modal(), Qt::Key_Escape);
                 QTRY_COMPARE(modal(), evidence);
                 evidence->findChild<QPushButton *>("inspectRecoveryFolder")->click();
@@ -11278,6 +11300,16 @@ private slots:
         const auto text = details->toPlainText();
         QVERIFY(details->isReadOnly() && text.contains("Session: original") && text.contains(panes[2]) && text.contains(panes[3]));
         QVERIFY(!text.contains("private-message") && !text.contains("newer"));
+        auto *keep = dialog->findChild<QPushButton *>("gentsLinkedKeep");
+        QVERIFY(keep && keep->isEnabled());
+        keep->click();
+        auto *focus = desk->findChild<QWidget *>("focusDesk");
+        const auto readers = focus->findChildren<QPlainTextEdit *>("focusSource");
+        QCOMPARE(readers.size(), 1);
+        const auto saved = readers.first()->toPlainText();
+        QVERIFY(saved.contains("Session: original") && saved.contains("task:" + panes[2]));
+        QVERIFY(!saved.contains(panes[3]) && !saved.contains("private-message") && !saved.contains("newer"));
+        QVERIFY(!keep->isEnabled() && focus->isHidden() && !holdClient(qApp, "gents"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty() && online) QVERIFY(dialog->grab().save(capture + ".linked-history.png", "PNG"));
         auto *show = dialog->findChild<QPushButton *>("showRequestEvidence");
@@ -11407,8 +11439,16 @@ private slots:
         QCOMPARE(rows->currentItem(), initial);
         snapshot->close();
         QTRY_VERIFY(!modal());
-        // WA_DeleteOnClose releases the read-only views on the next event turn.
-        QTRY_VERIFY(!desk->findChild<QPlainTextEdit *>());
+        // Only the explicitly kept session survives closing the evidence.
+        QTRY_COMPARE(desk->findChildren<QPlainTextEdit *>(), readers);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        desk->findChild<QPushButton *>("focusToggle")->click();
+        QTRY_VERIFY(readers.first()->isVisible() && readers.first()->isReadOnly());
+        QCOMPARE(readers.first()->toPlainText(), saved);
+        QVERIFY(!focus->findChild<QPushButton *>("focusHomeLink")->isEnabled());
+        focus->findChild<QPushButton *>("focusRemove")->click();
+        QTRY_VERIFY(focus->isHidden() && !desk->findChild<QPlainTextEdit *>());
     }
 
     void explainAction()
@@ -25723,6 +25763,17 @@ private slots:
         auto *toggle = desk->findChild<QPushButton *>("focusToggle");
         toggle->click();
         QTRY_VERIFY(focus->isVisible() && !origin->isVisible());
+        auto *fromHome = focus->findChild<QPushButton *>("focusHomeLink");
+        QVERIFY(fromHome && fromHome->isEnabled() && fromHome->accessibleDescription().contains(panes[1]));
+        fromHome->click();
+        auto *missing = modal();
+        QVERIFY(missing && missing->objectName() == "gentsLinked");
+        QTRY_VERIFY(missing->findChild<QLabel *>("gentsLinkedStatus")->text().contains("No saved history link"));
+        QVERIFY(!missing->findChild<QPushButton *>("gentsLinkedKeep")->isEnabled());
+        QTest::keyClick(missing, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QCOMPARE(toggle->text(), "Focus · 2");
         previewFocus(desk.get(), focus, origin);
         if (QTest::currentTestFailed()) return;
         auto *reader = focus->findChild<QPlainTextEdit *>("focusSource");
@@ -25836,6 +25887,38 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(desk->findChild<QWidget *>(panes[3]));
         auto *viewer = desk->findChild<QWidget *>(panes[3])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(viewer->hasFocus() && !viewer->testAttribute(Qt::WA_InputMethodEnabled));
+        toggle->click();
+        QTRY_VERIFY(fromHome->isVisible() && fromHome->accessibleDescription().contains(panes[3]));
+        fromHome->setFocus();
+        QTest::keyClick(fromHome, Qt::Key_Space);
+        auto *reference = modal();
+        QVERIFY(reference && reference->objectName() == "gentsLinked");
+        auto *keep = reference->findChild<QPushButton *>("gentsLinkedKeep");
+        QTRY_VERIFY(keep && keep->isEnabled());
+        auto *record = reference->findChild<QPlainTextEdit *>("gentsLinkedDetails");
+        QVERIFY(record->toPlainText().contains("Session: room-two") && record->toPlainText().contains(panes[3]));
+        coverConfirmation(reference, keep);
+        QVERIFY(keep->isEnabled() && toggle->text() == "Focus");
+        keep->setFocus();
+        QTest::keyClick(keep, Qt::Key_Space);
+        QVERIFY(!keep->isEnabled() && keep->text() == "Kept in Focus");
+        QVERIFY(!holdClient(qApp, "gents") && reference->findChild<QLabel *>("gentsLinkedStatus")->text().contains("not been checked"));
+        if (!capture.isEmpty()) QVERIFY(reference->grab().save(capture + ".focus-home.png", "PNG"));
+        QTest::keyClick(reference, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(toggle->text() == "Focus · 1" && focus->isVisible());
+        auto *sourceText = focus->findChild<QPlainTextEdit *>("focusSource");
+        QVERIFY(sourceText->toPlainText().contains("Session: room-two") && !sourceText->toPlainText().contains("Document:"));
+        focus->findChild<QPushButton *>("focusPreview")->click();
+        auto *current = modal();
+        QVERIFY(current && current->objectName() == "taskSearch");
+        QTRY_VERIFY(current->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[3]));
+        QTest::keyClick(current, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        focus->findChild<QPushButton *>("focusExit")->click();
         QTRY_VERIFY(viewer->hasFocus() && !viewer->testAttribute(Qt::WA_InputMethodEnabled));
         QTRY_VERIFY(search->isEnabled());
         search->click();

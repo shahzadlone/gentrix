@@ -176,18 +176,24 @@ QString identity(const QJsonObject &scope)
         "\nInstallation: " + scope["installation"].toString() + "\nCreated: " + scope["createdAt"].toString();
 }
 
+QString recordedPlacement(const QJsonObject &link)
+{
+    const auto owner = link["target"].toObject()["instance"].toObject();
+    return "Placement at review · Space: " + link["space"].toString() +
+        "\nTab: " + link["tab"].toString() + " · Revision " + link["tabRevision"].toString() +
+        "\nProject: " + link["project"].toString("Not bound") + "\nKeeper: " + owner["keeper"].toString() +
+        "\nBoot: " + owner["boot"].toString();
+}
+
 QString linkDetails(const QJsonObject &link)
 {
     const auto target = link["target"].toObject(), entry = link["entry"].toObject();
-    const auto owner = target["instance"].toObject();
     return visibleMessage("task:" + link["task"].toString() + "\nPane: " + target["pane"].toString() +
         " · Occupant " + target["occupant"].toString() + "\nRun: " + target["run"].toString() +
         "\nAttempt: " + target["attempt"].toString() + "\n\n" + identity(entry["scope"].toObject()) +
         "\nRequest: " + entry["requestId"].toString() + " · " + entry["createdAt"].toString() +
-        "\nDocument: " + entry["documentId"].toString() + "\n\nPlacement at review · Space: " + link["space"].toString() +
-        "\nTab: " + link["tab"].toString() + " · Revision " + link["tabRevision"].toString() +
-        "\nProject: " + link["project"].toString("Not bound") + "\nKeeper: " + owner["keeper"].toString() +
-        "\nBoot: " + owner["boot"].toString() + "\nOperation: " + link["operation"].toString());
+        "\nDocument: " + entry["documentId"].toString() + "\n\n" + recordedPlacement(link) +
+        "\nOperation: " + link["operation"].toString());
 }
 
 QStringList linkCommand(const QString &verb, const QString &task, const QJsonObject &target)
@@ -577,6 +583,12 @@ private:
     QLabel *matches = new QLabel;
 };
 
+FocusDesk *windowFocus(QWidget *parent)
+{
+    while (parent->parentWidget()) parent = parent->parentWidget();
+    return parent->findChild<FocusDesk *>();
+}
+
 // A temporary comparison of existing native sessions. The frozen source
 // set belongs to the opening gesture. A refresh can replace observations,
 // never the selected identities, local drafts or task return points.
@@ -703,9 +715,7 @@ public:
         bar->addWidget(note, 1);
         auto *release = new QPushButton("Release");
         release->setObjectName("gatherRelease");
-        auto *desk = parent;
-        while (desk->parentWidget()) desk = desk->parentWidget();
-        focus = desk->findChild<FocusDesk *>();
+        focus = windowFocus(parent);
         if (focus) {
             connect(focus, &FocusDesk::countChanged, this, &Gather::membership);
             keep = new QPushButton;
@@ -3064,6 +3074,16 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
         button->setEnabled(false);
         bar->addWidget(button);
     }
+    auto *focus = windowFocus(parent);
+    QPushButton *keep = nullptr;
+    if (focus) {
+        keep = new QPushButton("Add to Focus");
+        keep->setObjectName("gentsLinkedKeep");
+        keep->setEnabled(false);
+        keep->setAutoDefault(false);
+        keep->setToolTip("Keep this session and the recorded task path as a read-only link. No connection or message read.");
+        bar->addWidget(keep);
+    }
     auto *close = new QPushButton("Close");
     close->setDefault(true);
     bar->addStretch();
@@ -3073,7 +3093,7 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
     dialog->open();
     close->setFocus();
     fetch(dialog, linkCommand("linked", task, target) + guard,
-          [dialog, guard, status, details, check, readers, task, target, activation, context, instance, onCard](const QJsonObject &link) {
+          [dialog, guard, status, details, check, readers, task, target, activation, context, instance, onCard, focus, keep](const QJsonObject &link) {
         const auto entry = link["entry"].toObject();
         if (link["task"] != task || link["target"] != target || entry["scope"].toObject().isEmpty() ||
             entry["documentId"].toString().isEmpty() || entry["requestId"].toString().isEmpty() || entry["createdAt"].toString().isEmpty()) {
@@ -3086,6 +3106,22 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
         }
         status->setText("Saved reference · Read only. Native availability has not been checked.");
         details->setPlainText(linkDetails(link));
+        if (keep) {
+            const auto scope = entry["scope"].toObject();
+            auto membership = [focus, keep, scope] {
+                const bool kept = focus->contains(scope);
+                keep->setText(kept ? "Kept in Focus" : "Add to Focus");
+                keep->setEnabled(!kept);
+            };
+            QObject::connect(focus, &FocusDesk::countChanged, keep, membership);
+            membership();
+            activation->bind(keep, [focus, keep, scope, task, target, placement = recordedPlacement(link)] {
+                const GatherOrigin origin{placement + "\nPane: " + target["pane"].toString() + " · task:" + task,
+                                          {{"task", task}, {"target", target}}};
+                if (focus->keep({GatherSession{scope, {origin}, {}}}))
+                    announce(keep, "Kept in Focus. No session opened or control changed.");
+            });
+        }
         check->setEnabled(true);
         context->setEnabled(true);
         activation->bind(context, [dialog, instance, entry] {

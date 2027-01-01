@@ -20,6 +20,8 @@ public:
     int keep(const QList<GatherSession> &sessions);
     bool contains(const QJsonObject &scope) const { return included.contains(scope); }
     void available(const QJsonObject &instance, bool pins, bool projects);
+    void setHome(Ticket ticket);
+    const Ticket &home() const { return origin; }
     void enter();
     struct Reading {
         struct Place {
@@ -68,7 +70,8 @@ private:
     QScrollArea *scroll;
     QVBoxLayout *tree;
     QLabel *summary, *notice;
-    QPushButton *pins, *projects, *sessions, *compare, *check, *clear;
+    QPushButton *fromHome, *pins, *projects, *sessions, *compare, *check, *clear;
+    Ticket origin;
     QJsonObject owner;
     QList<View *> views;
     QHash<QJsonValue, View *> included;
