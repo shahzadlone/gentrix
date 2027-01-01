@@ -3794,7 +3794,7 @@ private:
         const auto home = layout["space"].toString();
         const auto access = readOnly ? ShelfAccess::Observe : storageBlocked ? ShelfAccess::StorageBlocked : ShelfAccess::Edit;
         const auto selected = reviewed.ticket.pane();
-        showShelf(parent, layout, currentSpace, access, reviewed.ticket, [this, selected](const QJsonObject &tab) {
+        showShelf(parent, layout, currentSpace, access, reviewed.ticket, windowNames(false), [this, selected](const QJsonObject &tab) {
             const auto *page = cached.value(tab["id"].toString());
             return Page::diagram(pages->window()->palette(), tab, true, page, selected, {}, QSize(180, 104));
         }, [this, home, reviewed](const QJsonObject &tab) {

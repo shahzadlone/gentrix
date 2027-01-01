@@ -2,7 +2,7 @@
 #include "colors.h"
 #include "fetch.h"
 #include "search.h"
-#include "list_activation.h"
+#include "visible_choice.h"
 #include "layout_watch.h"
 #include "shelf.h"
 
@@ -54,7 +54,7 @@ struct Lookup {
 class Shelf final : public QDialog {
 public:
     Shelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
-          const std::function<QIcon(const QJsonObject &)> &map,
+          const WindowNames &localNames, const std::function<QIcon(const QJsonObject &)> &map,
           std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end)
         : QDialog(parent), map(map), owner(layout["instance"].toObject()),
           revision(layout["revision"].toString().toULongLong()), editable(access == ShelfAccess::Edit)
@@ -77,7 +77,7 @@ public:
         auto *search = new QHBoxLayout;
         query->setObjectName("shelfQuery");
         query->setAccessibleName("Search parked tabs");
-        query->setPlaceholderText("Host, space, tab, pane, task, program or hold:ID");
+        query->setPlaceholderText("Host, space, tab, pane, alias, task, program or hold:ID");
         query->setClearButtonEnabled(true);
         search->addWidget(query, 1);
         scope->setObjectName("shelfScope");
@@ -105,6 +105,8 @@ public:
         preview->setMaximumHeight(175);
         panel->addWidget(preview, 1);
         box->addLayout(panel);
+        auto *guide = choiceHint(rows);
+        box->addWidget(guide);
         auto *actions = new QHBoxLayout;
         auto *hint = new QLabel(access == ShelfAccess::Observe ? "Read-only · No recovery or ending." :
             access == ShelfAccess::StorageBlocked ? "Storage blocked · Inspect only." :
@@ -130,7 +132,7 @@ public:
         actions->addWidget(restore);
         box->addLayout(actions);
 
-        populate(layout, space, target.tab);
+        populate(layout, space, target.tab, localNames);
         if (!target.tab.isEmpty()) {
             query->hide();
             scope->hide();
@@ -148,8 +150,10 @@ public:
         if (editable) {
             restore->installEventFilter(this);
             review->installEventFilter(this);
-            activation.bind(restore, [this, recover = std::move(recover)] { choose(recover); });
-            activation.bind(review, [this, end = std::move(end)] { choose(end); });
+            choice.bind(restore, guide, [this, recover = std::move(recover)] { choose(recover); });
+            choice.bind(review, guide, [this, end = std::move(end)] { choose(end); });
+            connect(query, &QLineEdit::textChanged, guide, &QLabel::clear);
+            connect(scope, &QComboBox::currentIndexChanged, guide, &QLabel::clear);
         }
         filter();
         if (selectedPane.isEmpty()) query->setFocus();
@@ -254,7 +258,7 @@ private:
         });
     }
 
-    void populate(const QJsonObject &layout, const QString &space, const QString &only)
+    void populate(const QJsonObject &layout, const QString &space, const QString &only, const WindowNames &localNames)
     {
         const auto home = layout["space"].toString();
         QHash<QString, QString> names{{home, "Home"}}, tasks;
@@ -284,8 +288,12 @@ private:
             row->path = local + " / " + name + " / " + id;
             row->terms = local + " / " + name;
             row->addresses << "space:" + owner << "tab:" + id;
-            row->setText(0, name + " / " + id.left(10));
-            row->setData(0, Qt::AccessibleDescriptionRole, row->path + " · Hold " + hold["operation"].toString());
+            const auto fixed = localNames.tabs.value(id);
+            if (!fixed.isEmpty()) {
+                row->path += "\nTab name in this window: " + fixed;
+                row->terms += '\n' + fixed;
+            }
+            row->setText(0, name + " / " + (fixed.isEmpty() ? QString{} : fixed + " · ") + id.left(10));
             row->setText(2, "Checking…");
             if (hold["seconds"].isNull()) {
                 row->setText(3, "Unlimited");
@@ -303,10 +311,15 @@ private:
                 row->addresses << "pane:" + pane << "run:" + run << "task:" + task;
                 pending.enqueue({row, row->pending++, target});
                 row->panes << "Pane: " + pane + " · " + (task.isEmpty() ? "Task unavailable" : "task:" + task);
+                if (const auto *report = localNames.report(target); report && !report->alias.isEmpty()) {
+                    row->panes.last() += "\n  Pane alias in this window: " + report->alias;
+                    row->terms += '\n' + report->alias;
+                }
             };
             add(tab["root"].toObject());
             for (const auto &branch : tab["splits"].toArray())
                 add(branch.toObject()["target"].toObject());
+            row->setData(0, Qt::AccessibleDescriptionRole, row->path + " · Hold " + hold["operation"].toString());
         }
         if (!timed.isEmpty()) {
             countdown = new QTimer(this);
@@ -552,6 +565,7 @@ private:
     QPlainTextEdit *preview = new QPlainTextEdit;
     QPushButton *review = new QPushButton("Review End now…"), *restore = new QPushButton("Recover");
     ListActivation activation{this, rows, restore};
+    VisibleChoice choice{rows, activation};
     QQueue<Lookup> pending;
     int checking = 0;
     QList<Parked *> timed;
@@ -617,8 +631,8 @@ void ShelfClock::update()
 }
 
 void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
-               const std::function<QIcon(const QJsonObject &)> &map,
+               const WindowNames &localNames, const std::function<QIcon(const QJsonObject &)> &map,
                std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end)
 {
-    new Shelf(parent, layout, space, access, target, map, std::move(recover), std::move(end));
+    new Shelf(parent, layout, space, access, target, localNames, map, std::move(recover), std::move(end));
 }
