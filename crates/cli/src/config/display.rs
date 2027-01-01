@@ -1,5 +1,5 @@
 //! Edit only the requested settings in a validated in-memory draft.
-use super::model::{parse, resolve};
+use super::model::{STATUS_ITEMS, parse, resolve};
 use super::{edit::splice, error, store};
 use serde::Serialize;
 use serde_json::Value;
@@ -104,8 +104,11 @@ fn assignment(editor: Editor, key: &str, raw: &str, index: usize) -> io::Result<
             let mut order = Vec::new();
             if !raw.is_empty() {
                 for item in raw.split(',') {
-                    if order.len() == 4 {
-                        return Err(invalid("at most four indicators"));
+                    if order.len() == STATUS_ITEMS.len() {
+                        return Err(invalid(&format!(
+                            "at most {} indicators",
+                            STATUS_ITEMS.len()
+                        )));
                     }
                     order.push(choice(item)?);
                 }

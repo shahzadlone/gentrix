@@ -1189,9 +1189,12 @@ layout="PrivateLayout"
         formerly = self.stage_import(raw.decode(), 'schema=1\nnavigation.tab_labels="full"', 'navigation')
         self.assertEqual(formerly['source'], raw.decode().replace("'name'", "'full'"))
         self.assertEqual(self.stage_import(raw.decode(), cleared['source'], 'navigation')['source'], cleared['source'])
-        via_inline = self.config('tab-display', 'status_order=parked,panes,clock,tabs', data=b'schema=1\nnavigation={}')
+        order = ['view', 'parked', 'position', 'panes', 'clock', 'tabs']
+        via_inline = self.config('tab-display', 'status_order=' + ','.join(order), data=b'schema=1\nnavigation={}')
         self.assertEqual(self.config('check', '--strict', '-', data=via_inline['source'].encode())
-                         ['intent']['navigation']['status_order'], ['parked', 'panes', 'clock', 'tabs'])
+                         ['intent']['navigation']['status_order'], order)
+        self.apply(via_inline['source'].encode())
+        self.assertEqual(self.config('desktop')['tabDisplay']['status_order'], order)
 
     def test_tab_display_rejects_malformed_profiles_and_assignments(self):
         head = b'schema=1\n[navigation]\n'
@@ -1217,7 +1220,8 @@ layout="PrivateLayout"
             (['status_order=clock,'], 'choice'),
             (['status_order=clock,,tabs'], 'choice'),
             (['status_order=clock', 'status_order='], 'duplicate'),
-            (['status_order=tabs,panes,clock,parked,tabs'], 'at most'),
+            (['status_order=tabs,panes,clock,parked,tabs'], 'duplicate'),
+            (['status_order=tabs,panes,clock,parked,view,position,view'], 'at most'),
             (['status_order=approval'], 'invalid entry'),
             (['status_order=tabs,"sensitive-token"'], 'choice'),
             (['tab_edge=left"\npinned=["sensitive-token"]'], 'choice'),

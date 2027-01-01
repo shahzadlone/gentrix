@@ -162,6 +162,7 @@ const BAY: Fields = &[
     ("mode", Choice(&["inherit", "original", "copy"])),
     ("suggestions", Flag(true)),
 ];
+pub(super) const STATUS_ITEMS: &[&str] = &["tabs", "panes", "parked", "view", "position", "clock"];
 const NAVIGATION: Fields = &[
     ("tabs", Choice(&["mini_maps", "detailed_maps"])),
     (
@@ -181,10 +182,7 @@ const NAVIGATION: Fields = &[
         "tab_labels",
         OptionalChoice(&["full", "name", "position", "smart"]),
     ),
-    (
-        "status_order",
-        OptionalOrder(&["tabs", "panes", "parked", "clock"]),
-    ),
+    ("status_order", OptionalOrder(STATUS_ITEMS)),
     (
         "tab_width",
         Integer {

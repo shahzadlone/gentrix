@@ -1774,6 +1774,9 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(self.status(top)['exit'], 0)
 
     def test_minimized_sole_pane_survives_whole_tab_park_and_recovery(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\nnavigation.status_order=["view","position"]\n')
         pane = self.cli('open', '--', '/bin/cat')
         old = self.status(pane)
         sp.run([self.bin / 'gentrix-qt-test', '--minimize', pane],
@@ -2157,7 +2160,7 @@ with open('typed', 'xb', buffering=0) as log:
         self.assertIn('633 # unsaved', profile.read_text())
         navigation = json.loads(self.cli('config', 'show'))['intent']['navigation']
         self.assertEqual(navigation['tab_labels'], 'position')
-        self.assertEqual(navigation['status_order'], ['clock', 'tabs', 'panes', 'parked'])
+        self.assertEqual(navigation['status_order'], ['clock', 'tabs', 'panes', 'parked', 'view', 'position'])
         self.assertEqual(self.cli('capture', pane), 'ab')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
@@ -2855,6 +2858,9 @@ with open('typed', 'wb', buffering=0) as record:
             self.assertEqual(self.cli('capture', pane), text)
 
     def test_arrangement_fit_uses_local_canvas_zoom_floats_and_minimized_strip(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\nnavigation.status_order=["view","position"]\n')
         a = self.cli('open', '--', '/bin/cat')
         b = self.cli('split', a, 'below', '1', '--', '/bin/cat')
         c = self.cli('split', b, 'below', '2', '--', '/bin/cat')

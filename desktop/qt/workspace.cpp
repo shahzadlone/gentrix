@@ -488,6 +488,15 @@ public:
     bool single() const { return isolated; }
     bool collapsed() const { return tray && tray->count() == leaves.size(); }
 
+    SpaceStatus::View viewStatus() const
+    {
+        if (ordered.isEmpty()) return {QStringLiteral("All minimized")};
+        auto *leaf = leaves.value(current);
+        return {zoomed() ? QStringLiteral("Zoomed") : compact ? QStringLiteral("Compact") :
+                floats.contains(leaf) ? QStringLiteral("Floating") : QStringLiteral("Tiled"),
+                int(ordered.indexOf(leaf)) + 1, int(ordered.size())};
+    }
+
     void setZoom(bool enabled)
     {
         if (enabled == explicitZoom || (enabled && !canZoom()))
@@ -2100,8 +2109,10 @@ public:
         parked->setObjectName("parkedShelf");
         motion = new ShelfMotion(pages->window(), pages, parked, pages->window()->findChild<QLabel *>("keyboardHelp"));
         connect(pages, &QStackedWidget::currentChanged, this, [this] {
-            if (!presenting)
+            if (!presenting) {
                 motion->settle();
+                updateViewStatus();
+            }
         });
         connect(parked, &QPushButton::clicked, this, [this] { reviewHolds(parked->window(), {}); });
         reload = actions->add("Refresh");
@@ -2663,6 +2674,7 @@ private:
         activeTabs = resolvedTabs(style, wheel, display);
         strip.setDisplay(activeTabs["tab_wheel"].toString(), activeTabs);
         spaceStatus->setOrder(activeTabs["status_order"].toArray());
+        updateViewStatus();
         profileKeys = keyboard;
         restoreKeys->setEnabled(!profileKeys.isEmpty());
         if (!safeKeys) fence.keys->install(profileKeys);
@@ -3141,6 +3153,12 @@ private:
         return false;
     }
     Page *active() const { return static_cast<Page *>(pages->currentWidget()); }
+
+    void updateViewStatus()
+    {
+        if (spaceStatus->tracksView())
+            spaceStatus->setView(active() ? active()->viewStatus() : SpaceStatus::View{});
+    }
     const Ticket *previousTask() const
     {
         for (const auto &ticket : recent)
@@ -4243,7 +4261,8 @@ private:
                     connect(action, &QAction::triggered, page, [this, page] { reviewTab(page); });
                 }
                 connect(page->rearrange, &QAction::triggered, this, [this, page] { reviewLayout(page); });
-                page->mapChanged = [this, id](const QIcon &icon) {
+                page->mapChanged = [this, id, page](const QIcon &icon) {
+                    if (!presenting && active() == page) updateViewStatus();
                     if (lastTab.value(currentSpace) == id)
                         if (auto *row = rows.value(currentSpace))
                             row->setIcon(icon);
@@ -4319,6 +4338,7 @@ private:
         const auto fault = data["storageFault"].toString();
         storageBlocked = !fault.isEmpty();
         spaceStatus->setCounts(byId.size(), localPanes, localHolds);
+        updateViewStatus();
         const auto count = data["temporaryCount"];
         temporary->setVisible(count.toInt() > 0 || (storageBlocked && !readOnly && count.isDouble()));
         updateLauncher();

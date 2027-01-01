@@ -188,7 +188,7 @@ public:
         form->addRow("Tab strip &wheel", wheel);
         content->addLayout(form);
 
-        auto *priority = new QLabel("&Optional status · Counts reflect the current space. Press Space to toggle. "
+        auto *priority = new QLabel("&Optional status · Counts are for this space. View and pane position follow the active tab. Press Space to toggle. "
                                     "Lower items move to overflow first. The machine, warnings and pending "
                                     "actions stay visible even when tabs are hidden.");
         priority->setWordWrap(true);
@@ -211,6 +211,7 @@ public:
         preview->setObjectName("tabStatusPreview");
         preview->setFixedWidth(160);
         preview->setCounts(2, 3, 1);
+        preview->setView({"Zoomed", 2, 2});
         controls->addWidget(preview);
         off->setObjectName("tabStatusOff");
         controls->addWidget(off);
@@ -274,6 +275,8 @@ private:
         add("tabs", "Open tabs");
         add("panes", "Open panes");
         add("parked", "Parked tabs");
+        add("view", "View mode");
+        add("position", "Pane position");
         add("clock", "Local clock");
         int next = 0;
         for (const auto &key : selected) {

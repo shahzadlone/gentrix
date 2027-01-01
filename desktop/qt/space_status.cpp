@@ -47,6 +47,7 @@ void SpaceStatus::setOrder(const QJsonArray &values)
     if (order == values)
         return;
     order = values;
+    tracking = order.contains("view") || order.contains("position");
     updateGeometry();
     if (order.isEmpty())
         hide();
@@ -67,6 +68,13 @@ void SpaceStatus::setCounts(int openTabs, int openPanes, int parkedTabs)
         refresh();
 }
 
+void SpaceStatus::setView(const View &next)
+{
+    if (view == next) return;
+    view = next;
+    if (tracking && isVisible()) refresh();
+}
+
 QSize SpaceStatus::minimumSizeHint() const
 {
     return more->sizeHint().expandedTo(QSize(0, text->fontMetrics().height()));
@@ -80,7 +88,8 @@ QSize SpaceStatus::sizeHint() const
         if (!sample.isEmpty())
             sample += separator;
         sample += key == "tabs" ? "88 tabs" : key == "panes" ? "88 panes" :
-                  key == "parked" ? "88 parked" : "88:88";
+                  key == "parked" ? "88 parked" : key == "view" ? "All minimized" :
+                  key == "position" ? "Pane 88/88" : "88:88";
     }
     return minimumSizeHint().expandedTo(text->fontMetrics().size(Qt::TextSingleLine, sample));
 }
@@ -123,6 +132,14 @@ void SpaceStatus::refresh()
                           QString("Open panes: %1").arg(panes)});
         } else if (key == "parked") {
             items.append({key, QString::number(parked) + " parked", QString("Parked tabs: %1").arg(parked)});
+        } else if (key == "view") {
+            items.append({key, view.mode, "View in this window: " + view.mode});
+        } else if (key == "position") {
+            if (view.count)
+                items.append({key, QString("Pane %1/%2").arg(view.position).arg(view.count),
+                              QString("Active pane %1 of %2 in this tab, excluding minimized panes").arg(view.position).arg(view.count)});
+            else
+                items.append({key, "No pane", "No active pane: " + view.mode});
         } else if (key == "clock") {
             const auto now = QTime::currentTime();
             const auto time = now.toString("HH:mm");

@@ -20,7 +20,7 @@ class Accessibility(LocalDesk):
     def test_split_focus_value_and_return_reach_the_reader_and_original_terminal(self):
         path = self.root / '.config/gentrix/gentrix.toml'
         path.parent.mkdir(parents=True)
-        path.write_text('schema=1\nnavigation.tab_labels="smart"\n')
+        path.write_text('schema=1\nnavigation.tab_labels="smart"\nnavigation.status_order=["view","position"]\n')
         source = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty
 tty.setraw(0)
@@ -972,6 +972,15 @@ def reader(binary, journey, source, tab=None, other=None):
                 screen.conn.sync()
                 wait_for(lambda: read_node(bus, button).name == value and read_node(bus, button).focused,
                          'renamed original tab keeps keyboard focus')
+            def status(mode):
+                return next((a for a, n in scan(bus)[0].items() if n.showing and
+                             n.name.startswith('View in this window: ' + mode + ', Active pane 1 of 2')), None)
+            indicator = wait_for(lambda: status('Tiled'), 'status on original tab')
+            type_keys(screen, ['z'])
+            wait_for(lambda: status('Zoomed') == indicator and read_node(bus, original).focused, 'zoom status')
+            type_keys(screen, ['Escape'])
+            wait_for(lambda: status('Tiled') == indicator, 'restored layout status')
+            key('F6', button)
             seam = key('r', handle)
             value = lambda field: int(prop(seam.obj, 'Value', field))
             low, here, high = map(value, ['MinimumValue', 'CurrentValue', 'MaximumValue'])

@@ -1298,6 +1298,8 @@ private slots:
             key(Qt::Key_N);
             auto *list = desk->findChild<QToolButton *>("minimizedList");
             QTRY_VERIFY(list && list->hasFocus() && !first->isVisible());
+            auto *status = desk->findChild<QLabel *>("spaceStatusText");
+            QTRY_COMPARE(status->text(), "All minimized  ·  No pane");
             QVERIFY(!split->isEnabled() && park->isEnabled());
             QTest::keyClicks(list, "ignored");
             park->click();
@@ -1307,17 +1309,20 @@ private slots:
             approve->click();
             auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
             QTRY_VERIFY(shelf->isVisible() && shelf->isEnabled() && !list->isVisible());
+            QTRY_COMPARE(status->text(), "No tab  ·  No pane");
             shelf->click();
             QTRY_VERIFY(QApplication::activeModalWidget());
             auto *recover = QApplication::activeModalWidget()->findChild<QPushButton *>("shelfRecover");
             QTRY_VERIFY(recover->isEnabled());
             recover->click();
             QTRY_VERIFY(list->isVisible() && !first->isVisible() && !split->isEnabled());
+            QTRY_COMPARE(status->text(), "All minimized  ·  No pane");
             desk->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
             key(Qt::Key_U);
             QTRY_VERIFY(first->hasFocus() && first->testAttribute(Qt::WA_InputMethodEnabled));
             QVERIFY(split->isEnabled());
+            QTRY_COMPARE(status->text(), "Tiled  ·  Pane 1/1");
             QTest::keyClicks(first, "restored");
             QTRY_COMPARE(first->document()->firstBlock().text(), "draftrestored");
             // The same tray, but this time explicitly select a pane in Search.
@@ -3766,10 +3771,15 @@ private slots:
             QVERIFY(file.write("schema=1\n[navigation]\n" + settings) > 0);
             QVERIFY(file.commit());
         };
-        write("tab_labels='position'\nstatus_order=['tabs','panes','parked','clock']\n");
+        write("tab_labels='position'\nstatus_order=['tabs','panes','parked','view','position','clock']\n");
         QTRY_COMPARE(first->text(), QString("1"));
         QCOMPARE(second->text(), QString("2"));
         QVERIFY(terminal->hasFocus() && summary->text().startsWith("2 tabs"));
+        QTRY_VERIFY(summary->text().contains("Pane 1/2"));
+        second->click();
+        QTRY_VERIFY(summary->text().contains("Pane 1/1"));
+        first->click();
+        QTRY_VERIFY(terminal->hasFocus() && summary->text().contains("Pane 1/2"));
         QTest::keyClick(terminal, Qt::Key_F6);
         QTRY_VERIFY(first->hasFocus());
         QTest::keyClick(first, Qt::Key_Right, Qt::ControlModifier);
@@ -3796,7 +3806,9 @@ private slots:
         auto *popup = qobject_cast<QMenu *>(QApplication::activePopupWidget());
         QVERIFY(popup && !popup->actions().isEmpty());
         QCOMPARE(popup->actions().last()->data().toString(), QString("clock"));
+        QVERIFY(more->accessibleDescription().contains("Active pane 1 of 2"));
         for (auto *item : popup->actions()) {
+            if (item->data() == "position") QVERIFY(item->text().contains("Active pane 1 of 2"));
             if (item->data().toString() == "parked")
                 QCOMPARE(item->text(), QString("Parked tabs: 1"));
             QVERIFY(item->data().toString() != "tabs");
@@ -15362,6 +15374,8 @@ private slots:
         screen->setFocus();
         QTest::keyClicks(screen, "draft");
         QTRY_COMPARE(screen->document()->firstBlock().text(), "draft");
+        auto *status = desk->findChild<QLabel *>("spaceStatusText");
+        QTRY_COMPARE(status->text(), "Tiled  ·  Pane 1/3");
         QWidget *dialog = nullptr;
         QLabel *fit = nullptr;
         QPushButton *apply = nullptr;
@@ -15411,6 +15425,14 @@ private slots:
         back();
         QTRY_VERIFY(screen->hasFocus() && !b->isVisible() && !c->isVisible());
         QTRY_VERIFY(page->findChild<QWidget *>("panePager")->isVisible());
+        // Clockwise takes the top pane to the right. Next wraps to the
+        // former bottom pane, not the next split in the replay list.
+        QTRY_COMPARE(status->text(), "Compact  ·  Pane 3/3");
+        page->findChild<QToolButton *>("pane.next")->click();
+        QTRY_COMPARE(status->text(), "Compact  ·  Pane 1/3");
+        QVERIFY(c->isVisible() && !a->isVisible());
+        page->findChild<QToolButton *>("pane.previous")->click();
+        QTRY_VERIFY(screen->hasFocus() && status->text().contains("Pane 3/3"));
         review("undo");
         QVERIFY(fit->text().contains("layout fits"));
         apply->click();
@@ -15419,6 +15441,8 @@ private slots:
         QTest::keyClick(screen, Qt::Key_F6);
         QTest::keyClick(tab, Qt::Key_Z);
         QTRY_VERIFY(screen->hasFocus() && !b->isVisible() && !c->isVisible());
+        QTRY_COMPARE(status->text(), "Zoomed  ·  Pane 1/3");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".zoom-status.png", "PNG"));
         review("redo");
         QVERIFY(fit->text().contains("Zoom stays on") && fit->text().contains("one pane at a time"));
         cancel();
@@ -15426,6 +15450,7 @@ private slots:
         QTRY_VERIFY(b->isVisible() && c->isVisible());
         tab->findChild<QAction *>("toggleFloat")->trigger();
         QTRY_COMPARE(a->parentWidget()->objectName(), "paneFloat");
+        QTRY_COMPARE(status->text(), "Floating  ·  Pane 1/3");
         review("rotate");
         QVERIFY(fit->text().contains("layout fits"));
         cancel();
@@ -15441,6 +15466,7 @@ private slots:
         b->findChild<QPlainTextEdit *>()->setFocus();
         tab->findChild<QAction *>("minimizeActive")->trigger();
         QTRY_VERIFY(a->isVisible() && !b->isVisible() && !c->isVisible());
+        QTRY_COMPARE(status->text(), "Floating  ·  Pane 1/1");
         review("rotate");
         QVERIFY(fit->text().contains("other panes stay minimized"));
         cancel();
