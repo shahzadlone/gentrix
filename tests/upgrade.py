@@ -121,6 +121,15 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('tab.park_many', names)
         self.assertNotIn('pane.transfer', names)
         source = json.loads(self.cli('address', pane))['tab']
+        live = json.loads(self.cli('describe', '--schema', 'observe'))
+        for method, kind in [('tab.move_many', 'moveTabs'), ('tab.park_many', 'parkTabs')]:
+            self.assertNotIn(method, json.dumps(live))
+            selection = dict(kind=kind, tabs=[dict(tab=source, revision='1'), dict(tab='2'*32, revision='1')])
+            if kind == 'moveTabs': selection['destination'] = '3'*32
+            request = dict(version=1, capability=method, preview=selection,
+                           scope=dict(space=dict(instance=original, id=desk['space'], layoutRevision=desk['revision'])))
+            refusal = self.cli('observe', data=json.dumps(request).encode(), failure='Unsupported')
+            self.assertEqual(json.loads(refusal), {'refused': 'unsupported'})
         self.assertNotIn('pane.arrange_history', names)
         self.cli('arrange-review', source, '1', 'undo', failure='Unsupported')
         self.cli('arrange', source, '1', 'redo', runtime.OP, failure='Unsupported')

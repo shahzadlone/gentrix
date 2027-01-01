@@ -145,7 +145,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]\n\
   gentrix describe --examples operation:ID --instance BOOT KEEPER\n\
   gentrix describe --schema observe [--instance BOOT KEEPER]  (live JSON Schema for local reads)\n\
-  gentrix observe [--file PATH]  (one pinned request on stdin or in a private file; 4096 bytes maximum)\n\
+  gentrix observe [--file PATH]  (one pinned request; 4096 bytes, 16384 for moveTabs and parkTabs)\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix diagnostics investigate [--file FILE]  (offline; redacted JSON from stdin or one private copy; local checks and separate issue drafts)\n\
   gentrix diagnostics review DIRECTORY | diagnostics save DIRECTORY REVIEW  (offline; reviewed redacted JSON on stdin)\n\
@@ -199,11 +199,11 @@ const USAGE: &str = "Gentrix · local runtime\n\
       move-pane requires the reviewed pane IDs; SIDE: left|right|above|below\n\
   gentrix move-review TAB REV DEST [--instance BOOT KEEPER]\n\
   gentrix move TAB REV SOURCE DEST LAYOUT_REV [--operation ID] [--instance BOOT KEEPER]\n\
-  gentrix move-tabs-review DEST TAB REV TAB REV ... [--instance BOOT KEEPER]\n\
+  gentrix move-tabs-review DEST [--source SPACE LAYOUT_REV] TAB REV TAB REV ... [--instance BOOT KEEPER]\n\
   gentrix move-tabs BOOT KEEPER SOURCE DEST LAYOUT_REV [--operation ID] TAB REV TAB REV ...\n\
   gentrix park-review TAB REV [--instance BOOT KEEPER]   (read-only whole-tab preview)\n\
   gentrix park TAB REV [--operation ID] [SECONDS|Nm|Nh|unlimited] [--instance BOOT KEEPER]\n\
-  gentrix park-tabs-review TAB REV TAB REV ... [--instance BOOT KEEPER]\n\
+  gentrix park-tabs-review [--source SPACE LAYOUT_REV] TAB REV TAB REV ... [--instance BOOT KEEPER]\n\
   gentrix park-tabs BOOT KEEPER SOURCE LAYOUT_REV DURATION [--operation ID] TAB REV TAB REV ...\n\
   gentrix recover TAB REV [--operation ID] HOLD_OPERATION [--instance BOOT KEEPER]\n\
   gentrix end TAB REV HOLD_OPERATION  (interactive review; Cancel by default)\n\

@@ -161,6 +161,85 @@ class Spaces(LocalDesk):
         self.assertEqual(json.loads(self.cli('wait', left, '3'))['exit'], 17)
         self.assertEqual((session / 'receipt').read_text(), f"{before[0]['pid']} private-draft-continued\n")
 
+    def test_observe_move_and_park_previews_require_the_original_space_and_ordered_versions(self):
+        dest = self.cli('space-new', 'Next')
+        panes = [self.cli('open', '--', '/bin/cat') for _ in range(3)]
+        layout = self.layout()
+        home, owner, revision = layout['space'], layout['instance'], layout['revision']
+        first, skip, last = [dict(tab=t['id'], revision=t['revision']) for t in layout['tabs']]
+        scope = dict(space=dict(id=home, instance=owner, layoutRevision=revision))
+        pair = [last, first]
+        move = dict(version=1, capability='tab.move_many', scope=scope,
+                    preview=dict(kind='moveTabs', destination=dest, tabs=pair))
+        park = dict(move, capability='tab.park_many', preview=dict(kind='parkTabs', tabs=pair))
+        one = dict(move, capability='tab.move', scope=dict(tab=dict(instance=owner, id=first['tab'])),
+                   preview=dict(kind='move', revision='1', destination=dest))
+        def observe(req, failure=None):
+            return self.cli('observe', data=json.dumps(req).encode(), failure=failure)
+        before = self.cli('journal')
+        self.assertEqual(observe(one), self.cli('move-review', first['tab'], '1', dest))
+        cursor = json.loads(self.cli('events'))['resume']
+        for request, args in [(move, ('move-tabs-review', dest)), (park, ('park-tabs-review',))]:
+            pairs = (last['tab'], '1', first['tab'], '1')
+            live = observe(request)
+            self.assertEqual(live, self.cli(*args, '--source', home, revision, *pairs))
+            self.assertEqual(live, self.cli(*args, *pairs))
+            self.assertEqual([t['tab'] for t in json.loads(live)['tabs']], [last['tab'], first['tab']])
+            self.assertFalse(json.loads(live)['emptiesSource'])
+            observe(dict(request, scope=dict(space=dict(scope['space'], id=dest))), 'Stale')
+            observe(dict(request, scope=dict(space=dict(scope['space'], instance=dict(owner, keeper='a'*32)))), 'Stale')
+            observe(dict(request, preview=dict(request['preview'], tabs=[last, dict(first, revision='2')])), 'Stale')
+            for invalid in [[], [first], [first, first], [first, dict(first, revision='2')],
+                            [first, dict(last, revision='0')], [first, dict(last, revision=1)],
+                            [first, dict(last, extra=None)], [first, [last['tab'], '1']]]:
+                refused = observe(dict(request, preview=dict(request['preview'], tabs=invalid)), 'Invalid')
+                self.assertEqual(json.loads(refused), {'refused': 'invalid'})
+            for patch in [dict(scope=one['scope']), dict(scope=dict(host=owner)), dict(capability='tab.move'),
+                          dict(preview=dict(request['preview'], operation=OP)), dict(wait=dict(until='tab', seconds=0))]:
+                observe(dict(request, **patch), 'Invalid')
+        self.assertEqual(json.loads(self.cli('events', '--after', cursor))['events'], [])
+        self.assertEqual(self.cli('journal'), before)
+        self.assertEqual(self.layout(), layout)
+        self.assertEqual([self.status(p)['grants']['writer']['generation'] for p in panes], ['0'] * 3)
+        self.cli('park', skip['tab'], '1', 'unlimited')
+        new_scope = dict(space=dict(scope['space'], layoutRevision=self.layout()['revision']))
+        for req in (move, park):
+            observe(req, 'Stale')
+            self.assertTrue(json.loads(observe(dict(req, scope=new_scope)))['emptiesSource'])
+        self.assertEqual(observe(one), self.cli('move-review', first['tab'], '1', dest))
+        (self.root / 'state/gentrix/layouts').chmod(0o750)
+        self.cli('open', failure='StorageBlocked')
+        for req in (one, move, park):
+            self.assertEqual(json.loads(observe(req, 'StorageBlocked')), {'refused': 'storage_blocked'})
+
+    def test_observe_full_tab_set_on_stdin_and_in_a_private_file_never_splits_the_selection(self):
+        dest = self.cli('space-new', 'Entire group')
+        for _ in range(128):
+            self.cli('open', '--', '/bin/cat')
+        layout = self.layout()
+        tabs = [dict(tab=t['id'], revision=t['revision']) for t in reversed(layout['tabs'])]
+        req = dict(version=1, capability='tab.move_many',
+                   scope=dict(space=dict(id=layout['space'], instance=layout['instance'], layoutRevision=layout['revision'])),
+                   preview=dict(kind='moveTabs', destination=dest, tabs=tabs))
+        before = self.cli('journal')
+        path = self.root / 'private selection'
+        for method, fields in [('tab.move_many', req['preview']), ('tab.park_many', dict(kind='parkTabs', tabs=tabs))]:
+            payload = json.dumps(dict(req, capability=method, preview=fields)).encode().ljust(16384)
+            result = self.cli('observe', data=payload)
+            data = json.loads(result)
+            self.assertTrue(data['emptiesSource'])
+            self.assertEqual([member['tab'] for member in data['tabs']], [t['tab'] for t in tabs])
+            path.write_bytes(payload)
+            path.chmod(0o600)
+            self.assertEqual(self.cli('observe', '--file', path), result)
+            path.write_bytes(payload + b' ')
+            self.cli('observe', '--file', path, failure='Exhausted')
+            self.cli('observe', data=payload + b' ', failure='Exhausted')
+        extra = tabs + [dict(tab='f'*32, revision='1')]
+        self.cli('observe', data=json.dumps(dict(req, preview=dict(req['preview'], tabs=extra))).encode(), failure='Invalid')
+        self.assertEqual(self.layout(), layout)
+        self.assertEqual(self.cli('journal'), before)
+
     def test_instance_pins_cover_creation_and_every_move_and_park_review(self):
         owner = self.layout()['instance']
         guard = ('--instance', owner['boot'], owner['keeper'])

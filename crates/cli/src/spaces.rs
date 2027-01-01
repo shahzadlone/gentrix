@@ -220,22 +220,41 @@ pub(super) fn tab_set(
 }
 
 pub fn review(client: &mut Client, id: &str, revision: &str, destination: &str) -> io::Result<()> {
-    review_move(client, destination, &[version(id, revision)?])
+    review_move(client, destination, &[version(id, revision)?], None)
 }
 
 pub(super) fn review_tabs(client: &mut Client, args: &[String]) -> io::Result<()> {
     let [destination, pairs @ ..] = args else {
         return Err(invalid());
     };
+    let (pin, pairs) = review_source(pairs)?;
     let tabs = tab_set(client, "tab.move_many", pairs)?;
-    review_move(client, destination, &tabs)
+    review_move(client, destination, &tabs, pin)
+}
+
+pub(super) type SourcePin = Option<(SpaceId, Revision)>;
+
+pub(super) fn review_source(args: &[String]) -> io::Result<(SourcePin, &[String])> {
+    let [flag, source, revision, rest @ ..] = args else {
+        return Ok((None, args));
+    };
+    if flag != "--source" {
+        return Ok((None, args));
+    }
+    let id = source.parse().map_err(io::Error::other)?;
+    let revision = Revision(revision.parse().map_err(|_| invalid())?);
+    Ok((Some((id, revision)), rest))
 }
 
 pub(super) fn review_selection<T>(
     layout: &Layout,
     versions: &[TabVersion],
+    pin: SourcePin,
     mut review: impl FnMut(&TabVersion, &Tab) -> io::Result<T>,
 ) -> io::Result<(SpaceId, bool, Vec<T>)> {
+    if pin.is_some_and(|(_, revision)| revision != layout.revision) {
+        return Err(io::Error::other("Stale layout; refresh and review again"));
+    }
     let mut source = None;
     let mut members = Vec::with_capacity(versions.len());
     for expected in versions {
@@ -248,6 +267,11 @@ pub(super) fn review_selection<T>(
             return Err(io::Error::other("Tab is already parked or ended"));
         }
         let space = tab.space.unwrap_or(layout.space);
+        if pin.is_some_and(|(id, _)| id != space) {
+            return Err(io::Error::other(
+                "Stale source space; refresh and review again",
+            ));
+        }
         if *source.get_or_insert(space) != space {
             return Err(io::Error::other("Select tabs from the same source space"));
         }
@@ -265,7 +289,12 @@ pub(super) fn review_selection<T>(
     Ok((source, visible == versions.len(), members))
 }
 
-fn review_move(client: &mut Client, destination: &str, versions: &[TabVersion]) -> io::Result<()> {
+fn review_move(
+    client: &mut Client,
+    destination: &str,
+    versions: &[TabVersion],
+    pin: SourcePin,
+) -> io::Result<()> {
     let destination: SpaceId = destination.parse().map_err(io::Error::other)?;
     if tabs::storage(client)?.is_some() {
         return Err(io::Error::other("Storage blocked; cannot move tabs"));
@@ -296,7 +325,11 @@ fn review_move(client: &mut Client, destination: &str, versions: &[TabVersion]) 
         }
         Ok(member)
     };
-    let (source, empties_source, mut members) = review_selection(&layout, versions, details)?;
+    let (source, empties_source, mut members) = review_selection(&layout, versions, pin, details)?;
+    // Looking up project roots crosses the original layout snapshot.
+    if catalog.is_some() && tabs::tabs(client)?.0.revision != layout.revision {
+        return Err(io::Error::other("Stale layout; refresh and review again"));
+    }
     let name = |id| {
         names(&layout)
             .find_map(|(space, name)| (space == id).then_some(name))

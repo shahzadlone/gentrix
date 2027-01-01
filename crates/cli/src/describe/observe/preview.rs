@@ -3,13 +3,27 @@
 use super::*;
 
 const PARK: &str = "tab.inspect";
+const MOVE: &str = "tab.move";
+const MOVE_TABS: &str = "tab.move_many";
+const PARK_TABS: &str = "tab.park_many";
 const ARRANGE: &str = "pane.arrange";
 const HISTORY: &str = "pane.arrange_history";
 const TRANSFER: &str = "pane.transfer";
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub(super) enum Preview {
+    Move {
+        revision: Revision,
+        destination: SpaceId,
+    },
+    MoveTabs {
+        tabs: Vec<TabVersion>,
+        destination: SpaceId,
+    },
+    ParkTabs {
+        tabs: Vec<TabVersion>,
+    },
     Park {
         revision: Revision,
     },
@@ -64,8 +78,15 @@ fn edge(side: Side) -> String {
 }
 
 impl Preview {
-    pub(super) fn method(self) -> &'static str {
+    pub(super) fn group(&self) -> bool {
+        matches!(self, Self::MoveTabs { .. } | Self::ParkTabs { .. })
+    }
+
+    pub(super) fn method(&self) -> &'static str {
         match self {
+            Self::Move { .. } => MOVE,
+            Self::MoveTabs { .. } => MOVE_TABS,
+            Self::ParkTabs { .. } => PARK_TABS,
             Self::Park { .. } => PARK,
             Self::Rotate { .. } | Self::Swap { .. } | Self::Place { .. } => ARRANGE,
             Self::Undo { .. } | Self::Redo { .. } => HISTORY,
@@ -73,21 +94,57 @@ impl Preview {
         }
     }
 
-    pub(super) fn args(self, scope: Pin) -> Result<Vec<String>, Refusal> {
-        let Pin::Tab { instance, id } = scope else {
-            return Err(Refusal::Invalid);
+    pub(super) fn args(&self, scope: Pin) -> Result<Vec<String>, Refusal> {
+        let instance = scope.instance();
+        let start = |verb: &str, rev: Revision| {
+            let Pin::Tab { id, .. } = scope else {
+                return Err(Refusal::Invalid);
+            };
+            Ok(vec![verb.to_owned(), id.to_string(), rev.0.to_string()])
         };
-        let start =
-            |verb: &str, rev: Revision| vec![verb.to_owned(), id.to_string(), rev.0.to_string()];
-        let arrange = |rev, kind: &str| {
-            let mut args = start("arrange-review", rev);
+        let arrange = |rev, kind: &str| -> Result<_, Refusal> {
+            let mut args = start("arrange-review", rev)?;
             args.push(kind.to_owned());
-            args
+            Ok(args)
         };
-        let mut args = match self {
-            Self::Park { revision } => start("park-review", revision),
+        let mut args = match *self {
+            Self::Park { revision } => start("park-review", revision)?,
+            Self::Move {
+                revision,
+                destination,
+            } => {
+                let mut args = start("move-review", revision)?;
+                args.push(destination.to_string());
+                args
+            }
+            Self::MoveTabs { ref tabs, .. } | Self::ParkTabs { ref tabs } => {
+                let Pin::Space {
+                    id,
+                    layout_revision,
+                    ..
+                } = scope
+                else {
+                    return Err(Refusal::Invalid);
+                };
+                validate_tab_set(tabs)?;
+                let mut args = Vec::with_capacity(8 + 2 * tabs.len());
+                if let Self::MoveTabs { destination, .. } = self {
+                    args.extend(["move-tabs-review".into(), destination.to_string()]);
+                } else {
+                    args.push("park-tabs-review".into());
+                }
+                args.extend([
+                    "--source".into(),
+                    id.to_string(),
+                    layout_revision.0.to_string(),
+                ]);
+                for pair in tabs {
+                    args.extend([pair.tab.to_string(), pair.revision.0.to_string()]);
+                }
+                args
+            }
             Self::NewTab { revision, pane } => {
-                let mut args = start("move-pane-review", revision);
+                let mut args = start("move-pane-review", revision)?;
                 args.extend([pane.to_string(), "new".into()]);
                 args
             }
@@ -98,7 +155,7 @@ impl Preview {
                 anchor,
                 side,
             } => {
-                let mut args = start("move-pane-review", revision);
+                let mut args = start("move-pane-review", revision)?;
                 args.extend([
                     pane.to_string(),
                     "beside".into(),
@@ -114,7 +171,7 @@ impl Preview {
                 first,
                 second,
             } => {
-                let mut args = arrange(revision, "swap");
+                let mut args = arrange(revision, "swap")?;
                 args.extend([first.to_string(), second.to_string()]);
                 args
             }
@@ -124,13 +181,13 @@ impl Preview {
                 anchor,
                 side,
             } => {
-                let mut args = arrange(revision, "place");
+                let mut args = arrange(revision, "place")?;
                 args.extend([pane.to_string(), edge(side), anchor.to_string()]);
                 args
             }
-            Self::Rotate { revision } => arrange(revision, "rotate"),
-            Self::Undo { revision } => arrange(revision, "undo"),
-            Self::Redo { revision } => arrange(revision, "redo"),
+            Self::Rotate { revision } => arrange(revision, "rotate")?,
+            Self::Undo { revision } => arrange(revision, "undo")?,
+            Self::Redo { revision } => arrange(revision, "redo")?,
         };
         args.extend([
             "--instance".into(),
@@ -183,7 +240,7 @@ pub(super) fn example(method: &str, context: &Scope) -> Option<Example> {
     })
 }
 
-pub(super) fn schemas(info: &Description, tab: &Value, choices: &mut Vec<Value>) {
+pub(super) fn schemas(info: &Description, tab: &Value, space: &Value, choices: &mut Vec<Value>) {
     if info.storage_fault.is_some() {
         return;
     }
@@ -196,8 +253,18 @@ pub(super) fn schemas(info: &Description, tab: &Value, choices: &mut Vec<Value>)
             .iter()
             .any(|m| !m.blocked && m.capability == name)
     };
+    let selection = json!({"type":"array","minItems":2,"maxItems":MAX_TAB_SET,"uniqueItems":true,
+        "description":"Distinct tab IDs in review order; positive revisions. Maximum request size 16384 UTF-8 bytes.",
+        "items":record(json!({"tab":id,"revision":{"type":"string","pattern":"^[1-9][0-9]{0,19}$"}}))});
     for (capability, kind, mut fields) in [
         (PARK, "park", json!({})),
+        (MOVE, "move", json!({"destination":id})),
+        (
+            MOVE_TABS,
+            "moveTabs",
+            json!({"destination":id,"tabs":selection}),
+        ),
+        (PARK_TABS, "parkTabs", json!({"tabs":selection})),
         (ARRANGE, "rotate", json!({})),
         (ARRANGE, "swap", json!({"first":id,"second":id})),
         (ARRANGE, "place", json!({"pane":id,"anchor":id,"side":side})),
@@ -214,7 +281,12 @@ pub(super) fn schemas(info: &Description, tab: &Value, choices: &mut Vec<Value>)
             continue;
         }
         fields["kind"] = json!({"const":kind});
-        fields["revision"] = revision.clone();
-        choices.push(record(json!({"version":{"const":VERSION},"capability":{"enum":[capability]},"scope":tab,"preview":record(fields)})));
+        let scope = if matches!(capability, MOVE_TABS | PARK_TABS) {
+            space
+        } else {
+            fields["revision"] = revision.clone();
+            tab
+        };
+        choices.push(record(json!({"version":{"const":VERSION},"capability":{"enum":[capability]},"scope":scope,"preview":record(fields)})));
     }
 }

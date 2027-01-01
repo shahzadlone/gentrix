@@ -522,11 +522,12 @@ struct ParkTabsReview {
 }
 
 pub(super) fn review_park_tabs(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let (pin, args) = spaces::review_source(args)?;
     let versions = spaces::tab_set(client, "tab.park_many", args)?;
     let (layout, _) = tabs(client)?;
     let seconds = review_duration(client)?;
     let (source, empties_source, reviewed) =
-        spaces::review_selection(&layout, &versions, |version, tab| {
+        spaces::review_selection(&layout, &versions, pin, |version, tab| {
             Ok(ParkTabReview {
                 version: *version,
                 members: park_members(client, tab)?,

@@ -7,6 +7,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const LIMIT: u64 = 4096;
+// Room for every member of a 128-tab selection, even with u64 revisions.
+const GROUP_LIMIT: u64 = 16384;
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(
@@ -443,23 +445,30 @@ pub(crate) fn read(options: &[String]) -> Result<Observation, Refusal> {
         [] => {
             let mut bytes = Vec::new();
             io::stdin()
-                .take(LIMIT + 1)
+                .take(GROUP_LIMIT + 1)
                 .read_to_end(&mut bytes)
                 .map_err(|_| Refusal::Invalid)?;
-            if bytes.len() as u64 > LIMIT {
+            if bytes.len() as u64 > GROUP_LIMIT {
                 return Err(Refusal::Exhausted);
             }
             bytes
         }
-        [flag, path] if flag == "--file" => private_copy::read(path, LIMIT)?.0,
+        [flag, path] if flag == "--file" => private_copy::read(path, GROUP_LIMIT)?.0,
         _ => return Err(Refusal::Invalid),
     };
-    // Serde also accepts positional arrays for structs. No field in the
-    // request grammar allows an array or a '[' in its value.
-    if bytes.contains(&b'[') {
+    // Serde accepts positional arrays for records. The only legal '[' in
+    // this grammar opens a group's required tabs array, never a string.
+    let arrays = bytes.iter().filter(|&&b| b == b'[').count();
+    if arrays == 0 && bytes.len() as u64 > LIMIT {
+        return Err(Refusal::Exhausted);
+    }
+    if arrays > 1 {
         return Err(Refusal::Invalid);
     }
     let req: Request = serde_json::from_slice(&bytes).map_err(|_| Refusal::Invalid)?;
+    if (arrays == 1) != req.preview.as_ref().is_some_and(preview::Preview::group) {
+        return Err(Refusal::Invalid);
+    }
     if req.version != VERSION {
         return Err(Refusal::Unsupported);
     }
@@ -535,7 +544,10 @@ pub(super) fn schema(info: &Description) -> Value {
     let task = record(json!({"task":record(json!({"id":id,"target":target}))}));
     let tab = record(json!({"tab":record(json!({"instance":instance,"id":id}))}));
     wait::schemas(info, &task, &tab, &mut choices);
-    preview::schemas(info, &tab, &mut choices);
+    let space = record(
+        json!({"space":record(json!({"instance":instance,"id":id,"layoutRevision":revision}))}),
+    );
+    preview::schemas(info, &tab, &space, &mut choices);
     for (scope, routes) in [
         (record(json!({"host":instance})), HOST),
         (
@@ -543,12 +555,7 @@ pub(super) fn schema(info: &Description) -> Value {
             OPERATION,
         ),
         (tab, TAB),
-        (
-            record(
-                json!({"space":record(json!({"instance":instance,"id":id,"layoutRevision":revision}))}),
-            ),
-            SPACE,
-        ),
+        (space, SPACE),
         (task, TASK),
     ] {
         let methods: Vec<_> = routes
@@ -583,7 +590,7 @@ pub(super) fn schema(info: &Description) -> Value {
     }
     json!({
         "$schema":"https://json-schema.org/draft/2020-12/schema",
-        "title":"gentrix observe", "description":"One local read. Maximum 4096 UTF-8 bytes. Unique keys; no grants, provider requests or mutations.",
+        "title":"gentrix observe", "description":"One local read. Maximum 4096 UTF-8 bytes (16384 for moveTabs and parkTabs). Unique keys; no grants, provider requests or mutations.",
         "$defs":{
             "id":{"type":"string","pattern":"^[0-9a-f]{32}$", "not":{"const":"00000000000000000000000000000000"}},
             "instance":record(json!({"boot":id,"keeper":id})),
