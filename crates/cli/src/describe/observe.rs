@@ -425,7 +425,11 @@ impl Observation {
         if self.capability == "tab.inspect" && description.storage_fault.is_some() {
             return print_outcome(Outcome::Refused(Refusal::StorageBlocked));
         }
-        if self.capability == "pane.arrange_history" && !client.supports("pane.arrange") {
+        if matches!(
+            self.capability,
+            "pane.arrange_history" | "pane.arrange_group"
+        ) && !client.supports("pane.arrange")
+        {
             return print_outcome(Outcome::Refused(Refusal::Unsupported));
         }
         match description

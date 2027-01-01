@@ -21,6 +21,24 @@ pub(super) fn change(client: &mut Client, args: &[String]) -> io::Result<Change>
 }
 
 fn parse(client: &mut Client, args: &[String]) -> io::Result<Arrangement> {
+    if let [action, source, side, fork] = args
+        && action == "group"
+    {
+        if !client.supports("pane.arrange_group") || !client.supports("pane.arrange") {
+            return Err(io::Error::other(
+                "Unsupported: pane.arrange_group requires pane.arrange",
+            ));
+        }
+        let id = fork.parse::<u64>().map_err(|_| invalid())?;
+        if id < 2 || fork.starts_with(['+', '0']) {
+            return Err(invalid());
+        }
+        return Ok(Arrangement::PlaceGroup {
+            pane: pane_id(client, source)?,
+            side: tabs::side(side)?,
+            fork: Revision(id),
+        });
+    }
     let mut pane = |value: &str| pane_id(client, value);
     match args {
         [action] if action == "rotate" => Ok(Arrangement::Rotate),

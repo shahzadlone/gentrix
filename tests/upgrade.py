@@ -130,6 +130,14 @@ class Upgrade(runtime.LocalDesk):
                            scope=dict(space=dict(instance=original, id=desk['space'], layoutRevision=desk['revision'])))
             refusal = self.cli('observe', data=json.dumps(request).encode(), failure='Unsupported')
             self.assertEqual(json.loads(refusal), {'refused': 'unsupported'})
+        self.assertNotIn('pane.arrange_group', names)
+        self.assertNotIn('pane.arrange_group', json.dumps(live))
+        for verb in ('arrange-review', 'arrange'):
+            self.cli(verb, source, '1', 'group', pane, 'left', '2', failure='Unsupported')
+        group = dict(version=1, capability='pane.arrange_group', scope=dict(tab=dict(instance=original, id=source)),
+                     preview=dict(kind='placeGroup', pane=pane, side='left', fork='2', revision='1'))
+        refused = self.cli('observe', data=json.dumps(group).encode(), failure='Unsupported')
+        self.assertEqual(json.loads(refused), {'refused': 'unsupported'})
         self.assertNotIn('pane.arrange_history', names)
         self.cli('arrange-review', source, '1', 'undo', failure='Unsupported')
         self.cli('arrange', source, '1', 'redo', runtime.OP, failure='Unsupported')
@@ -206,7 +214,8 @@ class Upgrade(runtime.LocalDesk):
                          {'refused': 'unsupported'})
         for method in ('terminal.maintain', 'pane.transfer', 'shell.directory', 'shell.split_directory', 'shell.first_slot', 'shell.managed',
                        'shell.managed_project', 'shell.managed_project_split',
-                       'run.stop', 'pane.close', 'run.emergency', 'pane.retention', 'viewport.release', 'pane.arrange_history'):
+                       'run.stop', 'pane.close', 'run.emergency', 'pane.retention', 'viewport.release', 'pane.arrange_history',
+                       'pane.arrange_group'):
             with socket.socket(socket.AF_UNIX) as sock:
                 sock.settimeout(3)
                 sock.connect(str(self.root / 'gentrix/gentrix-node.sock'))

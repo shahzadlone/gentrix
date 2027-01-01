@@ -4,7 +4,7 @@ use gentrix_protocol::*;
 use std::collections::BTreeSet;
 
 mod arrange;
-pub use arrange::{ArrangementHistory, arrange, close_pane, transfer_pane};
+pub use arrange::{ArrangementHistory, arrange, close_pane, group_example, transfer_pane};
 
 const MAX_SPACES: usize = 64;
 
@@ -288,16 +288,15 @@ pub fn validate(layout: &Layout) -> Result<(), Refusal> {
         }
         let mut local = BTreeSet::from([tab.root.pane]);
         let explicit = tab.splits.first().is_some_and(|b| b.fork.is_some());
-        let mut previous = Revision(1);
+        let mut forks = BTreeSet::new();
         for b in &tab.splits {
             if !local.contains(&b.anchor) || explicit != b.fork.is_some() {
                 return Err(Refusal::Invalid);
             }
-            if let Some(fork) = b.fork {
-                if fork <= previous || fork > tab.revision {
-                    return Err(Refusal::Invalid);
-                }
-                previous = fork;
+            if let Some(fork) = b.fork
+                && (fork.0 < 2 || fork > tab.revision || !forks.insert(fork))
+            {
+                return Err(Refusal::Invalid);
             }
             local.insert(b.target.pane);
         }

@@ -339,6 +339,66 @@ fn close_promotes_the_sibling_without_reusing_a_task_or_removal() {
 }
 
 #[test]
+fn group_placement_preserves_the_promoted_fork_and_rejects_ambiguous_identities() {
+    let (mut desk, selection) = transfer_selection();
+    let original = desk.tabs[0].clone();
+    let place = |fork, side| Arrangement::PlaceGroup {
+        pane: selection.pane,
+        fork: Revision(fork),
+        side,
+    };
+    // The root is already left of the last group. Its parent is recorded
+    // as a right split, with the source on the anchor side.
+    for (action, reason) in [
+        (place(4, Side::Left), Refusal::Invalid),
+        (place(2, Side::Right), Refusal::Invalid),
+        (place(0, Side::Below), Refusal::Invalid),
+        (place(9, Side::Left), Refusal::Stale),
+    ] {
+        assert_eq!(
+            layout::arrange(&mut desk.tabs[0], original.revision, action),
+            Err(reason)
+        );
+        assert_eq!(desk.tabs[0], original);
+    }
+    layout::arrange(&mut desk.tabs[0], original.revision, place(4, Side::Above)).unwrap();
+    desk.revision.0 += 1;
+    layout::validate(&desk).unwrap();
+    let promoted = original.splits[1].target;
+    let tab = &desk.tabs[0];
+    assert_eq!(tab.root, promoted);
+    assert_eq!(
+        tab.splits,
+        [
+            Branch {
+                anchor: promoted.pane,
+                fork: Some(Revision(2)),
+                ..original.splits[0]
+            },
+            Branch {
+                anchor: promoted.pane,
+                side: Side::Above,
+                fork: Some(Revision(5)),
+                target: original.root
+            },
+            Branch {
+                fork: Some(Revision(4)),
+                ..original.splits[2]
+            },
+        ]
+    );
+    for bad in [
+        None,
+        Some(Revision(1)),
+        Some(Revision(2)),
+        Some(Revision(6)),
+    ] {
+        desk.tabs[0].splits[2].fork = bad;
+        assert_eq!(layout::validate(&desk), Err(Refusal::Invalid));
+    }
+}
+
+#[test]
 fn transfer_promotes_a_whole_subtree_and_preserves_surviving_forks() {
     let (mut desk, request) = transfer_selection();
     let before = desk.clone();

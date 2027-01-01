@@ -478,6 +478,10 @@ fn method(action: &Action) -> &'static str {
             ..
         }) => "pane.arrange_history",
         Action::Edit(Edit {
+            change: Change::Arrange(Arrangement::PlaceGroup { .. }),
+            ..
+        }) => "pane.arrange_group",
+        Action::Edit(Edit {
             change: Change::Arrange(_),
             ..
         }) => "pane.arrange",
@@ -777,7 +781,8 @@ impl Channel {
             }
             Action::ReviewArrangement { .. }
             | Action::Edit(Edit {
-                change: Change::RestoreArrangement { .. },
+                change:
+                    Change::RestoreArrangement { .. } | Change::Arrange(Arrangement::PlaceGroup { .. }),
                 ..
             }) => self.methods.iter().any(|m| m == "pane.arrange"),
             Action::Follow { .. } => self.methods.iter().any(|m| m == "viewport.v1"),
@@ -985,9 +990,17 @@ impl Channel {
         if !interruptions && let Outcome::Tabs { unavailable, .. } = &mut outcome {
             unavailable.clear();
         }
+        // Older readers require ascending fork IDs. Never sort or renumber
+        // a wrapped subtree: doing so would change its shape or local sizes.
+        let wrapped = |tab: &Tab| {
+            tab.splits
+                .windows(2)
+                .any(|pair| pair[0].fork > pair[1].fork)
+        };
         let incompatible = |layout: &Layout| {
             (layout.retired.is_some() && !supports("pane.transfer"))
                 || (!layout.closed.is_empty() && !supports("pane.close"))
+                || (!supports("pane.arrange_group") && layout.tabs.iter().any(wrapped))
                 || (!supports("pane.arrange")
                     && layout
                         .tabs
@@ -998,6 +1011,9 @@ impl Channel {
             Outcome::PartialInventory { .. } => !supports("run.managed"),
             Outcome::Tabs { layout, .. } => incompatible(layout),
             Outcome::Destinations { layout, .. } => incompatible(layout),
+            Outcome::ArrangementReview(review) => {
+                !supports("pane.arrange_group") && wrapped(&review.after)
+            }
             Outcome::Saved(Some(saved)) => {
                 incompatible(&saved.layout)
                     || (!saved.later.is_empty() && !supports("layout.later"))
@@ -1195,6 +1211,7 @@ impl Peer {
                         | "tab.park_many"
                         | "pane.transfer"
                         | "pane.arrange_history"
+                        | "pane.arrange_group"
                         | "pane.close"
                         | "terminal.maintain"
                         | "terminal.clear_prompt"

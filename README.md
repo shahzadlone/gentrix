@@ -274,9 +274,13 @@ gentrix arrange-review TAB REV rotate
 gentrix arrange-review TAB REV swap FIRST SECOND
 gentrix arrange-review TAB REV place PANE below ANCHOR
 gentrix arrange TAB REV --operation ID place PANE below ANCHOR
+ gentrix arrange-review TAB REV group PANE right FORK --instance BOOT KEEPER
+ gentrix arrange TAB REV --operation ID group PANE right FORK --instance BOOT KEEPER
 ```
 
 Use `left`, `right`, `above` or `below`. Get the tab ID and revision from `gentrix tabs`. Use `arrange` with the reviewed arguments to commit. A concurrent change invalidates the old revision; refresh and review again. Parked tabs must first be recovered. A client without `pane.arrange` can still inspect individual jobs but cannot treat a rearranged tab as an append-only tree.
+
+`group` puts a running pane beside **both sides of a divider**, including every nested pane. Use the divider’s `fork` in `splits`. If the tab has no explicit IDs, count from 2 in list order. Once IDs are shown, always use them, not their position: a new parent comes before the group it wraps. Don’t sort the list. The pane must be outside the group and cannot already be on the requested edge. `describe --examples task:ID --target JSON` offers a valid group preview when one exists. Clients without `pane.arrange_group` can still inspect individual jobs, but cannot read a tree whose divider IDs are out of order.
 
 In **Rearrange panes** or **Move pane**, **Copy request** copies the read-only JSON that produced the verified preview. Pass it to `gentrix observe` to review the shared layout again. It contains identifiers and revisions, not the operation ID, a reserved tab, window geometry or a command to apply. A new move preview proposes new IDs. Changing the target or action disables copying until the new preview is ready.
 
@@ -353,6 +357,7 @@ For a layout preview, use `scope.tab` with the original `instance` and tab `id`.
 | `tab.move` | `move` | `destination` is the exact destination space ID on the same keeper. |
 | `pane.split` | `split` | `anchor` and `side`. Previews a new leaf without choosing a program, folder or window. |
 | `pane.arrange` | `rotate`, `swap` or `place` | None for rotation; `first` and `second` for a swap; `pane`, `anchor` and `side` for placement. |
+| `pane.arrange_group` | `placeGroup` | `pane`, `side` and `fork` (divider ID as a decimal string, starting at `"2"`). Requires `pane.arrange`. |
 | `pane.arrange_history` | `undo` or `redo` | None. A missing step is not a successful undo. |
 | `pane.transfer` | `newTab` or `beside` | `pane` for either. For `beside` also include `destination` with `tab` and `revision`, plus `anchor` and `side`. |
 

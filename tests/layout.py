@@ -602,6 +602,102 @@ class Layout(LocalDesk):
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], current)
         self.assertEqual(self.status(a)['pid'], jobs[a][1])
 
+    def discard_reply(self, owner, methods, action):
+        # Disconnect with the response waiting in the socket, before consuming a byte.
+        with socket.socket(socket.AF_UNIX) as stream:
+            stream.settimeout(5)
+            stream.connect(str(self.root / 'gentrix/gentrix-node.sock'))
+
+            def send(record):
+                payload = json.dumps(record).encode()
+                stream.sendall(len(payload).to_bytes(4, 'big') + payload)
+
+            send(dict(min=1, max=1, platform='linux', role='client', required=methods,
+                      optional=[], limits=dict(control=65536, input=1024, outstanding=1)))
+            with stream.makefile('rb') as reader:
+                welcome = json.loads(reader.read(int.from_bytes(reader.read(4), 'big')))['welcome']
+                self.assertEqual(welcome['instance'], owner)
+                send(dict(callId='1', action=action))
+                self.assertTrue(stream.recv(1, socket.MSG_PEEK))
+
+    def test_group_placement_interleaved_subtrees_lost_reply_and_live_history(self):
+        a = self.cli('open', '--', '/bin/sh', '-i')
+        b = self.cli('split', a, 'right', '1', '--', '/bin/cat')
+        c = self.cli('split', b, 'below', '2', '--', '/bin/cat')
+        d = self.cli('split', a, 'above', '3', '--', '/bin/cat')
+        e = self.cli('split', c, 'left', '4', '--', '/bin/cat')
+        original, = self.tabs()
+        tab, owner = original['id'], original['root']['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        address = json.loads(self.cli('address', a))
+        task = 'task:' + address['task']
+        first, group, parent, nested = original['splits']
+        fd, writer = self.attach(a)
+        until(fd, b'gx-ready>')
+        os.write(fd, b'echo $$ private-dra')
+        until(fd, b'private-dra')
+
+        def jobs():
+            return {s['target']['pane']: (s['target'], s['pid'], s['grants']) for s in json.loads(self.cli('list'))}
+        live = jobs()
+        self.assertIsNotNone(live[a][2]['writer']['owner'])
+        journal = self.cli('journal')
+        cursor = json.loads(self.cli('events', '--tab', tab))['resume']
+        examples = json.loads(self.cli('describe', '--examples', task, '--target', json.dumps(address['target'])))
+        sample = examples['examples']['pane.arrange_group']
+        self.assertEqual(sample['request']['preview'], dict(kind='placeGroup', revision='5', pane=a, fork='5', side='right'))
+        self.assertEqual(self.cli(*shlex.split(sample['command'])[1:]), self.cli('observe', data=json.dumps(sample['request']).encode()))
+        for side in ('left', 'right', 'below', 'above'):
+            preview = dict(kind='placeGroup', pane=a, side=side, revision='5', fork='3')
+            read = json.dumps(dict(sample['request'], preview=preview)).encode()
+            proposed = dict(original, revision='6', root=parent['target'], splits=[
+                dict(first, anchor=d, fork='2'), dict(anchor=b, side=side, target=original['root'], fork='6'),
+                dict(group, fork='3'), dict(nested, fork='5')])
+            review = self.cli('arrange-review', tab, '5', 'group', task, side, '3', *guard)
+            self.assertNotIn('private-dra', review)
+            self.assertEqual(json.loads(review), dict(before=original, after=proposed))
+            self.assertEqual(self.cli('observe', data=read), review)
+        self.assertEqual(self.cli('journal'), journal)
+        self.assertEqual(self.tabs(), [original])
+        for pane in (b, c, e):
+            self.cli('arrange-review', tab, '5', 'group', pane, 'left', '3', failure='Invalid')
+        for fork in ('0', '1', '03', '+3', '18446744073709551616', 'x'):
+            self.cli('arrange-review', tab, '5', 'group', a, 'left', fork, failure='ACTION')
+        edit = dict(instance=owner, tab=tab, expected='5', operation=OP,
+                    change=dict(arrange=dict(place_group=dict(pane=a, side='above', fork='3'))))
+        self.discard_reply(owner, ['pane.arrange', 'pane.arrange_group'], dict(edit=edit))
+        self.assertEqual(self.tabs(), [proposed])
+        self.assertEqual(jobs(), live)
+        self.cli('observe', data=read, failure='Stale')
+        self.cli('arrange', tab, '5', 'group', a, 'below', '3', failure='Stale')
+        self.cli('arrange', tab, '6', 'group', a, 'above', '3', failure='Invalid')
+        self.cli('arrange', tab, '6', 'group', a, 'left', '4', failure='Stale')
+        event, = json.loads(self.cli('events', '--after', cursor))['events']
+        self.assertEqual(event['activity'], {'rearranged': dict(operation=OP, revision='6')})
+        os.write(fd, b'ft > proof; echo saved-$$\n')
+        until(fd, f'saved-{live[a][1]}'.encode())
+        self.assertEqual((self.root / 'proof').read_text(), f'{live[a][1]} private-draft\n')
+        os.write(fd, b'\x1d')
+        self.assertEqual(writer.wait(timeout=4), 0)
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout']['tabs'], [proposed])
+        receipt = self.cli('inspect', OP, *guard)
+        retry = ('arrange', tab, '5', '--operation', OP, 'group', task, 'above', '3', *guard)
+        self.assertEqual(self.cli(*retry), receipt)
+        self.cli('arrange', tab, '5', '--operation', OP, 'group', task, 'above', '5', failure='Conflict')
+        self.cli('arrange', tab, '6', 'undo', OP)
+        self.assertEqual(self.tabs(), [dict(original, revision='7', splits=[dict(s, fork=str(i)) for i, s in enumerate(original['splits'], 2)])])
+        self.cli('arrange', tab, '7', 'redo', OP)
+        self.assertEqual(self.tabs(), [dict(proposed, revision='8')])
+        # Same fork ID, now at a different replay position. Take a child group,
+        # retaining the two ancestors and wrapping only c and e.
+        self.cli('arrange', tab, '8', 'group', a, 'below', '5')
+        self.assertEqual(self.tabs(), [dict(proposed, revision='9', splits=[proposed['splits'][0], dict(group, fork='3'),
+            dict(anchor=c, side='below', target=original['root'], fork='9'), dict(nested, fork='5')])])
+        self.assertEqual(self.cli(*retry), receipt)
+        self.assertEqual(self.status(a)['pid'], live[a][1])
+
     def test_arrange_history_live_round_trip(self):
         from events import Events
 
@@ -772,6 +868,8 @@ class Layout(LocalDesk):
             self.cli(cmd, key, '1', 'rotate', failure='Stale')
             self.cli(cmd, key, '2', 'swap', a, other, failure='Stale')
             self.cli(cmd, key, '2', 'place', other, 'below', b, failure='Stale')
+            self.cli(cmd, key, '2', 'group', other, 'below', '2', failure='Stale')
+            self.cli(cmd, key, '2', 'group', a, 'below', '2', failure='Invalid')
             self.cli(cmd, key, '2', 'place', a, 'above', other, failure='Stale')
             self.cli(cmd, key, '2', 'swap', a, a, failure='Invalid')
             self.cli(cmd, key, '2', 'place', a, 'right', a, failure='Invalid')
@@ -782,6 +880,7 @@ class Layout(LocalDesk):
         held = self.tabs()
         for cmd in ('arrange-review', 'arrange'):
             self.cli(cmd, key, '3', 'rotate', failure='Conflict')
+            self.cli(cmd, key, '3', 'group', a, 'below', '2', failure='Conflict')
         self.assertEqual(self.tabs(), held)
         self.cli('recover', key, '3', OP)
         self.cli('arrange', key, '4', 'rotate')
@@ -949,22 +1048,7 @@ class Layout(LocalDesk):
                       dict(anchor=split, side='above', target=source['root'], fork='4')])
         self.assertEqual(merge['after'], dict(source=None, destination=merged))
         remaining = json.loads(self.cli('journal'))['journal']['ordinaryRemaining']
-        # Discard the complete response without consuming a byte of it.
-        with socket.socket(socket.AF_UNIX) as stream:
-            stream.settimeout(5)
-            stream.connect(str(self.root / 'gentrix/gentrix-node.sock'))
-
-            def send(record):
-                payload = json.dumps(record).encode()
-                stream.sendall(len(payload).to_bytes(4, 'big') + payload)
-
-            send(dict(min=1, max=1, platform='linux', role='client', required=['pane.transfer'],
-                      optional=[], limits=dict(control=65536, input=1024, outstanding=1)))
-            with stream.makefile('rb') as reader:
-                welcome = json.loads(reader.read(int.from_bytes(reader.read(4), 'big')))['welcome']
-                self.assertEqual(welcome['instance'], owner)
-                send(dict(callId='1', action=dict(transfer_pane=request)))
-                self.assertTrue(stream.recv(1, socket.MSG_PEEK))
+        self.discard_reply(owner, ['pane.transfer'], dict(transfer_pane=request))
         retired = dict(tab=source['id'], revision='4')
         after = dict(before, revision=str(int(before['revision']) + 4), tabs=[merged], retired=[retired])
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], after)

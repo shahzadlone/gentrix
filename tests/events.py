@@ -113,6 +113,7 @@ class Events(LocalDesk):
         self.assertEqual(inspect(storage={}), {'storage': {'fault': 'access', 'stage': 'request'}})
         self.assertTrue(methods['pane.transfer']['blocked'])
         self.assertTrue(methods['pane.arrange_history']['blocked'])
+        self.assertTrue(methods['pane.arrange_group']['blocked'])
         self.assertTrue(methods['shell.directory']['blocked'])
         self.assertTrue(methods['shell.first_slot']['blocked'])
         self.assertTrue(methods['layout.interrupted']['blocked'])
@@ -426,6 +427,14 @@ class Events(LocalDesk):
                       dict(pane=pane), dict(program='/bin/true'), dict(operation=OP), dict(cwd='/'), dict(focus=False)):
             refuse(dict(split, preview=dict(pair, **patch)))
         refuse(dict(split, capability='pane.arrange'))
+        group = dict(kind='placeGroup', revision='2', pane=pane, side='above', fork='2')
+        grouped = dict(req, capability='pane.arrange_group', preview=group)
+        for patch in (dict(fork=2), dict(fork='02'), dict(fork='1'), dict(fork='0'), dict(fork='+2'),
+                      dict(fork='18446744073709551616'), dict(anchor=peer), dict(side='top'), dict(side={'above': None}),
+                      dict(operation=OP), dict(focus=False), dict(input='x'), dict(kind='place')):
+            refuse(dict(grouped, preview=dict(group, **patch)))
+        refuse(dict(grouped, capability='pane.arrange'))
+        refuse(dict(grouped, scope=dict(host=owner)))
         refuse(dict(split, scope=dict(task=dict(id=address['task'], target=address['target']))))
         refuse(json.dumps(req).encode().replace(b'"revision":', b'"revision":"2","revision":'))
         refuse(dict(req, scope=dict(tab=dict(id=address['tab'], instance=dict(owner, keeper='a'*32)))), 'Stale')
@@ -434,6 +443,7 @@ class Events(LocalDesk):
         self.cli('open', failure='StorageBlocked')
         refuse(req, 'StorageBlocked')
         refuse(split, 'StorageBlocked')
+        refuse(grouped, 'StorageBlocked')
         self.cli('split-review', address['tab'], '2', peer, 'right', failure='StorageBlocked')
         refuse(dict(req, capability='tab.inspect', preview=dict(kind='park', revision='2')), 'StorageBlocked')
         self.assertNotIn('preview', json.dumps(json.loads(self.cli('describe', '--schema', 'observe'))['oneOf']))
@@ -1649,6 +1659,40 @@ os.read(0, 1)
         self.assertIn('undo', page['explanations'][0]['undo'])
         self.assertEqual(legacy(tabs={}), {'refused': 'unsupported'})
         self.assertEqual(json.loads(self.cli('tabs'))['layout']['tabs'][0], preview['after'])
+
+    def test_group_requires_both_capabilities_and_older_peers_never_reorder_forks(self):
+        a = self.cli('open', '--', '/bin/cat')
+        b = self.cli('split', a, 'right', '1', '--', '/bin/cat')
+        self.cli('split', b, 'below', '2', '--', '/bin/cat')
+        methods = ['tab.inspect', 'layout.saved', 'events.subscribe', 'task.search', 'run.inspect',
+                   'space.list', 'pane.arrange', 'pane.arrange_history']
+        legacy = self.connect(methods)
+        layout = legacy(tabs={})['tabs']['layout']
+        tab = layout['tabs'][0]['id']
+        intent = dict(instance=layout['instance'], operation=OP, tab=tab, expected='3',
+                      change=dict(arrange=dict(place_group=dict(pane=a, side='above', fork='3'))))
+        for method in ('pane.arrange', 'pane.arrange_group'):
+            with self.assertRaises(EOFError):
+                self.connect([method])(edit=intent)
+        self.cli('inspect', OP, failure='Missing')
+        both = self.connect([*methods, 'pane.arrange_group'])
+        self.assertEqual(both(edit=intent)['changed']['revision'], '4')
+        for rpc in (legacy, both):
+            for result in (rpc(tabs={}), rpc(saved={}), rpc(observe=dict(tab=tab)), rpc(destinations={})):
+                if rpc is legacy:
+                    self.assertEqual(result, {'refused':'unsupported'})
+                else:
+                    self.assertNotIn('refused', result)
+            self.assertEqual(len(rpc(list={})['inventory']), 3)
+        self.cli('arrange', tab, '4', 'undo', OP)
+        self.assertEqual(legacy(tabs={})['tabs']['layout']['tabs'][0]['revision'], '5')
+        redo = dict(tab=tab, expected='5', direction='redo')
+        self.assertEqual(legacy(review_arrangement=redo), {'refused':'unsupported'})
+        after = both(review_arrangement=redo)['arrangement_review']['after']
+        self.assertEqual([s['fork'] for s in after['splits']], ['4','3'])
+        self.cli('arrange', tab, '5', 'redo', OP)
+        self.assertEqual(self.cli('split', a, 'left', '6', '--', '/bin/cat'), self.events()['snapshot']['layout']['tabs'][0]['splits'][-1]['target']['pane'])
+        self.assertEqual([s['fork'] for s in both(tabs={})['tabs']['layout']['tabs'][0]['splits']], ['4','3','7'])
 
     def test_transfer_routes_both_scopes_then_program_changes_to_destination(self):
         moved = self.cli('open', '--', '/bin/cat')

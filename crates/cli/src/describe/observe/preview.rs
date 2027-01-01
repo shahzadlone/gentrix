@@ -8,6 +8,7 @@ const MOVE_TABS: &str = "tab.move_many";
 const PARK_TABS: &str = "tab.park_many";
 const SPLIT: &str = "pane.split";
 const ARRANGE: &str = "pane.arrange";
+const GROUP: &str = "pane.arrange_group";
 const HISTORY: &str = "pane.arrange_history";
 const TRANSFER: &str = "pane.transfer";
 
@@ -46,6 +47,13 @@ pub(super) enum Preview {
         revision: Revision,
         pane: PaneId,
         anchor: PaneId,
+        #[serde(deserialize_with = "side")]
+        side: Side,
+    },
+    PlaceGroup {
+        revision: Revision,
+        pane: PaneId,
+        fork: Revision,
         #[serde(deserialize_with = "side")]
         side: Side,
     },
@@ -97,6 +105,7 @@ impl Preview {
             Self::Park { .. } => PARK,
             Self::Split { .. } => SPLIT,
             Self::Rotate { .. } | Self::Swap { .. } | Self::Place { .. } => ARRANGE,
+            Self::PlaceGroup { .. } => GROUP,
             Self::Undo { .. } | Self::Redo { .. } => HISTORY,
             Self::NewTab { .. } | Self::Beside { .. } => TRANSFER,
         }
@@ -202,6 +211,19 @@ impl Preview {
                 args.extend([pane.to_string(), edge(side), anchor.to_string()]);
                 args
             }
+            Self::PlaceGroup {
+                revision,
+                pane,
+                fork,
+                side,
+            } => {
+                if fork.0 < 2 {
+                    return Err(Refusal::Invalid);
+                }
+                let mut args = arrange(revision, "group")?;
+                args.extend([pane.to_string(), edge(side), fork.0.to_string()]);
+                args
+            }
             Self::Rotate { revision } => arrange(revision, "rotate")?,
             Self::Undo { revision } => arrange(revision, "undo")?,
             Self::Redo { revision } => arrange(revision, "redo")?,
@@ -238,6 +260,18 @@ pub(super) fn example(method: &str, context: &Scope) -> Option<Example> {
             Preview::Rotate { revision },
             "Preview a clockwise rotation of this tab. No layout, job, input or size change.",
         ),
+        GROUP => {
+            let (fork, side) = s.group?;
+            (
+                Preview::PlaceGroup {
+                    revision,
+                    pane: s.target.pane,
+                    fork,
+                    side,
+                },
+                "Preview moving this pane beside an intact split group. No launch, layout or input change.",
+            )
+        }
         TRANSFER if s.split => (
             Preview::NewTab {
                 revision,
@@ -294,6 +328,11 @@ pub(super) fn schemas(info: &Description, tab: &Value, space: &Value, choices: &
         (ARRANGE, "rotate", json!({})),
         (ARRANGE, "swap", json!({"first":id,"second":id})),
         (ARRANGE, "place", json!({"pane":id,"anchor":id,"side":side})),
+        (
+            GROUP,
+            "placeGroup",
+            json!({"pane":id,"fork":{"$ref":"#/$defs/revision","not":{"enum":["0","1"]}},"side":side}),
+        ),
         (HISTORY, "undo", json!({})),
         (HISTORY, "redo", json!({})),
         (TRANSFER, "newTab", json!({"pane":id})),
@@ -303,7 +342,8 @@ pub(super) fn schemas(info: &Description, tab: &Value, space: &Value, choices: &
             json!({"pane":id,"destination":destination,"anchor":id,"side":side}),
         ),
     ] {
-        if !available(capability) || (capability == HISTORY && !available(ARRANGE)) {
+        if !available(capability) || (matches!(capability, HISTORY | GROUP) && !available(ARRANGE))
+        {
             continue;
         }
         fields["kind"] = json!({"const":kind});

@@ -37,6 +37,8 @@ struct TaskScope {
     layout_revision: Revision,
     active: bool,
     split: bool,
+    #[serde(skip)]
+    group: Option<(Revision, Side)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     inactive: Option<Inactive>,
 }
@@ -107,6 +109,7 @@ fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
             layout_revision: layout.revision,
             active: false,
             split: false,
+            group: None,
             inactive: Some(Inactive::Removed(pane.operation)),
         }));
     }
@@ -128,6 +131,7 @@ fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
         layout_revision: layout.revision,
         active: inactive.is_none(),
         split: !tab.splits.is_empty(),
+        group: gentrix_core::layout::group_example(tab, target.pane),
         inactive,
     }))
 }

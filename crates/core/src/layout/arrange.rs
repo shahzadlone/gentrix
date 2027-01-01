@@ -24,6 +24,59 @@ fn replace(tab: &mut Tab, first: Target, second: Target) {
     }
 }
 
+// Walk the replay backwards, collapsing each pair into its old anchor.
+// The representative follows the source even through interleaved subtrees.
+fn groups(tab: &Tab, mut pane: PaneId) -> impl Iterator<Item = (usize, Revision, bool)> {
+    tab.splits.iter().enumerate().rev().map(move |(i, branch)| {
+        if branch.target.pane == pane {
+            pane = branch.anchor;
+        }
+        let fork = branch.fork.unwrap_or(Revision(i as u64 + 2));
+        (i, fork, pane == branch.anchor)
+    })
+}
+
+// If the source is already a direct sibling of this group, its side is
+// defined by their shared parent, not the group's own internal division.
+fn adjacent(tab: &Tab, pane: PaneId, group: usize) -> Option<Side> {
+    let parent = parent(&tab.splits, pane);
+    let anchor = tab.splits[group].anchor;
+    if parent >= group
+        || tab.splits[parent + 1..group]
+            .iter()
+            .any(|b| b.anchor == anchor)
+    {
+        return None;
+    }
+    let branch = tab.splits[parent];
+    if branch.anchor == anchor {
+        Some(branch.side)
+    } else if branch.target.pane == anchor {
+        Some(match branch.side {
+            Side::Left => Side::Right,
+            Side::Right => Side::Left,
+            Side::Above => Side::Below,
+            Side::Below => Side::Above,
+        })
+    } else {
+        None
+    }
+}
+
+/// One valid alternative to the pane's current position, for live discovery.
+pub fn group_example(tab: &Tab, pane: PaneId) -> Option<(Revision, Side)> {
+    if !tab.targets().any(|t| t.pane == pane) {
+        return None;
+    }
+    let (index, fork, _) = groups(tab, pane).find(|&(_, _, contains)| !contains)?;
+    let side = if adjacent(tab, pane, index) == Some(Side::Right) {
+        Side::Below
+    } else {
+        Side::Right
+    };
+    Some((fork, side))
+}
+
 /// Transform an already validated tab. Preview and commitment use this same
 /// transition. All fallible checks precede changes to the original tree.
 pub fn arrange(tab: &mut Tab, expected: Revision, arrangement: Arrangement) -> Result<(), Refusal> {
@@ -70,20 +123,49 @@ pub fn arrange(tab: &mut Tab, expected: Revision, arrangement: Arrangement) -> R
                 fork: Some(revision),
             });
         }
+        Arrangement::PlaceGroup { pane, fork, side } => {
+            let source = target(pane)?;
+            if fork.0 < 2 {
+                return Err(Refusal::Invalid);
+            }
+            let (index, _, contains) = groups(tab, pane)
+                .find(|&(_, id, _)| id == fork)
+                .ok_or(Refusal::Stale)?;
+            if contains || adjacent(tab, pane, index) == Some(side) {
+                return Err(Refusal::Invalid);
+            }
+            let removed = promote_sibling(tab, source);
+            // Wrap the group's original leaf immediately before its expansion.
+            // Its entire subtree replays on that leaf with unchanged fork IDs.
+            let at = index - usize::from(removed < index);
+            tab.splits.insert(
+                at,
+                Branch {
+                    anchor: tab.splits[at].anchor,
+                    side,
+                    target: source,
+                    fork: Some(revision),
+                },
+            );
+        }
     }
     identify(tab);
     tab.revision = revision;
     Ok(())
 }
 
-// The last split mentioning this pane is its immediate parent. Freeze the
-// original fork ordinals before removing it, including on an append-only tab.
-fn promote_sibling(tab: &mut Tab, source: Target) {
-    let parent = tab
-        .splits
+// The last split mentioning this pane is its immediate parent.
+fn parent(splits: &[Branch], pane: PaneId) -> usize {
+    splits
         .iter()
-        .rposition(|b| b.anchor == source.pane || b.target == source)
-        .unwrap();
+        .rposition(|b| b.anchor == pane || b.target.pane == pane)
+        .unwrap()
+}
+
+// Freeze the original fork ordinals before removing the parent, including
+// on an append-only tab. Return its former replay position.
+fn promote_sibling(tab: &mut Tab, source: Target) -> usize {
+    let parent = parent(&tab.splits, source.pane);
     identify(tab);
     let removed = tab.splits.remove(parent);
     if removed.anchor == source.pane {
@@ -101,6 +183,7 @@ fn promote_sibling(tab: &mut Tab, source: Target) {
             }
         }
     }
+    parent
 }
 
 fn identify(tab: &mut Tab) {

@@ -194,6 +194,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix arrange-review TAB REV ACTION [--instance BOOT KEEPER]  (read-only before and after)\n\
   gentrix arrange TAB REV [--operation ID] ACTION [--instance BOOT KEEPER]\n\
   ACTION: rotate (clockwise) | swap PANE PANE | place PANE left|right|above|below ANCHOR\n\
+      group PANE left|right|above|below FORK  (place beside this entire split group)\n\
       undo | redo  (apply requires SOURCE operation ID from arrange-review after undo or redo)\n\
   gentrix move-pane-review SOURCE_TAB SOURCE_REV PANE new [--instance BOOT KEEPER]\n\
   gentrix move-pane-review SOURCE_TAB SOURCE_REV PANE beside DEST_TAB DEST_REV ANCHOR SIDE [--instance BOOT KEEPER]\n\

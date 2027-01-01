@@ -89,6 +89,11 @@ pub enum Arrangement {
         anchor: PaneId,
         side: Side,
     },
+    PlaceGroup {
+        pane: PaneId,
+        fork: Revision,
+        side: Side,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -149,7 +154,7 @@ pub struct Tab {
     pub space: Option<SpaceId>,
     pub revision: Revision,
     pub root: Target,
-    /// Each branch replaces one leaf with a pair of children in insertion order.
+    /// Replay in vector order, not by fork ID. A new parent precedes its children.
     pub splits: Vec<Branch>,
     pub hold: Option<Hold>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
