@@ -14,6 +14,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("alt+shift+down", "split.down"),
     ("alt+shift+w", "split.window"),
     ("leader p", "palette"),
+    ("leader v", "terminal.quote"),
     ("leader z", "pane.zoom"),
     ("leader =", "pane.equalize"),
     ("leader b", "navigation.back"),
@@ -107,6 +108,7 @@ fn implemented(action: &str) -> bool {
             | "tab.new"
             | "tab.rename"
             | "terminal.find"
+            | "terminal.quote"
             | "split.window"
     ) || matches!(
         action.split_once('.'),
@@ -144,6 +146,8 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
     let mut notes = Vec::new();
     if action == "tab.new" {
         notes.push("Starts a new terminal in the current space, without a picker.");
+    } else if action == "terminal.quote" {
+        notes.push("Sends one key to the focused writer instead of running a shortcut. No clipboard access. Escape cancels.");
     } else if action == "attention.next" {
         notes.push("Checks local Gents question metadata and selects the oldest active question. No text is read.");
     } else if matches!(action, "task.next" | "task.previous") {

@@ -372,7 +372,8 @@ void KeyTable::setLauncher(bool empty, bool canCreate, bool hostAllowed)
 void KeyTable::reset()
 {
     timer.stop();
-    if (!panel->isHidden()) hint->setToolTip(terminalGuide);
+    if (quoting || !panel->isHidden()) hint->setToolTip(terminalGuide);
+    quoting = false;
     panel->hide();
     owner.clear();
     repeat.clear();
@@ -513,7 +514,7 @@ bool KeyTable::chromeEvent(QWidget *widget, QEvent *event, Scope scope)
     return true;
 }
 
-KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope scope)
+KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope scope, bool writer)
 {
     const auto key = event.key();
     if (const int mod = modifier(key)) {
@@ -522,7 +523,7 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
     }
     if (owner && (owner != widget || (repeat.isEmpty() && deadline.hasExpired())))
         reset();
-    if (composing(event) || protectedInput(event)) {
+    if (composing(event) || (!quoting && protectedInput(event))) {
         cancel();
         return Pass;
     }
@@ -536,6 +537,10 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
     }
     if (second && !released)
         return Handled;
+    if (second && quoting) {
+        reset();
+        return writer ? Quoted : Handled;
+    }
     const auto binding = (second ? leaves : direct).value(code);
     const auto &command = binding.command;
     if (scope != Scope::Terminal && second && !binding.applies(scope)) {
@@ -547,12 +552,24 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
         return Pass;
     if (second)
         reset();
-    if (command == "leader") {
+    if (command == "leader" || command == "terminal.quote") {
+        if (command == "terminal.quote" && !writer) {
+            message("Send one key requires a focused writer · Nothing sent");
+            return Handled;
+        }
         showModifiers(nullptr, 0);
         owner = widget;
         released = false;
         heldKey = strokeId(event);
         deadline = QDeadlineTimer(timeout, Qt::PreciseTimer);
+        quoting = command == "terminal.quote";
+        if (quoting) {
+            const QString prompt = "Send one key to program · Esc cancels";
+            message(prompt);
+            hint->setToolTip(prompt);
+            announce(hint, prompt);
+            return Handled;
+        }
         showGuide(scope == Scope::Terminal ? entries : scope == Scope::Inspector ? inspectorEntries : deskEntries);
         return Leader;
     }

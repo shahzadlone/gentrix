@@ -16793,6 +16793,72 @@ private slots:
         QVERIFY(!guide->isVisible() && hidden->hasFocus());
     }
 
+    void quoteKey()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1140, 680);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
+        auto *screen = desk->findChild<QWidget *>(panes.last())->findChild<QPlainTextEdit *>();
+        auto *hint = desk->findChild<QLabel *>("keyboardHelp");
+        QTRY_VERIFY(screen && screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(screen->toPlainText().contains("quote-ready"));
+        const auto normal = hint->text();
+        const auto active = [&] { return hint->accessibleDescription().contains("Send one key"); };
+        const auto arm = [&] {
+            QTest::keyClick(screen, Qt::Key_Space, Qt::ControlModifier);
+            QTest::keyClick(screen, Qt::Key_V);
+            QVERIFY(active() && screen->hasFocus());
+        };
+        arm();
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".quote.png", "PNG"));
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QCOMPARE(hint->text(), normal);
+        arm();
+        QTest::mouseClick(screen->viewport(), Qt::LeftButton);
+        QVERIFY(!active());
+        arm();
+        QInputMethodEvent preedit("に", {}), commit;
+        QApplication::sendEvent(screen, &preedit);
+        QVERIFY(!active());
+        commit.setCommitString("日");
+        QApplication::sendEvent(screen, &commit);
+        arm();
+        QTRY_COMPARE_WITH_TIMEOUT(hint->text(), normal, 3200);
+        QTest::keyClick(screen, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QVERIFY(!screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClick(screen, Qt::Key_Escape);
+        const auto chord = Qt::ControlModifier | Qt::ShiftModifier;
+        QApplication::clipboard()->setText("not for the terminal");
+        for (const auto key : {Qt::Key_V, Qt::Key_F, Qt::Key_S, Qt::Key_W}) {
+            arm();
+            QTest::keyPress(screen, key, chord);
+            QKeyEvent repeat(QEvent::KeyPress, key, chord, {}, true);
+            QApplication::sendEvent(screen, &repeat);
+            QTest::keyRelease(screen, key, chord);
+            QVERIFY(!active() && desk->isVisible() && screen->hasFocus() && screen->testAttribute(Qt::WA_InputMethodEnabled));
+        }
+        QCOMPARE(QApplication::clipboard()->text(), "not for the terminal");
+        QTest::keyClick(screen, Qt::Key_U, Qt::AltModifier);
+        QVERIFY(active());
+        QTest::keyClick(screen, Qt::Key_F6);
+        QVERIFY(screen->hasFocus() && !active());
+        QTest::keyClick(screen, Qt::Key_F6);
+        QTRY_VERIFY(!screen->hasFocus());
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+        QTRY_VERIFY(screen->hasFocus());
+        arm();
+        QTest::keyClick(screen, Qt::Key_A, Qt::MetaModifier);
+        QVERIFY(!active());
+        QVERIFY(screen->parentWidget()->findChild<QLabel *>("hint")->text().contains("Nothing sent"));
+        QInputMethodEvent done;
+        done.setCommitString("語");
+        QApplication::sendEvent(screen, &done);
+        QTRY_VERIFY(screen->toPlainText().contains("quote-done"));
+    }
+
     void nestedMux()
     {
         const auto mode = panes[1];
@@ -16827,7 +16893,11 @@ private slots:
             QTRY_VERIFY2(text().contains("draft:one界é\U0001f642"), qPrintable(text()));
             // Each pair sends one literal Ctrl+B to the first tmux. Each
             // tmux consumes two of those to send one to the layer below.
-            for (int i = 0; i < 4; ++i) prefix();
+            for (int i = 0; i < 3; ++i) prefix();
+            leader();
+            QTest::keyClick(screen, Qt::Key_V);
+            QTest::keyClick(screen, Qt::Key_B, Qt::ControlModifier);
+            QVERIFY(!guide->isVisible());
         }
         QTRY_VERIFY2(text().contains("draft:one界é\U0001f642<prefix>"), qPrintable(text()));
         if (mode == "inner") QTest::keyClicks(screen, "two");
@@ -16972,6 +17042,8 @@ private slots:
             QVERIFY(!guide->isVisible());
             leader(view);
             QVERIFY(view->parentWidget()->findChild<QLabel *>("hint")->text().contains("Literal leader unavailable"));
+            chord(view, Qt::Key_V);
+            QVERIFY(observer->findChild<QLabel *>("keyboardHelp")->accessibleDescription().contains("requires a focused writer"));
             chord(view, Qt::Key_C);
             QVERIFY(observer->findChild<QLabel *>("keyboardHelp")->text().contains("tab.new"));
             QTest::keyClick(view, Qt::Key_T, Qt::AltModifier);
@@ -17003,6 +17075,11 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(hint->text(), normal, 3200);
         QTest::keyClicks(a, "z");
         QTRY_VERIFY(a->toPlainText().contains("7a7a7a"));
+        chord(a, Qt::Key_V);
+        QVERIFY(hint->accessibleDescription().contains("Send one key"));
+        right->setFocus();
+        a->setFocus();
+        QCOMPARE(hint->text(), normal);
         QTest::keyClick(a, Qt::Key_Left, Qt::AltModifier | Qt::ShiftModifier);
         QVERIFY(!right->isVisible() && a->hasFocus());
         chord(a, Qt::Key_Escape);
@@ -30071,6 +30148,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "agentMigration"});
     if (test.panes.size() == 2 && test.panes.first() == "--profile-export")
         return QTest::qExec(&test, QStringList{app.applicationName(), "profileExport"});
+    if (test.panes.size() == 2 && test.panes.first() == "--quote-key")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "quoteKey"});
     if (test.panes.size() == 3 && test.panes.first() == "--nested-mux")
         return QTest::qExec(&test, QStringList{app.applicationName(), "nestedMux"});
     if (test.panes.size() == 2 && test.panes.first() == "--key-contexts")

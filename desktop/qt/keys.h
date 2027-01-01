@@ -38,13 +38,13 @@ using TabLegends = std::function<void(const TabBindings &all, const TabBindings 
 // Only the focused terminal owns literal bytes and program commands.
 class KeyTable final : public QObject {
 public:
-    enum Result { Pass, Handled, Leader, Literal, Find };
+    enum Result { Pass, Handled, Leader, Literal, Quoted, Find };
     enum class Scope { Terminal, Inspector, Desk };
     KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke, TabLegends legends);
     void install(const QJsonObject &keyboard);
     void setLauncher(bool empty, bool canCreate, bool hostAllowed);
     bool claims(const QKeyEvent &event) const;
-    Result press(QWidget *widget, const QKeyEvent &event, Scope scope = Scope::Terminal);
+    Result press(QWidget *widget, const QKeyEvent &event, Scope scope, bool writer = false);
     bool chromeEvent(QWidget *widget, QEvent *event, Scope scope);
     void repeatPress(QWidget *widget, const QKeyEvent &event);
     void release(QWidget *widget, const QKeyEvent &event);
@@ -83,6 +83,6 @@ private:
     QPointer<QWidget> composingChrome;
     quint64 heldKey = 0;
     int timeout = 0, repeatCode = 0;
-    bool released = false;
+    bool released = false, quoting = false;
     std::function<bool(const QString &)> invoke;
 };

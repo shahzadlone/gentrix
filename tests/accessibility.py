@@ -1092,6 +1092,15 @@ def reader(binary, journey, source, tab=None, other=None):
             type_keys(screen, ['b'])
             wait_for(lambda: 'readyab' in read_node(bus, original).text, 'returned PTY echo')
             wait_for(lambda: 'inline image' not in description(), 'removed image on the original terminal')
+            type_keys(screen, ['Control_L+space', 'v'])
+            def quoted():
+                events.drain()
+                return any('Send one key to program' in message for _, message in events.announcements)
+            wait_for(quoted, 'one-key forwarding announcement')
+            assert read_node(bus, original).focused
+            type_keys(screen, ['Escape'])
+            key('F6', button)
+            key('Escape', original)
 
 
 if __name__ == '__main__':

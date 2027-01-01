@@ -2588,6 +2588,31 @@ while True:
         self.assertEqual(self.cli('capture', pane), 'kept')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_quote_one_stroke_bypasses_shortcuts_not_the_guest_protocol(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+u"="terminal.quote"\n')
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'\x1b[>11uquote-ready')
+data = bytearray()
+while not data.endswith('語'.encode()):
+    data.extend(os.read(0, 512))
+with open('typed', 'wb') as record:
+    record.write(data)
+os.write(1, b'quote-done')
+os.read(0, 1)
+''')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--quote-key', pane], cwd=self.root, env=env, timeout=20, check=True)
+        pairs = b''.join(b'\x1b[%d;6u\x1b[%d;6:3u' % (key, key) for key in b'vfsw')
+        self.assertEqual((self.root / 'typed').read_bytes(),
+                         '日'.encode() + pairs + b'\x1b[17~\x1b[17;1:3~' + '語'.encode())
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_shared_leader_composition_and_draft_across_two_nested_tmux_detaches(self):
         tmux = shutil.which('tmux')
         self.assertIsNotNone(tmux, 'install tmux to qualify nested desktop input')

@@ -1555,10 +1555,10 @@ private:
         }
     }
 
-    void sendPress(quint64 stroke, const QByteArray &record)
+    void sendPress(quint64 stroke, const QByteArray &record, bool once = false)
     {
         if (!record.isEmpty() && acceptsInput()) {
-            down.insert(stroke, qFromBigEndian<quint16>(record.constData() + 2));
+            down.insert(stroke, {qFromBigEndian<quint16>(record.constData() + 2), once});
             send(record, true);
         }
     }
@@ -1710,6 +1710,7 @@ private:
         if (event->type() == QEvent::ShortcutOverride && fence.keys && hasFocus()) {
             auto *key = static_cast<QKeyEvent *>(event);
             if (!preedit.isEmpty() || (acceptsInput() && layoutCommit(*key)) ||
+                (key->isAutoRepeat() && down.value(strokeId(*key)).once) ||
                 (!review->isChecked() && fence.keys->claims(*key))) {
                 event->accept();
                 return true;
@@ -1733,7 +1734,7 @@ private:
         if (fence.keys)
             fence.keys->release(this, *event);
         if (!event->isAutoRepeat()) {
-            const auto code = down.take(strokeId(*event));
+            const auto code = down.take(strokeId(*event)).code;
             if (code && acceptsInput() && preedit.isEmpty())
                 send(keyRecord(code, 3, modifiers(*event)), true);
         }
@@ -1758,13 +1759,18 @@ private:
         // A repeat can continue its original gesture, never start a new one.
         // In particular a cancelled resize must not become a guest arrow.
         const auto stroke = strokeId(*event);
-        if (event->isAutoRepeat() && !down.contains(stroke)) {
-            if (fence.keys)
-                fence.keys->repeatPress(this, *event);
-            return;
+        if (event->isAutoRepeat()) {
+            const auto held = down.constFind(stroke);
+            if (held == down.cend()) {
+                if (fence.keys)
+                    fence.keys->repeatPress(this, *event);
+                return;
+            }
+            if (held->once)
+                return;
+        } else {
+            down.insert(stroke, {});
         }
-        if (!event->isAutoRepeat())
-            down.insert(stroke, 0);
         // The layout can commit multiple UTF-16 units using an ASCII Qt key.
         // Never turn a surrogate pair or AltGr text into that key's shortcut.
         if (acceptsInput() && preedit.isEmpty() && layoutCommit(*event)) {
@@ -1777,11 +1783,21 @@ private:
         if (fence.keys && !review->isChecked() && preedit.isEmpty() && isVisible() && !resetting) {
             if (event->isAutoRepeat() && fence.keys->claims(*event))
                 return;
-            const auto result = event->isAutoRepeat() ? KeyTable::Pass : fence.keys->press(this, *event);
+            const auto result = event->isAutoRepeat() ? KeyTable::Pass :
+                fence.keys->press(this, *event, KeyTable::Scope::Terminal, acceptsInput());
             if (result != KeyTable::Pass) {
                 down.remove(stroke);
                 if (result == KeyTable::Find)
                     findOutput();
+                else if (result == KeyTable::Quoted) {
+                    const auto record = terminalKey(*event);
+                    if (record.isEmpty()) {
+                        down.insert(stroke, {0, true});
+                        setHint("No terminal encoding for this key · Nothing sent");
+                    } else {
+                        sendPress(stroke, record, true);
+                    }
+                }
                 else if (result == KeyTable::Leader)
                     literal = terminalKey(*event);
                 else if (result == KeyTable::Literal) {
@@ -2102,7 +2118,8 @@ private:
     QPointer<QWindow> compositionWindow;
     std::function<void()> recovery;
     QString ownerMessage;
-    QHash<quint64, quint16> down; // zero for local gestures with no guest release
+    struct Stroke { quint16 code = 0; bool once = false; }; // zero for local gestures with no guest release
+    QHash<quint64, Stroke> down;
     int zoomRemainder = 0;
     struct ResizeAnchor { int left; bool follow; };
     std::optional<ResizeAnchor> resizeAnchor;
