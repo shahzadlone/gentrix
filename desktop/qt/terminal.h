@@ -24,6 +24,8 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
                   std::function<bool()> dismiss = {}, QWidget *grip = nullptr, const QByteArray &selection = {},
                   QAction *minimize = nullptr, QAction *remove = nullptr);
 void watchMinimizedPane(QWidget *pane, QAction *restore);
+// Empty until an observer has presented a frame of this exact occupant.
+QString observerDisplay(QWidget *pane, const QJsonObject &target);
 
 // Only the held coordinates participate in explicit durable Recovery focus.
 // A live visit can remember an override or the choice to follow the profile.

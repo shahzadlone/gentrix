@@ -34,6 +34,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QWheelEvent>
+#include <algorithm>
 #include <limits>
 #include <utility>
 
@@ -1046,6 +1047,10 @@ public:
 
     InputFence fence;
     DeskScene *scene = new DeskScene(this);
+    QLabel *brand = new QLabel("Gentrix", this);
+    QWidget *viewerPane = nullptr;
+    QString viewerTask;
+    quint64 viewerNumber = 0;
     QLabel *contrast = new QLabel(this);
     QLabel *typeWarning = new QLabel(this);
 
@@ -1077,8 +1082,8 @@ private:
     QJsonObject custom;
 };
 
-std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, const QByteArray &selection,
-                                   bool temporary = false, const QString &directory = {})
+std::unique_ptr<Desk> buildDesk(const QStringList &panes, bool readOnly, const QByteArray &selection,
+                                bool temporary = false, const QString &directory = {})
 {
     auto desk = std::make_unique<Desk>();
     desk->setWindowIcon(QIcon(":/weave.png"));
@@ -1093,9 +1098,8 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
     auto *weave = new QLabel;
     weave->setPixmap(desk->windowIcon().pixmap(QSize(32, 32)));
     header->addWidget(weave);
-    auto *brand = new QLabel("Gentrix");
-    brand->setObjectName("brand");
-    header->addWidget(brand);
+    desk->brand->setObjectName("brand");
+    header->addWidget(desk->brand);
     auto *pages = new QStackedWidget;
     auto *top = new QHBoxLayout;
     header->addLayout(top, 1);
@@ -1148,6 +1152,7 @@ std::unique_ptr<QWidget> buildDesk(const QStringList &panes, bool readOnly, cons
                                       : (readOnly ? Access::Observe : Access::Write);
         for (const auto &id : panes)
             tabs->add(id, makePane(pages, id, access, desk->fence, {}, nullptr, selection));
+        if (!temporary && !selection.isEmpty()) desk->viewerPane = pages->currentWidget();
     }
     auto *focus = new QShortcut(Qt::Key_F6, desk.get(), tabs, &Tabs::toggleFocus);
     focus->setAutoRepeat(false);
@@ -1197,6 +1202,27 @@ void openObserver(const Ticket &selection)
 {
     const QJsonArray address{selection.task, selection.target, selection.space, selection.tab, selection.revision};
     auto desk = buildDesk({selection.pane()}, true, QJsonDocument(address).toJson(QJsonDocument::Compact));
+    static quint64 serial = 0;
+    desk->viewerNumber = ++serial;
+    desk->viewerTask = selection.task;
+    desk->brand->setText(QString("Viewer %1").arg(serial));
     desk->setObjectName("taskObserver");
     showDesk(std::move(desk));
+}
+
+QList<OpenViewer> openViewers(const Ticket &selection)
+{
+    QList<OpenViewer> results;
+    if (selection.task.isEmpty()) return results;
+    // These windows are pinned readers, never general desks. A layout
+    // move does not change their occupant. Do not open a stream, rely on
+    // a window title or count a failed initial attachment as a viewer.
+    for (auto *window : QApplication::topLevelWidgets()) {
+        auto *desk = dynamic_cast<Desk *>(window);
+        if (!desk || desk->viewerTask != selection.task || !desk->viewerPane || !desk->isVisible()) continue;
+        const auto display = observerDisplay(desk->viewerPane, selection.target);
+        if (!display.isEmpty()) results.append({desk, desk->viewerNumber, display});
+    }
+    std::sort(results.begin(), results.end(), [](const auto &a, const auto &b) { return a.number < b.number; });
+    return results;
 }

@@ -3,7 +3,7 @@
 #include "colors.h"
 #include "search.h"
 
-#include "desk.h"
+#include "viewer_picker.h"
 #include "fetch.h"
 #include "find.h"
 #include "output_search.h"
@@ -722,6 +722,7 @@ public:
         history->hide();
         activation.bind(history, [this] { inspectHistory(); });
         box->addLayout(panel);
+        box->addWidget(viewers);
         auto *actions = new QHBoxLayout;
         guide->setObjectName("searchGuide");
         guide->setWordWrap(true);
@@ -1393,8 +1394,10 @@ private:
         lookup = nullptr;
         saved = {};
         removed = {};
-        if (history->hasFocus() || hold->hasFocus() || go->hasFocus() || copy->hasFocus() || resources->hasFocus() || observer->hasFocus())
+        if (history->hasFocus() || hold->hasFocus() || go->hasFocus() || copy->hasFocus() || resources->hasFocus() ||
+            observer->hasFocus() || viewers->isAncestorOf(QApplication::focusWidget()))
             query->setFocus();
+        viewers->offer({});
         history->hide();
         hold->hide();
         go->setEnabled(false);
@@ -1491,6 +1494,7 @@ private:
         else {
             go->setEnabled(!tab.isEmpty() && !current.task.isEmpty() && !current.pane().isEmpty());
             observer->setEnabled(go->isEnabled());
+            if (go->isEnabled() && linked.isEmpty()) viewers->offer(current);
         }
         preview->setPlainText(text);
     }
@@ -1527,6 +1531,7 @@ private:
     QAction *taskAddress, *paneId, *exactTarget, *tabId;
     bool addressOffered = false;
     ListActivation activation{this, rows, go};
+    ViewerPicker *viewers = new ViewerPicker(this, activation);
     QHash<QString, QJsonObject> tabs;
     Ticket current;
     PreviewMap map, savedMap;

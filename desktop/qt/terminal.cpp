@@ -340,6 +340,14 @@ public:
             startReader();
     }
 
+    QString displayFor(const QJsonObject &target) const
+    {
+        if (!observer || !shown || !matches(target)) return {};
+        const auto state = frame.state == GX_ERROR ? "Offline" : !frame.state ? "Reconnecting" :
+            review->isChecked() ? "Review" : frame.state == GX_FINISHED ? "Finished" : "Read-only";
+        return QString("%1 · Frame %2").arg(state).arg(*shown);
+    }
+
     PaneVisit visit(const QJsonObject &target) const
     {
         if (!shown || selecting || !isVisible() || pendingReturn || !matches(target)) return {};
@@ -2162,6 +2170,11 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
 void watchMinimizedPane(QWidget *pane, QAction *restore)
 {
     static_cast<Terminal *>(pane->focusProxy())->watchMinimized(restore);
+}
+
+QString observerDisplay(QWidget *pane, const QJsonObject &target)
+{
+    return static_cast<Terminal *>(pane->focusProxy())->displayFor(target);
 }
 
 PaneVisit paneVisit(QWidget *pane, const QJsonObject &target)

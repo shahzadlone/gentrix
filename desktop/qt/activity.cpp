@@ -7,7 +7,7 @@
 #include "task_wait.h"
 #include "tree_place.h"
 
-#include "desk.h"
+#include "viewer_picker.h"
 #include "fetch.h"
 #include "keys.h"
 #include "list_activation.h"
@@ -340,6 +340,7 @@ public:
         preview->setTabChangesFocus(true);
         preview->setMaximumHeight(165);
         box->addWidget(preview);
+        box->addWidget(viewers);
         auto *note = new QLabel(recovery ? "Snapshot only · Enter to inspect · Dismiss hides this notice here, not the original panes or Activity." :
                                 "Snapshot only · Refresh to check for changes · Down to browse · Enter to jump to an open tab");
         note->setWordWrap(true);
@@ -631,6 +632,8 @@ private:
         parked->setEnabled(verified && held);
         observer->setEnabled(go->isEnabled() && !lost);
         observer->setVisible(!recovery && (!item || (item->active && !lost)));
+        if (viewers->isAncestorOf(QApplication::focusWidget())) query->setFocus();
+        viewers->offer(!recovery && observer->isEnabled() ? item->ticket : Ticket{});
         output->setText(lost ? "Recovery details…" : "Retained output…");
         output->setVisible(item && (!item->active || lost));
         output->setEnabled(verified && (!item->active || lost));
@@ -666,6 +669,7 @@ private:
     QPushButton *parked = new QPushButton("Review in Parked…");
     QPushButton *go = new QPushButton("Jump");
     ListActivation activation{this, rows, recovery ? output : go};
+    ViewerPicker *viewers = new ViewerPicker(this, activation);
 };
 } // namespace
 
