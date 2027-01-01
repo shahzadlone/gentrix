@@ -8485,10 +8485,30 @@ private slots:
             // keeper reply must not be overwritten by this older lookup.
             copy->click();
             QApplication::clipboard()->setText("newer selection");
-            QTRY_VERIFY(receipt->text().contains("canceled"));
+            QVERIFY(receipt->text().contains("canceled"));
             QCOMPARE(QApplication::clipboard()->text(), "newer selection");
+            copy->click();
+            QVERIFY(receipt->text().startsWith("Checking"));
+            {
+                QDialog cover(window);
+                cover.open();
+                QTRY_VERIFY(!holdClient(qApp, "spaces"));
+                QVERIFY(receipt->text().contains("canceled"));
+                cover.reject();
+            }
+            window->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(window));
+            QCOMPARE(QApplication::clipboard()->text(), "newer selection");
+            copy->click();
+            window->findChild<QPushButton *>("copyWindowId")->click();
+            QTRY_VERIFY(!holdClient(qApp, "spaces"));
+            QVERIFY(receipt->text().startsWith("Window ID copied"));
+            QCOMPARE(QApplication::clipboard()->text(), id);
             QTest::mouseClick(copy, Qt::LeftButton);
+            QTest::mousePress(copy, Qt::LeftButton);
             QTRY_VERIFY(receipt->text().contains("snapshot copied"));
+            QTest::mouseRelease(copy, Qt::LeftButton);
+            QVERIFY(!holdClient(qApp, "spaces"));
             const auto raw = QApplication::clipboard()->text();
             QVERIFY2(!raw.contains("private-") && !raw.contains("owner") && !raw.contains("generation"), qPrintable(raw.left(80)));
             data = QJsonDocument::fromJson(raw.toUtf8()).object();
@@ -8558,9 +8578,14 @@ private slots:
                 QVERIFY(root["viewers"].toArray().isEmpty());
                 const auto weights = above["weights"].toObject();
                 QVERIFY(!weights.isEmpty() && qAbs(weights["anchor"].toInt() - weights["incoming"].toInt()) <= 1);
+                QApplication::clipboard()->setText("closing");
+                copy->click();
+                QVERIFY(receipt->text().startsWith("Checking"));
             }
             QTest::keyClick(window, Qt::Key_Escape);
             QTRY_COMPARE(modal(), methods);
+            QTRY_VERIFY(!holdClient(qApp, "spaces"));
+            if (!writer) QCOMPARE(QApplication::clipboard()->text(), "closing");
             methods->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(methods));
             methods->findChild<QPushButton *>("methodRefresh")->click();

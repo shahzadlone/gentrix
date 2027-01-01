@@ -138,7 +138,7 @@ public:
         summary->setObjectName("windowTree");
         summary->setAccessibleName("Spaces, tabs, panes and controls in this window at inspection");
         box->addWidget(summary, 1);
-        auto *status = new QLabel("JSON includes all listed IDs, exact run targets, placement and local controls. No terminal text, paths or grants.");
+        status->setText("JSON includes all listed IDs, exact run targets, placement and local controls. No terminal text, paths or grants.");
         status->setWordWrap(true);
         status->setObjectName("windowReceipt");
         box->addWidget(status);
@@ -165,34 +165,25 @@ public:
             summary->centerCursor();
         };
         activation.bind(locate, returnToPlace);
-        const auto report = [status](const QString &text) {
-            status->setText(text);
-            announce(status, text);
-        };
-        activation.bind(copyId, [id, report] {
+        activation.bind(copyId, [this, id] {
+            delete std::exchange(check, nullptr);
             QApplication::clipboard()->setText(id);
             report("Window ID copied. This ID expires when the window closes.");
         });
-        connect(QApplication::clipboard(), &QClipboard::dataChanged, this, [this] { ++intent; });
-        activation.bind(copyMap, [this, desk, data, rev, copyMap, status, report] {
-            if (checking) return;
-            checking = true;
-            const auto issued = ++intent;
+        connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &WindowMap::cancelCopy);
+        activation.bind(copyMap, [this, desk, data, rev, copyMap] {
+            if (check) return;
+            check = new QObject(this);
             const auto owner = data["instance"].toObject();
             const auto space = data["selectedSpace"].toString();
             status->setText("Checking the original window and keeper…");
             // Workspace defers refresh while a modal is open. A matching
             // cached window alone cannot rule out another client's edit.
-            fetch(this, {"spaces", "--explain", space, "--layout", rev, "--instance",
-                         owner["boot"].toString(), owner["keeper"].toString()},
-                  [this, desk, data, rev, space, owner, issued, copyMap, status, report](const QJsonObject &live) {
-                checking = false;
-                if (QApplication::activeModalWidget() != this || !isVisible()) return;
-                if (issued != intent) {
-                    if (status->text() == "Checking the original window and keeper…")
-                        report("Window copy canceled. Nothing copied.");
-                    return;
-                }
+            fetch(check, {"spaces", "--explain", space, "--layout", rev, "--instance",
+                          owner["boot"].toString(), owner["keeper"].toString()},
+                  [this, desk, data, rev, space, owner, copyMap](const QJsonObject &live) {
+                if (QApplication::activeModalWidget() != this || !isVisible()) return cancelCopy();
+                std::exchange(check, nullptr)->deleteLater();
                 if (live["instance"] != owner || live["space"] != space || live["revision"] != rev || desk.sample(rev) != data) {
                     copyMap->setEnabled(false);
                     return report("Window changed or unavailable. Nothing copied. Close and refresh Show operation before inspecting again.");
@@ -201,19 +192,35 @@ public:
                 report("Window snapshot copied. Not a request or a grant.");
             });
         });
+        // A duplicate press cannot become a new copy when the first
+        // lookup completes between press and release.
+        connect(copyMap, &QPushButton::pressed, this, [this] { if (check) activation.cancel(); });
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         open();
         returnToPlace();
     }
 private:
+    void report(const QString &text)
+    {
+        status->setText(text);
+        if (isActiveWindow() && QApplication::activeModalWidget() == this) announce(status, text);
+    }
+
+    void cancelCopy()
+    {
+        if (!check) return;
+        delete std::exchange(check, nullptr);
+        report("Window copy canceled. Nothing copied.");
+    }
+
     bool event(QEvent *event) override
     {
         if (event->type() == QEvent::WindowBlocked || event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide)
-            ++intent;
+            cancelCopy();
         return QDialog::event(event);
     }
-    quint64 intent = 0;
-    bool checking = false;
+    QLabel *status = new QLabel;
+    QObject *check = nullptr;
     ButtonActivation activation{this};
 };
 
