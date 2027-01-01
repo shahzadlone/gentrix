@@ -1,8 +1,10 @@
 #include "recovery.h"
+#include "card_report.h"
 #include "fetch.h"
 #include "list_activation.h"
 #include "visible_message.h"
 
+#include <QDateTime>
 #include <QDialog>
 #include <QLabel>
 #include <QPlainTextEdit>
@@ -24,7 +26,8 @@ QString observation(const QString &state)
 
 class RecoveryFolder final : public QDialog {
 public:
-    RecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, const ReviewLog &log)
+    RecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, const ReviewLog &log,
+                   std::function<void(const QString &)> report)
         : QDialog(parent), origin(origin), guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}, log(log)
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -56,18 +59,32 @@ public:
             button->hide();
             bar->addWidget(button);
         }
+        CardReport *onCard = nullptr;
+        if (report) {
+            onCard = new CardReport(this, activation, "showFolderEvidence",
+                "Show this folder’s path, saved identity and dated check on this card only.", std::move(report));
+            bar->addWidget(onCard);
+        }
         close->setDefault(true);
         bar->addStretch();
         bar->addWidget(close);
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, this, &RecoveryFolder::reject);
-        activation.bind(check, [this] {
+        activation.bind(check, [this, onCard] {
             check->setEnabled(false);
+            if (onCard) onCard->setObservation({});
             status->setText("Checking the original location…");
-            fetch(this, command("check"), [this](const QJsonObject &data) {
+            fetch(this, command("check"), [this, onCard](const QJsonObject &data) {
                 check->setEnabled(true);
-                status->setText(data["request"] == record ? observation(data["state"].toString()) :
-                                "The original reference is no longer available. No substitute selected.");
+                if (data["request"] != record || data["state"].toString().isEmpty()) {
+                    status->setText("The original reference is no longer available. No substitute selected.");
+                    return;
+                }
+                const auto text = observation(data["state"].toString()) + "\nChecked: " +
+                                  QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+                status->setText(text);
+                if (onCard) onCard->setObservation("Past folder check · Not refreshed with launch evidence\n" + text +
+                                                 "\n" + facts->toPlainText());
             });
         });
         activation.bind(review, [this] { propose(); });
@@ -166,7 +183,8 @@ private:
 };
 } // namespace
 
-void inspectRecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, const ReviewLog &record)
+void inspectRecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, const ReviewLog &record,
+                           std::function<void(const QString &)> report)
 {
-    new RecoveryFolder(parent, instance, origin, record);
+    new RecoveryFolder(parent, instance, origin, record, std::move(report));
 }

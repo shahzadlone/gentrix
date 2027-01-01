@@ -23,6 +23,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSysInfo>
+#include <QTabWidget>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <utility>
@@ -647,28 +648,54 @@ public:
         details->setReadOnly(true);
         details->setTabChangesFocus(true);
         box->addWidget(details, 1);
-        auto *past = new QPlainTextEdit;
-        past->setObjectName("recoveryFileObservation");
-        past->setAccessibleName("Past file check, independent of launch evidence");
-        past->setReadOnly(true);
-        past->setTabChangesFocus(true);
-        past->setMinimumHeight(5 * past->fontMetrics().lineSpacing() + 30);
-        past->hide();
-        auto *clear = new QPushButton("Clear file check");
-        clear->setObjectName("clearFileEvidence");
-        clear->setAutoDefault(false);
-        clear->hide();
-        auto *comparison = new QHBoxLayout;
-        comparison->addWidget(past, 1);
-        comparison->addWidget(clear);
-        box->addLayout(comparison);
-        activation.bind(clear, [this, box, comparison, past, clear] {
-            box->setStretchFactor(comparison, 0);
-            past->clear();
+        auto *checks = new QTabWidget;
+        checks->setObjectName("pastRecoveryChecks");
+        checks->setAccessibleName("Past checks on this card only");
+        checks->setTabBarAutoHide(true);
+        checks->hide();
+        box->addWidget(checks, 1);
+        connect(checks, &QTabWidget::currentChanged, this, [this] { activation.cancel(); });
+        // Each independent observation keeps its own time and selection.
+        // Rechecking the checkpoint never reopens a file, path or issuer.
+        auto pastCheck = [this, checks](const QString &kind) {
+            auto *page = new QWidget(checks);
+            page->hide();
+            auto *line = new QHBoxLayout(page);
+            auto *past = new QPlainTextEdit;
+            past->setObjectName("recovery" + kind + "Observation");
+            past->setAccessibleName("Past " + kind.toLower() + " check, independent of launch evidence");
+            past->setReadOnly(true);
+            past->setTabChangesFocus(true);
+            past->setMinimumHeight(5 * past->fontMetrics().lineSpacing() + 30);
             past->hide();
+            auto *clear = new QPushButton("Clear " + kind.toLower() + " check");
+            clear->setObjectName("clear" + kind + "Evidence");
+            clear->setAutoDefault(false);
             clear->hide();
-            details->setFocus();
-        });
+            line->addWidget(past, 1);
+            line->addWidget(clear);
+            page->setFocusProxy(past);
+            activation.bind(clear, [this, checks, page, past, clear] {
+                past->clear();
+                past->hide();
+                clear->hide();
+                checks->removeTab(checks->indexOf(page));
+                if (checks->count()) checks->currentWidget()->setFocus();
+                else {
+                    checks->hide();
+                    details->setFocus();
+                }
+            });
+            return [checks, page, kind, past, clear](const QString &result) {
+                past->setPlainText(result);
+                if (checks->indexOf(page) < 0) checks->addTab(page, kind);
+                checks->setCurrentWidget(page);
+                past->show();
+                clear->show();
+                checks->show();
+                past->setFocus();
+            };
+        };
         const auto anchor = item.position(checkpoint["recoveryFocus"].toObject());
         auto observation = [this, box, anchor](const QString &name, const QString &initial, QPushButton *button, auto inspect) {
             auto *line = new QHBoxLayout;
@@ -702,27 +729,21 @@ public:
         history->setAutoDefault(false);
         history->setToolTip("Check for a private Gents reference for this exact task. No conversation is resumed.");
         actions->addWidget(history);
-        activation.bind(history, [this] {
-            inspectGentsLink(this, instance, key["task"].toString(), key["target"].toObject());
+        activation.bind(history, [this, report = pastCheck("Request")] {
+            inspectGentsLink(this, instance, key["task"].toString(), key["target"].toObject(), report);
         });
         folder->setObjectName("inspectRecoveryFolder");
         folder->setAutoDefault(false);
         actions->addWidget(folder);
-        activation.bind(folder, [this] {
-            inspectRecoveryFolder(this, instance, {{}, {}, key["task"].toString(), key["target"].toObject(), {}});
+        activation.bind(folder, [this, report = pastCheck("Folder")] {
+            inspectRecoveryFolder(this, instance, {{}, {}, key["task"].toString(), key["target"].toObject(), {}}, {}, report);
         });
         actions->addStretch();
         file->setObjectName("checkRecoveryFile");
         file->setAutoDefault(false);
         actions->addWidget(file);
-        activation.bind(file, [this, box, comparison, past, clear] {
-            new FileCheck(this, instance, checked, root, earlier, [box, comparison, past, clear](const QString &observation) {
-                box->setStretchFactor(comparison, 1);
-                past->setPlainText(observation);
-                past->show();
-                clear->show();
-                past->setFocus();
-            });
+        activation.bind(file, [this, report = pastCheck("File")] {
+            new FileCheck(this, instance, checked, root, earlier, report);
         });
         refresh->setObjectName("refreshEvidence");
         refresh->setAutoDefault(false);
@@ -789,7 +810,7 @@ private:
             folder->setEnabled(inspectable(location));
             text += "\n\nConversation · ";
             if (native == "recorded")
-                text += "Gents request saved · Availability not checked.\nRead only. Idle startup and fresh approval prompts are not verified.";
+                text += "Gents request saved · Availability not checked by this lookup.\nRead only. Idle startup and fresh approval prompts are not verified.";
             else if (native == "missing")
                 text += "No Gents reference saved. No session guessed.";
             else if (native == "mismatch")
@@ -797,7 +818,7 @@ private:
             else
                 text += "Reference status unavailable.";
             text += "\nPending work and external effects: unverified.\n\nRecovery folder · ";
-            text += location == "recorded" ? "Saved · Location not checked." :
+            text += location == "recorded" ? "Saved · Location not checked by this lookup." :
                     location == "missing" ? "No folder saved." :
                     location == "mismatch" ? "Different binding. No folder selected." : "Reference status unavailable.";
             text += "\nWorkspace · ";

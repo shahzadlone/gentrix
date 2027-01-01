@@ -1,4 +1,5 @@
 #include "boot_clock.h"
+#include "card_report.h"
 #include "palette.h"
 #include "fetch.h"
 #include "guide.h"
@@ -2387,7 +2388,8 @@ bool showGentsBookmark(QWidget *parent, const QJsonObject &instance, const QJson
     return true;
 }
 
-void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QString &task, const QJsonObject &target)
+void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QString &task, const QJsonObject &target,
+                      std::function<void(const QString &)> report)
 {
     auto *dialog = new QDialog(parent);
     dialog->setObjectName("gentsLinked");
@@ -2412,14 +2414,20 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
                             "Check request reads status only. Nothing is resumed or submitted. Verify task completion separately.");
     note->setWordWrap(true);
     box->addWidget(note);
+    auto *activation = new ButtonActivation(dialog);
+    activation->setParent(dialog);
+    CardReport *onCard = nullptr;
+    if (report) {
+        onCard = new CardReport(dialog, *activation, "showRequestEvidence",
+            "Show the checked request identity, status and observation time on this card. No message or reply.", std::move(report));
+        box->addWidget(onCard, 0, Qt::AlignLeft);
+    }
     auto *bar = new QHBoxLayout;
     auto *check = new QPushButton("Check request");
     check->setObjectName("gentsCheckRequest");
     auto *context = new QPushButton("Show in history…");
     context->setObjectName("gentsLinkedContext");
     context->setToolTip("Check for this exact document in the latest 64 requests. Metadata only, no read marks.");
-    auto *activation = new ButtonActivation(dialog);
-    activation->setParent(dialog);
     auto *message = new QPushButton("Read private message"), *reply = new QPushButton("Read private reply");
     message->setObjectName("gentsReadMessage");
     reply->setObjectName("gentsReadReply");
@@ -2438,7 +2446,7 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
     close->setFocus();
     const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
     fetch(dialog, linkCommand("linked", task, target) + guard,
-          [dialog, guard, status, details, check, message, reply, task, target, activation, context, instance](const QJsonObject &link) {
+          [dialog, guard, status, details, check, message, reply, task, target, activation, context, instance, onCard](const QJsonObject &link) {
         const auto entry = link["entry"].toObject();
         if (link["task"] != task || link["target"] != target || entry["scope"].toObject().isEmpty() ||
             entry["documentId"].toString().isEmpty() || entry["requestId"].toString().isEmpty() || entry["createdAt"].toString().isEmpty()) {
@@ -2456,14 +2464,20 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
         activation->bind(context, [dialog, instance, entry] {
             new Requests(dialog, instance, entry, Requests::Linked, false);
         });
-        activation->bind(check, [dialog, guard, status, check, message, reply, link, task, target, context] {
+        activation->bind(check, [dialog, guard, status, check, message, reply, link, task, target, context, onCard] {
             for (auto *button : {check, context, message, reply}) button->setEnabled(false);
+            if (onCard) onCard->setObservation({});
             status->setText("Checking the saved request with Gents…");
-            fetch(dialog, linkCommand("link-check", task, target) + guard, [status, check, message, reply, link, context](const QJsonObject &data) {
+            fetch(dialog, linkCommand("link-check", task, target) + guard, [status, check, message, reply, link, context, onCard](const QJsonObject &data) {
                 for (auto *button : {check, context, message, reply}) button->setEnabled(true);
                 const auto observed = requestObservation(data["status"].toObject());
-                status->setText(data["link"] == link && !observed.isEmpty() ? observed
-                    : "Request status unknown. " + gentsRepair(data["refused"].toString()));
+                if (data["link"] != link || observed.isEmpty()) {
+                    status->setText("Request status unknown. " + gentsRepair(data["refused"].toString()));
+                    return;
+                }
+                status->setText(observed);
+                if (onCard) onCard->setObservation("Past Gents check · Not refreshed with launch evidence\n" + observed +
+                    "\nTask completion and external effects unverified.\n\n" + linkDetails(link));
             });
         });
         bindRequestText(activation, dialog, guard, entry, message, reply);

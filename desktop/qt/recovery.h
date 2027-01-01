@@ -14,7 +14,8 @@ struct DockedProportions {
     QJsonArray branches; // Review only; never saved with focus.
 };
 void reviewRecoveryFocus(QWidget *parent, const Ticket &candidate = {}, const OutputAnchor &held = {}, const DockedProportions &dividers = {});
-void inspectRecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, const ReviewLog &record = {});
+void inspectRecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, const ReviewLog &record = {},
+                           std::function<void(const QString &)> report = {});
 enum class TaskReference { Folder, History };
 void saveTaskReference(QDialog *owner, TaskReference kind, const ReviewLog &record, const QJsonObject &request,
                        const QString &token, class QLabel *status, std::function<void(bool)> done);
