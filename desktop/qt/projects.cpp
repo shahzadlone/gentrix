@@ -336,8 +336,8 @@ public:
         list->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         list->header()->setStretchLastSection(false);
         list->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-        visit.jump = [this, jump = std::move(visit.jump)](Ticket target) {
-            if (acceptLayer(this)) jump(std::move(target));
+        visit.jump = [this, jump = std::move(visit.jump)](ProjectReading point) {
+            if (acceptLayer(this)) jump(std::move(point));
         };
         originals = new ProjectOriginals(this, list, std::move(visit), instance, [this] {
             if (pages->currentWidget() != form && catalogAvailable) selectionChanged();
@@ -446,6 +446,7 @@ public:
         cancel->setFocus();
         open();
         load({});
+        originals->restoreQuery();
     }
 
 private:

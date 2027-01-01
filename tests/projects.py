@@ -1308,6 +1308,26 @@ class Projects(LocalDesk):
             file.truncate((64 << 20) + 1)
         self.cli(*read, failure='Exhausted')
 
+    def test_project_visits_restore_two_lists_filter_and_exact_pane_without_reopening_a_branch(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        studio = self.cli('space-new', 'Studio')
+        for i in range(15):
+            root = self.root / f'Tree {i:02}' / 'work'
+            root.mkdir(parents=True)
+            project = self.add(root)
+        self.git(root, 'init', '-q', '-b', 'feature/one')
+        peers = [self.cli('project-open', project, studio) for _ in range(17)]
+        grants = {p: self.status(p)['grants'] for p in peers}
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--project-visits', origin, project, peers[-1], peers[0], root / '.git/HEAD'],
+               cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertEqual({p: self.status(p)['grants'] for p in peers}, grants)
+        self.assertEqual(len(json.loads(self.cli('list'))), len(peers) + 2)
+
     def test_project_refresh_preserves_independent_reading_places_and_revokes_moved_selection(self):
         origin = self.cli('open', '--', '/bin/cat')
         source = self.cli('space-new', 'Source')

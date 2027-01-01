@@ -37,6 +37,20 @@
 #include <QVBoxLayout>
 #include <tuple>
 
+SearchFilter::QueryRange SearchFilter::QueryRange::capture(const QLineEdit *query)
+{
+    const int caret = query->cursorPosition();
+    if (!query->hasSelectedText()) return {caret, caret};
+    const int start = query->selectionStart();
+    return {caret == start ? query->selectionEnd() : start, caret};
+}
+
+void SearchFilter::QueryRange::restore(QLineEdit *query) const
+{
+    if (anchor == caret) query->setCursorPosition(caret);
+    else query->setSelection(anchor, caret - anchor);
+}
+
 namespace {
 
 // Sorting must not use the previous query's ordering to break a tie.
@@ -766,11 +780,7 @@ public:
         open();
         // Opening a dialog can select the whole initial field. Restore
         // synchronously after that, never from a delayed inventory reply.
-        if (returning) {
-            const auto [anchor, caret] = returning->range;
-            if (anchor == caret) query->setCursorPosition(caret);
-            else query->setSelection(anchor, caret - anchor);
-        }
+        if (returning) returning->range.restore(query);
         load();
     }
 
@@ -916,11 +926,7 @@ private:
 
     SearchFilter::QueryRange queryRange() const
     {
-        if (blurredRange) return *blurredRange;
-        const int caret = query->cursorPosition();
-        if (!query->hasSelectedText()) return {caret, caret};
-        const int start = query->selectionStart();
-        return {caret == start ? query->selectionEnd() : start, caret};
+        return blurredRange ? *blurredRange : SearchFilter::QueryRange::capture(query);
     }
 
     SearchFilter::Position position() const

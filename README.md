@@ -836,6 +836,8 @@ Use **Refresh** or `F5` in the project and pane lists or filter. You can keep re
 
 Press `/` to filter, Down or Enter to focus the pane list, then release Enter on the selected pane to **Go to original**. Changing the selection or filter during the press cancels the jump. The map highlights the selected split. Escape clears the filter before closing. A jump rechecks the placement without starting a shell or taking input; **Back** returns to the previous pane. A parked tab must be recovered separately. **Open shell** remains a separate action on an available registered root.
 
+After **Go to original**, reopen **Projects** on that visit, including after **Back** or **Forward**. The window remembers the filter, text selection, group and reading positions in both lists. It won’t select a different pane if the placement or root changed. A filtered visit with a checked branch needs **Check branches** again before restoring its match. Cancelling a preview doesn’t change the return point.
+
 ### Start a new tab or split in a working directory
 
 **New tab → Terminal → Choose folder…** or **Search → Actions → New tab in folder** offers the current pane’s directory or a directory you choose. **Review folder** shows the resolved path, host shell and destination space. **Open new tab** starts a separate, unbound shell. It does not adopt a project, replay terminal input or run project setup. The shell’s own startup files still apply.

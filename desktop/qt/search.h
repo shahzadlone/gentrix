@@ -11,6 +11,7 @@
 #include <optional>
 
 class QDialog;
+class QLineEdit;
 class QWidget;
 
 // A private route identifies the original occupant, not a title or a slot.
@@ -38,6 +39,8 @@ struct SearchFilter {
     enum Kind { All, Tasks, Empty, Processes, Tabs, SpaceOrBlocked, Recent, Branches };
     struct QueryRange {
         int anchor, caret;
+        static QueryRange capture(const QLineEdit *query);
+        void restore(QLineEdit *query) const;
     };
     struct Position {
         Ticket selected;

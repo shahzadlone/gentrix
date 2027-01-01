@@ -93,23 +93,52 @@ public:
             control->installEventFilter(this);
         connect(all, &QPushButton::clicked, this, [this] { group({}); });
         connect(unbound, &QPushButton::clicked, this, [this] { group(None); });
-        connect(search, &QLineEdit::textChanged, this, [this] { filter(); });
+        connect(search, &QLineEdit::textChanged, this, [this] {
+            blurredRange.reset();
+            this->visit.returning.reset();
+            filter();
+        });
         connect(catalog, &QTreeWidget::itemSelectionChanged, this, [this] {
             auto *row = this->catalog->currentItem();
             if (row && row->isSelected()) group(row->text(3));
             else if (loaded && !scope.isEmpty() && scope != None) group({});
         });
-        connect(panes, &QTreeWidget::itemSelectionChanged, this, &ProjectOriginals::preview);
+        connect(panes, &QTreeWidget::itemSelectionChanged, this, [this] {
+            this->visit.returning.reset();
+            preview();
+        });
         connect(panes, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *row) {
+            this->visit.returning.reset();
             if (!row || !row->isSelected()) preview();
         });
         connect(panes, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *row) {
             if (row == panes->currentItem() && row->isSelected()) go->click();
         });
-        activation.bind(go, [this] { this->visit.jump(current); });
+        activation.bind(go, [this] {
+            const auto record = panes->currentItem()->data(0, Qt::UserRole).toJsonObject();
+            const auto project = record["project"].toString(None);
+            auto top = TreePlace::capture(panes);
+            // A pane row contains mutable presentation fields. Keep only
+            // the physical target, not the purpose or a stale inventory.
+            if (top.key.isValid()) top.key = top.key.toJsonObject()["target"].toObject();
+            this->visit.jump({current, search->text(), scope, project, record["root"].toString(),
+                search->text().simplified().isEmpty() ? QString() : names.value(project),
+                blurredRange ? *blurredRange : SearchFilter::QueryRange::capture(search),
+                TreePlace::capture(this->catalog), std::move(top)});
+        });
     }
 
     void focusSearch() { search->setFocus(); }
+
+    void restoreQuery()
+    {
+        if (!visit.returning) return;
+        const QSignalBlocker block(search);
+        search->setEnabled(true);
+        search->setText(visit.returning->query);
+        search->setFocus();
+        visit.returning->range.restore(search);
+    }
 
     bool clearQuery()
     {
@@ -123,6 +152,7 @@ public:
     {
         activation.cancel();
         ++generation;
+        if (initialized) visit.returning.reset();
         loaded = stale = false;
         forgetBranches();
         current = {};
@@ -139,6 +169,7 @@ public:
     void load(const QString &selected)
     {
         if (!selected.isEmpty()) {
+            visit.returning.reset();
             scope = selected;
             search->clear();
         }
@@ -155,6 +186,7 @@ public:
     {
         if (!loaded) return false;
         activation.cancel();
+        visit.returning.reset();
         stale = true;
         cancelCheck();
         branches->setEnabled(false);
@@ -211,6 +243,7 @@ public:
         stale = false;
         branches->setEnabled(catalog->topLevelItemCount() > 0);
         search->setEnabled(true);
+        if (visit.returning) return restoreOriginal(false);
         filter(preserve);
         place.restore(panes);
         if (preserve && !chosen.task.isEmpty() && current.task.isEmpty()) {
@@ -223,6 +256,36 @@ public:
 private:
     static inline const QString None = QStringLiteral("unbound");
     static inline const QString filterHint = QStringLiteral("Filter by folder, space, purpose, tab name, state or ID");
+
+    void restoreOriginal(bool checked)
+    {
+        const auto &point = *visit.returning;
+        const QSignalBlocker block(panes);
+        QTreeWidgetItem *selected = nullptr, *top = nullptr;
+        for (int i = 0; i < panes->topLevelItemCount(); ++i) {
+            auto *row = panes->topLevelItem(i);
+            const auto r = row->data(0, Qt::UserRole).toJsonObject();
+            if (r["target"] == point.panes.key.toJsonObject()) top = row;
+            const auto &t = point.selected;
+            if (r["target"] == t.target && r["task"] == t.task && r["space"] == t.space && r["tab"] == t.tab &&
+                tabs.value(t.tab).value("revision") == t.revision && r["project"].toString(None) == point.project &&
+                r["root"].toString() == point.root) selected = row;
+        }
+        const bool wait = selected && !checked && !point.branch.isEmpty();
+        if (!point.branch.isEmpty() && point.branch != names.value(point.project)) selected = nullptr;
+        scope = selected ? point.scope : QString();
+        panes->setCurrentItem(selected);
+        filter(true);
+        point.catalog.restore(catalog);
+        if (top && !top->isHidden()) point.panes.restore(panes, panes->indexFromItem(top));
+        if (current.task.isEmpty()) {
+            const QString why = wait ? "Choose Check branches to verify the previous match. No branch read yet." :
+                "Previous pane or filter match changed. Select an original again.";
+            detail->setPlainText(why);
+            announce(coverage, why);
+        }
+        if (!wait) visit.returning.reset();
+    }
 
     void cancelCheck()
     {
@@ -299,6 +362,7 @@ private:
             }
             search->setPlaceholderText(names.isEmpty() ? filterHint : "Filter by branch, folder, space, purpose, tab name, state or ID");
             // Never promote a newly visible match to the user's selection.
+            if (valid && visit.returning) return restoreOriginal(true);
             filter(true);
             top.restore(catalog);
             original.restore(panes);
@@ -309,6 +373,9 @@ private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
         if (object == panes && activation.filter(object, event)) return true;
+        if (object == search && event->type() == QEvent::FocusOut)
+            blurredRange = SearchFilter::QueryRange::capture(search);
+        if (object == search && event->type() == QEvent::FocusIn) blurredRange.reset();
         if (object == search && event->type() == QEvent::InputMethod) {
             activation.cancel();
             composing = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
@@ -340,6 +407,7 @@ private:
 
     void group(const QString &id)
     {
+        visit.returning.reset();
         scope = id;
         if (loaded) filter();
     }
@@ -407,7 +475,8 @@ private:
             visibleTabs.insert(r["tab"].toString());
         }
         panes->setCurrentItem(first);
-        coverage->setText(QString("Originals · %1 tabs · %2 panes · Layout snapshot, not agent or request counts").arg(visibleTabs.size()).arg(visible));
+        coverage->setText(QString("Originals · %1 %2 · %3 %4 · Layout snapshot, not agent or request counts")
+            .arg(visibleTabs.size()).arg(visibleTabs.size() == 1 ? "tab" : "tabs").arg(visible).arg(visible == 1 ? "pane" : "panes"));
         preview();
         changed();
     }
@@ -452,6 +521,7 @@ private:
     QLabel *branchState = new QLabel;
     QObject *check = nullptr;
     Ticket current;
+    std::optional<SearchFilter::QueryRange> blurredRange;
     quint64 generation = 0;
     bool loaded = false, initialized = false, composing = false, stale = false;
     QLineEdit *search = new QLineEdit;

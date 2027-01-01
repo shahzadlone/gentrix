@@ -87,11 +87,19 @@ private:
     QScrollArea *scroll;
 };
 
+struct ProjectReading {
+    Ticket selected;
+    QString query, scope, project, root, branch;
+    SearchFilter::QueryRange range;
+    TreePlace catalog, panes;
+};
+
 struct ProjectVisit {
     Ticket origin;
     QHash<QString, QString> names;
     PreviewMap map;
-    std::function<void(Ticket)> jump;
+    std::optional<ProjectReading> returning;
+    std::function<void(ProjectReading)> jump;
 };
 
 void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &instance,

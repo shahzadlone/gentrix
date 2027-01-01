@@ -1443,6 +1443,7 @@ struct Visit {
     bool zoomed = false;
     PaneVisit reading;
     bool tray = false;
+    std::optional<ProjectReading> projects;
 };
 
 enum class Direction { Jump, Back, Forward, Recent, Cycle, Recover };
@@ -1887,14 +1888,20 @@ public:
         projects = actions->add("Projects");
         projects->setObjectName("projects");
         connect(projects, &QPushButton::clicked, this, [this] {
+            if (this->fence.composing || QApplication::activeModalWidget()) return;
+            cancelTravel();
             const auto name = rows.value(currentSpace)->data(Qt::UserRole + 1).toString();
             const auto layout = snapshot["layout"].toObject();
             ProjectVisit route;
             if (active()) route.origin = locate(layout, active()->current);
             route.names = windowNames(false).tabs;
             route.map = previewMap();
-            route.jump = [this](Ticket ticket) {
-                travel({std::move(ticket), filter}, Direction::Jump);
+            if (projectReading && route.origin.target == projectReading->selected.target)
+                route.returning = projectReading;
+            route.jump = [this](ProjectReading point) {
+                Visit destination{point.selected, filter};
+                destination.projects = std::move(point);
+                travel(destination, Direction::Jump);
             };
             const auto ticket = route.origin;
             openProjects(projects->window(), currentSpace, name, layout["instance"].toObject(), std::move(route),
@@ -3235,6 +3242,7 @@ private:
             // lookup is in flight. Its reply cannot consume this new branch.
             ++visit;
             recordDeparture(here(), Direction::Jump);
+            projectReading.reset();
             currentSpace = id;
             present(snapshot, {}, {}, true);
         } else if (active()) {
@@ -3248,6 +3256,8 @@ private:
         origin.filter = filter;
         if (auto *page = active()) {
             origin.ticket = locate(snapshot["layout"].toObject(), page->current);
+            if (projectReading && origin.ticket.target == projectReading->selected.target)
+                origin.projects = projectReading;
             origin.tray = page->collapsed();
             if (!origin.tray) {
                 origin.zoomed = page->zoomed();
@@ -3360,6 +3370,7 @@ private:
         if (found != route.from.ticket)
             recordDeparture(route.from, route.direction);
         filter = route.to.filter;
+        projectReading = route.to.projects;
         currentSpace = found.space;
         if (!found.tab.isEmpty())
             lastTab[currentSpace] = found.tab;
@@ -3733,6 +3744,7 @@ private:
                 else
                     future.clear(); // The recovery itself filled the empty origin.
                 filter = route->to.filter;
+                projectReading = route->to.projects;
                 if (filter.state == "Parked") filter.state = "Open";
             }
             const bool startup = args[0] == "desk" && data.contains("allocation");
@@ -4161,6 +4173,7 @@ private:
     bool presenting = false;
     QJsonObject prior;
     QList<Visit> past, future;
+    std::optional<ProjectReading> projectReading;
     QList<LayoutRequest> recentLayout;
     QString unconfirmedLayout;
     QTimer swipeIdle;
