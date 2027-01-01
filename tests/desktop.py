@@ -558,6 +558,15 @@ class Desktop(runtime.LocalDesk):
 
 
     def interrupted_layout(self, fallback, ended=False):
+        if not fallback:
+            # Real prior keepers, not extra rows on the same keeper. A
+            # different boot or serial alone is not a selection identity.
+            for _ in range(2):
+                self.cli('space-new', 'Équipe A')
+                runtime.stop(self.node)
+                runtime.stop(self.keeper)
+                self.keeper = self.service('gentrix-keeper')
+                self.node = self.service('gentrix-node')
         space = self.cli('space-new', 'Équipe A')
         self.cli('space-new', 'Empty')
         original = self.cli('open', '--space', space, '--', '/bin/cat')

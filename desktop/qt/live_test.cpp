@@ -28768,11 +28768,41 @@ private slots:
             if (earlier) {
                 QCOMPARE(picker->objectName(), "earlierDialog");
                 auto *versions = picker->findChild<QTreeWidget *>("earlierRows");
-                QCOMPARE(versions->topLevelItemCount(), 1);
+                QCOMPARE(versions->topLevelItemCount(), fallback ? 1 : 3);
                 QCOMPARE(versions->currentItem()->text(0), panes[4]);
                 QCOMPARE(versions->currentItem()->text(5), panes[3]);
                 auto *inspect = picker->findChild<QPushButton *>("inspectEarlier");
                 QVERIFY(inspect->isEnabled());
+                if (!fallback) {
+                    oneVisibleRow(versions);
+                    revealSelectedRow(versions, {inspect});
+                    QVERIFY(!holdClient(qApp, "recovery-history"));
+                    versions->setFocus();
+                    auto *scroll = versions->verticalScrollBar();
+                    for (int round = 0; round < 3; ++round) {
+                        QTest::keyClick(versions, Qt::Key_Return);
+                        QVERIFY(!inspect->isEnabled() && holdClient(qApp, "recovery-history"));
+                        if (round == 0) {
+                            versions->setCurrentItem(versions->topLevelItem(1));
+                            versions->setCurrentItem(versions->topLevelItem(0));
+                        } else if (round == 1) {
+                            scroll->setValue(scroll->maximum());
+                            scroll->setValue(0);
+                        } else {
+                            QDialog cover(picker);
+                            cover.open();
+                            QCOMPARE(QApplication::activeModalWidget(), &cover);
+                            cover.reject();
+                            picker->activateWindow();
+                            QVERIFY(QTest::qWaitForWindowActive(picker));
+                        }
+                        QVERIFY(inspect->isEnabled());
+                        QTRY_VERIFY(!holdClient(qApp, "recovery-history"));
+                        QCOMPARE(QApplication::activeModalWidget(), picker);
+                        QCOMPARE(versions->currentItem()->text(5), panes[3]);
+                        versions->setFocus();
+                    }
+                }
                 QTest::keyPress(versions, Qt::Key_Return);
                 versions->clearSelection();
                 QVERIFY(!inspect->isEnabled());
@@ -28830,6 +28860,34 @@ private slots:
             QVERIFY(!text.contains("private-purpose"));
             auto *saved = dialog->findChild<QPushButton *>("interruptedOutput");
             QApplication::clipboard()->setText("untouched");
+            if (!earlier && !fallback && !pass) {
+                oneVisibleRow(rows);
+                revealSelectedRow(rows, {copy, check, saved, fresh});
+                QVERIFY(!holdClient(qApp, "recovery-evidence") && !holdClient(qApp, "recovery-review"));
+                rows->setFocus();
+                auto *scroll = rows->verticalScrollBar();
+                scroll->setValue(0);
+                QTest::keyClick(rows, Qt::Key_C, Qt::ControlModifier);
+                QCOMPARE(QApplication::clipboard()->text(), "untouched");
+                QTest::keyClick(rows, Qt::Key_C, Qt::ControlModifier);
+                QCOMPARE(QApplication::clipboard()->text(), "task:" + panes[2]);
+                QApplication::clipboard()->setText("untouched");
+                scroll->setValue(0);
+                QTest::keyClick(rows, Qt::Key_Return);
+                QCOMPARE(QApplication::activeModalWidget(), dialog);
+                QTest::keyPress(rows, Qt::Key_Return);
+                rows->setCurrentItem(tab->child(0));
+                rows->setCurrentItem(tab->child(1));
+                QTest::keyRelease(rows, Qt::Key_Return);
+                QCOMPARE(QApplication::activeModalWidget(), dialog);
+                rows->setCurrentItem(rows->topLevelItem(1));
+                QTest::keyClick(rows, Qt::Key_C, Qt::ControlModifier);
+                QCOMPARE(QApplication::clipboard()->text(), "untouched");
+                rows->setCurrentItem(tab->child(1));
+                rows->setMinimumHeight(0);
+                rows->setMaximumHeight(QWIDGETSIZE_MAX);
+                QTRY_VERIFY(!scroll->maximum());
+            }
             for (auto *button : {copy, check, saved, fresh}) {
                 if (!button->isVisible() || !button->isEnabled()) continue;
                 QTest::mousePress(button, Qt::LeftButton);
@@ -28875,7 +28933,11 @@ private slots:
                 QVERIFY(dialog->grab().save(capture + (ended ? ".prior-end.png" : ".recovery.png"), "PNG"));
             if (!pass) {
                 QVERIFY(check->isEnabled());
-                QTest::mouseClick(check, Qt::LeftButton);
+                if (earlier) QTest::mouseClick(check, Qt::LeftButton);
+                else {
+                    rows->setFocus();
+                    QTest::keyClick(rows, Qt::Key_Return);
+                }
                 auto *card = QApplication::activeModalWidget();
                 QVERIFY(card && card->objectName() == "recoveryCard");
                 auto *details = card->findChild<QPlainTextEdit *>("recoveryEvidence");

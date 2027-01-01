@@ -1,7 +1,7 @@
 #include "cold_layout.h"
 #include "colors.h"
 #include "fetch.h"
-#include "list_activation.h"
+#include "visible_choice.h"
 #include "managed_budget.h"
 #include "palette.h"
 #include "recovery.h"
@@ -836,6 +836,7 @@ public:
         auto *body = new QHBoxLayout;
         rows->setObjectName("recoveryTree");
         rows->setAccessibleName("Saved spaces, tabs, panes and removal records");
+        rows->installEventFilter(this);
         rows->setHeaderHidden(true);
         rows->setUniformRowHeights(true);
         body->addWidget(rows, 2);
@@ -855,7 +856,7 @@ public:
         inspect->setVisible(!launch.instance.isEmpty());
         auto *checks = new QHBoxLayout;
         checks->addWidget(inspect);
-        activation.bind(inspect, [this, checkpoint, owner = launch.instance] {
+        choice.bind(inspect, hint, [this, checkpoint, owner = launch.instance] {
             new RecoveryCard(this, *selected, checkpoint, owner);
         });
         output->setObjectName("interruptedOutput");
@@ -865,7 +866,7 @@ public:
         checks->addWidget(output);
         checks->addStretch();
         card->addLayout(checks);
-        activation.bind(output, [this, focus = checkpoint["recoveryFocus"].toObject()] {
+        choice.bind(output, hint, [this, focus = checkpoint["recoveryFocus"].toObject()] {
             inspectSavedOutput(this, selected->task, selected->target, selected->position(focus));
         });
         body->addLayout(card, 3);
@@ -877,6 +878,7 @@ public:
         facts->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         facts->setWordWrap(true);
         box->addWidget(facts);
+        box->addWidget(hint);
         auto *actions = new QHBoxLayout;
         actions->addWidget(new QLabel("Read only · No input or size control"));
         actions->addStretch();
@@ -889,7 +891,7 @@ public:
         fresh->setVisible(interrupted && bool(launch.start));
         actions->addWidget(fresh);
         if (launch.start) {
-            activation.bind(fresh, [this, serial = checkpoint["serial"].toString(), launch = std::move(launch)] {
+            choice.bind(fresh, hint, [this, serial = checkpoint["serial"].toString(), launch = std::move(launch)] {
                 new NewShell(this, *selected, serial, launch);
             });
         }
@@ -898,7 +900,7 @@ public:
         actions->addWidget(close);
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        activation.bind(copy, [this] { QApplication::clipboard()->setText("task:" + selected->task); });
+        choice.bind(copy, hint, [this] { QApplication::clipboard()->setText("task:" + selected->task); });
         populate(layout, factsAtSave);
         rows->expandAll();
         connect(rows, &QTreeWidget::currentItemChanged, this, &Recovery::describe);
@@ -943,9 +945,22 @@ public:
     }
 
 private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (activation.filter(object, event)) return true;
+        if (event->type() != QEvent::KeyPress || activation.composing()) return false;
+        const auto &key = *static_cast<QKeyEvent *>(event);
+        if (!key.matches(QKeySequence::Copy) || layoutCommit(key)) return false;
+        // Even a group or a deselected cursor must not fall through to
+        // Qt's default copy of the tree cell (which can be a private name).
+        if (!key.isAutoRepeat()) copy->click();
+        return true;
+    }
+
     void describe()
     {
         activation.cancel();
+        hint->clear();
         const auto *item = static_cast<Evidence *>(rows->currentItem());
         // A collapsed ancestor can leave the old current index selected.
         if (item && item->isSelected()) {
@@ -1078,6 +1093,8 @@ private:
     QPushButton *output = new QPushButton("Saved text…");
     const Evidence *selected = nullptr;
     ListActivation activation{this, rows, inspect};
+    VisibleChoice choice{rows, activation};
+    QLabel *hint = choiceHint(rows);
 };
 } // namespace
 
@@ -1129,6 +1146,8 @@ void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const Q
     status->setWordWrap(true);
     status->setTextFormat(Qt::PlainText);
     box->addWidget(status);
+    auto *hint = choiceHint(rows);
+    box->addWidget(hint);
     auto *actions = new QHBoxLayout;
     auto *inspect = new QPushButton("Inspect layout…"), *close = new QPushButton("Close");
     inspect->setObjectName("inspectEarlier");
@@ -1144,17 +1163,44 @@ void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const Q
     // item's Return to the dialog before the asynchronous lookup completes.
     class Activation final : public QObject {
     public:
-        Activation(QTreeWidget *rows, QPushButton *button) : QObject(rows), choice(rows->window(), rows, button) {}
-        bool eventFilter(QObject *object, QEvent *event) override { return choice.filter(object, event); }
-        ListActivation choice;
+        Activation(QTreeWidget *rows, QPushButton *button, QLabel *status)
+            : QObject(rows), keys(rows->window(), rows, button), choice(rows, keys), rows(rows), button(button), status(status)
+        {
+            rows->installEventFilter(this);
+            rows->window()->installEventFilter(this);
+            connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, this, &Activation::cancelRead);
+        }
+
+        bool eventFilter(QObject *object, QEvent *event) override
+        {
+            if (object == rows) return keys.filter(object, event);
+            if (event->type() == QEvent::WindowBlocked || event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide)
+                cancelRead();
+            return false;
+        }
+
+        void cancelRead()
+        {
+            if (!pending) return;
+            delete std::exchange(pending, nullptr);
+            button->setEnabled(true);
+            status->setText("Layout check canceled. Inspect the layout again.");
+        }
+
+        ListActivation keys;
+        VisibleChoice choice;
+        QTreeWidget *rows;
+        QPushButton *button;
+        QLabel *status;
+        QObject *pending = nullptr;
     };
-    auto *activation = new Activation(rows, inspect);
-    rows->installEventFilter(activation);
+    auto *activation = new Activation(rows, inspect, status);
     const auto describe = [instance](const QJsonObject &original) {
         return bootComparison(original, instance) + " · Original boot: " + original["boot"].toString();
     };
     const auto select = [rows, status, inspect, activation, describe] {
         activation->choice.cancel();
+        activation->cancelRead();
         const auto *item = rows->currentItem();
         const bool chosen = item && item->isSelected() && !item->isHidden();
         inspect->setEnabled(chosen && rows->isEnabled());
@@ -1162,19 +1208,22 @@ void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const Q
     };
     QObject::connect(rows, &QTreeWidget::currentItemChanged, dialog, select);
     QObject::connect(rows, &QTreeWidget::itemSelectionChanged, dialog, select);
-    QObject::connect(rows, &QTreeWidget::itemDoubleClicked, dialog, [inspect] { inspect->click(); });
-    activation->choice.bind(inspect, [dialog, rows, status, inspect, instance, map, remember, describe] {
+    QObject::connect(rows, &QTreeWidget::itemDoubleClicked, dialog, [rows, inspect](QTreeWidgetItem *item) {
+        if (rows->currentItem() == item) inspect->click();
+    });
+    activation->choice.bind(inspect, hint, [dialog, rows, status, inspect, instance, map, remember, describe, activation, hint] {
         const auto entry = rows->currentItem()->data(0, Qt::UserRole).toJsonObject();
         const auto original = entry["instance"].toObject();
         QStringList args{"recovery-history", entry["serial"].toString(), original["boot"].toString(), original["keeper"].toString()};
         if (remember) args << "--remember";
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
-        rows->setEnabled(false);
         inspect->setEnabled(false);
+        hint->clear();
         status->setText("Checking the selected layout…");
-        fetch(dialog, args, [dialog, rows, status, inspect, instance, original, map, entry, describe](const QJsonObject &data) {
+        activation->pending = new QObject(activation);
+        fetch(activation->pending, args, [dialog, rows, status, inspect, instance, original, map, entry, describe, activation, hint](const QJsonObject &data) {
+            std::exchange(activation->pending, nullptr)->deleteLater();
             if (!dialog->isVisible()) return;
-            rows->setEnabled(true);
             const auto *item = rows->currentItem();
             inspect->setEnabled(item && item->isSelected() && !item->isHidden());
             if (!inspect->isEnabled() || item->data(0, Qt::UserRole).toJsonObject() != entry ||
@@ -1182,6 +1231,8 @@ void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const Q
                 status->setText("Selection changed. Inspect the layout again.");
                 return;
             }
+            status->setText(describe(original));
+            if (!activation->choice.review(hint)) return;
             rows->setFocus();
             auto cut = data["checkpoint"].toObject();
             if (data["instance"] != instance || !data["readOnly"].toBool() || original == instance ||
@@ -1190,7 +1241,6 @@ void inspectEarlierLayouts(QWidget *parent, const QJsonObject &instance, const Q
                 status->setText("Layout unavailable. Refresh the desk and select it again. No other layout was opened.");
                 return;
             }
-            status->setText(describe(original));
             cut["earlier"] = true;
             cut["recoveryFocus"] = data["recoveryFocus"];
             inspectRecovery(dialog, cut, map, {instance, {}});
