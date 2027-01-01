@@ -528,6 +528,29 @@ time.sleep(15)
         self.assertIn('Output unknown', explanation['scope'])
         self.assertEqual(json.loads(self.cli('events', '--after', sibling['resume']))['events'], [])
         self.assertNotIn('unavailable', old(tabs={})['tabs'])
+        legacy = events.Events.connect(self, ['task.search', 'run.interruptions'])
+        self.assertNotIn('unavailable', legacy(destinations={})['destinations'])
+        aware = events.Events.connect(self, ['task.search', 'task.search_losses'])
+        destinations = aware(destinations={})['destinations']
+        self.assertEqual(destinations['unavailable'], [before['target']['run']])
+        self.assertNotIn('ownerLoss', str(destinations))
+        found = {r['target']['pane']: r for r in json.loads(self.cli('search'))['results']}
+        self.assertTrue(found[pane]['ownerUnavailable'])
+        self.assertFalse(found[pane]['ended'] or found[pane]['parked'])
+        self.assertNotIn('ownerUnavailable', found[other])
+        picker, process = self.terminal('browse', pane)
+        self.assertIn(b'lost', until(picker, b'q Quit'))
+        os.write(picker, b'g')
+        until(picker, b'q Quit')
+        os.write(picker, b'\r')
+        self.assertNotIn(b'Reading screen', until(picker, b'Terminal owner unavailable. i for IDs.'))
+        os.write(picker, b'i')
+        page_text = until(picker, b'i Back | q Quit')
+        self.assertIn(b'Tab state: open', page_text)
+        self.assertIn(b'Terminal owner unavailable', page_text)
+        self.assertIn(before['target']['run'].encode(), page_text)
+        os.write(picker, b'q')
+        self.assertEqual(process.wait(timeout=3), 0)
         self.assertEqual(old(observe={'tab': tab}), {'refused': 'unsupported'})
         self.assertEqual(old(events=dict(after=current['snapshot']['cursor'], millis=0)), {'refused': 'unsupported'})
         stop(self.node)
@@ -536,6 +559,7 @@ time.sleep(15)
         self.assertEqual(after['snapshot']['layout'], current['snapshot']['layout'])
         self.assertEqual(after['snapshot']['programs'], [observation])
         self.assertEqual(json.loads(self.cli('tabs'))['unavailable'], [observation])
+        self.assertEqual(json.loads(self.cli('search', pane))['results'], [found[pane]])
         self.assertEqual(json.loads(self.cli('saved')), checkpoint)
         self.assertEqual(json.loads(self.cli('events', '--after', page['resume']))['events'], [])
         stop(self.node)
@@ -776,6 +800,33 @@ x = bytearray(40 * 1024 * 1024)
         cold = json.loads(self.cli('health', '--redacted'))
         self.assertEqual(cold['interruptedOwnerLosses'], live['ownerLosses'])
         self.assertEqual(cold['programs'], 0)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
+    def test_search_projection_and_project_jump_do_not_replace_a_lost_owner(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        space = self.cli('space-new', 'Other')
+        pane = self.launch('--space', space, '--purpose', 'Twin', '--', '/bin/cat')
+        sibling = self.cli('split', pane, 'right', '1', '--purpose', 'Twin', '--', '/bin/cat')
+        address, live = [json.loads(self.cli('address', p)) for p in (pane, sibling)]
+        owner = json.loads(self.cli('memory', pane))['managed']['ownerPid']
+        before = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(os.environ['GENTRIX_QT_CAPTURE']).resolve()))
+        ui = sp.Popen([BIN / 'gentrix-qt-test', '--owner-jump', origin, json.dumps(address), live['task']],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(stop, ui)
+        until(ui.stdout.fileno(), b'jump-reviewed')
+        cursor = json.loads(self.cli('events'))['resume']
+        self.kill_unit('owner', address['target'], [owner])
+        event, = json.loads(self.cli('events', '--after', cursor, '--wait', '3000'))['events']
+        self.assertIn('ownerLoss', event['activity']['program'])
+        (self.root / 'loss-observed').touch()
+        result = ui.communicate(timeout=20)[0]
+        self.assertEqual(ui.returncode, 0, result.decode())
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual(self.cli('capture', origin), 'draft-intact')
+        survivors = json.loads(self.cli('list'))['partial_inventory']['live']
+        neighbor, = [s for s in survivors if s['target'] == live['target']]
+        self.assertEqual(neighbor['grants']['writer']['generation'], '0')
 
     @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
     def test_original_pane_keeps_recovery_and_neighbor_draft(self):

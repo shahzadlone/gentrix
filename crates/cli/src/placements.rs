@@ -165,8 +165,9 @@ pub(super) fn explain(client: &mut Client, value: &str) -> io::Result<()> {
     }
     let (layout, filter) = if let Some(label) = value.strip_prefix("label:") {
         validate_purpose(label).map_err(|e| io::Error::other(format!("{e:?}")))?;
-        let Outcome::Destinations { layout, purposes } =
-            tabs::checked(client, Action::Destinations {})?
+        let Outcome::Destinations {
+            layout, purposes, ..
+        } = tabs::checked(client, Action::Destinations {})?
         else {
             return Err(invalid());
         };

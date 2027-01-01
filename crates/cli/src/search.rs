@@ -26,6 +26,8 @@ struct Destination<'a> {
     root: Option<&'a str>,
     parked: bool,
     ended: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    owner_unavailable: bool,
 }
 
 // Equal scores retain layout order; the CLI has no window's private focus history.
@@ -99,6 +101,7 @@ pub(super) struct Choice {
     pub space_name: String,
     pub layout_revision: Revision,
     pub purpose_matches: Option<usize>,
+    pub owner_unavailable: bool,
 }
 
 pub(super) fn choices(client: &mut Client, query: &str) -> io::Result<Vec<Choice>> {
@@ -130,6 +133,7 @@ pub(super) fn choices(client: &mut Client, query: &str) -> io::Result<Vec<Choice
                     space_name: row.space_name.to_owned(),
                     layout_revision: search.layout.revision,
                     purpose_matches: row.purpose_matches,
+                    owner_unavailable: row.owner_unavailable,
                 })
             })
             .collect()
@@ -141,8 +145,11 @@ fn with_matches<T>(
     query: &str,
     present: impl FnOnce(Search<'_>) -> io::Result<T>,
 ) -> io::Result<T> {
-    let Outcome::Destinations { layout, purposes } =
-        tabs::checked(client, Action::Destinations {})?
+    let Outcome::Destinations {
+        layout,
+        purposes,
+        unavailable,
+    } = tabs::checked(client, Action::Destinations {})?
     else {
         return Err(invalid());
     };
@@ -192,6 +199,7 @@ fn with_matches<T>(
     } else {
         vec![]
     };
+    let unavailable: HashSet<_> = unavailable.into_iter().collect();
     let mut results = Vec::new();
     let mut occupied = HashSet::new();
     for tab in &layout.tabs {
@@ -238,6 +246,7 @@ fn with_matches<T>(
                     .map(|p| p.root.as_str()),
                 parked: tab.hold.is_some(),
                 ended: tab.end.is_some(),
+                owner_unavailable: unavailable.contains(&target.run),
             };
             if address.is_some() || query.is_empty() {
                 results.push(candidate);

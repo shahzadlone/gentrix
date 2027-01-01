@@ -288,7 +288,8 @@ public:
             const auto root = r["root"].toString();
             const auto tab = r["tab"].toString();
             const auto pane = r["target"].toObject()["pane"].toString();
-            const auto state = r["ended"].toBool() ? "Ended" : r["parked"].toBool() ? "Parked" : "Open";
+            QString state = r["ended"].toBool() ? "Ended" : r["parked"].toBool() ? "Parked" : "Open";
+            if (r["ownerUnavailable"].toBool()) state += " · Owner unavailable";
             const auto name = project == None ? "No project" : root.isEmpty() ? "Root unavailable" : root == "/" ? root : root.section('/', -1);
             const auto *report = visit.names.report(r["target"].toObject());
             auto purpose = r["purpose"].toString("Terminal");
@@ -772,7 +773,9 @@ private:
                             .arg(byTask.value(current.task).size());
         const auto branch = names.value(r["project"].toString());
         if (!branch.isEmpty()) text += "\nBranch at check: " + branch;
-        if (r["parked"].toBool()) text.prepend("Recover this tab from Parked first.\n");
+        if (r["ownerUnavailable"].toBool())
+            text.prepend("Terminal owner unavailable. Check Activity → Recovery details for the original run.\n");
+        else if (r["parked"].toBool()) text.prepend("Recover this tab from Parked first.\n");
         else if (r["ended"].toBool()) text.prepend("Ended tab. No program will be restarted.\n");
         else go->setEnabled(!stale);
         detail->setPlainText(text);

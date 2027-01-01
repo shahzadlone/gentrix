@@ -3856,6 +3856,17 @@ private:
                 }
             }
         }
+        // Owner loss does not change the layout revision. A jump reviewed
+        // before the loss must not move focus away from a surviving writer.
+        if (route.direction == Direction::Jump && unavailable.isEmpty() && !ticket.tab.isEmpty()) {
+            for (const auto &value : snapshot["unavailable"].toArray()) {
+                const auto program = value.toObject();
+                if (program["target"] != ticket.target) continue;
+                present(snapshot, {}, {}, false);
+                inspectOwnerLoss(search->window(), ticket, program);
+                return;
+            }
+        }
         if (ticket.tab.isEmpty()) {
             // Never redirect an empty-space preview or return point into a
             // task created while the chooser was open.

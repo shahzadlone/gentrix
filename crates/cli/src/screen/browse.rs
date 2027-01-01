@@ -51,6 +51,9 @@ impl Address {
         let mut text = String::with_capacity(512);
         writeln!(text, "task:{}", row.task).unwrap();
         writeln!(text, "Tab state: {}", state(row)).unwrap();
+        if choice.owner_unavailable {
+            writeln!(text, "Terminal owner unavailable").unwrap();
+        }
         if let Some(count) = choice.purpose_matches {
             writeln!(text, "Same label: {count} (incl. removed)").unwrap();
         }
@@ -179,7 +182,12 @@ impl Picker {
             } else {
                 "\r\n  "
             });
-            write!(out, "{:6}  {:.8}  ", state(row), row.task.to_string()).unwrap();
+            let status = if choice.owner_unavailable {
+                "lost"
+            } else {
+                state(row)
+            };
+            write!(out, "{status:6}  {:.8}  ", row.task.to_string()).unwrap();
             let room = cols - 23;
             let space_cols = (room / 3).min(space.chars().count());
             out.extend(label(row.purpose.as_deref().unwrap_or("Terminal")).take(room - space_cols));
@@ -346,9 +354,15 @@ pub(crate) fn browse(mut client: Client, initial: &str) -> io::Result<()> {
                     break;
                 }
                 b'\r' | b'\n' => {
-                    if let Some(row) = picker.current()
+                    if let Some(index) = picker.selected
                         && !moved
                     {
+                        let choice = &picker.rows[index];
+                        if choice.owner_unavailable {
+                            picker.message = "Terminal owner unavailable. i for IDs.";
+                            break;
+                        }
+                        let row = &choice.location;
                         // A single connection at a time, including on a busy host.
                         drop(client);
                         keys.consume(std::mem::take(&mut bytes).as_slice());

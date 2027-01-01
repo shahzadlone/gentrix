@@ -103,13 +103,12 @@ public:
         const bool empty = task.isEmpty();
         setData(0, Qt::UserRole, empty ? "space:" + record["space"].toString() : task);
         const auto purpose = empty ? QString() : record["purpose"].toString("Terminal");
-        const auto state = empty ? "Empty" : record["ended"].toBool() ? "Ended" :
-                           record["parked"].toBool() ? "Parked" : "Open";
+        placement = empty ? "Empty" : record["ended"].toBool() ? "Ended" : record["parked"].toBool() ? "Parked" : "Open";
         setText(0, empty ? "Space" : purpose);
         setText(1, space);
         setText(2, tab.left(10));
         setText(3, pane.left(10));
-        setText(4, state);
+        setText(4, placement + ownerNotice());
         ids.append(record["space"].toString());
         if (!empty)
             ids.append(QStringList{task, tab, pane, target["run"].toString(), record["project"].toString()});
@@ -160,9 +159,14 @@ public:
         return reported.isEmpty() ? QString() : "App · " + reported;
     }
 
+    QString ownerNotice() const
+    {
+        return record["ownerUnavailable"].toBool() ? QString(" · Owner unavailable") : QString();
+    }
+
     QString address() const
     {
-        return "task:" + record["task"].toString() + " · Pane " + record["target"].toObject()["pane"].toString();
+        return "task:" + record["task"].toString() + " · Pane " + record["target"].toObject()["pane"].toString() + ownerNotice();
     }
 
     QString position() const
@@ -194,7 +198,7 @@ public:
     QString paneLabel() const
     {
         return fields.first() + (alias.isEmpty() ? QString() : " · " + alias) + (reported.isEmpty() ? QString() : " · " + reported) +
-               " · " + record["target"].toObject()["pane"].toString().left(10);
+               " · " + record["target"].toObject()["pane"].toString().left(10) + ownerNotice();
     }
 
     // Project only the matching occupants. The header is never a new
@@ -206,10 +210,13 @@ public:
         setText(0, !fixed.isEmpty() ? fixed : members.size() == 1 && !title.isEmpty() ? title : fields.first());
         setText(3, QString::number(members.size()));
         setText(5, fields[2].isEmpty() ? record["project"].toString() : fields[2]);
+        int lost = 0;
         for (const auto *other : std::as_const(members)) {
             if (other->record["project"] != record["project"]) setText(5, "Multiple projects");
             if (fixed.isEmpty() && other->fields.first() != fields.first()) setText(0, "Terminal");
+            lost += other->record["ownerUnavailable"].toBool();
         }
+        if (lost) setText(4, placement + QString(" · %1 unavailable").arg(lost));
     }
 
     enum class MatchBy { Text, Names, Purpose };
@@ -224,13 +231,14 @@ public:
             setData(0, Qt::UserRole, task);
             setText(0, fields.first());
             setText(3, record["target"].toObject()["pane"].toString().left(10));
+            setText(4, placement + ownerNotice());
             setText(5, windowName());
         }
         grouping = scope.kind == SearchFilter::Tabs;
         const bool outside = scope.kind == SearchFilter::SpaceOrBlocked;
         if ((outside ? inclusion.isUndefined() : !scope.space.isEmpty() && record["space"] != scope.space) ||
             (scope.kind == SearchFilter::Branches && !inclusion.isString()) ||
-            (!scope.state.isEmpty() && text(4) != scope.state) ||
+            (!scope.state.isEmpty() && placement != scope.state) ||
             (scope.kind == SearchFilter::Empty && !task.isEmpty()) ||
             (scope.kind == SearchFilter::Recent && !visited) ||
             ((scope.kind == SearchFilter::Tasks || grouping) && task.isEmpty())) {
@@ -331,6 +339,7 @@ private:
     }
 
     QStringList ids, fields;
+    QString placement;
     int ordinal, recency = 0, score = 0;
     bool grouping = false, visited = false;
 };
@@ -1640,7 +1649,11 @@ private:
             text += "\nLast reported by this pane when Search opened: " + entry->reported;
         if (r["project"].isString())
             text += "\nProject: " + r["root"].toString("Root unavailable") + " · " + r["project"].toString();
-        if (r["ended"].toBool())
+        if (r["ownerUnavailable"].toBool()) {
+            resources->setEnabled(false);
+            guide->setText("Owner unavailable · Copy the address or check Activity → Recovery details.");
+            text.prepend("Terminal owner unavailable. Live output and control cannot be verified.\n");
+        } else if (r["ended"].toBool())
             text += "\nThis tab ended. No job will be restarted.";
         else if (r["parked"].toBool()) {
             text += "\nRecover this tab from Parked before jumping. Recovery applies to every pane.";

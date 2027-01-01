@@ -1009,6 +1009,8 @@ pub enum Outcome {
     Destinations {
         layout: Box<Layout>,
         purposes: Vec<(TaskId, String)>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        unavailable: Vec<RunId>,
     },
     Processes(Box<ProcessTree>),
     Memory(Box<MemorySample>),

@@ -22751,6 +22751,91 @@ private slots:
         }
     }
 
+    void interruptedJump()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto location = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto task = location["task"].toString();
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        QTRY_VERIFY(origin->toPlainText().contains("draft"));
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *projects = desk->findChild<QPushButton *>("projects");
+        projects->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "projectsDialog");
+        auto *filter = modal()->findChild<QLineEdit *>("projectFilter");
+        auto *go = modal()->findChild<QPushButton *>("projectVisit");
+        QTRY_VERIFY(filter->isEnabled());
+        filter->setText("task:" + task);
+        QTRY_VERIFY(go->isEnabled());
+        puts("jump-reviewed");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("loss-observed"));
+        go->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "ownerRecovery");
+        QVERIFY(modal()->findChild<QPlainTextEdit *>("ownerEvidence")->toPlainText().contains(task));
+        modal()->close();
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QVERIFY(!desk->findChild<QPushButton *>("navigateBack")->isEnabled());
+        projects->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "projectsDialog");
+        filter = modal()->findChild<QLineEdit *>("projectFilter");
+        go = modal()->findChild<QPushButton *>("projectVisit");
+        QTRY_VERIFY(filter->isEnabled());
+        filter->setText("owner unavailable");
+        auto *detail = modal()->findChild<QPlainTextEdit *>("projectOriginal");
+        QTRY_VERIFY(detail->toPlainText().contains(task) && detail->toPlainText().contains("Terminal owner unavailable"));
+        QVERIFY(!go->isEnabled());
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".project-loss.png", "PNG"));
+        filter->setText("task:" + panes[3]);
+        QVERIFY(go->isEnabled() && detail->toPlainText().contains(panes[3]));
+        filter->clear();
+        modal()->close();
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+        auto *search = modal();
+        auto *query = search->findChild<QLineEdit *>("searchQuery");
+        auto *jump = search->findChild<QPushButton *>("searchJump");
+        auto *observer = search->findChild<QPushButton *>("searchObserver");
+        auto *preview = search->findChild<QPlainTextEdit *>("searchPreview");
+        query->setText("task:" + task);
+        QTRY_VERIFY(preview->toPlainText().contains(task));
+        QVERIFY(preview->toPlainText().contains("Terminal owner unavailable"));
+        QVERIFY(!jump->isEnabled() && !observer->isEnabled() && !search->findChild<QPushButton *>("searchResources")->isEnabled());
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(modal(), search);
+        if (!capture.isEmpty()) QVERIFY(search->grab().save(capture + ".search-loss.png", "PNG"));
+        auto *kind = search->findChild<QComboBox *>("searchKind");
+        kind->setCurrentText("All tabs");
+        query->setText("Twin");
+        auto *matching = search->findChild<QComboBox *>("matchingPanes");
+        QTRY_COMPARE(matching->count(), 2);
+        matching->setCurrentIndex(matching->findData(task));
+        QVERIFY(matching->currentText().contains("Owner unavailable") && !jump->isEnabled() && !observer->isEnabled());
+        matching->setCurrentIndex(matching->findData(panes[3]));
+        QVERIFY(!matching->currentText().contains("Owner unavailable") && jump->isEnabled() && observer->isEnabled());
+        search->close();
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-intact");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-intact"));
+    }
+
     void interruptedOwner()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -22851,6 +22936,7 @@ private slots:
         QCOMPARE(rows->topLevelItem(0)->text(1), "Unknown");
         QVERIFY(!activity->findChild<QPushButton *>("emergencyStop")->isEnabled());
         QVERIFY(!activity->findChild<QPushButton *>("activityReports")->isEnabled());
+        QVERIFY(!activity->findChild<QPushButton *>("activityJump")->isEnabled());
         activity->findChild<QPushButton *>("activityOutput")->click();
         QTRY_VERIFY(modal() && modal()->objectName() == "ownerRecovery");
         QCOMPARE(modal()->findChild<QPlainTextEdit *>("ownerEvidence")->toPlainText(), facts);
@@ -32285,6 +32371,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "groupedRecovery"});
     if (test.panes.size() == 2 && test.panes.first() == "--health-loss")
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedHealth"});
+    if (test.panes.size() == 4 && test.panes.first() == "--owner-jump")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedJump"});
     if (test.panes.size() == 3 && test.panes.first() == "--owner-loss")
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedOwner"});
     if (test.panes.size() == 3 && test.panes.first() == "--managed-resources")

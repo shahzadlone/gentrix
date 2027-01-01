@@ -735,7 +735,7 @@ private:
         // Saved references survive the terminal owner. They do not attest
         // to the identity of a program that wrote to this terminal.
         linked->setEnabled(verified);
-        go->setEnabled(verified && item->active);
+        go->setEnabled(verified && item->active && !lost);
         const bool held = item && !lost && !item->hold.isEmpty();
         go->setVisible(!held);
         parked->setVisible(held);

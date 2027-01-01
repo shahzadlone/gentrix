@@ -177,6 +177,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('run.memory', names)
         self.assertNotIn('run.managed', names)
         self.assertNotIn('run.interruptions', names)
+        self.assertNotIn('task.search_losses', names)
+        self.assertNotIn('ownerUnavailable', json.loads(self.cli('search', pane))['results'][0])
         report = json.loads(self.cli('health', '--redacted'))
         self.assertEqual(report['programs'], 1)
         self.assertNotIn('ownerLosses', report)

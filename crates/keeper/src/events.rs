@@ -132,15 +132,15 @@ impl Feed {
         }
     }
 
-    // Called under the desk lock for the same membership cut as Tabs. The
-    // journal survives event compaction; an unavailable owner never rebinds.
-    pub fn unavailable(&self) -> Vec<Program> {
+    // Called under the desk lock for the same membership cut as Tabs or
+    // Destinations. Search only needs the run IDs, not program observations.
+    pub fn unavailable<T>(&self, project: impl Fn(&Program) -> T) -> Vec<T> {
         self.journal
             .lock()
             .unwrap()
             .programs
             .values()
-            .filter_map(|(_, program)| program.owner_loss.map(|_| *program))
+            .filter_map(|(_, program)| program.owner_loss.map(|_| project(program)))
             .collect()
     }
 

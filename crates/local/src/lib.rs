@@ -1015,6 +1015,11 @@ impl Channel {
                 _ => (),
             }
         }
+        if let Outcome::Destinations { unavailable, .. } = &mut outcome
+            && !supports("task.search_losses")
+        {
+            unavailable.clear();
+        }
         let interruptions = supports("run.interruptions");
         if !interruptions && let Outcome::Tabs { unavailable, .. } = &mut outcome {
             unavailable.clear();
@@ -1228,6 +1233,7 @@ impl Peer {
                     "storage.temporary"
                         | "run.managed"
                         | "run.interruptions"
+                        | "task.search_losses"
                         | "run.oom"
                         | "run.oomd"
                         | "operation.finish"

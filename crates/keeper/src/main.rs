@@ -457,7 +457,7 @@ impl Keeper {
                 let state = self.state.lock().unwrap();
                 return Ok(Outcome::Tabs {
                     layout: state.layout.clone(),
-                    unavailable: self.feed.unavailable(),
+                    unavailable: self.feed.unavailable(|program| *program),
                     now_ms: desk::clock()?,
                 });
             }
@@ -509,6 +509,7 @@ impl Keeper {
                 return Ok(Outcome::Destinations {
                     layout: Box::new(state.layout.clone()),
                     purposes,
+                    unavailable: self.feed.unavailable(|program| program.target.run),
                 });
             }
             Action::Resolve(selector) => {
