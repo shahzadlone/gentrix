@@ -271,6 +271,14 @@ fn native(client: &mut Client, space: SpaceId, scope: &GentsScope) -> io::Result
     }
 }
 
+fn presenter<T: serde::de::DeserializeOwned>(value: &str) -> io::Result<T> {
+    if value == "--stdin" {
+        gents::input(gents::KEY_LIMIT)
+    } else {
+        decode(value.as_bytes()).map_err(|_| invalid())
+    }
+}
+
 fn live(client: &mut Client, args: &[String]) -> io::Result<()> {
     let [verb, id, rev, rest @ ..] = args else {
         return Err(invalid());
@@ -323,7 +331,7 @@ fn live(client: &mut Client, args: &[String]) -> io::Result<()> {
     let (binding, placement) = match proposal {
         [kind, task, pin] if kind == "terminal" => {
             let task = task.parse().map_err(io::Error::other)?;
-            let target = serde_json::from_str(pin)?;
+            let target = presenter(pin)?;
             let l = locate(client, task, target)?;
             (
                 Binding::Terminal {
@@ -337,7 +345,7 @@ fn live(client: &mut Client, args: &[String]) -> io::Result<()> {
         }
         [kind, workspace, pin] if kind == "gents" => {
             let space = workspace.parse().map_err(io::Error::other)?;
-            let scope = serde_json::from_str(pin)?;
+            let scope = presenter(pin)?;
             native(client, space, &scope)?;
             (
                 Binding::Gents {

@@ -505,7 +505,19 @@ class Gents(runtime.LocalDesk):
         args = [b, rev, 'gents', space]
         token = json.loads(self.cli('map', 'review', *args, latest))['review']
         self.cli('map', 'bind', *args, first, token, failure='changed')
-        self.cli('map', 'bind', *args, latest, token)
+        stdin = [*args, '--stdin']
+        self.assertEqual(json.loads(self.cli('map', 'review', *stdin, data=latest.encode().ljust(8192)))['review'], token)
+        self.cli('map', 'bind', *stdin, token, data=first.encode(), failure='changed')
+        for raw in (latest.encode().ljust(8193), b'{"sensitive-session-id":1}', b'{}', latest.encode() + b'\0',
+                    b'{"sessionId":"another",' + latest.encode()[1:]):
+            denied = sp.run([self.bin / 'gentrix', 'map', 'review', *stdin], input=raw,
+                            env=self.env, cwd=self.root, capture_output=True, timeout=5)
+            self.assertNotEqual(denied.returncode, 0)
+            self.assertIn('Invalid map', json.loads(denied.stdout)['refused'])
+            self.assertNotIn(b'sensitive-session-id', denied.stdout + denied.stderr)
+            self.assertNotIn(scopes['latest']['nodeDid'].encode(), denied.stdout + denied.stderr)
+        self.assertEqual(json.loads(self.cli('map', 'list'))['bindings'], {})
+        self.cli('map', 'bind', *stdin, token, data=latest.encode())
         bookmarks.window(self, pane, first)
         library = json.loads(self.cli('map', 'list'))
         self.assertNotIn('nodeDid', str(library))

@@ -6775,8 +6775,14 @@ private slots:
         change();
         QTest::keyRelease(review, Qt::Key_Space);
         QVERIFY(review->isEnabled() && !holdClient(qApp, "map"));
+        const auto privateCommand = [&](const QString &verb) {
+            auto *client = holdClient(qApp, "map");
+            QVERIFY(client && client->arguments().at(1) == verb);
+            QVERIFY(client->arguments().contains("--stdin"));
+            QVERIFY(!client->arguments().join(' ').contains('{'));
+        };
         review->click();
-        QVERIFY(holdClient(qApp, "map"));
+        privateCommand("review");
         {
             QDialog peer(map);
             peer.open();
@@ -6791,11 +6797,56 @@ private slots:
         QCOMPARE(modal(), map);
         QVERIFY(status->text().contains("No changes made") && !holdClient(qApp, "map"));
         QVERIFY(!map->findChild<QPushButton *>("mapForget")->isEnabled());
-        press(native ? "mapGents" : "mapTerminal");
+        if (native) {
+            auto *draft = map->findChild<QPlainTextEdit *>("mapScope");
+            draft->setPlainText("my unfinished private draft");
+            QApplication::clipboard()->setText("unrelated clipboard");
+            const auto pick = [&] {
+                press("mapChooseGents");
+                auto *picker = modal();
+                QVERIFY(picker && picker->objectName() == "gentsWork");
+                auto *rows = picker->findChild<QTreeWidget *>("gentsRows");
+                auto *use = picker->findChild<QPushButton *>("gentsUseForMap");
+                QVERIFY(use && !use->isEnabled() && !rows->topLevelItemCount());
+                QVERIFY(!picker->findChild<QPushButton *>("gentsCopy") && !holdClient(qApp, "gents"));
+                press("gentsList");
+                QTRY_COMPARE_WITH_TIMEOUT(rows->topLevelItemCount(), 2, 9000);
+                auto *first = rows->findItems("first", Qt::MatchExactly).value(0);
+                auto *latest = rows->findItems("latest", Qt::MatchExactly).value(0);
+                QVERIFY(first && latest);
+                rows->setCurrentItem(first);
+                QVERIFY(!use->isEnabled());
+                press("gentsInspect");
+                QTRY_VERIFY_WITH_TIMEOUT(use->isEnabled(), 9000);
+                QTest::mousePress(use, Qt::LeftButton);
+                rows->setCurrentItem(latest);
+                rows->setCurrentItem(first);
+                QTest::mouseRelease(use, Qt::LeftButton);
+                QVERIFY(!use->isEnabled() && modal() == picker && !holdClient(qApp, "map"));
+                press("gentsInspect");
+                QTRY_VERIFY_WITH_TIMEOUT(use->isEnabled(), 9000);
+                if (!capture.isEmpty()) QVERIFY(picker->grab().save(capture + ".map-picker.png", "PNG"));
+                press("gentsUseForMap");
+                privateCommand("review");
+                QTRY_VERIFY_WITH_TIMEOUT(modal() && modal()->objectName() == "mapReview", 9000);
+                QCOMPARE(QApplication::clipboard()->text(), "unrelated clipboard");
+            };
+            pick();
+            if (QTest::currentTestFailed()) return;
+            press("mapCancel");
+            QTRY_COMPARE(modal(), map);
+            QCOMPARE(draft->toPlainText(), "my unfinished private draft");
+            QVERIFY(!map->findChild<QPushButton *>("mapForget")->isEnabled());
+            pick();
+            if (QTest::currentTestFailed()) return;
+        } else {
+            press("mapTerminal");
+        }
         QTRY_VERIFY(modal() && modal()->objectName() == "mapReview");
         const auto text = modal()->findChild<QPlainTextEdit *>("mapProof")->toPlainText();
         QVERIFY2(text.contains(native ? "first" : panes[1]), qPrintable(text));
         press("mapConfirm");
+        privateCommand("bind");
         QTRY_VERIFY(modal() == map && map->findChild<QPushButton *>("mapForget")->isEnabled());
         if (!capture.isEmpty())
             QVERIFY(map->grab().save(capture + (native ? ".map-gents.png" : ".map.png"), "PNG"));

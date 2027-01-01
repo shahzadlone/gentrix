@@ -46,11 +46,6 @@ QPlainTextEdit *plain(const QString &name, const QString &description)
     return edit;
 }
 
-QString json(const QJsonObject &value)
-{
-    return QString::fromUtf8(QJsonDocument(value).toJson(QJsonDocument::Compact));
-}
-
 QString routeText(const QJsonObject &entry)
 {
     QStringList lines{entry["name"].toString() + " · " + entry["kind"].toString() + " · Entry " + entry["id"].toString()};
@@ -129,6 +124,8 @@ public:
         scope->setReadOnly(false);
         scope->setPlaceholderText("Paste private scope JSON from Work → Gents sessions → Copy scope JSON");
         scope->setMaximumHeight(64);
+        choose->setToolTip("Inspect a session without copying or replacing a pasted scope. Review before saving.");
+        paste->addWidget(choose);
         paste->addWidget(scope, 1);
         paste->addWidget(gents);
         box->addLayout(paste);
@@ -161,8 +158,18 @@ public:
         inspectDelay.setSingleShot(true);
         connect(&inspectDelay, &QTimer::timeout, this, &SessionMap::readBookmark);
         activation.bind(preview, [this] { previewFile(); });
-        activation.bind(terminal, [this] { review(false); });
-        activation.bind(gents, [this] { review(true); });
+        activation.bind(terminal, [this] { review(false, QJsonDocument(this->current.target).toJson(QJsonDocument::Compact)); });
+        activation.bind(gents, [this] { review(true, scope->toPlainText().toUtf8()); });
+        activation.bind(choose, [this] {
+            chooseGentsForMap(this, instance, entry["name"].toString() + " · " + id(),
+                [this, before = generation](const QJsonObject &selected) {
+                    if (generation != before || !choose->isEnabled()) {
+                        status->setText("Entry changed. Choose a session again.");
+                        return;
+                    }
+                    review(true, QJsonDocument(selected).toJson(QJsonDocument::Compact));
+                });
+        });
         activation.bind(forget, [this] {
             confirm("Forget bookmark", "Remove only this device’s bookmark. The map entry, pane and session stay intact.",
                     routeText(entry) + "\n\nForget this destination\n" + destinationText(binding), {"map", "forget", id(), revision});
@@ -212,6 +219,7 @@ private:
         close->setEnabled(!writing);
         terminal->setEnabled(live && !current.task.isEmpty() && !current.pane().isEmpty());
         scope->setEnabled(live && !current.space.isEmpty());
+        choose->setEnabled(scope->isEnabled());
         gents->setEnabled(scope->isEnabled() && !scope->document()->isEmpty());
         forget->setEnabled(local && !binding.isEmpty());
         focus->setEnabled(live && binding.contains("terminal"));
@@ -227,7 +235,8 @@ private:
         controls();
     }
 
-    void request(const QStringList &args, const QString &message, std::function<void(const QJsonObject &)> done)
+    void request(const QStringList &args, const QString &message, std::function<void(const QJsonObject &)> done,
+                 const QByteArray &input = {})
     {
         activation.cancel();
         busy = true;
@@ -245,7 +254,7 @@ private:
                 status->setText("Review interrupted. Check the selected entry and try again.");
             else
                 done(data);
-        });
+        }, input);
     }
 
     void load(const QString &receipt = {}, const QString &selection = {}, bool preserve = false)
@@ -330,23 +339,20 @@ private:
         });
     }
 
-    void review(bool session)
+    void review(bool session, const QByteArray &input)
     {
-        QStringList args{"map", "review", id(), revision};
+        QStringList args{"map", "review", id(), revision, session ? "gents" : "terminal",
+                         session ? current.space : current.task, "--stdin"};
         QJsonObject expected;
         if (session) {
-            const auto input = scope->toPlainText();
-            expected = QJsonDocument::fromJson(input.toUtf8()).object();
-            if (expected.isEmpty() || input.contains(QChar::Null)) {
-                status->setText("Paste the complete private scope object from Gents sessions.");
+            if (input.size() <= 8192) expected = QJsonDocument::fromJson(input).object();
+            if (expected.isEmpty() || input.contains('\0')) {
+                status->setText("Use a complete private Gents scope object, up to 8192 bytes.");
                 return;
             }
-            args << "gents" << current.space << input;
-        } else {
-            args << "terminal" << current.task << json(current.target);
         }
         request(args + guard, session ? "Checking the exact Gents session…" : "Checking the current pane…",
-                [this, args, session, expected](const QJsonObject &data) mutable {
+                [this, args, session, expected, input](const QJsonObject &data) mutable {
             const auto token = data["review"].toString();
             const auto proposed = data["binding"].toObject(), pane = proposed["terminal"].toObject();
             const auto conversation = proposed["gents"].toObject();
@@ -360,12 +366,12 @@ private:
             confirm(binding.isEmpty() ? "Save bookmark" : "Replace bookmark",
                     "Store this exact match on this device only. Saving does not focus a pane or continue a conversation.",
                     routeText(entry) + "\n\nProposed destination\n" + destinationText(proposed) +
-                        "\n\nPrevious destination\n" + destinationText(binding), args + guard);
-        });
+                        "\n\nPrevious destination\n" + destinationText(binding), args + guard, {}, input);
+        }, input);
     }
 
     void confirm(const QString &title, const QString &summary, const QString &text, const QStringList &command,
-                 const QJsonObject &candidate = {})
+                 const QJsonObject &candidate = {}, const QByteArray &input = {})
     {
         class Review final : public QDialog {
         public:
@@ -410,7 +416,7 @@ private:
         box->addLayout(bar);
         connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
         connect(dialog, &QDialog::finished, this, [this] { status->setText("Review closed. No changes made."); });
-        dialog->approval.bind(approve, [this, dialog, before = generation, command, importing, added] {
+        dialog->approval.bind(approve, [this, dialog, before = generation, command, importing, added, input] {
             if (!acceptLayer(dialog, this) || before != generation) return;
             writing = true;
             request(command, "Saving on this device…", [this, importing, added](const QJsonObject &data) {
@@ -422,7 +428,7 @@ private:
                     load("Imported " + QString::number(added.size()) + " entries. ", added.first().toString());
                 else
                     load("Private bookmark updated. ");
-            });
+            }, input);
         });
         status->setText("Review before saving.");
         dialog->open();
@@ -475,6 +481,7 @@ private:
     QLabel *status = note();
     QPushButton *browse = button("mapBrowse", "Browse…"), *preview = button("mapPreview", "Preview file…");
     QPushButton *terminal = button("mapTerminal", "Review current pane…"), *gents = button("mapGents", "Review Gents…");
+    QPushButton *choose = button("mapChooseGents", "Choose Gents session…");
     QPushButton *focus = button("mapFocus", "Focus terminal"), *inspect = button("mapInspect", "Inspect Gents");
     QPushButton *forget = button("mapForget", "Forget bookmark…"), *refresh = button("mapRefresh", "Refresh");
     QPushButton *close = button("mapClose", "Close");

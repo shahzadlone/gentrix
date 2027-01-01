@@ -61,6 +61,12 @@ class Bookmarks(runtime.LocalDesk):
             self.cli('map', 'review', entry, revision, *here, failure='local entry')
         review = json.loads(self.cli('map', 'review', FIRST, revision, *here))
         self.assertIsNone(review['previous'])
+        private = [FIRST, revision, *here[:2], '--stdin']
+        self.assertEqual(json.loads(self.cli('map', 'review', *private, data=here[2].encode())), review)
+        self.cli('map', 'bind', *private, review['review'], data=there[2].encode(), failure='unavailable')
+        for raw in (b'', b'{}', b'null', b'"not a target"', here[2].encode() + b'{}'):
+            refused = self.cli('map', 'review', *private, data=raw, failure='Gentrix')
+            self.assertIn('Invalid map', json.loads(refused)['refused'])
         self.cli('map', 'bind', SECOND, revision, *here, review['review'], failure='changed')
         self.cli('map', 'bind', FIRST, revision, *there, review['review'], failure='changed')
         self.cli('map', 'review', FIRST, revision, *here[:2], there[2], failure='unavailable')

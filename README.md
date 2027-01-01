@@ -724,7 +724,7 @@ Changing entries while holding a button cancels that press, even if you return t
 For a **local** entry, choose one private bookmark:
 
 - From the intended terminal, **Review current pane**. Check the workspace, task and run before saving. **Focus terminal** rechecks the original occupant, never acquires input or starts anything. Use **Back** to return. A parked tab must be recovered separately. If work moved to another space, review a replacement explicitly.
-- Paste a scope copied from **Gents sessions** below and choose **Review Gents**. This checks the native identity against the existing runtime. **Inspect Gents** rechecks that exact session in its saved workspace, not the newest conversation in the folder.
+- **Choose Gents session…** opens a read-only picker. Choose **Read sessions**, select a row and **Inspect exact session**, then **Review bookmark…**. Check the workspace and full native identity before saving. The picker does not touch the clipboard or replace a pasted draft on cancellation. You can also paste scope JSON from **Gents sessions** and choose **Review Gents**. **Inspect Gents** rechecks that exact session in its saved workspace, not the newest conversation in the folder.
 
 **Forget bookmark** removes just the private association. It does not close a pane, erase a session or change the portable map. Listing, importing, inspecting saved IDs and forgetting also work offline:
 
@@ -736,7 +736,7 @@ gentrix map inspect ENTRY REV
 gentrix map forget ENTRY REV
 ```
 
-Use the returned library revision for `REV`. For a terminal, take the task ID and target object from `gentrix address PANE`. Run `gentrix map review ENTRY REV terminal TASK TARGET_JSON` or `gentrix map review ENTRY REV gents SPACE SCOPE_JSON`. To approve, repeat with `bind` instead of `review` and append the returned review digest. `gentrix map resolve ENTRY REV` only returns verified metadata; it cannot move keyboard focus in another window. Treat the JSON arguments, local paths and IDs as private.
+Use the returned library revision for `REV`. For a terminal, take the task ID and target object from `gentrix address PANE`. Run `gentrix map review ENTRY REV terminal TASK --stdin` with the target JSON, or `gentrix map review ENTRY REV gents SPACE --stdin` with the session scope JSON. To approve, repeat with `bind` instead of `review`, append the returned review digest and supply the same input. Standard input accepts up to 8192 bytes. Passing JSON in place of `--stdin` exposes it in process arguments. The desktop uses standard input. `gentrix map resolve ENTRY REV` only returns verified metadata; it cannot move keyboard focus in another window. Treat local paths and IDs as private.
 
 ### Inspect an existing Gents session
 

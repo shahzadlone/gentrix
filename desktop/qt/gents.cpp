@@ -1912,7 +1912,8 @@ class Work final : public QDialog {
     enum class Query { Runtime, Sessions, Exact };
 public:
     Work(QWidget *parent, const QJsonObject &owner, const QJsonObject &verified, bool writable, const Ticket &origin,
-         const LinkedPreview &preview, const ReviewLog &record)
+         const LinkedPreview &preview, const ReviewLog &record, const QString &entry = {},
+         std::function<void(const QJsonObject &)> selected = {})
         : QDialog(parent), instance(owner)
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -1920,8 +1921,16 @@ public:
         setObjectName("gentsWork");
         resize(790, 550);
         auto *layout = new QVBoxLayout(this);
-        auto *note = new QLabel("Session inspection is read-only and uses the configured local Gents rc8 CLI. "
-                                "No conversation is started, continued or paired with a terminal. No messages or approvals are sent.");
+        auto *note = new QLabel;
+        note->setTextFormat(Qt::PlainText);
+        if (selected) {
+            setWindowTitle("Session Map · Choose a Gents session");
+            note->setText("Map entry: " + entry + "\nRead sessions and inspect the exact session, then review the bookmark. "
+                          "Nothing is copied or resumed. The map changes only after confirmation.");
+        } else {
+            note->setText("Session inspection is read-only and uses the configured local Gents rc8 CLI. "
+                          "No conversation is started, continued or paired with a terminal. No messages or approvals are sent.");
+        }
         note->setWordWrap(true);
         layout->addWidget(note);
         status->setObjectName("gentsStatus");
@@ -1954,14 +1963,15 @@ public:
         runtime->setToolTip("Check the configured local runtime without listing sessions or starting an agent.");
         list->setObjectName("gentsList");
         inspect->setObjectName("gentsInspect");
-        copy->setObjectName("gentsCopy");
+        scopeAction->setObjectName(selected ? "gentsUseForMap" : "gentsCopy");
+        scopeAction->setText(selected ? "Review bookmark…" : "Copy scope JSON");
         auto *close = new QPushButton("Close");
         history->setObjectName("gentsHistory");
         queue->setObjectName("gentsPending");
         questions->setObjectName("gentsOpenQuestions");
         inbox->setObjectName("gentsInboxOpen");
         inbox->setToolTip("Check open agent questions across all local Gents sessions. No question text.");
-        for (auto *button : {runtime, list, inspect, copy, inbox}) {
+        for (auto *button : {runtime, list, inspect, scopeAction, inbox}) {
             button->setAutoDefault(false);
             bar->addWidget(button);
         }
@@ -1973,6 +1983,9 @@ public:
             actions->addWidget(button);
         }
         actions->insertStretch(3);
+        if (selected) {
+            for (auto *button : {inbox, history, queue, questions}) button->hide();
+        }
         if (!origin.task.isEmpty()) {
             auto *linked = new QPushButton("Linked history…");
             linked->setObjectName("linkedHistory");
@@ -1999,7 +2012,12 @@ public:
         });
         connect(rows, &QTreeWidget::currentItemChanged, this, &Work::select);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Work::select);
-        choice.bind(copy, hint, [this] {
+        choice.bind(scopeAction, hint, [this, selected = std::move(selected)] {
+            if (selected) {
+                const auto verified = scope;
+                if (acceptLayer(this, qobject_cast<QDialog *>(parentWidget()))) selected(verified);
+                return;
+            }
             QApplication::clipboard()->setText(encoded());
             status->setText("Private session identifiers copied. No command or access grant.");
         });
@@ -2024,7 +2042,7 @@ private:
     {
         activation.cancel();
         inspect->setEnabled(list->isEnabled() && !oldSource && !stale && !scope.isEmpty());
-        for (auto *button : {copy, history, queue, questions}) button->setEnabled(verified);
+        for (auto *button : {scopeAction, history, queue, questions}) button->setEnabled(verified);
     }
 
     void select()
@@ -2190,7 +2208,7 @@ private:
     QPushButton *history = new QPushButton("Request history…");
     QPushButton *queue = new QPushButton("Pending queue…");
     QPushButton *questions = new QPushButton("Open questions…");
-    QPushButton *copy = new QPushButton("Copy scope JSON");
+    QPushButton *scopeAction = new QPushButton;
     ListActivation activation{this, rows, inspect};
     VisibleChoice choice{rows, activation};
 };
@@ -2258,6 +2276,12 @@ void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &
                const Ticket *origin, const LinkedPreview &preview, const ReviewLog &record)
 {
     new Work(parent, instance, verified, writable, origin ? *origin : Ticket{}, preview, record);
+}
+
+void chooseGentsForMap(QDialog *parent, const QJsonObject &instance, const QString &entry,
+                       std::function<void(const QJsonObject &)> selected)
+{
+    new Work(parent, instance, {}, false, {}, {}, {}, entry, std::move(selected));
 }
 
 void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QString &task, const QJsonObject &target)
