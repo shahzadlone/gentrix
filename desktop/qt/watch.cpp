@@ -91,6 +91,7 @@ public:
             const auto *item = selected();
             if (item) details->setPlaceholderText(hint);
             lookup->setEnabled(item && !item->data(0, Lookup).toString().isEmpty());
+            receipt->setEnabled(item && !item->data(0, Receipt).toJsonObject().isEmpty());
             details->setPlainText(item ? item->data(0, Description).toString() : QString());
             const auto hold = item ? item->data(0, Hold).toString() : QString();
             address->setText(hold.isEmpty() ? QString() : holdAddress(hold, item->text(2)));
@@ -127,8 +128,10 @@ public:
         reset->setObjectName("watchReset");
         copy->setObjectName("watchCopy");
         lookup->setObjectName("watchLookup");
-        lookup->setEnabled(false);
-        for (auto *action : {pause, reset, copy, lookup, close}) {
+        lookup->setToolTip("Copy a separate inspection command. Inspect can publish a confirmed result.");
+        receipt->setObjectName("watchReceipt");
+        receipt->setToolTip("Copy a JSON request for gentrix observe. Read only the original journal entry, without reconciliation.");
+        for (auto *action : {pause, reset, copy, receipt, lookup, close}) {
             action->setAutoDefault(false);
             buttons->addWidget(action);
         }
@@ -136,6 +139,12 @@ public:
         box->addLayout(buttons);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(copy, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(this->cursor); });
+        activation.bind(receipt, [this] {
+            if (const auto *item = selected()) {
+                const auto request = item->data(0, Receipt).toJsonObject();
+                QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
+            }
+        });
         activation.bind(lookup, [this] {
             if (const auto *item = selected())
                 QApplication::clipboard()->setText(item->data(0, Lookup).toString());
@@ -159,7 +168,7 @@ public:
     }
 
 private:
-    enum { Sequence = Qt::UserRole, Description, Record, Lookup, Hold, HoldRevision };
+    enum { Sequence = Qt::UserRole, Description, Record, Lookup, Receipt, Hold, HoldRevision };
     static constexpr auto hint = "Select an event. Press F1 or right-click → Explain for the exact record.";
     QString sequence() const { return cursor.section(':', 1, 1); }
     QStringList pin() const { return {"--instance", instance["boot"].toString(), instance["keeper"].toString()}; }
@@ -401,7 +410,7 @@ private:
             trimmed = true;
             if (!rows->topLevelItem(0)->isHidden()) --shown;
             if (rows->currentItem() == rows->topLevelItem(0)) {
-                if (lookup->hasFocus() || address->hasFocus() || check->hasFocus()) rows->setFocus();
+                if (lookup->hasFocus() || receipt->hasFocus() || address->hasFocus() || check->hasFocus()) rows->setFocus();
                 const auto sequence = rows->currentItem()->text(0);
                 rows->setCurrentItem(nullptr);
                 const auto message = "Event " + sequence + " left the latest 256. Select another event.";
@@ -434,6 +443,11 @@ private:
             item->setData(0, HoldRevision, facts["revision"].toString());
         }
         item->setData(0, Lookup, lookup);
+        const auto request = explanation["receipt"].toObject();
+        const auto pin = request["scope"].toObject()["operation"].toObject();
+        if (request["capability"] == "operation.receipt" && pin["instance"] == instance &&
+            facts["operation"].isString() && pin["id"] == facts["operation"])
+            item->setData(0, Receipt, request);
         rows->addTopLevelItem(item);
         if (matches(item)) ++shown;
         else item->setHidden(true);
@@ -456,7 +470,7 @@ private:
     QPushButton *check = new QPushButton("Check hold");
     QLabel *result = new QLabel;
     QPushButton *pause = new QPushButton("Pause"), *reset = new QPushButton("New snapshot"),
-                *lookup = new QPushButton("Copy inspect command");
+                *lookup = new QPushButton("Copy inspect command"), *receipt = new QPushButton("Copy receipt request");
     ListActivation activation{this, rows, lookup};
     QPointer<QMenu> offer;
 };

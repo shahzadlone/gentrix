@@ -8,6 +8,8 @@ pub(super) struct Explanation {
     limit: &'static str,
     undo: &'static str,
     inspect: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receipt: Option<describe::observe::Request<'static>>,
 }
 
 fn process(program: Program) -> String {
@@ -74,24 +76,18 @@ fn signal(stop: Stop) -> String {
     format!("Pane {} · {result}", stop.pane)
 }
 
-pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
-    let receipt = |op: OperationId| {
-        Some(format!(
-            "gentrix inspect {op} --instance {} {}",
-            instance.boot, instance.keeper
-        ))
-    };
+pub(super) fn describe(instance: Instance, event: &Event, receipts: bool) -> Explanation {
     const SIGNAL: &str =
         "A signal request does not prove exit or output drain. Check the original job separately.";
     const NO_RETRY: &str =
         "A delivered signal cannot be recalled. Do not repeat an uncertain request.";
-    let (title, scope, limit, undo, inspect) = match event.activity {
+    let (title, scope, limit, undo, operation) = match event.activity {
         Activity::SpaceCreated { operation, space } => (
             "Space created",
             format!("Space {space}"),
             "Creating a space does not prove a shell was launched.",
             "No automatic undo. A shell launch has its own operation.",
-            receipt(operation),
+            Some(operation),
         ),
         Activity::Opened {
             operation,
@@ -115,7 +111,7 @@ pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
                 ),
                 "Launch is not evidence of successful completion or a current writer.",
                 "Closing a window only detaches. Stopping the job requires a separate review.",
-                receipt(operation),
+                Some(operation),
             )
         }
         Activity::Program(program) if program.owner_loss.is_some() => (
@@ -140,7 +136,7 @@ pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
             format!("Tab revision {}", revision.0),
             "Placement changed; no job or grant was transferred. This event does not contain the previous tree.",
             "Review shared undo or redo on this tab if available. A later edit may have replaced that history.",
-            receipt(operation),
+            Some(operation),
         ),
         Activity::Moved {
             operation,
@@ -155,7 +151,7 @@ pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
             ),
             "One tab of a possibly grouped move. Its programs did not move to another machine.",
             "Moving back requires a new review against current revisions.",
-            receipt(operation),
+            Some(operation),
         ),
         Activity::Transferred {
             operation,
@@ -175,7 +171,7 @@ pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
             ),
             "Source and destination each report the same operation. The original job continues under the same identity.",
             "Reposition with a new review. A retired tab ID cannot be reused.",
-            receipt(operation),
+            Some(operation),
         ),
         Activity::ReviewDue {
             operation,
@@ -190,7 +186,7 @@ pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
             ),
             "Review reminder only. No signal, input grant or layout change. The receipt is for the original Park.",
             "Check Parked for the current hold before deciding. This event cannot end or recover work.",
-            receipt(operation),
+            Some(operation),
         ),
         Activity::Changed {
             operation,
@@ -230,7 +226,7 @@ pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
                     .map_or_else(|| "Unlimited".to_owned(), |s| format!("Review after {s} s"));
                 scope.push_str(&format!("\nHold {} · {duration}", hold.operation));
             }
-            (title, scope, limit, undo, receipt(operation))
+            (title, scope, limit, undo, Some(operation))
         }
         Activity::Closed {
             operation,
@@ -241,7 +237,7 @@ pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
             format!("Pane {pane} · Tab revision {}", revision.0),
             "Removed a finished split after both exit and output drain. No signal was sent.",
             "No undo. Retained output is read-only for the life of this keeper.",
-            receipt(operation),
+            Some(operation),
         ),
         Activity::Signal {
             operation,
@@ -252,18 +248,27 @@ pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
             format!("{} · Tab revision {}", signal(stop), revision.0),
             SIGNAL,
             NO_RETRY,
-            receipt(operation),
+            Some(operation),
         ),
-        Activity::Emergency { review, stop } => (
+        Activity::Emergency { stop, .. } => (
             "Emergency stop",
             signal(stop),
             "No durable record. Only the latest emergency result for this job is retained. A signal request is not proof of exit.",
             NO_RETRY,
-            Some(format!(
-                "gentrix emergency-inspect {} {} {review}",
-                instance.keeper, stop.pane
-            )),
+            None,
         ),
+    };
+    let inspect = match event.activity {
+        Activity::Emergency { review, stop } => Some(format!(
+            "gentrix emergency-inspect {} {} {review}",
+            instance.keeper, stop.pane
+        )),
+        _ => operation.map(|op| {
+            format!(
+                "gentrix inspect {op} --instance {} {}",
+                instance.boot, instance.keeper
+            )
+        }),
     };
     Explanation {
         sequence: event.sequence,
@@ -272,5 +277,8 @@ pub(super) fn describe(instance: Instance, event: &Event) -> Explanation {
         limit,
         undo,
         inspect,
+        receipt: operation
+            .filter(|_| receipts)
+            .map(|op| describe::observe::receipt(instance, op)),
     }
 }

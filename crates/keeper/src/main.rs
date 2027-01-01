@@ -472,6 +472,7 @@ impl Keeper {
             | Action::EarlierEvidence(_)
             | Action::FindRecovery(_)
             | Action::Journal {}
+            | Action::Receipt { .. }
             | Action::Pending {} => {
                 return Err(Refusal::Unsupported);
             }

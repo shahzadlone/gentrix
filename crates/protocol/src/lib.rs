@@ -645,6 +645,9 @@ pub enum Action {
     Destinations {},
     Journal {},
     Pending {},
+    Receipt {
+        operation: OperationId,
+    },
     Processes {
         target: Target,
     },
@@ -894,6 +897,9 @@ pub enum Outcome {
         events: Vec<Event>,
     },
     Refused(Refusal),
+    // A published negative result is not a refusal of the read itself.
+    RecordedRefusal(Refusal),
+    Unpublished {},
     Unreserved {
         operation: OperationId,
         instance: Instance,

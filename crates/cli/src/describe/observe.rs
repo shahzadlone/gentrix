@@ -15,6 +15,10 @@ const LIMIT: u64 = 4096;
 )]
 enum Pin {
     Host(Instance),
+    Operation {
+        instance: Instance,
+        id: OperationId,
+    },
     Tab {
         instance: Instance,
         id: TabId,
@@ -91,6 +95,13 @@ const EVENTS: Route = Route(
     "Snapshot at execution time. Use its resume cursor; refresh after a gap.",
 );
 const TAB: &[Route] = &[EVENTS];
+const RECEIPT: Route = Route(
+    "operation.receipt",
+    "receipt",
+    "",
+    "Private journal entry on its original keeper. No reconciliation. Missing or unpublished is not permission to retry.",
+);
+const OPERATION: &[Route] = &[RECEIPT];
 const HOST: &[Route] = &[
     EVENTS,
     Route(
@@ -244,9 +255,10 @@ const TASK: &[Route] = &[
 impl Pin {
     fn instance(self) -> Instance {
         match self {
-            Self::Host(instance) | Self::Space { instance, .. } | Self::Tab { instance, .. } => {
-                instance
-            }
+            Self::Host(instance)
+            | Self::Operation { instance, .. }
+            | Self::Space { instance, .. }
+            | Self::Tab { instance, .. } => instance,
             Self::Task { target, .. } => target.instance,
         }
     }
@@ -254,6 +266,7 @@ impl Pin {
     fn route(self, method: &str) -> Option<&'static Route> {
         let routes = match self {
             Self::Host(_) => HOST,
+            Self::Operation { .. } => OPERATION,
             Self::Tab { .. } => TAB,
             Self::Space { .. } => SPACE,
             Self::Task { .. } => TASK,
@@ -263,6 +276,9 @@ impl Pin {
 
     fn args(self, route: &Route) -> Vec<String> {
         let mut args = vec![route.1.to_owned()];
+        if let Self::Operation { id, .. } = self {
+            args.push(id.to_string());
+        }
         if let Self::Task { id, .. } = self {
             args.push(format!("task:{id}"));
         }
@@ -307,9 +323,28 @@ fn command(scope: Pin, mut args: Vec<String>) -> String {
     format!("gentrix {}", args.join(" "))
 }
 
+pub(crate) fn receipt(instance: Instance, id: OperationId) -> Request<'static> {
+    Request {
+        version: VERSION,
+        capability: RECEIPT.0,
+        scope: Pin::Operation { instance, id },
+        page: None,
+        wait: None,
+    }
+}
+
 pub(super) fn example(method: &str, instance: Instance, context: &Scope) -> Option<Example> {
     let host = Pin::Host(instance);
     let focus = match context {
+        Scope::Operation { operation } => {
+            if method != RECEIPT.0 {
+                return None;
+            }
+            Pin::Operation {
+                instance,
+                id: *operation,
+            }
+        }
         Scope::Task(_) if method == "build.gate" => return None,
         Scope::Task(s) if method == EVENTS.0 => {
             // A removal record must not subscribe to an unrelated survivor
@@ -467,6 +502,10 @@ pub(super) fn schema(info: &Description) -> Value {
     wait::schemas(info, &task, &tab, &mut choices);
     for (scope, routes) in [
         (record(json!({"host":instance})), HOST),
+        (
+            record(json!({"operation":record(json!({"instance":instance,"id":id}))})),
+            OPERATION,
+        ),
         (tab, TAB),
         (
             record(

@@ -76,6 +76,7 @@ methods! {
     "storage.temporary" => ("temporary | temporary-open BOOT KEEPER FAULT OPERATION NAME", "List keeper-only sessions or explicitly start a named /bin/sh during the exact storage fault. No durable receipt or automatic replay", "Temporaries or Opened; temporary:PANE addresses a live terminal", false),
     "journal.status" => ("journal [--instance BOOT KEEPER]", "Inspect shared operation capacity and protected recovery reserves", "Journal", true),
     "operation.pending" => ("pending", "Read unreceipted reservations in order without reconciling, dispatching or retrying", "Pending with original instance and sameKeeper flag", true),
+    "operation.receipt" => ("receipt OPERATION --instance BOOT KEEPER", "Read one private journal entry on its original keeper. No reconciliation, dispatch or retry", "Published outcome (including recorded refusal), unpublished reservation or Missing", true),
     "run.inspect" => ("list | inspect OPERATION", "Read live jobs or reconcile a receipt; inspect needs storage", "Inventory or original outcome", false),
     "task.resolve" => ("address PANE|task:ID|label:TEXT [--target JSON] [--instance BOOT KEEPER]", "Resolve an exact identity without a grant. Duplicate labels are ambiguous", "Located", false),
     "task.search" => ("search [QUERY|task:PREFIX|label:TEXT|name:TEXT] | address --explain label:TEXT [--instance BOOT KEEPER]", "Preview live locations. Exact purposes count removed panes; address --explain lists their IDs without attaching", "Destinations", false),

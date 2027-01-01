@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 #[serde(untagged, rename_all_fields = "camelCase")]
 enum Scope {
     Host,
+    Operation {
+        operation: OperationId,
+    },
     Space {
         space: SpaceId,
         layout_revision: Revision,
@@ -41,6 +44,13 @@ struct TaskScope {
 fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
     let (task, pin) = match args {
         [] => return Ok(Scope::Host),
+        [value] if value.starts_with("operation:") => {
+            return Ok(Scope::Operation {
+                operation: value["operation:".len()..]
+                    .parse()
+                    .map_err(io::Error::other)?,
+            });
+        }
         [value] => {
             let id = value.strip_prefix("space:").ok_or_else(invalid)?;
             let space = id.parse().map_err(io::Error::other)?;
@@ -130,6 +140,7 @@ struct Example {
 fn example(method: &str, owner: &str, context: &Scope, pin: &str) -> Option<Example> {
     let scope = match context {
         Scope::Task(task) => Some(task),
+        Scope::Operation { .. } => return None,
         Scope::Space { .. } | Scope::Host => None,
     };
     let (args, boundary) = match method {
@@ -213,7 +224,7 @@ pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
     let owner = format!("--instance {} {}", info.instance.boot, info.instance.keeper);
     let pin = match &scope {
         Scope::Task(s) => format!("--target '{}'", serde_json::to_string(&s.target)?),
-        Scope::Host | Scope::Space { .. } => String::new(),
+        Scope::Host | Scope::Space { .. } | Scope::Operation { .. } => String::new(),
     };
     let mut examples = BTreeMap::new();
     for m in &info.methods {

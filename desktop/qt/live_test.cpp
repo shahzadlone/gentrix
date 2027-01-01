@@ -17600,7 +17600,8 @@ private slots:
         auto *status = watch->findChild<QLabel *>("watchStatus");
         auto *copy = watch->findChild<QPushButton *>("watchCopy");
         auto *lookup = watch->findChild<QPushButton *>("watchLookup");
-        QVERIFY(events && detail && pause && reset && status && copy && lookup);
+        auto *receipt = watch->findChild<QPushButton *>("watchReceipt");
+        QVERIFY(events && detail && pause && reset && status && copy && lookup && receipt);
         auto *check = watch->findChild<QPushButton *>("watchHoldCheck");
         auto *address = watch->findChild<QLineEdit *>("watchHoldAddress");
         auto *result = watch->findChild<QLabel *>("watchHoldResult");
@@ -17616,6 +17617,13 @@ private slots:
         QVERIFY(lookup->isEnabled() && detail->isReadOnly() && detail->toPlainText().contains("Undo:"));
         lookup->click();
         QVERIFY(QApplication::clipboard()->text().startsWith("gentrix inspect " + QString(32, '1') + " --instance "));
+        QVERIFY(receipt->isEnabled() && watch->rect().contains(receipt->geometry()));
+        receipt->setFocus();
+        QTest::keyClick(receipt, Qt::Key_Space);
+        QFile payload("watch-receipt");
+        QVERIFY(payload.open(QIODevice::WriteOnly));
+        QVERIFY(payload.write(QApplication::clipboard()->text().toUtf8()) > 0);
+        payload.close();
         copy->click();
         const auto cursor = QApplication::clipboard()->text();
         pause->click();
@@ -17676,6 +17684,13 @@ private slots:
                     client->state() != QProcess::NotRunning) return client;
             return nullptr;
         };
+        QVERIFY(receipt->isEnabled());
+        QTest::mousePress(receipt, Qt::LeftButton);
+        events->setCurrentItem(events->topLevelItem(0));
+        events->setCurrentItem(due);
+        QTest::mouseRelease(receipt, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), cursor);
+        check->setFocus();
         QTest::mousePress(check, Qt::LeftButton);
         events->setCurrentItem(events->topLevelItem(1));
         events->setCurrentItem(due);
@@ -17816,6 +17831,7 @@ private slots:
         QTRY_COMPARE(QApplication::activeWindow(), watch);
         auto *held = events->topLevelItem(178);
         events->setCurrentItem(held);
+        QVERIFY(!receipt->isEnabled());
         auto *top = events->topLevelItem(91);
         events->scrollToItem(top, QAbstractItemView::PositionAtTop);
         auto *bar = events->verticalScrollBar();

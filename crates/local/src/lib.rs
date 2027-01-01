@@ -398,6 +398,7 @@ fn node_only(name: &str) -> bool {
     matches!(
         name,
         "operation.pending"
+            | "operation.receipt"
             | "layout.interrupted"
             | "layout.earlier"
             | "layout.find_task"
@@ -519,6 +520,7 @@ fn method(action: &Action) -> &'static str {
         Action::Temporaries {} | Action::TemporaryOpen { .. } => "storage.temporary",
         Action::Journal {} => "journal.status",
         Action::Pending {} => "operation.pending",
+        Action::Receipt { .. } => "operation.receipt",
         Action::Inspect { .. } | Action::List {} => "run.inspect",
         Action::Resolve(_) => "task.resolve",
         Action::Destinations {} => "task.search",

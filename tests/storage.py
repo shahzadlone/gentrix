@@ -1067,6 +1067,7 @@ os.write(1, b'finished')
         details = json.loads(self.cli('events', '--after', snap['resume'], '--explain'))['explanations']
         emergency, = (row for row in details if row['inspect'])
         self.assertIn('No durable record', emergency['limit'])
+        self.assertNotIn('receipt', emergency)
         self.assertEqual(json.loads(self.cli(*emergency['inspect'].split()[1:]))['emergency'], receipt)
         self.layouts.chmod(0o700)
         self.restart()
@@ -1905,10 +1906,16 @@ while True: signal.pause()
             self.cli(*args, '--instance', boot, '2' * 32, failure='Stale')
             self.cli(*args, '--instance', 'bad', keeper, failure='invalid BootId')
             self.cli(*args, '--instance', boot, '0' * 32, failure='invalid KeeperId')
+        query = json.loads(self.cli('describe', '--examples', 'operation:' + OP, '--instance', boot, keeper))['examples']['operation.receipt']['request']
+        data = json.dumps(query).encode()
         for _ in range(2):
+            self.assertEqual(json.loads(self.cli('observe', data=data)),
+                             dict(operation=OP, instance=target['instance'], state='unpublished', outcome=None))
             self.assertEqual(json.loads(self.cli('pending')), expected)
         self.assertEqual(json.loads(self.cli('saved')), initial)
         self.assertEqual(json.loads(self.cli('inspect', OP)), {'opened': target})
+        self.assertEqual(json.loads(self.cli('observe', data=data)),
+                         dict(operation=OP, instance=target['instance'], state='published', outcome={'opened': target}))
         self.assertEqual(json.loads(self.cli('pending')), {'pending': []})
         self.restart()
         self.assertEqual(json.loads(self.cli('pending')), {'pending': []})
@@ -1928,6 +1935,8 @@ while True: signal.pause()
         self.assertEqual(json.loads(self.cli('pending')), expected)
         self.assertEqual(json.loads(self.cli('desk'))['layout']['tabs'], [])
         self.cli('inspect', OP, failure='Stale')
+        for owner in [child['target']['instance'], json.loads(self.cli('describe'))['instance']]:
+            self.cli('receipt', OP, '--instance', owner['boot'], owner['keeper'], failure='Stale')
         self.cli('open', '--operation', OP, '--', '/usr/bin/touch', 'unwanted', failure='Conflict')
         self.assertEqual(json.loads(self.cli('pending')), expected)
         self.assertEqual(json.loads(self.cli('list')), [])

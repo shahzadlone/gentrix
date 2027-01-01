@@ -3041,6 +3041,12 @@ with open('gate') as f:
         job = self.status(other)
         release('before-watch')
         phase('watch-paused')
+        payload = (self.root / 'watch-receipt').read_bytes()
+        owner = job['target']['instance']
+        self.assertEqual(json.loads(payload), dict(version=1, capability='operation.receipt',
+                                                   scope=dict(operation=dict(id=runtime.OP, instance=owner))))
+        self.assertEqual(json.loads(self.cli('observe', data=payload)),
+                         dict(instance=owner, operation=runtime.OP, state='published', outcome={'opened': job['target']}))
         tab = json.loads(self.cli('address', other))['tab']
         hold = json.loads(self.cli('park', tab, '1', '1s'))['changed']['hold']
         release('after-park')

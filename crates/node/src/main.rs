@@ -117,6 +117,7 @@ enum Transaction {
     FileCreate(OperationId, [u8; 32], ProjectId, NativePhase),
     Journal,
     Pending,
+    Receipt(OperationId),
     Adopt(OperationId, [u8; 32], Result<Project, Refusal>),
     Review(Box<ProjectReview>, DirectoryIdentity),
     ReviewRelocation(OperationId, ProjectId, String),
@@ -136,6 +137,26 @@ enum Decision {
     Dispatch(String),
     Reconcile(OperationId, String),
     Known(Outcome),
+}
+
+// Unlike Inspect this cut must never yield a Reconcile decision. Return
+// successful receipts at top level so Channel applies its normal disclosure
+// checks, including installed-client checks for private project/history data.
+fn receipt(db: &mut Catalog, instance: Instance, operation: OperationId) -> io::Result<Outcome> {
+    let Some(record) = db.inspect(&operation.to_string())? else {
+        return Ok(Outcome::Refused(Refusal::Missing));
+    };
+    let intent = Intent::parse(&record.intent)?;
+    if intent.instance != instance {
+        return Ok(Outcome::Refused(Refusal::Stale));
+    }
+    let Some(body) = record.receipt else {
+        return Ok(Outcome::Unpublished {});
+    };
+    Ok(match decode_receipt(&body, &intent, operation)? {
+        Outcome::Refused(reason) => Outcome::RecordedRefusal(reason),
+        outcome => outcome,
+    })
 }
 
 fn lookup(
@@ -397,6 +418,7 @@ fn transact(
             storage.db.remaining(),
         )))),
         Transaction::Pending => Ok(Decision::Known(Outcome::Pending(storage.pending.clone()))),
+        Transaction::Receipt(op) => Ok(Decision::Known(receipt(&mut storage.db, instance, op)?)),
         Transaction::Projects => Ok(Decision::Known(Outcome::Projects(storage.projects.clone()))),
         Transaction::ReviewRelocation(operation, project, root) => Ok(Decision::Known(
             projects::review_move(storage, instance, operation, project, root)
@@ -709,6 +731,7 @@ impl Writer {
                 return Ok(sample);
             }
             Action::Pending {} => return catalog_only(Transaction::Pending),
+            Action::Receipt { operation } => return catalog_only(Transaction::Receipt(operation)),
             Action::Saved {} => return catalog_only(Transaction::Saved),
             Action::Interrupted(key) => return catalog_only(Transaction::Interrupted(key)),
             Action::EarlierLayouts {} => return catalog_only(Transaction::EarlierLayouts),

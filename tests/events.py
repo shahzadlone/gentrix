@@ -104,6 +104,7 @@ class Events(LocalDesk):
         self.cli('open', failure='StorageBlocked')
         methods = {m['capability']: m for m in json.loads(self.cli('describe'))['methods']}
         self.assertTrue(methods['run.open']['blocked'])
+        self.assertTrue(methods['operation.receipt']['blocked'])
         self.assertFalse(methods['storage.stage']['blocked'])
         self.assertFalse(methods['storage.capacity']['blocked'])
         self.assertEqual(space(capacity={}), {'refused': 'unknown'})
@@ -234,7 +235,7 @@ class Events(LocalDesk):
         self.assertEqual(self.status(pane)['grants'], before['grants'])
 
     def test_json_observations_match_live_scopes_without_grants_or_implicit_authority(self):
-        pane = self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
+        pane = self.cli('open', '--operation', OP, '--purpose', 'private-purpose', '--', '/bin/cat')
         self.cli('send', pane, data=b'private-output')
         self.cli('wait-output', pane, '3', '--screen', 'private-output')
         address = json.loads(self.cli('address', pane))
@@ -252,9 +253,10 @@ class Events(LocalDesk):
             kind, = props['scope']['required']
             if 'wait' not in props or props['wait']['properties']['until']['const'] in ('exit', 'drain'):
                 advertised.setdefault(kind, set()).update(props['capability']['enum'])
-        self.assertEqual(set(advertised), {'host', 'space', 'task', 'tab'})
+        self.assertEqual(set(advertised), {'host', 'space', 'task', 'tab', 'operation'})
         requests = {}
         for kind, selection in [('host', []), ('space', ['space:' + address['space']]),
+                                ('operation', ['operation:' + OP]),
                                 ('task', ['task:' + address['task'], '--target', json.dumps(address['target'])])]:
             report = json.loads(self.cli('describe', '--examples', *selection, *guard))
             issued = {}
@@ -279,7 +281,7 @@ class Events(LocalDesk):
                 for secret in (b'private-output', b'private-purpose', bytes(self.root), b'writer'):
                     self.assertNotIn(secret, payload)
                 result = json.loads(self.cli('observe', data=payload))
-                if name in ('task.resolve', 'space.list', 'storage.stage', 'project.inspect', 'pane.history', 'output.wait'):
+                if name in ('task.resolve', 'space.list', 'storage.stage', 'project.inspect', 'pane.history', 'output.wait', 'operation.receipt'):
                     self.assertEqual(result, json.loads(self.cli(*shlex.split(example['command'])[1:])))
                 if name == 'run.resources' and kind == 'task':
                     self.assertEqual(result['status']['target'], address['target'])
@@ -306,8 +308,40 @@ class Events(LocalDesk):
         self.cli('observe', data=json.dumps(requests['host']['project.inspect']).encode(), failure='StorageBlocked')
         restricted = json.loads(self.cli('describe', '--schema', 'observe'))
         self.assertNotIn('project.inspect', json.dumps(restricted))
+        self.assertNotIn('operation.receipt', json.dumps(restricted))
+        self.cli('observe', data=json.dumps(requests['operation']['operation.receipt']).encode(), failure='StorageBlocked')
         self.assertEqual(json.loads(self.cli('observe', data=json.dumps(requests['host']['storage.stage']).encode())),
                          {'storage': {'fault': 'access', 'stage': 'request'}})
+
+    def test_receipt_read_distinguishes_a_recorded_refusal_from_a_refused_lookup(self):
+        owner = self.events()['snapshot']['layout']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        self.cli('receipt', OP, failure='Gentrix · local runtime')
+        self.cli('describe', '--examples', 'operation:' + OP, failure='Gentrix · local runtime')
+        report = json.loads(self.cli('describe', '--examples', 'operation:' + OP, *guard))
+        self.assertEqual(report['scope'], dict(operation=OP))
+        sample, = report['examples'].values()
+        query = sample['request']
+        self.assertEqual(query, dict(version=1, capability='operation.receipt', scope=dict(operation=dict(instance=owner, id=OP))))
+        def read(request, failure=None):
+            return json.loads(self.cli('observe', data=json.dumps(request).encode(), failure=failure))
+        before = self.cli('journal')
+        self.assertEqual(read(query, 'Missing'), {'refused': 'missing'})
+        self.assertEqual(read(dict(query, capability='run.inspect'), 'Unsupported'), {'refused': 'unsupported'})
+        self.assertEqual(read(dict(query, scope=dict(host=owner)), 'Unsupported'), {'refused': 'unsupported'})
+        self.assertEqual(read(dict(query, wait=dict(until='exit', seconds=0)), 'Invalid'), {'refused': 'invalid'})
+        for bad in ['0' * 32, 'a' * 31, 'F' * 32, OP + ' --cancel']:
+            self.assertEqual(read(dict(query, scope=dict(operation=dict(instance=owner, id=bad))), 'Invalid'), {'refused': 'invalid'})
+        self.assertEqual(self.cli('journal'), before)
+        with self.assertRaises(EOFError):
+            self.connect(['run.inspect'])(receipt=dict(operation=OP))
+        with self.assertRaises(EOFError):
+            self.connect(['operation.receipt'])(inspect=dict(operation=OP))
+        self.cli('open', '--operation', OP, '--', '/nonexistent/gentrix-test', failure='LaunchFailed')
+        self.assertEqual(read(query), dict(instance=owner, operation=OP, state='published', outcome={'refused': 'launch_failed'}))
+        self.assertEqual(self.connect(['operation.receipt'])(receipt=dict(operation=OP)), {'recorded_refusal': 'launch_failed'})
+        self.cli('inspect', OP, failure='LaunchFailed')
+        self.assertEqual(json.loads(self.cli('list')), [])
 
     def test_json_observations_reject_ambiguous_input_mixed_scopes_and_unsafe_files(self):
         requests = json.loads(self.cli('describe', '--examples'))['examples']
@@ -440,6 +474,7 @@ class Events(LocalDesk):
         self.assertEqual(hit['next']['page']['after'], hit['resume'])
         self.assertEqual(hit['events'][0]['activity']['opened']['program']['target']['pane'], peer)
         self.assertEqual(hit['events'][0]['sequence'], hit['explanations'][0]['sequence'])
+        self.assertEqual(observe(hit['explanations'][0]['receipt'])['outcome']['opened'], self.status(peer)['target'])
         self.assertNotIn(other, str(hit))
         self.assertEqual(observe(quiet['next']), hit)
         self.assertEqual(observe(hit['next'])['events'], [])
@@ -1055,6 +1090,7 @@ assert os.read(0, 1) == b'q'
         self.assertIn('Exited (23)', descriptions[-1]['scope'])
         self.assertIn('Output drained', descriptions[-1]['scope'])
         self.assertIsNone(descriptions[-1]['inspect'])
+        self.assertNotIn('receipt', descriptions[-1])
         self.assertEqual(json.loads(self.cli(*descriptions[0]['inspect'].split()[1:])), {'opened': final['target']})
         for private in ('hidden-line', 'private', 'grants', 'owner', '/bin/sh', str(self.root)):
             self.assertNotIn(private, str(explained))
@@ -1604,6 +1640,9 @@ os.read(0, 1)
         self.cli('project-repair', 'apply', plan['review'], *guard, data=json.dumps(plan['request']).encode())
         for client in [self.connect(['run.inspect', 'project.inspect']), rpc]:
             self.assertEqual(client(inspect=dict(operation=op)), {'refused': 'unsupported'})
+        for required in [['operation.receipt'], ['operation.receipt', 'project.relocate', 'project.inspect']]:
+            self.assertEqual(self.connect(required)(receipt=dict(operation=op)), {'refused': 'unsupported'})
+        self.assertEqual(json.loads(self.cli('receipt', op, *guard))['outcome'], {'project_relocated': plan['request']})
         self.assertEqual(json.loads(self.cli('inspect', op))['project_relocated'], plan['request'])
 
     def test_project_launch_requires_exact_catalog_record_and_preserves_old_clients(self):
@@ -1788,6 +1827,7 @@ os.read(0, 1)
         self.assertEqual(legacy(events=dict(after=snap['snapshot']['cursor'], millis=0)), {'refused': 'unsupported'})
         for explanation in page['explanations']:
             self.assertIn('No signal', explanation['limit'])
+            self.assertEqual(json.loads(self.cli('observe', data=json.dumps(explanation['receipt']).encode()))['outcome'], receipt)
             self.assertEqual(json.loads(self.cli(*shlex.split(explanation['inspect'])[1:])), receipt)
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], current)
         self.assertEqual([self.status(pane) for pane in panes], status)

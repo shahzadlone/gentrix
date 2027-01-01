@@ -45,6 +45,7 @@ class Upgrade(runtime.LocalDesk):
         self.install(self.current, 'gentrix')
         self.assertEqual(self.status(pane), initial)
         original = initial['target']['instance']
+        self.cli('receipt', runtime.OP, '--instance', original['boot'], original['keeper'], failure='Unsupported')
         self.cli('terminal', pane, 'reset', failure='unavailable on this host')
         self.assertEqual(json.loads(self.cli('gents', 'runtime', failure='Unsupported')), {'refused': 'unsupported'})
         self.assertEqual(json.loads(self.cli('gents', 'search-linked', '--instance', original['boot'], original['keeper'],
@@ -59,6 +60,7 @@ class Upgrade(runtime.LocalDesk):
         names = {item['capability'] for item in description['methods']}
         self.assertIn('terminal.key', names)
         self.assertIn('operation.pending', names)
+        self.assertIn('operation.receipt', names)
         self.assertIn('layout.interrupted', names)
         self.assertIn('layout.earlier', names)
         self.assertIn('layout.find_task', names)
@@ -86,6 +88,9 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('reports', pane, failure='Unsupported')), {'refused': 'unsupported'})
         page = json.loads(self.cli('events', '--after', original['keeper'] + ':0', '--wait-change'))
         self.assertEqual(page['events'][0]['activity']['opened']['program']['target'], initial['target'])
+        operation = page['events'][0]['activity']['opened']['operation']
+        self.assertEqual(json.loads(self.cli('receipt', operation, '--instance', original['boot'], original['keeper']))['outcome'],
+                         {'opened': initial['target']})
         self.assertIn('storage.footprint', names)
         self.assertIn('storage.capacity', names)
         self.assertFalse(json.loads(self.cli('footprint', '--capacity'))['capacity']['catalog']['readOnly'])

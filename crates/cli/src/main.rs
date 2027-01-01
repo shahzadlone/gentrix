@@ -143,6 +143,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix tabs [--instance BOOT KEEPER] | parked [--instance BOOT KEEPER] | saved [--instance BOOT KEEPER]\n\
   gentrix storage [--explain] [--instance BOOT KEEPER] | journal [--instance BOOT KEEPER]\n\
   gentrix describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]\n\
+  gentrix describe --examples operation:ID --instance BOOT KEEPER\n\
   gentrix describe --schema observe [--instance BOOT KEEPER]  (live JSON Schema for local reads)\n\
   gentrix observe [--file PATH]  (one pinned request on stdin or in a private file; 4096 bytes maximum)\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
@@ -212,6 +213,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix close-pane TAB REV PANE     (interactive; finished splits only)\n\
   gentrix list | cancel OPERATION\n\
   gentrix pending [--instance BOOT KEEPER] | inspect OPERATION [--instance BOOT KEEPER]\n\
+  gentrix receipt OPERATION --instance BOOT KEEPER  (published result only; never reconcile)\n\
   gentrix reminders [count | dismiss OPERATION BOOT KEEPER]\n\
   gentrix finish-review OPERATION [--cwd PATH] | finish OPERATION REVIEW [--cwd PATH]  (original unreserved shell request only)\n\
   gentrix directory-review SPACE [BUDGET] [PANE SIDE TAB_REV] FOLDER [--instance BOOT KEEPER]\n\
@@ -536,6 +538,7 @@ fn run() -> io::Result<()> {
         }
         (
             "pending"
+            | "receipt"
             | "inspect"
             | "projects"
             | "checkout"
@@ -702,6 +705,11 @@ fn run() -> io::Result<()> {
         ("finish-review", [op, options @ ..]) => reminders::finish(&mut client, op, None, options)?,
         ("finish", [op, token, options @ ..]) => {
             reminders::finish(&mut client, op, Some(token), options)?
+        }
+        ("describe", [flag, id])
+            if flag == "--examples" && id.starts_with("operation:") && expected.is_none() =>
+        {
+            return Err(invalid());
         }
         ("describe", args) => describe::run(&mut client, args)?,
         ("map", args) => map::run(&mut client, args)?,
@@ -1180,6 +1188,29 @@ fn run() -> io::Result<()> {
         }
         ("temporary-open", [boot, keeper, fault, operation, name]) => {
             tabs::temporary(&mut client, boot, keeper, fault, operation, name)?;
+        }
+        ("receipt", args) => {
+            let ([op], Some(instance)) = (args, expected) else {
+                return Err(invalid());
+            };
+            let operation = op.parse().map_err(io::Error::other)?;
+            if !client.supports("operation.receipt") {
+                return print_outcome(Outcome::Refused(Refusal::Unsupported));
+            }
+            let result = match client.request(Action::Receipt { operation })? {
+                refusal @ Outcome::Refused(_) => return print_outcome(refusal),
+                Outcome::Unpublished {} => None,
+                Outcome::RecordedRefusal(reason) => Some(Outcome::Refused(reason)),
+                outcome => Some(outcome),
+            };
+            println!(
+                "{}",
+                serde_json::json!({
+                    "instance":instance, "operation":operation,
+                    "state":if result.is_some() { "published" } else { "unpublished" },
+                    "outcome":result
+                })
+            );
         }
         ("inspect" | "cancel", [op]) => {
             let operation = op.parse().map_err(io::Error::other)?;

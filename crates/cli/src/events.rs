@@ -161,9 +161,10 @@ pub fn read(client: &mut Client, args: &[String], typed: bool) -> io::Result<()>
         explanations: Option<Vec<explain::Explanation>>,
     }
     let explanations = explain.then(|| {
+        let receipts = client.supports("operation.receipt");
         events
             .iter()
-            .map(|e| explain::describe(client.instance(), e))
+            .map(|e| explain::describe(client.instance(), e, receipts))
             .collect()
     });
     let mut out = io::stdout().lock();
