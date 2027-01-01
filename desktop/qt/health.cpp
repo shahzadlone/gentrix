@@ -1,4 +1,5 @@
 #include "health.h"
+#include "confirm_choice.h"
 #include "fetch.h"
 #include "list_activation.h"
 #include "private_copy.h"
@@ -8,6 +9,8 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
+#include <QJsonArray>
 #include <QDialog>
 #include <QFontDatabase>
 #include <QLabel>
@@ -51,6 +54,88 @@ QString comparison(const QString &state)
         return "Different layout · Do not assume the checkpoint covers current changes.";
     return "Checkpoint unavailable · Saved state is unknown, not empty.";
 }
+
+class Investigation final : public QDialog {
+public:
+    Investigation(QWidget *parent, const QByteArray &report) : QDialog(parent)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setObjectName("healthInvestigation");
+        setWindowTitle("Investigate locally · Redacted diagnostics");
+        resize(650, 410);
+        auto *box = new QVBoxLayout(this);
+        auto *intro = new QLabel("One frozen report. Nothing else is read or sent. Close and refresh Data health for a new observation.");
+        intro->setWordWrap(true);
+        box->addWidget(intro);
+        findings->setObjectName("healthFindings");
+        findings->setAccessibleName("Finding from this report");
+        findings->setEnabled(false);
+        box->addWidget(findings);
+        detail->setObjectName("healthFinding");
+        detail->setAccessibleName("Evidence and local checks");
+        detail->setTabChangesFocus(true);
+        detail->setReadOnly(true);
+        detail->setPlainText("Checking the reviewed report…");
+        box->addWidget(detail, 1);
+        result->setWordWrap(true);
+        result->setObjectName("issueStatus");
+        box->addWidget(result);
+        auto *bar = new QHBoxLayout;
+        auto *close = new QPushButton("Close");
+        close->setDefault(true);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        preview->setAutoDefault(false);
+        preview->setObjectName("healthIssue");
+        preview->setEnabled(false);
+        bar->addStretch();
+        bar->addWidget(preview);
+        bar->addWidget(close);
+        box->addLayout(bar);
+        connect(findings, &QComboBox::currentIndexChanged, this, [this] {
+            activation.cancel();
+            ++selection;
+            const auto finding = findings->currentData().toJsonObject();
+            detail->setPlainText("Observed\n" + finding["evidence"].toString() + "\n\nWhat to check\n" + finding["check"].toString());
+            preview->setEnabled(!finding["issue"].toString().isEmpty());
+            result->setText("Preview includes only this finding’s category and versions. Copying uses the system clipboard, which may keep a history. No issue will be submitted.");
+        });
+        activation.bind(preview, [this] {
+            const auto text = findings->currentData().toJsonObject()["issue"].toString();
+            confirmChoice(this, "issueDraft", "Review issue text · Nothing will be sent", text, "Copy reviewed text",
+                          [this, issued = selection, text] {
+                if (issued != selection) return;
+                QApplication::clipboard()->setText(text);
+                result->setText("Reviewed text copied to the system clipboard. No issue submitted.");
+            });
+        });
+        open();
+        close->setFocus();
+        fetch(this, {"diagnostics", "investigate"}, [this](const QJsonObject &data) {
+            if (!data["findings"].isArray()) {
+                detail->setPlainText("Could not verify the redacted report. No findings inferred. Close and refresh Data health.");
+                return;
+            }
+            const auto list = data["findings"].toArray();
+            if (list.isEmpty()) {
+                detail->setPlainText("No findings in this report. This does not verify program success, available disk space or backups.");
+                return;
+            }
+            for (const auto &item : list) {
+                const auto finding = item.toObject();
+                findings->addItem(finding["title"].toString(), finding);
+            }
+            findings->setEnabled(true);
+        }, report);
+    }
+private:
+    ButtonActivation activation{this};
+    quint64 selection = 0;
+    QComboBox *findings = new QComboBox;
+    QPlainTextEdit *detail = new QPlainTextEdit;
+    QLabel *result = new QLabel;
+    QPushButton *preview = new QPushButton("Preview issue…");
+};
 
 class Health final : public QDialog {
 public:
@@ -119,6 +204,10 @@ public:
         save->setObjectName("healthSave");
         save->setAutoDefault(false);
         auto *exports = new QHBoxLayout;
+        investigate->setObjectName("healthInvestigate");
+        investigate->setAutoDefault(false);
+        exports->addWidget(investigate);
+        activation.bind(investigate, [this] { new Investigation(this, preview->toPlainText().toUtf8()); });
         exports->addStretch();
         exports->addWidget(copy);
         exports->addWidget(save);
@@ -321,6 +410,7 @@ private:
         saved->clear();
         admission->clear();
         preview->clear();
+        investigate->setEnabled(false);
         copy->setEnabled(false);
         save->setEnabled(false);
         status->setText("Comparing local keeper and saved layout…");
@@ -373,6 +463,7 @@ private:
             if (diskAvailable) sizes->setText("Not measured · Use Measure disk use to take a new sample.");
             else sizes->setText("Disk use unknown · Storage blocked. You can still check space if the original directories can be verified.");
             preview->setPlainText(QString::fromUtf8(QJsonDocument(d).toJson(QJsonDocument::Indented)));
+            investigate->setEnabled(true);
             copy->setEnabled(true);
             save->setEnabled(true);
             status->setText("Separate read-only observations · Refresh to check for changes.");
@@ -388,6 +479,7 @@ private:
     bool diskAvailable = false;
     QPushButton *sample = new QPushButton("Sample viewport cache");
     QPushButton *measure = new QPushButton("Measure disk use");
+    QPushButton *investigate = new QPushButton("Investigate locally…");
     QPushButton *save = new QPushButton("Save locally…");
     QPushButton *copy = new QPushButton("Copy reviewed JSON"), *refresh = new QPushButton("Refresh");
 };

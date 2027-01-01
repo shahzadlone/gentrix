@@ -144,6 +144,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix storage [--explain] [--instance BOOT KEEPER] | journal [--instance BOOT KEEPER]\n\
   gentrix describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
+  gentrix diagnostics investigate  (offline; redacted JSON on stdin; local checks and separate issue drafts)\n\
   gentrix diagnostics review DIRECTORY | diagnostics save DIRECTORY REVIEW  (offline; reviewed redacted JSON on stdin)\n\
   gentrix gents runtime [--instance BOOT KEEPER]  (local rc8 readiness only; no session list)\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\

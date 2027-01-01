@@ -575,6 +575,59 @@ os.write(1, b'finished')
         stop(self.node)
         self.cli('footprint', failure='cannot connect')
 
+    def test_offline_investigation_keeps_separate_causes_unknowns_and_minimal_issue_text(self):
+        pane = self.cli('open', '--purpose', 'secret-purpose', '--', '/bin/cat')
+        local = self.cli('health')
+        report = json.loads(local)['diagnostics']
+        stop(self.node)
+        stop(self.keeper)
+        def analyze(**fields):
+            raw = json.dumps(dict(report, **fields)).encode()
+            result = self.cli('diagnostics', 'investigate', data=raw)
+            for secret in [pane, 'secret-purpose', str(self.root), *json.loads(local)['instance'].values()]:
+                self.assertNotIn(secret, result)
+            return json.loads(result)['findings']
+        self.assertEqual(analyze(), [])
+        cold = dict(checkpoint='interrupted', fallback=True, pending=2,
+                    journal=dict(report['journal'], ordinaryRemaining=0),
+                    interruptedOwnerLosses=dict(total=17, withoutExit=12, withoutDrain=11))
+        loss, pending, capacity, fallback, earlier = analyze(**cold)
+        self.assertIn('Earlier terminal owner loss', loss['title'])
+        self.assertIn('Exit unknown: 12', loss['evidence'])
+        self.assertIn('overlap', loss['evidence'])
+        self.assertNotIn('12', loss['issue'])
+        self.assertIn('without published receipts', pending['issue'])
+        self.assertNotIn('owner loss', pending['issue'])
+        self.assertIn('overlap', capacity['evidence'])
+        self.assertIn('fallback', fallback['issue'])
+        self.assertIn('another keeper', earlier['evidence'])
+        for entry in [loss, pending, capacity, fallback, earlier]:
+            self.assertNotIn(entry['check'], entry['issue'])
+            self.assertNotIn('ordinaryRemaining', entry['issue'])
+            self.assertIn('Cause and current state not verified', entry['issue'])
+        for state in ['behind', 'different']:
+            finding, = analyze(checkpoint=state)
+            self.assertIn('separate reads', finding['evidence'])
+        missing = dict(checkpoint='unavailable', saved=None, fallback=None, journal=None, pending=None)
+        unknown, incomplete = analyze(**missing)
+        self.assertIn('Unknown does not mean absent', unknown['check'])
+        self.assertIn('No zero count inferred', incomplete['evidence'])
+        for fault, stage, advice in [('access', 'request', 'permissions'), ('full', 'open', 'inodes'),
+                                     ('damaged', 'open', 'Preserve'), ('locked', 'open', 'second writer'),
+                                     ('unavailable', 'request_deadline', 'does not establish failure'),
+                                     ('unavailable', 'runtime', 'installation'),
+                                     ('unavailable', 'startup_deadline', 'does not establish corruption')]:
+            blocked, = analyze(**missing, storageFault=fault, storageStage=stage)
+            self.assertIn(advice, blocked['check'])
+            self.assertIn(f'storage blocked ({fault}, stage: {stage})', blocked['issue'])
+            self.assertNotIn('owner', blocked['issue'])
+        for bad in [dict(storageFault='access'), dict(checkpoint='absent'), dict(pending='secret'),
+                    dict(ownerLosses=dict(total=1, withoutExit=2, withoutDrain=1))]:
+            self.cli('diagnostics', 'investigate', data=json.dumps(dict(report, **bad)).encode(), failure='Invalid')
+        self.assertIsNotNone(self.node.poll())
+        self.assertIsNotNone(self.keeper.poll())
+        self.assertFalse((self.root / 'gentrix-diagnostics.json').exists())
+
     def test_offline_diagnostics_bind_report_and_folder_before_private_publication(self):
         self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
         raw = (self.cli('health', '--redacted') + '\n').encode()
@@ -599,7 +652,10 @@ os.write(1, b'finished')
                      json.dumps(dict(report, protocol=99)).encode(),
                      json.dumps({k: v for k, v in report.items() if k != 'saved'}).encode()]:
             self.assertEqual(review(data, 'Invalid'), {'refused': 'invalid'})
+            refused = self.cli('diagnostics', 'investigate', data=data, failure='Invalid')
+            self.assertEqual(json.loads(refused), {'refused': 'invalid'})
         review(raw + b' ' * 16384, 'Exhausted')
+        self.cli('diagnostics', 'investigate', data=raw + b' ' * 16384, failure='Exhausted')
         path.chmod(0o770)
         review(raw, 'Denied')
         path.chmod(0o700)

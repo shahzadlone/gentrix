@@ -17850,6 +17850,48 @@ private slots:
         QVERIFY(saved.contains("Interrupted") && saved.contains("owner losses: 1 · Exit unknown: 1 · Drain unknown: 1"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".health-interrupted.png", "PNG"));
+        dialog->findChild<QTabWidget *>("healthPages")->setCurrentIndex(1);
+        QApplication::clipboard()->setText("untouched");
+        dialog->findChild<QPushButton *>("healthInvestigate")->click();
+        auto *local = QApplication::activeModalWidget();
+        QVERIFY(local && local->objectName() == "healthInvestigation");
+        auto *findings = local->findChild<QComboBox *>("healthFindings");
+        auto *preview = local->findChild<QPushButton *>("healthIssue");
+        auto *detail = local->findChild<QPlainTextEdit *>("healthFinding");
+        QTRY_VERIFY(findings->isEnabled() && preview->isEnabled());
+        const auto owner = findings->findText("Earlier terminal owner loss");
+        const auto layout = findings->findText("Interrupted layout");
+        QVERIFY(owner >= 0 && layout >= 0);
+        findings->setCurrentIndex(owner);
+        QVERIFY(detail->toPlainText().contains("Exit unknown: 1"));
+        QTest::mousePress(preview, Qt::LeftButton);
+        findings->setCurrentIndex(layout);
+        findings->setCurrentIndex(owner);
+        QTest::mouseRelease(preview, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), local);
+        if (!capture.isEmpty()) QVERIFY(local->grab().save(capture + ".investigate.png", "PNG"));
+        for (int pass = 0; pass < 2; ++pass) {
+            QTest::keyClick(preview, Qt::Key_Space);
+            auto *review = QApplication::activeModalWidget();
+            QVERIFY(review && review->objectName() == "issueDraftReview");
+            auto *proof = review->findChild<QPlainTextEdit *>("issueDraftProof");
+            QVERIFY(proof->isReadOnly());
+            const auto draft = proof->toPlainText();
+            QVERIFY(draft.contains("terminal owner loss") && !draft.contains("Exit unknown") && !draft.contains("Interrupted layout"));
+            QCOMPARE(QApplication::clipboard()->text(), "untouched");
+            auto *approve = review->findChild<QPushButton *>("issueDraftConfirm");
+            if (!pass) {
+                QTest::keyClick(review, Qt::Key_Escape);
+                QTRY_COMPARE(QApplication::activeModalWidget(), local);
+                QCOMPARE(QApplication::clipboard()->text(), "untouched");
+                continue;
+            }
+            if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".issue-draft.png", "PNG"));
+            QTest::keyClick(approve, Qt::Key_Space);
+            QTRY_COMPARE(QApplication::activeModalWidget(), local);
+            QCOMPARE(QApplication::clipboard()->text(), draft);
+            QVERIFY(local->findChild<QLabel *>("issueStatus")->text().contains("No issue submitted"));
+        }
     }
 
     void interruptedOwner()
@@ -23933,9 +23975,21 @@ private slots:
         QCOMPARE(QApplication::clipboard()->text(), "unchanged");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".diagnostics.png", "PNG"));
-        for (auto *action : {copy, save}) {
+        auto *investigate = dialog->findChild<QPushButton *>("healthInvestigate");
+        QVERIFY(investigate && investigate->isEnabled());
+        QTest::keyClick(investigate, Qt::Key_Space);
+        auto *analysis = QApplication::activeModalWidget();
+        QVERIFY(analysis && analysis->objectName() == "healthInvestigation");
+        QTRY_VERIFY(analysis->findChild<QPlainTextEdit *>("healthFinding")->toPlainText().contains("No findings"));
+        QVERIFY(!analysis->findChild<QPushButton *>("healthIssue")->isEnabled());
+        QTest::keyClick(analysis, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        dialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
+        for (auto *action : {copy, save, investigate}) {
             QTest::mousePress(action, Qt::LeftButton);
             QTest::keyClick(preview, Qt::Key_F5);
+            QVERIFY(!investigate->isEnabled());
             QVERIFY(!refresh->isEnabled() && !copy->isEnabled() && !save->isEnabled());
             QTRY_VERIFY(copy->isEnabled() && save->isEnabled());
             QTest::mouseRelease(action, Qt::LeftButton);
@@ -24024,6 +24078,22 @@ private slots:
         QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
         QCOMPARE(QApplication::clipboard()->text(), json);
         tabs->setCurrentIndex(1);
+        investigate->click();
+        analysis = QApplication::activeModalWidget();
+        QVERIFY(analysis && analysis->objectName() == "healthInvestigation");
+        auto *draft = analysis->findChild<QPushButton *>("healthIssue");
+        QTRY_VERIFY(draft->isEnabled());
+        QVERIFY(analysis->findChild<QPlainTextEdit *>("healthFinding")->toPlainText().contains("permissions"));
+        draft->click();
+        auto *issue = QApplication::activeModalWidget();
+        QVERIFY(issue && issue->objectName() == "issueDraftReview");
+        const auto body = issue->findChild<QPlainTextEdit *>("issueDraftProof")->toPlainText();
+        QVERIFY(body.contains("storage blocked (access, stage: request)") && !body.contains(panes[0]) && !body.contains("private-before"));
+        QTest::keyClick(issue, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), analysis);
+        QTest::keyClick(analysis, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        QCOMPARE(QApplication::clipboard()->text(), json);
         local();
         exporter = QApplication::activeModalWidget();
         destination = exporter->findChild<QLineEdit *>("exportFolder");

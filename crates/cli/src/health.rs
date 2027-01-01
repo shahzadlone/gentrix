@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 pub(super) mod export;
+mod investigate;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

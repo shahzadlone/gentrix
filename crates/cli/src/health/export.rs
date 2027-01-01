@@ -3,16 +3,20 @@ use super::*;
 use serde_json::{Value, json};
 
 pub(crate) fn run(args: &[String]) -> io::Result<()> {
+    const LIMIT: u64 = 16 * 1024;
+    if matches!(args, [verb] if verb == "investigate") {
+        return investigate::run(LIMIT);
+    }
     private_copy::run(
         args,
         "gentrix-diagnostics.json",
         b"gentrix.v1.diagnostics.export\0",
-        16 * 1024,
-        validate,
+        LIMIT,
+        |bytes| report(bytes).map(drop),
     )
 }
 
-fn validate(body: &[u8]) -> Result<(), Refusal> {
+pub(super) fn report(body: &[u8]) -> Result<Diagnostics<'_>, Refusal> {
     // Reject duplicate, missing and unknown fields (including nested ones),
     // alternate array encodings of records and arbitrary version strings.
     // Preserve the actual reviewed order and whitespace, including a final LF.
@@ -24,5 +28,5 @@ fn validate(body: &[u8]) -> Result<(), Refusal> {
     {
         return Err(Refusal::Invalid);
     }
-    Ok(())
+    Ok(d)
 }
