@@ -30,6 +30,12 @@ bool layoutCommit(const QKeyEvent &event);
 // An empty result without a reason is a modifier, not a spelling error.
 QString recordChord(const QKeyEvent &event, bool afterLeader, QString &reason);
 
+struct ShortcutTrace {
+    QString title, detail;
+    bool leader = false;
+};
+ShortcutTrace traceShortcut(const QKeyEvent &event, const QJsonObject &keyboard, bool afterLeader);
+
 // Positive positions are one-based; -1 is the final visible member.
 using TabBindings = QHash<int, QStringList>;
 using TabLegends = std::function<void(const TabBindings &all, const TabBindings &held)>;

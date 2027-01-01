@@ -227,6 +227,8 @@ Middle-click a tab or choose **Park whole tab…** on its menu to review it with
 
 Each rule’s `contexts` lists where it can claim a key: `terminal`, `inspector` (Files and Changes), `desk` (workspace controls, including empty spaces) or `window`. A leader applies outside the terminal only if at least one enabled follow-up key works there. A direct shortcut does not extend the leader. The guide and its tooltip show only the choices for the current context while the leader is active.
 
+Choose **Check a key…** and press a shortcut or leader sequence. Release each key to see the winning action, scope, overrides and list-only bindings without running anything. Escape closes the check. After editing, choose **Review changes** to test the proposed profile. The check uses the table on screen even when this window is temporarily using built-in shortcuts.
+
 Review remembers the setting path or portable shortcut you selected, together with your reading position. Changing a leader can change the displayed keys without moving the selection to another chord. If a binding disappears or you cleared the selection, review does not pick a replacement. Switching pages or changing the shortcut filter cancels a held reset.
 
 In the settings and shortcut filters, **Down** enters the selected row or chooses the first visible match. **Up** from the first match returns to the field. Opening a setting from Actions fills the filter immediately. You can change the query or switch pages while the profile loads; the reply won't put you back. If you browse while a review is pending, open **Changes** to see its result.

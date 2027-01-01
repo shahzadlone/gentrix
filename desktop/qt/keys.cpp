@@ -443,6 +443,62 @@ QString recordChord(const QKeyEvent &event, bool afterLeader, QString &reason)
     return result + name;
 }
 
+ShortcutTrace traceShortcut(const QKeyEvent &event, const QJsonObject &keyboard, bool afterLeader)
+{
+    if (modifier(event.key())) return {};
+    // Never retain or display layout text, preedit or clipboard data.
+    if (composing(event))
+        return {"Composition or AltGr", "Text input takes priority. Any leader sequence is cancelled."};
+    const auto code = physical(event);
+    const auto chord = legend(code);
+    if (protectedInput(event)) {
+        const auto mods = event.modifiers();
+        const bool primary = mods == (Qt::ControlModifier | Qt::ShiftModifier);
+        const auto action = primary && event.key() == Qt::Key_S ? "Toggle Review" :
+            primary && event.key() == Qt::Key_C ? "Copy selection" :
+            (primary && event.key() == Qt::Key_V) || (mods == Qt::ShiftModifier && event.key() == Qt::Key_Insert) ?
+                "Paste into the focused writer" : "Reserved for terminal or system input";
+        return {chord + " · " + action, "Protected key. Profile shortcuts cannot claim it. Any leader sequence is cancelled."};
+    }
+    ShortcutTrace result;
+    QStringList details;
+    for (const auto &entry : keyboard["rules"].toArray()) {
+        const auto rule = entry.toObject();
+        if (rule["afterLeader"].toBool() != afterLeader || physical(rule["chord"].toString()) != code) continue;
+        const auto action = rule["action"].toString();
+        const auto sequence = afterLeader ? legend(physical(keyboard["leader"].toString())) + " → " + chord : chord;
+        result.title = sequence + " · " + action;
+        result.leader = action == "leader";
+        const auto contexts = rule["contexts"].toArray();
+        const auto scope = contexts.contains("window") ? "Window shortcut" : contexts.contains("desk") ?
+            "Terminal, Files/Changes and workspace controls" : contexts.contains("inspector") ?
+            "Terminal and Files/Changes controls" : "Focused terminal only";
+        details << rule["origin"].toString() + " · " + rule["source"].toString() + " · " + scope;
+        if (!rule["available"].toBool()) details << "Unavailable on this desktop. Nothing is sent.";
+        if (rule["shadows"].isString()) details << "Overrides " + rule["shadows"].toString() + " in this scope.";
+        if (action == "leader.send") details << "Sends the original leader once to the focused writer.";
+        for (const auto &warning : rule["warnings"].toArray()) details << warning.toString();
+        break;
+    }
+    if (result.title.isEmpty()) {
+        result.title = afterLeader ? "Unbound leader key" : "No direct shortcut";
+        details << (afterLeader ? "The leader consumes this key. Nothing is sent." :
+                                  "No desktop binding claims this key. The focused control or program can handle it.");
+    }
+    if (!afterLeader) {
+        const auto lists = keyboard["lists"].toObject();
+        for (auto scope = lists.begin(); scope != lists.end(); ++scope) {
+            const auto motions = scope.value().toObject();
+            for (auto motion = motions.begin(); motion != motions.end(); ++motion) {
+                if (motion.value() != "off" && physical(motion.value().toString()) == code)
+                    details << chord + " · " + "list_keys." + scope.key() + '_' + motion.key() + " · List only";
+            }
+        }
+    }
+    result.detail = details.join('\n');
+    return result;
+}
+
 void KeyTable::cancel(QWidget *widget)
 {
     if (capOwner && (!widget || widget == capOwner))

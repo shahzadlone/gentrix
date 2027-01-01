@@ -377,7 +377,14 @@ public:
             connect(safe, &QCheckBox::toggled, this, std::move(window.changeKeys));
         auto *recovery = new QHBoxLayout;
         recovery->addWidget(safe, 1);
+        recovery->addWidget(probe);
         recovery->addWidget(resetKey);
+        connect(probe, &QPushButton::clicked, this, [this, safe] {
+            QString scope = !token.isEmpty() ? "Proposed profile · Not applied" :
+                displayed["warning"].toString().isEmpty() ? "Current profile" : "Last approved profile · File rejected";
+            if (safe->isChecked()) scope += " · Built-in shortcuts override this profile in this window";
+            checkShortcuts(this, displayed["keyboard"].toObject(), scope);
+        });
         keyBox->addLayout(recovery);
         if (!parent) safe->hide();
         auto *keyScope = new QLabel(parent ? "Built-in mode is immediate. Reset edits the draft only. The table shows the profile."
@@ -547,6 +554,9 @@ private:
     {
         approval.cancel();
         resetKey->setEnabled(!selectedChord().isEmpty());
+        const bool reviewed = isRollback() || shortcutRevision == source->revision();
+        probe->setEnabled(!busy && reviewed && !displayed["keyboard"].toObject().isEmpty());
+        probe->setToolTip(reviewed ? "Try shortcuts against this table without running them" : "Review changes before checking a draft shortcut");
     }
 
     void controls()
@@ -966,6 +976,7 @@ private:
     FilteredTree *keys = table("profileKeys", "Effective settings", {"Key", "Value", "Origin"});
     QLineEdit *shortcutSearch = new QLineEdit;
     QPushButton *editKeys = button("profileEditKeys", "Edit or import…");
+    QPushButton *probe = button("profileProbeKey", "Check a key…");
     QPushButton *resetKey = button("profileResetKey", "Reset selected key…");
     std::optional<quint64> shortcutRevision;
     QPushButton *editLists = button("editListKeys", "List navigation…");

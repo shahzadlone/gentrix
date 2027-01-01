@@ -1,3 +1,4 @@
+#include "announce.h"
 #include "colors.h"
 #include "keys.h"
 #include "shortcuts.h"
@@ -40,36 +41,34 @@ constexpr Format formats[] = {
 
 // Keep the only keyboard focus in a separate modal surface. In particular,
 // Tab, Enter and window shortcuts must not move focus or trigger an action.
-class ChordRecorder final : public QDialog {
-public:
-    ChordRecorder(QWidget *parent, bool leaf) : QDialog(parent), leaf(leaf)
+class ChordCapture : public QDialog {
+protected:
+    explicit ChordCapture(QWidget *parent) : QDialog(parent)
     {
-        setObjectName("chordRecorder");
-        setWindowTitle(leaf ? "Record after leader" : "Record direct shortcut");
         setAttribute(Qt::WA_WindowPropagation);
         setAttribute(Qt::WA_DeleteOnClose);
         setFocusPolicy(Qt::StrongFocus);
-        auto *box = new QVBoxLayout(this);
-        auto *prompt = new QLabel(leaf ? "Press just the key or chord that follows the leader."
-                                      : "Press a shortcut with Ctrl, Alt or Meta, or a function key.");
-        box->addWidget(prompt);
+        box = new QVBoxLayout(this);
         feedback->setObjectName("chordFeedback");
         feedback->setTextFormat(Qt::PlainText);
         feedback->setWordWrap(true);
         feedback->setMinimumHeight(fontMetrics().lineSpacing() * 3);
-        feedback->setText("Only the chord field will change. Check conflicts in Review changes.");
         box->addWidget(feedback);
-        auto *cancel = new QPushButton("Cancel (Esc)");
+        auto *cancel = new QPushButton("Close (Esc)");
         cancel->setFocusPolicy(Qt::NoFocus);
         cancel->setAutoDefault(false);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         box->addWidget(cancel, 0, Qt::AlignRight);
-        QTimer::singleShot(15000, this, &QDialog::reject);
     }
 
-    QString chord;
+    QVBoxLayout *box;
+    QLabel *feedback = new QLabel;
 
 private:
+    virtual bool press(const QKeyEvent &) = 0;
+    virtual void release() = 0;
+    std::optional<quint64> held;
+
     bool event(QEvent *event) override
     {
         switch (event->type()) {
@@ -86,21 +85,15 @@ private:
                 reject();
                 return true;
             }
-            if (!chord.isEmpty()) return true;
-            QString reason;
-            chord = recordChord(key, leaf, reason);
-            if (!chord.isEmpty()) {
-                held = strokeId(key);
-                feedback->setText("Release to use “" + chord + "”. Esc cancels.");
-            } else if (!reason.isEmpty()) {
-                feedback->setText(reason);
-            }
+            if (!held && press(key)) held = strokeId(key);
             return true;
         }
         case QEvent::KeyRelease: {
             const auto &key = *static_cast<QKeyEvent *>(event);
-            if (!key.isAutoRepeat() && !chord.isEmpty() && held == strokeId(key))
-                accept();
+            if (!key.isAutoRepeat() && held == strokeId(key)) {
+                held.reset();
+                release();
+            }
             return true;
         }
         default: break;
@@ -108,9 +101,94 @@ private:
         return QDialog::event(event);
     }
 
-    QLabel *feedback = new QLabel;
-    quint64 held = 0;
+};
+
+class ChordRecorder final : public ChordCapture {
+public:
+    ChordRecorder(QWidget *parent, bool leaf) : ChordCapture(parent), leaf(leaf)
+    {
+        setObjectName("chordRecorder");
+        setWindowTitle(leaf ? "Record after leader" : "Record direct shortcut");
+        box->insertWidget(0, new QLabel(leaf ? "Press just the key or chord that follows the leader."
+                                           : "Press a shortcut with Ctrl, Alt or Meta, or a function key."));
+        feedback->setText("Only the chord field will change. Check conflicts in Review changes.");
+        QTimer::singleShot(15000, this, &QDialog::reject);
+    }
+
+    QString chord;
+
+private:
+    bool press(const QKeyEvent &key) override
+    {
+        QString reason;
+        chord = recordChord(key, leaf, reason);
+        if (!chord.isEmpty()) feedback->setText("Release to use “" + chord + "”. Esc cancels.");
+        else if (!reason.isEmpty()) feedback->setText(reason);
+        return !chord.isEmpty();
+    }
+    void release() override { accept(); }
     bool leaf;
+};
+
+class ShortcutProbe final : public ChordCapture {
+public:
+    ShortcutProbe(QWidget *parent, const QJsonObject &keyboard, const QString &scope)
+        : ChordCapture(parent), keyboard(keyboard)
+    {
+        setObjectName("shortcutProbe");
+        setWindowTitle("Check a key");
+        auto *source = new QLabel(scope);
+        source->setObjectName("probeScope");
+        source->setWordWrap(true);
+        box->insertWidget(0, source);
+        title->setObjectName("probeTitle");
+        title->setTextFormat(Qt::PlainText);
+        title->setWordWrap(true);
+        auto heading = font();
+        heading.setBold(true);
+        title->setFont(heading);
+        box->insertWidget(1, title);
+        title->setText("Press a shortcut or a leader sequence");
+        feedback->setText("Release each key to check it. No action runs and no input goes to the terminal. Esc closes this check.");
+        setMinimumWidth(440);
+        timeout.setSingleShot(true);
+        timeout.setTimerType(Qt::PreciseTimer);
+        timeout.setInterval(keyboard["timeoutMs"].toInt());
+        connect(&timeout, &QTimer::timeout, this, [this] {
+            title->setText("Leader timed out");
+            feedback->setText("Press another shortcut to check it.");
+            announce(title, title->text());
+        });
+    }
+
+private:
+    bool press(const QKeyEvent &key) override
+    {
+        pending = traceShortcut(key, keyboard, timeout.isActive() && !deadline.hasExpired());
+        if (pending.title.isEmpty()) return false;
+        timeout.stop();
+        title->setText("Release to check");
+        feedback->clear();
+        return true;
+    }
+
+    void release() override
+    {
+        if (pending.leader) {
+            deadline = QDeadlineTimer(timeout.interval(), Qt::PreciseTimer);
+            timeout.start();
+            pending.detail.prepend(QString("Press the next key within %1 s.\n").arg(timeout.interval() / 1000.0));
+        }
+        title->setText(pending.title);
+        feedback->setText(pending.detail);
+        announce(title, pending.title + ". " + pending.detail);
+    }
+
+    const QJsonObject keyboard;
+    QLabel *title = new QLabel;
+    ShortcutTrace pending;
+    QTimer timeout;
+    QDeadlineTimer deadline;
 };
 
 using Staged = std::function<void(const QByteArray &)>;
@@ -457,6 +535,11 @@ private:
     QPushButton *stage, *example, *file, *add, *recordDirect, *recordLeaf;
 };
 } // namespace
+
+void checkShortcuts(QWidget *parent, const QJsonObject &keyboard, const QString &scope)
+{
+    (new ShortcutProbe(parent, keyboard, scope))->open();
+}
 
 void editShortcuts(QWidget *parent, const QByteArray &source, Staged staged)
 {
