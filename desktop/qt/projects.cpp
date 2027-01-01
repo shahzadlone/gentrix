@@ -5,6 +5,7 @@
 #include "visible_message.h"
 #include "projects.h"
 #include "project_originals.h"
+#include "project_clone.h"
 #include "project_preview.h"
 #include "project_diff.h"
 #include "project_files.h"
@@ -358,11 +359,15 @@ public:
         input->addWidget(path, 1);
         auto *browse = button("projectBrowse", "Browse…");
         input->addWidget(browse);
-        input->addWidget(discover);
-        input->addWidget(importFile);
         input->addWidget(review);
-        discover->setToolTip("Check direct child folders for a .git directory or file. No Git commands or setup.");
         fields->addLayout(input);
+        auto *sources = new QHBoxLayout;
+        sources->addWidget(discover);
+        sources->addWidget(importFile);
+        sources->addWidget(cloneLocal);
+        sources->addStretch();
+        discover->setToolTip("Check direct child folders for a .git directory or file. No Git commands or setup.");
+        fields->addLayout(sources);
         preview->setObjectName("projectPreview");
         preview->setAccessibleName("Project review");
         preview->setReadOnly(true);
@@ -421,6 +426,7 @@ public:
         connect(path, &QLineEdit::textChanged, this, &ProjectsDialog::invalidateReview);
         activation.bind(review, [this] { reviewPath(); });
         activation.bind(discover, [this] { findCheckouts(); });
+        activation.bind(cloneLocal, [this] { cloneProject(); });
         activation.bind(importFile, [this] {
             invalidateReview();
             auto *picker = new WorkspacePicker(this, guard, lastWorkspace, [this](const QJsonObject &data, const QString &origin) {
@@ -457,6 +463,31 @@ private:
             return;
         }
         QDialog::keyPressEvent(event);
+    }
+
+    void cloneProject()
+    {
+        invalidateReview();
+        // The application window owns a pending copy, not the transient
+        // Projects layer. Completion never reopens the layer or takes focus.
+        auto *desk = parentWidget()->window();
+        auto *job = static_cast<ProjectClone *>(desk->findChild<QDialog *>("localClone", Qt::FindDirectChildrenOnly));
+        if (!job) job = new ProjectClone(desk);
+        QJsonArray roots;
+        for (int i = 0; i < list->topLevelItemCount(); ++i) {
+            const auto *row = list->topLevelItem(i);
+            if (row->text(2) == "available") roots.append(QJsonObject{{"id", row->text(3)}, {"root", row->text(1)}});
+        }
+        const QPointer<ProjectsDialog> layer(this);
+        job->present(guard, roots, [layer] {
+            if (layer && layer->pages->currentWidget() == layer->form) acceptLayer(layer);
+        }, [layer](const QJsonObject &offer) {
+            if (!layer || QApplication::activeModalWidget() != layer || layer->pages->currentWidget() != layer->form) return;
+            const auto source = offer["source"].toString();
+            layer->path->setText(source);
+            layer->presentReview(source, offer, {});
+            layer->preview->setFocus();
+        });
     }
 
     void inspectCheckout()
@@ -928,6 +959,7 @@ private:
         repair->hide();
         discover->setVisible(!moving);
         importFile->setVisible(!moving && writable);
+        cloneLocal->setVisible(!moving && writable);
         launch->setEnabled(false);
         save->setEnabled(false);
         pages->setCurrentIndex(adding ? 1 : 0);
@@ -1297,6 +1329,7 @@ private:
     QPushButton *repair = button("projectRepair", "Repair path…");
     QPushButton *discover = button("projectDiscover", "Find checkouts…");
     QPushButton *importFile = button("projectImport", "Import workspace…");
+    QPushButton *cloneLocal = button("projectClone", "Clone locally…");
     QString lastWorkspace;
     QPushButton *review = button("projectReview", "Review");
     QPushButton *save = button("projectSave", "Save project");

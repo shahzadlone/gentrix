@@ -1,5 +1,5 @@
-//! Linux x86-64: git status can start filters even for a read. This guard
-//! applies only to the child running the fixed status builtin, never the desk.
+//! Linux x86-64: even git status can start filters. Apply confinement to
+//! individual Git builtins for status and local branch copies, never the desk.
 use super::*;
 
 #[cfg(not(target_arch = "x86_64"))]

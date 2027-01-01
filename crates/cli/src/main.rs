@@ -90,6 +90,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix projects [--branches] [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
   gentrix project-discover PATH [--review NAME PIN] [--instance BOOT KEEPER]  (direct child checkout markers only)\n\
   gentrix project-import FILE [--review ROW PIN [--locate DIRECTORY]] [--instance BOOT KEEPER]  (local .code-workspace folders only)\n\
+  gentrix project-clone review PROJECT ABSOLUTE_DEST | project-clone apply|inspect REVIEW  (--instance BOOT KEEPER required; pass request JSON on stdin to apply or inspect)\n\
   gentrix files PROJECT_ID [--instance BOOT KEEPER]  (directory request on stdin; {} for root)\n\
   gentrix files-find PROJECT_ID [--instance BOOT KEEPER]  (query and hidden on stdin; file names only)\n\
   gentrix files-check PROJECT_ID [--instance BOOT KEEPER]  (path and version on stdin; metadata only)\n\
@@ -503,6 +504,7 @@ fn run() -> io::Result<()> {
             | "project-review"
             | "project-discover"
             | "project-import"
+            | "project-clone"
             | "project-repair"
             | "project-add"
             | "processes"
@@ -968,6 +970,7 @@ fn run() -> io::Result<()> {
         ("route", args) => config::routes::run(&mut client, args)?,
         ("project-review", [path]) => projects::review(&mut client, path)?,
         ("project-repair", args) if expected.is_some() => projects::repair(&mut client, args)?,
+        ("project-clone", args) if expected.is_some() => checkout::clone::run(&mut client, args)?,
         ("project-discover", [path, options @ ..]) => {
             projects::discover::run(&mut client, path, options)?
         }

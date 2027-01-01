@@ -1402,6 +1402,233 @@ class Projects(LocalDesk):
         (repo / '.git').chmod(0o777)
         self.cli('checkout', root_id, failure='Denied')
 
+    def clone_fixture(self, fmt='sha1'):
+        source = self.root / ('source ' + fmt)
+        source.mkdir()
+        self.git(source, 'init', '-q', '--object-format=' + fmt, '-b', 'topic/local')
+        self.git(source, 'fast-import', '--quiet', data=b'''commit refs/heads/topic/local
+committer A <a@example.invalid> 1000000000 +0000
+data 4
+base
+M 100644 inline note
+data 10
+committed
+
+commit refs/heads/topic/local
+committer A <a@example.invalid> 1000000001 +0000
+data 4
+next
+M 100644 inline .gitattributes
+data 15
+* filter=local
+
+commit refs/heads/other
+committer A <a@example.invalid> 1000000002 +0000
+data 4
+side
+M 100644 inline unrelated
+data 11
+not copied
+
+done
+''')
+        self.git(source, 'reset', '--hard', '-q')
+        return source, self.add(source)
+
+    def clone_plan(self, project, dest, failure=None):
+        owner = self.layout()['instance']
+        raw = self.cli('project-clone', 'review', project, dest, '--instance', owner['boot'], owner['keeper'], failure=failure)
+        if not failure:
+            return json.loads(raw)
+
+    def clone_action(self, plan, verb='apply', failure=None):
+        request = plan['request']
+        owner = request['instance']
+        value = self.cli('project-clone', verb, plan['review'], '--instance', owner['boot'], owner['keeper'],
+                         data=json.dumps(request).encode(), failure=failure)
+        if not failure:
+            return json.loads(value)
+
+    def test_clone_publishes_only_committed_branch_history_without_local_config_or_setup(self):
+        src, project = self.clone_fixture()
+        self.git(src, 'tag', 'unrelated-tag', 'other')
+        unrelated = self.git(src, 'rev-parse', 'other').strip()
+        self.git(src, 'remote', 'add', 'origin', 'https://invalid.example/private.git')
+        (src / 'note').write_text('private staged change')
+        self.git(src, 'add', 'note')
+        (src / 'note').write_text('private local change')
+        (src / '.env').write_text('secret')
+        marker = self.root / 'executed'
+        hook = src / '.git/hooks/post-checkout'
+        hook.write_text('#!/bin/sh\ntouch ' + str(marker) + '\n')
+        hook.chmod(0o700)
+        self.git(src, 'config', 'filter.local.smudge', 'touch ' + str(marker))
+        self.git(src, 'config', 'core.hooksPath', str(hook.parent))
+        self.git(src, 'config', 'core.fsmonitor', str(hook))
+        (self.root / '.gitconfig').write_text(f'[core]\n hooksPath = {hook.parent}\n[filter "local"]\n smudge = touch {marker}\n')
+        self.env.update(GIT_DIR=str(src / '.git'), GIT_TEMPLATE_DIR=str(src / '.git'), GIT_TRACE=str(marker))
+        original = self.layout()
+        dest = self.root / 'separate copy'
+        before = (src / '.git/index').read_bytes()
+        plan = self.clone_plan(project, dest)
+        request = plan['request']
+        self.assertFalse(dest.exists() or os.path.exists(request['stage']))
+        self.assertEqual((request['project'], request['source'], request['root'], request['branch']),
+                         (project, str(src), str(dest), 'refs/heads/topic/local'))
+        self.assertEqual(self.clone_action(plan, 'inspect')['state'], 'missing')
+        result = self.clone_action(plan)
+        self.assertEqual(result['state'], 'published')
+        self.assertEqual(self.clone_action(plan, 'inspect'), result)
+        self.assertFalse(marker.exists())
+        self.assertEqual(before, (src / '.git/index').read_bytes())
+        self.assertEqual((src / 'note').read_text(), 'private local change')
+        self.assertEqual((dest / 'note').read_text(), 'committed\n')
+        self.assertEqual(dest.stat().st_mode & 0o777, 0o700)
+        self.assertFalse((dest / '.env').exists() or (dest / '.git/hooks/post-checkout').exists())
+        self.assertFalse((dest / '.git/objects/info/alternates').exists() or os.path.exists(request['stage']))
+        self.assertNotIn('private.git', (dest / '.git/config').read_text())
+        # The independent verifier must inspect the destination, not the
+        # hostile GIT_DIR supplied to the copy operation.
+        for key in ('GIT_DIR', 'GIT_TRACE', 'GIT_TEMPLATE_DIR'):
+            del self.env[key]
+        self.assertEqual(self.git(dest, 'rev-parse', 'HEAD').strip(), request['commit'])
+        self.assertEqual(self.git(dest, 'rev-list', '--count', 'HEAD').strip(), '2')
+        self.assertEqual(self.git(dest, 'for-each-ref', '--format=%(refname)').splitlines(), ['refs/heads/topic/local'])
+        self.assertNotIn(unrelated, self.git(dest, 'cat-file', '--batch-all-objects', '--batch-check'))
+        self.assertEqual(self.git(dest, 'status', '--porcelain'), '')
+        self.assertEqual(self.git(dest, 'remote'), '')
+        self.assertEqual(self.projects()[0]['id'], project)
+        self.assertEqual(len(self.projects()), 1)
+        review = result['projectReview']
+        self.assertEqual(review, self.review(dest))
+        self.cli('project-add', review['source'], review['review'])
+        self.assertIsNone(self.clone_action(plan, 'inspect')['projectReview'])
+        self.assertEqual(self.layout(), original)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        journal = (self.root / 'state/gentrix-desktop/project-clones').read_bytes()
+        for private in [str(src), str(dest), request['branch'], request['commit']]:
+            self.assertNotIn(private.encode(), journal)
+
+    def test_clone_background_and_lost_reply_preserve_input_and_require_separate_save(self):
+        source, project = self.clone_fixture()
+        extra = self.root / 'twin' / source.name
+        extra.mkdir(parents=True)
+        other = self.add(extra)
+        origin = self.cli('open', '--', '/bin/cat')
+        dest = self.root / 'clone-local'
+        layout = self.layout()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--clone-project', origin, project, other, dest, source],
+               env=env, cwd=self.root, timeout=30, check=True)
+        self.assertEqual(self.layout(), layout)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertEqual((dest / 'note').read_text(), 'committed\n')
+        self.assertEqual({p['root'] for p in self.projects()}, {str(source), str(extra), str(dest)})
+        self.assertFalse(any(self.root.glob('.gentrix-clone-*')))
+
+    def test_clone_rechecks_parent_source_branch_and_destination_before_writing(self):
+        src, project = self.clone_fixture()
+        base = self.root / 'parent'
+        base.mkdir()
+        dest = base / 'copy'
+        for path in ['relative', base / '.hidden', base / 'bad\nname', str(base) + '/../copy', str(dest) + '/']:
+            self.clone_plan(project, path, 'Invalid')
+        self.clone_plan(project, src / 'nested', 'Conflict')
+        self.clone_plan(project, base, 'Conflict')
+        link = self.root / 'linked'
+        link.symlink_to(base)
+        self.clone_plan(project, link / 'copy', 'Denied')
+        plan = self.clone_plan(project, dest)
+        dest.symlink_to('absent')
+        self.clone_action(plan, failure='Conflict')
+        self.assertEqual(os.readlink(dest), 'absent')
+        dest.unlink()
+        changed = json.loads(json.dumps(plan))
+        changed['request']['root'] += '-different'
+        self.clone_action(changed, failure='Stale')
+        base.rename(self.root / 'previous')
+        base.mkdir()
+        self.clone_action(plan, failure='Stale')
+        plan = self.clone_plan(project, dest)
+        self.git(src, 'switch', '-q', '-c', 'same-commit')
+        self.clone_action(plan, failure='Stale')
+        plan = self.clone_plan(project, dest)
+        self.git(src, 'reset', '--hard', 'HEAD^')
+        self.clone_action(plan, failure='Stale')
+        self.git(src, 'switch', '--detach', '-q')
+        self.clone_plan(project, dest, 'Unsupported')
+        plain = self.root / 'plain'
+        plain.mkdir()
+        empty = self.add(plain)
+        self.clone_plan(empty, dest, 'Unsupported')
+        self.git(plain, 'init', '-q', '-b', 'unborn')
+        self.clone_plan(empty, dest, 'Unsupported')
+        self.assertEqual(list(base.iterdir()), [])
+        self.restart(cold=True)
+        self.clone_action(plan, failure='Stale')
+
+    def test_clone_keeps_partial_stages_private_and_never_adopts_failed_or_interrupted_history(self):
+        src, project = self.clone_fixture()
+        (src / '.gitattributes').write_text('* ident\n')
+        self.git(src, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-am', 'ident')
+        dest = self.root / 'cannot-expand'
+        plan = self.clone_plan(project, dest)
+        self.clone_action(plan, failure='Unsupported')
+        self.assertFalse(dest.exists())
+        self.assertEqual(os.stat(plan['request']['stage']).st_mode & 0o777, 0o700)
+        self.assertEqual(self.clone_action(plan, 'inspect')['state'], 'failed')
+        self.git(src, 'reset', '--hard', 'HEAD^')
+        # A shallow source cannot supply the whole committed ancestry.
+        (src / '.git/shallow').write_text(self.git(src, 'rev-parse', 'HEAD') + '\n')
+        plan = self.clone_plan(project, dest)
+        self.clone_action(plan, failure='Denied')
+        self.assertFalse(dest.exists())
+        self.assertEqual(self.clone_action(plan, 'inspect')['state'], 'failed')
+        self.assertEqual([p['id'] for p in self.projects()], [project])
+
+    def test_clone_receipt_replay_and_lost_ack_never_overwrite_or_recreate(self):
+        src, project = self.clone_fixture('sha256')
+        linked = self.root / 'linked'
+        self.git(src, 'worktree', 'add', '-q', '-b', 'linked-branch', linked)
+        ident = self.add(linked)
+        dest = self.root / 'result'
+        plan = self.clone_plan(ident, dest)
+        request = plan['request']
+        self.assertEqual(len(request['commit']), 64)
+        self.assertEqual(request['branch'], 'refs/heads/linked-branch')
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda _: self.clone_action(plan)['state'], range(2)))
+        self.assertIn('published', outcomes)
+        self.assertTrue(set(outcomes) <= {'unknown', 'published'})
+        self.assertEqual(self.git(dest, 'rev-parse', '--show-object-format').strip(), 'sha256')
+        self.assertEqual(self.git(dest, 'branch', '--show-current').strip(), 'linked-branch')
+        (dest / 'my work').write_text('keep')
+        self.restart()
+        receipt = self.clone_action(plan, 'inspect')
+        self.assertEqual(receipt['state'], 'published')
+        self.assertEqual(self.clone_action(plan), receipt)
+        self.assertEqual((dest / 'my work').read_text(), 'keep')
+        dest.rename(self.root / 'kept')
+        self.assertEqual(self.clone_action(plan)['state'], 'changed')
+        self.assertFalse(dest.exists())
+        dest.mkdir()
+        self.assertIsNone(self.clone_action(plan, 'inspect')['projectReview'])
+        self.assertEqual(list(dest.iterdir()), [])
+        other = self.root / 'other'
+        blocked = self.clone_plan(project, other)
+        stage = blocked['request']['stage']
+        os.mkdir(stage)
+        with open(stage + '/owned', 'w') as f:
+            f.write('do not delete')
+        self.clone_action(blocked, failure='Conflict')
+        self.assertEqual(os.listdir(stage), ['owned'])
+        os.rename(stage, stage + '.moved')
+        self.assertEqual(self.clone_action(blocked)['state'], 'failed')
+        self.assertFalse(other.exists() or os.path.exists(stage))
+
     def test_workspace_preview_discloses_locations_not_settings_and_never_runs_setup(self):
         original = self.layout()
         base, other = self.root / 'teams', self.root / 'outside'

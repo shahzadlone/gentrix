@@ -21588,6 +21588,108 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
     }
 
+    void cloneProject()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1270, 725);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *projects = desk->findChild<QPushButton *>("projects");
+        QTRY_VERIFY(projects->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QWidget *dialog = nullptr;
+        QTreeWidget *list = nullptr;
+        const auto open = [&] {
+            projects->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "projectsDialog");
+            dialog = modal();
+            list = dialog->findChild<QTreeWidget *>("projectList");
+            QTRY_COMPARE(list->topLevelItemCount(), 2);
+            dialog->findChild<QPushButton *>("projectAdd")->click();
+            auto *copy = dialog->findChild<QPushButton *>("projectClone");
+            QVERIFY(copy && copy->isVisible());
+            copy->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "localClone");
+        };
+        open();
+        if (QTest::currentTestFailed()) return;
+        auto *job = modal();
+        auto *source = job->findChild<QComboBox *>("cloneSource");
+        auto *path = job->findChild<QLineEdit *>("cloneDestination");
+        auto *review = job->findChild<QPushButton *>("cloneReview");
+        auto *apply = job->findChild<QPushButton *>("cloneApply");
+        auto *background = job->findChild<QPushButton *>("cloneBackground");
+        auto *inspect = job->findChild<QPushButton *>("cloneInspect");
+        auto *offer = job->findChild<QPushButton *>("cloneOffer");
+        auto *state = job->findChild<QLabel *>("cloneState");
+        auto *details = job->findChild<QPlainTextEdit *>("cloneDetails");
+        QCOMPARE(source->count(), 2);
+        QVERIFY(!apply->isEnabled() && !review->isEnabled());
+        source->setCurrentIndex(source->findData(panes[2]));
+        path->setText(panes[4]);
+        review->click();
+        source->setCurrentIndex(source->findData(panes[3]));
+        source->setCurrentIndex(source->findData(panes[2]));
+        QTRY_VERIFY(!holdClient(qApp, "project-clone"));
+        QVERIFY(!apply->isEnabled() && details->toPlainText().isEmpty());
+        review->click();
+        QTRY_VERIFY(apply->isEnabled());
+        apply->setFocus();
+        QTest::keyPress(apply, Qt::Key_Return);
+        path->setText(panes[4] + "-changed");
+        path->setText(panes[4]);
+        QTest::keyRelease(apply, Qt::Key_Return);
+        QVERIFY(!apply->isEnabled() && !holdClient(qApp, "project-clone"));
+        review->click();
+        QTRY_VERIFY(apply->isEnabled());
+        QVERIFY(details->toPlainText().contains(panes[5]) && details->toPlainText().contains("refs/heads/topic/local"));
+        QVERIFY(!QFileInfo::exists(panes[4]));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(job->grab().save(capture + ".clone.png", "PNG"));
+        QTest::keyClick(apply, Qt::Key_Space);
+        auto *request = holdClient(qApp, "project-clone");
+        QVERIFY(request && request->arguments().value(1) == "apply");
+        request->closeReadChannel(QProcess::StandardOutput);
+        QVERIFY(!apply->isEnabled() && !offer->isEnabled() && background->isEnabled());
+        background->click();
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-ke");
+        QTRY_VERIFY_WITH_TIMEOUT(inspect->isEnabled() && state->text().contains("unknown"), 10000);
+        QVERIFY(!apply->isEnabled() && !offer->isEnabled() && !modal() && origin->hasFocus());
+        QVERIFY(QFileInfo::exists(panes[4] + "/note"));
+        open();
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(modal(), job);
+        QVERIFY(!apply->isEnabled() && inspect->isEnabled() && !offer->isEnabled());
+        inspect->click();
+        request = holdClient(qApp, "project-clone");
+        QVERIFY(request && request->arguments().value(1) == "inspect");
+        QTRY_VERIFY(offer->isEnabled());
+        QVERIFY(!apply->isEnabled());
+        offer->click();
+        QTRY_COMPARE(modal(), dialog);
+        auto *save = dialog->findChild<QPushButton *>("projectSave");
+        QVERIFY(save->isEnabled());
+        QCOMPARE(dialog->findChild<QLineEdit *>("projectPath")->text(), panes[4]);
+        QCOMPARE(list->topLevelItemCount(), 2);
+        save->click();
+        QTRY_COMPARE(list->topLevelItemCount(), 3);
+        QCOMPARE(list->currentItem()->text(1), panes[4]);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "pt");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void importWorkspace()
     {
         auto desk = makeDesk({}, false);
@@ -25985,6 +26087,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "registeredWorktrees"});
     if (test.panes.size() == 5 && test.panes.first() == "--repair-project")
         return QTest::qExec(&test, QStringList{app.applicationName(), "repairProject"});
+    if (test.panes.size() == 6 && test.panes.first() == "--clone-project")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "cloneProject"});
     if (test.panes.size() == 4 && test.panes.first() == "--workspace-import")
         return QTest::qExec(&test, QStringList{app.applicationName(), "importWorkspace"});
     if (test.panes.size() == 3 && test.panes.first() == "--discover-projects")
