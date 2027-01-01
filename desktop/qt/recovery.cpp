@@ -3,6 +3,7 @@
 #include "fetch.h"
 #include "visible_choice.h"
 #include "managed_budget.h"
+#include "method_scope.h"
 #include "palette.h"
 #include "recovery.h"
 #include "rearrange.h"
@@ -721,6 +722,25 @@ public:
         check->setObjectName("checkRecoveryCopy");
         check->setToolTip("Check one encrypted copy for this exact run with the original keyring. No text opened or restored.");
         observation("recoveryCopyStatus", "Separate text copy · Not checked in this window.", check, checkSavedCopy);
+        auto *lookups = new QHBoxLayout;
+        lookupNote->setTextFormat(Qt::PlainText);
+        lookupNote->setWordWrap(true);
+        lookups->addWidget(lookupNote, 1);
+        const auto lookup = [this, lookups](QPushButton *button, const QString &name, const QString &method, const QString &label) {
+            button->setObjectName(name);
+            button->setAutoDefault(false);
+            button->setToolTip("Copy an exact gentrix observe request, not the saved " + label + ". Running it reveals private metadata.");
+            lookups->addWidget(button);
+            activation.bind(button, [this, method, label] {
+                const auto read = requests[method].toObject();
+                QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(read).toJson(QJsonDocument::Compact)));
+                lookupNote->setText("Copied " + label + " lookup · Not run.");
+                announce(lookupNote, lookupNote->text());
+            });
+        };
+        lookup(copyHistory, "copyHistoryLookup", "gents.link", "history");
+        lookup(copyFolder, "copyFolderLookup", "layout.folder", "folder");
+        box->addLayout(lookups);
         auto *caution = new QLabel("This checks the local launch, not commands run inside the terminal. Verify any external result with its issuer before repeating work.");
         caution->setWordWrap(true);
         box->addWidget(caution);
@@ -763,6 +783,9 @@ private:
     void read()
     {
         refresh->setEnabled(false);
+        requests = {};
+        for (auto *button : {copyHistory, copyFolder}) button->hide();
+        lookupNote->hide();
         details->setPlainText("Checking this saved task and its local launch receipt…");
         history->setEnabled(false);
         folder->setEnabled(false);
@@ -808,6 +831,16 @@ private:
             auto inspectable = [](const QString &state) { return state.isEmpty() || state == "recorded"; };
             history->setEnabled(inspectable(native));
             folder->setEnabled(inspectable(location));
+            requests = data["requests"].toObject();
+            const auto canCopy = [this](const QString &method) {
+                return exactReference(requests[method].toObject(), method, instance, key["task"].toString(), key["target"].toObject());
+            };
+            const bool linked = native == "recorded" && canCopy("gents.link");
+            const bool savedFolder = location == "recorded" && canCopy("layout.folder");
+            copyHistory->setVisible(linked);
+            copyFolder->setVisible(savedFolder);
+            lookupNote->setText("gentrix observe · Copies IDs only. Results are private.");
+            lookupNote->setVisible(linked || savedFolder);
             text += "\n\nConversation · ";
             if (native == "recorded")
                 text += "Gents request saved · Availability not checked by this lookup.\nRead only. Idle startup and fresh approval prompts are not verified.";
@@ -847,8 +880,10 @@ private:
     const bool fallback, earlier;
     const QJsonObject key, later, observed, loss;
     ButtonActivation activation{this};
-    QJsonObject checked;
+    QJsonObject checked, requests;
     QString root;
+    QLabel *lookupNote = new QLabel;
+    QPushButton *copyHistory = new QPushButton("Copy history lookup"), *copyFolder = new QPushButton("Copy folder lookup");
     QPushButton *history = new QPushButton("Linked history…"), *folder = new QPushButton("Recovery folder…");
     QPushButton *file = new QPushButton("Check one file…");
     QPlainTextEdit *details = new QPlainTextEdit;

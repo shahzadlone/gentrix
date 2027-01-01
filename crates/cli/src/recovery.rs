@@ -222,8 +222,9 @@ pub(super) fn evidence(client: &mut Client, args: &[String]) -> io::Result<()> {
             root = Some(project.root);
         }
     }
+    let requests = describe::observe::references(client, &record);
     print_private(
-        &json!({"instance":client.instance(), "evidence":record, "rootState":root_state, "root":root}),
+        &json!({"instance":client.instance(), "evidence":record, "rootState":root_state, "root":root, "requests":requests}),
     )
 }
 

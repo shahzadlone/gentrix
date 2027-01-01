@@ -92,7 +92,9 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
     if (id == "projects")
         return {"Local catalog · Launch destination: " + space, {"project.inspect"}, none, close, "project.inspect"};
     if (id == "map")
-        return {"Local Session Map · No bookmark chosen", {"tab.inspect"}, none, "Close the preview. A successful jump has window navigation history."};
+        return {"Session Map on this device · No bookmark chosen", {"tab.inspect", "task.resolve", "gents.read", "gents.updates", "gents.request_check"},
+                "No shared event. Opening reads the local library, not a provider. Import and bookmark changes use a reviewed library revision, not a keeper operation. Focus verifies an existing terminal without requesting control. Gents checks metadata; reading text is separate.",
+                "Cancel before saving. Import adds entries without changing the source. Forget removes a private bookmark, not the entry. Back returns after a terminal jump."};
     if (id == "parked")
         return {"Held tabs across local spaces", {"tab.inspect"}, none, close};
     if (id == "refresh")
@@ -235,7 +237,8 @@ public:
         activation.bind(refresh, [this] { load(); });
         activation.bind(copy, [this] {
             QApplication::clipboard()->setText(example);
-            status->setText("Read or preview command copied, not run. It includes private identifiers.");
+            status->setText(id == "map" && !this->setting ? "Local library command copied, not run. Output can include private names and IDs." :
+                            "Read or preview command copied, not run. It includes private identifiers.");
         });
         open();
         details->setFocus();
@@ -267,7 +270,11 @@ private:
             const auto methods = info["methods"].toArray();
             const auto route = effect(id, setting, scope, inactive);
             QString text = "Target: " + route.target + "\n\nEvent: " + route.event + "\nUndo: " + route.undo;
-            if (!route.example.isEmpty()) {
+            if (id == "map" && !setting) {
+                example = "gentrix map list";
+                text += "\n\nRead only · Local entries and bookmark types. No private destinations or availability check.\n" + example;
+                copy->setEnabled(true);
+            } else if (!route.example.isEmpty()) {
                 const auto sample = data["examples"].toObject()[route.example].toObject();
                 auto boundary = sample["boundary"].toString();
                 if (route.example == "pane.split") {

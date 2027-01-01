@@ -9400,6 +9400,36 @@ private slots:
         QVERIFY(!metadata.contains(panes[3]) && !metadata.contains("private-message") && !metadata.contains("newer"));
         QVERIFY(card->findChild<QPushButton *>("inspectRecoveryFolder")->isEnabled());
         const auto evidenceCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto *copyHistory = card->findChild<QPushButton *>("copyHistoryLookup");
+        auto *copyFolder = card->findChild<QPushButton *>("copyFolderLookup");
+        auto *again = card->findChild<QPushButton *>("refreshEvidence");
+        QVERIFY(copyHistory->isVisible() && copyFolder->isVisible());
+        QApplication::clipboard()->setText("original");
+        QTest::mousePress(copyHistory, Qt::LeftButton);
+        again->click();
+        QVERIFY(!copyHistory->isVisible() && !copyFolder->isVisible());
+        QTRY_VERIFY(again->isEnabled());
+        QTest::mouseRelease(copyHistory, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "original");
+        for (auto *button : {copyHistory, copyFolder}) {
+            QTest::keyClick(button, Qt::Key_Space);
+            const auto payload = QApplication::clipboard()->text().toUtf8();
+            const auto lookup = QJsonDocument::fromJson(payload).object();
+            QCOMPARE(lookup["capability"].toString(), button == copyHistory ? "gents.link" : "layout.folder");
+            const auto record = lookup["scope"].toObject()["reference"].toObject();
+            QCOMPARE(record["task"].toString(), panes[2]);
+            QVERIFY(record["instance"].toObject() != record["target"].toObject()["instance"].toObject());
+            QVERIFY(!payload.contains(panes[3].toUtf8()) && !payload.contains("original") && !payload.contains("path"));
+            QProcess reader;
+            reader.start(QCoreApplication::applicationDirPath() + "/gentrix", {"observe"});
+            reader.write(payload);
+            reader.closeWriteChannel();
+            QVERIFY(reader.waitForFinished(4000) && !reader.exitCode());
+            const auto saved = QJsonDocument::fromJson(reader.readAllStandardOutput()).object();
+            QCOMPARE(saved["target"], record["target"]);
+            if (button == copyHistory) QCOMPARE(saved["entry"].toObject()["requestId"].toString(), panes[3]);
+            else QVERIFY(saved["entry"].toObject()["path"].toString().startsWith('/'));
+        }
         if (!evidenceCapture.isEmpty() && !online) QVERIFY(card->grab().save(evidenceCapture + ".offline-references.png", "PNG"));
         coverConfirmation(card, card->findChild<QPushButton *>("linkedHistory"));
         QCOMPARE(modal(), card);
@@ -9670,6 +9700,17 @@ private slots:
             close();
         }
         QCOMPARE(QApplication::clipboard()->text(), "original");
+        field->setText("import map");
+        QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0).startsWith("Import map"));
+        QTest::keyClick(field, Qt::Key_F1);
+        inspect("Session Map on this device");
+        QVERIFY(copy->isEnabled() && details->toPlainText().contains("gents.request_check · Check one exact physical request"));
+        QVERIFY(details->toPlainText().contains("No shared event") && !holdClient(qApp, "map") && !holdClient(qApp, "gents"));
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), "gentrix map list");
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".explain-map.png", "PNG"));
+        close();
         field->setText("attention.next");
         QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == "Oldest active question");
         QTest::keyClick(field, Qt::Key_F1);
@@ -10380,6 +10421,20 @@ private slots:
         query->setText("layout.folder");
         QTRY_VERIFY(refresh->isEnabled());
         QVERIFY(copy->isEnabled() && details->toPlainText().contains("gentrix recovery-folder show task:"));
+        for (const auto &method : {QString("layout.folder"), QString("gents.link")}) {
+            query->setText(method);
+            QVERIFY(request->isEnabled() && scopeNote->text().contains("Saved reference"));
+            request->click();
+            const auto read = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
+            QCOMPARE(read["capability"].toString(), method);
+            const auto ref = read["scope"].toObject()["reference"].toObject();
+            QCOMPARE(ref["target"].toObject()["pane"].toString(), panes[1]);
+            QCOMPARE(ref["instance"], ref["target"].toObject()["instance"]);
+            QVERIFY(!read.contains("entry") && !ref.contains("path"));
+            if (method == "gents.link" && !capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".methods-link.png", "PNG"));
+        }
+        query->setText("gents.link_check");
+        QVERIFY(!request->isEnabled());
         query->setText("terminal.input");
         QVERIFY(!copy->isEnabled() && scope->isEnabled() && !request->isEnabled());
         QVERIFY(details->toPlainText().contains("no undo"));
@@ -29469,6 +29524,8 @@ private slots:
             QTRY_VERIFY(modal()->findChild<QPushButton *>("inspectRecoveryFolder")->isEnabled());
             QVERIFY(!modal()->findChild<QPushButton *>("linkedHistory")->isEnabled());
             QVERIFY(modal()->findChild<QPlainTextEdit *>("recoveryEvidence")->toPlainText().contains("No Gents reference saved"));
+            QVERIFY(!modal()->findChild<QPushButton *>("copyHistoryLookup")->isVisible());
+            QVERIFY(modal()->findChild<QPushButton *>("copyFolderLookup")->isVisible());
             auto *card = modal();
             coverConfirmation(card, card->findChild<QPushButton *>("inspectRecoveryFolder"));
             QCOMPARE(modal(), card);

@@ -9,6 +9,16 @@ struct DeskCommand;
 void discoverMethods(QWidget *parent, const QJsonObject &instance, const Ticket &ticket,
                      std::function<void(QJsonObject)> done);
 
+// Saved references may point into an earlier keeper. Only the lookup is
+// current; never copy a method or extra fields from an unrelated example.
+inline bool exactReference(const QJsonObject &read, const QString &name, const QJsonObject &instance,
+                           const QString &task, const QJsonObject &target)
+{
+    if ((name != "layout.folder" && name != "gents.link") || task.isEmpty()) return false;
+    const QJsonObject pin{{"instance", instance}, {"task", task}, {"target", target}};
+    return read == QJsonObject{{"version", 1}, {"capability", name}, {"scope", QJsonObject{{"reference", pin}}}};
+}
+
 struct ActionScope {
     QJsonObject instance;
     QString layoutRevision;

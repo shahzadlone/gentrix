@@ -481,6 +481,7 @@ private:
             const auto pin = proposal["scope"].toObject();
             const auto task = pin["task"].toObject(), space = pin["space"].toObject();
             const bool local = pin["host"] == instance;
+            const bool saved = name == "layout.folder" || name == "gents.link";
             const auto tab = pin["tab"].toObject();
             const auto preview = proposal["preview"].toObject();
             const bool original = !ticket.tab.isEmpty() && tab["id"] == ticket.tab && tab["instance"] == instance &&
@@ -489,10 +490,12 @@ private:
             const bool placed = !ticket.space.isEmpty() && space["id"] == ticket.space && space["instance"] == instance &&
                                 space["layoutRevision"] == scope["layoutRevision"];
             if (!method["blocked"].toBool() && proposal["version"] == 1 && proposal["capability"] == name &&
-                pin.size() == 1 && (local || focused || placed || original)) {
+                pin.size() == 1 && (saved ? exactReference(proposal, name, instance, ticket.task, ticket.target)
+                                          : local || focused || placed || original)) {
                 read = proposal;
                 request->setEnabled(true);
-                const auto destination = local ? "Whole host" : focused ? "Exact task" : original ? "Original tab · Does not follow a pane move" : "Space at this revision";
+                const auto destination = saved ? "Saved reference · No live check" : local ? "Whole host" : focused ? "Exact task" :
+                    original ? "Original tab · Does not follow a pane move" : "Space at this revision";
                 scopeHint = preview.isEmpty() ? QString("JSON request · gentrix observe · ") + destination :
                     "Preview only · gentrix observe · Original tab at revision " + ticket.revision;
                 status->setText(scopeHint);

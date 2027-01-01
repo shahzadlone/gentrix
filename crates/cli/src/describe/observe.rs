@@ -35,6 +35,13 @@ enum Pin {
         id: TaskId,
         target: Target,
     },
+    // The saved target can predate the observer's keeper. This is not a
+    // current task address, nor permission to check the folder or provider.
+    Reference {
+        instance: Instance,
+        task: TaskId,
+        target: Target,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -199,6 +206,19 @@ const SPACE: &[Route] = &[Route(
     "--explain",
     "Only this space at this layout revision. Counts open, parked and ended tabs, not jobs. No names or member IDs.",
 )];
+const FOLDER: Route = Route(
+    "layout.folder",
+    "recovery-folder",
+    "show",
+    "Shows the private saved path and checkout identity. No filesystem check or launch.",
+);
+const LINK: Route = Route(
+    "gents.link",
+    "gents",
+    "linked",
+    "Shows the private saved session and request IDs. Does not contact Gents or read messages.",
+);
+const REFERENCE: &[Route] = &[FOLDER, LINK];
 const TASK: &[Route] = &[
     Route(
         "task.resolve",
@@ -267,6 +287,7 @@ impl Pin {
         match self {
             Self::Host(instance)
             | Self::Operation { instance, .. }
+            | Self::Reference { instance, .. }
             | Self::Space { instance, .. }
             | Self::Tab { instance, .. } => instance,
             Self::Task { target, .. } => target.instance,
@@ -280,6 +301,7 @@ impl Pin {
             Self::Tab { .. } => TAB,
             Self::Space { .. } => SPACE,
             Self::Task { .. } => TASK,
+            Self::Reference { .. } => REFERENCE,
         };
         routes.iter().find(|route| route.0 == method)
     }
@@ -298,7 +320,10 @@ impl Pin {
         if !route.2.is_empty() {
             args.push(route.2.to_owned());
         }
-        if let Self::Task { target, .. } = self {
+        if let Self::Reference { task, .. } = self {
+            args.push(format!("task:{task}"));
+        }
+        if let Self::Task { target, .. } | Self::Reference { target, .. } = self {
             args.extend(["--target".into(), serde_json::to_string(&target).unwrap()]);
         } else {
             if let Self::Space {
@@ -325,23 +350,54 @@ impl Pin {
 }
 
 fn command(scope: Pin, mut args: Vec<String>) -> String {
-    if let Pin::Task { .. } = scope {
+    if matches!(scope, Pin::Task { .. } | Pin::Reference { .. }) {
         // Only the canonical, typed Target JSON needs shell quoting.
         let target = args.last_mut().unwrap();
         *target = format!("'{target}'");
     }
+    if let Pin::Reference { instance, .. } = scope {
+        args.extend([
+            "--instance".into(),
+            instance.boot.to_string(),
+            instance.keeper.to_string(),
+        ]);
+    }
     format!("gentrix {}", args.join(" "))
 }
 
-pub(crate) fn receipt(instance: Instance, id: OperationId) -> Request<'static> {
+fn read_request(scope: Pin, route: &Route) -> Request<'static> {
     Request {
         version: VERSION,
-        capability: RECEIPT.0,
-        scope: Pin::Operation { instance, id },
+        capability: route.0,
+        scope,
         page: None,
         wait: None,
         preview: None,
     }
+}
+
+pub(crate) fn receipt(instance: Instance, id: OperationId) -> Request<'static> {
+    read_request(Pin::Operation { instance, id }, &RECEIPT)
+}
+
+pub(crate) fn references(
+    client: &Client,
+    record: &InterruptedEvidence,
+) -> BTreeMap<&'static str, Request<'static>> {
+    let mut reads = BTreeMap::new();
+    if let Some(saved) = &record.references {
+        let scope = Pin::Reference {
+            instance: client.instance(),
+            task: record.key.task,
+            target: record.key.target,
+        };
+        for (route, state) in [(&FOLDER, saved.folder), (&LINK, saved.gents)] {
+            if state == ReferenceState::Recorded && client.supports(route.0) {
+                reads.insert(route.0, read_request(scope, route));
+            }
+        }
+    }
+    reads
 }
 
 pub(super) fn example(method: &str, info: &Description, context: &Scope) -> Option<Example> {
@@ -369,6 +425,11 @@ pub(super) fn example(method: &str, info: &Description, context: &Scope) -> Opti
                 id: s.tab,
             }
         }
+        Scope::Task(s) if REFERENCE.iter().any(|route| route.0 == method) => Pin::Reference {
+            instance,
+            task: s.task,
+            target: s.target,
+        },
         Scope::Task(s) => Pin::Task {
             id: s.task,
             target: s.target,
@@ -400,14 +461,7 @@ pub(super) fn example(method: &str, info: &Description, context: &Scope) -> Opti
     Some(Example {
         command: command(scope, scope.args(route)),
         boundary: route.3,
-        request: Some(Request {
-            version: VERSION,
-            capability: route.0,
-            scope,
-            page: None,
-            wait: None,
-            preview: None,
-        }),
+        request: Some(read_request(scope, route)),
     })
 }
 
@@ -554,6 +608,8 @@ pub(super) fn schema(info: &Description) -> Value {
     );
     let mut choices = Vec::new();
     let task = record(json!({"task":record(json!({"id":id,"target":target}))}));
+    let reference =
+        record(json!({"reference":record(json!({"instance":instance,"task":id,"target":target}))}));
     let tab = record(json!({"tab":record(json!({"instance":instance,"id":id}))}));
     wait::schemas(info, &task, &tab, &mut choices);
     let space = record(
@@ -569,6 +625,7 @@ pub(super) fn schema(info: &Description) -> Value {
         (tab, TAB),
         (space, SPACE),
         (task, TASK),
+        (reference, REFERENCE),
     ] {
         let methods: Vec<_> = routes
             .iter()

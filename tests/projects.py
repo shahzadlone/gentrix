@@ -2284,6 +2284,7 @@ done
         expected = dict(key=pin, project=project, launchOperation=OP, placement='open',
                         fallback=False, savedUnixMs=checkpoint['savedUnixMs'])
         self.assertEqual(data['evidence'], dict(expected, references=dict(gents='missing', folder='missing')))
+        self.assertEqual(data['requests'], {})
         self.assertEqual((data['root'], data['rootState']), (str(root), 'available'))
         observer = Events.connect(self, ['layout.interrupted'])
         self.assertEqual(observer(interrupted=pin), {'interrupted': expected})

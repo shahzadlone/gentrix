@@ -169,6 +169,11 @@ class Gents(runtime.LocalDesk):
             self.assertNotIn(reference['entry']['requestId'], samples[name]['command'])
             self.assertNotIn(folder['request']['entry']['path'], samples[name]['command'])
             self.assertEqual(json.loads(self.cli(*command)), expected)
+            read = samples[name]['request']
+            self.assertEqual(json.loads(self.cli('observe', data=json.dumps(read).encode())), expected)
+            original = read['scope']['reference']
+            stale = dict(read, scope=dict(reference=dict(original, target=dict(location['target'], occupant='2'))))
+            self.cli('observe', data=json.dumps(stale).encode(), failure='Stale')
             command[command.index('--target') + 1] = json.dumps(dict(location['target'], occupant='2'))
             self.cli(*command, failure='Stale')
         self.query('utils', 'debug', 'request', 'submit', '--content', 'never-substitute-a-newer-request',
@@ -204,6 +209,16 @@ class Gents(runtime.LocalDesk):
         runtime.stop(self.server)
         cold('offline')
         owner = json.loads(self.cli('tabs'))['layout']['instance']
+        serial = json.loads(self.cli('desk'))['interrupted']['serial']
+        card = json.loads(self.cli('recovery-evidence', 'task:' + location['task'], serial, '--target', json.dumps(location['target']),
+                                   '--instance', owner['boot'], owner['keeper']))
+        for method, expected in [('gents.link', reference), ('layout.folder', folder['request'])]:
+            live = samples[method]['request']
+            self.cli('observe', data=json.dumps(live).encode(), failure='Stale')
+            lookup = card['requests'][method]
+            self.assertEqual(lookup, dict(live, scope=dict(reference=dict(live['scope']['reference'], instance=owner))))
+            self.assertEqual(json.loads(self.cli('observe', data=json.dumps(lookup).encode())), expected)
+        self.assertEqual([self.cli(c) for c in ('saved', 'pending', 'journal')], before)
         show[-2:] = [owner['boot'], owner['keeper']]
         self.cli('gents', 'runtime', *show[-3:], failure='RuntimeUnavailable')
         self.cli(*show, failure='RuntimeUnavailable')
@@ -483,8 +498,10 @@ class Gents(runtime.LocalDesk):
             self.assertNotIn(secret, str(live))
         for location, expected in [(a, plan['request']), (b, second['request'])]:
             task, *target = address(location)
-            facts = json.loads(self.cli('recovery-evidence', task, checkpoint['serial'], '--earlier', *target, *guard))['evidence']
-            self.assertEqual(facts['references']['gents'], 'recorded')
+            card = json.loads(self.cli('recovery-evidence', task, checkpoint['serial'], '--earlier', *target, *guard))
+            self.assertEqual(card['evidence']['references']['gents'], 'recorded')
+            self.assertEqual(json.loads(self.cli('observe', data=json.dumps(card['requests']['gents.link']).encode())), expected)
+            self.assertEqual('layout.folder' in card['requests'], location == a)
             self.assertEqual(linked(location), expected)
         self.assertEqual(json.loads(self.cli('list')), [])
         self.assertEqual(self.cli('journal'), after_edits)

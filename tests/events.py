@@ -257,7 +257,9 @@ class Events(LocalDesk):
                 continue  # revision-bound reviews are exercised with split tabs below
             if 'wait' not in props or props['wait']['properties']['until']['const'] in ('exit', 'drain'):
                 advertised.setdefault(kind, set()).update(props['capability']['enum'])
-        self.assertEqual(set(advertised), {'host', 'space', 'task', 'tab', 'operation'})
+        self.assertEqual(set(advertised), {'host', 'space', 'task', 'tab', 'operation', 'reference'})
+        self.assertEqual(advertised['reference'], {'layout.folder', 'gents.link'})
+        references = {}
         requests = {}
         for kind, selection in [('host', []), ('space', ['space:' + address['space']]),
                                 ('operation', ['operation:' + OP]),
@@ -271,6 +273,14 @@ class Events(LocalDesk):
                 self.assertEqual((request['version'], request['capability']), (1, name))
                 scope, = request['scope']
                 self.assertNotIn(name, {'terminal.input', 'run.open', 'run.stop', 'tab.end', 'tab.edit', 'pane.transfer', 'pane.arrange'})
+                if scope == 'reference':
+                    self.assertEqual(kind, 'task')
+                    pin = dict(instance=owner, task=address['task'], target=address['target'])
+                    self.assertEqual(request, dict(version=1, capability=name, scope=dict(reference=pin)))
+                    self.assertEqual(json.loads(self.cli('observe', data=json.dumps(request).encode(), failure='Missing')),
+                                     {'refused': 'missing'})
+                    references[name] = request
+                    continue
                 self.assertFalse(name.startswith('gents.'))
                 if 'preview' in request:
                     self.assertEqual(scope, 'tab')
@@ -299,6 +309,14 @@ class Events(LocalDesk):
                     self.assertIn('sample', result)
             self.assertEqual(set(issued), advertised[kind])
             requests[kind] = issued
+        self.assertEqual(set(references), advertised['reference'])
+        lookup = references['gents.link']
+        for method in ['gents.message', 'gents.inbox', 'gents.link_check', 'gents.request_check', 'task.resolve', 'pane.history']:
+            self.cli('observe', data=json.dumps(dict(lookup, capability=method)).encode(), failure='Unsupported')
+        for method in references:
+            self.cli('observe', data=json.dumps(dict(requests['task']['task.resolve'], capability=method)).encode(), failure='Unsupported')
+        self.cli('observe', data=json.dumps(dict(lookup, page=dict(after=snapshot['resume'], waitMs=0))).encode(), failure='Invalid')
+        self.cli('observe', data=json.dumps(dict(lookup, scope=dict(reference=dict(task=address['task'], target=address['target'])))).encode(), failure='Invalid')
         self.assertEqual(self.status(pane), before)
         self.assertEqual(self.events('--after', snapshot['resume'])['events'], [])
         self.assertEqual(self.cli('journal'), journal)
@@ -320,6 +338,9 @@ class Events(LocalDesk):
         restricted = json.loads(self.cli('describe', '--schema', 'observe'))
         self.assertNotIn('project.inspect', json.dumps(restricted))
         self.assertNotIn('operation.receipt', json.dumps(restricted))
+        for method, read in references.items():
+            self.assertNotIn(method, json.dumps(restricted))
+            self.cli('observe', data=json.dumps(read).encode(), failure='StorageBlocked')
         self.cli('observe', data=json.dumps(requests['operation']['operation.receipt']).encode(), failure='StorageBlocked')
         self.assertEqual(json.loads(self.cli('observe', data=json.dumps(requests['host']['storage.stage']).encode())),
                          {'storage': {'fault': 'access', 'stage': 'request'}})
