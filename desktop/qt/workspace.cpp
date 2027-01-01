@@ -1862,6 +1862,7 @@ public:
         box->setContentsMargins(inset, inset, inset, inset);
         box->setSpacing(8);
         box->addStretch();
+        box->addWidget(fold, 0, Qt::AlignCenter);
         title->setObjectName("launcherTitle");
         hint->setObjectName("launcherHint");
         for (auto *label : {title, hint}) {
@@ -1893,17 +1894,22 @@ public:
         )");
     }
 
-    void saved(const QJsonObject &checkpoint, std::function<void(QJsonObject)> inspect)
+    void saved(const QJsonObject &checkpoint, bool folded, std::function<void(QJsonObject)> inspect)
     {
+        fold->setVisible(!checkpoint.isEmpty());
         if (!checkpoint.isEmpty() && !cold) {
             cold = coldLayout(panel, checkpoint, [](const QJsonObject &tab) {
                 return Page::regions(tab, nullptr, QRectF(0, 0, 1, 1), {}, {});
             }, std::move(inspect));
-            box->insertWidget(1, cold);
+            box->insertWidget(2, cold);
         }
         if (cold) {
-            cold->setVisible(!checkpoint.isEmpty());
-            panel->setMaximumWidth(checkpoint.isEmpty() ? panelWidth : 660);
+            // Keep the selected saved tab (including no selection) in place.
+            const bool expanded = !folded && !checkpoint.isEmpty();
+            cold->setVisible(expanded);
+            panel->setMaximumWidth(expanded ? 660 : panelWidth);
+            fold->setText(folded ? "Show saved layout" : "Dismiss layout notice");
+            fold->setAccessibleName(fold->text());
         }
     }
 
@@ -1928,6 +1934,7 @@ public:
     }
 
     ButtonActivation activation;
+    QPushButton *fold = action("launcherSaved", "Dismiss layout notice", "Show or hide the saved layout in this window only. Nothing is deleted or restarted.");
     QPushButton *repair = action("launcherSettings", "Open Settings…", "Review the profile and workspace defaults");
     QPushButton *shell = action("launcherShell", "Plain shell at Home", "Start a new Host shell in your home directory in this space");
     QPushButton *folder = action("launcherFolder", "Choose folder…", "Review a directory for a new Host shell in this space");
@@ -1987,6 +1994,14 @@ public:
         notice->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         auto *status = new QHBoxLayout;
         status->addWidget(notice, 1);
+        // Dismissing a checkpoint must never hide an unrelated warning or
+        // an outstanding operation ID in the workspace status.
+        coldNotice->setObjectName("coldNotice");
+        coldNotice->setTextFormat(Qt::PlainText);
+        coldNotice->setWordWrap(true);
+        coldNotice->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        coldNotice->hide();
+        layout->insertWidget(1, coldNotice);
         temporary = new QPushButton("Temporary shells…");
         temporary->setObjectName("temporaryShells");
         temporary->setFocusPolicy(Qt::TabFocus);
@@ -3458,6 +3473,8 @@ private:
     void updateLauncher()
     {
         launcherKeys();
+        const bool saved = ready && byId.isEmpty() && snapshot.contains("interrupted");
+        coldNotice->setVisible(saved && !savedFolded && !storageBlocked);
         if (!ready || !byId.isEmpty()) {
             if (launcher)
                 launcher->hide();
@@ -3473,6 +3490,12 @@ private:
             };
             if (settings)
                 bind(launcher->repair, [this] { settings->click(); });
+            bind(launcher->fold, [this] {
+                savedFolded = !savedFolded;
+                updateLauncher();
+                launcher->fold->setFocus();
+                launcher->ensureWidgetVisible(launcher->fold);
+            });
             bind(launcher->shell, [this] { if (create->isEnabled()) allocate({}); });
             bind(launcher->folder, [this] { chooseFolder(snapshot["layout"].toObject(), currentSpace, {}); });
             bind(launcher->projects, [this] { projects->click(); });
@@ -3487,7 +3510,7 @@ private:
                 "\nHost launches unavailable. Check the profile and the terminal default in Workspace.";
         if (snapshot["temporaryCount"].toInt() > 0)
             hint += "\nReview unsaved work in Temporary shells.";
-        launcher->saved(snapshot.contains("interrupted") ? prior : QJsonObject{}, [this](const QJsonObject &target) {
+        launcher->saved(saved ? prior : QJsonObject{}, savedFolded, [this](const QJsonObject &target) {
             reviewSaved(target);
         });
         launcher->display(rows.value(currentSpace)->data(Qt::UserRole + 1).toString(), hint,
@@ -4218,6 +4241,9 @@ private:
                 }
                 recovery->setToolTip(savedThrough(prior));
                 recovery->show();
+                const auto origin = prior["layout"].toObject()["instance"].toObject();
+                coldNotice->setText(savedThrough(prior) + " · " + recovery->text() + " · " +
+                                    bootComparison(origin, layout["instance"].toObject()) + " · No jobs restarted.");
             }
             const bool lifecycle = !receipt.operation.isEmpty();
             const bool matches = lifecycle && receipt.matches(snapshot["layout"].toObject(), layout);
@@ -4611,17 +4637,14 @@ private:
         const auto count = data["temporaryCount"];
         temporary->setVisible(count.toInt() > 0 || (storageBlocked && !readOnly && count.isDouble()));
         updateLauncher();
-        notice->setVisible(storageBlocked || data.contains("interrupted") || (first && data["initialBlocked"].toBool()));
+        const bool skipped = first && data["initialBlocked"].toBool() && !data.contains("interrupted");
+        notice->setVisible(storageBlocked || skipped);
         if (storageBlocked) {
             notice->setText(QString("Private storage blocked (%1) · No saved launches. %2 After repair restart the node, not the keeper.")
                                 .arg(fault, storageAdvice(data["storageStage"].toString())));
-        } else if (data.contains("interrupted")) {
-            const auto origin = prior["layout"].toObject()["instance"].toObject();
-            notice->setText(savedThrough(prior) + " · " + recovery->text() + " · " +
-                            bootComparison(origin, layout["instance"].toObject()) + " · No jobs restarted.");
-        } else if (first && data["initialBlocked"].toBool()) {
+        } else if (skipped) {
             notice->setText("First shell skipped · Nothing started. Review Settings → Workspace.");
-        } else if (!focus.isEmpty()) {
+        } else if (!focus.isEmpty() && !data.contains("interrupted")) {
             const auto state = focus["state"].toString();
             const auto progress = focus["outputSinceSave"];
             const auto observation = progress.toObject();
@@ -4719,7 +4742,8 @@ private:
     QSet<Page *> releasing;
     qsizetype draining = 0;
     bool releaseFailed = false;
-    QLabel *notice, *profileWarning;
+    QLabel *notice, *profileWarning, *coldNotice = new QLabel;
+    bool savedFolded = false;
     SpaceLauncher *launcher = nullptr;
     bool hostAllowed = false;
     std::function<void()> reloadProfile;
