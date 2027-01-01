@@ -2954,8 +2954,38 @@ done
         path.write_text(json.dumps(a))
         def compare(other, failure=None):
             return self.cli('config', 'compare-setups', path, '-', data=json.dumps(other).encode(), failure=failure)
-        self.assertEqual(json.loads(compare(b)), dict(sameIntent=True, left=a, right=b))
-        self.assertFalse(json.loads(compare(dict(b, fingerprint='c'*64)))['sameIntent'])
+        result = json.loads(compare(b))
+        self.assertTrue(result['sameIntent'])
+        self.assertEqual((result['left'], result['right'], result['conflicts']), (a, b, []))
+        def checks(result):
+            return {row.get('route', row['field']): row['review'] for row in result['checks']}
+        review = checks(result)
+        self.assertEqual(set(review), {'layoutLaunch', 'atlas', 'beacon'})
+        self.assertTrue(review['atlas'].startswith('A:') and 'local project' in review['atlas'])
+        self.assertTrue(review['layoutLaunch'].startswith('Both:'))
+        self.assertIn('Do not substitute', review['beacon'])
+        # A pasted fingerprint cannot override conflicting portable projections.
+        for other, conflict in [(dict(b, hostShellDefault=False), 'hostShellDefault'),
+                                (dict(b, workspaces=b['workspaces'][::-1]), 'routeOrder'),
+                                (dict(b, workspaces=[]), 'routeOrder')]:
+            conflict_report = json.loads(compare(other))
+            self.assertFalse(conflict_report['sameIntent'])
+            self.assertEqual(conflict_report['conflicts'], [conflict])
+            self.assertIn('Reports conflict', checks(conflict_report)['atlas'])
+        other = dict(b, fingerprint='c'*64, workspaces=[b['workspaces'][0], dict(id='Atlas', state='available')])
+        changed = json.loads(compare(other))
+        self.assertFalse(changed['sameIntent'])
+        self.assertEqual(changed['conflicts'], [])
+        self.assertIn('definitions first', checks(changed)['atlas'])
+        self.assertIn('A: Route not listed', checks(changed)['Atlas'])
+        self.assertIn('B: Route not listed', checks(changed)['beacon'])
+        for state, hint in [('changed', 'checkout identity'), ('unavailable', 'storage access'),
+                            ('missing', 'original volume'), ('missing project', 'catalog'), ('review required', 'layout')]:
+            device = dict(b, layoutLaunch=True, workspaces=[dict(id='atlas', state=state), b['workspaces'][1]])
+            notes = checks(json.loads(compare(device)))
+            self.assertIn('B: Check' if state != 'changed' else 'B: Verify', notes['atlas'])
+            self.assertIn(hint, notes['atlas'])
+            self.assertTrue(notes['layoutLaunch'].startswith('A:'))
         for wrong in (dict(b, schema=2), dict(b, workspaces=b['workspaces'] * 2), dict(b, observedUnixMs=0),
                       dict(b, fingerprint='z'*64), dict(b, project=project), dict(b, workspaces=[dict(id='../dir', state='missing')]),
                       dict(b, workspaces=[dict(id='ok', state='fake')])):
@@ -2963,6 +2993,22 @@ done
         self.cli('config', 'compare-setups', path, '-', data=b'x'*262145, failure='256 KiB')
         self.assertEqual(self.cli('route', 'saved'), baseline)
         self.assertEqual(profile.read_text(), 'schema = [')
+
+    def test_setup_review_preserves_route_order_at_the_report_limit_and_does_not_invent_checks(self):
+        stop(self.node)
+        stop(self.keeper)
+        routes = [dict(id=f'route-{i}', state='available') for i in range(512)]
+        first = dict(schema=1, observedUnixMs=1, fingerprint='a'*64, hostShellDefault=True,
+                     layoutLaunch=True, workspaces=routes)
+        def compare(right, failure=None):
+            return self.cli('config', 'compare-setups', data=json.dumps([json.dumps(first), json.dumps(right)]).encode(), failure=failure)
+        self.assertEqual(json.loads(compare(dict(first, observedUnixMs=2)))['checks'], [])
+        second = dict(first, fingerprint='b'*64, workspaces=[dict(id=f'other-{i}', state='unbound') for i in range(512)])
+        plan = json.loads(compare(second))
+        self.assertEqual([row['route'] for row in plan['checks']], [r['id'] for r in routes + second['workspaces']])
+        second['workspaces'].append(dict(id='extra', state='available'))
+        self.assertFalse(compare(second, failure='Invalid or unsupported'))
+        self.cli('list', failure='cannot connect')
 
     def test_route_workspace_match_is_private_scoped_and_never_substitutes_a_machine(self):
         root = self.root / 'one/same'

@@ -5,6 +5,7 @@
 #include "tree_place.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDateTime>
@@ -89,17 +90,25 @@ public:
         auto *compare = new QVBoxLayout(reports);
         tabs->addTab(reports, "Compare reports");
         compare->addWidget(note("Compare this device with a copied report or paste two reports. These are dated, unverified observations. "
-                                "A matching fingerprint means the reported portable settings match, not that a destination is reachable."));
+                                "Matching fingerprints alone don’t prove that settings agree or a destination is reachable."));
         auto *bar = new QHBoxLayout;
         bar->addWidget(useLocal);
         bar->addWidget(pasteA);
         bar->addWidget(pasteB);
         bar->addStretch();
+        checksOnly->setObjectName("setupChecksOnly");
+        bar->addWidget(checksOnly);
         compare->addLayout(bar);
         summary->setObjectName("setupComparison");
         compare->addWidget(summary);
         diff->setAccessibleName("Reported workspace matches by route ID");
         compare->addWidget(diff, 1);
+        advice->setObjectName("setupAdvice");
+        advice->setAccessibleName("Review for the selected setting or route");
+        compare->addWidget(advice);
+        connect(checksOnly, &QCheckBox::toggled, this, &Setups::filter);
+        connect(diff, &QTreeWidget::currentItemChanged, this, &Setups::explain);
+        connect(diff, &QTreeWidget::itemSelectionChanged, this, &Setups::explain);
         compare->addWidget(note("Available refers only to a matching project directory. A report cannot authorize a launch, bind a route, "
                                 "change a profile or install a tool. Equal route IDs may refer to different targets in different profiles."));
         auto *device = new QWidget;
@@ -155,7 +164,7 @@ public:
         });
         activation.bind(pasteA, [this] { paste(true); });
         activation.bind(pasteB, [this] { paste(false); });
-        activation.bind(useLocal, [this] { localA = true; display(); });
+        activation.bind(useLocal, [this] { localA = true; compareLocal(); });
         open();
         load();
     }
@@ -220,8 +229,8 @@ private:
             status->setText(!message.isEmpty() ? message : selected.isValid() && !match ?
                 "The previous match changed or disappeared. Select a row again." :
                 report.isEmpty() ? "Saved matches only. You can still compare two pasted reports." : "Local observation refreshed.");
-            display();
             pending(false);
+            if (localA) compareLocal();
         };
         pending(true);
         routes->clear();
@@ -284,7 +293,7 @@ private:
         const auto prior = other.isEmpty() ? input : QString::fromUtf8(QJsonDocument(other).toJson(QJsonDocument::Compact));
         const auto pair = QJsonArray{first ? input : prior, first ? prior : input};
         fetch(this, {"config", "compare-setups"}, [this, first](const QJsonObject &result) {
-            if (!result["sameIntent"].isBool()) {
+            if (!validComparison(result)) {
                 status->setText("Invalid or unsupported report. Comparison unchanged.");
             } else {
                 if (first) {
@@ -294,26 +303,74 @@ private:
                     right = result["right"].toObject();
                 }
                 status->setText("Pasted observation only. No local settings changed.");
-                display();
+                display(result);
             }
             pending(false);
         }, QJsonDocument(pair).toJson(QJsonDocument::Compact));
     }
 
-    void display()
+    static bool validComparison(const QJsonObject &result)
+    {
+        return result["sameIntent"].isBool() && result["checks"].isArray() && result["conflicts"].isArray();
+    }
+
+    void compareLocal()
+    {
+        if (report.isEmpty() || right.isEmpty()) return display();
+        // The selected source changed; never keep the old pair's advice
+        // during a refresh or reconstruct the decision from two digests.
+        pending(true);
+        display();
+        summary->setText("Comparing this device with report B…");
+        const QJsonArray pair{QString::fromUtf8(QJsonDocument(report).toJson(QJsonDocument::Compact)),
+                              QString::fromUtf8(QJsonDocument(right).toJson(QJsonDocument::Compact))};
+        fetch(this, {"config", "compare-setups"}, [this](const QJsonObject &result) {
+            display(result);
+            pending(false);
+        }, QJsonDocument(pair).toJson(QJsonDocument::Compact));
+    }
+
+    void explain()
+    {
+        const auto *row = diff->currentItem();
+        if (diff->isColumnHidden(3)) advice->clear();
+        else if (!row || !row->isSelected() || row->isHidden())
+            advice->setText("Select a row to inspect the suggested check.");
+        else advice->setText(row->data(0, Qt::UserRole).toString().isEmpty() ?
+            "No check suggested for this row. Actual availability is not verified." : row->data(0, Qt::UserRole).toString());
+    }
+
+    void filter()
+    {
+        for (int i = 0; i < diff->topLevelItemCount(); ++i) {
+            auto *row = diff->topLevelItem(i);
+            row->setHidden(checksOnly->isEnabled() && checksOnly->isChecked() && row->data(0, Qt::UserRole).toString().isEmpty());
+        }
+        if (diff->currentItem() && diff->currentItem()->isHidden()) diff->setCurrentItem(nullptr);
+        explain();
+    }
+
+    void display(const QJsonObject &result = {})
     {
         const auto a = localA ? report : left;
         const bool both = !a.isEmpty() && !right.isEmpty();
-        const auto verdict = !both ? "Paste the missing report to compare." : a["fingerprint"] == right["fingerprint"]
-            ? "Same portable fingerprint" : "Different portable fingerprints · Review the profiles separately.";
-        summary->setText(QString(verdict) + (localA ? "\nA · This device · " : "\nA · Pasted · ")
+        const bool compared = both && validComparison(result) && result["left"] == a && result["right"] == right;
+        const auto checks = result["checks"].toArray();
+        QString verdict = !both ? "Paste the missing report to compare." : !compared ? "Comparison unavailable. Check both reports again." :
+            !result["conflicts"].toArray().isEmpty() ? "Conflicting reports · Same fingerprint but different defaults or route lists. Obtain fresh reports." :
+            result["sameIntent"].toBool() ? "Same portable fingerprint" : "Different portable fingerprints · Review the profiles separately.";
+        if (compared) verdict += " · Checks: " + QString::number(checks.size());
+        diff->setColumnHidden(3, !compared);
+        checksOnly->setEnabled(compared);
+        advice->setVisible(compared);
+        summary->setText(verdict + (localA ? "\nA · This device · " : "\nA · Pasted · ")
             + (a.isEmpty() ? "Unavailable" : stamp(a)) + "\nB · Pasted · " + (right.isEmpty() ? "Not supplied" : stamp(right)));
         diff->clear();
         const auto flag = [](const QJsonObject &sample, const char *key) -> QString {
             return sample.isEmpty() ? "—" : sample[key].toBool() ? "Yes" : "No";
         };
-        new QTreeWidgetItem(diff, {"Host / Plain shell default", flag(a, "hostShellDefault"), flag(right, "hostShellDefault")});
-        new QTreeWidgetItem(diff, {"Route layout launch supported", flag(a, "layoutLaunch"), flag(right, "layoutLaunch")});
+        auto *host = new QTreeWidgetItem(diff, {"Host / Plain shell default", flag(a, "hostShellDefault"), flag(right, "hostShellDefault")});
+        auto *launch = new QTreeWidgetItem(diff, {"Route layout launch supported", flag(a, "layoutLaunch"), flag(right, "layoutLaunch")});
         QMap<QString, QTreeWidgetItem *> items;
         const auto fill = [&](const QJsonObject &sample, int column) {
             for (const auto &v : sample["workspaces"].toArray()) {
@@ -327,7 +384,22 @@ private:
         };
         fill(a, 1);
         fill(right, 2);
-        useLocal->setEnabled(!busy && !localA && !report.isEmpty());
+        QTreeWidgetItem *first = nullptr;
+        if (compared) {
+            for (const auto &value : checks) {
+                const auto check = value.toObject();
+                auto *row = check["field"] == "hostShellDefault" ? host : check["field"] == "layoutLaunch" ? launch :
+                    items.value(check["route"].toString());
+                if (!row) continue;
+                const auto text = check["review"].toString();
+                row->setText(3, "Check");
+                row->setData(0, Qt::UserRole, text);
+                row->setData(0, Qt::AccessibleDescriptionRole, text);
+                if (!first) first = row;
+            }
+        }
+        diff->setCurrentItem(first);
+        filter();
     }
 
     void review()
@@ -380,7 +452,9 @@ private:
     bool busy = false, localA = true, observed = false;
     QLabel *identity = note(), *summary = note(), *status = note();
     QTreeWidget *routes = routeTable();
-    QTreeWidget *diff = table("setupDiff", {"Reported capability or route", "A", "B"});
+    QTreeWidget *diff = table("setupDiff", {"Reported capability or route", "A", "B", "Review"});
+    QCheckBox *checksOnly = new QCheckBox("Checks only");
+    QLabel *advice = note();
     QLabel *reportNote = note("Report preview · Includes the profile fingerprint, time, default shell choice, layout support, route IDs "
                               "and directory status. Check for private names before copying. No paths, project IDs or binding records.");
     QPlainTextEdit *preview = new QPlainTextEdit;

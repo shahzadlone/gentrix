@@ -140,6 +140,8 @@ If this device’s report is unavailable, **This device** checks the private mat
 
 Use `gentrix route report` to produce a report and `gentrix config compare-setups LEFT.json RIGHT.json` to compare two without connecting. `gentrix route details` is private: it includes local paths and saved associations, not just the report.
 
+Select **Checks only** to see where to investigate. Select a row for advice for A (left), B (right) or both. Two identical reports may still list blockers: a route that neither device supports is not ready. A route absent from a profile is different from one without a local match. If fingerprints differ, check the route definitions before comparing folders. If equal fingerprints contradict the reported startup default or ordered route IDs, obtain fresh reports. The CLI lists `checks` and `conflicts` separately and reports `sameIntent: false` on a contradiction. These checks don’t bind a project or attempt a launch.
+
 The Linux workspace watches the profile and its managed file target. External saves update colors, background, tab maps, tab wheel behavior and shortcuts together after composition, menus, dialogs and leader sequences finish. Invalid edits or removal leave this window's working presentation in place with a warning. Repair the file to reload, or use **Refresh** to retry manually. `gentrix config desktop` validates the current source offline and prints file presence and the active presentation choices, not font names, unused custom colors or project pins.
 
 ### Change desktop colors and background
