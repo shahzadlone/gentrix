@@ -736,6 +736,50 @@ private slots:
         QTRY_VERIFY(button->hasFocus() && QApplication::activeModalWidget() == review);
     }
 
+    static void dividerReceipt(QWidget *desk, const QString &action, const QJsonArray &candidates, QJsonObject &edit)
+    {
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+        modal()->findChild<QPushButton *>("searchActions")->click();
+        auto *field = modal()->findChild<QLineEdit *>("paletteQuery");
+        field->setText("show op");
+        QTest::keyClick(field, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "methodDialog");
+        auto *methods = modal();
+        auto *map = methods->findChild<QPushButton *>("methodWindow");
+        QTRY_VERIFY(map && map->isEnabled());
+        map->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "operationWindowMap");
+        auto *window = modal();
+        const auto summary = window->findChild<QPlainTextEdit *>("windowTree")->toPlainText();
+        window->findChild<QPushButton *>("copyWindowMap")->click();
+        QTRY_VERIFY(window->findChild<QLabel *>("windowReceipt")->text().contains("snapshot copied"));
+        const auto data = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
+        const auto tab = data["tabs"].toArray().first().toObject();
+        QCOMPARE(tab["id"], data["selectedTab"]);
+        edit = tab["view"].toObject()["lastDividerEdit"].toObject();
+        if (action.isEmpty()) {
+            QVERIFY(edit.isEmpty() && !summary.contains("Last divider edit here"));
+        } else {
+            QCOMPARE(edit["action"].toString(), action);
+            QCOMPARE(edit["tabRevision"], tab["revision"]);
+            QCOMPARE(edit["fitCandidates"].toArray(), candidates);
+            QVERIFY(summary.contains("Last divider edit here · " + action));
+            QVERIFY(summary.contains(candidates.isEmpty() ? "No automatic fits" : "not resize receipts"));
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty() && !candidates.isEmpty()) QVERIFY(window->grab().save(capture + ".divider-receipt.png", "PNG"));
+        }
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), methods);
+        QTest::keyClick(methods, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+    }
+
     static void replayReview(QWidget *dialog, const QString &method, QJsonObject &request, QJsonObject &result)
     {
         auto *copy = dialog->findChild<QPushButton *>("copyLayoutPreview");
@@ -5306,6 +5350,12 @@ private slots:
         QTRY_VERIFY(size->text().contains("Fit"));
         QTRY_COMPARE(writer->toPlainText().count(QString("winch %1x").arg(balanced)), 2);
         QVERIFY(undo->isEnabled() && branch->sizes() != oldPair);
+        QJsonObject edit;
+        dividerReceipt(desk.get(), "pane.equalize", {panes.first()}, edit);
+        const auto firstChange = edit["changes"].toArray().first().toObject();
+        QCOMPARE(firstChange["axis"].toString(), "columns");
+        QCOMPARE(firstChange["before"].toArray(), QJsonArray({oldPair[0], oldPair[1]}));
+        QCOMPARE(firstChange["after"].toArray(), QJsonArray({branch->sizes()[0], branch->sizes()[1]}));
         screen->setFocus();
         QTest::keyClick(screen, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
         inspect(size);
@@ -5333,6 +5383,8 @@ private slots:
         undo->trigger();
         QCOMPARE(branch->sizes(), oldPair);
         QVERIFY(size->text().contains("Fit"));
+        dividerReceipt(desk.get(), "pane.undoSizes", {}, edit);
+        QCOMPARE(edit["changes"].toArray().first().toObject()["after"], firstChange["before"]);
         inspect(size);
         QCOMPARE(columns->value(), balanced);
         notify.write("size-lost-ready\n");
@@ -9192,6 +9244,7 @@ private slots:
                 QVERIFY(!copy->isEnabled() && details->toPlainText().contains("terminal.resize"));
                 if (QString(command) != "pane.undoSizes") QVERIFY(details->toPlainText().contains("task.resolve"));
                 else QVERIFY(details->toPlainText().contains("same size grant"));
+                QVERIFY(details->toPlainText().contains("Show operation → Window"));
                 close();
             }
         }
@@ -9706,6 +9759,18 @@ private slots:
         QTest::mouseClick(apply, Qt::LeftButton);
         QTRY_VERIFY(!QApplication::activeModalWidget());
         QCOMPARE(pair->sizes()[0], qRound(0.61 * (prior[0] + prior[1])));
+        QJsonObject edit, latest;
+        dividerReceipt(other.get(), "pane.share", {}, edit);
+        const auto changes = edit["changes"].toArray();
+        QCOMPARE(changes.size(), 1);
+        const auto change = changes.first().toObject();
+        QCOMPARE(change["fork"].toString(), "3");
+        QCOMPARE(change["axis"].toString(), "rows");
+        QCOMPARE(change["before"].toArray(), QJsonArray({prior[0], prior[1]}));
+        QCOMPARE(change["after"].toArray(), QJsonArray({pair->sizes()[0], pair->sizes()[1]}));
+        dividerReceipt(desk.get(), {}, {}, latest);
+        other->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(other.get()));
         share->trigger();
         proposal = QApplication::activeModalWidget();
         QVERIFY(proposal);
@@ -9713,8 +9778,17 @@ private slots:
         load(top);
         QVERIFY(proposal->findChild<QLabel *>("dividerStatus")->text().contains("invalid or stale"));
         QTest::keyClick(proposal, Qt::Key_Escape);
+        dividerReceipt(other.get(), "pane.share", {}, latest);
+        QCOMPARE(latest, edit);
         tab->findChild<QAction *>("undoSizes")->trigger();
         QCOMPARE(pair->sizes(), prior);
+        dividerReceipt(other.get(), "pane.undoSizes", {}, latest);
+        QCOMPARE(latest["changes"].toArray().first().toObject()["after"], change["before"]);
+        auto *seam = pair->handle(1);
+        seam->setFocus();
+        QTest::keyClick(seam, Qt::Key_Down);
+        QVERIFY(pair->sizes() != prior);
+        dividerReceipt(other.get(), {}, {}, latest);
         QCOMPARE(held->textCursor().selectedText(), "private-draft");
         QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
     }

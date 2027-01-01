@@ -375,7 +375,7 @@ public:
                 button->click();
             if (!single()) {
                 const auto restore = std::exchange(undoCut, {});
-                editDividers(restore.fits, [&] {
+                editDividers("pane.undoSizes", restore.fits, [&] {
                     for (const auto &entry : restore.sizes) {
                         entry.split->restoreState(entry.state);
                         if (!entry.docked.isEmpty()) savedSizes[entry.split] = entry.docked;
@@ -414,11 +414,13 @@ public:
             }
         }
         placement = reviewDividers(this, windowId, tree, box->itemAt(0)->widget(), leaf, mode, initial, std::move(candidates),
-            [this](const DividerSizes &proposed, const DividerFits &fits) {
+            [this, mode](const DividerSizes &proposed, const DividerFits &fits) {
                 if (rebuilding || single() || fence.composing)
                     return;
-                editDividers(fits, [&] {
-                    undoCut = {{}, fits};
+                const auto action = mode == DividerMode::Share ? "pane.share" :
+                                    mode == DividerMode::Balance ? "pane.equalize" : "pane.emphasize";
+                editDividers(action, fits, [&] {
+                    undoCut = {{}, fits, {}};
                     for (const auto &entry : proposed) {
                         auto *split = entry.split.data();
                         if (split->sizes() == entry.sizes) continue;
@@ -432,8 +434,16 @@ public:
             });
     }
 
-    void editDividers(const DividerFits &reviewed, auto edit)
+    void editDividers(const QString &action, const DividerFits &reviewed, auto edit)
     {
+        // A parent's move can redistribute a nested pair even if no new
+        // weights were assigned to it. Record visible pixels in replay order.
+        DividerSizes original;
+        const auto branches = tree["splits"].toArray();
+        for (int i = 0; i < branches.size(); ++i) {
+            auto *split = dividers.value(forkId(branches.at(i).toObject(), i));
+            if (split->handle(1)->isVisible()) original.append({split, split->sizes()});
+        }
         // An undo can restore local weights after a reader leaves Review
         // or acquires a new size grant. Neither expands the reviewed set.
         QHash<QWidget *, QSize> before;
@@ -442,10 +452,23 @@ public:
         previousEdge.reset();
         edit();
         updateMap();
+        QJsonArray changes, candidates;
+        for (const auto &entry : std::as_const(original)) {
+            const auto after = entry.split->sizes();
+            if (entry.sizes == after) continue;
+            changes.append(QJsonObject{{"fork", entry.split->property("fork").toString()},
+                {"axis", entry.split->orientation() == Qt::Horizontal ? "columns" : "rows"},
+                {"before", QJsonArray{entry.sizes[0], entry.sizes[1]}}, {"after", QJsonArray{after[0], after[1]}}});
+        }
         // A leaf can change at every level; submit only its final geometry.
-        for (auto it = before.cbegin(); it != before.cend(); ++it)
-            if (it.key()->size() != it.value() && reviewed.value(it.key()) == paneDividerGrant(it.key()))
-                commitPaneDivider(it.key());
+        // An eligible fit is not proof of a resize or a program redraw.
+        for (auto *pane : std::as_const(ordered)) {
+            const auto prior = before.constFind(pane);
+            if (prior == before.cend() || pane->size() == prior.value() || reviewed.value(pane) != paneDividerGrant(pane)) continue;
+            candidates.append(pane->objectName());
+            commitPaneDivider(pane);
+        }
+        undoCut.receipt = {{"action", action}, {"tabRevision", revision}, {"changes", changes}, {"fitCandidates", candidates}};
     }
 
     void renameTab()
@@ -524,7 +547,9 @@ public:
 
     QJsonObject tabProjection() const
     {
-        return {{"zoomed", explicitZoom}, {"compact", compact}, {"selectedPane", current}};
+        QJsonObject view{{"zoomed", explicitZoom}, {"compact", compact}, {"selectedPane", current}};
+        if (!undoCut.receipt.isEmpty()) view["lastDividerEdit"] = undoCut.receipt;
+        return view;
     }
 
     QStringList members() const { return leaves.keys(); }
@@ -1699,6 +1724,7 @@ private:
     struct {
         QList<PriorDivider> sizes;
         DividerFits fits;
+        QJsonObject receipt;
     } undoCut;
     QWidget *canvas, *pager = nullptr;
     QVBoxLayout *box;

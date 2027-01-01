@@ -63,6 +63,24 @@ QString mapSummary(const QJsonObject &data, int &current)
             if (page["zoomed"].toBool()) text += " · zoomed";
             if (page["compact"].toBool()) text += " · compact";
             text += '\n';
+            const auto edit = page["lastDividerEdit"].toObject();
+            if (!edit.isEmpty()) {
+                text += "    Last divider edit here · " + edit["action"].toString() + " · tab rev " + edit["tabRevision"].toString() + '\n';
+                for (const auto &value : edit["changes"].toArray()) {
+                    const auto change = value.toObject();
+                    const auto before = change["before"].toArray(), after = change["after"].toArray();
+                    text += QString("      Divider %1 · %2 · %3 / %4 → %5 / %6 px\n")
+                        .arg(change["fork"].toString(), change["axis"] == "columns" ? "Left / Right" : "Top / Bottom")
+                        .arg(before.at(0).toInt()).arg(before.at(1).toInt()).arg(after.at(0).toInt()).arg(after.at(1).toInt());
+                }
+                if (edit["changes"].toArray().isEmpty()) text += "      No visible pixels changed\n";
+                const auto fits = edit["fitCandidates"].toArray();
+                if (fits.isEmpty()) text += "      No automatic fits\n";
+                else {
+                    text += "      Automatic fit candidates · not resize receipts\n";
+                    for (const auto &id : fits) text += "        Pane " + id.toString() + '\n';
+                }
+            }
             for (const auto &member : tab["panes"].toArray()) {
                 const auto pane = member.toObject(), view = pane["view"].toObject();
                 const auto id = pane["target"].toObject()["pane"].toString();
