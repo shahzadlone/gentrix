@@ -16,5 +16,5 @@ struct DividerSize {
 // Parent before descendant. Valid only for this projection of the tree.
 using DividerSizes = QList<DividerSize>;
 enum class DividerMode { Balance, Emphasize, Share };
-QDialog *reviewDividers(QWidget *page, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
+QDialog *reviewDividers(QWidget *page, const QJsonObject &tab, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
                          std::function<void(const DividerSizes &)> apply);

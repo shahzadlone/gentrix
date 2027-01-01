@@ -1233,7 +1233,13 @@ with open('input', 'wb', buffering=0) as log:
         released = self.status(pane)
         self.assertEqual(released['grants']['size'], {'generation': '1', 'owner': None})
         self.assertEqual(released['grants']['writer'], grants['writer'])
-        self.cli('park-review', tab['id'], tab['revision'])
+        self.cli('park-review', tab['id'], tab['revision'], failure='Stale')
+        revised, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(revised['id'], tab['id'])
+        self.assertEqual(revised['splits'][-1]['anchor'], other)
+        added = revised['splits'][-1]['target']['pane']
+        self.assertEqual(self.status(added)['grants']['writer']['generation'], '0')
+        self.cli('park-review', revised['id'], revised['revision'])
         (self.root / 'can-park').touch()
         runtime.until(ui.stdout.fileno(), b'size-lost-ready')
         current = self.status(pane)

@@ -406,7 +406,7 @@ public:
         auto *leaf = leaves.value(current);
         if (single() || (mode == DividerMode::Emphasize && floats.contains(leaf)))
             return;
-        placement = reviewDividers(this, box->itemAt(0)->widget(), leaf, mode, initial,
+        placement = reviewDividers(this, tree, box->itemAt(0)->widget(), leaf, mode, initial,
             [this](const DividerSizes &proposed) {
                 if (rebuilding || single() || fence.composing)
                     return;

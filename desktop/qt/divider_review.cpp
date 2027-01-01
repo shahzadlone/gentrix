@@ -1,5 +1,7 @@
 #include "divider_review.h"
 #include "colors.h"
+#include "announce.h"
+#include "fetch.h"
 #include "list_activation.h"
 
 #include <QComboBox>
@@ -36,7 +38,7 @@ QString ratio(int first, int span)
 
 class Review final : public QDialog {
 public:
-    Review(QWidget *page, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
+    Review(QWidget *page, const QJsonObject &tab, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
            std::function<void(const DividerSizes &)> commit)
         : QDialog(page->window()), root(root), active(active), mode(mode)
     {
@@ -110,10 +112,31 @@ public:
         apply->setAutoDefault(false);
         deskStyle(apply, "QPushButton:enabled { background: palette(highlight); color: palette(highlighted-text); font-weight: 600; } QPushButton:focus { border: 2px solid palette(window-text); }");
         actions->addWidget(apply);
-        activation.bind(apply, [this, owner = QPointer(page), commit = std::move(commit)] {
-            if (!valid()) return;
-            // Do not commit under a newer modal opened by a close handler.
-            if (acceptLayer(this) && owner && owner->isVisible() && valid()) commit(proposed);
+        // The workspace holds layout delivery while a modal is open. An
+        // unchanged local splitter is not proof that the tab still exists.
+        activation.bind(apply, [this, owner = QPointer(page), target = tab["root"].toObject(),
+                                id = tab["id"].toString(), revision = tab["revision"].toString(), commit = std::move(commit)] {
+            if (checking || !valid()) return;
+            checking = new QObject(this);
+            apply->setEnabled(false);
+            note->setText("Checking the original tab and pane before moving dividers…");
+            const auto instance = target["instance"].toObject();
+            fetch(checking, {"address", target["pane"].toString(), "--target",
+                             QString::fromUtf8(QJsonDocument(target).toJson(QJsonDocument::Compact)), "--instance",
+                             instance["boot"].toString(), instance["keeper"].toString()},
+                  [this, owner, id, revision, target, commit](const QJsonObject &place) {
+                std::exchange(checking, nullptr)->deleteLater();
+                if (!owner || !isVisible() || QApplication::activeModalWidget() != this || !valid()) return;
+                if (place["target"] != target || place["tab"] != id || place["tabRevision"] != revision ||
+                    place["parked"] != false || place["ended"] != false || place.contains("closed")) {
+                    stale = true;
+                    note->setText("Original tab changed or unavailable. Close and review again. No divider was moved.");
+                    announce(note, note->text());
+                    return;
+                }
+                // A close handler can open a different review synchronously.
+                if (acceptLayer(this) && owner && owner->isVisible() && valid()) commit(proposed);
+            });
         });
         capture(root, {}, initial);
         if (custom) {
@@ -123,6 +146,7 @@ public:
             connect(share, &QSpinBox::valueChanged, this, [this] { previewSizes(); });
             connect(share->findChild<QLineEdit *>(), &QLineEdit::textChanged, this, [this] {
                 activation.cancel();
+                cancelCheck();
                 apply->setEnabled(changed && share->hasAcceptableInput() && !stale);
             });
             share->setFocus();
@@ -195,9 +219,25 @@ private:
         previewSizes();
     }
 
+    void cancelCheck()
+    {
+        if (!checking) return;
+        delete std::exchange(checking, nullptr);
+        note->setText("Check canceled. Review the proposed sizes again. No divider was moved.");
+        apply->setEnabled(changed && !stale && (!share || share->hasAcceptableInput()));
+    }
+
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::WindowBlocked || event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide)
+            cancelCheck();
+        return QDialog::event(event);
+    }
+
     void previewSizes()
     {
         activation.cancel();
+        cancelCheck();
         if (!valid()) return;
         changed = limited = false;
         changes->clear();
@@ -306,13 +346,14 @@ private:
     QPixmap before{208, 112}, after{208, 112};
     QTreeWidget *changes = new QTreeWidget(this);
     ButtonActivation activation{this};
+    QObject *checking = nullptr;
 };
 } // namespace
 
-QDialog *reviewDividers(QWidget *page, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
+QDialog *reviewDividers(QWidget *page, const QJsonObject &tab, QWidget *root, QWidget *active, DividerMode mode, QSplitter *initial,
                          std::function<void(const DividerSizes &)> apply)
 {
-    auto *dialog = new Review(page, root, active, mode, initial, std::move(apply));
+    auto *dialog = new Review(page, tab, root, active, mode, initial, std::move(apply));
     QObject::connect(dialog, &QDialog::finished, page, [page] {
         if (!QApplication::activeModalWidget() && page->isVisible()) page->setFocus();
     });

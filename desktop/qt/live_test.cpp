@@ -1116,6 +1116,7 @@ private slots:
             auto *dialog = QApplication::activeModalWidget();
             QVERIFY(dialog && dialog->objectName() == "dividerReview");
             dialog->findChild<QPushButton *>("dividerApply")->click();
+            QTRY_VERIFY(!QApplication::activeModalWidget());
             desk->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
             QVERIFY(undo->isEnabled() && root->sizes() != compactColumns && branch->sizes() != compactRows);
@@ -1144,6 +1145,7 @@ private slots:
         auto *review = QApplication::activeModalWidget();
         QVERIFY(review && review->objectName() == "dividerReview");
         review->findChild<QPushButton *>("dividerApply")->click();
+        QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(left->hasFocus() && root->sizes()[0] > columns[0]);
@@ -1168,6 +1170,7 @@ private slots:
         QVERIFY(withTray[0] + withTray[1] < rows[0] + rows[1]);
         review->findChild<QSpinBox *>("dividerShare")->setValue(60);
         review->findChild<QPushButton *>("dividerApply")->click();
+        QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(top->hasFocus());
@@ -5134,7 +5137,13 @@ private slots:
         activate(desk.get());
         QCOMPARE(branch->sizes(), beforeBalance);
         balance->trigger();
+        QProcess peer;
+        peer.setProgram(QCoreApplication::applicationDirPath() + "/gentrix");
+        peer.setArguments({"space-new", "Elsewhere"});
+        peer.start();
+        QVERIFY(peer.waitForFinished(3000) && peer.exitCode() == 0);
         QApplication::activeModalWidget()->findChild<QPushButton *>("dividerApply")->click();
+        QTRY_VERIFY(!QApplication::activeModalWidget());
         activate(desk.get());
         QTRY_VERIFY(size->text().contains("Fit"));
         inspect(size);
@@ -5148,6 +5157,44 @@ private slots:
         undo->trigger();
         QCOMPARE(branch->sizes(), beforeBalance);
         QTRY_COMPARE(writer->toPlainText().count(QString("winch %1x").arg(applied)), 2);
+        // Modal refresh is deferred: the displayed geometry is still the
+        // old pair when a peer edits this tab. No implicit fit may run.
+        balance->trigger();
+        preview = QApplication::activeModalWidget();
+        QVERIFY(preview && preview->objectName() == "dividerReview");
+        peer.setArguments({"split", panes.last(), "below", "2", "--", "/bin/cat"});
+        peer.start();
+        QVERIFY2(peer.waitForFinished(3000) && peer.exitCode() == 0, peer.readAllStandardError().constData());
+        const auto added = QString::fromUtf8(peer.readAllStandardOutput()).trimmed();
+        QCOMPARE(added.size(), 32);
+        QVERIFY(!desk->findChild<QWidget *>(added));
+        auto *recheck = preview->findChild<QPushButton *>("dividerApply");
+        auto *feedback = preview->findChild<QLabel *>("dividerStatus");
+        recheck->click();
+        QTRY_VERIFY(feedback->text().startsWith("Original tab changed"));
+        QVERIFY(!recheck->isEnabled() && !undo->isEnabled());
+        QCOMPARE(branch->sizes(), beforeBalance);
+        if (!capture.isEmpty()) QVERIFY(preview->grab().save(capture + ".divider-peer.png", "PNG"));
+        QTest::keyClick(preview, Qt::Key_Escape);
+        activate(desk.get());
+        QTRY_VERIFY(desk->findChild<QWidget *>(added));
+        QVERIFY(!desk->findChild<QWidget *>(added)->findChild<QPlainTextEdit *>()->testAttribute(Qt::WA_InputMethodEnabled));
+        auto *shareAction = desk->findChild<QAction *>("shareDivider");
+        shareAction->trigger();
+        preview = QApplication::activeModalWidget();
+        QVERIFY(preview && preview->findChild<QComboBox *>("dividerTarget")->count() == 2);
+        auto *pair = preview->findChild<QComboBox *>("dividerTarget");
+        pair->setCurrentIndex(pair->findData("3"));
+        auto *nested = desk->findChild<QWidget *>(added)->parentWidget();
+        auto *bottom = qobject_cast<QSplitter *>(nested);
+        QVERIFY(bottom);
+        const auto prior = bottom->sizes();
+        preview->findChild<QSpinBox *>("dividerShare")->setValue(56);
+        preview->findChild<QPushButton *>("dividerApply")->click();
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        activate(desk.get());
+        QVERIFY(bottom->sizes() != prior && undo->isEnabled());
+        QCOMPARE(branch->sizes(), beforeBalance);
         screen->setFocus();
         QTest::keyClick(screen, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
         QTest::keyClick(seam, Qt::Key_Left);
@@ -10904,6 +10951,7 @@ private slots:
             QVERIFY(dialog && dialog->windowTitle() == "Set divider share");
         };
         const auto resume = [&] {
+            QTRY_VERIFY(!QApplication::activeModalWidget());
             desk->activateWindow();
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
             QTRY_VERIFY(child->hasFocus());
@@ -10943,6 +10991,26 @@ private slots:
         QCOMPARE(summary->topLevelItem(0)->text(2), "54% / 46%");
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".divider-share.png", "PNG"));
         QTest::keyClick(commit, Qt::Key_Space);
+        QVERIFY(!commit->isEnabled());
+        share->setValue(55);
+        share->setValue(54);
+        QVERIFY(commit->isEnabled());
+        QTest::keyClick(commit, Qt::Key_Space);
+        {
+            QDialog cover(dialog);
+            cover.open();
+            QVERIFY(QTest::qWaitForWindowActive(&cover));
+            cover.reject();
+        }
+        QVERIFY(commit->isEnabled() && !undo->isEnabled());
+        QCOMPARE(split->sizes(), resized);
+        dialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
+        commit->setFocus();
+        QTRY_VERIFY(commit->hasFocus());
+        QTest::keyClick(commit, Qt::Key_Space);
+        const QPointer<QLabel> confirmation = dialog->findChild<QLabel *>("dividerStatus");
+        QTRY_VERIFY2(!QApplication::activeModalWidget(), qPrintable(confirmation ? confirmation->text() : QString()));
         resume();
         QCOMPARE(split->sizes()[0], qRound(0.54 * (resized[0] + resized[1])));
         QCOMPARE(nested->sizes(), vertical);
@@ -10973,7 +11041,7 @@ private slots:
             QDialog winner(desk.get());
             connect(qobject_cast<QDialog *>(dialog), &QDialog::finished, &winner, &QDialog::open);
             dialog->findChild<QPushButton *>("dividerApply")->click();
-            QCOMPARE(QApplication::activeModalWidget(), &winner);
+            QTRY_COMPARE(QApplication::activeModalWidget(), &winner);
             QCOMPARE(nested->sizes(), vertical);
             QVERIFY(!undo->isEnabled());
             winner.reject();
@@ -10991,6 +11059,7 @@ private slots:
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".balance.png", "PNG"));
         dialog->findChild<QPushButton *>("dividerApply")->click();
+        QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         for (auto *branch : {split, nested})
@@ -11039,6 +11108,7 @@ private slots:
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".limited.png", "PNG"));
         dialog->findChild<QPushButton *>("dividerApply")->click();
+        QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(child->hasFocus());
@@ -11065,6 +11135,7 @@ private slots:
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".emphasize.png", "PNG"));
         dialog->findChild<QPushButton *>("dividerApply")->click();
+        QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(child->hasFocus() && right->isVisible() && split->widget(0)->isVisible());
@@ -11084,6 +11155,7 @@ private slots:
         dialog = QApplication::activeModalWidget();
         QVERIFY(dialog && dialog->objectName() == "dividerReview");
         dialog->findChild<QPushButton *>("dividerApply")->click();
+        QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(child->hasFocus());
