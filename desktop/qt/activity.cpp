@@ -358,9 +358,10 @@ private:
 
 class Activity final : public QDialog {
 public:
-    Activity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys, std::function<void(Ticket)> jump,
+    Activity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys,
+             std::optional<ActivityReading> previous, std::function<void(ActivityReading)> jump,
              std::function<QWidget *(const Ticket &)> control, ActivityHold review, DismissInterruptions acknowledge, ActivityCut &cut)
-        : QDialog(parent), instance(instance), recovery(bool(acknowledge)), cut(cut)
+        : QDialog(parent), instance(instance), recovery(bool(acknowledge)), cut(cut), returning(std::move(previous))
     {
         setObjectName("taskActivity");
         setAttribute(Qt::WA_DeleteOnClose);
@@ -545,13 +546,24 @@ public:
             const auto ticket = current()->ticket;
             if (acceptLayer(this)) openObserver(ticket);
         });
-        choice.bind(go, note, [this, jump = std::move(jump)] {
-            const auto ticket = current()->ticket;
-            if (acceptLayer(this)) jump(ticket);
+        connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { revealedFrom.reset(); });
+        activation.bind(go, [this, jump = std::move(jump)] {
+            const auto *item = current();
+            if (!item || recovery || stale) return;
+            auto top = revealedFrom ? *revealedFrom : TreePlace::capture(rows);
+            if (!choice.review(note)) {
+                revealedFrom = std::move(top);
+                return;
+            }
+            ActivityReading point{item->ticket, query->text(), scope->currentData().toString(), item->state,
+                blurredRange ? *blurredRange : SearchFilter::QueryRange::capture(query), std::move(top),
+                showCleared->isChecked(), this->cut.cleared.contains(item->run())};
+            if (acceptLayer(this)) jump(std::move(point));
         });
         connect(query, &QLineEdit::textChanged, this, [this] {
-            if (loaded)
-                filter(nullptr);
+            returning.reset();
+            blurredRange.reset();
+            if (loaded) filter(nullptr);
         });
         connect(rows, &QTreeWidget::currentItemChanged, this, &Activity::describe);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Activity::describe);
@@ -563,12 +575,23 @@ public:
         rows->installEventFilter(this);
         query->setFocus();
         open();
+        if (returning) {
+            const QSignalBlocker guard(query);
+            query->setText(returning->query);
+            returning->range.restore(query);
+            scope->setCurrentIndex(scope->findData(returning->scope));
+            showCleared->setChecked(returning->showCleared);
+        }
         read();
     }
 
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (object == query) {
+            if (event->type() == QEvent::FocusOut) blurredRange = SearchFilter::QueryRange::capture(query);
+            if (event->type() == QEvent::FocusIn) blurredRange.reset();
+        }
         if (activation.filter(object, event)) return true;
         if (event->type() != QEvent::KeyPress || activation.composing())
             return QDialog::eventFilter(object, event);
@@ -784,8 +807,14 @@ private:
             stale = false;
             resume = data["resume"].toString();
             watch->setEnabled(!resume.isEmpty());
-            filter(preserve ? &choice : nullptr);
-            place.restore(rows);
+            if (returning) {
+                filter(&returning->selected);
+                returning->top.restore(rows);
+                returning.reset();
+            } else {
+                filter(preserve ? &choice : nullptr);
+                place.restore(rows);
+            }
         });
     }
 
@@ -914,7 +943,8 @@ private:
             if (item->isHidden())
                 continue;
             if (!recovery && item->drained() && !cleared) eligible.insert(item->run());
-            if (!match && (!pin || item->ticket == *pin))
+            if (!match && (!pin || item->ticket == *pin) && (!returning ||
+                (!revision.isEmpty() && returning->state == item->state && returning->cleared == cleared && item->group != Unavailable)))
                 match = item;
             item->number = ++shown;
             exits += item->group == ExitedOpen || item->group == Zero || item->group == Nonzero ||
@@ -951,6 +981,7 @@ private:
 
     void describe()
     {
+        revealedFrom.reset();
         activation.cancel();
         note->setText(recovery ? "Snapshot only · Enter to inspect · Dismiss hides this notice here, not the original panes or Activity." :
                                  "Snapshot only · Refresh to check for changes · Down to browse · Enter to jump to an open tab");
@@ -1002,6 +1033,9 @@ private:
     const QJsonObject instance;
     const bool recovery;
     ActivityCut &cut;
+    std::optional<ActivityReading> returning;
+    std::optional<TreePlace> revealedFrom;
+    std::optional<SearchFilter::QueryRange> blurredRange;
     QSet<QString> eligible;
     QString revision;
     QComboBox *scope = nullptr;
@@ -1034,8 +1068,9 @@ private:
 } // namespace
 
 void openActivity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys,
-                  std::function<void(Ticket)> jump, std::function<QWidget *(const Ticket &)> control,
+                  std::optional<ActivityReading> returning, std::function<void(ActivityReading)> jump,
+                  std::function<QWidget *(const Ticket &)> control,
                   ActivityHold review, DismissInterruptions dismiss, ActivityCut &cut)
 {
-    new Activity(parent, instance, keys, std::move(jump), std::move(control), std::move(review), std::move(dismiss), cut);
+    new Activity(parent, instance, keys, std::move(returning), std::move(jump), std::move(control), std::move(review), std::move(dismiss), cut);
 }

@@ -1763,6 +1763,7 @@ struct Visit {
     PaneVisit reading;
     bool tray = false;
     std::optional<ProjectReading> projects;
+    std::optional<ActivityReading> programs;
 };
 
 enum class Direction { Jump, Back, Forward, Recent, Cycle, Recover };
@@ -2343,8 +2344,14 @@ public:
                     return page ? page->findChild<QWidget *>(ticket.pane()) : nullptr;
                 };
             }
-            openActivity(activity->window(), instance, this->fence.keys->listKeys("activity"), [this](Ticket ticket) {
-                travel({std::move(ticket), filter}, Direction::Jump);
+            std::optional<ActivityReading> returning;
+            if (!lost && activityReading && active() &&
+                locate(snapshot["layout"].toObject(), active()->current).target == activityReading->selected.target)
+                returning = activityReading;
+            openActivity(activity->window(), instance, this->fence.keys->listKeys("activity"), std::move(returning), [this](ActivityReading point) {
+                Visit destination{point.selected, filter};
+                destination.programs = std::move(point);
+                travel(destination, Direction::Jump);
             }, std::move(control), [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab) {
                 return reviewOriginalHold(dialog, target, tab, filter);
             }, std::move(dismiss), activityCut);
@@ -3439,6 +3446,7 @@ private:
         recent.removeIf([&](const Visit &other) { return other.ticket.task == ticket.task; });
         Visit point{ticket, filter};
         if (projectReading && projectReading->selected.target == ticket.target) point.projects = projectReading;
+        if (activityReading && activityReading->selected.target == ticket.target) point.programs = activityReading;
         recent.prepend(std::move(point));
         if (recent.size() > 64)
             recent.removeLast();
@@ -3751,6 +3759,7 @@ private:
             ++visit;
             recordDeparture(here(), Direction::Jump);
             projectReading.reset();
+            activityReading.reset();
             currentSpace = id;
             present(snapshot, {}, {}, true);
         } else if (active()) {
@@ -3766,6 +3775,8 @@ private:
             origin.ticket = locate(snapshot["layout"].toObject(), page->current);
             if (projectReading && origin.ticket.target == projectReading->selected.target)
                 origin.projects = projectReading;
+            if (activityReading && origin.ticket.target == activityReading->selected.target)
+                origin.programs = activityReading;
             origin.tray = page->collapsed();
             if (!origin.tray) {
                 origin.zoomed = page->zoomed();
@@ -3904,6 +3915,7 @@ private:
             recordDeparture(route.from, route.direction);
         filter = route.to.filter;
         projectReading = route.to.projects;
+        activityReading = route.to.programs;
         currentSpace = found.space;
         if (!found.tab.isEmpty())
             lastTab[currentSpace] = found.tab;
@@ -4286,6 +4298,7 @@ private:
                 }
                 filter = route->to.filter;
                 projectReading = route->to.projects;
+                activityReading = route->to.programs;
                 if (filter.state == "Parked") filter.state = "Open";
             }
             const bool startup = args[0] == "desk" && data.contains("allocation");
@@ -4725,6 +4738,7 @@ private:
     QJsonObject prior;
     QList<Visit> past, future;
     std::optional<ProjectReading> projectReading;
+    std::optional<ActivityReading> activityReading;
     QList<LayoutRequest> recentLayout;
     QString unconfirmedLayout;
     QTimer swipeIdle;

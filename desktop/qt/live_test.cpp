@@ -21171,6 +21171,121 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("keys-returned"));
     }
 
+    void activityReturn()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1750, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *activity = desk->findChild<QPushButton *>("openActivity");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        QTRY_VERIFY(activity->isEnabled() && desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QWidget *dialog = nullptr;
+        QTreeWidget *rows = nullptr;
+        QLineEdit *query = nullptr;
+        QComboBox *scope = nullptr;
+        QPushButton *jump = nullptr;
+        auto open = [&](bool supersede = false) {
+            QTRY_VERIFY(activity->isEnabled());
+            chooseActivity(desk.get(), activity);
+            dialog = modal();
+            QVERIFY(dialog && dialog->objectName() == "taskActivity");
+            rows = dialog->findChild<QTreeWidget *>("activityRows");
+            query = dialog->findChild<QLineEdit *>("activityQuery");
+            scope = dialog->findChild<QComboBox *>("activityScope");
+            jump = dialog->findChild<QPushButton *>("activityJump");
+            if (supersede) query->setText("name:Home");
+            QTRY_VERIFY(query->hasFocus() && scope->isEnabled() && rows->topLevelItemCount() >= 25);
+        };
+        auto arrive = [&](int i) {
+            QTRY_VERIFY(!modal());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(desk->findChild<QWidget *>(panes[i]) && desk->findChild<QWidget *>(panes[i])->findChild<QPlainTextEdit *>()->hasFocus());
+        };
+        open();
+        if (QTest::currentTestFailed()) return;
+        scope->setCurrentIndex(scope->findData("all"));
+        query->setText("name:Group");
+        query->setSelection(9, -3);
+        auto *chosen = rows->findItems(panes[3].left(10), Qt::MatchExactly, 4).value(0);
+        QVERIFY(chosen && !chosen->isHidden());
+        rows->setCurrentItem(chosen);
+        rows->setFocus();
+        rows->scrollToItem(rows->topLevelItem(12), QAbstractItemView::PositionAtTop);
+        auto *bar = rows->verticalScrollBar();
+        bar->setValue(bar->value() + 4);
+        const auto place = TreePlace::capture(rows);
+        QCOMPARE(place.offset, 4);
+        QTest::keyClick(rows, Qt::Key_Return);
+        QCOMPARE(modal(), dialog);
+        QVERIFY(rows->visualItemRect(chosen).intersects(rows->viewport()->rect()));
+        QTest::keyClick(rows, Qt::Key_Return);
+        arrive(2);
+        if (QTest::currentTestFailed()) return;
+        auto restored = [&] {
+            QCOMPARE(query->text(), "name:Group");
+            QCOMPARE(query->selectedText(), "rou");
+            QCOMPARE(query->cursorPosition(), 6);
+            QCOMPARE(scope->currentData().toString(), "all");
+            QVERIFY(rows->currentItem() && rows->currentItem()->data(0, Qt::UserRole) == panes[3]);
+            QVERIFY(jump->isEnabled());
+            QCOMPARE(TreePlace::capture(rows).key, place.key);
+            QCOMPARE(TreePlace::capture(rows).offset, place.offset);
+        };
+        open();
+        restored();
+        if (QTest::currentTestFailed()) return;
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".activity-visit.png", "PNG"));
+        query->setText("cancelled preview");
+        dialog->close();
+        arrive(2);
+        back->click();
+        arrive(1);
+        open();
+        QVERIFY(query->text().isEmpty() && scope->currentData() == "active");
+        dialog->close();
+        arrive(1);
+        QTRY_VERIFY(forward->isEnabled());
+        forward->click();
+        arrive(2);
+        open(true);
+        QCOMPARE(query->text(), "name:Home");
+        QVERIFY(rows->currentItem() && rows->currentItem()->text(3) == "Home");
+        dialog->close();
+        arrive(2);
+        open();
+        restored();
+        if (QTest::currentTestFailed()) return;
+        dialog->close();
+        arrive(2);
+        back->click();
+        arrive(1);
+        QProcess change;
+        change.start(QCoreApplication::applicationDirPath() + "/gentrix", {"split", panes[2], "right", "1", "--", "/bin/cat"});
+        QVERIFY(change.waitForFinished(3000) && !change.exitCode());
+        forward->click();
+        arrive(2);
+        if (QTest::currentTestFailed()) return;
+        open();
+        QCOMPARE(query->text(), "name:Group");
+        QVERIFY(!rows->currentItem() && !jump->isEnabled());
+        QVERIFY(dialog->findChild<QPlainTextEdit *>("activityPreview")->toPlainText().contains("previous selection changed"));
+        dialog->close();
+        arrive(2);
+        back->click();
+        arrive(1);
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void activityPlace()
     {
         auto desk = makeDesk({}, false);
@@ -33238,6 +33353,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "splitShares"});
     if (test.panes.size() == 2 && test.panes.first() == "--lists")
         return QTest::qExec(&test, QStringList{app.applicationName(), "scopedListNavigation"});
+    if (test.panes.size() == 4 && test.panes.first() == "--activity-return")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "activityReturn"});
     if (test.panes.size() == 4 && test.panes.first() == "--activity-place")
         return QTest::qExec(&test, QStringList{app.applicationName(), "activityPlace"});
     if ((test.panes.size() == 4 && test.panes.first() == "--activity-wait") ||

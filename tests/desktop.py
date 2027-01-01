@@ -3226,6 +3226,22 @@ with open('typed', 'wb', buffering=0) as record:
                               palette_next='alt+down', palette_previous='alt+up', activity_next='ctrl+k'))
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
 
+    def test_activity_visit_restores_its_filter_and_scroll_but_not_a_changed_placement(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        space = self.cli('space-new', 'Group')
+        peers = [self.cli('open', '--space', space, '--', '/bin/cat') for _ in range(24)]
+        target = peers[2]
+        task = json.loads(self.cli('address', target))['task']
+        grants = [self.status(p)['grants'] for p in peers]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--activity-return', origin, target, task],
+               cwd=self.root, env=env, timeout=32, check=True)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual([self.status(p)['grants'] for p in peers], grants)
+        self.assertEqual(self.cli('capture', target), '')
+
     def test_activity_refresh_preserves_latest_reading_but_never_an_old_action(self):
         self.cli('open', '--', '/bin/cat')
         space = self.cli('space-new', 'Group')
