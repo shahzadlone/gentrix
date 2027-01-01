@@ -580,9 +580,9 @@ private:
 // never the selected identities, local drafts or task return points.
 class Gather final : public QDialog {
 public:
-    Gather(QWidget *parent, const QJsonObject &instance, QList<GatherSession> sessions, bool counted)
-        : QDialog(parent), entries(std::move(sessions)), counted(counted),
-          args{"gents", "list", "--instance", instance["boot"].toString(), instance["keeper"].toString()}
+    Gather(QWidget *parent, const QJsonObject &instance, QList<GatherSession> sessions, bool counted,
+           const LinkedPreview &preview)
+        : QDialog(parent), entries(std::move(sessions)), counted(counted), owner(instance)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("sessionGather");
@@ -598,7 +598,7 @@ public:
         filter->addWidget(find, 1);
         chosen->setObjectName("gatherChosen");
         waiting->setObjectName("gatherWaiting");
-        waiting->setVisible(counted);
+        if (!counted) waiting->hide();
         filter->addWidget(chosen);
         filter->addWidget(waiting);
         box->addLayout(filter);
@@ -613,16 +613,49 @@ public:
         for (int i : {0, 4}) rows->header()->setSectionResizeMode(i, QHeaderView::Stretch);
         rows->setColumnHidden(5, !counted);
         for (const auto &entry : entries) {
-            const auto first = entry.origins.first().section('\n', 0, 0);
+            const auto first = entry.origins.first().path.section('\n', 0, 0);
             auto *row = rows->append(GentsRows::Gathered, {entry.scope["sessionId"].toString(), "Checking…", "Unknown", "—",
                 visibleMessage(entry.origins.size() == 1 ? first : QString("%1 origins · ").arg(entry.origins.size()) + first),
                 counted ? QString::number(entry.questions.size()) : QString("Not checked")});
             row->setData(0, Qt::UserRole, entry.scope);
+            auto route = identity(entry.scope);
+            for (const auto &origin : entry.origins) route += "\n\n" + origin.path;
+            row->setData(0, Qt::UserRole + 2, route);
+            row->setData(0, Qt::UserRole + 1, route);
             row->setCheckState(0, Qt::Unchecked);
         }
         box->addWidget(rows, 2);
+        auto *paths = new QHBoxLayout;
+        path->setObjectName("gatherPath");
+        if (!preview) path->hide();
+        path->setEnabled(false);
+        path->setAccessibleName("Original to preview · Location at open");
+        path->setPlaceholderText("Choose an original…");
+        path->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        path->setMinimumContentsLength(14);
+        paths->addWidget(path, 1);
+        original->setObjectName("gatherPreview");
+        if (!preview) original->hide();
+        original->setEnabled(false);
+        original->setAutoDefault(false);
+        original->setToolTip("Check the current location of the original. Only Jump leaves the comparison.");
+        paths->addWidget(original);
+        box->addLayout(paths);
+        connect(path, &QComboBox::currentIndexChanged, this, [this](int index) {
+            activation.cancel();
+            original->setEnabled(index >= 0);
+        });
+        choice.bind(original, hint, [this, preview] {
+            auto *row = find->selected();
+            if (!row || path->currentIndex() < 0) return;
+            const auto &item = entry(row);
+            const auto &link = item.origins.at(path->currentIndex()).link;
+            if (link.isEmpty()) showSessionTasks(this, owner, item.scope, preview);
+            else preview(this, link);
+        });
         detail->setObjectName("gatherOrigin");
         detail->setAccessibleName("Original session identity and sources at open");
+        detail->setPlaceholderText("Select a row for its full identity and origins. Links are return points, not proof a shell runs an agent.");
         detail->setReadOnly(true);
         detail->setTabChangesFocus(true);
         box->addWidget(detail, 1);
@@ -665,11 +698,27 @@ private:
 
     void describe()
     {
+        activation.cancel();
         auto *row = find->selected();
-        if (row) {
-            const auto &item = entry(row);
-            detail->setPlainText(visibleMessage(identity(item.scope) + "\n\n" + item.origins.join("\n\n")));
-        } else detail->setPlainText("Select a row for its full identity and origins. Links are return points, not proof a shell runs an agent.");
+        if (row != reading) {
+            reading = row;
+            path->clear();
+            if (row) {
+                const auto &item = entry(row);
+                for (const auto &origin : item.origins) {
+                    const auto pane = origin.link["target"].toObject()["pane"].toString();
+                    path->addItem(visibleMessage(origin.path.section('\n', 0, 0)) + (pane.isEmpty() ? QString() : " · " + pane));
+                }
+                path->setCurrentIndex(item.origins.size() == 1 ? 0 : -1);
+                original->setText(item.origins.first().link.isEmpty() ? "Saved tasks…" : "Preview original…");
+                detail->setPlainText(visibleMessage(row->data(0, Qt::UserRole + 2).toString()));
+            } else {
+                original->setText("Preview original…");
+                detail->clear();
+            }
+            original->setEnabled(path->currentIndex() >= 0);
+            path->setEnabled(path->count() > 1);
+        }
         int visible = 0, selected = 0;
         QSet<QString> keys;
         for (int i = 0; i < entries.size(); ++i) {
@@ -696,7 +745,8 @@ private:
     {
         refresh->setEnabled(false);
         status->setText("Checking the local Gents session list · Previous observations are not live status.");
-        fetch(this, args, [this](const QJsonObject &data) {
+        activation.cancel();
+        fetch(this, {"gents", "list", "--instance", owner["boot"].toString(), owner["keeper"].toString()}, [this](const QJsonObject &data) {
             const bool verified = data["exact"] == false && data["sessions"].isArray();
             QHash<QJsonValue, QJsonObject> observed;
             if (verified) for (const auto &value : data["sessions"].toArray()) {
@@ -714,7 +764,7 @@ private:
                 row->setText(1, session["state"].toString(verified ? "Not listed" : "Unknown"));
                 row->setText(2, session["agent"].toString("Unknown"));
                 row->setText(3, session["requestCount"].toString("—"));
-                row->setData(0, Qt::UserRole + 1, identity(source.scope) + "\n" + source.origins.join('\n') + "\n" + row->text(1) + "\n" + row->text(2));
+                row->setData(0, Qt::UserRole + 1, row->data(0, Qt::UserRole + 2).toString() + "\n" + row->text(1) + "\n" + row->text(2));
             }
             project();
             top.restore(rows);
@@ -727,8 +777,13 @@ private:
 
     const QList<GatherSession> entries;
     const bool counted;
-    const QStringList args;
+    const QJsonObject owner;
     GentsRows *rows = new GentsRows;
+    ButtonActivation activation{this};
+    VisibleChoice choice{rows, activation};
+    QTreeWidgetItem *reading = nullptr;
+    QComboBox *path = new QComboBox;
+    QPushButton *original = new QPushButton("Preview original…");
     GentsFind *find;
     QLabel *summary = new QLabel, *status = new QLabel;
     QPlainTextEdit *detail = new QPlainTextEdit;
@@ -2636,9 +2691,10 @@ void checkTaskQuestions(QObject *owner, const QJsonObject &instance, const QStri
     });
 }
 
-void showGather(QWidget *parent, const QJsonObject &instance, QList<GatherSession> sessions, bool counted)
+void showGather(QWidget *parent, const QJsonObject &instance, QList<GatherSession> sessions, bool counted,
+                const LinkedPreview &preview)
 {
-    new Gather(parent, instance, std::move(sessions), counted);
+    new Gather(parent, instance, std::move(sessions), counted, preview);
 }
 
 void showSessionTasks(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview)

@@ -115,8 +115,7 @@ class Gents(runtime.LocalDesk):
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([self.bin / 'gentrix-qt-test', '--agent-visits', origin, other, json.dumps(sessions),
-                json.dumps(self.status(origin)['target']['instance'])],
+        sp.run([self.bin / 'gentrix-qt-test', '--agent-visits', origin, other, json.dumps(sessions)],
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual(self.cli('capture', origin), 'original-safe')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')

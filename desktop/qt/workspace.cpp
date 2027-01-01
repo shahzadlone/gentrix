@@ -2196,7 +2196,7 @@ public:
             const auto preview = linkedPreview([this, ticket, space = currentSpace] { return currentTarget(space, ticket); });
             auto *desk = this->pages->window();
             switch (action) {
-            case AgentRail::Open::Gather: return sections->gather(owner);
+            case AgentRail::Open::Gather: return sections->gather(owner, preview, true);
             case AgentRail::Open::Inspect: return inspectPinnedSession(desk, owner, scope, preview);
             case AgentRail::Open::Tasks: return showSessionTasks(desk, owner, scope, preview);
             case AgentRail::Open::Questions:
@@ -2783,6 +2783,10 @@ private:
                       {}, !layout.isEmpty(), false, [this, current, ticket, linked, owner = layout["instance"].toObject()] {
             if (current())
                 showGents(pages->window(), owner, {}, !readOnly && !storageBlocked, &ticket, linked, referenceLog());
+        }});
+        items.append({"gents.gather", "Gather pinned sessions", "Compare all pins in this window across projects, including filtered pins. Read only. Pin sessions under Agents first.",
+                      {}, !layout.isEmpty() && sections->hasPins(), false, [this, current, linked, owner = layout["instance"].toObject()] {
+            if (current()) sections->gather(owner, linked, false);
         }});
         items.append({"gents.inbox", "Question Inbox", "Work · Check open questions across all local Gents sessions. Metadata only.",
                       {}, !layout.isEmpty(), false, [this, current, linked, owner = layout["instance"].toObject()] {

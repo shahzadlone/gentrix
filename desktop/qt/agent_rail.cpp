@@ -327,16 +327,18 @@ void AgentRail::showMenu(const QJsonObject &scope, const QPoint &point)
     menu->popup(point);
 }
 
-void AgentRail::gather(const QJsonObject &instance) const
+bool AgentRail::hasPins() const { return pins->count() > 0; }
+
+void AgentRail::gather(const QJsonObject &instance, const LinkedPreview &preview, bool visibleOnly) const
 {
     QList<GatherSession> entries;
     for (int i = 0; i < pins->count(); ++i) {
         auto *row = pins->item(i);
-        if (row->isHidden()) continue;
+        if (visibleOnly && row->isHidden()) continue;
         const auto key = row->data(SessionKey).toString();
-        entries.append({row->data(Qt::UserRole).toJsonObject(), {"Agents / Pinned in this window · " + key.left(8)}, counts.value(key).keys});
+        entries.append({row->data(Qt::UserRole).toJsonObject(), {{"Agents / Pinned in this window · " + key.left(8), {}}}, counts.value(key).keys});
     }
-    showGather(window(), instance, std::move(entries), known);
+    if (!entries.isEmpty()) showGather(window(), instance, std::move(entries), known, preview);
 }
 
 bool AgentRail::toggle(const QJsonObject &scope, const QString &description)

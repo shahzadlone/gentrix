@@ -640,13 +640,16 @@ private:
                 entries.append(GatherSession{*key, {}, {}});
             }
             auto &entry = entries[at];
-            const auto project = r["project"].isString() ? row->text(1) + " · " + r["project"].toString() : row->text(1);
-            entry.origins.append(project + " / " + row->text(2) + " / " + row->text(0) + " · " + row->text(5) +
+            const auto path = row->text(1) + " / " + row->text(2) + " / " + row->text(3) + " / " + row->text(0) + " · " + row->text(5);
+            const auto root = r["project"].isString() ? "\nRoot: " + r["root"].toString("Root unavailable") +
+                " · Project: " + r["project"].toString() : QString();
+            entry.origins.append(GatherOrigin{path + root +
                 "\nSpace: " + r["space"].toString() + " · Tab: " + r["tab"].toString() +
-                "\nPane: " + r["target"].toObject()["pane"].toString() + " · task:" + task);
+                "\nPane: " + r["target"].toObject()["pane"].toString() + " · task:" + task,
+                {{"task", task}, {"target", r["target"]}}});
             entry.questions.unite(byTask.value(task));
         }
-        showGather(parent, instance, std::move(entries), sampled);
+        showGather(parent, instance, std::move(entries), sampled, visit.linked);
     }
 
     void cancelQuestions()

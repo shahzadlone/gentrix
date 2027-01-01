@@ -8841,7 +8841,12 @@ private slots:
         back->click();
         QTRY_VERIFY(origin->hasFocus());
         QVERIFY(!QApplication::activeModalWidget() && !holdClient(qApp, "gents"));
-        rail->gather(QJsonDocument::fromJson(panes[4].toUtf8()).object());
+        QTest::keyClick(origin, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        QApplication::activeModalWidget()->findChild<QPushButton *>("searchActions")->click();
+        auto *action = QApplication::activeModalWidget()->findChild<QLineEdit *>("paletteQuery");
+        action->setText("Gather pinned sessions");
+        QTest::keyClick(action, Qt::Key_Return);
         auto *board = QApplication::activeModalWidget();
         QVERIFY(board && board->objectName() == "sessionGather");
         QTRY_VERIFY_WITH_TIMEOUT(board->findChild<QPushButton *>("gatherRefresh")->isEnabled(), 9000);
@@ -8852,6 +8857,18 @@ private slots:
             QCOMPARE(observed->topLevelItem(i)->text(1), "Unknown");
             QCOMPARE(observed->topLevelItem(i)->text(3), "—");
         }
+        QTest::keyClick(observed, Qt::Key_Home);
+        auto *saved = board->findChild<QPushButton *>("gatherPreview");
+        QVERIFY(saved->isEnabled() && saved->text().contains("Saved tasks"));
+        saved->click();
+        auto *local = QApplication::activeModalWidget();
+        QVERIFY(local && local->objectName() == "gentsOrigin");
+        auto *reader = holdClient(qApp, "gents");
+        QVERIFY(reader && reader->arguments().value(1) == "session-links");
+        QTRY_VERIFY(local->findChild<QLabel *>("originStatus")->text().contains("No saved task references"));
+        QTest::keyClick(local, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), board);
+        QCOMPARE(observed->currentItem(), observed->topLevelItem(0));
         QTest::keyClick(board, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -24579,6 +24596,33 @@ private slots:
         QCOMPARE(first->text(0), "room-one");
         QCOMPARE(first->text(3), "2");
         QVERIFY(first->text(4).contains("2 origins"));
+        auto *path = board->findChild<QComboBox *>("gatherPath");
+        auto *preview = board->findChild<QPushButton *>("gatherPreview");
+        QCOMPARE(path->count(), 2);
+        QVERIFY(path->currentIndex() < 0 && !preview->isEnabled());
+        path->setCurrentIndex(1);
+        QVERIFY(path->currentText().contains(panes[4]) && preview->isEnabled());
+        QTest::mousePress(preview, Qt::LeftButton);
+        path->setCurrentIndex(0);
+        path->setCurrentIndex(1);
+        QTest::mouseRelease(preview, Qt::LeftButton);
+        QCOMPARE(modal(), board);
+        QTest::mousePress(preview, Qt::LeftButton);
+        QTest::keyClick(rows, Qt::Key_End);
+        QTest::keyClick(rows, Qt::Key_Home);
+        path->setCurrentIndex(1);
+        QTest::mouseRelease(preview, Qt::LeftButton);
+        QCOMPARE(modal(), board);
+        preview->click();
+        auto *search = modal();
+        QVERIFY(search && search->objectName() == "taskSearch");
+        QTRY_VERIFY(search->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[4]));
+        QVERIFY(!search->findChild<QPushButton *>("searchJump")->isEnabled());
+        QTest::keyClick(search, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), board);
+        board->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(board));
+        QCOMPARE(path->currentIndex(), 1);
         QVERIFY(detail->toPlainText().contains(panes[2]) && detail->toPlainText().contains(panes[4]));
         QVERIFY(detail->toPlainText().contains("Group") && detail->toPlainText().contains("Parked"));
         QVERIFY(!detail->toPlainText().contains(panes[3]) && !detail->toPlainText().contains("private-phrase"));
@@ -24598,6 +24642,15 @@ private slots:
         QTest::keyClick(rows, Qt::Key_Home);
         QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
         QVERIFY(rows->currentItem() == first && first->checkState(0) == Qt::Checked);
+        path->setCurrentIndex(0);
+        auto *scroll = detail->verticalScrollBar();
+        QTRY_VERIFY(scroll->maximum() > 0);
+        scroll->setValue(scroll->maximum());
+        const auto position = scroll->value();
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QCOMPARE(path->currentIndex(), 0);
+        QCOMPARE(scroll->value(), position);
         if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
             QVERIFY(board->grab().save(capture + ".gather.png", "PNG"));
         board->findChild<QPushButton *>("gatherRelease")->click();
@@ -24622,11 +24675,34 @@ private slots:
         projects->findChild<QPushButton *>("projectsRefresh")->click();
         QVERIFY(gather->isHidden());
         QTRY_VERIFY(check->isEnabled());
-        filter->clear();
-        QTest::keyClick(projects, Qt::Key_Escape);
+        filter->setText("Twin");
+        check->click();
+        QTRY_VERIFY(gather->isVisible());
+        gather->click();
+        board = modal();
+        QVERIFY(board && board->objectName() == "sessionGather");
+        rows = board->findChild<QTreeWidget *>("gatherRows");
+        QTest::keyClick(rows, Qt::Key_Home);
+        path = board->findChild<QComboBox *>("gatherPath");
+        path->setCurrentIndex(0);
+        QVERIFY(path->currentText().contains(panes[2]));
+        board->findChild<QPushButton *>("gatherPreview")->click();
+        search = modal();
+        QVERIFY(search && search->objectName() == "taskSearch");
+        auto *jump = search->findChild<QPushButton *>("searchJump");
+        QTRY_VERIFY(jump->isEnabled());
+        QVERIFY(search->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[2]));
+        QVERIFY(search->findChild<QLineEdit *>("searchQuery")->isReadOnly());
+        jump->click();
         QTRY_VERIFY(!modal());
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk));
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(back->isEnabled() && desk->findChild<QWidget *>(panes[2]));
+        auto *linked = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(linked->hasFocus());
+        QVERIFY(!linked->testAttribute(Qt::WA_InputMethodEnabled));
+        back->click();
     }
 
     void linkedSearch()
@@ -34387,7 +34463,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
     if (test.panes.size() == 7 && test.panes.first() == "--linked-recovery")
         return QTest::qExec(&test, QStringList{app.applicationName(), "linkedRecovery"});
-    if (test.panes.size() == 5 && test.panes.first() == "--agent-visits")
+    if (test.panes.size() == 4 && test.panes.first() == "--agent-visits")
         return QTest::qExec(&test, QStringList{app.applicationName(), "agentVisits"});
     if (test.panes.size() == 5 && test.panes.first() == "--agent-pins")
         return QTest::qExec(&test, QStringList{app.applicationName(), "agentPins"});

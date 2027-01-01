@@ -32,7 +32,8 @@ public:
     void restore(const Reading &reading);
     QSet<QString> questions(const QJsonObject &scope) const;
     enum class Open { Inspect, Tasks, Questions, Gather };
-    void gather(const QJsonObject &instance) const;
+    bool hasPins() const;
+    void gather(const QJsonObject &instance, const LinkedPreview &preview, bool visibleOnly) const;
     std::function<void(const QJsonObject &, Open)> open;
     std::function<void()> leave;
 
