@@ -1114,7 +1114,7 @@ In Gather, press Space on rows to choose a set, then use **Chosen only**. If you
 
 No pins yet? In Focus choose **Sessions…** to open Work, then **Read sessions**. Select a row, **Inspect exact session**, then **Add to Focus**. Close Work to see the link. From a link, **Inspect…** checks that same identity again. If the runtime changed, Work keeps the original identifiers visible and won’t open another session of the same name.
 
-In **Agents**, use the arrows to reach a pin and press **Shift+F** to add it. In Focus, hovering a pin also shows **Add** or **Kept**. Click **Add** or press **Shift+F** from the pin list while pointing at that row. A terminal or text field keeps its own keystrokes. Enter still inspects the session.
+In **Agents**, use the arrows to reach a pin and press **Shift+F** to add it. In Focus, hovering a pin also shows **Add** or **Kept**. Click **Add** or press **Shift+F** from the pin list while pointing at that row. If a touchscreen is connected when you enter Focus, those buttons stay beside the visible pins. Tap **Add** to keep that session without opening it. A terminal or text field keeps its own keystrokes. Enter still inspects the session.
 
 You can also drag a pin from **Agents** into an empty Focus desk or onto the highlighted edge of a link. Dragging an already linked pin moves the existing view. A drop in the middle does nothing. Escape cancels.
 

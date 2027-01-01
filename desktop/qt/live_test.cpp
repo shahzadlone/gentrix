@@ -71,6 +71,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QtTest>
+#include <QtTest/qtesttouch.h>
 
 static QTextCharFormat paintAt(QPlainTextEdit *view, int row, int offset)
 {
@@ -8094,6 +8095,25 @@ private slots:
         QTRY_VERIFY(terminal->hasFocus());
         // The rail is still the previous one-question sample until the next check.
         QVERIFY(pins->item(1)->isHidden() && needs->isChecked());
+        auto *touch = QTest::createTouchDevice();
+        auto *focusToggle = desk->findChild<QPushButton *>("focusToggle");
+        focusToggle->click();
+        auto *add = pins->findChild<QPushButton *>("agentFocusAdd");
+        QTRY_VERIFY(add->isVisible() && add->accessibleName().endsWith(firstPin->text().right(8)));
+        auto gesture = QTest::touchEvent(desk.get(), touch, false);
+        const auto position = add->mapTo(desk.get(), add->rect().center());
+        gesture.press(0, position).commit();
+        QVERIFY(add->isDown());
+        needs->click();
+        nested->click();
+        QTRY_VERIFY(add->accessibleName().endsWith(secondPin->text().right(8)) && !add->isDown());
+        tray->click();
+        needs->click();
+        QTRY_VERIFY(add->accessibleName().endsWith(firstPin->text().right(8)));
+        gesture.release(0, position).commit();
+        QVERIFY(!modal() && focusToggle->text() == "Focus" && !holdClient(qApp, "gents"));
+        focusToggle->click();
+        QTRY_VERIFY(terminal->hasFocus());
         pins->setFocus();
         QTest::keyClick(pins, Qt::Key_Home);
         QCOMPARE(pins->currentItem(), firstPin);
@@ -9504,6 +9524,76 @@ private slots:
         QVERIFY(!holdClient(qApp, "gents"));
         focus->findChild<QPushButton *>("focusExit")->click();
         QTRY_VERIFY(origin->hasFocus());
+        // Attach a touchscreen after the mouse and keyboard visit. Only
+        // visible rows should acquire controls, without a hover first.
+        auto *touch = QTest::createTouchDevice();
+        desk->resize(1260, 760);
+        bar->setValue(0);
+        toggle->click();
+        auto *port = pins->viewport();
+        auto offer = [&](int index) -> QPushButton * {
+            const auto *row = pins->item(index);
+            for (auto *button : port->findChildren<QPushButton *>("agentFocusAdd"))
+                if (button->isVisible() && button->accessibleName().endsWith(row->text().right(8)) &&
+                    pins->itemAt(button->geometry().center()) == row) return button;
+            return nullptr;
+        };
+        QTRY_VERIFY(offer(0) && offer(1) && offer(2));
+        QVERIFY(!offer(0)->isEnabled() && !offer(1)->isEnabled() && offer(2)->isEnabled());
+        QVERIFY(!offer(11));
+        QVERIFY(port->findChildren<QPushButton *>("agentFocusAdd").size() < pins->count());
+        auto *add = offer(2);
+        const auto originalPosition = add->mapTo(desk.get(), add->rect().center());
+        QVERIFY(add->geometry().left() > pins->visualItemRect(pins->item(2)).center().x());
+        auto gesture = QTest::touchEvent(desk.get(), touch, false);
+        for (const QString cause : {"scroll", "drag", "cancel", "fold", "view", "exit"}) {
+            gesture.press(0, originalPosition).commit();
+            QVERIFY(offer(2) && offer(2)->isDown());
+            if (cause == "scroll") {
+                bar->setValue(bar->maximum());
+                QVERIFY(!offer(2) && offer(11));
+                bar->setValue(0);
+            } else if (cause == "drag") {
+                gesture.move(0, originalPosition + QPoint(0, QApplication::startDragDistance() + 1)).commit();
+            } else if (cause == "cancel") {
+                QTouchEvent cancel(QEvent::TouchCancel, touch);
+                QApplication::sendEvent(offer(2), &cancel);
+            } else if (cause == "fold") {
+                fold->click();
+                fold->click();
+            } else if (cause == "view") {
+                inbox->click();
+                desk->findChild<QToolButton *>("agentNested")->click();
+            } else {
+                toggle->click();
+                QVERIFY(!offer(2));
+                toggle->click();
+            }
+            gesture.release(0, originalPosition).commit();
+            QTRY_VERIFY(offer(2) && offer(2)->isEnabled() && !offer(2)->isDown());
+            QCOMPARE(toggle->text(), "Focus · 2");
+            QVERIFY(!QApplication::activeModalWidget() && !holdClient(qApp, "gents"));
+        }
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(pins->grab().save(capture + ".focus-touch.png", "PNG"));
+        pins->setLayoutDirection(Qt::RightToLeft);
+        QTRY_VERIFY(offer(2) && offer(2)->geometry().right() < pins->visualItemRect(pins->item(2)).center().x());
+        const auto point = offer(2)->mapTo(desk.get(), offer(2)->rect().center());
+        gesture.press(0, point).commit();
+        gesture.release(0, point).commit();
+        QTRY_COMPARE(toggle->text(), "Focus · 3");
+        QVERIFY(offer(2) && !offer(2)->isEnabled());
+        const auto name = pins->item(2)->data(Qt::UserRole).toJsonObject()["sessionId"].toString();
+        int matches = 0;
+        for (auto *source : focus->findChildren<QPlainTextEdit *>("focusSource"))
+            if (source->toPlainText().startsWith("Session: " + name + "\n")) ++matches;
+        QCOMPARE(matches, 1);
+        gesture.press(0, point).commit();
+        gesture.release(0, point).commit();
+        QVERIFY(!QApplication::activeModalWidget() && !holdClient(qApp, "gents"));
+        QCOMPARE(toggle->text(), "Focus · 3");
+        focus->findChild<QPushButton *>("focusExit")->click();
+        QTRY_VERIFY(origin->hasFocus() && !offer(2));
         QTest::keyClicks(origin, "-safe");
         QTRY_VERIFY(origin->toPlainText().contains("original-safe"));
     }

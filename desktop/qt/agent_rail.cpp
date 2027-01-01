@@ -8,6 +8,7 @@
 
 #include <QButtonGroup>
 #include <QCryptographicHash>
+#include <QInputDevice>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMenu>
@@ -15,6 +16,8 @@
 #include <QPointer>
 #include <QTextDocument>
 #include <QSlider>
+#include <QStyledItemDelegate>
+#include <QTouchEvent>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <limits>
@@ -211,21 +214,37 @@ QToolButton *heading(const QString &name)
 
 } // namespace
 
-// A single affordance follows the last real pointer or keyboard move.
+// On a touchscreen keep the offer beside each visible row. With only
+// a mouse and keyboard, one button follows the last real move instead.
 // Never install a window-wide shortcut for a printable letter. An editor,
 // terminal or modal keeps its own input even with the pointer over a pin.
-class AgentRail::PinOffer final : public QObject {
+class AgentRail::PinOffer final : public QStyledItemDelegate {
+    struct Control final : QPushButton {
+        explicit Control(PinOffer *owner) : QPushButton(owner->pins->viewport()), owner(owner) {}
+        QPersistentModelIndex row;
+
+    private:
+        bool event(QEvent *event) override
+        {
+            switch (event->type()) {
+            case QEvent::TouchBegin:
+            case QEvent::TouchUpdate:
+            case QEvent::TouchEnd:
+            case QEvent::TouchCancel:
+                owner->tap(this, static_cast<QTouchEvent *>(event));
+                event->accept();
+                return true;
+            default: return QPushButton::event(event);
+            }
+        }
+        PinOffer *owner;
+    };
 public:
     PinOffer(AgentRail *rail, FocusDesk *focus)
-        : QObject(rail), rail(rail), focus(focus), pins(rail->pins), button(new QPushButton(pins->viewport())),
-          activation(rail->window())
+        : QStyledItemDelegate(rail->pins), rail(rail), focus(focus), pins(rail->pins), activation(rail->window())
     {
-        button->hide();
-        button->setObjectName("agentFocusAdd");
-        button->setFocusPolicy(Qt::NoFocus);
-        deskStyle(button, "QPushButton { padding: 2px 5px; border: 1px solid palette(link); border-radius: 4px; background: palette(button); }"
-                          "QPushButton:disabled { border-color: palette(mid); } QPushButton:hover { background: palette(alternate-base); }");
-        activation.bind(button, [this] { add(); });
+        pins->setItemDelegate(this);
+        createControl();
         pins->setMouseTracking(true);
         pins->installEventFilter(this);
         pins->viewport()->installEventFilter(this);
@@ -256,6 +275,41 @@ public:
     }
 
 private:
+    void createControl()
+    {
+        auto *button = new Control(this);
+        button->hide();
+        button->setObjectName("agentFocusAdd");
+        button->setFocusPolicy(Qt::NoFocus);
+        button->setAttribute(Qt::WA_AcceptTouchEvents);
+        deskStyle(button, "QPushButton { padding: 2px 5px; border: 1px solid palette(link); border-radius: 4px; background: palette(button); }"
+                          "QPushButton:disabled { border-color: palette(mid); } QPushButton:hover { background: palette(alternate-base); }");
+        activation.bind(button, [this, button] { add(button->row); });
+        controls.append(button);
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &row) const override
+    {
+        auto item = option;
+        if (focus->isVisible() && (touch || (controls.first()->isVisible() && controls.first()->row == row))) {
+            const int inset = controls.first()->width() + 3;
+            if (pins->isRightToLeft()) item.rect.adjust(inset, 0, 0, 0);
+            else item.rect.adjust(0, 0, -inset, 0);
+        }
+        QStyledItemDelegate::paint(painter, item, row);
+    }
+
+    void initStyleOption(QStyleOptionViewItem *item, const QModelIndex &row) const override
+    {
+        QStyledItemDelegate::initStyleOption(item, row);
+        // Preserve the disambiguating code even when the service label
+        // and the button would no longer fit on the second line together.
+        if (item->rect.width() <= 0 || !focus->isVisible()) return;
+        const auto line = item->text.lastIndexOf('\n');
+        if (line >= 0 && item->fontMetrics.horizontalAdvance(item->text.mid(line + 1)) + 12 > item->rect.width())
+            item->text.replace(line + 1, item->text.size() - line - 1, row.data(SessionKey).toString().left(8));
+    }
+
     // Use the list's revocable press until movement crosses the drag
     // threshold. From then on, release can never inspect the pinned session.
     void cancelDrag()
@@ -276,7 +330,7 @@ private:
             auto *row = pins->itemAt(start);
             if (!row || row != pins->currentItem()) return true;
             dragged = row->data(Qt::UserRole).toJsonObject();
-            button->hide();
+            if (!touch) controls.first()->hide();
             pins->viewport()->setCursor(Qt::ClosedHandCursor);
             marker = makeDropMarker(focus);
         }
@@ -308,8 +362,13 @@ private:
     {
         const auto type = event->type();
         if (object == pins->viewport()) {
-            if (type == QEvent::MouseButtonPress) {
+            if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick) {
                 cancelDrag();
+                // A disabled Kept control must not fall through to Inspect.
+                if (pins->viewport()->childAt(static_cast<QMouseEvent *>(event)->pos())) {
+                    pins->revoke();
+                    return true;
+                }
                 start = static_cast<QMouseEvent *>(event)->pos();
             } else if (type == QEvent::MouseMove && focus->isVisible()) {
                 auto *mouse = static_cast<QMouseEvent *>(event);
@@ -321,11 +380,18 @@ private:
                 }
             } else if (type == QEvent::MouseButtonRelease && marker) releasePin(static_cast<QMouseEvent *>(event));
             else if (type == QEvent::Leave && !marker) reset();
-            else if (type == QEvent::Hide || type == QEvent::Resize || type == QEvent::TouchCancel || type == QEvent::UngrabMouse) reset();
+            else if (type == QEvent::Hide || type == QEvent::Show || type == QEvent::Resize || type == QEvent::LayoutDirectionChange ||
+                     type == QEvent::TouchCancel || type == QEvent::UngrabMouse) reset();
             return false;
         }
         if (object == focus) {
             if (type == QEvent::Show || type == QEvent::Hide) {
+                touch = false;
+                if (type == QEvent::Show) {
+                    const auto devices = QInputDevice::devices();
+                    for (auto *device : devices)
+                        if (device->type() == QInputDevice::DeviceType::TouchScreen) touch = true;
+                }
                 pins->revoke();
                 reset();
             }
@@ -359,7 +425,7 @@ private:
             held = 0;
             if (!hover.isValid() && revealFocusedRow(pins)) return true;
             if (target().isValid()) held = strokeId(*key);
-        } else if (std::exchange(held, 0) == strokeId(*key)) add();
+        } else if (std::exchange(held, 0) == strokeId(*key)) add(target());
         return true;
     }
 
@@ -375,13 +441,65 @@ private:
                pins->viewport()->rect().contains(pins->visualRect(index).center());
     }
 
+    void tap(Control *button, QTouchEvent *event)
+    {
+        if (event->type() == QEvent::TouchBegin) {
+            pins->revoke();
+            activation.cancel();
+            cancelTap();
+            held = 0;
+            if (!button->isEnabled()) return;
+            tapped = button;
+            button->setDown(true);
+        }
+        if (event->type() == QEvent::TouchCancel || event->points().size() != 1 || tapped != button)
+            return cancelTap();
+        const auto &point = event->points().first();
+        if (!button->rect().contains(point.position().toPoint()) ||
+            (point.globalPosition() - point.globalPressPosition()).manhattanLength() >= QApplication::startDragDistance())
+            return cancelTap();
+        if (event->type() == QEvent::TouchEnd) {
+            cancelTap();
+            button->click();
+        }
+    }
+
+    void cancelTap()
+    {
+        if (tapped) std::exchange(tapped, nullptr)->setDown(false);
+    }
+
     void show(const QModelIndex &index)
     {
         held = 0;
         activation.cancel();
+        cancelTap();
         hover = index;
-        const auto row = target();
-        if (!focus->isVisible() || !visible(row)) return button->hide();
+        qsizetype used = 0;
+        if (focus->isVisible() && pins->isVisible()) {
+            if (touch) {
+                // Skip hidden rows via the viewport, not a full pin scan.
+                for (int y = 0; y < pins->viewport()->height();) {
+                    const auto row = pins->indexAt({1, y});
+                    if (!row.isValid()) break;
+                    const auto rect = pins->visualRect(row);
+                    if (rect.bottom() < y) break;
+                    if (pins->viewport()->rect().contains(rect.center())) place(used++, row, rect);
+                    y = rect.bottom() + 1;
+                }
+            } else if (const auto row = target(); visible(row)) {
+                place(used++, row, pins->visualRect(row));
+            }
+        }
+        for (; used < controls.size(); ++used) controls.at(used)->hide();
+        pins->viewport()->update();
+    }
+
+    void place(qsizetype seat, const QModelIndex &row, const QRect &rect)
+    {
+        if (seat == controls.size()) createControl();
+        auto *button = controls.at(seat);
+        button->row = row;
         const auto scope = row.data(Qt::UserRole).toJsonObject();
         const bool kept = focus->contains(scope);
         const auto name = visibleMessage(scope["sessionId"].toString()) + " · " + row.data(SessionKey).toString().left(8);
@@ -389,17 +507,17 @@ private:
         button->setEnabled(!kept);
         button->setAccessibleName((kept ? "Already in Focus: " : "Add to Focus: ") + name);
         button->setToolTip(button->accessibleName() + " · Shift+F");
-        const auto rect = pins->visualRect(row);
-        const auto size = button->sizeHint().boundedTo(rect.size());
+        auto size = button->sizeHint();
+        if (touch) size = size.expandedTo({48, 44});
+        size = size.boundedTo(rect.size());
         button->setGeometry(pins->isRightToLeft() ? rect.left() : rect.right() + 1 - size.width(),
                             rect.top() + (rect.height() - size.height()) / 2, size.width(), size.height());
         button->show();
         button->raise();
     }
 
-    void add()
+    void add(const QModelIndex &row)
     {
-        const auto row = target();
         if (!visible(row)) return;
         const auto scope = row.data(Qt::UserRole).toJsonObject();
         if (focus->isHidden() || !focus->contains(scope)) rail->open(scope, Open::Focus);
@@ -408,7 +526,9 @@ private:
     AgentRail *rail;
     FocusDesk *focus;
     RailList *pins;
-    QPushButton *button;
+    QList<Control *> controls;
+    Control *tapped = nullptr;
+    bool touch = false;
     ButtonActivation activation;
     QPersistentModelIndex hover;
     QPoint start;
@@ -472,7 +592,7 @@ AgentRail::AgentRail(QWidget *parent, RailList *spaces) : QWidget(parent), space
     pins->setTextElideMode(Qt::ElideMiddle);
     pins->setUniformItemSizes(true);
     deskStyle(pins, "QListWidget { border: none; outline: 0; } QListWidget::item { padding: 6px 3px; }"
-                    "QListWidget::item:focus { border: 1px solid palette(link); }");
+                    "QListWidget::item:focus { padding: 5px 2px; border: 1px solid palette(link); }");
     connect(pins, &QListWidget::itemActivated, this, [this](QListWidgetItem *row) {
         if (open) open(row->data(Qt::UserRole).toJsonObject(), Open::Inspect);
     });
