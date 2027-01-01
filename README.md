@@ -614,7 +614,9 @@ With `viewport.follow`, the desktop and rescue terminal wait for the next commit
 
 Sustained pressure on the host or the keeper’s own group or ancestors releases reusable rows and images early. Until relief is confirmed, reads still work but can need full repaints and count as cache bypasses. A warning confined to a separate workload group does not turn off the keeper’s cache.
 
-**Search** (`Ctrl+Shift+P`) previews local tasks by purpose, space, project path or ID. It also searches this window’s fixed tab names, pane aliases and the last titles reported by panes already viewed here. These names are frozen when Search opens, even if a program changes its title. They stay out of CLI results. A tab name matches all its panes; an alias or program title matches only that pane.
+**Search** (`Ctrl+Shift+P`), `gentrix search` and `gentrix browse` match purpose, space, project path, ID, `Local` or the local machine name. Combine words such as `studio build` to find a build on a machine named Studio. The machine name is a label, not an address. Use `name:` if it looks like an ID.
+
+Desktop Search also matches this window’s fixed tab names, pane aliases and the last titles reported by panes already viewed here. These names and the machine label are frozen when Search opens, even if a program changes its title. Window names stay out of CLI results. A tab name matches all its panes; an alias or program title matches only that pane.
 
 In **Search** or **All tabs**, choose **Refresh** or press F5 in the query or results to check the original desk again. The query, filters and reading position stay in this window. If the selected pane moved to another tab or space, disappeared or stopped matching, select a result again. A refresh cancels held actions and discards process samples. It never reads processes or terminal output. If the desk is unavailable, retry with **Refresh**; the old results cannot be opened.
 

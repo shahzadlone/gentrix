@@ -98,6 +98,31 @@ class Applications(LocalDesk):
         os.write(fd, b'\x1d')
         self.assertEqual(writer.wait(timeout=3), 0)
 
+    def test_browse_matches_machine_and_task_without_using_the_host_as_an_address(self):
+        machine = os.uname().nodename
+        empty = self.cli('space-new', 'Vacant lab')
+        pane = self.cli('open', '--purpose', 'Instrument sample', '--', '/bin/cat')
+        self.cli('open', '--purpose', 'Unrelated service', '--', '/bin/cat')
+        before = self.status(pane)
+        query = 'name:' + machine.swapcase() + ' instrument sample'
+        report = json.loads(self.cli('search', query))
+        self.assertEqual([row['target'] for row in report['results']], [before['target']])
+        self.assertFalse(report['emptySpaces'])
+        places = json.loads(self.cli('search', 'name:vacant lab ' + machine))
+        self.assertEqual(places['emptySpaces'], [dict(space=empty, spaceName='Vacant lab')])
+        self.assertFalse(places['results'])
+        if len(machine) == 32 and all(c in '0123456789ABCDEFabcdef' for c in machine):
+            address = json.loads(self.cli('search', machine))
+            self.assertFalse(address['results'] or address['emptySpaces'])
+        picker, process = self.terminal('browse', query)
+        listing = until(picker, b'q Quit')
+        self.assertIn(b'1 pane |', listing)
+        self.assertIn(b'Instrument sample', listing)
+        self.assertNotIn(b'Unrelated service', listing)
+        os.write(picker, b'q')
+        self.assertEqual(process.wait(timeout=3), 0)
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+
     def test_browse_filters_inside_the_pty_and_never_interprets_paste_as_commands(self):
         label = 'Private qgj/日'
         pane = self.cli('open', '--purpose', label, '--', '/bin/sh', '-i')

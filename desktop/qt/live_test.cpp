@@ -22480,6 +22480,11 @@ private slots:
             query->setText(bad);
             QVERIFY(!jump->isEnabled() && !results->currentItem());
         }
+        const auto machine = dialog->windowTitle().section(" · ", 2);
+        query->setText("name:" + machine + " Original");
+        QVERIFY(preview->toPlainText().contains("Local · " + machine + " / Home / Original"));
+        query->setText("name:bench " + machine);
+        QVERIFY(preview->toPlainText().contains("Local · " + machine + " / Same bench"));
         query->clear();
         QTest::keyClicks(query, "Same");
         QCOMPARE(results->topLevelItem(0)->text(0), "Same");

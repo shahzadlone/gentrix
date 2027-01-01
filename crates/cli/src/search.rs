@@ -30,6 +30,20 @@ struct Destination<'a> {
     owner_unavailable: bool,
 }
 
+// Match the local display name, not an authority. One kernel read per text
+// search; no resolver, address lookup or inclusion in the results.
+fn local_name() -> String {
+    let mut bytes = [0u8; 65]; // Linux UTS nodename plus its terminator.
+    if unsafe { libc::gethostname(bytes.as_mut_ptr().cast(), bytes.len()) } != 0 {
+        return String::new();
+    }
+    std::ffi::CStr::from_bytes_until_nul(&bytes)
+        .ok()
+        .and_then(|name| name.to_str().ok())
+        .unwrap_or_default()
+        .to_lowercase()
+}
+
 // Equal scores retain layout order; the CLI has no window's private focus history.
 fn rank(
     query: &str,
@@ -38,6 +52,7 @@ fn rank(
     purpose: &str,
     space: &str,
     root: &str,
+    machine: &str,
 ) -> Option<u8> {
     if query.is_empty() || ids.iter().any(|id| id == query) {
         return Some(0);
@@ -51,7 +66,13 @@ fn rank(
     if space == query || root == query {
         return Some(2);
     }
-    let fields = [purpose.as_str(), space.as_str(), root.as_str(), "local"];
+    let fields = [
+        purpose.as_str(),
+        space.as_str(),
+        root.as_str(),
+        "local",
+        machine,
+    ];
     if fields.iter().any(|s| s.starts_with(query)) || ids.iter().any(|id| id.starts_with(query)) {
         return Some(3);
     }
@@ -175,6 +196,11 @@ fn with_matches<T>(
         .then(|| u128::from_str_radix(&query, 16).unwrap());
     let name = query.strip_prefix("name:");
     let query = name.unwrap_or(&query);
+    let machine = if query.is_empty() || address.is_some() || exact.is_some() {
+        String::new()
+    } else {
+        local_name()
+    };
     let words = if query.contains(char::is_whitespace) && address.is_none() {
         query.split_whitespace().take(33).collect::<Vec<_>>()
     } else {
@@ -283,6 +309,7 @@ fn with_matches<T>(
                 candidate.purpose.unwrap_or("Terminal"),
                 space_name,
                 candidate.root.unwrap_or_default(),
+                &machine,
             ) {
                 candidate.score = score;
                 results.push(candidate);
@@ -299,8 +326,18 @@ fn with_matches<T>(
         let score = match (&address, exact) {
             (Some(id), _) => id.matches_space(space).then_some(0),
             (_, Some(id)) => (SpaceId::new(id) == Some(space)).then_some(0),
-            _ if name.is_some() || query.is_empty() => rank(query, &words, &[], "", space_name, ""),
-            _ => rank(query, &words, &[space.to_string()], "", space_name, ""),
+            _ if name.is_some() || query.is_empty() => {
+                rank(query, &words, &[], "", space_name, "", &machine)
+            }
+            _ => rank(
+                query,
+                &words,
+                &[space.to_string()],
+                "",
+                space_name,
+                "",
+                &machine,
+            ),
         };
         if let Some(score) = score {
             empty_spaces.push(EmptySpace {

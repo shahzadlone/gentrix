@@ -92,7 +92,8 @@ namespace {
 // Sorting must not use the previous query's ordering to break a tie.
 class Destination final : public QTreeWidgetItem {
 public:
-    Destination(QTreeWidget *tree, const QJsonObject &record, const QList<Ticket> &recent, const WindowNames &names)
+    Destination(QTreeWidget *tree, const QJsonObject &record, const QList<Ticket> &recent, const WindowNames &names,
+                const QString &machine)
         : QTreeWidgetItem(tree), record(record), ordinal(tree->topLevelItemCount() - 1)
     {
         const auto target = record["target"].toObject();
@@ -112,7 +113,7 @@ public:
         ids.append(record["space"].toString());
         if (!empty)
             ids.append(QStringList{task, tab, pane, target["run"].toString(), record["project"].toString()});
-        fields = {purpose, space, record["root"].toString(), "Local", QSysInfo::machineHostName()};
+        fields = {purpose, space, record["root"].toString(), "Local", machine};
         fixed = names.tabs.value(tab);
         if (const auto *report = names.report(target)) {
             reported = report->title;
@@ -674,7 +675,7 @@ public:
     {
         setObjectName("taskSearch");
         setAttribute(Qt::WA_DeleteOnClose);
-        setWindowTitle("Search · Local · " + QSysInfo::machineHostName());
+        setWindowTitle("Search · Local · " + machine);
         resize(850, 530);
         deskStyle(this, R"(
             QLineEdit, QTreeWidget { background: palette(base); border: 1px solid palette(mid); padding: 6px; }
@@ -907,7 +908,7 @@ public:
         connect(rows, &QTreeWidget::currentItemChanged, this, &Search::selectRow);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Search::selectRow);
         if (switching) {
-            setWindowTitle("Switch task · Local · " + QSysInfo::machineHostName());
+            setWindowTitle("Switch task · Local · " + machine);
             query->setAccessibleName("Filter open tasks across local spaces");
             for (auto *button : {palette, output}) button->hide();
             for (auto *choice : {kind, space, state}) choice->hide();
@@ -1027,12 +1028,12 @@ private:
                         return;
                     }
                 }
-                auto *entry = new Destination(rows, record, recent, names);
+                auto *entry = new Destination(rows, record, recent, names, machine);
                 tasks.insert(entry->record["task"].toString(), entry);
             }
             if (!switching && this->linked.isEmpty()) {
                 for (const auto &v : data["emptySpaces"].toArray())
-                    new Destination(rows, v.toObject(), recent, names);
+                    new Destination(rows, v.toObject(), recent, names, machine);
             }
             snapshot = data;
             loaded = true;
@@ -1378,7 +1379,7 @@ private:
                           "\nID prefixes: task:  pane:  run:  tab:  space:  project:");
         query->setPlaceholderText(viewing() ? "viewer:number, task address or name" : checkingBranches() ? "Branch name or task address" :
                                   processes ? "Executable name or exact PID" : grouped ? "Tab, pane, space, project path or ID" :
-                                  "Purpose, tab name, reported title, space, project path or ID");
+                                  "Purpose, tab, title, machine, space, project path or ID");
         scan->setVisible(processes);
         coverage->setVisible(processes);
         sample->setVisible(needsSample());
@@ -1653,7 +1654,7 @@ private:
         if (current.tab.isEmpty()) {
             diagram->hide();
             diagram->clear();
-            preview->setPlainText("Local · " + QSysInfo::machineHostName() + " / " + item->text(1) +
+            preview->setPlainText("Local · " + machine + " / " + item->text(1) +
                                   "\nSpace: " + current.space + "\nEmpty space · No open or parked tabs.");
             go->setEnabled(!current.space.isEmpty());
             return;
@@ -1663,7 +1664,7 @@ private:
         const auto icon = map(tab, current.pane());
         diagram->setPixmap(icon.pixmap(144, 88));
         diagram->show();
-        QString text = "Local · " + QSysInfo::machineHostName() + " / " + item->text(1) + " / " + r["purpose"].toString("Terminal")
+        QString text = "Local · " + machine + " / " + item->text(1) + " / " + r["purpose"].toString("Terminal")
             + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
         if (kind->currentIndex() == SearchFilter::Processes)
             text += entry->processPreview;
@@ -1737,6 +1738,7 @@ private:
     std::optional<SearchFilter::QueryRange> blurredRange;
     std::optional<SearchFilter::Position> returning;
     const bool switching;
+    const QString machine = QSysInfo::machineHostName();
     const QJsonObject owner;
     QString revision;
     QHash<QString, Destination *> tasks;
@@ -1798,7 +1800,7 @@ QWidget *practiceSearch(const QString &query, const QJsonArray &records, const T
     for (int col : {1, 4, 5})
         rows->setColumnHidden(col, true);
     for (const auto &record : records)
-        new Destination(rows, record.toObject(), {}, {});
+        new Destination(rows, record.toObject(), {}, {}, {});
     rows->apply({query, {}, {}, SearchFilter::Tasks}, &origin);
     box->addWidget(rows);
     return panel;
