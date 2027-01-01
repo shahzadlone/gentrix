@@ -586,6 +586,10 @@ pub enum Action {
         request: Box<GentsLink>,
         check: bool,
     },
+    TaskReferences {
+        task: TaskId,
+        target: Target,
+    },
     GentsLinked {
         task: TaskId,
         target: Target,
@@ -880,6 +884,11 @@ pub enum Outcome {
     GentsRequestStatus {
         entry: Box<GentsMessageKey>,
         status: Box<GentsProgress>,
+    },
+    TaskReferences {
+        task: TaskId,
+        target: Target,
+        references: RecoveryReferences,
     },
     GentsLinked(Box<GentsLink>),
     GentsProgress {

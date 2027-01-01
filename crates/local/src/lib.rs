@@ -404,6 +404,7 @@ fn node_only(name: &str) -> bool {
             | "layout.find_task"
             | "layout.find_target"
             | "layout.references"
+            | "task.references"
             | "layout.later"
             | "layout.exits"
             | "layout.losses"
@@ -533,6 +534,7 @@ fn method(action: &Action) -> &'static str {
         Action::Receipt { .. } => "operation.receipt",
         Action::Inspect { .. } | Action::List {} => "run.inspect",
         Action::Resolve(_) => "task.resolve",
+        Action::TaskReferences { .. } => "task.references",
         Action::Destinations {} => "task.search",
         Action::Processes { .. } => "run.processes",
         Action::Resources { .. } => "run.resources",
@@ -1091,6 +1093,9 @@ impl Channel {
             // Inspect may encounter a newer receipt on an older connection.
             Outcome::Changed(c) if c.closed.is_some() => !supports("pane.close"),
             Outcome::Located(l) if l.closed.is_some() => !supports("pane.close"),
+            Outcome::TaskReferences { .. } => {
+                !supports("task.references") || !self.review_client()?
+            }
             Outcome::GentsLinked(_) => !supports("gents.link") || !self.review_client()?,
             Outcome::SavedFolder(_) => !supports("layout.folder") || !self.review_client()?,
             Outcome::GentsReordered(_) => !supports("gents.reorder") || !self.review_client()?,

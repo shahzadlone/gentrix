@@ -242,6 +242,12 @@ const TASK: &[Route] = &[
         "Resolves the original occupant. Its placement can change.",
     ),
     Route(
+        "task.references",
+        "task-references",
+        "",
+        "Saved reference status only. No paths, native IDs, messages, availability checks or change of control.",
+    ),
+    Route(
         "run.processes",
         "jobs",
         "",

@@ -6,6 +6,7 @@
 #include "recovery.h"
 #include "watch.h"
 #include "task_wait.h"
+#include "task_retention.h"
 #include "tree_place.h"
 #include "visible_choice.h"
 
@@ -47,8 +48,9 @@ public:
 class Program final : public QTreeWidgetItem {
 public:
     Program(QTreeWidgetItem *groups, Ticket route, const QString &space, const QJsonObject &tab,
-            const QJsonObject &program)
-        : ticket(std::move(route)), active(!tab.contains("operation") && !tab["end"].isString() && !tab["hold"].isObject()),
+            const QJsonObject &program, QString projectId)
+        : ticket(std::move(route)), project(std::move(projectId)),
+          active(!tab.contains("operation") && !tab["end"].isString() && !tab["hold"].isObject()),
           interrupted(program["ownerLoss"].isObject() ? program : QJsonObject{}),
           stoppable(interrupted.isEmpty() && !tab.contains("operation") && !tab["end"].isString() && program["exit"].isNull() && !program["eof"].toBool()),
           hold(tab["end"].isString() ? QString() : tab["hold"].toObject()["operation"].toString()),
@@ -108,6 +110,7 @@ public:
 
     int number = 0;
     const Ticket ticket;
+    const QString project;
     const bool active;
     const QJsonObject interrupted;
     const bool stoppable;
@@ -619,6 +622,13 @@ private:
             if (original != "settled") destination->addItem("Settle · Done for now", "settled");
             if (original != "archived") destination->addItem("Archive · Keep history", "archived");
         }
+        auto *retained = new QPushButton("What stays…");
+        retained->setObjectName("dispositionRetention");
+        retained->setAutoDefault(false);
+        actions->addWidget(retained);
+        connect(retained, &QPushButton::clicked, dialog, [dialog, ticket, project = item->project] {
+            new TaskRetention(dialog, ticket, project);
+        });
         actions->addWidget(destination, 1);
         auto *cancel = new QPushButton("Cancel");
         auto *apply = new QPushButton("Move task");
@@ -701,8 +711,16 @@ private:
         bar->addWidget(undo);
         bar->addWidget(showCleared);
         bar->addWidget(restore);
-        bar->addStretch();
         bar->addWidget(new QLabel("This window only · History kept"));
+        bar->addStretch();
+        retained = new QPushButton("What stays…");
+        retained->setObjectName("activityRetention");
+        retained->setAutoDefault(false);
+        retained->setToolTip("Check retained rows and saved reference status for this run. No content, folder access or provider contact.");
+        bar->addWidget(retained);
+        choice.bind(retained, note, [this] {
+            if (const auto *item = current(); !stale && item) new TaskRetention(this, item->ticket, item->project);
+        });
         box->addLayout(bar);
         activation.bind(clear, [this] {
             if (stale || eligible.isEmpty()) return;
@@ -778,7 +796,8 @@ private:
             layout["instance"] != instance || !layout["tabs"].isArray() || !snapshot["programs"].isArray())
             return false;
 
-        QHash<QString, QString> spaces, tasks;
+        QHash<QString, QString> spaces;
+        QHash<QString, QJsonObject> tasks;
         const auto home = layout["space"].toString();
         spaces.insert(home, "Home");
         for (const auto &value : layout["spaces"].toArray()) {
@@ -787,7 +806,7 @@ private:
         }
         for (const auto &value : layout["tasks"].toArray()) {
             const auto binding = value.toObject();
-            tasks.insert(binding["run"].toString(), binding["task"].toString());
+            tasks.insert(binding["run"].toString(), binding);
         }
         QHash<QString, QJsonObject> programs;
         for (const auto &value : snapshot["programs"].toArray()) {
@@ -802,14 +821,15 @@ private:
             const auto tab = value.toObject();
             const auto space = tab["space"].toString(home);
             auto add = [&](const QJsonObject &target) {
-                Ticket ticket{space, tab["id"].toString(), tasks.take(target["run"].toString()), target,
+                const auto binding = tasks.take(target["run"].toString());
+                Ticket ticket{space, tab["id"].toString(), binding["task"].toString(), target,
                               tab["revision"].toString()};
                 const auto program = programs.take(ticket.pane());
                 if (program["target"] != target || target["instance"] != instance || ticket.task.isEmpty() ||
                     ticket.pane().isEmpty() || ticket.tab.isEmpty() || ticket.revision.isEmpty() || !spaces.contains(space))
                     return false;
                 if (!recovery || (!tab.contains("end") && interruptedWork(program)))
-                    new Program(groups, std::move(ticket), spaces.value(space), tab, program);
+                    new Program(groups, std::move(ticket), spaces.value(space), tab, program, binding["project"].toString());
                 return true;
             };
             if (!add(tab["root"].toObject()))
@@ -822,7 +842,8 @@ private:
             const auto closed = value.toObject();
             const auto target = closed["target"].toObject();
             const auto space = closed["space"].toString();
-            Ticket ticket{space, closed["tab"].toString(), tasks.take(target["run"].toString()), target,
+            const auto binding = tasks.take(target["run"].toString());
+            Ticket ticket{space, closed["tab"].toString(), binding["task"].toString(), target,
                           closed["revision"].toString()};
             const auto program = programs.take(ticket.pane());
             if (program["target"] != target || target["instance"] != instance || ticket.task.isEmpty() ||
@@ -831,7 +852,7 @@ private:
                 closed["operation"].toString().isEmpty())
                 return false;
             if (!recovery)
-                new Program(groups, std::move(ticket), spaces.value(space), closed, program);
+                new Program(groups, std::move(ticket), spaces.value(space), closed, program, binding["project"].toString());
         }
         if (!programs.isEmpty() || !tasks.isEmpty())
             return false;
@@ -936,6 +957,7 @@ private:
         const auto *item = current();
         const bool verified = item && !stale;
         if (!recovery) {
+            retained->setEnabled(verified);
             putAway->setEnabled(verified && !revision.isEmpty() && (item->drained() || item->state != "active"));
             putAway->setToolTip(revision.isEmpty() ? "Personal lists unavailable · Refresh to check again" :
                 "Review this task after leader exit and output drain. Reopen never starts a program.");
@@ -983,7 +1005,7 @@ private:
     QSet<QString> eligible;
     QString revision;
     QComboBox *scope = nullptr;
-    QPushButton *putAway = nullptr;
+    QPushButton *putAway = nullptr, *retained = nullptr;
     QPushButton *clear = nullptr, *undo = nullptr, *restore = nullptr;
     QCheckBox *showCleared = nullptr;
     QPushButton *dismiss = nullptr;

@@ -46,8 +46,8 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
         return {pane + " · This window", {}, "None. A private alias changes neither the shared purpose nor the address.",
                 "Clear the alias to follow the program title. A fixed tab name still takes precedence."};
     if (id == "activity")
-        return {"All local tabs and programs", {"events.subscribe", "program.reports", "run.processes", "gents.link", "gents.link_check"},
-                "None. Opening reads the local job snapshot. Program reports are private terminal claims. Check foreground reads process names, not proof of authorship. Linked history looks up the saved Gents reference for one task. Only Check request asks Gents for its state.", close};
+        return {"All local tabs and programs", {"events.subscribe", "program.reports", "run.processes", "pane.retention", "task.references", "gents.link", "gents.link_check"},
+                "None. Opening reads jobs and personal lists. Clear drained affects this window; Put away changes the device list only after review. What stays checks retained rows and saved references, not contents. Program reports are private terminal claims. Check foreground reads process names, not proof of authorship. Linked history reads one saved Gents reference. Only Check request asks Gents for its state.", close};
     if (id == "resources")
         return {"All local layout tasks · Temporary shells excluded", {"run.resources", "pane.retention"},
                 "None. Reads process and terminal counters, not terminal text. Memory can include shared pages.", close};

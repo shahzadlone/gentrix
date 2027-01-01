@@ -176,7 +176,7 @@ class Events(LocalDesk):
         examples = sample['examples']
         self.assertTrue({'tab.inspect','pane.transfer','program.wait','program.exit','run.processes','task.resolve',
                          'storage.stage','storage.capacity','journal.status','layout.folder','gents.link',
-                         'pane.history','pane.retention','events.subscribe','output.wait','program.reports'} <= examples.keys())
+                         'pane.history','pane.retention','events.subscribe','output.wait','program.reports','task.references'} <= examples.keys())
         self.assertTrue({'terminal.input','terminal.resize','tab.end','pane.close','run.open','run.stop',
                          'viewport.release'}.isdisjoint(examples))
         for name, example in examples.items():
@@ -191,7 +191,7 @@ class Events(LocalDesk):
                 self.assertEqual(json.loads(self.cli(*command, failure='Missing')), {'refused': 'missing'})
                 continue
             self.assertIn(command[0], ['describe', 'address', 'health', 'storage', 'journal', 'footprint', 'cache', 'pending', 'projects', 'temporary', 'gents',
-                                       'events', 'jobs', 'memory', 'pressure', 'reports', 'retention', 'evidence', 'history', 'output-cursor', 'wait',
+                                       'events', 'jobs', 'memory', 'pressure', 'reports', 'retention', 'task-references', 'evidence', 'history', 'output-cursor', 'wait',
                                        'park-review', 'move-pane-review', 'arrange-review', 'split-review'])
             if '--target' in command:
                 self.assertEqual(json.loads(command[-1]), target)
@@ -304,7 +304,7 @@ class Events(LocalDesk):
                 for secret in (b'private-output', b'private-purpose', bytes(self.root), b'writer'):
                     self.assertNotIn(secret, payload)
                 result = json.loads(self.cli('observe', data=payload))
-                if name in ('task.resolve', 'space.list', 'storage.stage', 'project.inspect', 'pane.history', 'output.wait', 'operation.receipt'):
+                if name in ('task.resolve', 'task.references', 'space.list', 'storage.stage', 'project.inspect', 'pane.history', 'output.wait', 'operation.receipt'):
                     self.assertEqual(result, json.loads(self.cli(*shlex.split(example['command'])[1:])))
                 if name == 'run.resources' and kind == 'task':
                     self.assertEqual(result['status']['target'], address['target'])
@@ -1299,6 +1299,25 @@ assert os.read(0, 1) == b'q'
         self.assertEqual(json.loads(self.cli('list')), [])
         target = rpc(open=dict(launch, cellPixels=dict(width=9, height=20)))['opened']
         self.assertEqual(self.status(target['pane'])['size'], launch['size'])
+
+    def test_task_reference_summary_needs_its_own_capability_and_the_original_occupant(self):
+        first = self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
+        second = self.cli('open', '--', '/bin/true')
+        self.cli('wait', second, '3')
+        a, b = [json.loads(self.cli('address', pane)) for pane in (first, second)]
+        def args(value):
+            return 'task-references', 'task:' + value['task'], '--target', json.dumps(value['target'])
+        query = dict(task_references=dict(task=a['task'], target=a['target']))
+        with self.assertRaises(EOFError):
+            self.connect(['task.resolve', 'layout.references'])(**query)
+        self.assertEqual(self.connect(['task.references'])(**query), {'refused': 'denied'})
+        for address in (a, b):
+            self.assertEqual(json.loads(self.cli(*args(address))), dict(task=address['task'], target=address['target'],
+                             references=dict(gents='missing', folder='missing')))
+        self.cli(*args(dict(a, target=b['target'])), failure='Stale')
+        self.cli(*args(dict(a, target=dict(a['target'], occupant='2'))), failure='Stale')
+        self.cli(*args(dict(a, target=dict(a['target'], instance=dict(a['target']['instance'], keeper='e' * 32)))), failure='Stale')
+        self.cli('task-references', first, '--target', json.dumps(a['target']), failure='Gentrix')
 
     def test_manual_task_lists_are_private_reversible_and_pinned_to_the_exact_finished_run(self):
         live = self.cli('open', '--', '/bin/cat')

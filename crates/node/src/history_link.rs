@@ -62,13 +62,12 @@ impl Index {
     // This query never reads a path, native ID or document from the catalog.
     pub fn references(
         &self,
-        key: InterruptedKey,
+        task: TaskId,
+        target: Target,
         project: Option<ProjectId>,
     ) -> RecoveryReferences {
-        let state = |kind| match self.pins.get(&(key.target.instance.keeper, key.task, kind)) {
-            Some(pin) if pin.target == key.target && pin.project == project => {
-                ReferenceState::Recorded
-            }
+        let state = |kind| match self.pins.get(&(target.instance.keeper, task, kind)) {
+            Some(pin) if pin.target == target && pin.project == project => ReferenceState::Recorded,
             Some(_) => ReferenceState::Mismatch,
             None => ReferenceState::Missing,
         };
@@ -428,12 +427,10 @@ fn oversized_origins_never_offer_a_subset_or_hide_forward_links() {
             assert_eq!(links.candidates(&link.entry), Err(GentsIssue::Limit));
         }
     }
-    let key = InterruptedKey {
-        task: link.task,
-        target: link.target,
-        serial: Revision(1),
-    };
-    assert_eq!(links.references(key, None).gents, ReferenceState::Recorded);
+    assert_eq!(
+        links.references(link.task, link.target, None).gents,
+        ReferenceState::Recorded
+    );
     link.entry.document_id = Some("replacement".into());
     assert!(links.candidates(&link.entry).unwrap().is_empty());
 }

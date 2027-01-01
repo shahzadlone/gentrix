@@ -402,6 +402,11 @@ class Gents(runtime.LocalDesk):
             body = self.cli('gents', 'link', plan['review'], *guard, data=json.dumps(plan['request']).encode(), failure=failure)
             if not failure:
                 self.assertEqual(json.loads(body), plan['request'])
+        def coverage():
+            for location, history, directory in [(a, 'recorded', 'recorded'), (b, 'recorded', 'missing'), (unlinked, 'missing', 'missing')]:
+                facts = json.loads(self.cli('task-references', *address(location)))
+                self.assertEqual(facts, dict(task=location['task'], target=location['target'],
+                                             references=dict(gents=history, folder=directory)))
         def linked(location, failure=None):
             body = self.cli('gents', 'linked', *address(location), *guard, failure=failure)
             if not failure:
@@ -474,10 +479,12 @@ class Gents(runtime.LocalDesk):
             self.assertEqual([self.status(p)['grants'] for p in panes], state)
             self.assertEqual(self.cli('journal'), journal)
             self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
+        coverage()
         activity('online')
         runtime.stop(self.server)
         self.configure(CLI)
         self.cli('park', a['tab'], '2', 'unlimited')
+        coverage()
         activity('offline')
         after = self.cli('journal')
         apply(plan)

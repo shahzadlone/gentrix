@@ -113,6 +113,7 @@ enum Transaction {
     HistoryLookup(OperationId, [u8; 32]),
     HistoryLink(history_link::Link, bool),
     Linked(TaskId, Target, history_link::Kind),
+    References(TaskId, Target, Option<ProjectId>),
     Origin(Box<GentsOrigin>),
     FileCreate(OperationId, [u8; 32], ProjectId, NativePhase),
     Journal,
@@ -507,6 +508,13 @@ fn transact(
             history_link::prior(storage, instance, operation, hash)
         }
         Transaction::HistoryLink(link, check) => history_link::save(storage, instance, link, check),
+        Transaction::References(task, target, project) => {
+            Ok(Decision::Known(Outcome::TaskReferences {
+                task,
+                target,
+                references: storage.links.references(task, target, project),
+            }))
+        }
         Transaction::Linked(task, target, kind) => {
             history_link::get(storage, instance, task, target, kind)
         }
@@ -744,6 +752,23 @@ impl Writer {
             }
             Action::FindRecoveryTarget(target) => {
                 return catalog_only(Transaction::FindRecovery(earlier::Lookup::Target(target)));
+            }
+            Action::TaskReferences { task, target } => {
+                if target.instance != peer.instance {
+                    return Err(Refusal::Stale);
+                }
+                // The keeper supplies the binding, never the caller's folder or
+                // a former placement. The node reads only immutable link pins.
+                let location = match call(peer, Action::Resolve(Selector::Task(task)), &[])? {
+                    Outcome::Located(location)
+                        if location.task == task && location.target == target =>
+                    {
+                        location
+                    }
+                    Outcome::Refused(reason) => return Err(reason),
+                    _ => return Err(Refusal::Stale),
+                };
+                return catalog_only(Transaction::References(task, target, location.project));
             }
             Action::GentsLinked { task, target } => {
                 return catalog_only(Transaction::Linked(task, target, history_link::Kind::Gents));
@@ -1109,6 +1134,7 @@ fn main() -> io::Result<()> {
                     | Action::AdmitBuild(_)
                     | Action::GentsLink { .. }
                     | Action::GentsLinked { .. }
+                    | Action::TaskReferences { .. }
                     | Action::GentsLinkCheck { .. }
                     | Action::GentsOrigin(_)
                     | Action::EarlierLayouts {}

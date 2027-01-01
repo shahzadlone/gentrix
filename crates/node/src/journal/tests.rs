@@ -590,11 +590,6 @@ fn interrupted_references_reject_a_different_occupant_or_project_even_on_the_sam
     let tab = &saved.layout.tabs[0];
     let task = TaskId::new(19).unwrap();
     let target = tab.root;
-    let key = InterruptedKey {
-        task,
-        target,
-        serial: saved.serial,
-    };
     let mut index = Index::default();
     let link = TaskLink {
         operation: op(3),
@@ -607,26 +602,27 @@ fn interrupted_references_reject_a_different_occupant_or_project_even_on_the_sam
         entry: Kind::Gents,
     };
     index.remember(&link, link.entry).unwrap();
-    let replaced = InterruptedKey {
-        target: Target {
-            occupant: Revision(2),
-            ..target
-        },
-        ..key
+    let replaced = Target {
+        occupant: Revision(2),
+        ..target
     };
     assert_eq!(
-        index.references(replaced, None),
+        index.references(task, replaced, None),
         RecoveryReferences {
             gents: Mismatch,
             folder: Missing
         }
     );
-    assert_eq!(index.references(key, ProjectId::new(2)).gents, Mismatch);
-    let foreign = InterruptedKey {
-        task: TaskId::new(20).unwrap(),
-        ..key
-    };
-    assert_eq!(index.references(foreign, None).gents, Missing);
+    assert_eq!(
+        index.references(task, target, ProjectId::new(2)).gents,
+        Mismatch
+    );
+    assert_eq!(
+        index
+            .references(TaskId::new(20).unwrap(), target, None)
+            .gents,
+        Missing
+    );
 }
 
 #[test]

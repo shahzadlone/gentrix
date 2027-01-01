@@ -9383,6 +9383,26 @@ private slots:
             QVERIFY(row && row->text(3) == (limited ? "Home" : "Other") && linked->isEnabled());
             const auto summary = info->toPlainText();
             QVERIFY(summary.contains(task) && !summary.contains(document));
+            if (!limited) {
+                list->findChild<QPushButton *>("activityRetention")->click();
+                auto *retained = modal();
+                QVERIFY(retained && retained->objectName() == "taskRetention");
+                auto *links = retained->findChild<QLabel *>("retainedReferences");
+                auto *refresh = retained->findChild<QPushButton *>("retentionReferences");
+                QTRY_VERIFY(refresh->isEnabled());
+                QVERIFY2(links->text().contains("Gents request: Saved"), qPrintable(links->text()));
+                QVERIFY(links->text().contains(index == 2 ? "Recovery folder: Saved" : "Recovery folder: Not saved"));
+                QVERIFY(!links->text().contains(document) && !links->text().contains(record["session"].toString()));
+                auto *terminal = retained->findChild<QLabel *>("retainedTerminal");
+                QTRY_VERIFY(terminal->text().contains("retained rows"));
+                const auto sample = terminal->text();
+                refresh->click();
+                QTRY_VERIFY(refresh->isEnabled() && links->text().contains("Gents request: Saved"));
+                QCOMPARE(terminal->text(), sample);
+                QTest::keyClick(retained, Qt::Key_Escape);
+                QTRY_COMPARE(modal(), list);
+                QCOMPARE(rows->currentItem(), row);
+            }
             linked->setFocus();
             QTest::keyClick(linked, Qt::Key_Space);
             QTRY_VERIFY(modal() && modal()->objectName() == "gentsLinked");
@@ -22151,6 +22171,24 @@ private slots:
         QTest::mouseRelease(apply, Qt::LeftButton);
         QCOMPARE(modal(), review);
         if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".task-put-away.png", "PNG"));
+        review->findChild<QPushButton *>("dispositionRetention")->click();
+        auto *stays = modal();
+        QVERIFY(stays && stays->objectName() == "taskRetention");
+        auto *sample = stays->findChild<QLabel *>("retainedTerminal");
+        auto *references = stays->findChild<QLabel *>("retainedReferences");
+        QTRY_VERIFY(sample->text().contains("retained rows") && references->text().contains("Gents request: Not saved"));
+        QVERIFY(references->text().contains("Recovery folder: Not saved"));
+        QVERIFY(stays->findChild<QLabel *>("retentionAddress")->text().contains(panes[3]));
+        QVERIFY(!sample->text().contains("kept-17"));
+        if (!capture.isEmpty()) QVERIFY(stays->grab().save(capture + ".task-retention.png", "PNG"));
+        const auto prior = references->text();
+        auto *again = stays->findChild<QPushButton *>("retentionSample");
+        again->click();
+        QTRY_VERIFY(again->isEnabled() && sample->text().contains("retained rows"));
+        QCOMPARE(references->text(), prior);
+        QTest::keyClick(stays, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), review);
+        QCOMPARE(choice->currentData().toString(), "settled");
         apply->click();
         QTRY_VERIFY(modal() == dialog && refresh->isEnabled());
         QVERIFY(row(3)->isHidden() && !rows->currentItem() && !jump->isEnabled());
@@ -22884,6 +22922,11 @@ private slots:
         QVERIFY(!modal()->findChild<QPushButton *>("dismissInterruptions"));
         QVERIFY(!modal()->findChild<QPushButton *>("activityClear")->isEnabled());
         QVERIFY(modal()->findChild<QPushButton *>("activityOutput")->isVisible());
+        modal()->findChild<QPushButton *>("activityRetention")->click();
+        auto *stays = modal();
+        QVERIFY(stays && stays->objectName() == "taskRetention");
+        QTRY_VERIFY(stays->findChild<QLabel *>("retainedTerminal")->text().contains("unavailable"));
+        QTRY_VERIFY(stays->findChild<QLabel *>("retainedReferences")->text().contains("Recovery folder: Not saved"));
     }
 
     void interruptedHealth()

@@ -151,7 +151,7 @@ impl Storage {
             placement,
             project: binding.project,
             launch_operation,
-            references: Some(self.links.references(key, binding.project)),
+            references: Some(self.links.references(key.task, key.target, binding.project)),
             later: saved.later.iter().find(|d| d.target == key.target).copied(),
             observed_loss: saved
                 .observed_losses

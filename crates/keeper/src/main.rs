@@ -314,6 +314,7 @@ impl Keeper {
             | Action::GentsShow(_)
             | Action::GentsLink { .. }
             | Action::GentsLinked { .. }
+            | Action::TaskReferences { .. }
             | Action::GentsLinkCheck { .. }
             | Action::GentsRequestCheck(_)
             | Action::GentsOrigin(_)

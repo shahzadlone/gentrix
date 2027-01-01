@@ -141,6 +141,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix pressure [PANE [--target JSON]] [--instance BOOT KEEPER]  (shared sustained memory warnings)\n\
   gentrix pressure --alerts [--after REV] --instance BOOT KEEPER  (wait only for warning changes)\n\
   gentrix retention PANE [--actions] [--target JSON] | cache [--instance BOOT KEEPER]\n\
+  gentrix task-references task:ID --target JSON  (saved reference status only)\n\
   gentrix release-cache PANE CACHED_FRAME EVICTIONS --target JSON  (encoded viewport only)\n\
   gentrix search [QUERY] [--instance BOOT KEEPER]\n\
       search and browse: words, label:TEXT (exact purpose), name:TEXT (names and paths), or an ID prefix:\n\
@@ -1114,6 +1115,28 @@ fn run() -> io::Result<()> {
         ("processes", []) => search::processes(&mut client, "")?,
         ("processes", [query]) => search::processes(&mut client, query)?,
         ("evidence", [task, args @ ..]) => search::evidence(&mut client, task, args)?,
+        ("task-references", [id, flag, pin]) if flag == "--target" => {
+            let Selector::Task(task) = selector(id, false)? else {
+                return Err(invalid());
+            };
+            let target: Target = serde_json::from_str(pin)?;
+            if target.instance != client.instance() {
+                return print_outcome(Outcome::Refused(Refusal::Stale));
+            }
+            match client.request(Action::TaskReferences { task, target })? {
+                Outcome::TaskReferences {
+                    task: found,
+                    target: original,
+                    references,
+                } if task == found && target == original => {
+                    print_private(
+                        &serde_json::json!({"task":task, "target":target, "references":references}),
+                    )?;
+                }
+                Outcome::Refused(reason) => return print_outcome(Outcome::Refused(reason)),
+                _ => return Err(invalid()),
+            }
+        }
         ("address", [flag, value]) if flag == "--explain" => {
             if value == "--stdin" {
                 placements::explain(&mut client, &output::read_literal()?)?
