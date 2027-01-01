@@ -22035,6 +22035,107 @@ private slots:
         watch->close();
     }
 
+    void clearActivity()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1750, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QWidget *dialog = nullptr;
+        QTreeWidget *rows = nullptr;
+        QLineEdit *query = nullptr;
+        QPushButton *clear = nullptr, *undo = nullptr, *restore = nullptr, *refresh = nullptr;
+        QCheckBox *show = nullptr;
+        auto open = [&](QWidget *window) {
+            window->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(window));
+            auto *activity = window->findChild<QPushButton *>("openActivity");
+            QTRY_VERIFY(activity->isEnabled());
+            chooseActivity(window, activity);
+            dialog = modal();
+            QVERIFY(dialog && dialog->objectName() == "taskActivity");
+            rows = dialog->findChild<QTreeWidget *>("activityRows");
+            query = dialog->findChild<QLineEdit *>("activityQuery");
+            clear = dialog->findChild<QPushButton *>("activityClear");
+            undo = dialog->findChild<QPushButton *>("activityUndo");
+            restore = dialog->findChild<QPushButton *>("activityRestore");
+            refresh = dialog->findChild<QPushButton *>("activityRefresh");
+            show = dialog->findChild<QCheckBox *>("activityShowCleared");
+            QTRY_VERIFY(query->hasFocus() && rows->topLevelItemCount() == 4);
+        };
+        const auto row = [&](int i) { return rows->findItems(panes[i].left(10), Qt::MatchExactly, 4).value(0); };
+        open(desk.get());
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(clear->text(), "Clear drained · 3");
+        query->setText("name:Group");
+        QCOMPARE(clear->text(), "Clear drained · 2");
+        QTest::mousePress(clear, Qt::LeftButton);
+        query->clear();
+        query->setText("name:Group");
+        QTest::mouseRelease(clear, Qt::LeftButton);
+        QVERIFY(!undo->isEnabled() && !row(2)->isHidden());
+        clear->setFocus();
+        QTest::keyClick(clear, Qt::Key_Space);
+        QVERIFY(row(2)->isHidden() && row(3)->isHidden() && !rows->currentItem());
+        QVERIFY(!dialog->findChild<QPushButton *>("activityJump")->isEnabled());
+        QCOMPARE(undo->text(), "Undo clear · 2");
+        query->clear();
+        QVERIFY(!row(4)->isHidden() && !row(1)->isHidden() && row(2)->isHidden());
+        query->setText("task:" + panes[2]);
+        QCOMPARE(rows->currentItem(), row(2));
+        QVERIFY(restore->isEnabled() && !clear->isEnabled() && row(2)->text(6) == "Cleared here");
+        QVERIFY(row(2)->data(0, Qt::AccessibleDescriptionRole).toString().contains("Cleared here"));
+        query->clear();
+        rows->clearSelection();
+        show->click();
+        QVERIFY(!rows->currentItem() && !restore->isEnabled());
+        rows->setCurrentItem(row(3));
+        QVERIFY(restore->isEnabled());
+        QVERIFY(dialog->findChild<QPlainTextEdit *>("activityPreview")->toPlainText().startsWith("Cleared here · History retained\nLeader: Exited (17)"));
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".activity-clear.png", "PNG"));
+        restore->click();
+        QCOMPARE(rows->currentItem(), row(3));
+        QVERIFY(!restore->isEnabled() && row(3)->text(6).isEmpty());
+        QCOMPARE(undo->text(), "Undo clear · 1");
+        show->click();
+        QVERIFY(!row(3)->isHidden() && row(2)->isHidden());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        auto peer = makeDesk({}, true);
+        peer->resize(1750, 760);
+        peer->show();
+        open(peer.get());
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(!row(2)->isHidden() && !undo->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        peer.reset();
+        open(desk.get());
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(row(2)->isHidden() && !row(3)->isHidden() && undo->isEnabled());
+        clear->click();
+        QCOMPARE(undo->text(), "Undo clear · 2");
+        QVERIFY(row(2)->isHidden() && row(3)->isHidden() && row(4)->isHidden() && !row(1)->isHidden());
+        QTest::mousePress(undo, Qt::LeftButton);
+        refresh->click();
+        QVERIFY(!undo->isEnabled() && !clear->isEnabled());
+        QTRY_VERIFY(refresh->isEnabled() && undo->isEnabled());
+        QTest::mouseRelease(undo, Qt::LeftButton);
+        QVERIFY(row(3)->isHidden());
+        undo->click();
+        QVERIFY(row(2)->isHidden() && !row(3)->isHidden() && !row(4)->isHidden());
+        QVERIFY(!undo->isEnabled());
+        show->click();
+        rows->setCurrentItem(row(2));
+        restore->click();
+        show->click();
+        QVERIFY(!show->isEnabled() && !row(2)->isHidden() && row(2)->text(6).isEmpty());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+    }
+
     void programActivity()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -22077,9 +22178,12 @@ private slots:
         select(3);
         QCOMPARE(rows->currentItem()->text(0), "Exited (17)");
         QCOMPARE(rows->currentItem()->text(1), "Still open");
+        auto *clearDrained = dialog->findChild<QPushButton *>("activityClear");
+        QVERIFY(!clearDrained->isEnabled());
         select(5);
         QCOMPARE(rows->currentItem()->text(0), "Signal 15");
         QCOMPARE(rows->currentItem()->text(1), "Drained");
+        QVERIFY(clearDrained->isEnabled());
         select(4);
         QCOMPARE(rows->currentItem()->text(2), "Parked");
         QVERIFY(!jump->isEnabled() && !observer->isEnabled());
@@ -22639,6 +22743,7 @@ private slots:
         QVERIFY(!group->findChild<QPushButton *>("emergencyStop")->isVisible());
         QVERIFY(!group->findChild<QPushButton *>("activityObserver")->isVisible());
         QVERIFY(!group->findChild<QPushButton *>("activityReports")->isVisible());
+        QVERIFY(!group->findChild<QPushButton *>("activityClear"));
         auto *history = group->findChild<QPushButton *>("linkedHistory");
         QVERIFY(history && history->isVisible() && history->isEnabled());
         QVERIFY(dismiss->isEnabled());
@@ -22694,6 +22799,7 @@ private slots:
         auto *all = modal()->findChild<QTreeWidget *>("activityRows");
         QTRY_COMPARE(all->topLevelItemCount(), 5);
         QVERIFY(!modal()->findChild<QPushButton *>("dismissInterruptions"));
+        QVERIFY(!modal()->findChild<QPushButton *>("activityClear")->isEnabled());
         QVERIFY(modal()->findChild<QPushButton *>("activityOutput")->isVisible());
     }
 
@@ -33015,6 +33121,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "watchActivityEvents"});
     if ((test.panes.size() == 4 || test.panes.size() == 3) && test.panes.first() == "--linked-activity")
         return QTest::qExec(&test, QStringList{app.applicationName(), "linkedActivity"});
+    if (test.panes.size() == 5 && test.panes.first() == "--activity-clear")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "clearActivity"});
     if (test.panes.size() == 6 && test.panes.first() == "--activity")
         return QTest::qExec(&test, QStringList{app.applicationName(), "programActivity"});
     if (test.panes.size() == 4 && test.panes.first() == "--observer")

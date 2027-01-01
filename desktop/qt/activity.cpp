@@ -16,6 +16,7 @@
 #include "palette.h"
 #include <QApplication>
 #include <QClipboard>
+#include <QCheckBox>
 #include <QDateTime>
 #include <QDialog>
 #include <QHeaderView>
@@ -85,9 +86,13 @@ public:
                                              : "\n" + holdAddress(hold, ticket.tab) + " · Recovery applies to the whole tab.";
     }
 
+    bool drained() const { return group == Zero || group == Nonzero; }
+    QString run() const { return ticket.target["run"].toString(); }
+
     QString position() const
     {
-        return QString("Program %1 of %2").arg(number).arg(static_cast<ProgramRows *>(treeWidget())->shown);
+        return QString("Program %1 of %2").arg(number).arg(static_cast<ProgramRows *>(treeWidget())->shown) +
+            (text(6).isEmpty() ? QString{} : " · " + text(6));
     }
 
     QVariant data(int column, int role) const override
@@ -349,8 +354,8 @@ private:
 class Activity final : public QDialog {
 public:
     Activity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys, std::function<void(Ticket)> jump,
-             std::function<QWidget *(const Ticket &)> control, ActivityHold review, DismissInterruptions acknowledge)
-        : QDialog(parent), instance(instance), recovery(bool(acknowledge))
+             std::function<QWidget *(const Ticket &)> control, ActivityHold review, DismissInterruptions acknowledge, ActivityCut &cut)
+        : QDialog(parent), instance(instance), recovery(bool(acknowledge)), cut(cut)
     {
         setObjectName("taskActivity");
         setAttribute(Qt::WA_DeleteOnClose);
@@ -433,7 +438,8 @@ public:
         });
         rows->setObjectName("activityRows");
         rows->setAccessibleName(recovery ? "Interrupted tasks across local spaces" : "Local programs grouped by leader exit and output");
-        rows->setHeaderLabels({"Leader", "Output", "Placement", "Space", "Task", "Tab"});
+        rows->setHeaderLabels({"Leader", "Output", "Placement", "Space", "Task", "Tab", "Activity"});
+        rows->setColumnHidden(6, true);
         rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setRootIsDecorated(false);
@@ -442,6 +448,7 @@ public:
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         rows->header()->setSectionResizeMode(3, QHeaderView::Stretch);
         box->addWidget(rows, 1);
+        if (!recovery) setupClear(box);
         preview->setObjectName("activityPreview");
         preview->setAccessibleName("Program activity and local address");
         preview->setReadOnly(true);
@@ -556,6 +563,56 @@ private:
         return loaded && item && item->isSelected() && !item->isHidden() ? item : nullptr;
     }
 
+    void setupClear(QVBoxLayout *box)
+    {
+        auto *bar = new QHBoxLayout;
+        clear = new QPushButton("Clear drained");
+        clear->setObjectName("activityClear");
+        clear->setToolTip("Hide matching leader exits with drained output in this window. No task, question, tab or output is changed.");
+        undo = new QPushButton("Undo clear");
+        undo->setObjectName("activityUndo");
+        restore = new QPushButton("Restore row");
+        restore->setObjectName("activityRestore");
+        showCleared = new QCheckBox("Show cleared");
+        showCleared->setObjectName("activityShowCleared");
+        for (auto *button : {clear, undo, restore}) button->setAutoDefault(false);
+        bar->addWidget(clear);
+        bar->addWidget(undo);
+        bar->addWidget(showCleared);
+        bar->addWidget(restore);
+        bar->addStretch();
+        bar->addWidget(new QLabel("This window only · History kept"));
+        box->addLayout(bar);
+        activation.bind(clear, [this] {
+            if (stale || eligible.isEmpty()) return;
+            cut.undo = eligible;
+            cut.cleared.unite(eligible);
+            updateCut(QString("Cleared %1 drained programs in this window.").arg(eligible.size()));
+        });
+        activation.bind(undo, [this] {
+            if (stale || cut.undo.isEmpty()) return;
+            cut.cleared.subtract(cut.undo);
+            cut.undo.clear();
+            updateCut("Last clear undone. Other cleared rows are unchanged.");
+        });
+        choice.bind(restore, note, [this] {
+            if (stale || !current()) return;
+            const auto run = current()->run();
+            cut.cleared.remove(run);
+            cut.undo.remove(run);
+            updateCut("Restored this program to Activity.");
+        });
+        connect(showCleared, &QCheckBox::toggled, this, [this] { if (loaded) updateCut({}); });
+    }
+
+    void updateCut(const QString &message)
+    {
+        const auto *item = current();
+        const auto pin = item ? item->ticket : Ticket{};
+        filter(&pin);
+        if (!message.isEmpty()) announce(counts, message);
+    }
+
     void read()
     {
         stale = true;
@@ -656,6 +713,18 @@ private:
         rows->clear();
         for (auto &group : groups)
             rows->addTopLevelItems(group.takeChildren());
+        if (!recovery) {
+            if (cut.instance != instance) cut = {instance, {}, {}};
+            if (!cut.cleared.isEmpty()) {
+                QSet<QString> stillDrained;
+                for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+                    const auto *item = static_cast<Program *>(rows->topLevelItem(i));
+                    if (item->drained() && cut.cleared.contains(item->run())) stillDrained.insert(item->run());
+                }
+                cut.cleared = std::move(stillDrained);
+                cut.undo.intersect(cut.cleared);
+            }
+        }
         return true;
     }
 
@@ -685,11 +754,16 @@ private:
         };
         Program *match = nullptr;
         int shown = 0, exits = 0, draining = 0;
+        eligible.clear();
+        const bool reveal = !recovery && (showCleared->isChecked() || exact || field == "task" || field == "run" || field == "pane");
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *item = static_cast<Program *>(rows->topLevelItem(i));
-            item->setHidden(!matches(item));
+            const bool cleared = !recovery && item->drained() && cut.cleared.contains(item->run());
+            item->setText(6, cleared ? "Cleared here" : "");
+            item->setHidden((cleared && !reveal) || !matches(item));
             if (item->isHidden())
                 continue;
+            if (!recovery && item->drained() && !cleared) eligible.insert(item->run());
             if (!match && (!pin || item->ticket == *pin))
                 match = item;
             item->number = ++shown;
@@ -705,6 +779,12 @@ private:
         } else if (!stale) {
             counts->setText(QString("Programs: %1 of %2 · Leader exits: %3 · Output still open after exit: %4 · No exit observed: %5")
                                 .arg(shown).arg(rows->topLevelItemCount()).arg(exits).arg(draining).arg(shown - exits));
+        }
+        if (!recovery) {
+            rows->setColumnHidden(6, !reveal || cut.cleared.isEmpty());
+            clear->setText(QString("Clear drained · %1").arg(eligible.size()));
+            undo->setText(QString("Undo clear · %1").arg(cut.undo.size()));
+            showCleared->setText(QString("Show cleared · %1").arg(cut.cleared.size()));
         }
         rows->shown = shown;
         rows->publishOrder();
@@ -726,6 +806,12 @@ private:
                                  "Snapshot only · Refresh to check for changes · Down to browse · Enter to jump to an open tab");
         const auto *item = current();
         const bool verified = item && !stale;
+        if (!recovery) {
+            clear->setEnabled(!stale && !eligible.isEmpty());
+            undo->setEnabled(!stale && !cut.undo.isEmpty());
+            restore->setEnabled(verified && item->drained() && cut.cleared.contains(item->run()));
+            showCleared->setEnabled(loaded && (showCleared->isChecked() || !cut.cleared.isEmpty()));
+        }
         query->setAccessibleDescription(!loaded ? QString() : item ? item->position() + " · Down to review" :
             rows->shown ? "No program selected · Down to choose" : "No matching local programs");
         copy->setEnabled(verified);
@@ -751,7 +837,8 @@ private:
         if (!loaded)
             preview->clear();
         else if (item) {
-            if (preview->toPlainText() != item->details) preview->setPlainText(item->details);
+            const auto text = item->text(6).isEmpty() ? item->details : "Cleared here · History retained\n" + item->details;
+            if (preview->toPlainText() != text) preview->setPlainText(text);
         } else if (rows->topLevelItemCount()) {
             preview->setPlainText(rows->shown ? "Select a program to continue." : "No matching local programs.");
         } else
@@ -760,6 +847,10 @@ private:
 
     const QJsonObject instance;
     const bool recovery;
+    ActivityCut &cut;
+    QSet<QString> eligible;
+    QPushButton *clear = nullptr, *undo = nullptr, *restore = nullptr;
+    QCheckBox *showCleared = nullptr;
     QPushButton *dismiss = nullptr;
     bool loaded = false, stale = true;
     QLineEdit *query = new QLineEdit;
@@ -787,7 +878,7 @@ private:
 
 void openActivity(QWidget *parent, const QJsonObject &instance, const QJsonObject &keys,
                   std::function<void(Ticket)> jump, std::function<QWidget *(const Ticket &)> control,
-                  ActivityHold review, DismissInterruptions dismiss)
+                  ActivityHold review, DismissInterruptions dismiss, ActivityCut &cut)
 {
-    new Activity(parent, instance, keys, std::move(jump), std::move(control), std::move(review), std::move(dismiss));
+    new Activity(parent, instance, keys, std::move(jump), std::move(control), std::move(review), std::move(dismiss), cut);
 }

@@ -3426,6 +3426,27 @@ with open('gate') as f:
         self.assertEqual(ui.returncode, 0, tail)
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_clear_activity_is_window_local_and_undo_only_restores_its_remaining_runs(self):
+        active = self.cli('open', '--', '/bin/cat')
+        group = self.cli('space-new', 'Group')
+        other = self.cli('space-new', 'Other')
+        panes = [active]
+        for space, status in [(group, 0), (group, 17), (other, 9)]:
+            pane = self.cli('open', '--space', space, '--', '/bin/sh', '-c', f'printf kept-{status}; exit {status}')
+            self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], status)
+            panes.append(pane)
+        ids = [json.loads(self.cli('address', p))['task'] for p in panes]
+        before = json.loads(self.cli('tabs'))['layout']
+        grants = [self.status(p)['grants'] for p in panes[1:]]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--activity-clear', *ids],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual([self.status(p)['grants'] for p in panes[1:]], grants)
+        self.assertEqual([self.cli('capture', p) for p in panes[1:]], ['kept-0', 'kept-17', 'kept-9'])
+
     def test_activity_uses_program_evidence_and_refresh_fences_the_selection(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

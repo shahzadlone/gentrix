@@ -2347,7 +2347,7 @@ public:
                 travel({std::move(ticket), filter}, Direction::Jump);
             }, std::move(control), [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab) {
                 return reviewOriginalHold(dialog, target, tab, filter);
-            }, std::move(dismiss));
+            }, std::move(dismiss), activityCut);
         };
         connect(activity, &QPushButton::clicked, this, [inspect] { inspect(false); });
         connect(interruptions, &QPushButton::clicked, this, [inspect] { inspect(true); });
@@ -4711,6 +4711,7 @@ private:
         interruptions->setVisible(unseen > 0);
     }
     QSet<QString> interruptedRuns, dismissed;
+    ActivityCut activityCut;
     QPushButton *interruptions = new QPushButton;
     QPushButton *search, *allTabs, *back, *forward, *last, *recovery, *earlier, *activity, *temporary;
     bool safeKeys = qEnvironmentVariable("GENTRIX_SAFE_KEYS") == "1";
