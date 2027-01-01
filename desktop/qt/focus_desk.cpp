@@ -132,16 +132,51 @@ void FocusDesk::keyPressEvent(QKeyEvent *event)
     event->accept();
 }
 
+FocusDesk::View *FocusDesk::createView(const GatherSession &session)
+{
+    auto *view = new View(session, "focus-" + QString::number(++serial));
+    placeGrip(view->grip, &grips);
+    connect(view->grip, &QToolButton::clicked, this, [this, view] { arrange(view); });
+    seats.insert(view->objectName(), view);
+    views.append(view);
+    included.insert(session.scope, view);
+    activation.bind(view->remove, [this, view] { remove(view); });
+    activation.bind(view->saved, [this, view] { tasks(view->source.scope); });
+    return view;
+}
+
+GripDrop FocusDesk::pinTarget(const QJsonObject &scope, QPoint global) const
+{
+    auto *port = scroll->viewport();
+    if (!isVisible() || !port->rect().contains(port->mapFromGlobal(global))) return {};
+    const QRect bounds(port->mapTo(window(), QPoint()), port->size());
+    if (views.isEmpty()) return {{}, {}, bounds, {}};
+    const auto *held = included.value(scope);
+    auto drop = grips.hit(global, held ? held->objectName() : QString());
+    if (drop.side.isEmpty()) return {}; // A pin is never a center-swap gesture.
+    drop.cell = drop.cell.intersected(bounds);
+    return drop;
+}
+
+void FocusDesk::placePin(const QJsonObject &scope, const GripDrop &target)
+{
+    auto *anchor = static_cast<View *>(seats.value(target.pane));
+    if (auto *held = included.value(scope)) return moveView(held, anchor, target.side);
+    const GatherSession session{scope, {{"Agents / Pinned in this window", {}}}, {}};
+    if (!anchor) keep({session});
+    else {
+        insert(createView(session), anchor, target.side);
+        updateCount();
+    }
+}
+
 int FocusDesk::keep(const QList<GatherSession> &sessions)
 {
     const auto before = views.size();
     for (const auto &session : sessions) {
         if (included.contains(session.scope)) continue;
-        auto *view = new View(session, "focus-" + QString::number(++serial));
-        placeGrip(view->grip, &grips);
-        connect(view->grip, &QToolButton::clicked, this, [this, view] { arrange(view); });
-        seats.insert(view->objectName(), view);
-        if (views.isEmpty()) {
+        auto *view = createView(session);
+        if (views.size() == 1) {
             tree->addWidget(view);
             view->show();
         } else {
@@ -159,10 +194,6 @@ int FocusDesk::keep(const QList<GatherSession> &sessions)
             for (auto *p = anchor->parentWidget(); p != scroll->widget(); p = p->parentWidget()) ++depth;
             insert(view, static_cast<View *>(anchor), depth % 2 ? "below" : "right");
         }
-        views.append(view);
-        included.insert(session.scope, view);
-        activation.bind(view->remove, [this, view] { remove(view); });
-        activation.bind(view->saved, [this, view] { tasks(view->source.scope); });
     }
     if (before != views.size()) updateCount();
     return views.size() - before;
@@ -220,6 +251,7 @@ void FocusDesk::revised()
 {
     revision = QString::number(++generation);
     activation.cancel();
+    emit layoutChanged();
 }
 
 QSplitter *FocusDesk::divider(Qt::Orientation axis)

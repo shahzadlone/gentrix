@@ -1106,6 +1106,8 @@ In Gather, press Space on rows to choose a set, then use **Chosen only**. If you
 
 In **Agents**, use the arrows to reach a pin and press **Shift+F** to add it. In Focus, hovering a pin also shows **Add** or **Kept**. Click **Add** or press **Shift+F** from the pin list while pointing at that row. A terminal or text field keeps its own keystrokes. Enter still inspects the session.
 
+You can also drag a pin from **Agents** into an empty Focus desk or onto the highlighted edge of a link. Dragging an already linked pin moves the existing view. A drop in the middle does nothing. Escape cancels.
+
 With two or more links, drag a Focus grip onto an edge to place the link there, or onto the middle to swap. Escape cancels. Click the grip or press Enter on it to choose a target and side, rotate a pair, resize it or balance all pairs. On a divider, use arrows to resize, Shift for fine steps or Enter to center. Only this window’s Focus layout changes. The original tabs and terminal sizes stay put.
 
 In Focus, **Refresh** checks current session metadata. **Gather…** compares these links and lets you preview original paths. **Saved tasks…** checks the local journal. Escape or **Exit Focus** returns home without discarding the links. Removing the last link or confirming **Clear…** also returns home. Neither ends a session. Closing the window forgets the links.

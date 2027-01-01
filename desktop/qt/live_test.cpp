@@ -8892,6 +8892,102 @@ private slots:
         first->findChild<QPushButton *>("focusRemove")->click();
     }
 
+    void dropPins(QWidget *desk, QListWidget *pins)
+    {
+        auto *toggle = desk->findChild<QPushButton *>("focusToggle");
+        toggle->click();
+        auto *focus = desk->findChild<QWidget *>("focusDesk");
+        auto *canvas = focus->findChild<QScrollArea *>()->viewport();
+        auto *from = pins->viewport();
+        QTRY_VERIFY(canvas->isVisible() && canvas->width() > 500 && canvas->height() > 300);
+        auto drag = [&](int index, QWidget *to, QPoint at, const QString &action, const QString &cancel = {}) {
+            auto *source = pins->item(index);
+            QTRY_VERIFY(from->isVisible() && from->height() > 120);
+            pins->scrollToItem(source);
+            QTRY_VERIFY(from->rect().contains(pins->visualItemRect(source).center()));
+            const auto point = pins->visualItemRect(source).center();
+            const auto global = to->mapToGlobal(at);
+            const auto dest = from->mapFromGlobal(global);
+            QTest::mousePress(from, Qt::LeftButton, {}, point);
+            QMouseEvent move(QEvent::MouseMove, dest, global, Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(from, &move);
+            auto *marker = desk->findChild<QLabel *>("dropCell");
+            if (action.isEmpty()) QVERIFY(!marker || !marker->isVisible());
+            else {
+                QVERIFY2(marker && marker->isVisible() && marker->text().contains(action), qPrintable(action + " · " + cancel));
+                if (cancel != "unpainted") marker->repaint();
+                if (action == "Move link below" && cancel.isEmpty()) {
+                    const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                    if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".pin-drop.png", "PNG"));
+                }
+            }
+            if (cancel == "escape") QTest::keyClick(pins, Qt::Key_Escape);
+            if (cancel == "lost") {
+                QEvent lost(QEvent::UngrabMouse);
+                QApplication::sendEvent(from, &lost);
+            }
+            if (cancel == "scroll") {
+                pins->verticalScrollBar()->setValue(32);
+                pins->verticalScrollBar()->setValue(0);
+            }
+            if (cancel == "fold") {
+                auto *fold = desk->findChild<QToolButton *>("foldAgents");
+                fold->click();
+                fold->click();
+            }
+            QTest::mouseRelease(from, Qt::LeftButton, {}, dest);
+            QVERIFY(!desk->findChild<QLabel *>("dropCell") && !QApplication::activeModalWidget());
+            QVERIFY(!holdClient(qApp, "gents") && !holdClient(qApp, "arrange"));
+        };
+        for (const auto &cancel : {"escape", "lost", "scroll", "unpainted", "fold"}) {
+            drag(0, canvas, canvas->rect().center(), "Add read-only", cancel);
+            if (QTest::currentTestFailed()) return;
+            QVERIFY(focus->isVisible() && toggle->text() == "Focus");
+        }
+        drag(0, canvas, canvas->rect().center(), "Add read-only");
+        if (QTest::currentTestFailed()) return;
+        QTRY_COMPARE(focus->findChildren<QPlainTextEdit *>("focusSource").size(), 1);
+        auto *anchor = focus->findChild<QPlainTextEdit *>("focusSource")->parentWidget();
+        QTRY_VERIFY(anchor->isVisible() && anchor->width() > 500);
+        drag(1, anchor, anchor->rect().center(), {});
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(toggle->text(), "Focus · 1");
+        QPlainTextEdit *reader = nullptr;
+        QString selected;
+        for (const QString side : {"right", "above", "left", "below"}) {
+            QTRY_VERIFY(anchor->width() > 300 && anchor->height() > 220);
+            const auto bounds = anchor->rect().adjusted(4, 4, -4, -4);
+            auto edge = bounds.center();
+            if (side == "right") edge.setX(bounds.right());
+            if (side == "left") edge.setX(bounds.left());
+            if (side == "above") edge.setY(bounds.top());
+            if (side == "below") edge.setY(bounds.bottom());
+            drag(1, anchor, edge, (reader ? "Move link " : "Add read-only link ") + side);
+            if (QTest::currentTestFailed()) return;
+            QCOMPARE(toggle->text(), "Focus · 2");
+            auto *pair = qobject_cast<QSplitter *>(anchor->parentWidget());
+            QVERIFY(pair);
+            QCOMPARE(pair->orientation(), side == "left" || side == "right" ? Qt::Horizontal : Qt::Vertical);
+            auto *incoming = pair->widget(side == "left" || side == "above" ? 0 : 1);
+            QVERIFY(incoming != anchor);
+            auto *current = incoming->findChild<QPlainTextEdit *>("focusSource");
+            if (!reader) {
+                reader = current;
+                QVERIFY(reader && reader->toPlainText().contains(pins->item(1)->data(Qt::UserRole).toJsonObject()["sessionId"].toString()));
+                reader->selectAll();
+                selected = reader->textCursor().selectedText();
+                QVERIFY(!selected.isEmpty());
+            } else {
+                QCOMPARE(current, reader);
+                QCOMPARE(reader->textCursor().selectedText(), selected);
+            }
+        }
+        drag(1, anchor, anchor->rect().center(), {});
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(static_cast<QSplitter *>(anchor->parentWidget())->widget(0), anchor);
+        focus->findChild<QPushButton *>("focusExit")->click();
+    }
+
     void agentVisits()
     {
         auto desk = makeDesk({}, false);
@@ -9026,6 +9122,9 @@ private slots:
         arrangeFocus(focus);
         if (QTest::currentTestFailed()) return;
         QTRY_VERIFY(origin->hasFocus() && !toggle->isChecked() && toggle->text() == "Focus");
+        dropPins(desk.get(), pins);
+        if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY(origin->hasFocus() && !toggle->isChecked() && toggle->text() == "Focus · 2");
         QCOMPARE(pins->count(), 12);
         QTest::keyClicks(origin, "-safe");
         QTRY_VERIFY(origin->toPlainText().contains("original-safe"));

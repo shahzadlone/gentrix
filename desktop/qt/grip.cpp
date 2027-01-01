@@ -10,13 +10,53 @@
 #include <QToolButton>
 #include <utility>
 
+DropMarker *makeDropMarker(QWidget *page)
+{
+    auto *marker = new DropMarker(page->window());
+    marker->setObjectName("dropCell");
+    marker->setAttribute(Qt::WA_TransparentForMouseEvents);
+    marker->setAlignment(Qt::AlignCenter);
+    const auto fill = page->palette().color(QPalette::AlternateBase);
+    deskStyle(marker, QString("#dropCell { background: rgba(%1, %2, %3, 210); border: 2px solid palette(bright-text); color: palette(window-text); font-weight: 600; }")
+                      .arg(fill.red()).arg(fill.green()).arg(fill.blue()));
+    return marker;
+}
+
+GripDrop GripHost::hit(QPoint global, const QString &source) const
+{
+    const auto point = page->mapFromGlobal(global);
+    if (!page->rect().contains(point)) {
+        if (!transfer) return {};
+        auto *top = page->window();
+        auto *over = dynamic_cast<TabButton *>(top->childAt(top->mapFromGlobal(global)));
+        if (over && over->id != page->objectName())
+            return {{}, {}, QRect(over->mapTo(top, QPoint()), over->size()), over->id};
+        return {};
+    }
+    auto *leaf = page->childAt(point);
+    while (leaf && leaf != page && leaves.value(leaf->objectName()) != leaf)
+        leaf = leaf->parentWidget();
+    if (!leaf || leaf == page || leaf->objectName() == source) return {};
+    QRect cell(leaf->mapTo(page, QPoint()), leaf->size());
+    const double x = double(point.x() - cell.x()) / cell.width();
+    const double y = double(point.y() - cell.y()) / cell.height();
+    const double dx = qMin(x, 1 - x), dy = qMin(y, 1 - y);
+    QString side;
+    if (qMin(dx, dy) < 0.25) {
+        if (dx < dy) {
+            side = x < 0.5 ? "left" : "right";
+            cell.setWidth(cell.width() / 2);
+            if (x >= 0.5) cell.translate(cell.width(), 0);
+        } else {
+            side = y < 0.5 ? "above" : "below";
+            cell.setHeight(cell.height() / 2);
+            if (y >= 0.5) cell.translate(0, cell.height());
+        }
+    }
+    return {leaf->objectName(), side, cell.translated(page->mapTo(page->window(), QPoint())), {}};
+}
+
 namespace {
-struct Drop {
-    QString pane, side;
-    QRect cell;
-    QString tab;
-    bool operator==(const Drop &) const = default;
-};
 
 // Use implicit mouse capture on the grip, never a drag payload that can
 // escape to another window, text editor or terminal.
@@ -42,44 +82,6 @@ public:
 
 private:
     QRect bounds(QWidget *leaf) const { return QRect(leaf->mapTo(host->page, QPoint()), leaf->size()); }
-
-    Drop hit(QPoint global) const
-    {
-        auto *page = host->page;
-        const auto point = page->mapFromGlobal(global);
-        if (!page->rect().contains(point)) {
-            if (!host->transfer) return {};
-            auto *top = page->window();
-            auto *over = dynamic_cast<TabButton *>(top->childAt(top->mapFromGlobal(global)));
-            if (over && over->id != page->objectName())
-                return {{}, {}, QRect(over->mapTo(top, QPoint()), over->size()), over->id};
-            return {};
-        }
-        auto *leaf = page->childAt(point);
-        while (leaf && leaf != page && host->leaves.value(leaf->objectName()) != leaf)
-            leaf = leaf->parentWidget();
-        if (!leaf || leaf == page || leaf->objectName() == pane)
-            return {};
-        auto cell = bounds(leaf);
-        const double x = double(point.x() - cell.x()) / cell.width();
-        const double y = double(point.y() - cell.y()) / cell.height();
-        const double dx = qMin(x, 1 - x), dy = qMin(y, 1 - y);
-        QString side;
-        if (qMin(dx, dy) < 0.25) {
-            if (dx < dy) {
-                side = x < 0.5 ? "left" : "right";
-                cell.setWidth(cell.width() / 2);
-                if (x >= 0.5)
-                    cell.translate(cell.width(), 0);
-            } else {
-                side = y < 0.5 ? "above" : "below";
-                cell.setHeight(cell.height() / 2);
-                if (y >= 0.5)
-                    cell.translate(0, cell.height());
-            }
-        }
-        return {leaf->objectName(), side, cell.translated(page->mapTo(page->window(), QPoint())), {}};
-    }
 
     void cancel()
     {
@@ -142,15 +144,9 @@ private:
             deskStyle(source, "#dragSource { background: transparent; border: 2px dashed palette(window-text); }");
             source->setGeometry(bounds(host->leaves.value(pane)));
             source->show();
-            marker = new DropMarker(page->window());
-            marker->setObjectName("dropCell");
-            marker->setAttribute(Qt::WA_TransparentForMouseEvents);
-            marker->setAlignment(Qt::AlignCenter);
-            const auto fill = page->palette().color(QPalette::AlternateBase);
-            deskStyle(marker, QString("#dropCell { background: rgba(%1, %2, %3, 210); border: 2px solid palette(bright-text); color: palette(window-text); font-weight: 600; }")
-                                      .arg(fill.red()).arg(fill.green()).arg(fill.blue()));
+            marker = makeDropMarker(page);
         }
-        const auto next = hit(pos);
+        const auto next = host->hit(pos, pane);
         if (next == drop)
             return;
         drop = next;
@@ -170,8 +166,8 @@ private:
             return;
         const bool current = !event->buttons() && pressed == host->revision;
         const bool open = current && !marker && rect().contains(event->position().toPoint());
-        const auto target = current && marker && marker->displayed() && hit(event->globalPosition().toPoint()) == drop
-            ? drop : Drop{};
+        const auto target = current && marker && marker->displayed() && host->hit(event->globalPosition().toPoint(), pane) == drop
+            ? drop : GripDrop{};
         const auto revision = pressed;
         cancel();
         if (open) {
@@ -214,7 +210,7 @@ private:
     QWidget *source = nullptr;
     DropMarker *marker = nullptr;
     TabActivation activation;
-    Drop drop;
+    GripDrop drop;
 };
 } // namespace
 

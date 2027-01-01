@@ -11,12 +11,22 @@ class QDialog;
 class QWidget;
 class QToolButton;
 
+class DropMarker;
+struct GripDrop {
+    QString pane, side;
+    QRect cell;
+    QString tab;
+    bool operator==(const GripDrop &) const = default;
+};
+DropMarker *makeDropMarker(QWidget *page);
+
 struct GripHost {
     QWidget *page;
     const QString &revision;
     const QHash<QString, QWidget *> &leaves;
     std::function<void(const QString &, const QString &, const QString &)> place;
     std::function<void(QString, QString)> transfer;
+    GripDrop hit(QPoint global, const QString &source) const;
 };
 
 QToolButton *makeGrip(const QString &pane);

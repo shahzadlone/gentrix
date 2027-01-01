@@ -24,14 +24,18 @@ public:
     std::function<void(bool pins)> gather;
     std::function<void(const QJsonObject &)> tasks;
     QList<GatherSession> links() const;
+    GripDrop pinTarget(const QJsonObject &scope, QPoint global) const;
+    void placePin(const QJsonObject &scope, const GripDrop &target);
 
 signals:
     void countChanged(int count);
+    void layoutChanged();
     void leave();
     void projectsRequested();
 
 private:
     struct View;
+    View *createView(const GatherSession &session);
     void updateCount();
     void revised();
     void replace(QWidget *seat, QWidget *next);

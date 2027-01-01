@@ -1,6 +1,7 @@
 #include "agent_rail.h"
 #include "colors.h"
 #include "focus_desk.h"
+#include "drop_marker.h"
 #include "palette.h"
 #include "space_list.h"
 #include "visible_message.h"
@@ -231,7 +232,11 @@ public:
         focus->installEventFilter(this);
         connect(pins, &QListWidget::currentItemChanged, this, &PinOffer::reset);
         connect(pins->verticalScrollBar(), &QScrollBar::valueChanged, this, &PinOffer::reset);
-        connect(focus, &FocusDesk::countChanged, this, [this] { show(hover); });
+        connect(focus, &FocusDesk::layoutChanged, this, [this] {
+            this->pins->revoke();
+            cancelDrag();
+            show(hover);
+        });
         connect(qApp, &QApplication::focusChanged, this, [this](QWidget *old, QWidget *next) {
             if (old == receiver || old == this->pins || next == this->pins) reset();
             if (receiver) receiver->removeEventFilter(this);
@@ -244,24 +249,86 @@ public:
         });
     }
 
-    void reset() { show({}); }
+    void reset()
+    {
+        cancelDrag();
+        show({});
+    }
 
 private:
+    // Use the list's revocable press until movement crosses the drag
+    // threshold. From then on, release can never inspect the pinned session.
+    void cancelDrag()
+    {
+        if (!marker) return;
+        pins->viewport()->unsetCursor();
+        delete std::exchange(marker, nullptr);
+        dragged = {};
+        drop = {};
+    }
+
+    bool movePin(QMouseEvent *mouse)
+    {
+        if (!marker) {
+            if (!pins->pointing() || (mouse->pos() - start).manhattanLength() < QApplication::startDragDistance())
+                return false;
+            pins->revoke();
+            auto *row = pins->itemAt(start);
+            if (!row || row != pins->currentItem()) return true;
+            dragged = row->data(Qt::UserRole).toJsonObject();
+            button->hide();
+            pins->viewport()->setCursor(Qt::ClosedHandCursor);
+            marker = makeDropMarker(focus);
+        }
+        const auto next = focus->pinTarget(dragged, mouse->globalPosition().toPoint());
+        if (next == drop) return true;
+        drop = next;
+        marker->invalidate();
+        if (drop.cell.isEmpty()) marker->hide();
+        else {
+            marker->setText((focus->contains(dragged) ? "Move link " : "Add read-only link ") + drop.side);
+            marker->setGeometry(drop.cell);
+            marker->show();
+        }
+        return true;
+    }
+
+    void releasePin(QMouseEvent *mouse)
+    {
+        const bool accept = mouse->button() == Qt::LeftButton && !mouse->buttons() && !mouse->modifiers() &&
+            rail->window()->isActiveWindow() && !QApplication::activeModalWidget() && !QApplication::activePopupWidget() &&
+            marker->displayed() && focus->pinTarget(dragged, mouse->globalPosition().toPoint()) == drop;
+        const auto scope = dragged;
+        const auto destination = drop;
+        reset();
+        if (accept) focus->placePin(scope, destination);
+    }
+
     bool eventFilter(QObject *object, QEvent *event) override
     {
         const auto type = event->type();
         if (object == pins->viewport()) {
-            if (type == QEvent::MouseMove && focus->isVisible()) {
-                const auto *mouse = static_cast<QMouseEvent *>(event);
+            if (type == QEvent::MouseButtonPress) {
+                cancelDrag();
+                start = static_cast<QMouseEvent *>(event)->pos();
+            } else if (type == QEvent::MouseMove && focus->isVisible()) {
+                auto *mouse = static_cast<QMouseEvent *>(event);
+                if (mouse->buttons() == Qt::LeftButton && !mouse->modifiers()) return movePin(mouse);
+                if (marker) reset();
                 if (!mouse->buttons()) {
                     const auto next = pins->indexAt(mouse->pos());
                     if (next != hover) show(next);
                 }
-            } else if (type == QEvent::Leave || type == QEvent::Hide || type == QEvent::Resize || type == QEvent::TouchCancel) reset();
+            } else if (type == QEvent::MouseButtonRelease && marker) releasePin(static_cast<QMouseEvent *>(event));
+            else if (type == QEvent::Leave && !marker) reset();
+            else if (type == QEvent::Hide || type == QEvent::Resize || type == QEvent::TouchCancel || type == QEvent::UngrabMouse) reset();
             return false;
         }
         if (object == focus) {
-            if (type == QEvent::Show || type == QEvent::Hide) reset();
+            if (type == QEvent::Show || type == QEvent::Hide) {
+                pins->revoke();
+                reset();
+            }
             return false;
         }
         if (type == QEvent::FocusOut || type == QEvent::WindowBlocked || type == QEvent::WindowDeactivate ||
@@ -272,6 +339,11 @@ private:
         }
         if (type != QEvent::KeyPress && type != QEvent::KeyRelease && type != QEvent::ShortcutOverride) return false;
         const auto *key = static_cast<QKeyEvent *>(event);
+        if (marker && key->key() == Qt::Key_Escape) {
+            event->accept();
+            if (type == QEvent::KeyPress) reset();
+            return true;
+        }
         if (key->key() != Qt::Key_F || key->modifiers() != Qt::ShiftModifier || composing || layoutCommit(*key)) {
             if (type == QEvent::KeyPress && key->key() != Qt::Key_Shift) reset();
             if (type == QEvent::KeyRelease && key->key() == Qt::Key_F) held = 0;
@@ -339,6 +411,10 @@ private:
     QPushButton *button;
     ButtonActivation activation;
     QPersistentModelIndex hover;
+    QPoint start;
+    QJsonObject dragged;
+    GripDrop drop;
+    DropMarker *marker = nullptr;
     QPointer<QWidget> receiver;
     quint64 held = 0;
     bool composing = false;
