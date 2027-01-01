@@ -389,6 +389,22 @@ private slots:
             auto *second = rows->itemBelow(firstPeer);
             QVERIFY(second && second->toolTip(0).contains(panes[3]));
             QVERIFY(!rows->itemBelow(second)); // no already placed, pinned last, held or foreign panes
+            // A hidden peer must not change the proposed placement, even
+            // with the same target ID and a covered parent dialog.
+            query->setText("e");
+            const auto full = picker->size();
+            picker->resize(full.width(), 270);
+            rows->setCurrentItem(second);
+            QTRY_VERIFY(rows->verticalScrollBar()->maximum() > 0);
+            rows->scrollToTop();
+            QVERIFY(!rows->viewport()->rect().contains(rows->visualItemRect(second).center()));
+            picker->findChild<QPushButton *>("toolOpen")->click();
+            QCOMPARE(QApplication::activeModalWidget(), picker);
+            QCOMPARE(rows->currentItem(), second);
+            QVERIFY(rows->viewport()->rect().contains(rows->visualItemRect(second).center()));
+            QVERIFY(!dialog->findChild<QLabel *>("splitChoice")->text().contains(panes[3]));
+            picker->resize(full);
+            query->setText("move pane");
             rows->setFocus();
             QTest::keyClick(rows, Qt::Key_End);
             QCOMPARE(rows->currentItem(), second);
@@ -23792,6 +23808,44 @@ private slots:
         auto *back = picker->findChild<QPushButton *>("allTools");
         auto *detail = picker->findChild<QLabel *>("toolDetail");
         QTRY_VERIFY(query->hasFocus());
+        const auto full = picker->size();
+        picker->resize(430, 300);
+        query->setText("a");
+        auto *home = rows->findItems("Plain shell at Home", Qt::MatchExactly).value(0);
+        QVERIFY(home && !home->isHidden());
+        rows->setCurrentItem(home);
+        QTRY_VERIFY(rows->verticalScrollBar()->maximum() > 0);
+        const auto away = [&] {
+            rows->scrollToBottom();
+            QVERIFY(!rows->viewport()->rect().intersects(rows->visualItemRect(home)));
+        };
+        const auto shown = [&] {
+            QCOMPARE(QApplication::activeModalWidget(), picker);
+            QCOMPARE(rows->currentItem(), home);
+            QVERIFY(rows->viewport()->rect().contains(rows->visualItemRect(home).center()));
+            QVERIFY(detail->text().contains("home directory"));
+        };
+        away();
+        QTest::keyClick(query, Qt::Key_Return);
+        shown();
+        QVERIFY(query->hasFocus());
+        if (!capture.isEmpty()) QVERIFY(picker->grab().save(capture + ".tool-reveal.png", "PNG"));
+        QTest::keyPress(query, Qt::Key_Return);
+        away();
+        rows->scrollToItem(home);
+        QTest::keyRelease(query, Qt::Key_Return);
+        shown();
+        QTest::mousePress(go, Qt::LeftButton);
+        away();
+        rows->scrollToItem(home);
+        QTest::mouseRelease(go, Qt::LeftButton);
+        shown();
+        away();
+        QTest::mouseClick(go, Qt::LeftButton);
+        shown();
+        query->clear();
+        picker->resize(full);
+        query->setFocus();
         QTest::keyClick(query, Qt::Key_Down);
         QVERIFY(rows->hasFocus());
         QTest::keyClick(rows, Qt::Key_Up);

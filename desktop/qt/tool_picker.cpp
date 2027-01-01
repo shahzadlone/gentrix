@@ -1,6 +1,7 @@
 #include "tool_picker.h"
+#include "announce.h"
 #include "colors.h"
-#include "list_activation.h"
+#include "visible_choice.h"
 
 #include <QLabel>
 #include <QLineEdit>
@@ -45,6 +46,7 @@ public:
         back->setObjectName("allTools");
         header->addWidget(back);
         section->setTextFormat(Qt::PlainText);
+        section->setWordWrap(true);
         header->addWidget(section, 1);
         box->addLayout(header);
         query->setObjectName("toolQuery");
@@ -84,6 +86,11 @@ public:
         activation.bind(proceed, [this, stage] {
             auto *row = current();
             if (!row) return;
+            if (choice.reveal()) {
+                section->setText("Selection shown · Check and repeat");
+                announce(section, row->text(0) + " · " + section->text());
+                return;
+            }
             if (!row->tool) return enter(&row->group);
             const auto run = row->tool->choose;
             if (acceptLayer(this, stage)) run();
@@ -118,9 +125,8 @@ private:
     {
         inside = group;
         back->setVisible(inside);
-        section->setText(inside ? inside->name : "All tools");
-        rows->setAccessibleName(section->text());
-        query->setPlaceholderText("Search " + section->text().toLower());
+        rows->setAccessibleName(inside ? inside->name : "All tools");
+        query->setPlaceholderText("Search " + rows->accessibleName().toLower());
         query->setAccessibleName(query->placeholderText());
         if (query->text().isEmpty()) filter();
         else query->clear();
@@ -155,6 +161,7 @@ private:
     void describe()
     {
         activation.cancel();
+        section->setText(rows->accessibleName());
         const auto *row = current();
         proceed->setEnabled(row);
         proceed->setText(row && row->tool ? (staged ? QString("Use here") : row->tool->action) : "Choose…");
@@ -172,6 +179,7 @@ private:
     QLabel *detail = new QLabel;
     QPushButton *proceed = new QPushButton;
     ListActivation activation{this, rows, proceed};
+    VisibleChoice choice{rows, activation};
 };
 } // namespace
 
