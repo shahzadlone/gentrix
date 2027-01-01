@@ -27,6 +27,7 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QHash>
 #include <QHeaderView>
 #include <QIcon>
 #include <QJsonArray>
@@ -42,6 +43,7 @@
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QStackedWidget>
+#include <QSet>
 #include <QStringDecoder>
 #include <QTabWidget>
 #include <QTextCursor>
@@ -248,26 +250,46 @@ void addKeys(QTreeWidget *tree, const QJsonObject &object, const QJsonObject &or
         else {
             auto *row = new QTreeWidgetItem(tree, {key, displayValue(value), origins.value(key).toString()});
             row->setData(0, Qt::UserRole, key);
-            // The value may be a private path. Leave it in its own cell.
-            row->setData(0, Qt::AccessibleDescriptionRole, "Origin · " + row->text(2));
         }
     }
 }
 
-void addShortcutDetails(QVBoxLayout *keyBox, FilteredTree *shortcuts, QLabel *shortcutInfo)
+void addRowDetails(QVBoxLayout *box, FilteredTree *rows, QLabel *info, const QString &name, const QString &prompt)
 {
     auto *details = new QScrollArea;
     details->setFrameShape(QFrame::NoFrame);
     details->setWidgetResizable(true);
-    details->setFixedHeight(3 * shortcutInfo->fontMetrics().lineSpacing() + 4);
-    details->setAccessibleName("Shortcut scope and warnings");
-    shortcutInfo->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    details->setWidget(shortcutInfo);
-    keyBox->addWidget(details);
-    QObject::connect(shortcuts, &QTreeWidget::currentItemChanged, shortcutInfo, [shortcutInfo, details](QTreeWidgetItem *row) {
-        shortcutInfo->setText(row ? row->data(0, Qt::UserRole + 3).toString() : "Select a shortcut for details.");
+    details->setFixedHeight(3 * info->fontMetrics().lineSpacing() + 4);
+    details->setAccessibleName(name);
+    info->setText(prompt);
+    info->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    details->setWidget(info);
+    box->addWidget(details);
+    QObject::connect(rows, &QTreeWidget::currentItemChanged, info, [info, details, prompt](QTreeWidgetItem *row) {
+        info->setText(row ? row->data(0, Qt::UserRole + 3).toString() : prompt);
         details->verticalScrollBar()->setValue(0);
     });
+}
+
+// Use the same scope for removed keys and current ones. Prefixes are
+// complete path components, never user-supplied labels or cell values.
+void describeEffects(QTreeWidget *tree, const QHash<QString, QString> &effects, bool changes)
+{
+    for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+        auto *row = tree->topLevelItem(i);
+        auto key = row->text(0);
+        auto found = effects.constFind(key);
+        while (found == effects.cend()) {
+            const auto end = key.lastIndexOf('.');
+            if (end < 0) break;
+            key.truncate(end);
+            found = effects.constFind(key);
+        }
+        QString note = found == effects.cend() ? QStringLiteral("Effect not reported. Check Local readiness.") : found.value();
+        if (changes) note.prepend(row->data(0, Qt::UserRole).toString());
+        row->setData(0, Qt::UserRole + 3, note);
+        row->setData(0, Qt::AccessibleDescriptionRole, changes ? note : "Origin · " + row->text(2) + " · " + note);
+    }
 }
 
 QTreeWidgetItem *matchingShortcuts(QLineEdit *shortcutSearch, FilteredTree *shortcuts)
@@ -498,6 +520,7 @@ public:
         filter->addWidget(count);
         list->addLayout(filter);
         list->addWidget(keys, 1);
+        addRowDetails(list, keys, label("settingEffect"), "Setting owner and timing", "Select a setting to see when it takes effect.");
         installListKeys(search, keys, {}, ListEntry::FirstIfEmpty);
         tabs->addTab(effective, "Current settings");
         auto *reviewPage = new QWidget;
@@ -512,6 +535,7 @@ public:
         routeNote->setText("Route scope compares portable settings only. Check changed matches in Compare setups. No local bindings were read or changed.");
         reviewBox->addWidget(routeNote);
         reviewBox->addWidget(changes, 1);
+        addRowDetails(reviewBox, changes, label("changeEffect"), "Change owner and timing", "Select a change to see when it takes effect.");
         installListKeys(changeSearch, changes, {}, ListEntry::FirstIfEmpty);
         connect(changeSearch, &QLineEdit::textChanged, this, [this] {
             approval.cancel();
@@ -577,7 +601,7 @@ public:
         connect(customize, &QPushButton::clicked, this, [edit, guide] { edit(editAppearance, guide); });
         keyBox->addWidget(shortcuts, 1);
         installListKeys(shortcutSearch, shortcuts, {}, ListEntry::FirstIfEmpty);
-        addShortcutDetails(keyBox, shortcuts, shortcutInfo);
+        addRowDetails(keyBox, shortcuts, shortcutInfo, "Shortcut scope and warnings", "Select a shortcut for details.");
         resetKey->setToolTip("Remove just the selected profile chord from the draft and review the resulting shortcuts.");
         approval.bind(resetKey, [this] {
             const auto chord = selectedChord();
@@ -767,7 +791,7 @@ private:
     void filterKeys()
     {
         const int matches = filterRows(search, keys, "settings");
-        count->setText(matches ? QString("%1 keys").arg(matches) : "No matches");
+        count->setText(matches == 1 ? "1 key" : matches ? QString("%1 keys").arg(matches) : "No matches");
     }
 
     void filterChanges()
@@ -872,9 +896,16 @@ private:
         readiness->setPlainText(report.join('\n'));
         const auto origins = data["origins"].toObject();
         presentShortcuts(data["keyboard"].toObject(), origins, preview);
+        QHash<QString, QString> effects;
+        for (const auto &item : data["effects"].toArray()) {
+            const auto group = item.toObject();
+            const auto note = group["owner"].toString() + " · " + group["when"].toString() + " · " + group["detail"].toString();
+            for (const auto &key : group["paths"].toArray()) effects.insert(key.toString(), note);
+        }
         const SettingsPlace place(keys);
         keys->clear();
         addKeys(keys, data["intent"].toObject(), origins);
+        describeEffects(keys, effects, false);
         filterKeys();
         place.restore(keys);
         tabs->setTabText(0, preview ? "Proposed settings" : message.isEmpty() ? "Current settings" : "Last approved");
@@ -883,18 +914,24 @@ private:
         if (preview) {
             const auto routes = data["routeChanges"].toArray();
             routeNote->setVisible(!routes.isEmpty());
+            const auto originsChanged = data["originChanges"].toArray();
+            QSet<QString> changedValues;
             for (const auto &item : data["changes"].toArray()) {
                 const auto change = item.toObject();
+                if (!originsChanged.isEmpty()) changedValues.insert(change["key"].toString());
                 if (change["key"] == "route" && !routes.isEmpty()) continue;
                 new QTreeWidgetItem(changes, {change["key"].toString(), "Value", displayValue(change["before"]),
                                                displayValue(change["after"])});
             }
             if (!routes.isEmpty()) presentRoutes(routes, data["intent"].toObject());
-            for (const auto &item : data["originChanges"].toArray()) {
+            for (const auto &item : originsChanged) {
                 const auto change = item.toObject();
-                new QTreeWidgetItem(changes, {change["key"].toString(), "Origin", change["before"].toString(),
-                                               change["after"].toString()});
+                const auto key = change["key"].toString();
+                auto *row = new QTreeWidgetItem(changes, {key, "Origin", change["before"].toString(), change["after"].toString()});
+                // The corresponding value row can be out of view or filtered.
+                row->setData(0, Qt::UserRole, changedValues.contains(key) ? "Value also changes · " : "Origin only · ");
             }
+            describeEffects(changes, effects, true);
             // A prior filter must never conceal part of a new review.
             const QSignalBlocker block(changeSearch);
             changeSearch->clear();
@@ -1234,7 +1271,7 @@ void openShortcutHelp(QWidget *parent, const QJsonObject &keyboard, bool safeKey
     rows->header()->setSectionResizeMode(1, QHeaderView::Stretch);
     box->addWidget(rows, 1);
     auto *info = label("helpDetail");
-    addShortcutDetails(box, rows, info);
+    addRowDetails(box, rows, info, "Shortcut scope and warnings", "Select a shortcut for details.");
     auto *footer = new QHBoxLayout;
     footer->addWidget(new QLabel("Down to review · No shortcuts run here · Esc to return"), 1);
     auto *close = button("helpClose", "Close");

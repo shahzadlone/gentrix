@@ -2,6 +2,7 @@
 mod compare;
 mod display;
 mod edit;
+mod effects;
 mod export;
 mod import;
 mod keyboard;
@@ -251,6 +252,7 @@ struct Report<'a> {
     #[serde(flatten)]
     resolved: &'a Resolved,
     keyboard: keyboard::Keyboard<'a>,
+    effects: &'static [effects::Effect],
     fingerprint: String,
     base: String,
     warning: Option<&'a str>,
@@ -297,6 +299,7 @@ fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> 
         source: &active.source,
         resolved: &active.value,
         keyboard: keyboard::desktop(&active.value),
+        effects: effects::ALL,
         fingerprint,
         base: file.plan("", false),
         warning: active.warning.as_deref(),
@@ -534,7 +537,10 @@ pub fn run(args: &[String]) -> io::Result<()> {
                 .iter()
                 .filter(|(name, _)| *name == key || name.starts_with(&prefix))
                 .collect();
-            let mut explanation = serde_json::json!({"key":key,"value":value,"origins":origins,"warning":active.warning});
+            let mut explanation = serde_json::json!({
+                "key":key, "value":value, "origins":origins, "warning":active.warning,
+                "effects":effects::for_key(key),
+            });
             if key == "bindings" || key == "list_keys" || key.starts_with("list_keys.") {
                 explanation["keyboard"] = serde_json::json!(keyboard::desktop(&active.value));
             }

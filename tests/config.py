@@ -743,6 +743,51 @@ class Config(unittest.TestCase):
         self.stage_import(FIRST.decode(), full + 'x', failure='256 KiB')
         self.assertFalse(self.path.exists())
 
+    def test_setting_effects_distinguish_reload_next_use_and_stored_only_without_changing_intent(self):
+        source = (b'schema=1\n[appearance]\nfont="Private Face"\n[navigation]\npark_seconds=77\n'
+                  b'tab_edge="right"\n[workspace]\nauto_start=true\n[list_keys]\nsearch_first="off"\n'
+                  b'[layout.private]\naxis="rows"\nweights=[50,50]\npanes=["terminal","work"]\n')
+        report = self.apply(source)
+        for path, owner, timing in (
+                ('navigation.park_seconds', 'Park', 'Next hold'),
+                ('navigation.tab_edge', 'Desktop', 'On reload'),
+                ('navigation.bay_empty_seconds', 'Portable profile', 'Stored only'),
+                ('navigation.pinned', 'Portable profile', 'Stored only'),
+                ('appearance.leading', 'Portable profile', 'Stored only'),
+                ('appearance.font', 'Desktop', 'On reload'),
+                ('appearance.custom.accent', 'Desktop', 'On reload'),
+                ('workspace.environment', 'Local launcher', 'Next launch'),
+                ('workspace.auto_start', 'New space', 'On creation'),
+                ('workspace.startup', 'Local launcher', 'Next startup'),
+                ('attention.notify', 'Desktop Inbox', 'On reload'),
+                ('list_keys.search_first', 'Desktop', 'On reload'),
+                ('bindings', 'Desktop', 'On reload'),
+                ('layout.private', 'Route checker', 'Next match check')):
+            with self.subTest(path=path):
+                if path == 'navigation.pinned':
+                    effect, = [e for e in report['effects'] if path in e['paths']]
+                else:
+                    effect, = self.config('explain', path)['effects']
+                self.assertIn(effect, report['effects'])
+                self.assertEqual((effect['owner'], effect['when']), (owner, timing))
+        self.assertEqual({e['when'] for e in self.config('explain', 'workspace')['effects']},
+                         {'Next launch', 'Next startup', 'On creation'})
+        for key in report['origins']:
+            matches = [e for e in report['effects'] if any(key == p or key.startswith(p + '.') for p in e['paths'])]
+            self.assertEqual(len(matches), 1, key)
+        self.assertNotIn('Private Face', str(report['effects']))
+        self.assertNotIn('layout.private', str(report['effects']))
+        self.assertNotIn('effects', report['intent'])
+        self.assertNotIn('effects', self.config('desktop', '--local-font'))
+        undo = self.config('plan', '--previous')
+        self.assertEqual(undo['effects'], report['effects'])
+        self.assertTrue(any(c['key'] == 'navigation.tab_edge' and c['after'] is None for c in undo['changes']))
+        self.path.write_bytes(b'schema=2\n')
+        fallback = self.config('explain', 'workspace.environment')
+        self.assertIn('last approved', fallback['warning'])
+        self.assertIn('Rechecked', fallback['effects'][0]['detail'])
+        self.assertEqual(self.path.read_bytes(), b'schema=2\n')
+
     def test_review_separates_origin_changes_from_portable_values_in_both_directions(self):
         layout = b'[layout.build]\naxis="columns"\nweights=[62,38]\npanes=["work","terminal"]\n'
         original = b'schema=1\n' + layout

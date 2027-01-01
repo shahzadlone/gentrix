@@ -16661,6 +16661,9 @@ private slots:
         auto *added = changes->findItems("route.delta.position", Qt::MatchExactly).value(0);
         auto *environment = changes->findItems("route.atlas.environment", Qt::MatchExactly).value(0);
         QVERIFY(removed && added && environment);
+        changes->setCurrentItem(removed);
+        auto *effect = profile->findChild<QLabel *>("changeEffect");
+        QVERIFY(effect->text().contains("Next match check") && !effect->text().contains("beacon"));
         QCOMPARE(removed->text(3), "(absent)");
         QCOMPARE(added->text(2), "(absent)");
         QCOMPARE(environment->text(2), "\"Host\"");
@@ -16868,6 +16871,10 @@ private slots:
         apply = window->findChild<QPushButton *>("profileApply");
         QTRY_VERIFY(review->isEnabled() && draft->toPlainText() == approved);
         QCOMPARE(review->text(), "Compare with disk…");
+        auto *rows = window->findChild<QTreeWidget *>("profileKeys");
+        rows->setCurrentItem(rows->findItems("workspace.environment", Qt::MatchExactly).value(0));
+        QVERIFY(window->findChild<QLabel *>("settingEffect")->text().contains("Rechecked before launch"));
+        QVERIFY(window->findChild<QLabel *>("profileWarning")->isVisible());
         const auto mine = "# unsaved\n" + approved;
         draft->setPlainText(mine);
         backUp(QDir::homePath() + "/original", false);
@@ -17084,9 +17091,15 @@ private slots:
         QTest::keyClicks(filter, "DAILY");
         QTest::keyClick(filter, Qt::Key_Down);
         QTRY_VERIFY(changes->hasFocus() && changes->currentItem() == only);
+        auto *effect = window->findChild<QLabel *>("changeEffect");
+        QVERIFY(effect->isVisible() && effect->text().contains("Origin only") && effect->text().contains("Next hold"));
+        QCOMPARE(only->data(0, Qt::AccessibleDescriptionRole).toString(), effect->text());
+        const auto effectCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!effectCapture.isEmpty()) QVERIFY(window->grab().save(effectCapture + ".change-effect.png", "PNG"));
         QTest::mousePress(apply, Qt::LeftButton);
         filter->setText("absent");
         QVERIFY(!changes->currentItem() && only->isHidden() && count->text().contains("0 of 1"));
+        QVERIFY(!effect->text().contains("Next hold"));
         filter->clear();
         QTest::mouseRelease(apply, Qt::LeftButton);
         QVERIFY(apply->isEnabled() && !QFile::exists(file));
@@ -17253,6 +17266,9 @@ private slots:
         QVERIFY(timer.first()->isHidden() && !timer.last()->isHidden());
         QCOMPARE(timer.last()->text(2), "profile");
         QCOMPARE(timer.last()->text(3), "daily-1");
+        changes->setCurrentItem(timer.last());
+        const auto impact = dialog->findChild<QLabel *>("changeEffect")->text();
+        QVERIFY(impact.contains("Value also changes") && impact.contains("Existing holds keep their deadlines"));
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".rollback-origins.png", "PNG"));
         coverConfirmation(dialog, apply);
         QCOMPARE(contents(), text + "# revised");
@@ -23466,6 +23482,7 @@ private slots:
         QTRY_VERIFY(resolved->topLevelItemCount() && destination->hasFocus());
         QCOMPARE(destination->text(), "appearance.theme");
         QVERIFY(!resolved->currentItem());
+        QVERIFY(!profile->findChild<QLabel *>("settingEffect")->text().contains("Next hold"));
         QInputMethodEvent candidate("新", {}), dismiss;
         QApplication::sendEvent(destination, &candidate);
         QTest::keyClick(destination, Qt::Key_Down);
@@ -23473,6 +23490,9 @@ private slots:
         QApplication::sendEvent(destination, &dismiss);
         QTest::keyClick(destination, Qt::Key_Down);
         QVERIFY(resolved->hasFocus() && resolved->currentItem() && resolved->currentItem()->text(0) == "appearance.theme");
+        auto *effect = profile->findChild<QLabel *>("settingEffect");
+        QVERIFY(effect->isVisible() && effect->text().contains("Desktop · On reload"));
+        QVERIFY(resolved->currentItem()->data(0, Qt::AccessibleDescriptionRole).toString().contains(effect->text()));
         QTest::keyClick(resolved, Qt::Key_Up);
         QVERIFY(destination->hasFocus());
         QVERIFY(!profile->findChild<QPushButton *>("profileApply")->isEnabled());
