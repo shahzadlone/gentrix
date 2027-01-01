@@ -423,7 +423,12 @@ pub(super) fn finish(
     println!("{}", serde_json::to_string(&result)?);
     match result {
         Outcome::Opened(target) if target.instance == instance => Ok(()),
-        Outcome::Refused(reason) => Err(io::Error::other(format!("{reason:?}"))),
+        Outcome::Refused(reason) => {
+            if reason == Refusal::Exhausted {
+                tabs::capacity_advice(instance, false);
+            }
+            Err(io::Error::other(format!("{reason:?}")))
+        }
         _ => Err(stale()),
     }
 }

@@ -499,6 +499,8 @@ The CLI can export the same reviewed report offline. Keep the redacted JSON from
 - A finished program, parked tab or removed pane keeps its record. Ending work, closing a viewer or restarting only the node does not reclaim those slots. Reuse an existing terminal when possible. Don’t stop work to try to free a slot.
 - `operations` and `temporaryOperations` count separate keeper decisions, including pending and refused requests. Inspect a lost reply using its original ID. The durable journal and its End and Recover reserves are separate: check `gentrix journal` too. This sample neither reserves a slot nor measures process, memory, connection or disk limits.
 
+After an `Exhausted` response to a launch or layout change, follow the checks on stderr for the **original keeper**. **Operations**, **Temporary shells** and a refused **Create space** or **Move** also offer **Keeper limits…**. Choose **Check journal** for an independent read of the overlapping reserves. F5 refreshes the keeper sample and clears the earlier journal reading. A blocked journal is unknown; temporary shells don’t use it. Present limits don’t establish why an earlier request failed. Checking never repeats the request.
+
 ### Before restarting a service
 
 **Data health → Runtime → Restart impact…** or `gentrix health --impact [--instance BOOT KEEPER]` checks the connected keeper without attaching to a terminal or restarting anything. Closing a window drops its connections. Restarting only the node disconnects clients but leaves the keeper in place. Check original receipts before repeating work. Replacing the keeper can interrupt jobs and loses volatile state.

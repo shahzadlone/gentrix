@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "confirm_choice.h"
+#include "health.h"
 #include "recovery.h"
 #include "fetch.h"
 #include "tree_place.h"
@@ -81,6 +82,8 @@ bool opened(const QJsonObject &data, const QJsonObject &instance)
 QString receipt(const QJsonObject &data, const QJsonObject &instance, const QString &operation)
 {
     const auto refusal = data["refused"].toString();
+    if (refusal == "exhausted")
+        return "Limit reached. Check Keeper limits and the separate journal. No retry was sent.";
     if (refusal == "storage_blocked")
         return "Private storage blocked. Repair storage and restart the node, not the keeper.";
     if (refusal == "missing")
@@ -201,6 +204,8 @@ QString journalEntry(const QJsonObject &data, const QJsonObject &instance, const
             return "Reservation found. No published receipt. The request may still be running. Do not repeat it.";
         const auto outcome = data["outcome"].toObject();
         if (data["state"] == "published" && outcome.size() == 1) {
+            if (outcome["refused"] == "exhausted")
+                return "Recorded refusal: exhausted. Keeper limits and journal checks show current slots, not the cause of that refusal.";
             if (outcome["refused"].isString())
                 return "Recorded refusal: " + outcome["refused"].toString() + ". This was the original request's result.";
             return "Published receipt · " + receipt(outcome, instance, operation);
@@ -307,6 +312,10 @@ public:
         summary->setObjectName("operationSummary");
         summary->setWordWrap(true);
         title->addWidget(summary, 1);
+        limits->setObjectName("operationLimits");
+        limits->setAutoDefault(false);
+        activation.bind(limits, [this] { inspectKeeperLimits(this, this->instance); });
+        title->addWidget(limits);
         reload->setAutoDefault(false);
         reload->setObjectName("refreshOperations");
         title->addWidget(reload);
@@ -502,6 +511,7 @@ private:
         const auto ticket = tickets.value(operation);
         const bool conflict = (owners.contains(operation) && owners.value(operation) != owner) ||
                               (!ticket.isEmpty() && ticket["instance"] != owner);
+        limits->setEnabled(!conflict && owner == instance && id->isEnabled());
         read->setEnabled(valid && !blocked && !conflict && owner == instance && id->isEnabled());
         inspect->setEnabled(read->isEnabled() && !inspect->isHidden());
         handoff->setEnabled(read->isEnabled());
@@ -684,6 +694,7 @@ private:
     QLineEdit *id = new QLineEdit;
     QPlainTextEdit *details = new QPlainTextEdit;
     QLabel *summary = new QLabel;
+    QPushButton *limits = new QPushButton("Keeper limits…");
     QPushButton *reload = new QPushButton("Refresh list");
     QPushButton *read = new QPushButton("Read journal");
     QPushButton *inspect = new QPushButton("Inspect receipt");

@@ -129,6 +129,7 @@ pub(super) fn apply(client: &mut Client, args: &[String]) -> io::Result<()> {
     match &outcome {
         Outcome::TransferredPane(receipt) if request.receipt().as_ref() == Ok(receipt.as_ref()) => {
         }
+        Outcome::Refused(Refusal::Exhausted) => tabs::capacity_advice(client.instance(), false),
         Outcome::Refused(_) => {}
         _ => {
             return Err(io::Error::other(

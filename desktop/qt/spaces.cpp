@@ -1,4 +1,5 @@
 #include "colors.h"
+#include "health.h"
 #include "layout_preview.h"
 #include "visible_message.h"
 #include "spaces.h"
@@ -66,6 +67,11 @@ public:
         box->addLayout(fields, 1);
         status->setObjectName(prefix + "Status");
         box->addWidget(status);
+        limits->setObjectName(prefix + "Limits");
+        limits->setAutoDefault(false);
+        limits->hide();
+        row->addWidget(limits);
+        approval.bind(limits, [this] { inspectKeeperLimits(this, this->instance); });
         row->addStretch();
         cancel->setObjectName(prefix + "Cancel");
         cancel->setDefault(true);
@@ -164,6 +170,7 @@ protected:
         cancel->setEnabled(false);
         pending = true;
         status->setText("Waiting for the local keeper…");
+        limits->hide();
         run(args, [this, input, receipt = std::move(receipt), operation, replan = std::move(replan)](const Reply &reply) {
             pending = false;
             cancel->setEnabled(true);
@@ -180,6 +187,17 @@ protected:
             } else if (!reply.success && reply.output.isEmpty() &&
                 (reason == "gentrix: Conflict" || reason == "gentrix: Invalid" || reason == "gentrix: Stale"
                  || reason == "gentrix: Exited" || reason == "gentrix: Exhausted" || reason == "gentrix: StorageBlocked")) {
+                if (reason == "gentrix: Exhausted") {
+                    status->setText("Limit reached. Check keeper slots and journal reserves. No retry sent.");
+                    cancel->setText("Close");
+                    limits->show();
+                    if (auto *name = qobject_cast<QLineEdit *>(input)) {
+                        name->setReadOnly(true);
+                        name->setEnabled(true);
+                    }
+                    if (QApplication::activeModalWidget() == this) limits->setFocus();
+                    return;
+                }
                 if (auto *name = qobject_cast<QLineEdit *>(input)) {
                     status->setText(reason.endsWith("Conflict") ? "Name already in use. Choose another name."
                         : reason.endsWith("Invalid") ? "Invalid space name. Choose another name."
@@ -227,6 +245,7 @@ protected:
     QLabel *status = note({});
     QPushButton *cancel = new QPushButton("Cancel");
     QPushButton *confirm = new QPushButton;
+    QPushButton *limits = new QPushButton("Keeper limits…");
 
 private:
     std::function<void(QString)> callback;

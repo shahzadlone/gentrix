@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "temporary.h"
+#include "health.h"
 #include "park.h"
 #include "fetch.h"
 #include "list_activation.h"
@@ -95,6 +96,8 @@ public:
         box->addWidget(rows, 1);
         auto *actions = new QHBoxLayout;
         actions->addWidget(refresh);
+        actions->addWidget(limits);
+        activation.bind(limits, [this] { inspectKeeperLimits(this, this->instance); });
         emergency->setVisible(!readOnly);
         actions->addWidget(emergency);
         actions->addStretch();
@@ -226,6 +229,7 @@ private:
     void busy(bool value)
     {
         refresh->setEnabled(!value);
+        limits->setEnabled(!value);
         rows->setEnabled(!value);
         join->setEnabled(!value && !selected().isEmpty());
         emergency->setEnabled(!readOnly && join->isEnabled());
@@ -273,7 +277,7 @@ private:
             if (readOnly)
                 summary += " · Read only";
             else if (count == limit)
-                summary += " · Limit reached";
+                summary += " · Limit reached · Select an existing shell or check Keeper limits.";
             else if (eligible) {
                 if (operation.isEmpty())
                     operation = QUuid::createUuid().toString(QUuid::Id128);
@@ -316,6 +320,8 @@ private:
             }
             if (refusal == "denied")
                 result = "Launch denied. Temporary shells require the Host · Plain shell profile.";
+            else if (refusal == "exhausted")
+                result = "Launch refused. Check Keeper limits for shared panes and temporary slots. No retry sent.";
             else
                 result = "Launch refused: " + refusal + ". No retry sent.";
             result += "\nOperation: " + operation + "\n";
@@ -334,6 +340,7 @@ private:
     QLabel *status = note({});
     QLineEdit *name = new QLineEdit;
     QPushButton *refresh = button("temporaryRefresh", "Refresh");
+    QPushButton *limits = button("temporaryLimits", "Keeper limits…");
     QPushButton *join = button("temporaryJoin", {});
     QPushButton *emergency = button("emergencyStop", "Emergency stop…");
     QPushButton *start = button("temporaryStart", "Start temporary /bin/sh");

@@ -1049,7 +1049,12 @@ fn run() -> io::Result<()> {
                         "LaunchFailed: independent PTY owner, verified user scopes and executable required. No fallback.",
                     ));
                 }
-                Outcome::Refused(reason) => return Err(io::Error::other(format!("{reason:?}"))),
+                Outcome::Refused(reason) => {
+                    if reason == Refusal::Exhausted {
+                        tabs::capacity_advice(client.instance(), false);
+                    }
+                    return Err(io::Error::other(format!("{reason:?}")));
+                }
                 _ => return Err(invalid()),
             }
         }
@@ -1086,7 +1091,15 @@ fn run() -> io::Result<()> {
                     },
                 )?
             } else {
-                client.open(launch, placement)?
+                client.open(launch, placement).inspect_err(|e| {
+                    if matches!(
+                        e.get_ref()
+                            .and_then(|e| e.downcast_ref::<gentrix_client::Refused>()),
+                        Some(gentrix_client::Refused(Refusal::Exhausted))
+                    ) {
+                        tabs::capacity_advice(client.instance(), false);
+                    }
+                })?
             };
             println!("{}", target.pane);
         }

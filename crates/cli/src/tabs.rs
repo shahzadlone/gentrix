@@ -33,9 +33,37 @@ fn snapshot(client: &mut Client) -> io::Result<(Layout, Revision, Vec<Program>)>
         _ => Err(invalid()),
     }
 }
+// Keep the refusal and any JSON result intact. A new sample can explain
+// current constraints but cannot identify the cause of an earlier refusal.
+pub(super) fn capacity_advice(instance: Instance, temporary: bool) {
+    let Instance { boot, keeper } = instance;
+    eprintln!("Check current slots: gentrix health --limits --instance {boot} {keeper}");
+    if !temporary {
+        eprintln!("Check journal reserves separately: gentrix journal --instance {boot} {keeper}");
+    }
+}
+
 pub fn checked(client: &mut Client, action: Action) -> io::Result<Outcome> {
+    let layout = matches!(
+        action,
+        Action::CreateSpace { .. }
+            | Action::Initialize(_)
+            | Action::OpenProject { .. }
+            | Action::OpenIn { .. }
+            | Action::SplitProject { .. }
+            | Action::Split { .. }
+            | Action::Allocation { .. }
+            | Action::ParkTabs(_)
+            | Action::MoveTabs(_)
+            | Action::Edit(_)
+    );
     match client.request(action)? {
-        Outcome::Refused(e) => Err(io::Error::other(format!("{e:?}"))),
+        Outcome::Refused(e) => {
+            if layout && e == Refusal::Exhausted {
+                capacity_advice(client.instance(), false);
+            }
+            Err(io::Error::other(format!("{e:?}")))
+        }
         outcome => Ok(outcome),
     }
 }
@@ -69,6 +97,9 @@ pub(super) fn temporary(
     let operation = operation.parse().map_err(io::Error::other)?;
     let refused = |reason: Refusal| {
         println!("{}", serde_json::json!(Outcome::Refused(reason)));
+        if reason == Refusal::Exhausted {
+            capacity_advice(instance, true);
+        }
         io::Error::other(format!("{reason:?}"))
     };
     if instance != client.instance() {

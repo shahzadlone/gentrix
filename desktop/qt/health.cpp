@@ -355,6 +355,16 @@ QString serviceReport(const QJsonObject &data, const QJsonObject &report)
     return lines.join('\n');
 }
 
+QString journalSlots(const QJsonObject &journal)
+{
+    const int ordinary = journal["ordinaryRemaining"].toInt(-1);
+    const int end = journal["endRemaining"].toInt(-1);
+    const int recover = journal["recoverRemaining"].toInt(-1);
+    if (ordinary < 0 || end < ordinary || recover < end || recover > journal["capacity"].toInt(-1))
+        return "Journal capacity unknown.";
+    return QString("Remaining slots overlap · Ordinary: %1 · End: %2 · Recover: %3").arg(ordinary).arg(end).arg(recover);
+}
+
 class KeeperLimits final : public QDialog {
 public:
     KeeperLimits(QWidget *parent, const QJsonObject &owner) : QDialog(parent), instance(owner)
@@ -382,15 +392,38 @@ public:
         box->addWidget(counts);
         auto *about = new QLabel(
             "Each new tab or split needs a pane slot. Temporary shells also use this pool. Finished tasks, removed panes and parked tabs keep their slots. Closing a window does not free them.\n\n"
-            "Operation slots retain decisions, including refusals. Check the separate journal reserves in Data health. No slot is reserved by this check. "
-            "At a limit, reuse existing work and inspect receipts in Operations. Check Restart impact before replacing a keeper.");
+            "Operation slots retain decisions, including refusals. These readings do not reserve slots or explain a past refusal. "
+            "Reuse existing work and check Operations before retrying. Review Restart impact before replacing a keeper.");
         about->setWordWrap(true);
         box->addWidget(about);
+        journal->setObjectName("limitsJournal");
+        journal->setWordWrap(true);
+        box->addWidget(journal);
         auto *buttons = new QHBoxLayout;
         refresh->setObjectName("limitsRefresh");
         refresh->setAutoDefault(false);
         refresh->setToolTip("Check this keeper again · F5");
         buttons->addWidget(refresh);
+        check->setObjectName("limitsCheckJournal");
+        check->setAutoDefault(false);
+        check->setToolTip("Read the node’s separate journal reserves without reserving a slot");
+        buttons->addWidget(check);
+        connect(check, &QPushButton::clicked, this, [this] {
+            check->setEnabled(false);
+            refresh->setEnabled(false);
+            journal->setText("Checking the durable operation journal…");
+            fetch(this, {"journal", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+                  [this](const QJsonObject &data) {
+                refresh->setEnabled(true);
+                if (data["refused"] == "stale") {
+                    changedKeeper();
+                    return;
+                }
+                check->setEnabled(true);
+                journal->setText("Separate journal check · " + journalSlots(data["journal"].toObject()));
+                announce(journal, journal->text());
+            });
+        });
         buttons->addStretch();
         auto *close = new QPushButton("Close");
         close->setAutoDefault(false);
@@ -406,19 +439,32 @@ public:
     }
 
 private:
+    void changedKeeper()
+    {
+        rows->clear();
+        counts->clear();
+        check->setEnabled(false);
+        journal->clear();
+        status->setText("Keeper changed. Reopen the desk before checking limits.");
+        announce(status, status->text());
+    }
+
     void read()
     {
         refresh->setEnabled(false);
+        check->setEnabled(false);
+        journal->setText("Durable journal · Not checked");
         status->setText(rows->topLevelItemCount() ? "Refreshing · Showing the previous sample…" : "Checking keeper limits…");
         fetch(this, {"health", "--limits", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
               [this](const QJsonObject &data) {
             refresh->setEnabled(true);
+            if (data["refused"] == "stale") return changedKeeper();
+            check->setEnabled(true);
             if (!showSample(data)) {
                 rows->clear();
                 counts->clear();
                 const auto refused = data["refused"].toString();
                 status->setText(refused == "unsupported" ? "Keeper limits not reported by these services." :
-                                refused == "stale" ? "Keeper changed. Reopen the desk before checking limits." :
                                 "Keeper limits unavailable. Remaining slots unknown.");
             }
             announce(status, status->text());
@@ -458,6 +504,8 @@ private:
 
     const QJsonObject instance;
     QLabel *status = new QLabel, *counts = new QLabel;
+    QLabel *journal = new QLabel;
+    QPushButton *check = new QPushButton("Check journal");
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *refresh = new QPushButton("Refresh");
 };
@@ -637,7 +685,7 @@ public:
         keeperLimits->setObjectName("healthLimits");
         keeperLimits->setAutoDefault(false);
         keeperLimits->setAccessibleDescription("Inspect pane, space, temporary shell and operation slots without reserving one.");
-        activation.bind(keeperLimits, [this] { new KeeperLimits(this, this->instance); });
+        activation.bind(keeperLimits, [this] { inspectKeeperLimits(this, this->instance); });
         auto *checks = new QHBoxLayout;
         checks->addWidget(impact);
         checks->addWidget(keeperLimits);
@@ -892,9 +940,7 @@ private:
             } else {
                 storage = journal["ordinaryRemaining"].toInt() ? "No storage fault reported." :
                           "No ordinary operation slots left. Existing jobs and receipt lookups remain available.";
-                storage += QString("\nRemaining slots overlap · Ordinary: %1 · End: %2 · Recover: %3")
-                               .arg(journal["ordinaryRemaining"].toInt()).arg(journal["endRemaining"].toInt())
-                               .arg(journal["recoverRemaining"].toInt());
+                storage += "\n" + journalSlots(journal);
                 storage += d["pending"].isDouble() ? QString("\nPending receipts: %1 · Inspect in Operations before retrying.").arg(d["pending"].toInt())
                                                    : "\nPending receipt count unknown.";
             }
@@ -965,6 +1011,11 @@ QString storageAdvice(const QString &stage)
 void inspectDeviceData(QWidget *parent)
 {
     new DeviceData(parent);
+}
+
+void inspectKeeperLimits(QWidget *parent, const QJsonObject &instance)
+{
+    new KeeperLimits(parent, instance);
 }
 
 void inspectHealth(QWidget *parent, const QJsonObject &instance)

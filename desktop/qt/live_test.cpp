@@ -31582,6 +31582,110 @@ private slots:
         }
     }
 
+    void fullPool()
+    {
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        const bool temporary = panes[1] == "temporary";
+        auto desk = makeDesk({}, false);
+        desk->resize(1240, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *terminal = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo original-");
+        QTRY_VERIFY(terminal->toPlainText().contains("echo original-"));
+        QApplication::clipboard()->setText("untouched");
+        auto *open = desk->findChild<QPushButton *>(temporary ? "temporaryShells" : "newSpace");
+        QTRY_VERIFY(open && open->isEnabled());
+        open->click();
+        QTRY_VERIFY(modal());
+        auto *form = modal();
+        auto *name = form->findChild<QLineEdit *>(temporary ? "temporaryName" : "spaceName");
+        auto *confirm = form->findChild<QPushButton *>(temporary ? "temporaryStart" : "newSpaceConfirm");
+        auto *status = form->findChild<QLabel *>(temporary ? "temporaryStatus" : "newSpaceStatus");
+        auto *limits = form->findChild<QPushButton *>(temporary ? "temporaryLimits" : "newSpaceLimits");
+        QVERIFY(name && confirm && status && limits);
+        if (!temporary) {
+            QVERIFY(!limits->isVisible());
+            QTest::keyClicks(name, "Private uncreated space");
+            QTRY_VERIFY(confirm->isEnabled());
+            QTest::mouseClick(confirm, Qt::LeftButton);
+        }
+        QTRY_VERIFY2(status->text().contains("Limit reached"), qPrintable(status->text()));
+        QVERIFY(limits->isVisible() && limits->isEnabled() && !confirm->isEnabled());
+        auto *shells = form->findChild<QTreeWidget *>("temporaryRows");
+        if (temporary) {
+            QVERIFY(shells && shells->topLevelItemCount() > 1);
+            shells->setCurrentItem(shells->topLevelItem(1));
+        }
+        const auto refusal = status->text();
+        QTest::keyClick(limits, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "keeperLimits");
+        auto *view = modal();
+        auto *rows = view->findChild<QTreeWidget *>("limitsRows");
+        auto *check = view->findChild<QPushButton *>("limitsCheckJournal");
+        auto *journal = view->findChild<QLabel *>("limitsJournal");
+        QTRY_VERIFY(rows && check && journal && check->isEnabled());
+        QTRY_VERIFY(view->findChild<QLabel *>("limitsStatus")->text().contains(temporary ? "Full: Temporary shells" : "Full: Spaces"));
+        const int pool = temporary ? 2 : 1;
+        QCOMPARE(rows->topLevelItem(pool)->text(3), "Full");
+        QVERIFY(rows->topLevelItem(0)->text(3).toInt() > 0);
+        QVERIFY(journal->text().contains("Not checked"));
+        rows->setCurrentItem(rows->topLevelItem(pool));
+        QTest::mouseClick(check, Qt::LeftButton);
+        QTRY_VERIFY(check->isEnabled());
+        QVERIFY2(journal->text().contains(temporary ? "capacity unknown" : "Remaining slots overlap"), qPrintable(journal->text()));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(view->grab().save(capture + ".full-" + panes[1] + ".png", "PNG"));
+        QTest::keyClick(rows, Qt::Key_F5);
+        QTRY_VERIFY(check->isEnabled());
+        QVERIFY(journal->text().contains("Not checked"));
+        QCOMPARE(rows->currentItem(), rows->topLevelItem(pool));
+        QTest::keyClick(view, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), form);
+        QCOMPARE(status->text(), refusal);
+        QVERIFY(!confirm->isEnabled());
+        if (temporary) {
+            QCOMPARE(shells->currentItem(), shells->topLevelItem(1));
+            QVERIFY(form->findChild<QPushButton *>("temporaryJoin")->isEnabled());
+        } else {
+            QCOMPARE(name->text(), "Private uncreated space");
+            QVERIFY(name->isReadOnly());
+        }
+        QTest::keyClick(form, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        if (!temporary) {
+            desk->findChild<QPushButton *>("operations")->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "operationsDialog");
+            auto *operations = modal();
+            auto *id = operations->findChild<QLineEdit *>("operationId");
+            auto *details = operations->findChild<QPlainTextEdit *>("operationDetails");
+            QTRY_VERIFY(id->isEnabled());
+            id->setText(panes[3]);
+            operations->findChild<QPushButton *>("readOperation")->click();
+            QTRY_VERIFY(details->toPlainText().contains("Recorded refusal: exhausted"));
+            const auto original = details->toPlainText();
+            operations->findChild<QPushButton *>("operationLimits")->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "keeperLimits");
+            QTRY_VERIFY(modal()->findChild<QLabel *>("limitsStatus")->text().contains("Full: Spaces"));
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_COMPARE(modal(), operations);
+            QCOMPARE(id->text(), panes[3]);
+            QCOMPARE(details->toPlainText(), original);
+            QTest::keyClick(operations, Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+        }
+        QCOMPARE(QApplication::clipboard()->text(), "untouched");
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "retained > capacity-proof");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("capacity-proof"));
+    }
+
     void spaceStartup()
     {
         auto desk = makeDesk({}, false);
@@ -33237,6 +33341,7 @@ private slots:
         auto *handoff = dialog->findChild<QPushButton *>("operationRequest");
         QVERIFY(handoff && !handoff->isEnabled());
         QVERIFY(details->toPlainText().contains("Earlier keeper") && details->toPlainText().contains(panes[4]));
+        QVERIFY(!dialog->findChild<QPushButton *>("operationLimits")->isEnabled());
         auto *read = dialog->findChild<QPushButton *>("readOperation");
         QVERIFY(!read->isEnabled());
         copy->click();
@@ -36714,6 +36819,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectAdoption"});
     if ((test.panes.size() == 1 || test.panes.size() == 3) && test.panes.first() == "--space-launcher")
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceLauncher"});
+    if (test.panes.size() == 4 && test.panes.first() == "--full-pool")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "fullPool"});
     if (test.panes.size() == 2 && test.panes.first() == "--startup")
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceStartup"});
     if (test.panes.size() == 3 && test.panes.first() == "--transfer") {

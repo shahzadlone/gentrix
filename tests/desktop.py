@@ -4300,6 +4300,53 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual((self.root / 'kept').read_text(), f"{original['pid']} beforeafter\n")
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_full_space_and_recorded_exhaustion_keep_the_name_and_operation_without_retry(self):
+        from events import Events
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        owner = self.status(pane)['target']['instance']
+        rpc = Events.connect(self, ['host.capacity', 'space.create'])
+        pool = rpc(keeper_capacity={})['keeper_capacity']['spaces']
+        for i in range(pool['limit'] - pool['used']):
+            request = dict(instance=owner, operation=f'{i+1:032x}', name=f'Other {i}')
+            self.assertIn('created_space', rpc(create_space=request))
+        denied = sp.run([self.bin / 'gentrix', 'space-new', '--operation', runtime.OP, 'Over limit'],
+                        env=self.env, cwd=self.root, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(denied.returncode, 0)
+        self.assertEqual(denied.stdout, '')
+        for command in ('health --limits', 'journal'):
+            self.assertIn(f"gentrix {command} --instance {owner['boot']} {owner['keeper']}", denied.stderr)
+        self.assertTrue(denied.stderr.endswith('gentrix: Exhausted\n'))
+        self.full_pool(pane, 'space')
+
+    def test_full_temporary_shell_pool_keeps_existing_rows_and_does_not_rearm(self):
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        owner = self.status(pane)['target']['instance']
+        (self.root / 'state/gentrix/layouts').chmod(0o750)
+        self.cli('saved', failure='StorageBlocked')
+        start = ('temporary-open', owner['boot'], owner['keeper'], 'access')
+        for i in range(json.loads(self.cli('temporary'))['limit']):
+            self.cli(*start, f'{i + 1:032x}', f'Local repair {i}')
+        denied = sp.run([self.bin / 'gentrix', *start, runtime.OP, 'Over limit'],
+                        env=self.env, cwd=self.root, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(denied.returncode, 0)
+        self.assertEqual(json.loads(denied.stdout), {'refused': 'exhausted'})
+        self.assertIn(f"gentrix health --limits --instance {owner['boot']} {owner['keeper']}", denied.stderr)
+        self.assertNotIn('gentrix journal', denied.stderr)
+        self.full_pool(pane, 'temporary')
+
+    def full_pool(self, pane, kind):
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        original = json.loads(self.cli('health', '--limits'))
+        sp.run([self.bin / 'gentrix-qt-test', '--full-pool', kind, pane, runtime.OP],
+               env=env, cwd=self.root, timeout=25, check=True)
+        if kind == 'space':
+            original['operations']['used'] += 1  # only the explicit Create space
+        self.assertEqual(json.loads(self.cli('health', '--limits')), original)
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual((self.root / 'capacity-proof').read_text(), 'original-retained\n')
+
     def test_new_space_starts_only_the_reviewed_host_shell(self):
         origin = self.cli('open', '--', '/bin/cat')
         profile = self.root / '.config/gentrix/gentrix.toml'
