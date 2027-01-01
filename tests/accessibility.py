@@ -151,10 +151,10 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
     def test_workspace_reader_distinguishes_equal_names_and_returns_without_adopting(self):
         for name in ('one', 'two'):
             (self.root / name / 'same').mkdir(parents=True)
+        (self.root / 'alias').symlink_to('two/same')
         workspace = self.root / 'pair.code-workspace'
-        workspace.write_text(json.dumps({'folders': [{'path': name + '/same', 'name': 'Twin', 'ignored': 'not-for-review'}
-                                                     for name in ('one', 'two')],
-                                         'tasks': {'command': 'touch setup-ran'}}))
+        folders = [{'path': name, 'name': 'Twin', 'ignored': 'not-for-review'} for name in ('one/same', 'two/same', 'alias')]
+        workspace.write_text(json.dumps({'folders': folders, 'tasks': {'command': 'touch setup-ran'}}))
         pane = self.cli('open', '--', '/bin/cat')
         before = self.cli('projects')
         run_reader(self, 'folders', pane)
@@ -885,22 +885,33 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
         type_keys(screen, [keys.get(c, c) for c in path] + ['Return'])
         query = find('Filter workspace folders by name, state or path')
         def count(n):
-            return prop(read_node(bus, query).obj, 'Accessible', 'Description').startswith(f'{n} of 2')
-        wait_for(lambda: count(2), 'both roots loaded')
+            return prop(read_node(bus, query).obj, 'Accessible', 'Description').startswith(f'{n} of 3')
+        wait_for(lambda: count(3), 'both roots and alias loaded')
         type_keys(screen, ['Control_L+f'])
-        for name, row in [('two', '2'), ('one', '1'), ('two', '2')]:
+        for name, row, state in [('alias', '3', 'duplicate'), ('one/same', '1', 'new'), ('alias', '3', 'duplicate')]:
             wait_for(lambda: read_node(bus, query).focused, 'workspace filter')
-            type_keys(screen, ['Control_L+a', *name, 'slash', *'same'])
-            wait_for(lambda: count(1) and read_node(bus, query).text == name + '/same', 'one matching folder')
+            type_keys(screen, ['Control_L+a', *(keys.get(c, c) for c in name)])
+            wait_for(lambda: count(1) and read_node(bus, query).text == name, 'one matching folder')
             cell = focused_cell(screen, bus, events, 'Down', row)
             detail = prop(cell.obj, 'Accessible', 'Description')
-            assert detail.startswith('Result 1 of 1 · Workspace name: Twin · State: new'), detail
-            assert 'Original path: ' + name + '/same' in detail and 'not-for-review' not in detail, detail
+            assert detail.startswith('Result 1 of 1 · Workspace name: Twin · State: ' + state), detail
+            assert 'Original path: ' + name in detail and 'not-for-review' not in detail, detail
             tree = bus.get_object(*prop(cell.obj, 'Accessible', 'Parent'), introspect=False)
             assert prop(tree, 'Table', 'NRows') == prop(tree, 'Table', 'NSelectedRows') == 1
             type_keys(screen, ['Up'])
         capture_desktop(screen, '.workspace-picker.png')
-        focused_cell(screen, bus, events, 'Down', '2')
+        focused_cell(screen, bus, events, 'Down', '3')
+        # Returning to the original resets the filtered table. Qt retires
+        # the old cell addresses; the new one must receive focus itself.
+        events.drain()
+        type_keys(screen, ['Return'])
+        wait_for(lambda: count(3) and prop(tree, 'Table', 'NSelectedRows') == 1, 'unfiltered selection')
+        selected = tuple(dbus.Interface(tree, AT + 'Table').GetAccessibleAt(1, 0, timeout=1))
+        first = read_node(bus, selected)
+        assert first.focused and first.selected and first.showing and first.name == '2', first
+        wait_for(lambda: (selected, 'focused') in events.drain(), ('original cell focus', selected))
+        detail = prop(first.obj, 'Accessible', 'Description')
+        assert count(3) and detail.startswith('Result 2 of 3') and 'Original path: two/same' in detail, detail
         type_keys(screen, ['Return'])
         preview = find('Project review')
         wait_for(lambda: str(Path.cwd() / 'two/same') in read_node(bus, preview).text, 'review only the second root')

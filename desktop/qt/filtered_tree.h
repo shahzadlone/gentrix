@@ -6,10 +6,8 @@
 // Qt emits cell focus when the current index changes inside the tree, not
 // when entering a selection made from a filter or another control. Its
 // selectedCells can use model rows even though cellAt uses visible rows.
-inline void focusListSelection(QTreeWidget *rows)
+inline void announceListSelection(QTreeWidget *rows)
 {
-    if (rows->hasFocus()) return;
-    rows->setFocus();
     if (!rows->hasFocus() || !QAccessible::isActive()) return;
     auto *item = rows->currentItem();
     if (!item || !item->isSelected() || item->isHidden()) return;
@@ -22,6 +20,13 @@ inline void focusListSelection(QTreeWidget *rows)
         QAccessibleEvent focused(cell, QAccessible::Focus);
         QAccessible::updateAccessibility(&focused);
     }
+}
+
+inline void focusListSelection(QTreeWidget *rows)
+{
+    if (rows->hasFocus()) return;
+    rows->setFocus();
+    announceListSelection(rows);
 }
 
 class FilteredTree : public QTreeWidget {

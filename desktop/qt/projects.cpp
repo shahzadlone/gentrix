@@ -398,6 +398,7 @@ public:
         status->setObjectName("workspaceStatus");
         box->addWidget(status);
         auto *actions = new QHBoxLayout;
+        actions->addWidget(original);
         actions->addStretch();
         auto *close = button("workspaceCancel", "Cancel");
         review->setObjectName("workspaceReview");
@@ -459,6 +460,25 @@ public:
                     rows->setFocus();
             });
         });
+        visible.bind(original, hint, [this] {
+            // One entry per source row, including unsupported ones. Follow
+            // the preview's physical identity match, not a name or a path.
+            auto *first = rows->topLevelItem(selected()["duplicate"].toInt() - 1);
+            if (!first) return;
+            const bool reveal = first->isHidden();
+            if (reveal) query->clear();
+            rows->setCurrentItem(first, 0);
+            rows->scrollToItem(first, QAbstractItemView::PositionAtCenter);
+            if (reveal && QAccessible::isActive()) {
+                // The deferred layout after clearing the filter retires the
+                // cell Qt announces on currentChanged. Report its final slot
+                // only if the user is still there. Never queue a focus move.
+                rows->setFocus();
+                QTimer::singleShot(0, this, [this, visit = choice] {
+                    if (visit == choice) announceListSelection(rows);
+                });
+            } else focusListSelection(rows);
+        });
         visible.bind(review, hint, [this, parent, offer = std::move(offer)] {
             const auto row = selected();
             const auto pin = row["pin"].toString();
@@ -499,6 +519,8 @@ private:
     {
         if (object == file || object == replacement)
             return activation.filter(object, event, object == file ? load : review) || QDialog::eventFilter(object, event);
+        if (object == rows && original->isVisible())
+            return activation.filter(object, event, original) || QDialog::eventFilter(object, event);
         return RootPicker::eventFilter(object, event);
     }
 
@@ -515,6 +537,7 @@ private:
         detail->clear();
         replacement->clear();
         replacement->hide();
+        original->hide();
         review->setEnabled(false);
         load->setEnabled(file->text().startsWith('/') && !file->text().contains(QChar::Null));
         status->setText("Choose Preview file to check this workspace. Nothing saved.");
@@ -526,6 +549,8 @@ private:
         const auto state = row["state"].toString();
         replacement->clear();
         replacement->setVisible(state == "missing");
+        original->setVisible(state == "duplicate");
+        original->setEnabled(!pending);
         review->setEnabled(!pending && state == "new" && !row["pin"].toString().isEmpty());
         const auto root = row["root"].toString();
         QString text;
@@ -535,7 +560,11 @@ private:
         if (row.isEmpty()) status->setText("Select a folder to review.");
         else if (state == "new") status->setText("Review this folder before saving. No setup will run.");
         else if (state == "missing") status->setText("Missing folder. Enter a replacement to review it separately. The file will not change.");
-        else if (state == "duplicate") status->setText(QString("Same directory as row %1. Choose that row.").arg(row["duplicate"].toInt()));
+        else if (state == "duplicate") {
+            const int first = row["duplicate"].toInt();
+            original->setText(QString("Show row %1").arg(first));
+            status->setText(QString("Same directory as row %1. Enter selects that row, clearing the filter if needed.").arg(first));
+        }
         else if (state == "saved") status->setText("Already saved · " + row["existing"].toString());
         else if (state == "conflict") status->setText("Saved identity or path in conflict. Check Projects.");
         else status->setText("Not a supported, available local directory. No folder selected for import.");
@@ -545,6 +574,7 @@ private:
     QLineEdit *file = new QLineEdit, *replacement = new QLineEdit;
     QLabel *summary = note({}), *detail = note({}), *status = note({});
     QPushButton *load = button("workspacePreview", "Preview file");
+    QPushButton *original = button("workspaceOriginal", "");
     QObject *pending = nullptr;
 };
 
