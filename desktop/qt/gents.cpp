@@ -374,19 +374,6 @@ void showActivity(QWidget *parent, const QJsonObject &scope, const QStringList &
     });
 }
 
-// Keep the scope, verification result and any outstanding receipt visible
-// when revealing a choice. This hint belongs to one reading position only.
-QLabel *choiceHint(QTreeWidget *rows)
-{
-    auto *hint = new QLabel;
-    hint->setObjectName("gentsChoiceHint");
-    hint->setTextFormat(Qt::PlainText);
-    QObject::connect(rows, &QTreeWidget::itemSelectionChanged, hint, &QLabel::clear);
-    QObject::connect(rows, &QTreeWidget::currentItemChanged, hint, &QLabel::clear);
-    QObject::connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, hint, &QLabel::clear);
-    return hint;
-}
-
 // Only the metadata already in this snapshot is searchable. A current
 // keyboard index is not evidence of a selection (e.g. after Ctrl+click).
 class GentsFind final : public QWidget {

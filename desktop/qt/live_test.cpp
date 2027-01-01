@@ -165,9 +165,9 @@ static void replaceReview(QWidget *desk, QPushButton *button, QWidget *closing, 
     QVERIFY(!winner.isVisible());
 }
 
-// Fit one real metadata row, so even two-session and two-document issuer
-// fixtures can exercise the reading position independently of selection.
-static void oneGentsRow(QTreeWidget *rows)
+// Fit one real metadata row, so even two-result fixtures can exercise
+// the reading position independently of selection.
+static void oneVisibleRow(QTreeWidget *rows)
 {
     auto *row = rows->currentItem();
     QVERIFY(row && row->isSelected());
@@ -176,10 +176,10 @@ static void oneGentsRow(QTreeWidget *rows)
     QTRY_VERIFY(rows->verticalScrollBar()->maximum() > 0 && rows->viewport()->height() >= height / 2);
 }
 
-static void revealGentsRow(QTreeWidget *rows, const QList<QPushButton *> &actions)
+static void revealSelectedRow(QTreeWidget *rows, const QList<QPushButton *> &actions)
 {
     auto *dialog = rows->window();
-    auto *hint = dialog->findChild<QLabel *>("gentsChoiceHint");
+    auto *hint = dialog->findChild<QLabel *>("selectionHint");
     auto *row = rows->currentItem();
     auto *scroll = rows->verticalScrollBar();
     const auto visible = [&] { return rows->viewport()->rect().contains(0, rows->visualItemRect(row).center().y()); };
@@ -5840,9 +5840,9 @@ private slots:
         QTest::keyClick(rows, Qt::Key_Down);
         QTest::keyClick(rows, Qt::Key_Up);
         QTest::keyRelease(rows, Qt::Key_Return);
-        oneGentsRow(rows);
+        oneVisibleRow(rows);
         QApplication::clipboard()->setText("not an address");
-        revealGentsRow(rows, {copy, inspect});
+        revealSelectedRow(rows, {copy, inspect});
         QCOMPARE(QApplication::clipboard()->text(), "not an address");
         rows->setMinimumHeight(0);
         rows->setMaximumHeight(QWIDGETSIZE_MAX);
@@ -6097,8 +6097,8 @@ private slots:
         auto *filter = dialog->findChild<QLineEdit *>("gentsInboxFind");
         auto *matches = dialog->findChild<QLabel *>("gentsInboxMatches");
         QVERIFY(oldest && oldest->isEnabled() && filter && matches);
-        oneGentsRow(rows);
-        revealGentsRow(rows, {snooze, read, links});
+        oneVisibleRow(rows);
+        revealSelectedRow(rows, {snooze, read, links});
         QVERIFY(notice->text().contains("Active: 2 · Snoozed: 0"));
         QCOMPARE(route->toPlainText(), address);
         // Let the real client produce its reply, but do not dispatch finished
@@ -6953,7 +6953,7 @@ private slots:
                 for (auto *name : {"gentsReadReply", "gentsReadTools", "gentsReadUsage"})
                     guarded << dialog->findChild<QPushButton *>(name);
             }
-            revealGentsRow(tree, guarded);
+            revealSelectedRow(tree, guarded);
             QCOMPARE(note->text(), metadata);
             QCOMPARE(target->text(), evidence);
             QVERIFY(refresh->isEnabled());
@@ -6961,7 +6961,7 @@ private slots:
             bar->setValue(oldScroll);
             QTest::keyClick(read, Qt::Key_Space);
             QVERIFY(modal() == dialog && tree->viewport()->rect().contains(0, tree->visualItemRect(tree->currentItem()).center().y()));
-            auto *hint = dialog->findChild<QLabel *>("gentsChoiceHint");
+            auto *hint = dialog->findChild<QLabel *>("selectionHint");
             QTRY_VERIFY(hint->width() >= hint->fontMetrics().horizontalAdvance(hint->text()));
             if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + (pending ? ".pending-reveal.png" : ".history-reveal.png"), "PNG"));
             bar->setValue(oldScroll);
@@ -7116,8 +7116,8 @@ private slots:
         auto *filter = queue->findChild<QLineEdit *>("gentsRequestFind");
         rows->setCurrentItem(rows->topLevelItem(1));
         QVERIFY(earlier->isEnabled());
-        oneGentsRow(rows);
-        revealGentsRow(rows, {earlier, message});
+        oneVisibleRow(rows);
+        revealSelectedRow(rows, {earlier, message});
         QVERIFY(refresh->isEnabled() && outcome->isHidden());
         rows->setMinimumHeight(0);
         rows->setMaximumHeight(QWIDGETSIZE_MAX);
@@ -7444,8 +7444,8 @@ private slots:
             QTest::keyClick(details, Qt::Key_F, Qt::ControlModifier);
             QTRY_VERIFY(search->hasFocus());
             QApplication::clipboard()->setText("private clipboard");
-            oneGentsRow(rows);
-            revealGentsRow(rows, {inspect, copy, history, pending, questions});
+            oneVisibleRow(rows);
+            revealSelectedRow(rows, {inspect, copy, history, pending, questions});
             QCOMPARE(QApplication::clipboard()->text(), "private clipboard");
             QVERIFY(copy->isEnabled() && list->isEnabled() && details->toPlainText().contains(scope["requesterDid"].toString()));
             rows->setMinimumHeight(0);
@@ -19340,6 +19340,26 @@ private slots:
         QVERIFY(read->isEnabled() && jump->isEnabled());
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".linked-search.png", "PNG"));
+        const auto coverage = status->text(), description = details->text();
+        oneVisibleRow(rows);
+        revealSelectedRow(rows, {read, jump});
+        rows->setFocus();
+        QTRY_VERIFY(rows->hasFocus());
+        auto *bar = rows->verticalScrollBar();
+        QTest::keyPress(rows, Qt::Key_Return);
+        bar->setValue(0);
+        bar->setValue(bar->maximum());
+        QTest::keyRelease(rows, Qt::Key_Return);
+        QCOMPARE(modal(), dialog);
+        bar->setValue(0);
+        QTest::keyClick(rows, Qt::Key_Return);
+        QCOMPARE(modal(), dialog);
+        QVERIFY(rows->hasFocus() && bar->value() > 0 && !dialog->findChild<QPlainTextEdit *>("promptText"));
+        QCOMPARE(status->text(), coverage);
+        QCOMPARE(details->text(), description);
+        auto *hint = dialog->findChild<QLabel *>("selectionHint");
+        QTRY_VERIFY(hint->text().contains("Selection shown") && hint->isVisible());
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".linked-reveal.png", "PNG"));
         QTest::keyClick(rows, Qt::Key_Return);
         auto *preview = modal();
         QVERIFY(preview && preview->objectName() == "promptMatch");
@@ -19414,7 +19434,7 @@ private slots:
         source->setCurrentText("Last marked command");
         QVERIFY(!recent->isVisible() && !jump->isEnabled() && scan->isEnabled());
         scan->click();
-        QTRY_VERIFY(status->text().contains("0 matched · 1 of 2 scanned"));
+        QTRY_VERIFY(status->text().contains("0 matched · 2 of 3 scanned"));
         QVERIFY(status->text().contains("1 without a complete mark") && !read->isEnabled());
         query->setText("ABcd");
         query->setFocus();
@@ -19426,7 +19446,13 @@ private slots:
         QVERIFY(status->text().contains("Choose Scan") && !read->isEnabled());
         QTest::keyClick(query, Qt::Key_Return);
         QTRY_VERIFY(read->isEnabled() && jump->isEnabled());
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        const auto chosen = rows->findItems("Original command", Qt::MatchExactly);
+        QCOMPARE(chosen.size(), 1);
+        rows->setCurrentItem(chosen.first());
         QCOMPARE(rows->currentItem()->text(3), "Last command");
+        oneVisibleRow(rows);
+        revealSelectedRow(rows, {read, jump});
         QVERIFY(dialog->findChild<QLabel *>("outputMatchDetails")->text().contains(panes[2]));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".command-search.png", "PNG"));
@@ -19577,6 +19603,11 @@ private slots:
         QTest::mouseRelease(read, Qt::LeftButton);
         QCOMPARE(modal(), dialog);
         QVERIFY(jump->isEnabled() && details->text().contains(panes[2]));
+        const auto coverage = status->text();
+        oneVisibleRow(rows);
+        revealSelectedRow(rows, {read, jump});
+        QCOMPARE(status->text(), coverage);
+        QVERIFY(details->text().contains(panes[2]) && !details->text().contains("quiet"));
         jump->setFocus();
         rows->clearSelection();
         QVERIFY(!read->isEnabled() && !jump->isEnabled() && query->hasFocus());

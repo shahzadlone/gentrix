@@ -3216,7 +3216,10 @@ input()
     def test_command_search_keeps_private_matches_separate_from_terminal_output(self):
         origin = self.cli('open', '--', '/bin/cat')
         group = self.cli('space-new', 'Group')
-        pane = self.cli('open', '--space', group, '--grid', '12x6', '--', '/usr/bin/python3', '-c', r'''
+        other = self.cli('open', '--space', group, '--purpose', 'Other command', '--', '/bin/sh', '-c',
+                         r'printf "\033]133;A\007$ \033]133;B\007other ABcd\n\033]133;C\007done\n\033]133;D;0\007"; exec cat')
+        self.cli('wait-output', other, '3', '--screen', 'done')
+        pane = self.cli('open', '--space', group, '--purpose', 'Original command', '--grid', '12x6', '--', '/usr/bin/python3', '-c', r'''
 import os, time, tty
 tty.setraw(0)
 os.write(1, b'\x1b]133;A\x07$ \x1b]133;B\x0701234567ABcd\r\n\x1b]133;C\x07output-only\r\n'

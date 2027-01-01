@@ -3,7 +3,21 @@
 #include "announce.h"
 #include "list_activation.h"
 
+#include <QLabel>
 #include <QScrollBar>
+
+// Keep the scope, verification result and any outstanding receipt visible
+// when revealing a choice. This hint belongs to one reading position only.
+inline QLabel *choiceHint(QTreeWidget *rows)
+{
+    auto *hint = new QLabel;
+    hint->setObjectName("selectionHint");
+    hint->setTextFormat(Qt::PlainText);
+    QObject::connect(rows, &QTreeWidget::itemSelectionChanged, hint, &QLabel::clear);
+    QObject::connect(rows, &QTreeWidget::currentItemChanged, hint, &QLabel::clear);
+    QObject::connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, hint, &QLabel::clear);
+    return hint;
+}
 
 // The reading position can differ from the selection. A held gesture may
 // not follow the selection out of view and back, even if its ID never changes.

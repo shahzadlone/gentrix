@@ -2,8 +2,8 @@
 #include "colors.h"
 #include "fetch.h"
 #include "keys.h"
-#include "list_activation.h"
 #include "palette.h"
+#include "visible_choice.h"
 #include "visible_message.h"
 
 #include <QCheckBox>
@@ -197,7 +197,9 @@ public:
         details->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
         box->addWidget(details);
         auto *actions = new QHBoxLayout;
-        actions->addStretch();
+        auto *hint = choiceHint(rows);
+        hint->setWordWrap(true);
+        actions->addWidget(hint, 1);
         read->setObjectName("outputRead");
         go->setObjectName("outputJump");
         auto *close = new QPushButton("Back to Search");
@@ -215,12 +217,12 @@ public:
         connect(recent, &QCheckBox::toggled, this, &OutputSearch::invalidate);
         connect(source, &QComboBox::currentIndexChanged, this, &OutputSearch::invalidate);
         activation.bind(scan, [this] { start(); });
-        activation.bind(read, [this] {
+        choice.bind(read, hint, [this] {
             const auto *m = current();
             if (command() || prompts()) readPrivateMatch(this, *m, query->text(), instance);
             else showEvidence(this, m->ticket, "Output match · Frame " + m->anchor.frame + " · No job started.", m->anchor);
         });
-        activation.bind(go, [this, jump = std::move(jump)] {
+        choice.bind(go, hint, [this, jump = std::move(jump)] {
             const auto ticket = current()->ticket;
             if (acceptLayer(this, qobject_cast<QDialog *>(parentWidget()))) jump(ticket);
         });
@@ -369,6 +371,7 @@ private:
     QLabel *status = new QLabel, *details = new QLabel;
     QPushButton *scan = new QPushButton("Scan"), *read = new QPushButton("Read match…"), *go = new QPushButton("Jump");
     ListActivation activation{this, rows, read};
+    VisibleChoice choice{rows, activation};
     QObject *pending = nullptr;
 };
 } // namespace
