@@ -12,6 +12,11 @@ struct Book {
     cuts: Vec<SavedLayout>,
 }
 
+pub(super) enum Lookup {
+    Task(TaskId),
+    Target(RecoveryTarget),
+}
+
 pub(super) struct Earlier {
     store: Store,
     path: PathBuf,
@@ -166,7 +171,7 @@ impl Earlier {
     pub fn find(
         &self,
         current: Instance,
-        task: TaskId,
+        address: Lookup,
         head: Option<&SavedLayout>,
     ) -> io::Result<Outcome> {
         let book = self.book()?;
@@ -177,8 +182,32 @@ impl Earlier {
                 .filter(|s| head.is_none_or(|h| s.serial != h.serial)),
         ) {
             let layout = &cut.layout;
-            let Some(binding) = layout.tasks.iter().find(|b| b.task == task) else {
-                continue;
+            let mut targets = layout
+                .tabs
+                .iter()
+                .flat_map(Tab::targets)
+                .chain(layout.closed.iter().map(|p| p.target));
+            let (task, target) = match address {
+                Lookup::Task(task) => {
+                    let Some(binding) = layout.tasks.iter().find(|b| b.task == task) else {
+                        continue;
+                    };
+                    (
+                        task,
+                        targets.find(|t| t.run == binding.run).ok_or_else(damaged)?,
+                    )
+                }
+                Lookup::Target(id) => {
+                    let Some(target) = targets.find(|t| id.matches(*t)) else {
+                        continue;
+                    };
+                    // Legacy checkpoints without bindings are evidence only.
+                    // Never manufacture a task or attach to a newer occupant.
+                    let Some(binding) = layout.tasks.iter().find(|b| b.run == target.run) else {
+                        return Ok(Outcome::Refused(Refusal::Unsupported));
+                    };
+                    (binding.task, target)
+                }
             };
             if layout.instance == current {
                 return Ok(Outcome::Refused(Refusal::Stale));
@@ -186,13 +215,6 @@ impl Earlier {
             if found.is_some() {
                 return Ok(Outcome::Refused(Refusal::Ambiguous));
             }
-            let target = layout
-                .tabs
-                .iter()
-                .flat_map(Tab::targets)
-                .chain(layout.closed.iter().map(|p| p.target))
-                .find(|t| t.run == binding.run)
-                .ok_or_else(damaged)?;
             found = Some(Outcome::RecoveryMatch {
                 key: InterruptedKey {
                     task,

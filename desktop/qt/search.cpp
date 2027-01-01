@@ -1279,37 +1279,64 @@ private:
     // Back/Forward. Only an explicit second action opens a returned cut.
     void missingTask()
     {
-        static const QRegularExpression address("^task:([0-9a-f]{32})$");
+        if (kind->currentIndex() == SearchFilter::Processes || needsSample()) return;
+        static const QRegularExpression address("^(task|pane|run):\\s*([0-9a-f]{32})$");
         const auto match = address.match(query->text().trimmed().toLower());
-        if (!match.hasMatch() || kind->currentIndex() == SearchFilter::Processes || needsSample()) return;
-        const auto task = match.captured(1);
-        if (task == QString(32, '0')) {
-            preview->setPlainText("Invalid task address.");
+        if (!match.hasMatch()) return;
+        const auto field = match.captured(1), id = match.captured(2);
+        if (id == QString(32, '0')) {
+            preview->setPlainText("Invalid " + field + " address.");
             return;
         }
-        if (tasks.contains(task) || kind->currentIndex() == SearchFilter::Empty || kind->currentIndex() == SearchFilter::Recent ||
+        if (kind->currentIndex() == SearchFilter::Empty || kind->currentIndex() == SearchFilter::Recent ||
             space->currentIndex() || state->currentIndex()) {
-            preview->setPlainText("No result in this scope. Clear the filters to check the exact task address.");
+            preview->setPlainText("No result in this scope. Clear the filters to check the exact " + field + " address.");
             return;
         }
+        // A cleared selection (for example after a move) is not an absent
+        // task. Never offer a historical replacement for a visible result.
+        if (field == "task" ? tasks.contains(id) : std::any_of(tasks.cbegin(), tasks.cend(), [&](const auto *row) {
+                return row->record["target"].toObject()[field] == id;
+            })) return;
         history->setEnabled(true);
         history->show();
         const auto layout = snapshot["layout"].toObject();
-        for (const auto &binding : layout["tasks"].toArray()) {
-            if (binding.toObject()["task"] != task) continue;
-            for (const auto &entry : layout["closed"].toArray()) {
-                const auto pane = entry.toObject();
-                const auto target = pane["target"].toObject();
-                if (target["run"] != binding.toObject()["run"]) continue;
-                if (!linked.isEmpty() && target != linked["target"]) continue;
-                removed = {pane["space"].toString(), pane["tab"].toString(), task, target, pane["revision"].toString()};
-                preview->setPlainText("Pane removed · " + removed.pane() + "\nOutput drained · No other pane selected.");
-                history->setText("Read retained output…");
-                return;
-            }
+        const auto bindings = layout["tasks"].toArray();
+        QString task, run;
+        if (field == "task") {
+            task = id;
+            for (const auto &binding : bindings)
+                if (binding.toObject()["task"] == id) {
+                    run = binding.toObject()["run"].toString();
+                    break;
+                }
         }
-        preview->setPlainText("Not in this layout. Check interrupted and earlier layouts for this task address. No output will be read.");
-        history->setText("Find saved task");
+        for (const auto &entry : layout["closed"].toArray()) {
+            const auto pane = entry.toObject();
+            const auto target = pane["target"].toObject();
+            if (field == "task" ? target["run"] != run : target[field] != id) continue;
+            if (!linked.isEmpty() && target != linked["target"]) continue;
+            if (task.isEmpty()) {
+                for (const auto &binding : bindings)
+                    if (binding.toObject()["run"] == target["run"]) {
+                        task = binding.toObject()["task"].toString();
+                        break;
+                    }
+                if (task.isEmpty()) {
+                    history->hide();
+                    preview->setPlainText("Pane removed · Original task identity unavailable.");
+                    return;
+                }
+            }
+            removed = {pane["space"].toString(), pane["tab"].toString(), task, target, pane["revision"].toString()};
+            preview->setPlainText("Pane removed · " + removed.pane() + "\ntask:" + task + "\nrun:" + target["run"].toString() +
+                                  "\nOutput drained · No other pane selected.");
+            history->setText("Read retained output…");
+            return;
+        }
+        historyAddress = field + ":" + id;
+        preview->setPlainText("Not in this layout. Check interrupted and earlier layouts for this " + field + " address. No output will be read.");
+        history->setText("Find saved " + field);
     }
 
     void inspectHistory()
@@ -1324,25 +1351,28 @@ private:
             inspectRecovery(this, saved, savedMap, {owner, {}});
             return;
         }
-        const auto task = query->text().trimmed().mid(5).toLower();
         history->setEnabled(false);
-        preview->setPlainText("Checking saved layouts for task:" + task + "…");
+        preview->setPlainText("Checking saved layouts for " + historyAddress + "…");
         lookup = new QObject(this);
-        fetch(lookup, {"recovery-find", "task:" + task, "--instance", owner["boot"].toString(), owner["keeper"].toString()},
-              [this, task](const QJsonObject &data) {
+        fetch(lookup, {"recovery-find", historyAddress, "--instance", owner["boot"].toString(), owner["keeper"].toString()},
+              [this, address = historyAddress](const QJsonObject &data) {
             lookup->deleteLater();
             lookup = nullptr;
             if (!isVisible()) return;
             history->setEnabled(true);
             auto cut = data["checkpoint"].toObject();
             const auto match = data["match"].toObject();
-            const auto original = match["target"].toObject()["instance"].toObject();
+            const auto target = match["target"].toObject();
+            const auto original = target["instance"].toObject();
+            const auto field = address.section(':', 0, 0);
+            const auto id = field == "task" ? match["task"].toString() : target[field].toString();
             if (data["instance"] != owner || !data["readOnly"].toBool() || !data["earlier"].isBool() ||
-                match["task"] != task || original.isEmpty() || original == owner || cut["layout"].toObject()["instance"] != original ||
+                id != address.section(':', 1) || original.isEmpty() || original == owner || cut["layout"].toObject()["instance"] != original ||
                 !cut["serial"].isString() || match["serial"] != cut["serial"]) {
                 const auto reason = data["refused"].toString();
                 preview->setPlainText(reason == "missing" ? "No match in the available saved layouts. Older records may have expired." :
-                    reason == "ambiguous" ? "More than one saved layout matches this task. No layout selected." :
+                    reason == "ambiguous" ? "More than one saved layout matches this address. No layout selected." :
+                    reason == "unsupported" ? "This host or saved layout cannot look up this address. No layout selected." :
                     reason == "stale" ? "The layout changed. Refresh to check again." :
                     "Saved layouts could not be checked. The host or storage may be unavailable.");
                 return;
@@ -1357,7 +1387,7 @@ private:
             saved = cut;
             history->setText("Inspect saved layout…");
             preview->setPlainText(savedThrough(cut) + " · Read only\nOriginal keeper: " + original["keeper"].toString()
-                + "\nPane: " + match["target"].toObject()["pane"].toString());
+                + "\nPane: " + target["pane"].toString() + "\ntask:" + match["task"].toString() + "\nrun:" + target["run"].toString());
         });
     }
 
@@ -1390,6 +1420,7 @@ private:
         lookup = nullptr;
         saved = {};
         removed = {};
+        historyAddress.clear();
         if (history->hasFocus() || hold->hasFocus() || go->hasFocus() || copy->hasFocus() || resources->hasFocus() ||
             observer->hasFocus() || viewers->isAncestorOf(QApplication::focusWidget()))
             query->setFocus();
@@ -1541,6 +1572,7 @@ private:
     QPushButton *hold = new QPushButton("Review in Parked…");
     QObject *lookup = nullptr;
     QJsonObject saved;
+    QString historyAddress;
     Ticket removed;
     bool loaded = false;
 };

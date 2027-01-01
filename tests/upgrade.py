@@ -46,6 +46,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(self.status(pane), initial)
         original = initial['target']['instance']
         self.cli('receipt', runtime.OP, '--instance', original['boot'], original['keeper'], failure='Unsupported')
+        self.cli('recovery-find', 'pane:' + pane, '--instance', original['boot'], original['keeper'], failure='Unsupported')
         self.cli('terminal', pane, 'reset', failure='unavailable on this host')
         self.assertEqual(json.loads(self.cli('gents', 'runtime', failure='Unsupported')), {'refused': 'unsupported'})
         self.assertEqual(json.loads(self.cli('gents', 'search-linked', '--instance', original['boot'], original['keeper'],
@@ -64,6 +65,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertIn('layout.interrupted', names)
         self.assertIn('layout.earlier', names)
         self.assertIn('layout.find_task', names)
+        self.assertIn('layout.find_target', names)
         self.assertIn('gents.runtime', names)
         self.assertEqual(json.loads(self.cli('gents', 'runtime', failure='NotConfigured')), {'refused': 'not_configured'})
         self.assertIn('gents.requests', names)

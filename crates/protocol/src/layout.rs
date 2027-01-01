@@ -471,6 +471,23 @@ record!(EarlierLayout {
     panes: u16,
 });
 
+/// Exact target identity, never a prefix, label or position in a tab.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub enum RecoveryTarget {
+    Pane(PaneId),
+    Run(RunId),
+}
+
+impl RecoveryTarget {
+    pub fn matches(self, target: Target) -> bool {
+        match self {
+            Self::Pane(id) => id == target.pane,
+            Self::Run(id) => id == target.run,
+        }
+    }
+}
+
 record!(InterruptedKey {
     task: TaskId,
     target: Target,

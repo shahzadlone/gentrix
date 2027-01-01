@@ -459,7 +459,8 @@ fn terminal_evidence_is_bound_to_the_action_and_cannot_turn_partial_delivery_int
 }
 
 #[test]
-fn interrupted_lookup_refuses_a_task_reused_by_another_keeper() {
+fn interrupted_lookup_refuses_an_address_reused_by_another_keeper() {
+    use earlier::Lookup;
     let (mut first, _) = parked();
     let task = TaskId::new(19).unwrap();
     first.layout.tasks.push(Binding {
@@ -473,6 +474,7 @@ fn interrupted_lookup_refuses_a_task_reused_by_another_keeper() {
     };
     let dir = Temp::new();
     let mut storage = dir.open(current);
+    let original = first.layout.tabs[0].root;
     storage.earlier.retain(first).unwrap();
     let (mut next, _) = parked();
     next.serial = Revision(3);
@@ -484,13 +486,43 @@ fn interrupted_lookup_refuses_a_task_reused_by_another_keeper() {
         run: next.layout.tabs[0].root.run,
         project: None,
     });
+    for address in [
+        Lookup::Task(task),
+        Lookup::Target(RecoveryTarget::Pane(original.pane)),
+    ] {
+        assert!(matches!(
+            storage.earlier.find(current, address, Some(&next)).unwrap(),
+            Outcome::Refused(Refusal::Ambiguous)
+        ));
+    }
+    let by_run = || Lookup::Target(RecoveryTarget::Run(original.run));
     assert!(matches!(
-        storage.earlier.find(current, task, Some(&next)).unwrap(),
-        Outcome::Refused(Refusal::Ambiguous)
+        storage.earlier.find(current, by_run(), Some(&next)).unwrap(),
+        Outcome::RecoveryMatch { key, earlier: true, .. } if key.target == original
     ));
     storage.earlier.retain(next).unwrap();
     assert!(matches!(
-        storage.earlier.find(current, task, None).unwrap(),
+        storage
+            .earlier
+            .find(current, Lookup::Task(task), None)
+            .unwrap(),
+        Outcome::Refused(Refusal::Ambiguous)
+    ));
+    let (mut reused, _) = parked();
+    reused.serial = Revision(4);
+    reused.layout.instance.keeper = KeeperId::new(13).unwrap();
+    reused.layout.tabs[0].root.instance = reused.layout.instance;
+    reused.layout.tabs[0].root.pane = PaneId::new(14).unwrap();
+    reused.layout.tasks.push(Binding {
+        task: TaskId::new(20).unwrap(),
+        run: original.run,
+        project: None,
+    });
+    assert!(matches!(
+        storage
+            .earlier
+            .find(current, by_run(), Some(&reused))
+            .unwrap(),
         Outcome::Refused(Refusal::Ambiguous)
     ));
 }

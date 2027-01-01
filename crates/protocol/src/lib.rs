@@ -739,6 +739,7 @@ pub enum Action {
     },
     EarlierEvidence(InterruptedKey),
     FindRecovery(TaskId),
+    FindRecoveryTarget(RecoveryTarget),
     ReviewArrangement {
         tab: TabId,
         expected: Revision,

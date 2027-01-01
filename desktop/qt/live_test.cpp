@@ -14746,7 +14746,7 @@ private slots:
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".remove.png", "PNG"));
         saved->click();
-        const bool lost = panes.value(3) == "lost";
+        const bool lost = panes.value(4) == "lost";
         if (lost) loseReviewReply(dialog);
         else QTest::mouseClick(confirm, Qt::LeftButton);
         QTRY_VERIFY(status->text().contains("Pane removed") && status->text().contains("Operation "));
@@ -14776,6 +14776,16 @@ private slots:
         auto *retained = dialog->findChild<QPushButton *>("searchHistory");
         QTRY_VERIFY(retained->isVisible());
         QCOMPARE(retained->text(), "Read retained output…");
+        const auto byPane = "pane:" + panes[1], byRun = "run:" + panes[3];
+        auto *summary = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        for (const auto &address : {byPane, byRun}) {
+            query->setText(address.left(14));
+            QVERIFY(!retained->isVisible());
+            query->setText(address.toUpper());
+            QVERIFY(retained->isVisible() && retained->text() == "Read retained output…");
+            QVERIFY(summary->toPlainText().contains("task:" + panes[2]) && summary->toPlainText().contains(byRun));
+        }
+        query->setText(lost ? byRun : byPane);
         QVERIFY(!dialog->findChild<QPushButton *>("searchJump")->isEnabled());
         QVERIFY(!dialog->findChild<QPlainTextEdit *>("retainedOutput"));
         retained->click();
@@ -28505,7 +28515,18 @@ private slots:
         query->setText("task:" + QString(32, 'a'));
         history->click();
         QTRY_VERIFY2(preview->toPlainText().contains("No match in the available"), qPrintable(preview->toPlainText()));
-        query->setText(address);
+        query->setText("pane:" + panes[1].left(20));
+        QVERIFY(!history->isVisible());
+        query->setText(" PANE: " + panes[1].toUpper());
+        QCOMPARE(history->text(), "Find saved pane");
+        history->click();
+        query->setText("run:" + panes[6]);
+        QVERIFY(history->isEnabled() && history->text() == "Find saved run");
+        history->click();
+        QTRY_VERIFY(history->isEnabled() && history->text() == "Inspect saved layout…");
+        QVERIFY(preview->toPlainText().contains(address) && preview->toPlainText().contains("run:" + panes[6]));
+        const auto lookupAddress = earlier ? "pane:" + panes[1] : address;
+        query->setText(lookupAddress);
         QTest::keyPress(query, Qt::Key_Return);
         history->click();
         QTRY_VERIFY2(history->isEnabled(), qPrintable(preview->toPlainText()));
@@ -28531,7 +28552,7 @@ private slots:
         QTRY_COMPARE(QApplication::activeModalWidget(), match);
         QTest::keyClick(match, Qt::Key_Escape);
         QTRY_COMPARE(QApplication::activeModalWidget(), search);
-        QCOMPARE(query->text(), address);
+        QCOMPARE(query->text(), lookupAddress);
         query->clear();
         QVERIFY(!history->isVisible() && jump->isVisible() && search->findChild<QTreeWidget *>("searchResults")->isVisible());
         QTest::keyClick(search, Qt::Key_Escape);
@@ -28990,7 +29011,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "bootBoundary"});
     if (test.panes.size() == 4 && test.panes.first() == "--cold-decision")
         return QTest::qExec(&test, QStringList{app.applicationName(), "coldDecision"});
-    if (test.panes.size() == 7 && test.panes.first() == "--interrupted") {
+    if (test.panes.size() == 8 && test.panes.first() == "--interrupted") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedLayout"});
     }
@@ -29251,7 +29272,7 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "emergencyStop"});
     }
-    if ((test.panes.size() == 4 || test.panes.size() == 5) && test.panes.first() == "--remove") {
+    if ((test.panes.size() == 5 || test.panes.size() == 6) && test.panes.first() == "--remove") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "removeSplit"});
     }

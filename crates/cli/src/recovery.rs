@@ -15,18 +15,44 @@ fn serial(value: &str) -> io::Result<Revision> {
 }
 
 pub(super) fn find(client: &mut Client, address: &str) -> io::Result<()> {
-    let Selector::Task(task) = selector(address, false)? else {
-        return Err(invalid());
+    let target = if let Some(id) = address.strip_prefix("pane:") {
+        RecoveryTarget::Pane(id.parse().map_err(io::Error::other)?)
+    } else if let Some(id) = address.strip_prefix("run:") {
+        RecoveryTarget::Run(id.parse().map_err(io::Error::other)?)
+    } else {
+        let Selector::Task(task) = selector(address, false)? else {
+            return Err(invalid());
+        };
+        return lookup(
+            client,
+            "layout.find_task",
+            Action::FindRecovery(task),
+            |key| key.task == task,
+        );
     };
-    if !client.supports("layout.find_task") {
+    lookup(
+        client,
+        "layout.find_target",
+        Action::FindRecoveryTarget(target),
+        |key| target.matches(key.target),
+    )
+}
+
+fn lookup(
+    client: &mut Client,
+    capability: &str,
+    action: Action,
+    matches: impl Fn(InterruptedKey) -> bool,
+) -> io::Result<()> {
+    if !client.supports(capability) {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));
     }
-    let (key, earlier, fallback) = match client.request(Action::FindRecovery(task))? {
+    let (key, earlier, fallback) = match client.request(action)? {
         Outcome::RecoveryMatch {
             key,
             earlier,
             history_fallback,
-        } if key.task == task && key.target.instance != client.instance() => {
+        } if matches(key) && key.target.instance != client.instance() => {
             (key, earlier, history_fallback)
         }
         Outcome::Refused(reason) => return print_outcome(Outcome::Refused(reason)),
@@ -49,7 +75,7 @@ pub(super) fn find(client: &mut Client, address: &str) -> io::Result<()> {
                     .layout
                     .tasks
                     .iter()
-                    .any(|b| b.task == task && b.run == key.target.run)
+                    .any(|b| b.task == key.task && b.run == key.target.run)
                 && (cut
                     .layout
                     .tabs

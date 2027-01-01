@@ -471,6 +471,7 @@ impl Keeper {
             | Action::EarlierLayout { .. }
             | Action::EarlierEvidence(_)
             | Action::FindRecovery(_)
+            | Action::FindRecoveryTarget(_)
             | Action::Journal {}
             | Action::Receipt { .. }
             | Action::Pending {} => {

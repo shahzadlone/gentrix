@@ -600,7 +600,7 @@ class Desktop(runtime.LocalDesk):
         mode = 'ended' if ended else 'fallback' if fallback else 'complete'
         sp.run([runtime.BIN / 'gentrix-qt-test', '--interrupted', mode,
                 right, location['task'], checkpoint['layout']['instance']['keeper'], checkpoint['serial'],
-                saved.isoformat(timespec='milliseconds').replace('+00:00', 'Z')],
+                saved.isoformat(timespec='milliseconds').replace('+00:00', 'Z'), location['target']['run']],
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual(json.loads(self.cli('list')), [])
         live = json.loads(self.cli('tabs'))
@@ -624,7 +624,7 @@ class Desktop(runtime.LocalDesk):
         before = self.cli('saved'), self.cli('pending'), self.cli('journal'), self.status(current)
         sp.run([runtime.BIN / 'gentrix-qt-test', '--interrupted', 'earlier-' + mode,
                 right, location['task'], checkpoint['layout']['instance']['keeper'], checkpoint['serial'],
-                saved.isoformat(timespec='milliseconds').replace('+00:00', 'Z')],
+                saved.isoformat(timespec='milliseconds').replace('+00:00', 'Z'), location['target']['run']],
                cwd=self.root, env=env, timeout=25, check=True)
         self.assertEqual((self.cli('saved'), self.cli('pending'), self.cli('journal'), self.status(current)), before)
         self.assertEqual(self.cli('capture', current), 'untouched-draft')
@@ -4418,8 +4418,9 @@ with open('typed', 'wb', buffering=0) as out:
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         with self.review_install(True) as desktop:
-            task = json.loads(self.cli('address', job))['task']
-            sp.run([desktop, '--remove', first, job, task, *flags], cwd=self.root, env=env, timeout=30, check=True)
+            original = json.loads(self.cli('address', job))
+            task = original['task']
+            sp.run([desktop, '--remove', first, job, task, original['target']['run'], *flags], cwd=self.root, env=env, timeout=30, check=True)
             current, = json.loads(self.cli('tabs'))['layout']['tabs']
             self.assertEqual(current, dict(tab, splits=[], revision='3'))
             self.assertEqual(self.status(first)['grants']['writer']['generation'], '1')
@@ -4446,6 +4447,9 @@ with open('typed', 'wb', buffering=0) as out:
         match = json.loads(self.cli('recovery-find', 'task:' + task, '--instance', owner['boot'], owner['keeper']))
         self.assertEqual(match['match']['target'], location['target'])
         self.assertEqual(match['checkpoint']['layout']['closed'][0]['operation'], closed['closed'])
+        for field in ['pane', 'run']:
+            report = self.cli('recovery-find', field + ':' + location['target'][field], '--instance', owner['boot'], owner['keeper'])
+            self.assertEqual(json.loads(report), match)
 
     def review_stop(self, mode):
         first = self.cli('open', '--', '/bin/sh', '-i')

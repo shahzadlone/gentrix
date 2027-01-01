@@ -402,6 +402,7 @@ fn node_only(name: &str) -> bool {
             | "layout.interrupted"
             | "layout.earlier"
             | "layout.find_task"
+            | "layout.find_target"
             | "layout.references"
             | "layout.later"
             | "layout.exits"
@@ -513,6 +514,7 @@ fn method(action: &Action) -> &'static str {
         Action::Edit(_) => "tab.edit",
         Action::Saved {} => "layout.saved",
         Action::FindRecovery(_) => "layout.find_task",
+        Action::FindRecoveryTarget(_) => "layout.find_target",
         Action::Interrupted(_) => "layout.interrupted",
         Action::EarlierLayouts {} | Action::EarlierLayout { .. } | Action::EarlierEvidence(_) => {
             "layout.earlier"

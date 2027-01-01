@@ -129,7 +129,7 @@ enum Transaction {
     EarlierLayouts,
     EarlierLayout(Revision, Instance),
     EarlierEvidence(InterruptedKey),
-    FindRecovery(TaskId),
+    FindRecovery(earlier::Lookup),
     Publish(OperationId, String, Box<Outcome>, Option<Layout>),
 }
 enum Decision {
@@ -393,9 +393,9 @@ fn transact(
         Transaction::Saved => Ok(Decision::Known(Outcome::Saved(storage.snapshot()?))),
         Transaction::Interrupted(key) => Ok(Decision::Known(storage.interrupted(instance, key)?)),
         Transaction::EarlierLayouts => Ok(Decision::Known(storage.earlier.list(storage.head))),
-        Transaction::FindRecovery(task) => Ok(Decision::Known(storage.earlier.find(
+        Transaction::FindRecovery(address) => Ok(Decision::Known(storage.earlier.find(
             instance,
-            task,
+            address,
             storage.snapshot()?.as_deref(),
         )?)),
         Transaction::EarlierLayout(serial, owner) => Ok(Decision::Known(
@@ -739,7 +739,12 @@ impl Writer {
                 return catalog_only(Transaction::EarlierLayout(serial, instance));
             }
             Action::EarlierEvidence(key) => return catalog_only(Transaction::EarlierEvidence(key)),
-            Action::FindRecovery(task) => return catalog_only(Transaction::FindRecovery(task)),
+            Action::FindRecovery(task) => {
+                return catalog_only(Transaction::FindRecovery(earlier::Lookup::Task(task)));
+            }
+            Action::FindRecoveryTarget(target) => {
+                return catalog_only(Transaction::FindRecovery(earlier::Lookup::Target(target)));
+            }
             Action::GentsLinked { task, target } => {
                 return catalog_only(Transaction::Linked(task, target, history_link::Kind::Gents));
             }
@@ -1112,6 +1117,7 @@ fn main() -> io::Result<()> {
                     | Action::EarlierLayout { .. }
                     | Action::EarlierEvidence(_)
                     | Action::FindRecovery(_)
+                    | Action::FindRecoveryTarget(_)
                     | Action::SaveFolder { .. }
                     | Action::SavedFolder { .. }
                     | Action::BuildGate {

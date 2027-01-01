@@ -1588,6 +1588,10 @@ while True: signal.pause()
         def ref(cut):
             return 'task:' + cut['layout']['tasks'][0]['task']
         self.assertEqual(Events.connect(self, ['layout.find_task'])(find_recovery=ref(saved[0])[5:]), {'refused':'denied'})
+        lookup = {'pane': saved[0]['layout']['tabs'][0]['root']['pane']}
+        self.assertEqual(Events.connect(self, ['layout.find_target'])(find_recovery_target=lookup), {'refused':'denied'})
+        with self.assertRaises(EOFError):
+            Events.connect(self, ['layout.find_task'])(find_recovery_target=lookup)
         with self.assertRaises(EOFError):
             Events.connect(self, ['layout.earlier'])(find_recovery=ref(saved[0])[5:])
         with self.assertRaises(EOFError):
@@ -1605,6 +1609,13 @@ while True: signal.pause()
             self.assertEqual(found['match'], dict(task=ref(cut)[5:], target=cut['layout']['tabs'][0]['root'], serial=cut['serial']))
             self.assertEqual(found['checkpoint'], cut)
             self.assertTrue(found['readOnly'] and found['earlier'] and not found['historyFallback'])
+        for field in ['pane', 'run']:
+            earliest = saved[7]['layout']['tabs'][0]['root']
+            self.assertEqual(json.loads(self.cli('recovery-find', field + ':' + earliest[field], *guard)), found)
+            self.cli('recovery-find', field + ':' + saved[8]['layout']['tabs'][0]['root'][field], *guard, failure='Missing')
+            self.cli('recovery-find', field + ':' + self.status(current)['target'][field], *guard, failure='Stale')
+            self.cli('recovery-find', field + ':' + earliest[field][:12], *guard, failure='invalid')
+        self.cli('recovery-find', 'run:' + earliest['pane'], *guard, failure='Missing')
         self.cli('recovery-find', ref(saved[8]), *guard, failure='Missing')
         self.cli('recovery-find', 'task:' + json.loads(self.cli('address', current))['task'], *guard, failure='Stale')
         self.cli('recovery-find', ref(saved[0]), '--instance', *identity(saved[0]), failure='Stale')
@@ -1633,6 +1644,7 @@ while True: signal.pause()
         self.blocked('damaged', current)
         self.cli('recovery-history', saved[1]['serial'], *identity(saved[1]), *guard, failure='StorageBlocked')
         self.cli('recovery-find', ref(saved[1]), *guard, failure='StorageBlocked')
+        self.cli('recovery-find', 'pane:' + earliest['pane'], *guard, failure='StorageBlocked')
         self.assertTrue(all(p.read_bytes() == b'torn' for p in seals))
 
     def test_earlier_publication_is_idempotent_across_a_torn_live_cutover(self):
@@ -1653,6 +1665,9 @@ while True: signal.pause()
         self.assertFalse(found['earlier'])
         self.assertEqual(found['match']['target'], location['target'])
         self.assertEqual(found['checkpoint'], desk['interrupted'])
+        for field in ['pane', 'run']:
+            result = self.cli('recovery-find', field + ':' + location['target'][field], '--instance', owner['boot'], owner['keeper'])
+            self.assertEqual(json.loads(result), found)
         self.cli('space-new', 'Second replacement')
         self.restart()
         live = json.loads(self.cli('desk'))
