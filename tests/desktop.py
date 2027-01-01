@@ -2893,6 +2893,23 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(home['tabs'], [json.loads(self.cli('address', pane))['tab']])
         self.assertEqual(len(named['tabs']), 1)
 
+    def test_window_inspection_separates_local_placements_and_never_wakes_cold_terminals(self):
+        root = self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
+        split = self.cli('split', root, 'right', '1', '--', '/bin/cat')
+        cold = [self.cli('open', '--', '/bin/cat') for _ in range(31)]
+        space = self.cli('space-new', 'private-other')
+        parked = self.cli('open', '--space', space, '--', '/bin/cat')
+        self.cli('park', json.loads(self.cli('address', parked))['tab'], '1', 'unlimited')
+        before = json.loads(self.cli('tabs'))['layout']
+        self.explain_action('--method-window', self.cli('address', root), split)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual(self.cli('capture', root), 'private-draft')
+        programs = {p['target']['pane']:p['grants'] for p in json.loads(self.cli('list'))}
+        self.assertEqual(programs[root]['writer']['generation'], '1')
+        for pane in [*cold, parked]:
+            for channel in ('writer', 'size'):
+                self.assertEqual(programs[pane][channel]['generation'], '0')
+
     def test_show_operation_keeps_empty_scope_and_fences_its_first_occupant(self):
         pane = self.cli('open', '--', '/bin/cat')
         space = self.cli('space-new', 'Empty')

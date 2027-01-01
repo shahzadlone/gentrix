@@ -10,7 +10,13 @@
 class QWidget;
 class QDialog;
 
-void showOperation(QWidget *parent, const QJsonObject &instance, const Ticket &ticket, const QJsonObject &keys);
+// Local evidence, sampled on demand. No lookup by focus or window title.
+struct OperationWindow {
+    QString id;
+    std::function<QJsonObject(const QString &layoutRevision)> sample;
+};
+void showOperation(QWidget *parent, const QJsonObject &instance, const Ticket &ticket, const QJsonObject &keys,
+                   OperationWindow window);
 void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified = {}, bool writable = false,
                const Ticket *origin = nullptr, const LinkedPreview &preview = {}, const ReviewLog &record = {});
 QString gentsRepair(const QString &issue);

@@ -2,6 +2,7 @@
 #include "workspace.h"
 #include "activity.h"
 #include "arrange.h"
+#include "desk.h"
 #include "divider_review.h"
 #include "layout_watch.h"
 #include "guide.h"
@@ -65,6 +66,7 @@
 #include <QSysInfo>
 #include <QTimer>
 #include <QToolButton>
+#include <QUuid>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <optional>
@@ -339,6 +341,24 @@ public:
         collect(tree["root"]);
         for (const auto &branch : tree["splits"].toArray())
             collect(branch.toObject()["target"]);
+    }
+
+    QJsonValue placementSnapshot(const QJsonObject &target) const
+    {
+        auto *leaf = leaves.value(target["pane"].toString());
+        if (!leaf || rebuilding) return QJsonValue::Null;
+        QJsonObject local{{"floating", floats.contains(leaf)}, {"minimized", tray && tray->contains(leaf)},
+                          {"visible", leaf->isVisible()}, {"controls", localPaneControls(leaf, target)}};
+        if (leaf->isVisible()) {
+            const auto point = leaf->mapTo(window(), QPoint());
+            local["rect"] = QJsonObject{{"x", point.x()}, {"y", point.y()}, {"width", leaf->width()}, {"height", leaf->height()}};
+        }
+        return local;
+    }
+
+    QJsonObject tabProjection() const
+    {
+        return {{"zoomed", explicitZoom}, {"compact", compact}, {"selectedPane", current}};
     }
 
     QStringList members() const { return leaves.keys(); }
@@ -2242,6 +2262,57 @@ private:
         };
     }
 
+    QJsonObject windowMap(const QString &revision) const
+    {
+        const auto layout = snapshot["layout"].toObject();
+        if (!ready || layoutOffline || revision.isEmpty() || layout["revision"] != revision) return {};
+        const auto home = layout["space"].toString();
+        QJsonArray spaces{home}, tabs;
+        for (const auto &value : layout["spaces"].toArray()) spaces.append(value.toObject()["id"]);
+        QHash<QString, QString> tasks;
+        for (const auto &v : layout["tasks"].toArray()) {
+            const auto binding = v.toObject();
+            tasks.insert(binding["run"].toString(), binding["task"].toString());
+        }
+        const auto windows = QApplication::topLevelWidgets();
+        for (const auto &value : layout["tabs"].toArray()) {
+            const auto tab = value.toObject();
+            if (tab.contains("end")) continue;
+            const auto id = tab["id"].toString();
+            const bool held = tab["hold"].isObject();
+            const Page *page = byId.value(id, cached.value(id));
+            // Never combine an old cached projection with a newer split tree.
+            if (held || (page && page->revision != tab["revision"].toString())) page = nullptr;
+            QJsonObject entry{{"id", id}, {"space", tab["space"].toString(home)}, {"revision", tab["revision"]},
+                              {"parked", held}, {"view", page ? QJsonValue(page->tabProjection()) : QJsonValue::Null}};
+            QJsonArray members;
+            const auto append = [&](const QJsonObject &target, const QJsonObject &split) {
+                const auto task = tasks.value(target["run"].toString());
+                QJsonArray readers;
+                for (const auto &reader : openViewers({{}, {}, task, target, {}}, windows))
+                    readers.append(QString::number(reader.number));
+                QJsonObject member{{"task", task}, {"target", target}, {"viewers", readers},
+                                   {"view", page ? page->placementSnapshot(target) : QJsonValue::Null}};
+                if (!split.isEmpty()) {
+                    member["anchor"] = split["anchor"];
+                    member["side"] = split["side"];
+                    member["fork"] = split["fork"];
+                }
+                members.append(member);
+            };
+            append(tab["root"].toObject(), {});
+            for (const auto &branch : tab["splits"].toArray()) {
+                const auto split = branch.toObject();
+                append(split["target"].toObject(), split);
+            }
+            entry["panes"] = members;
+            tabs.append(entry);
+        }
+        return {{"version", 1}, {"window", windowId}, {"instance", layout["instance"]}, {"layoutRevision", revision},
+                {"readOnly", readOnly}, {"selectedSpace", currentSpace}, {"selectedTab", active() ? QJsonValue(active()->id) : QJsonValue::Null},
+                {"spaces", spaces}, {"tabs", tabs}};
+    }
+
     struct TaskReview {
         const char *id, *name, *title, *detail;
     };
@@ -2280,7 +2351,11 @@ private:
             if (!current()) return;
             auto origin = ticket;
             origin.space = space;
-            showOperation(pages->window(), owner, origin, fence.keys->listKeys("palette"));
+            showOperation(pages->window(), owner, origin, fence.keys->listKeys("palette"),
+                          {windowId, [self = QPointer(this), current, owner](const QString &revision) {
+                if (!self || !current() || self->snapshot["layout"].toObject()["instance"] != owner) return QJsonObject{};
+                return self->windowMap(revision);
+            }});
         }});
         add(create, "tab.picker", "Choose a Host shell or show a task view. Opening the picker starts nothing.", true);
         add(allTabs, "tab.all", "Search tabs across local spaces and preview a matching pane before jumping.", true);
@@ -4190,6 +4265,7 @@ private:
     SpaceList *list;
     SpaceDrop *spaceDrop = nullptr;
     QPushButton *addSpace, *move;
+    const QString windowId = QUuid::createUuid().toString(QUuid::Id128);
     QJsonObject snapshot;
     QString currentSpace;
     QHash<QString, QString> lastTab;

@@ -8251,6 +8251,127 @@ private slots:
         }
     }
 
+    void methodWindow()
+    {
+        const auto location = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        const Ticket pin{location["space"].toString(), location["tab"].toString(), location["task"].toString(),
+                         location["target"].toObject(), location["tabRevision"].toString()};
+        auto desk = makeDesk({}, false);
+        desk->resize(1380, 810);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *leaf = desk->findChild<QWidget *>(pin.pane());
+        auto *screen = leaf->findChild<QPlainTextEdit *>();
+        auto *sibling = desk->findChild<QWidget *>(panes[2]);
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        screen->setFocus();
+        QTest::keyClicks(screen, "private-draft");
+        QTRY_VERIFY(screen->toPlainText().contains("private-draft"));
+        leaf->findChild<QAction *>("floatFromPane")->trigger();
+        QTRY_COMPARE(leaf->parentWidget()->objectName(), "paneFloat");
+        sibling->findChild<QAction *>("minimizePane")->trigger();
+        QTRY_VERIFY(!sibling->isVisible() && leaf->isVisible());
+        openObserver(pin);
+        QTRY_COMPARE(openViewers(pin).size(), 1);
+        QPointer<QWidget> reader = openViewers(pin).first().window;
+        const auto number = QString::number(openViewers(pin).first().number);
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto inspect = [&](QWidget *owner, QJsonObject &data) {
+            owner->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(owner));
+            owner->findChild<QPushButton *>("searchTasks")->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+            modal()->findChild<QPushButton *>("searchActions")->click();
+            auto *field = modal()->findChild<QLineEdit *>("paletteQuery");
+            field->setText("show op");
+            QTest::keyClick(field, Qt::Key_Return);
+            QTRY_VERIFY(modal() && modal()->objectName() == "methodDialog");
+            auto *methods = modal();
+            auto *map = methods->findChild<QPushButton *>("methodWindow");
+            QTRY_VERIFY(map && map->isEnabled());
+            auto *scope = methods->findChild<QPushButton *>("methodScope");
+            scope->click();
+            const auto context = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
+            const auto id = context["window"].toString();
+            QCOMPARE(id.size(), 32);
+            QVERIFY(!context.contains("tabs") && !context.contains("viewers"));
+            QTest::keyClick(map, Qt::Key_Space);
+            QTRY_VERIFY(modal() && modal()->objectName() == "operationWindowMap");
+            auto *window = modal();
+            auto *tree = window->findChild<QPlainTextEdit *>("windowTree");
+            QTRY_VERIFY(tree->hasFocus());
+            QVERIFY(tree->toPlainText().contains(pin.pane()) && tree->toPlainText().contains("parked"));
+            window->findChild<QPushButton *>("copyWindowId")->click();
+            QCOMPARE(QApplication::clipboard()->text(), id);
+            auto *copy = window->findChild<QPushButton *>("copyWindowMap");
+            QTest::mouseClick(copy, Qt::LeftButton);
+            const auto raw = QApplication::clipboard()->text();
+            QVERIFY2(!raw.contains("private-") && !raw.contains("owner") && !raw.contains("generation"), qPrintable(raw.left(80)));
+            data = QJsonDocument::fromJson(raw.toUtf8()).object();
+            QCOMPARE(data["window"].toString(), id);
+            QCOMPARE(data["instance"], pin.target["instance"]);
+            QCOMPARE(data["selectedTab"].toString(), pin.tab);
+            QCOMPARE(data["selectedSpace"].toString(), pin.space);
+            const auto entries = data["tabs"].toArray();
+            QCOMPARE(entries.size(), 33);
+            const auto members = entries.first().toObject()["panes"].toArray();
+            QCOMPARE(members.size(), 2);
+            const auto root = members.first().toObject(), split = members.last().toObject();
+            QCOMPARE(root["target"].toObject(), pin.target);
+            QCOMPARE(root["task"].toString(), pin.task);
+            QCOMPARE(split["target"].toObject()["pane"].toString(), panes[2]);
+            QCOMPARE(split["anchor"].toString(), pin.pane());
+            QCOMPARE(split["side"].toString(), "right");
+            const auto view = root["view"].toObject();
+            const auto controls = view["controls"].toObject();
+            QCOMPARE(controls["keyboardFocus"], QJsonValue(false));
+            const bool writer = owner == desk.get();
+            QCOMPARE(controls["writerHere"], QJsonValue(writer));
+            QCOMPARE(data["readOnly"], QJsonValue(!writer));
+            QCOMPARE(view["floating"], QJsonValue(writer));
+            QCOMPARE(split["view"].toObject()["minimized"], QJsonValue(writer));
+            QVERIFY(view["rect"].toObject()["width"].toInt() > 0);
+            QVERIFY(entries.at(1).toObject()["panes"].toArray().first().toObject()["view"].toObject()["controls"].isNull());
+            if (reader) {
+                QCOMPARE(root["viewers"].toArray(), QJsonArray{number});
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(window->grab().save(capture + ".window-map.png", "PNG"));
+                QApplication::clipboard()->setText("unchanged");
+                QTest::mousePress(copy, Qt::LeftButton);
+                reader->close();
+                QTRY_VERIFY(!reader);
+                QTest::mouseRelease(copy, Qt::LeftButton);
+                QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+                if (copy->isEnabled()) copy->click();
+                QVERIFY(!copy->isEnabled() && window->findChild<QLabel *>("windowReceipt")->text().contains("Nothing copied"));
+                QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+            } else QVERIFY(root["viewers"].toArray().isEmpty());
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), methods);
+            methods->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(methods));
+            methods->findChild<QPushButton *>("methodRefresh")->click();
+            QTRY_VERIFY(scope->isEnabled());
+            scope->click();
+            QCOMPARE(QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object()["window"].toString(), id);
+            QTest::keyClick(methods, Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+        };
+        QJsonObject first, second;
+        inspect(desk.get(), first);
+        auto other = makeDesk({}, true);
+        other->resize(1380, 810);
+        other->show();
+        QVERIFY(QTest::qWaitForWindowActive(other.get()));
+        QTRY_VERIFY(other->findChild<QWidget *>(pin.pane()));
+        QTRY_VERIFY(other->findChild<QWidget *>(pin.pane())->findChild<QPlainTextEdit *>()->toPlainText().contains("private-draft"));
+        inspect(other.get(), second);
+        QVERIFY(first["window"] != second["window"]);
+        QCOMPARE(first["layoutRevision"], second["layoutRevision"]);
+        QVERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+    }
+
     void showMethods()
     {
         const bool empty = panes.first() == "--methods-empty";
@@ -8304,6 +8425,17 @@ private slots:
             const auto location = QJsonDocument::fromJson(observed.toUtf8()).object()["scope"].toObject();
             QCOMPARE(location["space"].toString(), panes[2]);
             QVERIFY(location["empty"].toBool() && !location.contains("target"));
+            auto *map = dialog->findChild<QPushButton *>("methodWindow");
+            map->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "operationWindowMap");
+            auto *window = QApplication::activeModalWidget();
+            window->findChild<QPushButton *>("copyWindowMap")->click();
+            const auto snapshot = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
+            QCOMPARE(snapshot["selectedSpace"].toString(), panes[2]);
+            QVERIFY(snapshot["selectedTab"].isNull());
+            QTest::keyClick(window, Qt::Key_Escape);
+            dialog->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(dialog));
             if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".methods-empty.png", "PNG"));
             query->setText("space.list");
             QVERIFY(copy->isEnabled() && details->toPlainText().contains("Only this space"));
@@ -8535,6 +8667,7 @@ private slots:
         dialog->findChild<QPushButton *>("methodRefresh")->click();
         QTRY_VERIFY(authority->text().contains("unavailable"));
         QVERIFY(!copy->isEnabled() && !scope->isEnabled() && !request->isEnabled() && details->toPlainText().isEmpty());
+        QVERIFY(!dialog->findChild<QPushButton *>("methodWindow")->isEnabled());
         QCOMPARE(QApplication::clipboard()->text().toUtf8(), proposal);
         QTest::keyClick(dialog, Qt::Key_Escape);
     }
@@ -28046,6 +28179,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsSessions"});
     if (test.panes.size() == 3 && (test.panes.first() == "--explain-action" || test.panes.first() == "--explain-empty"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "explainAction"});
+    if (test.panes.size() == 3 && test.panes.first() == "--method-window")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "methodWindow"});
     if (test.panes.size() == 3 && (test.panes.first() == "--methods" || test.panes.first() == "--methods-empty"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "showMethods"});
     if (test.panes.size() == 3 && test.panes.first() == "--older-keeper")

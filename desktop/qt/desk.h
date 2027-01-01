@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QApplication>
 #include <QPointer>
 #include <QStringList>
 #include <QWidget>
@@ -15,4 +16,4 @@ struct OpenViewer {
     quint64 number;
     QString display;
 };
-QList<OpenViewer> openViewers(const Ticket &selection);
+QList<OpenViewer> openViewers(const Ticket &selection, const QWidgetList &windows = QApplication::topLevelWidgets());

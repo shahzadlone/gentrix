@@ -1243,14 +1243,14 @@ void openObserver(const Ticket &selection)
     showDesk(std::move(desk));
 }
 
-QList<OpenViewer> openViewers(const Ticket &selection)
+QList<OpenViewer> openViewers(const Ticket &selection, const QWidgetList &windows)
 {
     QList<OpenViewer> results;
     if (selection.task.isEmpty()) return results;
     // These windows are pinned readers, never general desks. A layout
     // move does not change their occupant. Do not open a stream, rely on
     // a window title or count a failed initial attachment as a viewer.
-    for (auto *window : QApplication::topLevelWidgets()) {
+    for (auto *window : windows) {
         auto *desk = dynamic_cast<Desk *>(window);
         if (!desk || desk->viewerTask != selection.task || !desk->viewerPane || !desk->isVisible()) continue;
         const auto display = observerDisplay(desk->viewerPane, selection.target);

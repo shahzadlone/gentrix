@@ -103,7 +103,7 @@ TerminalControls::TerminalControls(QWidget *parent, GxView *view, SizeControl *s
     close->setFocus();
 }
 
-QJsonObject TerminalControls::scope() const
+QJsonObject terminalControlScope(const GxView *view)
 {
     uint8_t buffer[1024];
     const auto n = gx_control_scope(view, buffer);
@@ -134,7 +134,7 @@ void TerminalControls::sample()
 {
     resetChoice();
     evidence->clear();
-    const auto local = scope();
+    const auto local = terminalControlScope(view);
     progress->clear();
     target = local["target"].toObject();
     if (target.isEmpty()) {
@@ -160,7 +160,7 @@ void TerminalControls::sample()
 void TerminalControls::offer(const QJsonObject &data)
 {
     refresh->setEnabled(true);
-    const auto local = scope();
+    const auto local = terminalControlScope(view);
     const auto grants = data["grants"].toObject();
     const auto input = grants["writer"].toObject(), size = grants["size"].toObject();
     const auto grid = data["size"].toObject();
@@ -224,7 +224,7 @@ void TerminalControls::modeChanged(bool writable)
 void TerminalControls::acknowledge()
 {
     if (sending || interruption.isEmpty() || !clean->isChecked()) return;
-    if (QApplication::activeModalWidget() != this || !canAcknowledge() || scope()["target"] != target) {
+    if (QApplication::activeModalWidget() != this || !canAcknowledge() || terminalControlScope(view)["target"] != target) {
         resetChoice();
         notice->setText("Terminal changed. Nothing submitted. Refresh to check again.");
         return;
@@ -251,7 +251,7 @@ void TerminalControls::acknowledge()
 
 void TerminalControls::yieldInput()
 {
-    const auto local = scope();
+    const auto local = terminalControlScope(view);
     if (QApplication::activeModalWidget() != this || sending || owner.isEmpty() || !clean->isChecked() ||
         local["writer"] != owner || !local["idle"].toBool()) {
         modeChanged(false);

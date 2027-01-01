@@ -26,6 +26,8 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
 void watchMinimizedPane(QWidget *pane, QAction *restore);
 // Empty until an observer has presented a frame of this exact occupant.
 QString observerDisplay(QWidget *pane, const QJsonObject &target);
+// Null if we have no local frame for this exact occupant. Never wakes a cold reader.
+QJsonValue localPaneControls(QWidget *pane, const QJsonObject &target);
 
 // Only the held coordinates participate in explicit durable Recovery focus.
 // A live visit can remember an override or the choice to follow the profile.

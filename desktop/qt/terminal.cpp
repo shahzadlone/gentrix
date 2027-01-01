@@ -348,6 +348,16 @@ public:
         return QString("%1 · Frame %2").arg(state).arg(*shown);
     }
 
+    QJsonValue localControls(const QJsonObject &target) const
+    {
+        if (!view || !shown || sleeping || recovery || frame.state == GX_ERROR) return QJsonValue::Null;
+        const auto local = terminalControlScope(view);
+        if (local["target"] != target) return QJsonValue::Null;
+        // Neither the writer token nor a selection, title or position is public.
+        return QJsonObject{{"writerHere", local["writer"].isString()}, {"sizeChannelHere", sizing->controlling()},
+                           {"review", review->isChecked()}, {"keyboardFocus", hasFocus()}};
+    }
+
     PaneVisit visit(const QJsonObject &target) const
     {
         if (!shown || selecting || !isVisible() || pendingReturn || !matches(target)) return {};
@@ -2184,6 +2194,11 @@ void watchMinimizedPane(QWidget *pane, QAction *restore)
 QString observerDisplay(QWidget *pane, const QJsonObject &target)
 {
     return static_cast<Terminal *>(pane->focusProxy())->displayFor(target);
+}
+
+QJsonValue localPaneControls(QWidget *pane, const QJsonObject &target)
+{
+    return static_cast<Terminal *>(pane->focusProxy())->localControls(target);
 }
 
 PaneVisit paneVisit(QWidget *pane, const QJsonObject &target)

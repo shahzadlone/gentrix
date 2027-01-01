@@ -322,6 +322,15 @@ def actions_journey(screen, desk, bus, events, source, locations):
             if capability == 'tab.inspect': capture_desktop(screen, '.methods.png')
             type_keys(screen, ['Up'])
             wait_for(lambda: read_node(bus, query).focused, 'method filter')
+        type_keys(screen, ['Shift_L+Tab'])
+        focused('Inspect this window’s layout and local controls')
+        type_keys(screen, ['space'])
+        focus_window(screen, 'Inspect this window · Local')
+        tree = focused('Spaces, tabs, panes and controls in this window at inspection')
+        observed = read_node(bus, tree).text
+        assert source in observed and 'writer here' in observed and 'private title' not in observed, observed
+        type_keys(screen, ['Escape'])
+        focus_window(screen, 'Show operation · Local')
         type_keys(screen, ['Escape'])
         desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
         screen.conn.sync()

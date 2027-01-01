@@ -40,10 +40,129 @@ void discoverMethods(QWidget *parent, const QJsonObject &instance, const Ticket 
 }
 
 namespace {
+QString mapSummary(const QJsonObject &data)
+{
+    QString text;
+    const auto tabs = data["tabs"].toArray();
+    for (const auto &space : data["spaces"].toArray()) {
+        text += "Space " + space.toString() + (space == data["selectedSpace"] ? " · selected\n" : "\n");
+        bool empty = true;
+        for (const auto &v : tabs) {
+            const auto tab = v.toObject();
+            if (tab["space"] != space) continue;
+            empty = false;
+            text += "  Tab " + tab["id"].toString() + " · rev " + tab["revision"].toString();
+            if (tab["id"] == data["selectedTab"]) text += " · selected";
+            const auto page = tab["view"].toObject();
+            if (tab["parked"].toBool()) text += " · parked";
+            else if (page.isEmpty()) text += " · no current view";
+            if (page["zoomed"].toBool()) text += " · zoomed";
+            if (page["compact"].toBool()) text += " · compact";
+            text += '\n';
+            for (const auto &member : tab["panes"].toArray()) {
+                const auto pane = member.toObject(), view = pane["view"].toObject();
+                const auto id = pane["target"].toObject()["pane"].toString();
+                text += "    Pane " + id + (id == page["selectedPane"].toString() ? " · selected\n" : "\n");
+                if (pane.contains("anchor")) text += "      " + pane["side"].toString() + " of " + pane["anchor"].toString() + '\n';
+                text += "      task:" + pane["task"].toString() + '\n';
+                if (!view.isEmpty()) {
+                    QStringList state{view["floating"].toBool() ? "Floating" : "Tiled"};
+                    if (view["minimized"].toBool()) state << "minimized";
+                    if (view["visible"].toBool()) {
+                        const auto box = view["rect"].toObject();
+                        state << QString("%1 × %2 at %3, %4").arg(box["width"].toInt()).arg(box["height"].toInt())
+                                                              .arg(box["x"].toInt()).arg(box["y"].toInt());
+                    } else state << "hidden";
+                    const auto controls = view["controls"].toObject();
+                    if (controls.isEmpty()) state << "controls unknown";
+                    else {
+                        state << (controls["writerHere"].toBool() ? "writer here" : "no local writer");
+                        if (controls["sizeChannelHere"].toBool()) state << "size channel here";
+                        if (controls["review"].toBool()) state << "Review";
+                        if (controls["keyboardFocus"].toBool()) state << "keyboard focus";
+                    }
+                    text += "      " + state.join(" · ") + '\n';
+                }
+                for (const auto &reader : pane["viewers"].toArray())
+                    text += "      Read-only viewer " + reader.toString() + " in this app\n";
+            }
+        }
+        if (empty) text += "  Empty\n";
+        text += '\n';
+    }
+    return text;
+}
+
+class WindowMap final : public QDialog {
+public:
+    WindowMap(QWidget *parent, const OperationWindow &desk, const QJsonObject &data) : QDialog(parent)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setObjectName("operationWindowMap");
+        setWindowTitle("Inspect this window · Local");
+        resize(720, 530);
+        auto *box = new QVBoxLayout(this);
+        const auto id = desk.id;
+        const auto rev = data["layoutRevision"].toString();
+        auto *title = new QLabel("Window " + id + " · Layout " + rev + (data["readOnly"].toBool() ? " · Read-only" : ""));
+        title->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        title->setWordWrap(true);
+        box->addWidget(title);
+        auto *note = new QLabel("Local snapshot · Visible rectangles are relative to this window in logical pixels. "
+                                "Selection is not keyboard focus. A writer in this window does not grant anyone else input.");
+        note->setWordWrap(true);
+        box->addWidget(note);
+        auto *summary = new QPlainTextEdit(mapSummary(data));
+        summary->setReadOnly(true);
+        summary->setTabChangesFocus(true);
+        summary->setObjectName("windowTree");
+        summary->setAccessibleName("Spaces, tabs, panes and controls in this window at inspection");
+        box->addWidget(summary, 1);
+        auto *status = new QLabel("JSON includes all listed IDs, exact run targets, placement and local controls. No terminal text, paths or grants.");
+        status->setWordWrap(true);
+        status->setObjectName("windowReceipt");
+        box->addWidget(status);
+        auto *buttons = new QHBoxLayout;
+        box->addLayout(buttons);
+        auto *copyId = new QPushButton("Copy window ID");
+        copyId->setObjectName("copyWindowId");
+        auto *copyMap = new QPushButton("Copy window JSON");
+        copyMap->setObjectName("copyWindowMap");
+        auto *close = new QPushButton("Close");
+        for (auto *button : {copyId, copyMap, close}) {
+            button->setAutoDefault(false);
+            buttons->addWidget(button);
+        }
+        buttons->insertStretch(2, 1);
+        const auto report = [status](const QString &text) {
+            status->setText(text);
+            announce(status, text);
+        };
+        activation.bind(copyId, [id, report] {
+            QApplication::clipboard()->setText(id);
+            report("Window ID copied. This ID expires when the window closes.");
+        });
+        activation.bind(copyMap, [desk, data, rev, copyMap, report] {
+            if (desk.sample(rev) != data) {
+                copyMap->setEnabled(false);
+                return report("Window changed. Nothing copied. Close and refresh Show operation before inspecting again.");
+            }
+            QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
+            report("Window snapshot copied. Not a request or a grant.");
+        });
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        open();
+        summary->setFocus();
+    }
+private:
+    ButtonActivation activation{this};
+};
+
 class Methods final : public QDialog {
 public:
-    Methods(QWidget *parent, const QJsonObject &instance, const Ticket &ticket, const QJsonObject &keys)
-        : QDialog(parent), instance(instance), ticket(ticket)
+    Methods(QWidget *parent, const QJsonObject &instance, const Ticket &ticket, const QJsonObject &keys, OperationWindow source)
+        : QDialog(parent), instance(instance), ticket(ticket), desk(std::move(source))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -54,7 +173,14 @@ public:
         authority->setTextFormat(Qt::PlainText);
         authority->setWordWrap(true);
         authority->setObjectName("methodAuthority");
-        layout->addWidget(authority);
+        auto *header = new QHBoxLayout;
+        header->addWidget(authority, 1);
+        inspect->setObjectName("methodWindow");
+        inspect->setAutoDefault(false);
+        inspect->setAccessibleName("Inspect this window’s layout and local controls");
+        inspect->setToolTip("Review this window’s spaces, split tree, visible geometry and local controls. No attachment or new writer.");
+        header->addWidget(inspect);
+        layout->addLayout(header);
         query->setObjectName("methodQuery");
         query->setClearButtonEnabled(true);
         query->setPlaceholderText("Filter negotiated methods or syntax");
@@ -105,6 +231,16 @@ public:
         auto *reload = new QShortcut(QKeySequence(Qt::Key_F5), this, refresh, &QPushButton::click);
         reload->setAutoRepeat(false);
         activation.bind(refresh, [this] { load(); });
+        activation.bind(inspect, [this] {
+            const auto data = desk.sample(context["scope"].toObject()["layoutRevision"].toString());
+            if (data.isEmpty()) {
+                inspect->setEnabled(false);
+                status->setText("Window scope changed or unavailable. Refresh before inspecting it again.");
+                announce(status, status->text());
+                return;
+            }
+            new WindowMap(this, desk, data);
+        });
         activation.bind(copy, [this] {
             if (!readyToCopy()) return;
             QApplication::clipboard()->setText(command);
@@ -148,6 +284,7 @@ private:
         rows->clear();
         select();
         authority->setText("Checking the original keeper and layout…");
+        inspect->setEnabled(false);
         refresh->setEnabled(false);
         discoverMethods(this, instance, ticket, [this, place, previous, initial, term = query->text()](const QJsonObject &data) {
             refresh->setEnabled(true);
@@ -162,7 +299,8 @@ private:
             authority->setText(QString("Local · Protocol v1 · Control %1 bytes · Input %2 bytes · %3 outstanding\nKeeper %4 · Storage: %5")
                 .arg(limits["control"].toInt()).arg(limits["input"].toInt()).arg(limits["outstanding"].toInt())
                 .arg(instance["keeper"].toString(), info["storageFault"].toString("no fault reported")));
-            context = {{"version", info["version"]}, {"instance", instance}, {"scope", data["scope"]}};
+            context = {{"version", info["version"]}, {"instance", instance}, {"window", desk.id}, {"scope", data["scope"]}};
+            inspect->setEnabled(scope["layoutRevision"].isString());
             examples = data["examples"].toObject();
             for (const auto &v : info["methods"].toArray()) {
                 const auto method = v.toObject();
@@ -256,7 +394,7 @@ private:
                 status->setText(scopeHint);
             }
         }
-        text += "\nObserved context · Not a window or input grant\nBoot " + instance["boot"].toString();
+        text += "\nObserved context · Not a window or input grant\nWindow " + desk.id + "\nBoot " + instance["boot"].toString();
         if (!ticket.space.isEmpty())
             text += "\nSpace " + ticket.space + " · Layout revision " + scope["layoutRevision"].toString();
         if (!ticket.space.isEmpty() && ticket.task.isEmpty()) {
@@ -275,6 +413,8 @@ private:
     ButtonActivation activation{this};
     QJsonObject instance, context, examples, read;
     Ticket ticket;
+    OperationWindow desk;
+    QPushButton *inspect = new QPushButton("Window…");
     QString command, scopeHint;
     QLabel *authority = new QLabel, *status = new QLabel;
     QLineEdit *query = new QLineEdit;
@@ -287,7 +427,8 @@ private:
 };
 }
 
-void showOperation(QWidget *parent, const QJsonObject &instance, const Ticket &ticket, const QJsonObject &keys)
+void showOperation(QWidget *parent, const QJsonObject &instance, const Ticket &ticket, const QJsonObject &keys,
+                   OperationWindow window)
 {
-    new Methods(parent, instance, ticket, keys);
+    new Methods(parent, instance, ticket, keys, std::move(window));
 }

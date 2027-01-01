@@ -26,6 +26,8 @@ private:
     std::optional<quint64> shownBootMs;
 };
 
+QJsonObject terminalControlScope(const GxView *view);
+
 // A snapshot is evidence, not authority. Only the terminal owning the
 // original writer can initiate a voluntary release on its own channel.
 class TerminalControls final : public QDialog {
@@ -36,7 +38,6 @@ public:
     void modeChanged(bool writable);
 
 private:
-    QJsonObject scope() const;
     void sample();
     void offer(const QJsonObject &data);
     void yieldInput();
