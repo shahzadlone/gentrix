@@ -441,6 +441,7 @@ fn method(action: &Action) -> &'static str {
     match action {
         Action::Describe {} => "describe",
         Action::Components {} => "host.components",
+        Action::KeeperCapacity {} => "host.capacity",
         Action::GentsAdapter {} => "gents.adapter",
         Action::GentsRuntime {} => "gents.runtime",
         Action::GentsList {} | Action::GentsShow(_) => "gents.read",
@@ -1279,6 +1280,7 @@ impl Peer {
                         | "pressure.follow"
                         | "host.power"
                         | "host.components"
+                        | "host.capacity"
                         | "build.gate"
                         | "build.track"
                         | "build.pressure"

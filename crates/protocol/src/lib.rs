@@ -537,6 +537,26 @@ record!(CacheUsage {
     cold_after_ms: u32,
     bypasses: Revision
 });
+record!(SlotUsage {
+    used: usize,
+    limit: usize
+});
+// A single keeper cut, independent of the node's durable journal. Temporary
+// slots include temporary_launching and also count against the pane pool.
+record!(KeeperCapacity {
+    instance: Instance,
+    revision: Revision,
+    spaces: SlotUsage,
+    tabs: usize,
+    tasks: usize,
+    removed: usize,
+    launching: usize,
+    panes: SlotUsage,
+    temporary: SlotUsage,
+    temporary_launching: usize,
+    operations: SlotUsage,
+    temporary_operations: SlotUsage
+});
 record!(DiskUse {
     files: u32,
     logical_bytes: Revision,
@@ -579,6 +599,7 @@ pub struct RunningService {
 pub enum Action {
     Describe {},
     Components {},
+    KeeperCapacity {},
     GentsAdapter {},
     GentsRuntime {},
     GentsList {},
@@ -891,6 +912,7 @@ record!(Status { target: Target, size: Size, grants: Grants, pid: u32, foregroun
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum Outcome {
     Description(Box<Description>),
+    KeeperCapacity(KeeperCapacity),
     Components {
         node: Option<RunningService>,
         keeper: Option<RunningService>,

@@ -311,6 +311,9 @@ impl Keeper {
         bytes: Vec<u8>,
     ) -> Result<Outcome, Refusal> {
         let view = match action {
+            Action::KeeperCapacity {} => {
+                return Ok(Outcome::KeeperCapacity(self.state.lock().unwrap().usage()));
+            }
             Action::Components {} => {
                 return Ok(Outcome::Components {
                     node: None,

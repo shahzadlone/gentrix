@@ -214,6 +214,15 @@ pub(super) fn show(client: &mut Client, args: &[String]) -> io::Result<()> {
         [] => false,
         [flag] if flag == "--redacted" => true,
         [flag] if flag == "--impact" => return impact::show(client),
+        [flag] if flag == "--limits" => {
+            return match client.request(Action::KeeperCapacity {})? {
+                Outcome::KeeperCapacity(sample) if sample.instance == client.instance() => {
+                    print_private(&sample)
+                }
+                Outcome::Refused(reason) => print_outcome(Outcome::Refused(reason)),
+                _ => Err(invalid()),
+            };
+        }
         [flag] if flag == "--components" => return print_private(&components(client, false)?),
         _ => return Err(invalid()),
     };

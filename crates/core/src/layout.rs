@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 mod arrange;
 pub use arrange::{ArrangementHistory, arrange, close_pane, group_example, transfer_pane};
 
-const MAX_SPACES: usize = 64;
+pub const MAX_SPACES: usize = 64;
 
 fn valid_name(name: &str) -> bool {
     !name.is_empty()

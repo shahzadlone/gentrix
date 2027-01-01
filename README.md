@@ -491,6 +491,14 @@ To reopen a saved report without a desk, run `gentrix-qt --settings` and choose 
 
 The CLI can export the same reviewed report offline. Keep the redacted JSON from `gentrix health --redacted` unchanged, including its whitespace. Pass it on stdin to `gentrix diagnostics review DIRECTORY`. Check the returned path and byte count, then pass the same bytes to `gentrix diagnostics save DIRECTORY REVIEW` using the returned `review` value. A changed folder or report requires a new review. If the result is unknown, check the destination before trying again.
 
+### Check keeper limits
+
+**Data health → Runtime → Keeper limits…** or `gentrix health --limits [--instance BOOT KEEPER]` shows slots charged by the connected keeper. Press F5 for a fresh sample. This works with blocked storage if the services negotiated `host.capacity`. A missing report is not a zero count.
+
+- Each tab root and split uses a pane slot. `panes.used` includes `tasks` (including `removed`), pending layout launches (`launching`) and `temporary.used` (including `temporaryLaunching`). Don’t add pending temporary launches twice. `spaces` includes Home. Tabs have no separate slot pool.
+- A finished program, parked tab or removed pane keeps its record. Ending work, closing a viewer or restarting only the node does not reclaim those slots. Reuse an existing terminal when possible. Don’t stop work to try to free a slot.
+- `operations` and `temporaryOperations` count separate keeper decisions, including pending and refused requests. Inspect a lost reply using its original ID. The durable journal and its End and Recover reserves are separate: check `gentrix journal` too. This sample neither reserves a slot nor measures process, memory, connection or disk limits.
+
 ### Before restarting a service
 
 **Data health → Runtime → Restart impact…** or `gentrix health --impact [--instance BOOT KEEPER]` checks the connected keeper without attaching to a terminal or restarting anything. Closing a window drops its connections. Restarting only the node disconnects clients but leaves the keeper in place. Check original receipts before repeating work. Replacing the keeper can interrupt jobs and loses volatile state.

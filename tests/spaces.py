@@ -12,6 +12,38 @@ class Spaces(LocalDesk):
     def layout(self):
         return json.loads(self.cli('tabs'))['layout']
 
+    def test_full_space_pool_still_admits_tabs_and_replays_existing_decisions(self):
+        from events import Events
+        rpc = Events.connect(self, ['host.capacity', 'space.create'])
+        def read():
+            return rpc(keeper_capacity={})['keeper_capacity']
+        before = read()
+        instance = before['instance']
+        for i in range(before['spaces']['limit'] - before['spaces']['used']):
+            request = dict(instance=instance, operation=f'{i + 1:032x}', name=f'Private {i}')
+            result = rpc(create_space=request)
+            self.assertIn('created_space', result)
+        full = read()
+        self.assertEqual(full['spaces']['used'], full['spaces']['limit'])
+        self.assertEqual(full['revision'], self.layout()['revision'])
+        self.assertEqual(rpc(create_space=request), result)
+        self.assertEqual(read(), full)
+        self.cli('space-new', 'One more', failure='Exhausted')
+        failed = read()
+        self.assertEqual(failed['operations']['used'], full['operations']['used'] + 1)
+        self.assertEqual(failed['spaces'], full['spaces'])
+        self.cli('open', '--cwd', 'absent', '--', '/bin/sh', failure='LaunchFailed')
+        self.assertEqual(read()['panes'], full['panes'])
+        pane = self.cli('open', '--', '/bin/cat')
+        tab, = self.layout()['tabs']
+        self.cli('park', tab['id'], '1', 'unlimited')
+        charged = read()
+        self.assertEqual((charged['tabs'], charged['tasks'], charged['panes']['used'], charged['launching']), (1, 1, 1, 0))
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('health', '--limits')), charged)
+        self.assertIsNone(self.status(pane)['exit'])
+
     def test_empty_desk_creation_replay_and_names(self):
         first = self.layout()
         self.assertNotIn('spaces', first)

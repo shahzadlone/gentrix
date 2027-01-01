@@ -34,6 +34,17 @@ impl Sessions {
             .as_ref()
     }
 
+    pub fn launching(&self) -> usize {
+        self.slots.iter().filter(|slot| slot.job.is_none()).count()
+    }
+
+    pub fn receipts(&self) -> SlotUsage {
+        SlotUsage {
+            used: self.failures.len() + self.slots.len(),
+            limit: MAX_RECEIPTS,
+        }
+    }
+
     pub fn inventory(&self) -> Vec<Temporary> {
         self.slots
             .iter()
@@ -91,7 +102,7 @@ impl Keeper {
                 return result;
             }
             // Bound even failed operations without evicting a retry decision.
-            if sessions.failures.len() + sessions.slots.len() >= MAX_RECEIPTS {
+            if sessions.receipts().used >= MAX_RECEIPTS {
                 return Err(Refusal::Exhausted);
             }
             let admitted = (|| {

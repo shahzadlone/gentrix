@@ -115,6 +115,14 @@ if select.select([gate], [], [], 20)[0]:
         self.assertEqual(rpc(keeper_witness={}), {'refused': 'denied'})
         with self.assertRaises(EOFError):
             self.connect(['storage.status'])(components={})
+        with self.assertRaises(EOFError):
+            self.connect(['host.components'])(keeper_capacity={})
+        with self.assertRaises(EOFError):
+            self.connect(['host.capacity'])(capacity={})
+        budget = self.connect(['host.capacity'])(keeper_capacity={})['keeper_capacity']
+        self.assertEqual(budget, json.loads(self.cli('health', '--limits')))
+        self.assertEqual((budget['spaces']['used'], budget['tabs'], budget['panes']['used']), (1, 0, 0))
+        self.assertEqual((budget['operations']['used'], budget['temporaryOperations']['used']), (0, 0))
         services = self.connect(['host.components'])(components={})['components']
         for component in ['node', 'keeper']:
             self.assertEqual(services[component]['protocol'], 1)
@@ -399,6 +407,11 @@ if select.select([gate], [], [], 20)[0]:
         self.cli('observe', data=json.dumps(requests['operation']['operation.receipt']).encode(), failure='StorageBlocked')
         self.assertEqual(json.loads(self.cli('observe', data=json.dumps(requests['host']['storage.stage']).encode())),
                          {'storage': {'fault': 'access', 'stage': 'request'}})
+        limits = json.loads(self.cli('observe', data=json.dumps(requests['host']['host.capacity']).encode()))
+        self.assertEqual(limits, json.loads(self.cli('health', '--limits', *guard)))
+        self.assertEqual((limits['instance'], limits['tasks'], limits['panes']['used']), (owner, 1, 1))
+        self.assertNotIn(pane, json.dumps(limits))
+        self.assertNotIn('private-', json.dumps(limits))
         components = json.loads(self.cli('observe', data=json.dumps(requests['host']['host.components']).encode()))
         self.assertEqual(components['instance'], owner)
         self.assertEqual(components['node']['version'], components['clientVersion'])
@@ -830,8 +843,8 @@ os.write(1, b'\r\nclosed')
                 self.assertIn(command, ['describe', 'health', 'storage', 'journal', 'footprint', 'cache', 'pending',
                                         'projects', 'temporary', 'events', 'resources', 'memory', 'pressure', 'build-gate', 'power'])
                 flags = {'health': ('--redacted',), 'storage': ('--explain',)}
-                expected_flags = {'storage.capacity': ('--capacity',), 'host.components': ('--components',)}.get(
-                    name, flags.get(command, ()))
+                expected_flags = {'storage.capacity': ('--capacity',), 'host.components': ('--components',),
+                                  'host.capacity': ('--limits',)}.get(name, flags.get(command, ()))
                 self.assertEqual(tuple(options), (*expected_flags, *guard))
 
             return scoped[1:]

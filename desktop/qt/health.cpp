@@ -1,4 +1,5 @@
 #include "health.h"
+#include "announce.h"
 #include "confirm_choice.h"
 #include "fetch.h"
 #include "filtered_tree.h"
@@ -354,6 +355,113 @@ QString serviceReport(const QJsonObject &data, const QJsonObject &report)
     return lines.join('\n');
 }
 
+class KeeperLimits final : public QDialog {
+public:
+    KeeperLimits(QWidget *parent, const QJsonObject &owner) : QDialog(parent), instance(owner)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setWindowTitle("Keeper limits · Local");
+        setObjectName("keeperLimits");
+        resize(710, 465);
+        auto *box = new QVBoxLayout(this);
+        status->setObjectName("limitsStatus");
+        status->setWordWrap(true);
+        status->setTextFormat(Qt::PlainText);
+        box->addWidget(status);
+        rows->setObjectName("limitsRows");
+        rows->setAccessibleName("Keeper slots, including pending allocations");
+        rows->setRootIsDecorated(false);
+        rows->setHeaderLabels({"Pool", "Used", "Limit", "Remaining"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        rows->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        box->addWidget(rows, 1);
+        counts->setObjectName("limitsCounts");
+        counts->setWordWrap(true);
+        box->addWidget(counts);
+        auto *about = new QLabel(
+            "Each new tab or split needs a pane slot. Temporary shells also use this pool. Finished tasks, removed panes and parked tabs keep their slots. Closing a window does not free them.\n\n"
+            "Operation slots retain decisions, including refusals. Check the separate journal reserves in Data health. No slot is reserved by this check. "
+            "At a limit, reuse existing work and inspect receipts in Operations. Check Restart impact before replacing a keeper.");
+        about->setWordWrap(true);
+        box->addWidget(about);
+        auto *buttons = new QHBoxLayout;
+        refresh->setObjectName("limitsRefresh");
+        refresh->setAutoDefault(false);
+        refresh->setToolTip("Check this keeper again · F5");
+        buttons->addWidget(refresh);
+        buttons->addStretch();
+        auto *close = new QPushButton("Close");
+        close->setAutoDefault(false);
+        buttons->addWidget(close);
+        box->addLayout(buttons);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(refresh, &QPushButton::clicked, this, &KeeperLimits::read);
+        auto *reload = new QShortcut(QKeySequence(Qt::Key_F5), this, refresh, &QPushButton::click);
+        reload->setAutoRepeat(false);
+        open();
+        rows->setFocus();
+        read();
+    }
+
+private:
+    void read()
+    {
+        refresh->setEnabled(false);
+        status->setText(rows->topLevelItemCount() ? "Refreshing · Showing the previous sample…" : "Checking keeper limits…");
+        fetch(this, {"health", "--limits", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+              [this](const QJsonObject &data) {
+            refresh->setEnabled(true);
+            if (!showSample(data)) {
+                rows->clear();
+                counts->clear();
+                const auto refused = data["refused"].toString();
+                status->setText(refused == "unsupported" ? "Keeper limits not reported by these services." :
+                                refused == "stale" ? "Keeper changed. Reopen the desk before checking limits." :
+                                "Keeper limits unavailable. Remaining slots unknown.");
+            }
+            announce(status, status->text());
+        });
+    }
+
+    bool showSample(const QJsonObject &data)
+    {
+        if (data["instance"] != instance || data["revision"].toString().isEmpty()) return false;
+        for (const auto *key : {"tabs", "tasks", "removed", "launching", "temporaryLaunching"})
+            if (data[key].toInt(-1) < 0) return false;
+        QStringList full;
+        int index = 0;
+        const bool initial = !rows->topLevelItemCount();
+        struct Pool { const char *key; const char *title; };
+        for (const auto &pool : {Pool{"panes", "Panes · shared"}, Pool{"spaces", "Spaces · including Home"},
+                                 Pool{"temporary", "Temporary shells"}, Pool{"operations", "Layout operations"},
+                                 Pool{"temporaryOperations", "Temporary operations"}}) {
+            const auto slotsUsed = data[pool.key].toObject();
+            const int used = slotsUsed["used"].toInt(-1), limit = slotsUsed["limit"].toInt(-1);
+            if (used < 0 || limit <= 0 || used > limit) return false;
+            auto *row = initial ? new QTreeWidgetItem(rows, {pool.title}) : rows->topLevelItem(index);
+            row->setText(1, QString::number(used));
+            row->setText(2, QString::number(limit));
+            row->setText(3, used == limit ? "Full" : QString::number(limit - used));
+            if (used == limit) full << pool.title;
+            ++index;
+        }
+        if (initial) rows->setCurrentItem(rows->topLevelItem(0));
+        counts->setText(QString("Tabs: %1 · Task records: %2 (including %3 removed)\nPending launches · Layout: %4 · Temporary: %5")
+                        .arg(data["tabs"].toInt()).arg(data["tasks"].toInt()).arg(data["removed"].toInt())
+                        .arg(data["launching"].toInt()).arg(data["temporaryLaunching"].toInt()));
+        status->setText("Layout revision " + data["revision"].toString() + " · " +
+                        (full.isEmpty() ? QString("No sampled pool is full") : "Full: " + full.join(", ")));
+        return true;
+    }
+
+    const QJsonObject instance;
+    QLabel *status = new QLabel, *counts = new QLabel;
+    QTreeWidget *rows = new QTreeWidget;
+    QPushButton *refresh = new QPushButton("Refresh");
+};
+
 class Health final : public QDialog {
 public:
     Health(QWidget *parent, const QJsonObject &instance) : QDialog(parent), instance(instance)
@@ -525,7 +633,16 @@ public:
         impact->setAutoDefault(false);
         impact->setAccessibleDescription("Inspect unfinished work across all spaces and temporary shells. Does not restart any service.");
         activation.bind(impact, [this] { showRestartImpact(this, this->instance); });
-        stack->addWidget(impact, 0, Qt::AlignLeft);
+        auto *keeperLimits = new QPushButton("Keeper limits…");
+        keeperLimits->setObjectName("healthLimits");
+        keeperLimits->setAutoDefault(false);
+        keeperLimits->setAccessibleDescription("Inspect pane, space, temporary shell and operation slots without reserving one.");
+        activation.bind(keeperLimits, [this] { new KeeperLimits(this, this->instance); });
+        auto *checks = new QHBoxLayout;
+        checks->addWidget(impact);
+        checks->addWidget(keeperLimits);
+        checks->addStretch();
+        stack->addLayout(checks);
         coverage->setObjectName("healthCoverage");
         coverage->setWordWrap(true);
         stack->addWidget(coverage);

@@ -49,7 +49,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(old['instance'], original)
         self.assertEqual((old['node'], old['keeper']), (None, None))
         old_gaps = {gap['capability'] for gap in old['negotiation']['missing']}
-        self.assertTrue({'host.components', 'host.power', 'storage.capacity'} <= old_gaps)
+        self.assertTrue({'host.components', 'host.power', 'storage.capacity', 'host.capacity'} <= old_gaps)
+        self.assertEqual(json.loads(self.cli('health', '--limits', failure='Unsupported')), {'refused': 'unsupported'})
         self.cli('receipt', runtime.OP, '--instance', original['boot'], original['keeper'], failure='Unsupported')
         self.cli('recovery-find', 'pane:' + pane, '--instance', original['boot'], original['keeper'], failure='Unsupported')
         self.cli('terminal', pane, 'reset', failure='unavailable on this host')
@@ -190,6 +191,8 @@ class Upgrade(runtime.LocalDesk):
         report = json.loads(self.cli('health', '--redacted'))
         self.assertEqual(report['programs'], 1)
         self.assertIn('host.components', names)
+        self.assertNotIn('host.capacity', names)
+        self.assertEqual(json.loads(self.cli('health', '--limits', failure='Unsupported')), {'refused': 'unsupported'})
         mixed = json.loads(self.cli('health', '--components'))
         self.assertEqual(mixed['instance'], original)
         self.assertEqual(mixed['node']['version'], report['nodeVersion'])

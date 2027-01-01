@@ -217,8 +217,42 @@ impl State {
         Ok(())
     }
 
+    fn charged_operations(&self) -> usize {
+        self.operations.len() + self.decisions.len() + self.editing.len()
+    }
+    fn charged_panes(&self) -> usize {
+        self.jobs.len() + self.launching.len() + self.temporary.panes().len()
+    }
+    pub(super) fn usage(&self) -> KeeperCapacity {
+        KeeperCapacity {
+            instance: self.layout.instance,
+            revision: self.layout.revision,
+            spaces: SlotUsage {
+                used: 1 + self.layout.spaces.len(),
+                limit: gentrix_core::layout::MAX_SPACES,
+            },
+            tabs: self.layout.tabs.len(),
+            tasks: self.jobs.len(),
+            removed: self.layout.closed.len(),
+            launching: self.launching.len(),
+            panes: SlotUsage {
+                used: self.charged_panes(),
+                limit: MAX_PANES,
+            },
+            temporary: SlotUsage {
+                used: self.temporary.panes().len(),
+                limit: MAX_TEMPORARIES,
+            },
+            temporary_launching: self.temporary.launching(),
+            operations: SlotUsage {
+                used: self.charged_operations(),
+                limit: MAX_OPERATIONS,
+            },
+            temporary_operations: self.temporary.receipts(),
+        }
+    }
     fn capacity(&self) -> Result<(), Refusal> {
-        if self.operations.len() + self.decisions.len() + self.editing.len() >= MAX_OPERATIONS {
+        if self.charged_operations() >= MAX_OPERATIONS {
             return Err(Refusal::Exhausted);
         }
         Ok(())
@@ -232,7 +266,7 @@ impl State {
     }
     // Both kinds of launch claim a pane under the same desk lock, before exec.
     pub fn check_pane(&self, pane: PaneId) -> Result<(), Refusal> {
-        if self.jobs.len() + self.launching.len() + self.temporary.panes().len() >= MAX_PANES {
+        if self.charged_panes() >= MAX_PANES {
             return Err(Refusal::Exhausted);
         }
         if self.jobs.contains_key(&pane)
@@ -941,6 +975,47 @@ mod tests {
     }
 
     #[test]
+    fn in_flight_launch_claims_a_pane_but_failed_exec_only_keeps_the_receipt() {
+        let mut state = State::new(instance(), SpaceId::new(1).unwrap());
+        for n in 1..=MAX_PANES as u128 {
+            state
+                .reserve(
+                    OperationId::new(n).unwrap(),
+                    [0; 32],
+                    (TabId::new(n).unwrap(), PaneId::new(n).unwrap()),
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap();
+        }
+        let full = state.usage();
+        assert_eq!(full.panes.used, full.panes.limit);
+        assert_eq!(full.launching, full.panes.used);
+        assert_eq!((full.tabs, full.tasks), (0, 0));
+        let next = PaneId::new(MAX_PANES as u128 + 1).unwrap();
+        assert_eq!(state.check_pane(next), Err(Refusal::Exhausted));
+        let first = OperationId::new(1).unwrap();
+        state
+            .operations
+            .get_mut(&first)
+            .unwrap()
+            .dispatch()
+            .unwrap();
+        state.release(TabId::new(1).unwrap());
+        state
+            .operations
+            .get_mut(&first)
+            .unwrap()
+            .finish(None)
+            .unwrap();
+        let released = state.usage();
+        assert_eq!(released.panes.used + 1, full.panes.used);
+        assert_eq!(released.operations, full.operations);
+        assert_eq!(state.check_pane(next), Ok(()));
+    }
+
+    #[test]
     fn transfer_fences_pending_source_existing_and_fresh_destinations() {
         let (keeper, _, mut request, beside) = pane_move();
         let before = keeper.observe(None).unwrap();
@@ -1198,6 +1273,12 @@ mod tests {
                 Err(Refusal::Stale)
             ));
         }
+        let used = keeper.state.lock().unwrap().usage();
+        assert_eq!(used.operations.used, used.operations.limit);
+        assert_eq!(
+            (used.tabs, used.tasks, used.panes.used, used.launching),
+            (2, 3, 3, 0)
+        );
         stale.operation = OperationId::new(MAX_OPERATIONS as u128 + 1).unwrap();
         assert!(matches!(
             keeper.park_group(Action::ParkTabs(stale)),

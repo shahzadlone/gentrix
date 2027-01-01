@@ -158,6 +158,12 @@ const HOST: &[Route] = &[
         "Connected components only. Older services may omit their own version. No disk or job inspection.",
     ),
     Route(
+        "host.capacity",
+        "health",
+        "--limits",
+        "Keeper slots including pending launches. Not a reservation, process ceiling or journal check.",
+    ),
+    Route(
         "storage.stage",
         "storage",
         "--explain",
@@ -460,7 +466,12 @@ pub(super) fn example(method: &str, info: &Description, context: &Scope) -> Opti
                 id: *operation,
             }
         }
-        Scope::Task(_) if matches!(method, "build.gate" | "host.power" | "host.components") => {
+        Scope::Task(_)
+            if matches!(
+                method,
+                "build.gate" | "host.power" | "host.components" | "host.capacity"
+            ) =>
+        {
             return None;
         }
         Scope::Task(s) if method == EVENTS.0 => {
