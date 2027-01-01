@@ -21,6 +21,7 @@ void showOperation(QWidget *parent, const QJsonObject &instance, const Ticket &t
 void showGents(QWidget *parent, const QJsonObject &instance, const QJsonObject &verified = {}, bool writable = false,
                const Ticket *origin = nullptr, const LinkedPreview &preview = {}, const ReviewLog &record = {});
 void inspectPinnedSession(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview);
+void showSessionTasks(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview);
 void chooseGentsForMap(QDialog *parent, const QJsonObject &instance, const QString &entry,
                        std::function<void(const QJsonObject &)> selected);
 bool showGentsBookmark(QWidget *parent, const QJsonObject &instance, const QJsonObject &entry,
@@ -38,7 +39,7 @@ struct QuestionCounts {
 };
 void checkTaskQuestions(QObject *owner, const QJsonObject &instance, const QString &revision,
                         std::function<void(QuestionCounts)> done);
-void showCountedQuestions(QDialog *parent, const QJsonObject &instance, const LinkedPreview &preview,
+void showCountedQuestions(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview,
                           const QString &source, const QSet<QString> &keys);
 
 // 1-based, like the command names. Zero means this isn't a position.

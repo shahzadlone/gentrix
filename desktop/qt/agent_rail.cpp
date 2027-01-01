@@ -8,6 +8,7 @@
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QMenu>
 #include <QPainter>
 #include <QPointer>
 #include <QTextDocument>
@@ -248,15 +249,18 @@ AgentRail::AgentRail(QWidget *parent, RailList *spaces) : QWidget(parent), space
     }
     pins->setObjectName("agentPins");
     pins->setAccessibleName("Pinned Gents sessions in this window");
-    pins->setAccessibleDescription("Arrows preview. Enter checks the exact session. Escape returns to the desk. Pins are not running status.");
+    pins->setAccessibleDescription("Arrows preview. Enter checks the session. Space opens actions including local saved tasks. Escape returns to the desk. Pins are not running status.");
     pins->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     pins->setTextElideMode(Qt::ElideMiddle);
     pins->setUniformItemSizes(true);
     deskStyle(pins, "QListWidget { border: none; outline: 0; } QListWidget::item { padding: 6px 3px; }"
                     "QListWidget::item:focus { border: 1px solid palette(link); }");
     connect(pins, &QListWidget::itemActivated, this, [this](QListWidgetItem *row) {
-        if (inspect) inspect(row->data(Qt::UserRole).toJsonObject());
+        if (open) open(row->data(Qt::UserRole).toJsonObject(), Open::Inspect);
     });
+    pins->actions = [this](QListWidgetItem *row, QPoint point) { showMenu(row->data(Qt::UserRole).toJsonObject(), point); };
+    connect(pins, &QListWidget::currentItemChanged, this, &AgentRail::cancelMenu);
+    connect(pins->verticalScrollBar(), &QScrollBar::valueChanged, this, &AgentRail::cancelMenu);
     pins->leave = [this] { if (leave) leave(); };
     for (auto *button : {spaceHeading, agentHeading}) connect(button, &QToolButton::toggled, this, &AgentRail::arrange);
     connect(balance, &QSlider::valueChanged, this, &AgentRail::arrange);
@@ -271,6 +275,54 @@ int AgentRail::index(const QJsonObject &scope) const
 }
 
 bool AgentRail::contains(const QJsonObject &scope) const { return index(scope) >= 0; }
+
+void AgentRail::cancelMenu()
+{
+    if (offer) {
+        auto *menu = offer.data();
+        offer.clear();
+        menu->close();
+    }
+}
+
+void AgentRail::showMenu(const QJsonObject &scope, const QPoint &point)
+{
+    if (QApplication::activeModalWidget() || QApplication::activePopupWidget() || !window()->isActiveWindow()) return;
+    auto *menu = new QMenu(pins);
+    menu->setObjectName("agentActions");
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    offer = menu;
+    const auto label = visibleMessage(scope["sessionId"].toString());
+    // Some menu styles draw a section as a bare separator.
+    const auto tag = " · " + sessionKey(scope).left(8);
+    menu->setAccessibleName(label + tag);
+    menu->addAction(menu->fontMetrics().elidedText(label, Qt::ElideMiddle, 230) + tag)->setEnabled(false);
+    menu->addSeparator();
+    // Current selection alone cannot fence change-away-and-back or an
+    // unpin/re-pin. A new projection revokes the offer before reordering.
+    const auto take = [this, menu, scope] {
+        if (offer != menu) return false;
+        offer.clear();
+        const auto *row = pins->currentItem();
+        return row && !row->isHidden() && row->data(Qt::UserRole).toJsonObject() == scope &&
+               pins->isVisible() && window()->isActiveWindow() && !QApplication::activeModalWidget();
+    };
+    const auto action = [this, menu, scope, take](const QString &title, Open mode) {
+        menu->addAction(title, this, [this, scope, take, mode] {
+            if (take() && open) open(scope, mode);
+        });
+    };
+    action("Saved tasks…", Open::Tasks);
+    if (const auto active = questions(scope).size()) action(QString("Needs you · %1…").arg(active), Open::Questions);
+    action("Inspect session…", Open::Inspect);
+    menu->addSeparator();
+    menu->addAction("Unpin session", this, [this, scope, take] {
+        if (!take()) return;
+        toggle(scope, {});
+        if (!pins->isVisible() && leave) leave();
+    });
+    menu->popup(point);
+}
 
 bool AgentRail::toggle(const QJsonObject &scope, const QString &description)
 {
@@ -327,6 +379,7 @@ void AgentRail::observe(const QHash<QString, SessionQuestions> &matches, bool ve
 
 void AgentRail::filter()
 {
+    cancelMenu();
     pins->revoke();
     const auto place = TreePlace::capture(pins);
     const bool limited = known && needs->isChecked();
@@ -373,6 +426,7 @@ void AgentRail::filter()
 void AgentRail::arrange()
 {
     const bool top = spaceHeading->isChecked(), bottom = pins->count() && agentHeading->isChecked();
+    if (!bottom) cancelMenu();
     for (auto *button : {spaceHeading, agentHeading}) {
         button->setArrowType(button->isChecked() ? Qt::DownArrow : isRightToLeft() ? Qt::LeftArrow : Qt::RightArrow);
         button->setAccessibleDescription(button->isChecked() ? "Expanded. Activate to fold." : "Folded. Activate to expand.");

@@ -2,6 +2,7 @@
 #include "workspace.h"
 #include "activity.h"
 #include "agent_rail.h"
+#include "visible_message.h"
 #include "announce.h"
 #include "arrange.h"
 #include "desk.h"
@@ -2187,12 +2188,19 @@ public:
             QListWidget::item:selected { background: palette(alternate-base); color: palette(link); }
             QListWidget::item:focus { border: 1px solid palette(link); }
         )");
-        sections->inspect = [this](const QJsonObject &scope) {
+        sections->open = [this](const QJsonObject &scope, AgentRail::Open action) {
             if (busy || !ready || interacting()) return;
-            const auto layout = snapshot["layout"].toObject();
+            const auto layout = snapshot["layout"].toObject(), owner = layout["instance"].toObject();
             const auto ticket = active() ? locate(layout, active()->current) : Ticket{};
-            inspectPinnedSession(this->pages->window(), layout["instance"].toObject(), scope,
-                linkedPreview([this, ticket, space = currentSpace] { return currentTarget(space, ticket); }));
+            const auto preview = linkedPreview([this, ticket, space = currentSpace] { return currentTarget(space, ticket); });
+            auto *desk = this->pages->window();
+            switch (action) {
+            case AgentRail::Open::Inspect: return inspectPinnedSession(desk, owner, scope, preview);
+            case AgentRail::Open::Tasks: return showSessionTasks(desk, owner, scope, preview);
+            case AgentRail::Open::Questions:
+                return showCountedQuestions(desk, owner, preview, "pinned session " + visibleMessage(scope["sessionId"].toString()),
+                                            sections->questions(scope));
+            }
         };
         sections->leave = [this] {
             if (auto *page = active()) page->setFocus();

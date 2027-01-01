@@ -773,6 +773,8 @@ Open **Search → Actions → Gents sessions**. Nothing contacts Gents until you
 
 After inspection, **Pin session** adds that Gents destination under **Agents** below Spaces, just in this window. The short code distinguishes identical names. Hover for the full identity. Click or press Enter to check the exact route again, without listing sessions or following a replacement. A pin isn’t proof the agent is running. **Unpin session** works even when the original is unavailable. Escape from the pin list returns to the desk.
 
+Right-click a pin or focus it and press **Space**. **Saved tasks…** and **Unpin session** work without contacting Gents. **Needs you…** rechecks only the counted questions when available. **Inspect session…** checks the session itself. If the list or filter changes under the menu, choose again.
+
 Fold **Spaces** and **Agents** separately. Drag their divider or focus it and use Up or Down to move five percentage points. Escape cancels a drag. Home or double-click restores equal shares. Folding and reopening keeps your chosen balance and does not change your active space.
 
 Use the branch and tray buttons below **Agents** to switch views in this window. **Nested sub-agents** keeps pin order. The current Gents rc8 adapter does not report parent sessions, so every pin is a root. **Inbox** puts sessions with active questions first, oldest question first, then the other pins in their original order. **No match** means no active question matched this pin in the last check, not that an agent is idle. Switching views keeps the filter and never starts a check.

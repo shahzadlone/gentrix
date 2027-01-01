@@ -1,9 +1,11 @@
 #pragma once
 
 #include "question_delivery.h"
+#include <QPointer>
 #include <QWidget>
 #include <functional>
 
+class QMenu;
 class QSlider;
 class QToolButton;
 class QVBoxLayout;
@@ -21,7 +23,8 @@ public:
     QString view() const;
     void setView(const QString &name);
     QSet<QString> questions(const QJsonObject &scope) const;
-    std::function<void(const QJsonObject &)> inspect;
+    enum class Open { Inspect, Tasks, Questions };
+    std::function<void(const QJsonObject &, Open)> open;
     std::function<void()> leave;
 
 signals:
@@ -29,6 +32,9 @@ signals:
     void updated();
 
 private:
+    void cancelMenu();
+    void showMenu(const QJsonObject &scope, const QPoint &point);
+    QPointer<QMenu> offer;
     void arrange();
     void filter();
     int index(const QJsonObject &scope) const;

@@ -4,6 +4,7 @@
 #include "lifecycle.h"
 #include "scene.h"
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QMouseEvent>
 #include <QSignalBlocker>
 #include <functional>
@@ -47,6 +48,7 @@ public:
     void revoke() { pending = QPersistentModelIndex(); leaving = false; }
     std::function<void()> changedDuringVisit;
     std::function<void()> leave;
+    std::function<void(QListWidgetItem *, QPoint)> actions;
 
     void reflect(QListWidgetItem *item)
     {
@@ -115,6 +117,19 @@ private:
         return QListWidget::viewportEvent(event);
     }
 
+    void contextMenuEvent(QContextMenuEvent *event) override
+    {
+        if (!actions) return QListWidget::contextMenuEvent(event);
+        revoke();
+        if (composing) return;
+        const bool keyboard = event->reason() == QContextMenuEvent::Keyboard;
+        if (keyboard && revealFocusedRow(this)) return;
+        auto *row = keyboard ? currentItem() : itemAt(event->pos());
+        if (!row || row->isHidden()) return;
+        setCurrentItem(row, QItemSelectionModel::NoUpdate);
+        actions(row, keyboard ? viewport()->mapToGlobal(visualItemRect(row).center()) : event->globalPos());
+    }
+
     void mousePressEvent(QMouseEvent *event) override
     {
         pending = QPersistentModelIndex();
@@ -156,6 +171,9 @@ private:
         const bool plain = !composing && !(event->modifiers() & ~Qt::KeypadModifier) && !layoutCommit(*event);
         if (!event->isAutoRepeat()) revoke();
         switch (event->key()) {
+        case Qt::Key_Space:
+            if (!actions) return QListWidget::keyPressEvent(event);
+            [[fallthrough]];
         case Qt::Key_Return:
         case Qt::Key_Enter:
         case Qt::Key_Escape:
@@ -189,7 +207,8 @@ private:
 
     void keyReleaseEvent(QKeyEvent *event) override
     {
-        if (event->key() != Qt::Key_Return && event->key() != Qt::Key_Enter && event->key() != Qt::Key_Escape)
+        const bool menu = event->key() == Qt::Key_Space && bool(actions);
+        if (!menu && event->key() != Qt::Key_Return && event->key() != Qt::Key_Enter && event->key() != Qt::Key_Escape)
             return QListWidget::keyReleaseEvent(event);
         if (event->isAutoRepeat() || pointer) return;
         const auto target = std::exchange(pending, QPersistentModelIndex());
@@ -200,7 +219,9 @@ private:
         if (!target.isValid() || isRowHidden(target.row())) return;
         if (changed) return changedDuringVisit();
         if (event->key() == Qt::Key_Escape) restore();
-        if (target == currentIndex()) emit itemActivated(currentItem());
+        if (target != currentIndex()) return;
+        if (menu) return actions(currentItem(), viewport()->mapToGlobal(visualRect(target).center()));
+        emit itemActivated(currentItem());
     }
 
     DeskScene *scene;

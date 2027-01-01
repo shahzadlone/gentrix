@@ -1384,7 +1384,7 @@ QTreeWidgetItem *questionRow(GentsRows *rows, const QJsonObject &entry, bool inb
 
 class SavedTasks final : public QDialog {
 public:
-    SavedTasks(QDialog *parent, const LinkedPreview &preview) : QDialog(parent)
+    SavedTasks(QWidget *parent, const LinkedPreview &preview) : QDialog(parent)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("gentsOrigin");
@@ -2108,7 +2108,7 @@ public:
             savedTasks->setToolTip("Find local task references for this exact session, including earlier keepers. No Gents read.");
             savedTasks->setAutoDefault(false);
             actions->insertWidget(3, savedTasks);
-            choice.bind(savedTasks, hint, [this, preview] { (new SavedTasks(this, preview))->session(scope, instance); });
+            choice.bind(savedTasks, hint, [this, preview] { showSessionTasks(this, instance, scope, preview); });
         }
         actions->insertStretch(actions->count() - 1);
         if (selected) {
@@ -2469,7 +2469,12 @@ void checkTaskQuestions(QObject *owner, const QJsonObject &instance, const QStri
     });
 }
 
-void showCountedQuestions(QDialog *parent, const QJsonObject &instance, const LinkedPreview &preview,
+void showSessionTasks(QWidget *parent, const QJsonObject &instance, const QJsonObject &scope, const LinkedPreview &preview)
+{
+    (new SavedTasks(parent, preview))->session(scope, instance);
+}
+
+void showCountedQuestions(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview,
                           const QString &source, const QSet<QString> &keys)
 {
     if (!keys.isEmpty()) new Questions(parent, instance, {}, preview, InboxSelection::None, source, keys);
