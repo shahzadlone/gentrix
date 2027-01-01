@@ -413,6 +413,7 @@ fn node_only(name: &str) -> bool {
             | "storage.stage"
             | "files.create"
             | "project.relocate"
+            | "gents.adapter"
             | "gents.runtime"
             | "gents.read"
             | "gents.link"
@@ -437,6 +438,7 @@ fn node_only(name: &str) -> bool {
 fn method(action: &Action) -> &'static str {
     match action {
         Action::Describe {} => "describe",
+        Action::GentsAdapter {} => "gents.adapter",
         Action::GentsRuntime {} => "gents.runtime",
         Action::GentsList {} | Action::GentsShow(_) => "gents.read",
         Action::GentsLink { .. } | Action::GentsLinked { .. } => "gents.link",

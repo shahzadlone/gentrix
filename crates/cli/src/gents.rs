@@ -131,6 +131,12 @@ pub(super) fn read(client: &mut Client, args: &[String], pinned: bool) -> io::Re
     let mut expected = None;
     let mut pin = Vec::new();
     let action = match (verb, args) {
+        ("adapter", []) => {
+            if !client.supports("gents.adapter") {
+                return print_outcome(Outcome::Refused(Refusal::Unsupported));
+            }
+            Action::GentsAdapter {}
+        }
         ("runtime", []) => {
             if !client.supports("gents.runtime") {
                 return print_outcome(Outcome::Refused(Refusal::Unsupported));
@@ -182,6 +188,16 @@ pub(super) fn read(client: &mut Client, args: &[String], pinned: bool) -> io::Re
         _ => return Err(invalid()),
     };
     match client.request(action)? {
+        Outcome::GentsAdapter(adapter) if verb == "adapter" => {
+            let negotiated: Vec<_> = gentrix_local::METHODS
+                .iter()
+                .copied()
+                .filter(|name| name.starts_with("gents.") && client.supports(name))
+                .collect();
+            print_private(
+                &serde_json::json!({"instance":client.instance(), "adapter":adapter, "negotiated":negotiated}),
+            )
+        }
         Outcome::GentsRuntime(status) if verb == "runtime" => print_private(&status),
         Outcome::GentsInbox(page) if verb == "inbox" => print_private(&page),
         Outcome::GentsQuestions(page)

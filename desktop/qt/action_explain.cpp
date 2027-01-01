@@ -67,9 +67,9 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 "Close the view. No answers, approvals or dismissals. Snoozes affect only this device.", "gents.inbox"};
     if (id == "gents.read")
         return {"Configured local Gents client · No session chosen",
-                {"gents.runtime", "gents.read", "gents.updates", "gents.queue", "gents.questions", "gents.inbox"},
-                "None. Opening makes no provider read. Check runtime reads readiness without sessions. Read sessions lists metadata. Inspect exact session before opening its history, queue or questions. Question Inbox spans sessions.",
-                "Close the view. Read marks are explicit and local. Opening does not send messages or change the queue.", "gents.read"};
+                {"gents.adapter", "gents.runtime", "gents.read", "gents.updates", "gents.queue", "gents.questions", "gents.inbox"},
+                "None. Check adapter inspects local files without running Gents. Check runtime reads readiness without sessions. Read sessions lists metadata. Inspect exact session before opening its history, queue or questions. Question Inbox spans sessions.",
+                "Close the view. Read marks are explicit and local. Opening does not send messages or change the queue.", "gents.adapter"};
     if (id == "files.open" || id == "review.open") {
         const auto target = !scope.inspectorPin.isEmpty() ? "Pinned project " + scope.inspectorPin :
             pane + (scope.project.isEmpty() ? QString(" · No saved project") : " · Project " + scope.project);

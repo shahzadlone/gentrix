@@ -9,7 +9,7 @@ use std::{
     fs::{self, File, Metadata, OpenOptions},
     io::{self, Read},
     os::{
-        fd::{AsFd, FromRawFd},
+        fd::{AsFd, AsRawFd, FromRawFd},
         unix::{
             fs::{MetadataExt, OpenOptionsExt},
             process::CommandExt,
@@ -103,6 +103,42 @@ impl<'a> Reader<'a> {
             root: (meta.dev(), meta.ino()),
             deadline,
             installation,
+        })
+    }
+
+    pub(super) fn adapter(self) -> Result<gentrix_protocol::GentsAdapter, GentsIssue> {
+        // Probe the descriptor whose build we actually verified. A mode-bit
+        // check would miss noexec mounts; an unavailable probe isn't denial.
+        // SAFETY: the open descriptor and empty C string live through the call.
+        let access = unsafe {
+            libc::syscall(
+                libc::SYS_faccessat2,
+                self.cli.as_raw_fd(),
+                c"".as_ptr(),
+                libc::X_OK,
+                libc::AT_EMPTY_PATH | libc::AT_EACCESS,
+            )
+        };
+        let execute_access = if access == 0 {
+            Some(true)
+        } else {
+            match io::Error::last_os_error().raw_os_error() {
+                Some(libc::EACCES) => Some(false),
+                _ => None,
+            }
+        };
+        let executable = fs::read_link(gentrix_local::project::descriptor(&self.cli))
+            .ok()
+            .and_then(|p| p.into_os_string().into_string().ok());
+        self.recheck()?;
+        Ok(gentrix_protocol::GentsAdapter {
+            build: "Gents 1.0.0-rc8 · Linux x86-64".into(),
+            sha256: CLI_SHA.into(),
+            installation: self.installation,
+            executable,
+            execute_access,
+            queue_edits_enabled: super::reorder::enabled(),
+            observed_unix_ms: super::activity::observed_now()?,
         })
     }
 

@@ -128,6 +128,7 @@ class Events(LocalDesk):
         self.assertFalse(methods['gents.queue']['blocked'])
         self.assertFalse(methods['gents.updates']['blocked'])
         self.assertFalse(methods['gents.request_check']['blocked'])
+        self.assertFalse(methods['gents.adapter']['blocked'])
         self.assertFalse(methods['gents.runtime']['blocked'])
         self.assertFalse(methods['gents.inbox']['blocked'])
         self.assertFalse(methods['gents.questions']['blocked'])
@@ -198,7 +199,7 @@ class Events(LocalDesk):
                 self.assertEqual(tuple(command[-3:]), guard)
                 self.cli(*command[:-1], '7'*32, failure='Stale')
             if command[0] == 'gents':
-                verbs = {'gents.runtime': 'runtime', 'gents.read': 'list', 'gents.inbox': 'inbox'}
+                verbs = {'gents.adapter': 'adapter', 'gents.runtime': 'runtime', 'gents.read': 'list', 'gents.inbox': 'inbox'}
                 self.assertEqual(command[1:], [verbs[name], *guard])
                 self.assertEqual(json.loads(self.cli(*command, failure='NotConfigured')), {'refused': 'not_configured'})
                 continue
@@ -228,7 +229,7 @@ class Events(LocalDesk):
         storage = shlex.split(blocked['examples']['storage.stage']['command'])
         self.assertEqual(storage, ['gentrix', 'storage', '--explain', *guard])
         self.assertEqual(json.loads(self.cli(*storage[1:])), {'storage': {'fault': 'access', 'stage': 'request'}})
-        for name in ('gents.runtime', 'gents.read', 'gents.inbox'):
+        for name in ('gents.adapter', 'gents.runtime', 'gents.read', 'gents.inbox'):
             self.assertEqual(blocked['examples'][name], desk['examples'][name])
         self.assertNotIn('gents.origin', blocked['examples'])
         self.assertTrue({'layout.folder', 'gents.link'}.isdisjoint(blocked['examples']))
@@ -1349,6 +1350,11 @@ assert os.read(0, 1) == b'q'
         self.assertEqual(self.events()['snapshot']['programs'], [])
 
     def test_gents_reads_require_a_negotiated_installed_client(self):
+        with self.assertRaises(EOFError):
+            self.connect(['gents.runtime'])(gents_adapter={})
+        with self.assertRaises(EOFError):
+            self.connect(['gents.adapter'])(gents_runtime={})
+        self.assertEqual(self.connect(['gents.adapter'])(gents_adapter={}), {'refused': 'denied'})
         with self.assertRaises(EOFError):
             self.connect(['gents.read'])(gents_runtime={})
         with self.assertRaises(EOFError):

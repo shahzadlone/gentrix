@@ -157,6 +157,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix health [--redacted] [--instance BOOT KEEPER]  (read-only; never starts services)\n\
   gentrix diagnostics investigate [--file FILE]  (offline; redacted JSON from stdin or one private copy; local checks and separate issue drafts)\n\
   gentrix diagnostics review DIRECTORY | diagnostics save DIRECTORY REVIEW  (offline; reviewed redacted JSON on stdin)\n\
+  gentrix gents adapter [--instance BOOT KEEPER]  (private binary path, installation and controls; does not run Gents)\n\
   gentrix gents runtime [--instance BOOT KEEPER]  (local rc8 readiness only; no session list)\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix gents link-review task:ID --target JSON --instance BOOT KEEPER  (exact Gents request key on stdin)\n\

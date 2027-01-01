@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import select
 import shlex
+import shutil
 import signal
 import socket
 import subprocess as sp
@@ -98,11 +99,14 @@ class Gents(runtime.LocalDesk):
         owner = self.status(pane)['target']['instance']
         guard = ['--instance', owner['boot'], owner['keeper']]
         probe = ['gents', 'runtime', *guard]
+        adapter = ['gents', 'adapter', *guard]
         self.configure(self.install)
+        self.cli(*adapter, failure='UnsupportedBuild')
         self.cli(*probe, failure='UnsupportedBuild')
         self.cli('gents', 'list', failure='UnsupportedBuild')
         self.configure(CLI)
         self.runtime.chmod(0o755)
+        self.cli(*adapter, failure='HomeUnavailable')
         self.cli(*probe, failure='HomeUnavailable')
         self.cli('gents', 'list', failure='HomeUnavailable')
         self.runtime.chmod(0o700)
@@ -122,7 +126,23 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(pin['requesterDid'], original['requester_did'])
         self.assertEqual(pin['createdAt'], original['created_at'])
         self.assertEqual(pin['installation'], listing['installation'])
-        command = json.loads(self.cli('describe', '--examples', *guard))['examples']['gents.runtime']['command']
+        self.cli(*adapter[:-1], '7' * 32, failure='Stale')
+        description = json.loads(self.cli('describe', '--examples', *guard))
+        self.assertEqual(shlex.split(description['examples']['gents.adapter']['command']), ['gentrix', *adapter])
+        result = json.loads(self.cli(*adapter))
+        self.assertEqual(result['instance'], owner)
+        self.assertEqual(set(result['negotiated']), {m['capability'] for m in description['description']['methods']
+                                                   if m['capability'].startswith('gents.')})
+        verified = result['adapter']
+        self.assertEqual(verified['installation'], pin['installation'])
+        self.assertEqual(verified['executable'], str(Path(CLI).resolve()))
+        self.assertEqual(verified['sha256'], 'edc72d85f5a1bb1923fc0eca09077a1d9fd92b491e5e42ecb445546c0d882f72')
+        self.assertTrue(verified['executeAccess'])
+        self.assertFalse(verified['queueEditsEnabled'])
+        self.assertGreater(int(verified['observedUnixMs']), 0)
+        for private in (str(self.runtime), pin['nodeDid'], pin['requesterDid'], 'private-message'):
+            self.assertNotIn(private, str(result))
+        command = description['examples']['gents.runtime']['command']
         self.assertEqual(shlex.split(command), ['gentrix', *probe])
         self.cli(*probe[:-1], '7' * 32, failure='Stale')
         start = time.time_ns() // 1_000_000
@@ -209,6 +229,10 @@ class Gents(runtime.LocalDesk):
         runtime.stop(self.server)
         cold('offline')
         owner = json.loads(self.cli('tabs'))['layout']['instance']
+        self.cli(*adapter, failure='Stale')
+        offline = json.loads(self.cli('gents', 'adapter', '--instance', owner['boot'], owner['keeper']))
+        self.assertEqual(offline['adapter']['installation'], pin['installation'])
+        self.assertNotIn('readiness', offline['adapter'])
         serial = json.loads(self.cli('desk'))['interrupted']['serial']
         card = json.loads(self.cli('recovery-evidence', 'task:' + location['task'], serial, '--target', json.dumps(location['target']),
                                    '--instance', owner['boot'], owner['keeper']))
@@ -1714,6 +1738,7 @@ class Gents(runtime.LocalDesk):
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
     def test_queue_move_rotation_exact_replay_and_scope_guards(self):
         active, scope, submit = self.busy_session(edits=True)
+        self.assertTrue(json.loads(self.cli('gents', 'adapter', *self.guard))['adapter']['queueEditsEnabled'])
         originals = {submit(word): word for word in ['first', 'second', 'third']}
         def observe():
             return json.loads(self.cli('gents', 'queue', scope, *self.guard))
@@ -1904,6 +1929,24 @@ class Gents(runtime.LocalDesk):
             self.server.send_signal(signal.SIGCONT)
         self.assertEqual(json.loads(self.cli(*args))['sessionCount'], '1')
 
+    def test_adapter_checks_execute_access_without_running_gents_or_contacting_loopback(self):
+        runtime.stop(self.server)
+        self.install.unlink()
+        shutil.copyfile(CLI, self.install)
+        self.install.chmod(0o400)
+        self.configure(self.install)
+        with socket.create_server(('127.0.0.1', 9191)) as listener:
+            sample = json.loads(self.cli('gents', 'adapter'))['adapter']
+            self.assertIs(sample['executeAccess'], False)
+            self.install.chmod(0o500)
+            fresh = json.loads(self.cli('gents', 'adapter'))['adapter']
+            self.assertIs(fresh['executeAccess'], True)
+            self.assertEqual(fresh['installation'], sample['installation'])
+            self.assertEqual(select.select([listener], [], [], 0)[0], [])
+            self.install.unlink()
+            self.install.write_bytes(b'not the published build')
+            self.cli('gents', 'adapter', failure='UnsupportedBuild')
+
     def test_stall_does_not_block_terminal_or_start_more_readers(self):
         self.configure(CLI)
         pane = self.cli('open', '--', '/bin/cat')
@@ -1922,6 +1965,7 @@ class Gents(runtime.LocalDesk):
             # rc8 can time out a suspended server itself. Suspend the exact
             # reader as well to exercise Gentrix's own deadline and reaping.
             fd = self.stopped_reader()
+            self.cli('gents', 'adapter', failure='Busy')
             self.cli('send', pane, data=b'still-responsive\n')
             self.cli('wait-output', pane, '2', '--screen', 'still-responsive')
             waiting = next(c for c in reads if c.stdout != ready[0])

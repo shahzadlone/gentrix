@@ -1074,7 +1074,8 @@ fn main() -> io::Result<()> {
             }
             if matches!(
                 request.action,
-                Action::GentsRuntime {}
+                Action::GentsAdapter {}
+                    | Action::GentsRuntime {}
                     | Action::GentsList {}
                     | Action::GentsShow(_)
                     | Action::GentsRequests { .. }

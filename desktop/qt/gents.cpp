@@ -1939,7 +1939,7 @@ private:
 };
 
 class Work final : public QDialog {
-    enum class Query { Runtime, Sessions, Exact };
+    enum class Query { Adapter, Runtime, Sessions, Exact };
 public:
     Work(QWidget *parent, const QJsonObject &owner, const QJsonObject &verified, bool writable, const Ticket &origin,
          const LinkedPreview &preview, const ReviewLog &record, const QString &entry = {},
@@ -1963,6 +1963,17 @@ public:
         }
         note->setWordWrap(true);
         layout->addWidget(note);
+        auto *checks = new QHBoxLayout;
+        adapter->setObjectName("gentsAdapter");
+        adapter->setToolTip("Check the local binary, private home and supported operations without running Gents.");
+        runtime->setObjectName("gentsRuntime");
+        runtime->setToolTip("Check the configured local runtime without listing sessions or starting an agent.");
+        for (auto *button : {adapter, runtime}) {
+            button->setAutoDefault(false);
+            checks->addWidget(button);
+        }
+        checks->addStretch();
+        layout->addLayout(checks);
         status->setObjectName("gentsStatus");
         status->setWordWrap(true);
         status->setTextFormat(Qt::PlainText);
@@ -1989,8 +2000,6 @@ public:
         details->setTabChangesFocus(true);
         layout->addWidget(details, 1);
         auto *bar = new QHBoxLayout;
-        runtime->setObjectName("gentsRuntime");
-        runtime->setToolTip("Check the configured local runtime without listing sessions or starting an agent.");
         list->setObjectName("gentsList");
         inspect->setObjectName("gentsInspect");
         scopeAction->setObjectName(selected ? "gentsUseForMap" : "gentsCopy");
@@ -2001,7 +2010,7 @@ public:
         questions->setObjectName("gentsOpenQuestions");
         inbox->setObjectName("gentsInboxOpen");
         inbox->setToolTip("Check open agent questions across all local Gents sessions. No question text.");
-        for (auto *button : {runtime, list, inspect, scopeAction, inbox}) {
+        for (auto *button : {list, inspect, scopeAction, inbox}) {
             button->setAutoDefault(false);
             bar->addWidget(button);
         }
@@ -2030,7 +2039,8 @@ public:
         }
         layout->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(runtime, &QPushButton::clicked, this, [this] { read(Query::Runtime); });
+        activation.bind(adapter, [this] { read(Query::Adapter); });
+        activation.bind(runtime, [this] { read(Query::Runtime); });
         connect(list, &QPushButton::clicked, this, [this] { read(Query::Sessions); });
         choice.bind(inspect, hint, [this] { read(Query::Exact); });
         choice.bind(history, hint, [this, writable, origin, record, selected] {
@@ -2112,8 +2122,9 @@ private:
         if (query == Query::Exact)
             args << "show" << "--stdin";
         else
-            args << (query == Query::Runtime ? "runtime" : "list");
+            args << (query == Query::Adapter ? "adapter" : query == Query::Runtime ? "runtime" : "list");
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
+        adapter->setEnabled(false);
         runtime->setEnabled(false);
         list->setEnabled(false);
         inbox->setEnabled(false);
@@ -2121,15 +2132,17 @@ private:
         if (query == Query::Sessions) preview();
         else details->clear();
         if (query != Query::Sessions || !find->isAncestorOf(focusWidget())) rows->setFocus();
-        status->setText(query == Query::Runtime ? "Checking local Gents readiness without reading sessions…" :
+        status->setText(query == Query::Adapter ? "Checking the installed adapter without running Gents…" :
+                        query == Query::Runtime ? "Checking local Gents readiness without reading sessions…" :
                         query == Query::Sessions && rows->topLevelItemCount() ? "Refreshing · Previous session list for reading only." :
                         "Reading local Gents metadata…");
         fetch(this, args, [this, query, at = visit](const QJsonObject &data) {
+            adapter->setEnabled(true);
             runtime->setEnabled(true);
             list->setEnabled(true);
             inbox->setEnabled(true);
             actionsFor(false);
-            if (query == Query::Runtime) return presentRuntime(data, at == visit);
+            if (query == Query::Adapter || query == Query::Runtime) return presentCheck(data, query, at == visit);
             // A → B → A is not the visit that requested this inspection.
             if (query == Query::Exact && at != visit) {
                 status->setText("Selection changed during inspection. Inspect the current session again.");
@@ -2144,14 +2157,19 @@ private:
         }, query == Query::Exact ? QJsonDocument(scope).toJson(QJsonDocument::Compact) : QByteArray{});
     }
 
-    void presentRuntime(const QJsonObject &data, bool sameVisit)
+    void presentCheck(const QJsonObject &data, Query query, bool sameVisit)
     {
-        bool valid;
-        const auto observed = data["observedUnixMs"].toString().toLongLong(&valid);
+        const bool local = query == Query::Adapter;
+        const auto sample = local ? data["adapter"].toObject() : data;
+        const auto observed = sample["observedUnixMs"].toString().toLongLong();
         const auto count = data["runnableAgentCount"];
-        const auto installation = data["installation"].toString(), node = data["nodeDid"].toString();
-        if (!valid || installation.isEmpty() || node.isEmpty() || data["readiness"].toString().isEmpty() ||
-            (!count.isNull() && !count.isDouble())) {
+        const auto installation = sample["installation"].toString(), node = data["nodeDid"].toString();
+        const auto access = sample["executeAccess"];
+        const bool valid = local ? data["instance"] == instance && !sample["build"].toString().isEmpty() &&
+            data["negotiated"].toArray().contains("gents.adapter") && sample["queueEditsEnabled"].isBool() &&
+            (access.isBool() || access.isNull()) : !node.isEmpty() && !data["readiness"].toString().isEmpty() &&
+            (count.isNull() || count.isDouble());
+        if (!valid || installation.isEmpty() || observed <= 0) {
             status->setText((oldSource ? QString(sourceWarning) + " " : stale ? QString(staleWarning) + " " : QString()) + gentsRepair(data["refused"].toString()));
             return;
         }
@@ -2160,14 +2178,30 @@ private:
         const auto listed = first ? first->data(0, Qt::UserRole).toJsonObject() : QJsonObject{};
         // A different source invalidates every route, even if the user moved
         // through the list while the check was running. Only relisting resets it.
-        if (first && (listed["installation"] != installation || listed["nodeDid"] != node)) {
+        if (first && (listed["installation"] != installation || (!local && listed["nodeDid"] != node))) {
             oldSource = true;
             actionsFor(false);
         }
         status->setText(oldSource ? sourceWarning : stale ? staleWarning
+            : local ? "Adapter checked locally · Runtime and sign-in not checked. No sessions read."
             : first ? "Runtime checked · Session list unchanged. Inspect the exact session again."
                     : "Runtime checked · No sessions read. Choose Read sessions to list them.");
         if (!sameVisit) return;
+        if (local) {
+            QStringList methods;
+            for (const auto &value : data["negotiated"].toArray()) methods << value.toString();
+            const auto permission = access.isNull() ? QString("Unknown") : access.toBool() ? QString("Allowed") : QString("Denied");
+            const auto policy = sample["queueEditsEnabled"].toBool() ? QString("Enabled by node policy; requires separate review") : QString("Off");
+            details->setPlainText(sample["build"].toString() + " · " + when +
+                "\nVerified executable: " + visibleMessage(sample["executable"].toString("Path unavailable")) +
+                "\nExecution permission: " + permission + " · Private home verified" +
+                "\nInstallation: " + installation + "\nQueue edits: " + policy +
+                "\n\nNo agent launch, session continuation, message submission or approval through this adapter. "
+                "Use Check runtime for availability, then inspect a session separately."
+                "\n\nNegotiated operations · Not grants or proof of availability\n" + methods.join(" · ") +
+                "\n\nBinary SHA-256: " + sample["sha256"].toString());
+            return;
+        }
         details->setPlainText("Local Gents rc8 · " + when + "\nReadiness: " + data["readiness"].toString() +
             "\nRunnable agents: " + (count.isNull() ? QString("unknown") : QString::number(count.toInteger())) +
             "\nNode: " + node + "\nInstallation: " + installation +
@@ -2244,6 +2278,7 @@ private:
     QLabel *status = new QLabel("No provider read yet.");
     GentsRows *rows = new GentsRows;
     QPlainTextEdit *details = new QPlainTextEdit;
+    QPushButton *adapter = new QPushButton("Check adapter");
     QPushButton *runtime = new QPushButton("Check runtime");
     QPushButton *list = new QPushButton("Read sessions");
     QPushButton *inbox = new QPushButton("Question Inbox…");

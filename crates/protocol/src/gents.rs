@@ -42,6 +42,20 @@ pub struct GentsView {
     pub sessions: Vec<GentsSession>,
 }
 
+/// Node-local prerequisites only. No process was started, and neither an
+/// executable file nor a private home attests that an account is signed in.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsAdapter {
+    pub build: String,
+    pub sha256: String,
+    pub installation: String,
+    pub executable: Option<String>,
+    pub execute_access: Option<bool>,
+    pub queue_edits_enabled: bool,
+    pub observed_unix_ms: Revision,
+}
+
 /// Status from the pinned local runtime, independent of the session inventory.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

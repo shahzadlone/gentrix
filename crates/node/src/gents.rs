@@ -132,7 +132,10 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
             });
         }
         let scope = match &action {
-            Action::GentsRuntime {} | Action::GentsList {} | Action::GentsInbox {} => None,
+            Action::GentsAdapter {}
+            | Action::GentsRuntime {}
+            | Action::GentsList {}
+            | Action::GentsInbox {} => None,
             Action::GentsShow(s) | Action::GentsQueue(s) | Action::GentsQuestions(s) => {
                 Some(s.as_ref())
             }
@@ -161,6 +164,9 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
         };
         let mut cache = READER.try_lock().map_err(|_| Busy)?;
         let reader = Reader::open(client, &mut cache)?;
+        if matches!(action, Action::GentsAdapter {}) {
+            return Ok(Outcome::GentsAdapter(Box::new(reader.adapter()?)));
+        }
         if matches!(action, Action::GentsRuntime {}) {
             let status = runtime_status(&reader)?;
             reader.recheck()?;

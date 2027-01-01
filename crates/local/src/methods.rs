@@ -18,6 +18,7 @@ macro_rules! methods {
 
 methods! {
     "describe" => ("describe [--examples [task:ID --target JSON | space:ID]] [--instance BOOT KEEPER]", "Read negotiated capabilities; grants are separate", "Description", false),
+    "gents.adapter" => ("gents adapter [--instance BOOT KEEPER]", "Verify the pinned Linux x86-64 Gents rc8 binary and private home. Report execution access and queue policy without running Gents or checking sign-in", "GentsAdapter or GentsUnavailable", false),
     "gents.runtime" => ("gents runtime [--instance BOOT KEEPER]", "Check local Gents rc8 runtime identity, readiness and runnable agent count. No session list, pairing or model request", "GentsRuntime or GentsUnavailable", false),
     "gents.read" => ("gents list | gents show (SCOPE_JSON | --stdin) [--instance BOOT KEEPER]", "Ask the configured local rc8 CLI for existing session metadata. No launch, send or approval. Availability requires an explicit read", "Gents or GentsUnavailable", false),
     "gents.link" => ("gents link-review|linked task:ID --target JSON | gents link REVIEW (all require --instance BOOT KEEPER)", "Review one physical request key on stdin, bind the reviewed request on stdin once, or inspect a task’s private history reference. No content, launch, delivery or approval", "Review, GentsLinked, or GentsUnavailable", true),

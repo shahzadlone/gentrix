@@ -8205,12 +8205,14 @@ private slots:
         auto *details = work->findChild<QPlainTextEdit *>("gentsDetails");
         auto *list = work->findChild<QPushButton *>("gentsList");
         auto *probe = work->findChild<QPushButton *>("gentsRuntime");
+        auto *adapter = work->findChild<QPushButton *>("gentsAdapter");
         auto *inspect = work->findChild<QPushButton *>("gentsInspect");
         auto *copy = work->findChild<QPushButton *>("gentsCopy");
         auto *query = work->findChild<QLineEdit *>("gentsSessionFind");
         QVERIFY(copy->isEnabled() && rows->currentItem());
         query->setText("twin");
-        probe->click();
+        adapter->click();
+        QVERIFY(!probe->isEnabled() && !copy->isEnabled());
         auto *client = holdClient(qApp, "gents");
         QVERIFY(client && client->waitForReadyRead(7000));
         rows->setCurrentItem(nullptr);
@@ -8949,6 +8951,26 @@ private slots:
         QVERIFY(rows->topLevelItemCount() == 0 && !inspect->isEnabled() && !copy->isEnabled());
         auto *runtime = work->findChild<QPushButton *>("gentsRuntime");
         QVERIFY(runtime && runtime->isEnabled() && status->text().contains("No provider read"));
+        auto *adapter = work->findChild<QPushButton *>("gentsAdapter");
+        QVERIFY(adapter && adapter->isEnabled());
+        QTest::keyClick(adapter, Qt::Key_Space);
+        QVERIFY(!adapter->isEnabled() && !runtime->isEnabled() && !list->isEnabled() && !inbox->isEnabled());
+        auto *installed = holdClient(qApp, "gents");
+        QVERIFY(installed && installed->arguments().value(1) == "adapter" && installed->arguments().value(2) == "--instance");
+        QTRY_VERIFY_WITH_TIMEOUT(adapter->isEnabled(), 9000);
+        if (panes.size() == 2) {
+            QVERIFY(status->text().contains("Not configured") && details->toPlainText().isEmpty());
+        } else {
+            const auto pin = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+            const auto report = details->toPlainText();
+            QVERIFY2(status->text().contains("Runtime and sign-in not checked"), qPrintable(status->text()));
+            QVERIFY(report.contains(pin["installation"].toString()) && !report.contains(pin["nodeDid"].toString()));
+            QVERIFY(report.contains("Execution permission: Allowed") && report.contains("Queue edits: Off"));
+            QVERIFY(report.contains("gents.request_check") && report.contains("gents.usage"));
+            QVERIFY(!report.contains("Runnable agents:") && !report.contains(pin["requesterDid"].toString()));
+            if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+                QVERIFY(work->grab().save(capture + ".adapter.png", "PNG"));
+        }
         QTest::keyClick(runtime, Qt::Key_Space);
         QVERIFY(!runtime->isEnabled() && !list->isEnabled() && !inbox->isEnabled());
         auto *probe = holdClient(qApp, "gents");
@@ -9774,7 +9796,7 @@ private slots:
             QVERIFY(text.contains(inbox ? "gents.origin · Verify" : "gents.updates · Inspect"));
             if (!inbox) QVERIFY(text.contains("gents.runtime · Check local Gents"));
             QVERIFY(text.contains(inbox ? "gents.question · Read one private" : "gents.queue · Read"));
-            QVERIFY(text.contains("Contacts the configured local Gents runtime"));
+            QVERIFY(text.contains(inbox ? "Contacts the configured local Gents runtime" : "without starting Gents"));
             QVERIFY(!text.contains("not_configured") && !text.contains("gents.reorder"));
             QVERIFY(copy->isEnabled());
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -9783,7 +9805,7 @@ private slots:
             const auto command = QApplication::clipboard()->text();
             const auto words = command.split(' ');
             QCOMPARE(words.size(), 6);
-            QCOMPARE(words.mid(0, 4), QStringList({"gentrix", "gents", inbox ? "inbox" : "list", "--instance"}));
+            QCOMPARE(words.mid(0, 4), QStringList({"gentrix", "gents", inbox ? "inbox" : "adapter", "--instance"}));
             QVERIFY(text.contains("Local keeper " + words.last()) && !command.contains(panes[1]));
             close();
             QCOMPARE(field->text(), title);
@@ -10500,6 +10522,10 @@ private slots:
         QVERIFY(copy->isEnabled());
         copy->click();
         QCOMPARE(QApplication::clipboard()->text(), "gentrix journal " + pin);
+        query->setText("gents.adapter");
+        QVERIFY(copy->isEnabled() && !request->isEnabled());
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), "gentrix gents adapter " + pin);
         query->setText("gents.runtime");
         QVERIFY(copy->isEnabled());
         copy->click();

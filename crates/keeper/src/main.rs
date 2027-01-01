@@ -308,6 +308,7 @@ impl Keeper {
     ) -> Result<Outcome, Refusal> {
         let view = match action {
             Action::Describe {}
+            | Action::GentsAdapter {}
             | Action::GentsRuntime {}
             | Action::GentsList {}
             | Action::GentsShow(_)

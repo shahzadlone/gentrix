@@ -156,6 +156,10 @@ fn example(method: &str, owner: &str, context: &Scope) -> Option<Example> {
             format!("describe {owner}"),
             "Discovery does not acquire a grant.",
         ),
+        "gents.adapter" => (
+            format!("gents adapter {owner}"),
+            "Checks the installed adapter without starting Gents. Private executable path and installation ID, not sign-in or runtime readiness.",
+        ),
         "gents.runtime" => (
             format!("gents runtime {owner}"),
             "Contacts the configured local Gents runtime. Private installation and node IDs, not sessions or messages.",
