@@ -13,6 +13,8 @@
 #include <QJsonArray>
 #include <QDialog>
 #include <QFontDatabase>
+#include <QHeaderView>
+#include <QTreeWidget>
 #include <QLabel>
 #include <QLocale>
 #include <QPlainTextEdit>
@@ -54,6 +56,105 @@ QString comparison(const QString &state)
         return "Different layout · Do not assume the checkpoint covers current changes.";
     return "Checkpoint unavailable · Saved state is unknown, not empty.";
 }
+
+class DeviceData final : public QDialog {
+public:
+    explicit DeviceData(QWidget *parent) : QDialog(parent)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setWindowTitle("Device data · Local only");
+        setObjectName("deviceRecords");
+        resize(780, 620);
+        auto *box = new QVBoxLayout(this);
+        auto *about = new QLabel("Published device records only. Checking sizes does not read their contents, unlock the keyring or start a desk. Not included in redacted diagnostics.");
+        about->setWordWrap(true);
+        box->addWidget(about);
+        rows->setObjectName("deviceRows");
+        rows->setAccessibleName("Private record sizes and per-file limits in bytes");
+        rows->setRootIsDecorated(false);
+        rows->setHeaderLabels({"Record", "Observation", "File bytes", "Allocated bytes", "Limit in bytes"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        rows->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        box->addWidget(rows, 1);
+        auto *limits = new QLabel("Limits apply to file length, including encryption or checksums, not allocated space. An encrypted slot can be empty. Size does not establish readability. Preserve unavailable or oversized files.\n\nSaved text may prompt for keyring access. It can contain secrets and drafts.");
+        limits->setWordWrap(true);
+        box->addWidget(limits);
+        auto *bar = new QHBoxLayout;
+        refresh->setObjectName("refreshDevice");
+        refresh->setAutoDefault(false);
+        refresh->setToolTip("Check device files again · F5");
+        connect(refresh, &QPushButton::clicked, this, [this] { read(); });
+        auto *reload = new QShortcut(QKeySequence(Qt::Key_F5), this, refresh, &QPushButton::click);
+        reload->setAutoRepeat(false);
+        bar->addWidget(refresh);
+        auto *saved = new QPushButton("Saved text…");
+        saved->setObjectName("manageSavedOutput");
+        saved->setAutoDefault(false);
+        activation.bind(saved, [this] { manageSavedOutput(this); });
+        bar->addWidget(saved);
+        bar->addStretch();
+        auto *close = new QPushButton("Close");
+        close->setDefault(true);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        bar->addWidget(close);
+        box->addLayout(bar);
+        open();
+        rows->setFocus();
+        read();
+    }
+private:
+    void read()
+    {
+        activation.cancel();
+        refresh->setEnabled(false);
+        const auto previous = rows->currentItem() ? rows->currentItem()->text(0) : QString();
+        rows->clear();
+        new QTreeWidgetItem(rows, {"Checking…"});
+        fetch(this, {"footprint", "--device"}, [this, previous](const QJsonObject &data) {
+            rows->clear();
+            QTreeWidgetItem *selected = nullptr;
+            const auto display = [](const QString &state) {
+                if (state == "absent") return "Not found";
+                if (state == "busy") return "Busy · Refresh";
+                return "Unavailable";
+            };
+            for (const auto &key : {"desktop", "savedText"}) {
+                const QString title = QLatin1String(key) == "desktop" ? "Desktop records" : "Encrypted text";
+                const auto area = data[key].toObject();
+                const auto records = area["records"].toArray();
+                const auto state = area["state"].toString();
+                auto *heading = new QTreeWidgetItem(rows, {title, state == "measured" && !records.isEmpty() ? "" : display(state)});
+                auto font = heading->font(0);
+                font.setBold(true);
+                heading->setFont(0, font);
+                if (title == previous) selected = heading;
+                if (state != "measured") continue;
+                for (const auto &value : records) {
+                    const auto record = value.toObject();
+                    const auto name = record["name"].toString();
+                    const auto bytes = [this, &record](const char *key) {
+                        bool ok;
+                        const auto n = record[key].toString().toULongLong(&ok);
+                        return ok ? locale().toString(n) : QString("—");
+                    };
+                    const auto observed = record["state"].toString();
+                    auto *item = new QTreeWidgetItem(rows, {name,
+                        observed != "measured" ? display(observed) : record["overLimit"].toBool() ? "Over limit" : "Measured",
+                        bytes("logicalBytes"), bytes("allocatedBytes"), bytes("limitBytes")});
+                    for (int i = 2; i < 5; ++i) item->setTextAlignment(i, Qt::AlignRight | Qt::AlignVCenter);
+                    if (name == previous) selected = item;
+                }
+            }
+            rows->setCurrentItem(selected ? selected : rows->topLevelItem(0));
+            refresh->setEnabled(true);
+        });
+    }
+    ButtonActivation activation{this};
+    QTreeWidget *rows = new QTreeWidget;
+    QPushButton *refresh = new QPushButton("Refresh");
+};
 
 class Investigation final : public QDialog {
 public:
@@ -227,6 +328,11 @@ public:
         auto *probes = new QHBoxLayout;
         probes->addWidget(measure);
         probes->addWidget(capacity);
+        auto *device = new QPushButton("Device data…");
+        device->setObjectName("deviceData");
+        device->setAutoDefault(false);
+        probes->addWidget(device);
+        activation.bind(device, [this] { inspectDeviceData(this); });
         probes->addStretch();
         usage->addLayout(probes);
         sizes->setObjectName("healthDisk");
@@ -502,6 +608,11 @@ QString storageAdvice(const QString &stage)
     if (stage == "request")
         return "A storage request failed. Check permissions, free space and the original receipt before retrying.";
     return "Check the original storage and installation before retrying.";
+}
+
+void inspectDeviceData(QWidget *parent)
+{
+    new DeviceData(parent);
 }
 
 void inspectHealth(QWidget *parent, const QJsonObject &instance)

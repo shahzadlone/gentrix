@@ -6,7 +6,6 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
 const LIMIT: usize = 128;
-const BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -62,7 +61,7 @@ struct Store {
 
 impl Store {
     fn open() -> io::Result<Self> {
-        let record = private::Record::open("reminders", BYTES)?;
+        let record = private::REMINDERS.open()?;
         let book = record.read()?.unwrap_or(Book { v1: Vec::new() });
         let mut seen = HashSet::new();
         if book.v1.len() > LIMIT

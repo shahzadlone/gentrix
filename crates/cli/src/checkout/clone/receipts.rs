@@ -31,8 +31,9 @@ struct Book {
 }
 
 fn read() -> Result<(private::Record, Option<Book>), Refusal> {
-    let file =
-        private::Record::open("project-clones", 48 << 10).map_err(|_| Refusal::StorageBlocked)?;
+    let file = private::CLONES
+        .open()
+        .map_err(|_| Refusal::StorageBlocked)?;
     let book = file.read::<Book>().map_err(|_| Refusal::StorageBlocked)?;
     if let Some(book) = &book {
         let mut operations = std::collections::BTreeSet::new();

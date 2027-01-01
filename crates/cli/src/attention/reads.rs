@@ -48,7 +48,7 @@ fn identity<'a>(scope: &GentsScope, request: &'a GentsRequest) -> io::Result<(&'
 
 impl Reads {
     fn open() -> io::Result<(private::Record, Self)> {
-        let file = private::Record::open("request-reads", 64 << 10)?;
+        let file = private::READS.open()?;
         let reads = file.read::<Self>()?.unwrap_or_default();
         let mut seen = HashSet::new();
         if reads.v1.len() > KEEP

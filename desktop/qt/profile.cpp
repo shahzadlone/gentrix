@@ -272,7 +272,13 @@ public:
         health->setToolTip("Compare keeper and saved layout, review storage and preview redacted diagnostics");
         connect(health, &QPushButton::clicked, this, [this, instance] { inspectHealth(this, instance); });
         header->addWidget(health);
-        if (!parent) health->hide();
+        if (!parent) {
+            health->hide();
+            auto *device = button("deviceData", "Device data…");
+            device->setToolTip("Check private record sizes or open Saved text without starting a desk");
+            connect(device, &QPushButton::clicked, this, [this] { inspectDeviceData(this); });
+            header->addWidget(device);
+        }
         box->addLayout(header);
         box->addWidget(digest);
         box->addWidget(warning);

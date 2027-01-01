@@ -31,7 +31,7 @@ enum Guide {
 }
 
 fn update(args: &[String]) -> io::Result<Value> {
-    let record = private::Record::open("guide", 256)?;
+    let record = private::GUIDE.open()?;
     let prior: Option<Guide> = record.read()?;
     let current = match prior {
         Some(Guide::V1 { revision, position }) => json!({"revision":revision, "position":position}),

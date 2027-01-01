@@ -29,7 +29,7 @@ impl Local {
     fn open(client: &mut Client) -> io::Result<(Self, Revision)> {
         let boot = client.instance().boot;
         let (_, now) = tabs::tabs(client)?;
-        let file = private::Record::open("question-snoozes", 32 << 10)?;
+        let file = private::SNOOZES.open()?;
         let mut local = Self {
             file,
             boot,

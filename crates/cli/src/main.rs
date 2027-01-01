@@ -174,6 +174,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents usage SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (observed calls, not a bill)\n\
   gentrix gents tools SCOPE_JSON REQUEST_ID CREATED_AT [--document ID] [--instance BOOT KEEPER]  (tool metadata only)\n\
   gentrix footprint [--capacity] [--instance BOOT KEEPER]  (measure catalog and layout files, or check filesystem space instead)\n\
+  gentrix footprint --device  (offline; device record sizes and bounds, no content or keyring access)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
   gentrix events [--tab TAB] | events --after CURSOR [--wait MS|--wait-change] [--explain] [--instance BOOT KEEPER]\n\
@@ -445,6 +446,12 @@ fn run() -> io::Result<()> {
             || matches!(rest, [cmd, _, _] if cmd == "verify"))
     {
         return checkout::clone::offline(rest);
+    }
+    if command == "footprint" && rest.first().is_some_and(|arg| arg == "--device") {
+        if rest.len() != 1 {
+            return Err(invalid());
+        }
+        return private::usage::show();
     }
     if command == "diagnostics" {
         return health::export::run(rest);

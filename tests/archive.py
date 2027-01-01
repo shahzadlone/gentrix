@@ -380,6 +380,38 @@ os.write(1, b'\r\nnew-cut')
         self.assertIsNotNone(self.keeper.poll())
         self.assertEqual(path.read_bytes(), body)
 
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
+    def test_offline_settings_restores_a_copy_without_a_desk_or_profile_write(self):
+        first = self.save()
+        expected = self.archive('read', first)
+        copy = self.export(first, self.root)
+        stop(self.node)
+        stop(self.keeper)
+        no_bus = self.env.pop('DBUS_SESSION_BUS_ADDRESS')
+        data = self.cli('footprint', '--device')
+        self.env['DBUS_SESSION_BUS_ADDRESS'] = no_bus
+        for hidden in ('private-', first, self.pane, str(self.root), self.scope[0][5:]):
+            self.assertNotIn(hidden, data)
+        sizes = {row['name']: row for row in json.loads(data)['savedText']['records']}
+        self.assertEqual({name: int(row['logicalBytes']) for name, row in sizes.items()},
+                         {name: len(body) for name, body in self.files().items()})
+        self.area.rename(self.root / 'old-vault')
+        self.cli('guide', 'set', 'none', 'split')
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--saved-output', 'offline', self.pane, self.scope[0][5:]],
+               cwd=self.root, env=env, timeout=25, check=True)
+        restored, = self.archive('list')['entries']
+        self.assertEqual(restored['restored']['source'], first)
+        self.assertEqual(self.archive('read', restored['id']), dict(expected, id=restored['id']))
+        self.assertEqual(self.archive('check-copy', copy)['id'], first)
+        self.assertFalse(profile.exists())
+        self.cli('list', failure='cannot connect')
+        self.assertIsNotNone(self.keeper.poll())
+        self.assertIsNotNone(self.node.poll())
+
     def test_scoped_list_never_substitutes_a_different_task_run_or_keeper(self):
         first = self.save()
         original = self.scope

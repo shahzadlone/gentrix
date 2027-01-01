@@ -21,7 +21,7 @@ struct Book {
 
 impl Book {
     fn open() -> io::Result<(private::Record, Self)> {
-        let record = private::Record::open("route-bindings", 128 * 1024)?;
+        let record = private::ROUTES.open()?;
         let book: Self = record.read()?.unwrap_or_default();
         if book.v1.len() > model::routes::MAX_ROUTES
             || (!book.v1.is_empty() && book.revision.is_none())

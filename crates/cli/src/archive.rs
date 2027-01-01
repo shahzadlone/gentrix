@@ -11,7 +11,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const SLOTS: [&str; 8] = [
+pub(super) const SLOTS: [&str; 8] = [
     "text-1", "text-2", "text-3", "text-4", "text-5", "text-6", "text-7", "text-8",
 ];
 

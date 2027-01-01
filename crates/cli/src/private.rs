@@ -12,6 +12,66 @@ use std::{
     path::PathBuf,
 };
 
+pub(super) mod usage;
+
+const DESKTOP: &str = "gentrix-desktop";
+const OUTPUT: &str = "gentrix-output";
+const OUTPUT_LIMIT: u64 = 384 << 10;
+
+#[derive(Clone, Copy)]
+pub(super) struct Kind {
+    name: &'static str,
+    limit: u64,
+}
+
+pub(super) const SNOOZES: Kind = Kind {
+    name: "question-snoozes",
+    limit: 32 << 10,
+};
+pub(super) const READS: Kind = Kind {
+    name: "request-reads",
+    limit: 64 << 10,
+};
+pub(super) const CLONES: Kind = Kind {
+    name: "project-clones",
+    limit: 48 << 10,
+};
+pub(super) const ROUTES: Kind = Kind {
+    name: "route-bindings",
+    limit: 128 * 1024,
+};
+pub(super) const FOCUS: Kind = Kind {
+    name: "recovery-focus",
+    limit: 1024,
+};
+pub(super) const GUIDE: Kind = Kind {
+    name: "guide",
+    limit: 256,
+};
+pub(super) const MAP: Kind = Kind {
+    name: "session-map",
+    limit: 24 << 20,
+};
+pub(super) const REMINDERS: Kind = Kind {
+    name: "reminders",
+    limit: 128 << 10,
+};
+
+impl Kind {
+    pub fn open(self) -> io::Result<Record> {
+        Record::in_area(DESKTOP, self.name, self.limit)
+    }
+}
+
+fn area_path(area: &str) -> io::Result<PathBuf> {
+    Ok(env::var_os("XDG_STATE_HOME")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+        .ok_or_else(|| io::Error::other("set XDG_STATE_HOME"))?
+        .join(area))
+}
+
 pub(super) struct Record {
     dir: File,
     root: PathBuf,
@@ -20,22 +80,13 @@ pub(super) struct Record {
 }
 
 impl Record {
-    pub fn open(name: &'static str, limit: u64) -> io::Result<Self> {
-        Self::in_area("gentrix-desktop", name, limit)
-    }
-
     // Never hold the desktop metadata lock while waiting for Secret Service.
     pub fn output() -> io::Result<Self> {
-        Self::in_area("gentrix-output", "vault", 384 << 10)
+        Self::in_area(OUTPUT, "vault", OUTPUT_LIMIT)
     }
 
     fn in_area(area: &str, name: &'static str, limit: u64) -> io::Result<Self> {
-        let path = env::var_os("XDG_STATE_HOME")
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
-            .ok_or_else(|| io::Error::other("set XDG_STATE_HOME"))?
-            .join(area);
+        let path = area_path(area)?;
         gentrix_local::private_dir(&path)?;
         let dir = OpenOptions::new()
             .read(true)

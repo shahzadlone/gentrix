@@ -45,7 +45,7 @@ fn changed() -> io::Error {
 
 impl Book {
     fn open() -> io::Result<(private::Record, Self)> {
-        let file = private::Record::open("session-map", 24 << 20)?;
+        let file = private::MAP.open()?;
         let book = match file.read::<Self>()? {
             None => Self {
                 revision: None,

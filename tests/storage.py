@@ -575,6 +575,73 @@ os.write(1, b'finished')
         stop(self.node)
         self.cli('footprint', failure='cannot connect')
 
+    def test_device_footprint_never_initializes_reads_or_waits_for_private_records(self):
+        stop(self.node)
+        stop(self.keeper)
+        state = self.root / 'separate-state'
+        self.env['XDG_STATE_HOME'] = str(state)
+        def measure():
+            raw = self.cli('footprint', '--device')
+            for secret in ('secret', str(state), 'draft', 'foreign'):
+                self.assertNotIn(secret, raw)
+            return json.loads(raw)
+        self.assertEqual(measure(), dict(desktop=dict(state='absent'), savedText=dict(state='absent')))
+        self.assertFalse(state.exists())
+        self.cli('guide', 'set', 'none', 'split')
+        records = state / 'gentrix-desktop'
+        output = state / 'gentrix-output'
+        output.mkdir(mode=0o700)
+        (records / 'foreign').write_text('secret and draft')
+        guide = records / 'guide'
+        os.utime(guide, ns=(1, 1))
+        sparse = records / 'session-map'
+        with sparse.open('wb') as file:
+            os.fchmod(file.fileno(), 0o600)
+            file.truncate((24 << 20) + 1)
+        (records / 'route-bindings').symlink_to(guide)
+        os.mkfifo(records / 'project-clones', 0o600)
+        (records / 'question-snoozes').mkdir(mode=0o700)
+        (records / 'recovery-focus').write_text('secret')
+        (records / 'recovery-focus').chmod(0o640)
+        header = output / 'vault'
+        header.write_text('not a keyring')
+        header.chmod(0o600)
+        os.link(header, output / 'text-1')
+        def by_name(area):
+            self.assertEqual(area['state'], 'measured')
+            return {record['name']: record for record in area['records']}
+        baseline = measure()
+        desktop = by_name(baseline['desktop'])
+        self.assertEqual(desktop['guide']['logicalBytes'], str(guide.stat().st_size))
+        self.assertEqual(guide.stat().st_atime_ns, 1)
+        self.assertEqual(desktop['session-map'], dict(name='session-map', state='measured', overLimit=True,
+            logicalBytes=str(sparse.stat().st_size), allocatedBytes=str(sparse.stat().st_blocks * 512), limitBytes=str(24 << 20)))
+        self.assertNotIn('foreign', desktop)
+        for name in ('route-bindings', 'project-clones', 'question-snoozes', 'recovery-focus'):
+            self.assertEqual(desktop[name]['state'], 'unavailable')
+            self.assertNotIn('logicalBytes', desktop[name])
+        self.assertEqual(desktop['reminders']['state'], 'absent')
+        sealed = by_name(baseline['savedText'])
+        self.assertEqual(sealed['vault']['state'], 'unavailable')
+        self.assertEqual(sealed['text-1']['state'], 'unavailable')
+        self.assertEqual(sealed['text-8']['state'], 'absent')
+        directory = os.open(output, os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            self.assertEqual(measure(), dict(baseline, savedText=dict(state='busy')))
+        finally:
+            os.close(directory)
+        records.chmod(0o750)
+        self.assertEqual(measure(), dict(baseline, desktop=dict(state='unavailable')))
+        records.chmod(0o700)
+        output.rename(state / 'hidden')
+        output.symlink_to(state / 'hidden')
+        self.assertEqual(measure(), dict(baseline, savedText=dict(state='unavailable')))
+        self.env['XDG_STATE_HOME'] = 'separate-state'
+        self.assertEqual(measure(), dict(desktop=dict(state='unavailable'), savedText=dict(state='unavailable')))
+        self.assertIsNotNone(self.node.poll())
+        self.assertIsNotNone(self.keeper.poll())
+
     def test_offline_investigation_keeps_separate_causes_unknowns_and_minimal_issue_text(self):
         pane = self.cli('open', '--purpose', 'secret-purpose', '--', '/bin/cat')
         local = self.cli('health')

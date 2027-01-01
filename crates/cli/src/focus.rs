@@ -55,7 +55,7 @@ enum Book {
 }
 
 fn open() -> io::Result<(private::Record, Option<Mark>)> {
-    let record = private::Record::open("recovery-focus", 1024)?;
+    let record = private::FOCUS.open()?;
     let Book::V1(mark) = record.read()?.unwrap_or(Book::V1(None));
     if let Some(position) = mark.as_ref().and_then(|m| m.position.as_ref()) {
         position.validate()?;
