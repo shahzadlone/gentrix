@@ -614,6 +614,10 @@ Use `pane:`, `run:`, `tab:`, `space:` or `project:` followed by a full ID or pre
 
 Use `label:Build server` for an exact, case-sensitive purpose. Spaces after the colon count. Tab titles, space names and the default **Terminal** text don’t qualify. On a result with a purpose, `purposeMatches` counts every task with that purpose on the desk, including removed panes. Search only lists tasks still in tabs. If several match, choose a result explicitly, then a pane if needed. To inspect IDs including removed panes, use `gentrix address --explain "label:Build server"`.
 
+Choose **Explain address…** or press F1 on a `label:` query or a typed ID prefix to see the matching tasks across **all** spaces and states. This includes removed panes at their original placement. No names or output appear in the explanation. If the layout changed, refresh Search first. Filter by ID or state, then press Down to choose a task. **Use in Search** replaces the query with its exact task address and clears the filters without jumping or reading output. Escape keeps your original search.
+
+For a private selector, pass the whole `label:TEXT` or typed ID prefix to `gentrix address --explain --stdin` as UTF-8 without a newline. This keeps the selector out of the Gentrix process arguments.
+
 Ordinary text ranks exact labels first, then exact places and reported titles, prefixes and substrings. After those come matches for **all words in any order** (2–32 words). For example, `staging release` also finds **Release candidate** in the **Northern staging** space. Each word must appear intact in a name or path on the same destination. Words never combine separate panes or pieces of IDs. This also works with `name:`, not `task:`, `label:`, process or output search.
 
 Ties prefer recently visited tasks in this window. The map highlights the exact destination, not the last active split. Empty spaces appear separately. **Jump** rechecks the selection without starting a job or requesting a writer. If a space gained a tab during preview, search again.

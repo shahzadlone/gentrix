@@ -560,6 +560,20 @@ def search_journey(screen, desk, bus, events, binary, source, locations, destina
     wait_for(lambda: read_node(bus, query).text == 'label:Twin' and
              'No destination selected · Ambiguous purpose · 2 matches' in
              prop(read_node(bus, query).obj, 'Accessible', 'Description'), 'explicit choice required')
+    type_keys(screen, ['F1'])
+    focus_window(screen, 'Explain address · Local')
+    scope = wait_for(lambda: next((a for a, n in scan(bus)[0].items()
+                     if n.name == 'Filter address matches by ID or state' and n.focused), None), 'address filter')
+    wait_for(lambda: '2 of 2 tasks' in prop(read_node(bus, scope).obj, 'Accessible', 'Description'), 'both matching tasks')
+    item = focused_cell(screen, bus, events, 'Down', 'open')
+    identity = prop(item.obj, 'Accessible', 'Description')
+    (summary, report), = events.announcements
+    assert report == '2 of 2 tasks · All spaces and states, including removed panes. No output read.', report
+    assert read_node(bus, summary).name == report
+    assert locations[0]['task'] in identity and locations[0]['target']['pane'] in identity and 'Twin' not in identity, identity
+    type_keys(screen, ['Escape'])
+    focus_window(screen, 'Search · Local')
+    wait_for(lambda: read_node(bus, query).focused and read_node(bus, query).text == 'label:Twin', 'unchanged query on cancel')
     choose('Down', 1)
     tree = choose('End', 2)
     capture_desktop(screen, '.search.png')
@@ -574,7 +588,7 @@ def search_journey(screen, desk, bus, events, binary, source, locations, destina
     type_keys(screen, ['F5'])
     def loss():
         events.drain()
-        return events.announcements
+        return events.announcements[1:]
     (label, message), = wait_for(loss, 'lost choice announcement')
     assert message == 'Previous destination unavailable · No replacement selected.', message
     assert read_node(bus, label).name == message
@@ -583,7 +597,7 @@ def search_journey(screen, desk, bus, events, binary, source, locations, destina
     capture_desktop(screen, '.search-lost.png')
     type_keys(screen, ['Return'])
     choose('Home', 1)
-    assert events.announcements == [(label, message)]
+    assert events.announcements == [(summary, report), (label, message)]
     type_keys(screen, ['Escape'])
     desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
     screen.conn.sync()

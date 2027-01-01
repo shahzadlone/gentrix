@@ -126,6 +126,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
   gentrix address PANE|task:ID|label:TEXT|--caller [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix address --explain label:TEXT|task:PREFIX|pane:PREFIX|run:PREFIX|tab:PREFIX|space:PREFIX|project:PREFIX [--instance BOOT KEEPER]  (task candidates only)\n\
+  gentrix address --explain --stdin [--instance BOOT KEEPER]  (same selector on stdin, no trailing newline)\n\
   gentrix jobs PANE [--resources] [--target JSON]\n\
   gentrix resources [--instance BOOT KEEPER]  (compare local task samples without attaching)\n\
   gentrix memory [PANE [--target JSON]] [--instance BOOT KEEPER]  (host and keeper or task leader pressure)\n\
@@ -1253,7 +1254,11 @@ fn run() -> io::Result<()> {
         ("processes", [query]) => search::processes(&mut client, query)?,
         ("evidence", [task, args @ ..]) => search::evidence(&mut client, task, args)?,
         ("address", [flag, value]) if flag == "--explain" => {
-            placements::explain(&mut client, value)?
+            if value == "--stdin" {
+                placements::explain(&mut client, &output::read_literal()?)?
+            } else {
+                placements::explain(&mut client, value)?
+            }
         }
         ("address", [value, args @ ..]) => {
             let location = if value == "--caller" {

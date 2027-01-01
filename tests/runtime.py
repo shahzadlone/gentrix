@@ -361,6 +361,16 @@ with open('complete', 'wb', buffering=0) as done, open('instructions') as comman
             return data['status'], data['candidates']
         status, matches = explain('label:' + label)
         self.assertEqual(status, 'ambiguous')
+        def private(value, **options):
+            return self.cli('address', '--explain', '--stdin', *guard, data=value, **options)
+        report = private(('label:' + label).encode())
+        self.assertNotIn(label, report)
+        self.assertEqual(json.loads(report)['candidates'], matches)
+        self.assertEqual(json.loads(private(('pane:' + b).encode()))['candidates'], [matches[1]])
+        for invalid in (b'', b'label:Private\n', b'label:Private\0', b'x' * 4097):
+            private(invalid, failure='literal UTF-8')
+        private(b'label:\xff', failure='Expected UTF-8')
+        private(b'label:' + b'x' * 257, failure='Invalid')
         self.assertEqual([(r['target']['pane'], r['state']) for r in matches], [(a, 'open'), (b, 'open'), (c, 'parked')])
         self.assertEqual(self.cli('address', 'label:' + label, failure='Ambiguous; inspect exact candidates'), '')
         for row in matches:

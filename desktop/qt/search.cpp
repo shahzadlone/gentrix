@@ -3,6 +3,7 @@
 #include "colors.h"
 #include "search.h"
 
+#include "address_review.h"
 #include "viewer_picker.h"
 #include "fetch.h"
 #include "find.h"
@@ -30,6 +31,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QResizeEvent>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QScrollBar>
 #include <QTextBlock>
@@ -692,6 +694,35 @@ public:
         sample->hide();
         filters->addWidget(sample);
         activation.bind(sample, [this] { readSample(); });
+        explain->setObjectName("searchExplain");
+        explain->setToolTip("Explain a label or typed ID prefix across all spaces and states, including removed panes · F1");
+        explain->setAutoDefault(false);
+        explain->hide();
+        filters->addWidget(explain);
+        auto *shortcut = new QShortcut(QKeySequence(Qt::Key_F1), this, explain, &QPushButton::click);
+        shortcut->setAutoRepeat(false);
+        activation.bind(explain, [this, keys] {
+            if (lookup) describe();
+            auto *review = new AddressReview(this, owner, revision, selector, keys, [this](const QString &address) {
+                // One projection, never intermediate selections for the
+                // previous text on a wider scope.
+                {
+                    const QSignalBlocker a(kind), b(space), c(state), d(query);
+                    kind->setCurrentIndex(SearchFilter::All);
+                    space->setCurrentIndex(0);
+                    state->setCurrentIndex(0);
+                    query->setText(address);
+                }
+                blurredRange.reset();
+                filterRows();
+                query->setFocus();
+                query->selectAll();
+            });
+            connect(query, &QLineEdit::textChanged, review, &QDialog::reject);
+            for (auto *box : {kind, space, state})
+                connect(box, &QComboBox::currentIndexChanged, review, &QDialog::reject);
+            connect(refresh, &QPushButton::clicked, review, &QDialog::reject);
+        });
         box->addLayout(filters);
         coverage->setObjectName("searchCoverage");
         coverage->setWordWrap(true);
@@ -861,6 +892,9 @@ private:
     {
         loaded = false;
         ambiguity.clear();
+        if (explain->hasFocus()) query->setFocus();
+        explain->hide();
+        selector.clear();
         if (refresh->hasFocus() || scan->hasFocus() || sample->hasFocus() || output->hasFocus() ||
             kind->hasFocus() || space->hasFocus() || state->hasFocus()) query->setFocus();
         refresh->setEnabled(false);
@@ -1223,6 +1257,24 @@ private:
             // Keep the exact payload, including any trailing whitespace.
             selection.query.remove(0, selection.query.indexOf(':') - 5);
         } else selection.query = trimmed;
+        selector.clear();
+        if (linked.isEmpty() && !processes && !needsSample()) {
+            if (purpose) {
+                const auto label = QStringView(selection.query).sliced(6);
+                if (!label.isEmpty() && label.size() <= 256 && label == label.trimmed() &&
+                    std::none_of(label.cbegin(), label.cend(), [](QChar c) { return c.category() == QChar::Other_Control; })) {
+                    const auto bytes = label.toUtf8();
+                    if (bytes.size() <= 256) selector = "label:" + bytes;
+                }
+            } else {
+                static const QRegularExpression typed("^(task|pane|run|tab|space|project):\\s*([0-9a-f]{1,32})$",
+                                                      QRegularExpression::CaseInsensitiveOption);
+                const auto match = typed.match(trimmed);
+                if (match.hasMatch()) selector = match.captured(1).toLower().toLatin1() + ':' + match.captured(2).toLatin1();
+            }
+        }
+        if (selector.isEmpty() && explain->hasFocus()) query->setFocus();
+        explain->setVisible(!selector.isEmpty());
         const bool grouped = selection.kind == SearchFilter::Tabs;
         rows->headerItem()->setText(0, grouped ? "Name" : "Purpose");
         rows->headerItem()->setText(3, grouped ? "Matching panes" : "Pane");
@@ -1567,6 +1619,8 @@ private:
     QLabel *coverage = new QLabel;
     QObject *processLookup = nullptr;
     QPushButton *sample = new QPushButton("Check reports");
+    QPushButton *explain = new QPushButton("Explain address…");
+    QByteArray selector;
     QLabel *sampleCoverage = new QLabel;
     QObject *sampleLookup = nullptr;
     bool sampled = false;
