@@ -138,6 +138,7 @@ fn desktop(resolved: &Resolved, local_font: bool) -> Value {
         "keyboard":keyboard::desktop(resolved)
     });
     if local_font {
+        data["tabDisplay"]["agents"] = navigation["agents"].clone();
         let attention = &resolved.intent["attention"];
         data["questionDelivery"] = serde_json::json!({
             "grouped":navigation["alerts"] == "grouped" && attention["notify"].as_array().is_some_and(|routes| routes.iter().any(|route| route == "question")),

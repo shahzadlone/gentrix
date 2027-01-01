@@ -2333,6 +2333,7 @@ with open('typed', 'xb', buffering=0) as log:
         self.assertIn('633 # unsaved', profile.read_text())
         navigation = json.loads(self.cli('config', 'show'))['intent']['navigation']
         self.assertEqual(navigation['tab_labels'], 'position')
+        self.assertEqual(navigation['agents'], 'inbox')
         self.assertEqual(navigation['status_order'], ['clock', 'tabs', 'panes', 'parked', 'view', 'position'])
         self.assertEqual(self.cli('capture', pane), 'ab')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')

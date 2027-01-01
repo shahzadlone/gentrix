@@ -7,6 +7,12 @@
 #include <QTimer>
 #include <QToolButton>
 
+struct SessionQuestions {
+    QSet<QString> keys;
+    int oldest = 0; // One-based position in the active Inbox, zero if absent.
+    bool operator==(const SessionQuestions &) const = default;
+};
+
 // Only revision and optional session fingerprints accompany counts. A badge is a
 // sample, never a source of routes or authority to read a question.
 class QuestionDelivery final : public QToolButton {
@@ -20,7 +26,7 @@ public:
 
 signals:
     void changed();
-    void sessions(const QHash<QString, QSet<QString>> &matches, bool known, bool following);
+    void sessions(const QHash<QString, SessionQuestions> &matches, bool known, bool following);
 
 private:
     void check();

@@ -775,6 +775,10 @@ After inspection, **Pin session** adds that Gents destination under **Agents** b
 
 Fold **Spaces** and **Agents** separately. Drag their divider or focus it and use Up or Down to move five percentage points. Escape cancels a drag. Home or double-click restores equal shares. Folding and reopening keeps your chosen balance and does not change your active space.
 
+Use the branch and tray buttons below **Agents** to switch views in this window. **Nested sub-agents** keeps pin order. The current Gents rc8 adapter does not report parent sessions, so every pin is a root. **Inbox** puts sessions with active questions first, oldest question first, then the other pins in their original order. **No match** means no active question matched this pin in the last check, not that an agent is idle. Switching views keeps the filter and never starts a check.
+
+Choose **Settings → Tabs → Agents view** to review and save the default. Or stage `gentrix config tab-display agents=inbox < draft.toml` (or `agents=nested_sub_agents`). Reloading a valid profile restores its default without changing which sessions are pinned.
+
 With **Question Inbox → Delivery** running, the next check also shows **Needs you** under Agents. This counts active questions matching pins, not all sessions in the desk badge. Filter to those pins, or fold Agents and keep the waiting count. Open a pin and choose **Needs you** to recheck just its counted revisions. **Open questions** still checks the whole session. If delivery loses coverage, the filter pauses and all pins stay reachable. Stopping delivery removes the counts, not the pins.
 
 Inspecting a session updates only that row. The others stay visible from the previous list. Moving away or clearing selection disables scope copying, history, queue and open questions, even if you return before the check finishes. Inspect again to verify the selected session. **Read sessions** refreshes the inventory, not the verification.

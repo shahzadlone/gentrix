@@ -156,7 +156,7 @@ public:
     TabDisplay(QWidget *parent, const QByteArray &draft, Staged staged)
         : QDialog(parent), draft(draft), staged(std::move(staged))
     {
-        setWindowTitle("Workspace tabs");
+        setWindowTitle("Workspace tabs and Agents");
         setObjectName("tabDisplayEditor");
         setAttribute(Qt::WA_WindowPropagation);
         setAttribute(Qt::WA_DeleteOnClose);
@@ -189,6 +189,7 @@ public:
         form->addRow("&Side strip width", width);
         form->addRow("Tab &text size", text);
         form->addRow("Pane &maps", maps);
+        form->addRow("&Agents view", agents);
         form->addRow("Tab strip &wheel", wheel);
         content->addLayout(form);
 
@@ -242,7 +243,7 @@ public:
         stage->setAutoDefault(false);
         footer->addWidget(stage);
         layout->addLayout(footer);
-        for (auto *box : {edge, visibility, labels, fill, maps, wheel})
+        for (auto *box : {edge, visibility, labels, fill, maps, wheel, agents})
             connect(box, &QComboBox::currentIndexChanged, this, &TabDisplay::changed);
         for (auto *box : {width, text})
             connect(box, &QSpinBox::valueChanged, this, &TabDisplay::changed);
@@ -308,7 +309,8 @@ private:
         return {{"tab_edge", edge->currentData().toString()}, {"tab_visibility", visibility->currentData().toString()},
                 {"tab_labels", labels->currentData().toString()}, {"status_order", selected},
                 {"tab_fill", fill->currentData().toString()}, {"tab_width", width->value()}, {"tab_text", text->value()},
-                {"tabs", maps->currentData().toString()}, {"tab_wheel", wheel->currentData().toString()}};
+                {"tabs", maps->currentData().toString()}, {"tab_wheel", wheel->currentData().toString()},
+                {"agents", agents->currentData().toString()}};
     }
 
     void load(const QJsonObject &value)
@@ -322,6 +324,7 @@ private:
         width->setValue(value["tab_width"].toInt());
         text->setValue(value["tab_text"].toInt());
         maps->setCurrentIndex(maps->findData(value["tabs"].toString()));
+        agents->setCurrentIndex(agents->findData(value["agents"].toString()));
         wheel->setCurrentIndex(wheel->findData(value["tab_wheel"].toString()));
         loading = false;
         changed();
@@ -400,6 +403,7 @@ private:
     QSpinBox *width = number("tabWidth", 140, 400, 210, " px");
     QSpinBox *text = number("tabText", 75, 150, 100, "%");
     QComboBox *maps = choice("tabMaps", {{"Mini maps", "mini_maps"}, {"Detailed maps", "detailed_maps"}});
+    QComboBox *agents = choice("agentView", {{"Nested sub-agents", "nested_sub_agents"}, {"Inbox", "inbox"}});
     QComboBox *wheel = choice("tabWheel", {{"Standard", "standard"}, {"Deliberate", "deliberate"},
                                           {"Fast", "fast"}, {"Off", "off"}});
     QListWidget *order = new QListWidget;

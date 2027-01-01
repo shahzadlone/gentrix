@@ -109,7 +109,7 @@ void QuestionDelivery::receive(const QJsonObject &data, bool grouped)
     const int snoozed = data["snoozed"].toInt(-1);
     const bool replaced = !source.isEmpty() && source != issuer && digest.match(issuer).hasMatch();
     QSet<QString> current;
-    QHash<QString, QSet<QString>> matches;
+    QHash<QString, SessionQuestions> matches;
     for (const auto &value : list) {
         const auto entry = value.toObject();
         const auto key = grouped ? entry["key"].toString() : value.toString();
@@ -117,7 +117,9 @@ void QuestionDelivery::receive(const QJsonObject &data, bool grouped)
         if (grouped) {
             const auto session = entry["session"].toString();
             if (!digest.match(session).hasMatch()) break;
-            matches[session].insert(key);
+            auto &group = matches[session];
+            if (group.keys.isEmpty()) group.oldest = current.size() + 1;
+            group.keys.insert(key);
         }
         current.insert(key);
     }

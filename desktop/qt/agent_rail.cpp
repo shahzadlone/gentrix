@@ -4,14 +4,18 @@
 #include "tree_place.h"
 #include "visible_message.h"
 
+#include <QButtonGroup>
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QPainter>
 #include <QPointer>
 #include <QTextDocument>
 #include <QSlider>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <limits>
+#include <tuple>
 
 namespace {
 
@@ -29,6 +33,57 @@ QString sessionKey(const QJsonObject &scope)
     digest.addData(QJsonDocument(route).toJson(QJsonDocument::Compact));
     return QString::fromLatin1(digest.result().toHex());
 }
+
+// Preserve the user's order among roots and among sessions with no active
+// question. The issuer, not a display timestamp, orders the waiting group.
+class Pin final : public QListWidgetItem {
+public:
+    explicit Pin(quint64 position) : position(position) {}
+    bool operator<(const QListWidgetItem &other) const override
+    {
+        const auto &pin = static_cast<const Pin &>(other);
+        return std::tie(priority, position) < std::tie(pin.priority, pin.position);
+    }
+    int priority = 0;
+    const quint64 position;
+};
+
+class ViewButton final : public QToolButton {
+public:
+    ViewButton(QWidget *parent, bool inbox) : QToolButton(parent), inbox(inbox)
+    {
+        setObjectName(inbox ? "agentInbox" : "agentNested");
+        setAccessibleName(inbox ? "Inbox" : "Nested sub-agents");
+        setAccessibleDescription(inbox ? "Oldest active questions first, then other pins. Does not start checks."
+                                       : "Pin order. Gents rc8 does not report parent sessions. Each pin is a root.");
+        setToolTip(accessibleName() + " · " + accessibleDescription());
+        setCheckable(true);
+        setFocusPolicy(Qt::TabFocus);
+        setFixedSize(30, 26);
+    }
+
+private:
+    void paintEvent(QPaintEvent *event) override
+    {
+        QToolButton::paintEvent(event);
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.translate(rect().center() + QPoint(1, 1));
+        p.setPen(QPen(isChecked() ? palette().link() : palette().buttonText(), 1.6));
+        if (inbox) {
+            p.drawPolyline(QPolygon{{-8, 0}, {-5, -6}, {5, -6}, {8, 0}});
+            p.drawPolygon(QPolygon{{-8, 0}, {-3, 0}, {-2, 2}, {2, 2}, {3, 0}, {8, 0}, {8, 6}, {-8, 6}});
+        } else {
+            p.drawLine(-5, -3, -5, 6);
+            for (int y : {0, 6}) {
+                p.drawLine(-5, y, 2, y);
+                p.drawEllipse(QPoint(4, y), 2, 2);
+            }
+            p.drawEllipse(QPoint(-5, -5), 2, 2);
+        }
+    }
+    const bool inbox;
+};
 
 class RailBalance final : public QSlider {
 public:
@@ -161,13 +216,29 @@ AgentRail::AgentRail(QWidget *parent, RailList *spaces) : QWidget(parent), space
     box->addWidget(spaces);
     box->addWidget(balance);
     box->addWidget(agentHeading);
+    auto *modes = new QHBoxLayout;
+    auto *choice = new QButtonGroup(this);
+    nested = new ViewButton(this, false);
+    inbox = new ViewButton(this, true);
+    nested->setChecked(true);
+    for (auto *button : {nested, inbox}) {
+        choice->addButton(button);
+        modes->addWidget(button);
+        deskStyle(button, "QToolButton { border: 1px solid palette(mid); border-radius: 4px; background: palette(button); }"
+                          "QToolButton:checked { border-color: palette(bright-text); background: palette(alternate-base); }"
+                          "QToolButton:focus { border: 2px solid palette(link); }");
+    }
+    connect(inbox, &QToolButton::toggled, this, &AgentRail::filter);
     needs = new QToolButton;
     needs->setObjectName("agentNeeds");
     needs->setCheckable(true);
     needs->setFocusPolicy(Qt::TabFocus);
-    needs->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    needs->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    needs->setFixedHeight(26);
     needs->setToolTip("Active questions matching pinned sessions at the last delivery check. No match is not proof of agent availability.");
-    box->addWidget(needs);
+    modes->addWidget(needs, 1);
+    modes->addStretch(0);
+    box->addLayout(modes);
     connect(needs, &QToolButton::toggled, this, &AgentRail::filter);
     box->addWidget(pins);
     box->addStretch();
@@ -209,7 +280,8 @@ bool AgentRail::toggle(const QJsonObject &scope, const QString &description)
     } else {
         // The short suffix disambiguates repeated session names visually;
         // every activation uses the full native scope, never the suffix.
-        auto *row = new QListWidgetItem(pins);
+        auto *row = new Pin(++nextPin);
+        pins->addItem(row);
         row->setData(Qt::UserRole, scope);
         row->setData(SessionKey, sessionKey(scope));
         row->setData(Route, description);
@@ -231,10 +303,17 @@ bool AgentRail::toggle(const QJsonObject &scope, const QString &description)
 QSet<QString> AgentRail::questions(const QJsonObject &scope) const
 {
     const int row = index(scope);
-    return row < 0 ? QSet<QString>{} : counts.value(pins->item(row)->data(SessionKey).toString());
+    return row < 0 ? QSet<QString>{} : counts.value(pins->item(row)->data(SessionKey).toString()).keys;
 }
 
-void AgentRail::observe(const QHash<QString, QSet<QString>> &matches, bool verified, bool enabled)
+QString AgentRail::view() const { return inbox->isChecked() ? "inbox" : "nested_sub_agents"; }
+
+void AgentRail::setView(const QString &name)
+{
+    (name == "inbox" ? inbox : nested)->setChecked(true);
+}
+
+void AgentRail::observe(const QHash<QString, SessionQuestions> &matches, bool verified, bool enabled)
 {
     verified &= pins->count() != 0;
     if (known == verified && following == enabled && (!verified || counts == matches)) return;
@@ -252,21 +331,35 @@ void AgentRail::filter()
     const auto place = TreePlace::capture(pins);
     const bool limited = known && needs->isChecked();
     auto *current = pins->currentItem();
+    const bool keepVisible = current && pins->hasFocus() && pins->viewport()->rect().intersects(pins->visualItemRect(current));
+    bool moved = false;
     int total = 0;
+    const bool grouped = inbox->isChecked();
     for (int i = 0; i < pins->count(); ++i) {
-        auto *row = pins->item(i);
+        auto *row = static_cast<Pin *>(pins->item(i));
         const auto key = row->data(SessionKey).toString();
-        const int n = counts.value(key).size();
+        const auto sample = counts.constFind(key);
+        const int n = sample == counts.cend() ? 0 : sample->keys.size();
         total += n;
-        const auto prefix = n ? QString("%1 waiting · ").arg(n) : QString();
+        row->priority = grouped && n ? sample->oldest : std::numeric_limits<int>::max();
+        if (i && *row < *pins->item(i - 1)) moved = true;
+        const auto prefix = n ? QString("%1 waiting · ").arg(n) : !grouped ? QString() :
+            known ? QString("No match · ") : following ? QString("Unknown · ") : QString("Not checked · ");
         const auto name = visibleMessage(row->data(Qt::UserRole).toJsonObject()["sessionId"].toString());
         row->setText(prefix + name + "\nGents · " + key.left(8));
         row->setData(Qt::AccessibleTextRole, prefix + "Pinned local Gents session · " + row->data(Route).toString());
-        row->setHidden(limited && !n);
+    }
+    if (moved) pins->sortItems();
+    for (int i = 0; i < pins->count(); ++i) {
+        auto *row = pins->item(i);
+        row->setHidden(limited && !counts.contains(row->data(SessionKey).toString()));
     }
     if (current && current->isHidden()) pins->setCurrentItem(nullptr, QItemSelectionModel::NoUpdate);
     else if (current) pins->setCurrentItem(current, QItemSelectionModel::NoUpdate);
     place.restore(pins);
+    if (keepVisible && !current->isHidden() && !pins->viewport()->rect().intersects(pins->visualItemRect(current)))
+        pins->scrollToItem(current);
+    pins->setAccessibleName((grouped ? inbox : nested)->accessibleName() + " · Pinned Gents sessions in this window");
     waiting = total;
     needs->setEnabled(known);
     needs->setText(known ? QString("Needs you · %1").arg(total) : "Needs you · Unknown");
@@ -289,6 +382,8 @@ void AgentRail::arrange()
     agentHeading->setVisible(pins->count() > 0);
     spaces->setVisible(top);
     pins->setVisible(bottom);
+    nested->setVisible(bottom);
+    inbox->setVisible(bottom);
     needs->setVisible(bottom && following);
     balance->setVisible(top && bottom);
     box->setStretchFactor(spaces, top ? balance->value() : 0);

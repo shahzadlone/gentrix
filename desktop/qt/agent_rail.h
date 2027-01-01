@@ -1,7 +1,6 @@
 #pragma once
 
-#include <QJsonObject>
-#include <QSet>
+#include "question_delivery.h"
 #include <QWidget>
 #include <functional>
 
@@ -18,7 +17,9 @@ public:
     AgentRail(QWidget *parent, RailList *spaces);
     bool contains(const QJsonObject &scope) const;
     bool toggle(const QJsonObject &scope, const QString &description);
-    void observe(const QHash<QString, QSet<QString>> &matches, bool known, bool following);
+    void observe(const QHash<QString, SessionQuestions> &matches, bool known, bool following);
+    QString view() const;
+    void setView(const QString &name);
     QSet<QString> questions(const QJsonObject &scope) const;
     std::function<void(const QJsonObject &)> inspect;
     std::function<void()> leave;
@@ -33,7 +34,9 @@ private:
     int index(const QJsonObject &scope) const;
     RailList *spaces, *pins;
     QToolButton *spaceHeading, *agentHeading, *needs;
-    QHash<QString, QSet<QString>> counts;
+    QToolButton *nested, *inbox;
+    QHash<QString, SessionQuestions> counts;
+    quint64 nextPin = 0;
     bool known = false, following = false;
     int waiting = 0;
     QSlider *balance;

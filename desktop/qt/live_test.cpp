@@ -4465,6 +4465,11 @@ private slots:
         open();
         auto *width = dialog->findChild<QSpinBox *>("tabWidth");
         auto *mode = dialog->findChild<QComboBox *>("tabVisibility");
+        auto *agents = dialog->findChild<QComboBox *>("agentView");
+        QCOMPARE(agents->currentData().toString(), "nested_sub_agents");
+        agents->setCurrentIndex(agents->findData("inbox"));
+        auto *rail = desk->findChild<AgentRail *>();
+        QCOMPARE(rail->view(), "nested_sub_agents");
         auto *stage = dialog->findChild<QPushButton *>("stageTabDisplay");
         QCOMPARE(mode->currentData().toString(), "multiple");
         QCOMPARE(width->value(), 181);
@@ -4508,10 +4513,12 @@ private slots:
         QVERIFY(strip->isHidden());
         apply->click();
         QTRY_VERIFY(strip->isVisible() && strip->width() == 224);
+        QCOMPARE(rail->view(), "inbox");
         QCOMPARE(tab->text(), QString("1"));
         QVERIFY(desk->findChild<QWidget *>("spaceStatus")->isVisible());
         QVERIFY(strip->x() < terminal->mapTo(desk.get(), QPoint()).x());
         open();
+        QCOMPARE(dialog->findChild<QComboBox *>("agentView")->currentData().toString(), "inbox");
         order = dialog->findChild<QListWidget *>("statusOrder");
         QCOMPARE(order->item(0)->data(Qt::UserRole).toString(), QString("clock"));
         for (int i = 0; i < order->count(); ++i) {
@@ -7634,9 +7641,15 @@ private slots:
         };
         const auto first = session(0), second = session(1);
         QVERIFY(rail && needs && pins && heading && !first.isEmpty() && !second.isEmpty());
-        for (const auto &scope : {first, second})
+        auto *nested = desk->findChild<QToolButton *>("agentNested");
+        auto *tray = desk->findChild<QToolButton *>("agentInbox");
+        QVERIFY(tray && tray->isChecked() && nested && !nested->isChecked());
+        for (const auto &scope : {second, first})
             QVERIFY(rail->toggle(scope, scope["sessionId"].toString()));
         QVERIFY(!needs->isVisible());
+        auto *secondPin = pins->item(0), *firstPin = pins->item(1);
+        QVERIFY(secondPin->text().contains("Not checked"));
+        pins->setCurrentItem(secondPin, QItemSelectionModel::NoUpdate);
         rows->setCurrentItem(rows->topLevelItem(1));
         snooze->click();
         QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
@@ -7671,7 +7684,9 @@ private slots:
         QVERIFY(!recent->isEnabled());
         QCOMPARE(needs->text(), "Needs you · 1");
         QVERIFY(needs->isVisible() && needs->isEnabled());
-        QVERIFY(pins->item(0)->text().contains("1 waiting") && !pins->item(1)->text().contains("waiting"));
+        QCOMPARE(pins->item(0), firstPin);
+        QCOMPARE(pins->currentItem(), secondPin);
+        QVERIFY(firstPin->text().contains("1 waiting") && secondPin->text().contains("No match"));
         needs->click();
         QVERIFY(!pins->item(0)->isHidden() && pins->item(1)->isHidden());
         QVERIFY(!pins->currentItem());
@@ -7688,6 +7703,13 @@ private slots:
         QVERIFY(heading->text().contains("2 waiting") && !pins->isVisible());
         heading->click();
         QVERIFY(needs->isChecked() && !pins->item(1)->isHidden());
+        QCOMPARE(pins->item(0), firstPin);
+        QVERIFY(tray->isChecked() && QAccessible::queryAccessibleInterface(tray)->state().checked);
+        nested->click();
+        QVERIFY(nested->isChecked() && needs->isChecked() && !tray->isChecked());
+        QCOMPARE(pins->item(0), secondPin);
+        tray->click();
+        QCOMPARE(pins->item(0), firstPin);
         close(inbox);
         snooze->click();
         QTRY_VERIFY_WITH_TIMEOUT(restore->isEnabled(), 9000);
@@ -7703,7 +7725,15 @@ private slots:
         QVERIFY(pins->item(1)->isHidden() && needs->isChecked());
         pins->setFocus();
         QTest::keyClick(pins, Qt::Key_Home);
-        QCOMPARE(pins->currentItem(), pins->item(0));
+        QCOMPARE(pins->currentItem(), firstPin);
+        QTest::keyPress(pins, Qt::Key_Return);
+        nested->click();
+        QVERIFY(needs->isChecked() && secondPin->isHidden() && !firstPin->isHidden());
+        QCOMPARE(pins->currentItem(), firstPin);
+        QCOMPARE(pins->item(1), firstPin);
+        tray->click();
+        QTest::keyRelease(pins, Qt::Key_Return);
+        QVERIFY(!modal() && pins->hasFocus() && pins->currentItem() == firstPin);
         QTest::keyPress(pins, Qt::Key_Return);
         needs->click();
         QTest::keyRelease(pins, Qt::Key_Return);
@@ -13482,7 +13512,8 @@ private slots:
         };
         const auto dir = qEnvironmentVariable("XDG_CONFIG_HOME") + "/gentrix";
         const auto path = dir + "/gentrix.toml";
-        const QByteArray custom = "schema=1\n[navigation]\ntabs='detailed_maps'\n[bindings]\n'ctrl+b'='leader'\n";
+        auto *rail = desk->findChild<AgentRail *>();
+        const QByteArray custom = "schema=1\n[navigation]\ntabs='detailed_maps'\nagents='inbox'\n[bindings]\n'ctrl+b'='leader'\n";
         const QByteArray defaults = "schema=1\n";
         QVERIFY(!QFile::exists(dir));
         QVERIFY(QDir().mkpath(dir));
@@ -13493,6 +13524,7 @@ private slots:
         QTRY_VERIFY(warning->isVisible() && warning->text().contains("line 2"));
         QVERIFY(!warning->text().contains("not-a-diagnostic"));
         QCOMPARE(tab->iconSize(), QSize(64, 36));
+        QCOMPARE(rail->view(), "inbox");
         QVERIFY(hint->toolTip().contains("Ctrl+B"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
@@ -13508,6 +13540,7 @@ private slots:
         QApplication::sendEvent(terminal, &commit);
         QTRY_VERIFY(hint->toolTip().contains("Ctrl+Space"));
         QCOMPARE(tab->iconSize(), QSize(36, 24));
+        QCOMPARE(rail->view(), "nested_sub_agents");
         QVERIFY(!warning->isVisible());
         QTRY_VERIFY(terminal->toPlainText().contains("left日"));
 

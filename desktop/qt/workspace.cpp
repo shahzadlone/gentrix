@@ -2178,7 +2178,7 @@ public:
         list->setObjectName("spaceList");
         list->setAccessibleName("Spaces");
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        auto *sections = new AgentRail(rail, list);
+        sections = new AgentRail(rail, list);
         connect(sections, &AgentRail::membership, delivery, &QuestionDelivery::groupPins);
         connect(delivery, &QuestionDelivery::sessions, sections, &AgentRail::observe);
         deskStyle(list, R"(
@@ -2468,7 +2468,9 @@ private:
     {
         ProfileWindow window{safeKeys, {}, [this](QWidget *parent, const QJsonObject &report, bool proposed) {
             const auto *scene = pages->window()->findChild<DeskScene *>("deskScene");
-            inspectPresentation(parent, *scene, activeLook, activeTabs, fence.keys->installedKeys(), safeKeys, report, proposed);
+            auto current = activeTabs;
+            current["agents"] = sections->view();
+            inspectPresentation(parent, *scene, activeLook, current, fence.keys->installedKeys(), safeKeys, report, proposed);
         }};
         if (!builtins.isEmpty() && !profileKeys.isEmpty())
             window.changeKeys = [this](bool enabled) { useBuiltins(enabled); };
@@ -2954,6 +2956,7 @@ private:
         ++styleRevision;
         activeLook = appearance;
         activeTabs = resolvedTabs(style, wheel, display);
+        sections->setView(activeTabs["agents"].toString());
         strip.setDisplay(activeTabs["tab_wheel"].toString(), activeTabs);
         spaceStatus->setOrder(activeTabs["status_order"].toArray());
         updateViewStatus();
@@ -4757,6 +4760,7 @@ private:
     bool safeKeys = qEnvironmentVariable("GENTRIX_SAFE_KEYS") == "1";
     QJsonObject builtins, profileKeys;
     QJsonObject activeLook, activeTabs = resolvedTabs("mini_maps", {}, {});
+    AgentRail *sections;
     QPushButton *restoreKeys;
     GuideBar *guide = nullptr;
     QStringList recentCommands;

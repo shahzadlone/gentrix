@@ -20,6 +20,7 @@
 QJsonObject resolvedTabs(const QString &style, const QString &wheel, const QJsonObject &display)
 {
     return {{"tabs", style}, {"tab_wheel", wheel.isEmpty() ? "standard" : wheel},
+            {"agents", display["agents"].toString("nested_sub_agents")},
             {"tab_edge", display["tab_edge"].toString("top")},
             {"tab_visibility", display["tab_visibility"].toString("always")},
             {"tab_labels", display["tab_labels"].toString("full")},
