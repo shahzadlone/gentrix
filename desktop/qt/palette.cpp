@@ -60,6 +60,14 @@ public:
         setHidden(rank == 5);
     }
 
+    QVariant data(int column, int role) const override
+    {
+        if (column != 0 || role != Qt::AccessibleDescriptionRole)
+            return QTreeWidgetItem::data(column, role);
+        if (isHidden()) return {};
+        return text(1) + " · " + command.id + (command.available ? "" : " · Unavailable here");
+    }
+
     bool operator<(const QTreeWidgetItem &other) const override
     {
         const auto &item = static_cast<const Choice &>(other);

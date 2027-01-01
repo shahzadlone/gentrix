@@ -187,7 +187,7 @@ public:
         rows->setHeaderLabels({"Purpose", "Space", "State", "First row", "Task"});
         rows->header()->setSectionResizeMode(QHeaderView::Stretch);
         box->addWidget(rows, 1);
-        installListKeys(query, rows, keys);
+        installListKeys(query, rows, keys, ListEntry::FirstIfEmpty);
         query->installEventFilter(this);
         rows->installEventFilter(this);
         details->setObjectName("outputMatchDetails");
@@ -232,17 +232,7 @@ public:
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (activation.filter(object, event, object == query ? scan : nullptr)) return true;
-        if (object == query && event->type() == QEvent::KeyPress && !activation.composing() &&
-            !rows->currentItem() && rows->topLevelItemCount()) {
-            const auto &key = *static_cast<QKeyEvent *>(event);
-            if (key.key() == Qt::Key_Down && !key.modifiers() && !layoutCommit(key)) {
-                rows->setCurrentItem(rows->topLevelItem(0));
-                rows->setFocus();
-                return true;
-            }
-        }
-        return false;
+        return activation.filter(object, event, object == query ? scan : nullptr);
     }
 
     Match *current() const

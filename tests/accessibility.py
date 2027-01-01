@@ -84,6 +84,19 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
             self.assertEqual(self.status(pane)['grants'], grants)
             self.assertEqual(json.loads(self.cli('address', pane))['space'], space)
 
+    def test_actions_and_activity_focus_the_filtered_program_not_the_hidden_first_row(self):
+        source = self.cli('open', '--', '/bin/cat')
+        group = self.cli('space-new', 'Group')
+        twins = [self.cli('open', '--space', group, '--', '/bin/cat') for _ in range(2)]
+        locations = [json.loads(self.cli('address', p)) for p in twins]
+        original = [self.status(p)['grants'] for p in twins]
+        self.run_reader('activity', source, json.dumps(locations))
+        self.assertEqual(self.cli('capture', source), 'ab')
+        self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
+        for pane, grants in zip(twins, original, strict=True):
+            self.assertEqual(self.cli('capture', pane), '')
+            self.assertEqual(self.status(pane)['grants'], grants)
+
     def test_large_map_announces_the_selected_duplicate_after_filter_and_return(self):
         source = self.cli('open', '--', '/bin/cat')
         path = self.root / 'library.json'
@@ -218,6 +231,90 @@ def capture_desktop(screen, suffix):
         Image.frombytes('RGB', (area.width, area.height), pixels.data, 'raw', 'BGRX').save(capture + suffix)
 
 
+def focused_cell(screen, bus, events, key, name):
+    from input.probe import type_keys
+    from observer import read_node
+    events.drain()
+    type_keys(screen, [key])
+
+    def focused():
+        for address, kind in events.drain():
+            if kind == 'focused':
+                node = read_node(bus, address)
+                if node.name == name:
+                    return node
+    cell = wait_for(focused, (key, 'result cell focus', name))
+    assert cell.selected and cell.focused and cell.showing, cell
+    return cell
+
+
+def activity_journey(screen, desk, bus, events, source, locations):
+    from Xlib import X
+    from input.probe import type_keys
+    from observer import prop, read_node, scan
+
+    def focused(name):
+        return wait_for(lambda: next((a for a, n in scan(bus)[0].items()
+                         if n.name == name and n.focused), None), name)
+
+    def description(node):
+        return prop(node.obj, 'Accessible', 'Description')
+
+    terminal = focused('Terminal ' + source)
+    wait_for(lambda: 'Input enabled' in description(read_node(bus, terminal)), 'writer grant')
+    type_keys(screen, ['a'])
+    wait_for(lambda: 'a' in read_node(bus, terminal).text, 'original input')
+    type_keys(screen, ['Control_L+Shift_L+p'])
+    focus_window(screen, 'Search · Local')
+    type_keys(screen, ['Shift_L+period'])
+    focus_window(screen, 'Actions and settings')
+    query = focused('Find an action or setting by name')
+    type_keys(screen, [*'activity'])
+    action = focused_cell(screen, bus, events, 'Down', 'Activity')
+    assert description(action) == 'Action · activity', description(action)
+    type_keys(screen, ['Up'])
+    wait_for(lambda: read_node(bus, query).focused, 'return to action filter')
+    type_keys(screen, ['Return'])
+    focus_window(screen, 'Activity · Local')
+    query = focused('Filter local program activity')
+    type_keys(screen, [*'name', 'Shift_L+semicolon', *'group'])
+
+    def preview(value):
+        wait_for(lambda: read_node(bus, query).focused and
+                 value in description(read_node(bus, query)), ('program preview', value))
+
+    def choose(key, position):
+        cell = focused_cell(screen, bus, events, key, 'No exit observed')
+        detail = description(cell)
+        expected = locations[position - 1]
+        assert detail.startswith(f'Program {position} of 2 · Output Open · Open · Local · Group'), detail
+        for value in (expected['space'], expected['tab'], 'task:' + expected['task'], expected['target']['pane']):
+            assert value in detail, (value, detail)
+        tree = bus.get_object(*prop(cell.obj, 'Accessible', 'Parent'), introspect=False)
+        assert prop(tree, 'Table', 'NRows') == 2
+        assert prop(tree, 'Table', 'NSelectedRows') == 1
+        return tree
+
+    preview('Program 1 of 2')
+    type_keys(screen, ['Control_L+End'])
+    preview('Program 2 of 2')
+    choose('Down', 2)
+    tree = choose('Home', 1)
+    type_keys(screen, ['Up'])
+    preview('Program 1 of 2')
+    type_keys(screen, ['Control_L+a', *'space', 'Shift_L+semicolon', *locations[0]['space']])
+    preview('No program selected')
+    assert prop(tree, 'Table', 'NSelectedRows') == 0
+    choose('Down', 1)
+    capture_desktop(screen, '.activity-list.png')
+    type_keys(screen, ['Escape'])
+    desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+    screen.conn.sync()
+    wait_for(lambda: read_node(bus, terminal).focused, 'returned terminal')
+    type_keys(screen, ['b'])
+    wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
+
+
 def search_journey(screen, desk, bus, events, binary, source, locations, destination):
     from Xlib import X
     from input.probe import type_keys
@@ -236,16 +333,7 @@ def search_journey(screen, desk, bus, events, binary, source, locations, destina
     wait_for(lambda: 'Result 1 of 2' in prop(read_node(bus, query).obj, 'Accessible', 'Description'), 'first preview')
 
     def choose(key, position):
-        events.drain()
-        type_keys(screen, [key])
-        def focused():
-            for address, kind in events.drain():
-                if kind == 'focused':
-                    node = read_node(bus, address)
-                    if node.name == 'Twin':
-                        return node
-        cell = wait_for(focused, (key, 'search cell focus', position))
-        assert cell.selected and cell.focused and cell.showing, cell
+        cell = focused_cell(screen, bus, events, key, 'Twin')
         detail = prop(cell.obj, 'Accessible', 'Description')
         expected = locations[position - 1]
         assert detail.startswith(f'Result {position} of 2 · Local · Group · Open'), detail
@@ -647,6 +735,8 @@ def reader(binary, journey, source, tab=None, other=None):
             screen.conn.sync()
             if journey == 'search':
                 return search_journey(screen, window, bus, events, binary, source, json.loads(tab), other)
+            if journey == 'activity':
+                return activity_journey(screen, window, bus, events, source, json.loads(tab))
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
             if journey in ('park', 'end'):

@@ -218,6 +218,8 @@ To bypass custom terminal and list shortcuts, launch `GENTRIX_SAFE_KEYS=1 gentri
 
 **Shortcuts → List navigation** edits Search, the action palette and Activity separately. Page Up/Down move by a page; Ctrl+Home/End select the first or last visible result. The query keeps focus. Assign Ctrl+J/K for stepping if you want them, or choose **Off** to leave a key to the text editor. Down enters the results; Up from the first row returns to the filter. These bindings never apply to terminal input. Review the draft before applying it.
 
+With a screen reader, press Down from the filter to hear the selected result without opening it. **Actions and settings** identifies the command or setting and flags unavailable actions. **Activity** distinguishes identical leader states by position in the filtered list, output state, placement, space and exact task address. An ambiguous address requires a choice; Down selects the first visible match without jumping.
+
 ```toml
 [list_keys]
 search_next = "ctrl+j"

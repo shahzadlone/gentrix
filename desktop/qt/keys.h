@@ -15,7 +15,8 @@ class QLineEdit;
 class QTreeWidget;
 
 // Borrow keys only inside this filter and its results, never window-wide.
-void installListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &keys);
+enum class ListEntry { Current, FirstIfEmpty };
+void installListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &keys, ListEntry entry = ListEntry::Current);
 
 // Pair a release with its original physical stroke even when changing Shift
 // changes the Qt key symbol. Never expose platform scan codes to the keeper.

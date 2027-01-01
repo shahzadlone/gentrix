@@ -34,6 +34,18 @@ namespace {
 // neither the tab's placement nor its leader tells us what a child is doing.
 enum Group { Unavailable, ExitedOpen, Nonzero, Zero, NoExitDrained, NoExitOpen, GroupCount };
 
+class ProgramRows final : public QTreeWidget {
+public:
+    void finishFilter(int count)
+    {
+        shown = count;
+        // Accessible row indices must describe the new filter already
+        // when announcing a selection, not after the next layout pass.
+        executeDelayedItemsLayout();
+    }
+    int shown = 0;
+};
+
 class Program final : public QTreeWidgetItem {
 public:
     Program(QTreeWidgetItem *groups, Ticket route, const QString &space, const QJsonObject &tab,
@@ -77,6 +89,21 @@ public:
                                              : "\n" + holdAddress(hold, ticket.tab) + " · Recovery applies to the whole tab.";
     }
 
+    QString position() const
+    {
+        return QString("Program %1 of %2").arg(number).arg(static_cast<ProgramRows *>(treeWidget())->shown);
+    }
+
+    QVariant data(int column, int role) const override
+    {
+        if (column != 0 || role != Qt::AccessibleDescriptionRole)
+            return QTreeWidgetItem::data(column, role);
+        if (!number || !treeWidget() || isHidden()) return {};
+        return position() + " · Output " + text(1) + " · " + text(2) + " · Local · " + text(3) +
+            " · Space " + ticket.space + " · Tab " + ticket.tab + " · task:" + ticket.task + " · Pane " + ticket.pane();
+    }
+
+    int number = 0;
     const Ticket ticket;
     const bool active;
     const QJsonObject interrupted;
@@ -388,7 +415,7 @@ public:
         connect(rows, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item) {
             if (item == current()) (recovery ? output : go)->click();
         });
-        installListKeys(query, rows, keys);
+        installListKeys(query, rows, keys, ListEntry::FirstIfEmpty);
         query->installEventFilter(this);
         rows->installEventFilter(this);
         query->setFocus();
@@ -410,16 +437,6 @@ private:
         }
         if (object == rows && key->matches(QKeySequence::Copy)) {
             if (!key->isAutoRepeat()) copy->click();
-            return true;
-        }
-        if (object == query && key->key() == Qt::Key_Down && !key->modifiers() && !current()) {
-            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
-                auto *item = rows->topLevelItem(i);
-                if (item->isHidden()) continue;
-                rows->setFocus();
-                rows->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-                break;
-            }
             return true;
         }
         return false;
@@ -567,7 +584,7 @@ private:
                 continue;
             if (!match && (!pin || item->ticket == *pin))
                 match = item;
-            ++shown;
+            item->number = ++shown;
             exits += item->group == ExitedOpen || item->group == Zero || item->group == Nonzero ||
                      (item->group == Unavailable && item->interrupted["exit"].isDouble());
             draining += item->group == ExitedOpen;
@@ -581,7 +598,7 @@ private:
             counts->setText(QString("Programs: %1 of %2 · Leader exits: %3 · Output still open after exit: %4 · No exit observed: %5")
                                 .arg(shown).arg(rows->topLevelItemCount()).arg(exits).arg(draining).arg(shown - exits));
         }
-        hasMatches = shown != 0;
+        rows->finishFilter(shown);
         if (!pin && (field == "hold" || (shown > 1 && (exact || field == "task" || field == "pane" || field == "run" ||
                                                        field == "tab" || field == "space")))) match = nullptr;
         rows->setCurrentItem(match);
@@ -598,6 +615,8 @@ private:
         activation.cancel();
         const auto *item = current();
         const bool verified = item && !stale;
+        query->setAccessibleDescription(!loaded ? QString() : item ? item->position() + " · Down to review" :
+            rows->shown ? "No program selected · Down to choose" : "No matching local programs");
         copy->setEnabled(verified);
         const bool lost = item && item->group == Unavailable;
         reports->setEnabled(verified && !lost);
@@ -621,7 +640,7 @@ private:
         else if (item) {
             if (preview->toPlainText() != item->details) preview->setPlainText(item->details);
         } else if (rows->topLevelItemCount()) {
-            preview->setPlainText(hasMatches ? "Select a program to continue." : "No matching local programs.");
+            preview->setPlainText(rows->shown ? "Select a program to continue." : "No matching local programs.");
         } else
             preview->setPlainText(recovery ? "No interrupted tasks in this snapshot." : "No local programs in this snapshot.");
     }
@@ -629,10 +648,10 @@ private:
     const QJsonObject instance;
     const bool recovery;
     QPushButton *dismiss = nullptr;
-    bool loaded = false, stale = true, hasMatches = false;
+    bool loaded = false, stale = true;
     QLineEdit *query = new QLineEdit;
     QLabel *counts = new QLabel;
-    QTreeWidget *rows = new QTreeWidget;
+    ProgramRows *rows = new ProgramRows;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QString resume;
     QPushButton *reports = new QPushButton("Program reports…");

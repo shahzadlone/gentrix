@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "keys.h"
 
+#include <QAccessible>
 #include <QInputMethodEvent>
 #include <QJsonArray>
 #include <QKeyEvent>
@@ -111,8 +112,8 @@ QString legend(int key)
 
 class ListKeys final : public QObject {
 public:
-    ListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &keys)
-        : QObject(query), query(query), rows(rows)
+    ListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &keys, ListEntry entry)
+        : QObject(query), query(query), rows(rows), entry(entry)
     {
         for (auto it = keys.begin(); it != keys.end(); ++it) {
             if (const int code = physical(it.value().toString()))
@@ -123,6 +124,40 @@ public:
     }
 
 private:
+    void enterResults(QTreeWidgetItem *item)
+    {
+        if (entry == ListEntry::FirstIfEmpty && (!item || !item->isSelected() || item->isHidden())) {
+            item = nullptr;
+            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+                auto *candidate = rows->topLevelItem(i);
+                if (!candidate->isHidden()) {
+                    item = candidate;
+                    break;
+                }
+            }
+        }
+        if (!item || item->isHidden()) return;
+        const bool current = rows->currentItem() == item;
+        rows->setFocus();
+        if (!item->isSelected() && entry == ListEntry::FirstIfEmpty)
+            rows->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        rows->scrollToItem(item);
+        // Qt emits cell focus on a current-index change, not on entering
+        // an existing preview. Qt's selectedCells can use model rows
+        // even though cellAt indexes visible rows. Walk the visual order
+        // only on entry with assistive technology active.
+        if (!current || !rows->hasFocus() || !item->isSelected() || !QAccessible::isActive()) return;
+        auto *tree = QAccessible::queryAccessibleInterface(rows);
+        auto *table = tree ? tree->tableInterface() : nullptr;
+        if (!table) return;
+        int row = 0;
+        while ((item = rows->itemAbove(item))) ++row;
+        if (auto *cell = table->cellAt(row, rows->currentColumn())) {
+            QAccessibleEvent focused(cell, QAccessible::Focus);
+            QAccessible::updateAccessibility(&focused);
+        }
+    }
+
     bool eventFilter(QObject *object, QEvent *event) override
     {
         if (object == query && event->type() == QEvent::InputMethod)
@@ -136,7 +171,7 @@ private:
             return false;
         const auto code = physical(stroke);
         auto *current = rows->currentItem();
-        const bool enter = object == query && code == Qt::Key_Down && current;
+        const bool enter = object == query && code == Qt::Key_Down && (current || entry == ListEntry::FirstIfEmpty);
         const bool leave = object == rows && code == Qt::Key_Up && current && !rows->itemAbove(current);
         const auto action = commands.value(code);
         if (!enter && !leave && action.isEmpty())
@@ -145,7 +180,7 @@ private:
         if (event->type() == QEvent::ShortcutOverride)
             return true;
         if (enter)
-            rows->setFocus();
+            enterResults(current);
         else if (leave)
             query->setFocus();
         else if (current && !current->isHidden()) {
@@ -169,14 +204,15 @@ private:
 
     QLineEdit *query;
     QTreeWidget *rows;
+    const ListEntry entry;
     QHash<int, QString> commands;
     bool preedit = false;
 };
 } // namespace
 
-void installListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &keys)
+void installListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &keys, ListEntry entry)
 {
-    new ListKeys(query, rows, keys);
+    new ListKeys(query, rows, keys, entry);
 }
 
 KeyTable::KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke, TabLegends legends)
