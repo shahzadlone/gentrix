@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "layout_preview.h"
+#include "pane_paths.h"
 #include "rearrange.h"
 
 #include <QComboBox>
@@ -137,6 +138,7 @@ public:
         auto *buttons = new QHBoxLayout;
         box->addLayout(buttons);
         buttons->addWidget(copy);
+        buttons->addWidget(paths);
         buttons->addStretch();
         auto *cancel = new QPushButton("Cancel");
         cancel->setObjectName("arrangeCancel");
@@ -268,6 +270,7 @@ private:
     {
         activation.cancel();
         copy->reset();
+        paths->reset();
         confirm->setEnabled(false);
         reviewed.clear();
         preview->clear();
@@ -398,6 +401,7 @@ private:
             preview->setPixmap(diagram(after, pane, outlined).pixmap(preview->size()));
             forecast->setText(fit(after));
             copy->verified(read);
+            paths->verified(tab, after);
             reviewed = std::move(args);
             confirm->setEnabled(true);
         });
@@ -422,6 +426,7 @@ private:
     QPushButton *confirm = new QPushButton("Apply");
     ButtonActivation activation{this};
     LayoutPreview *copy = new LayoutPreview(activation);
+    PanePaths *paths = new PanePaths(this, activation, pane);
     QProcess *active = nullptr;
     QByteArray diagnostic;
     QStringList reviewed;

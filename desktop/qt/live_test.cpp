@@ -701,6 +701,41 @@ private slots:
         if (mode == "unknown" && !capture.isEmpty()) QVERIFY(history->grab().save(capture + ".pane-move-lookup.png", "PNG"));
     }
 
+    static void comparePaths(QWidget *review, const QString &selected, const QString &before, const QString &after,
+                             const QString &other = {}, const QString &otherBefore = {}, const QString &otherAfter = {})
+    {
+        auto *button = review->findChild<QPushButton *>("panePaths");
+        QVERIFY(button && button->isEnabled());
+        QTest::mouseClick(button, Qt::LeftButton);
+        auto *reader = QApplication::activeModalWidget();
+        QVERIFY(reader && reader != review);
+        auto *pick = reader->findChild<QComboBox *>("pathPane");
+        auto *text = reader->findChild<QPlainTextEdit *>();
+        QVERIFY(pick && text && text->isReadOnly());
+        QTRY_VERIFY(pick->hasFocus());
+        const auto check = [&](const QString &id, const QString &oldPath, const QString &newPath) {
+            QCOMPARE(pick->currentText(), id);
+            const auto detail = pick->accessibleDescription();
+            const auto sides = detail.split("\n\nAfter · ");
+            QCOMPARE(sides.size(), 2);
+            QVERIFY2(sides.first().contains(oldPath) && sides.last().contains(newPath), qPrintable(detail));
+            QCOMPARE(text->toPlainText(), "Pane " + id + "\n\n" + detail);
+        };
+        check(selected, before, after);
+        if (!other.isEmpty()) {
+            QTest::keyClick(pick, Qt::Key_End);
+            check(other, otherBefore, otherAfter);
+        }
+        QTest::keyClick(pick, Qt::Key_Tab);
+        QTRY_VERIFY(text->hasFocus());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(reader->grab().save(capture + "." + review->objectName() + "-paths.png", "PNG"));
+        QTest::keyClick(text, Qt::Key_Escape);
+        review->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(review));
+        QTRY_VERIFY(button->hasFocus() && QApplication::activeModalWidget() == review);
+    }
+
     static void replayReview(QWidget *dialog, const QString &method, QJsonObject &request, QJsonObject &result)
     {
         auto *copy = dialog->findChild<QPushButton *>("copyLayoutPreview");
@@ -897,6 +932,8 @@ private slots:
         const auto inserted = moved["after"].toObject()["destination"].toObject()["splits"].toArray().last().toObject();
         QCOMPARE(inserted["side"].toString(), "below");
         QCOMPARE(inserted["target"].toObject()["pane"].toString(), panes[1]);
+        comparePaths(review, panes[1], tabId(source) + " · Revision 2\nDivider 2 · Right",
+                     tabId(dest) + " · Revision 2\nDivider 2 · Bottom", panes[2], "Only pane", "Divider 2 · Top");
         if (!capture.isEmpty())
             QVERIFY(review->grab().save(capture + ".transfer.png", "PNG"));
         QProcess cli;
@@ -941,6 +978,7 @@ private slots:
             {{"kind", "newTab"}, {"pane", panes[1]}, {"revision", "2"}}, moved);
         const auto another = moved["after"].toObject()["destination"].toObject()["id"].toString();
         QVERIFY(!another.isEmpty() && !review->findChild<QLabel *>("moveStatus")->text().contains(another));
+        comparePaths(review, panes[1], tabId(dest) + " · Revision 2\nDivider 2 · Right", "Revision 1\nOnly pane");
         apply->click();
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -16806,6 +16844,9 @@ private slots:
         copiedPaneReview(dialog, tabId(tab), "pane.arrange_group",
             {{"kind", "placeGroup"}, {"revision", "4"}, {"pane", panes[0]}, {"side", "below"}, {"fork", "3"}}, result);
         QCOMPARE(result["after"].toObject()["splits"].toArray().first().toObject()["fork"].toString(), "5");
+        comparePaths(dialog, panes[0], "Divider 2 · Left", "Divider 5 · Bottom", panes[3],
+                     "Divider 2 · Right\nDivider 3 · Bottom\nDivider 4 · Right",
+                     "Divider 5 · Top\nDivider 3 · Bottom\nDivider 4 · Right");
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         QVERIFY(status->geometry().top() > before->geometry().bottom());
         QVERIFY(status->height() >= status->heightForWidth(status->width()));
@@ -16859,6 +16900,7 @@ private slots:
         side = dialog->findChild<QComboBox *>("arrangeSide");
         side->setCurrentIndex(side->findData("above"));
         QTRY_VERIFY(dialog->findChild<QLabel *>("arrangeStatus")->text().contains("tab changed"));
+        QVERIFY(!dialog->findChild<QPushButton *>("panePaths")->isEnabled());
         QVERIFY(!apply->isEnabled() && !dialog->findChild<QPushButton *>("copyLayoutPreview")->isEnabled());
         QTest::keyClick(dialog, Qt::Key_Escape);
         desk->activateWindow();
@@ -16987,6 +17029,7 @@ private slots:
         QJsonObject result;
         copiedPaneReview(dialog, tabId(tab), "pane.arrange", {{"kind", "rotate"}, {"revision", "3"}}, result);
         QCOMPARE(result["after"].toObject()["revision"].toString(), "4");
+        comparePaths(dialog, panes[2], "Divider 2 · Right\nDivider 3 · Bottom", "Divider 2 · Bottom\nDivider 3 · Left");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".rotate.png", "PNG"));
         QTest::mouseClick(apply, Qt::LeftButton);
@@ -17016,6 +17059,15 @@ private slots:
         choice->setCurrentIndex(choice->findData("swap"));
         target->setCurrentIndex(target->findData(panes[0]));
         QTRY_VERIFY(apply->isEnabled());
+        auto *paths = dialog->findChild<QPushButton *>("panePaths");
+        QTest::mousePress(paths, Qt::LeftButton);
+        target->setCurrentIndex(target->findData(panes[1]));
+        QVERIFY(!paths->isEnabled());
+        target->setCurrentIndex(target->findData(panes[0]));
+        QTRY_VERIFY(paths->isEnabled());
+        QTest::mouseRelease(paths, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        comparePaths(dialog, panes[2], "Divider 3 · Left", "Divider 2 · Top");
         copiedPaneReview(dialog, tabId(tab), "pane.arrange",
             {{"kind", "swap"}, {"revision", "4"}, {"first", panes[2]}, {"second", panes[0]}}, result);
         QCOMPARE(result["after"].toObject()["root"].toObject()["pane"].toString(), panes[2]);

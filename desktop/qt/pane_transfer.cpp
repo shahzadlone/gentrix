@@ -2,6 +2,7 @@
 #include "colors.h"
 #include "fetch.h"
 #include "layout_preview.h"
+#include "pane_paths.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -126,6 +127,7 @@ public:
         auto *buttons = new QHBoxLayout;
         box->addLayout(buttons);
         buttons->addWidget(copy);
+        buttons->addWidget(paths);
         buttons->addStretch();
         auto *cancel = new QPushButton("Cancel");
         cancel->setDefault(true);
@@ -176,6 +178,7 @@ private:
     {
         activation.cancel();
         copy->reset();
+        paths->reset();
         ++generation;
         delay.stop();
         approved = {};
@@ -224,6 +227,7 @@ private:
             text += "\nSame job, folder and input owner. No restart. All windows see the new layout.";
             status->setText(text);
             copy->verified(read);
+            paths->verified(source, src, target, dest);
             confirm->setEnabled(true);
             // The verified destination and retirement warning can wrap over
             // several lines. Don't squeeze them into the preflight label.
@@ -285,6 +289,7 @@ private:
     QPushButton *confirm = new QPushButton("Move pane");
     ButtonActivation activation{this};
     LayoutPreview *copy = new LayoutPreview(activation);
+    PanePaths *paths = new PanePaths(this, activation, pane);
     PaneTransfer approved;
     QTimer delay;
     quint64 generation = 0;

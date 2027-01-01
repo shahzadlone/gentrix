@@ -357,6 +357,21 @@ def group_journey(screen, desk, bus, source, right, bottom):
     wait_for(lambda: any(n.showing and 'layout fits' in n.name and 'minimum' in n.name and 'px' in n.name
                          for n in scan(bus)[0].values()), 'local fit visible to the reader')
     capture_desktop(screen, '.group.png')
+    type_keys(screen, ['Alt_L+p'])
+    focus_window(screen, 'Compare pane paths')
+    pick = focused(source, 'combo-box')
+    paths = prop(read_node(bus, pick).obj, 'Accessible', 'Description')
+    assert 'Revision 3\nDivider 2 · Left' in paths and 'Revision 4\nDivider 4 · Right' in paths, paths
+    type_keys(screen, ['End'])
+    pick = focused(bottom, 'combo-box')
+    paths = prop(read_node(bus, pick).obj, 'Accessible', 'Description')
+    assert 'Divider 2 · Right\nDivider 3 · Bottom' in paths and 'Divider 4 · Left\nDivider 3 · Bottom' in paths, paths
+    type_keys(screen, ['Tab'])
+    text = focused('Before and after pane positions')
+    assert paths in read_node(bus, text).text
+    type_keys(screen, ['Escape'])
+    focus_window(screen, 'Rearrange panes')
+    focused('Pane paths…')
     type_keys(screen, ['Escape'])
     desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
     screen.conn.sync()

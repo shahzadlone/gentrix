@@ -288,6 +288,8 @@ Focus a pane, then press `F6` and `A` or choose **Arrange existing panes** on th
 
 Choose **Place beside a split group** to move the highlighted pane beside the entire outlined region. **Target group** lists only dividers outside the moving pane’s ancestry. Hover over the group or use its accessible description for the pane IDs. If every divider contains the moving pane, choose a different pane first.
 
+In **Rearrange panes** or **Move pane**, choose **Pane paths…** (Alt+P) once the preview is ready. Use Up and Down to compare any pane’s tab, revision and path through the dividers before and after the proposed change. The path starts at the outermost divider and describes the shared docked layout, even for a tiny or floating pane. Tab enters the selectable text. Escape returns to the preview without applying it.
+
 The line under **After** shows the minimum pane area in logical pixels for this window, including its minimized strip. It says **one pane at a time** if the proposed layout won’t fit. With zoom on, it describes what you’ll see after restoring. Resizing the pane area cancels the review. Other windows use their own available space; these measurements don’t travel with **Copy request**.
 
 Drag the six-dot grip beside a terminal’s status to another pane. The dashed outline marks the source. Release over the highlighted center to swap, or an edge to place. Escape, releasing outside the preview or releasing before the new highlight appears cancels the drag. To pick a destination and review the before and after maps, click the grip or focus it and press Enter or Space.
