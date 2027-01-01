@@ -740,13 +740,18 @@ public:
         resources->setObjectName("searchResources");
         resources->setAutoDefault(false);
         resources->setEnabled(false);
-        activation.bind(resources, [this] { showTaskResources(this, current); });
+        choice.bind(resources, guide, [this] { showTaskResources(this, current); });
         actions->addWidget(resources);
         copy->setObjectName("searchCopy");
         copy->setAutoDefault(false);
         copy->setEnabled(false);
         auto *menu = new QMenu(copy);
         copy->setMenu(menu);
+        connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, menu] {
+            revealedFrom.reset();
+            addressOffered = false;
+            menu->hide();
+        });
         connect(menu, &QMenu::aboutToShow, this, [this] {
             activation.cancel();
             addressOffered = copy->isEnabled() && !activation.composing() && QApplication::activeModalWidget() == this;
@@ -754,7 +759,8 @@ public:
         auto address = [this, menu](const QString &text, auto value) {
             auto *action = menu->addAction(text);
             connect(action, &QAction::triggered, this, [this, value] {
-                if (std::exchange(addressOffered, false) && copy->isEnabled() && QApplication::activeModalWidget() == this)
+                if (std::exchange(addressOffered, false) && copy->isEnabled() && QApplication::activeModalWidget() == this &&
+                    choice.review(guide))
                     QApplication::clipboard()->setText(value(current));
             });
             return action;
@@ -775,7 +781,7 @@ public:
         observer->setAutoDefault(false);
         observer->setEnabled(false);
         actions->addWidget(observer);
-        activation.bind(observer, [this] {
+        choice.bind(observer, guide, [this] {
             const auto destination = current;
             if (acceptLayer(this)) openObserver(destination);
         });
@@ -784,6 +790,7 @@ public:
         hold->hide();
         actions->addWidget(hold);
         activation.bind(hold, [this, parked = std::move(parked)] {
+            if (!reviewDeparture()) return;
             if (!parked(this, current, tabs.value(current.tab), returnPoint())) {
                 query->setFocus();
                 hold->setEnabled(false);
@@ -814,6 +821,7 @@ public:
             for (auto *choice : {kind, space, state}) choice->hide();
         }
         activation.bind(go, [this, jump = std::move(jump)] {
+            if (!reviewDeparture()) return;
             const auto dest = current;
             const auto selected = returnPoint();
             auto *previous = this->linked.isEmpty() ? nullptr : qobject_cast<QDialog *>(parentWidget());
@@ -946,11 +954,8 @@ private:
         if (activation.filter(object, event)) {
             // A return ticket can deliberately put the reading anchor far
             // from the selected row. Reveal it without committing that key.
-            if (event->type() == QEvent::KeyPress && !static_cast<QKeyEvent *>(event)->isAutoRepeat() &&
-                go->isEnabled() && choice.reveal()) {
-                guide->setText("Selection shown · Check the preview and press Enter again to jump.");
-                announce(guide, guide->text());
-            }
+            if (event->type() == QEvent::KeyPress && !static_cast<QKeyEvent *>(event)->isAutoRepeat() && go->isEnabled())
+                reviewDeparture();
             return true;
         }
         if (activation.composing() || event->type() != QEvent::KeyPress) return false;
@@ -969,7 +974,7 @@ private:
         }
         if (object == rows && key->matches(QKeySequence::Copy)) {
             if (!key->isAutoRepeat() && copy->isEnabled() && taskAddress->isEnabled() &&
-                QApplication::activeModalWidget() == this && !QApplication::activePopupWidget())
+                QApplication::activeModalWidget() == this && !QApplication::activePopupWidget() && choice.review(guide))
                 QApplication::clipboard()->setText("task:" + current.task);
             return true;
         }
@@ -994,10 +999,22 @@ private:
                 item ? item->record["root"].toString() : QString()};
     }
 
+    bool reviewDeparture()
+    {
+        // A forced reveal is not a change of reading interest. A later
+        // manual scroll or a new selection supersedes this anchor.
+        const auto reading = TreePlace::capture(rows);
+        if (choice.review(guide)) return true;
+        activation.cancel();
+        revealedFrom = reading;
+        return false;
+    }
+
     SearchFilter returnPoint() const
     {
         auto point = scope();
         point.position = position();
+        if (revealedFrom) point.position->top = *revealedFrom;
         return point;
     }
 
@@ -1425,6 +1442,7 @@ private:
         activation.cancel();
         // Qt can deliver triggered after hiding the menu. A later preview,
         // even for the same pane, needs a new offer.
+        revealedFrom.reset();
         addressOffered = false;
         copy->menu()->hide();
         delete lookup;
@@ -1554,6 +1572,7 @@ private:
     bool sampled = false;
     QString ambiguity;
     bool requested = false, hasNames = false;
+    std::optional<TreePlace> revealedFrom;
     std::optional<SearchFilter::QueryRange> blurredRange;
     std::optional<SearchFilter::Position> returning;
     const QJsonObject owner;

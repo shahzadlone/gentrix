@@ -17529,6 +17529,9 @@ private slots:
         QCOMPARE(rows->itemAt(1, 0)->text(1), reading);
         QCOMPARE(rows->visualItemRect(rows->itemAt(1, 0)).top(), -5);
         go->click();
+        QVERIFY(dialog->isVisible() && !back->isEnabled());
+        QVERIFY(rows->viewport()->rect().contains(rows->visualItemRect(rows->currentItem()).center()));
+        go->click();
         resume();
         QTRY_VERIFY(back->isEnabled() && rail->currentItem()->text().contains(choice));
         const auto space = rail->currentItem()->data(Qt::UserRole).toString();
@@ -17569,7 +17572,7 @@ private slots:
         QVERIFY(description.startsWith("Result 4 of 25") && description.endsWith(space) && !description.contains("task:"));
         QVERIFY(query->accessibleDescription().startsWith("Result 4 of 25"));
         QTest::keyClick(query, Qt::Key_Return);
-        QVERIFY(guide->text().contains("press Enter again") && dialog->isVisible() && query->hasFocus());
+        QVERIFY(guide->text().contains("Selection shown") && dialog->isVisible() && query->hasFocus());
         QCOMPARE(query->selectedText(), "enc");
         QVERIFY(rows->viewport()->rect().contains(rows->visualItemRect(rows->currentItem()).center()));
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".search-reveal.png", "PNG"));
@@ -18954,6 +18957,73 @@ private slots:
         QTRY_VERIFY(refresh->isEnabled());
         QVERIFY(!rows->currentItem() && !wait->isEnabled());
         QTest::keyClick(rows, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        QTRY_VERIFY(search->isEnabled() && !QApplication::activeModalWidget());
+        search->click();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "taskSearch");
+        rows = dialog->findChild<QTreeWidget *>("searchResults");
+        query = dialog->findChild<QLineEdit *>("searchQuery");
+        query->setText("Group");
+        jump = dialog->findChild<QPushButton *>("searchJump");
+        copy = dialog->findChild<QPushButton *>("searchCopy");
+        auto *inspect = dialog->findChild<QPushButton *>("searchParked");
+        auto *observer = dialog->findChild<QPushButton *>("searchObserver");
+        auto *resources = dialog->findChild<QPushButton *>("searchResources");
+        auto *menu = copy->menu();
+        QTRY_VERIFY(jump->isEnabled() && rows->verticalScrollBar()->maximum() > 0);
+        auto *opening = rows->currentItem();
+        const auto address = "task:" + opening->data(0, Qt::UserRole).toString();
+        auto *scroll = rows->verticalScrollBar();
+        auto shown = [rows] { return rows->viewport()->rect().contains(0, rows->visualItemRect(rows->currentItem()).center().y()); };
+        for (auto *action : {jump, resources, observer}) {
+            QVERIFY(action->isEnabled());
+            scroll->setValue(scroll->maximum());
+            QVERIFY(!shown());
+            QTest::mouseClick(action, Qt::LeftButton);
+            QVERIFY(dialog->isVisible() && dialog == QApplication::activeModalWidget() && shown());
+            QTest::mousePress(action, Qt::LeftButton);
+            scroll->setValue(scroll->maximum());
+            rows->scrollToItem(opening);
+            QTest::mouseRelease(action, Qt::LeftButton);
+            QVERIFY(dialog->isVisible() && dialog == QApplication::activeModalWidget() && shown());
+        }
+        QApplication::clipboard()->setText("untouched");
+        rows->setFocus();
+        scroll->setValue(scroll->maximum());
+        QTest::keyClick(rows, Qt::Key_C, Qt::ControlModifier);
+        QVERIFY(shown());
+        QCOMPARE(QApplication::clipboard()->text(), "untouched");
+        auto *offered = menu->actions().first();
+        scroll->setValue(scroll->maximum());
+        menu->popup(copy->mapToGlobal(copy->rect().bottomLeft()));
+        QTRY_VERIFY(menu->isVisible());
+        menu->setActiveAction(offered);
+        QTest::keyClick(menu, Qt::Key_Return);
+        QVERIFY(shown());
+        QCOMPARE(QApplication::clipboard()->text(), "untouched");
+        menu->popup(copy->mapToGlobal(copy->rect().bottomLeft()));
+        QTRY_VERIFY(menu->isVisible());
+        scroll->setValue(scroll->maximum());
+        rows->scrollToItem(opening);
+        QVERIFY(!menu->isVisible());
+        offered->trigger();
+        QCOMPARE(QApplication::clipboard()->text(), "untouched");
+        rows->setFocus();
+        QTest::keyClick(rows, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), address);
+        for (int i = 0; i < rows->topLevelItemCount(); ++i)
+            if (rows->topLevelItem(i)->data(0, Qt::UserRole) == task) rows->setCurrentItem(rows->topLevelItem(i));
+        QTRY_VERIFY(inspect->isVisible() && inspect->isEnabled());
+        scroll->setValue(scroll->maximum());
+        QVERIFY(!shown());
+        QTest::mouseClick(inspect, Qt::LeftButton);
+        QVERIFY(shown() && dialog == QApplication::activeModalWidget());
+        QVERIFY(dialog->findChild<QLabel *>("searchGuide")->text().contains("Selection shown"));
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".search-parked-reveal.png", "PNG"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
     }
 
     static void chooseActivity(QWidget *desk, QPushButton *activity)

@@ -626,7 +626,7 @@ When a task, pane or run prefix matches several tasks, Search waits for you to t
 
 In Search and **Actions and settings**, Enter opens the selected result on release. Changing the query, selection or filter, refreshing process matches, leaving the control or starting text composition cancels a held Enter. A setting that arrives while Enter is held won’t open on that release. Check the preview and press Enter again.
 
-If the selection is offscreen in Search, **Actions and settings**, **New tab** or **Open here…**, Enter shows it first. Check the preview and press Enter again. The tool chooser buttons and **Open**, **Edit shortcut** and **Explain** (F1) in Actions also show an offscreen selection first. Scrolling the list vertically cancels a held Enter, even if you scroll back. Down from the query brings the choice into view and focuses the list.
+If the selection is offscreen in Search, **Actions and settings**, **New tab** or **Open here…**, Enter shows it first. Check the preview and press Enter again. In Search this also applies to **Jump**, **Resources**, **View in new window**, **Review in Parked…** and copying a result’s address. The tool chooser buttons and **Open**, **Edit shortcut** and **Explain** (F1) in Actions follow the same rule. Scrolling the list vertically cancels a held action or open address menu, even if you scroll back. Down from the query brings the choice into view and focuses the list.
 
 Search remembers the selected destination separately from the rows you were reading. A screen reader can inspect the first cell for its filtered position, space and full destination IDs. **All tabs** describes the group separately from the matching pane. A lost choice is announced without its name or ID.
 
