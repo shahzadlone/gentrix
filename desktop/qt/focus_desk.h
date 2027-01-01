@@ -16,6 +16,7 @@ class FocusDesk final : public QWidget {
 public:
     explicit FocusDesk(QWidget *parent);
     int keep(const QList<GatherSession> &sessions);
+    bool contains(const QJsonObject &scope) const { return included.contains(scope); }
     void available(const QJsonObject &instance, bool pins, bool projects);
     void enter();
     std::function<void(bool pins)> gather;

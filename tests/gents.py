@@ -95,7 +95,7 @@ class Gents(runtime.LocalDesk):
         before = json.loads(self.cli('tabs'))['layout']
         sp.run([self.bin / 'gentrix-qt-test', '--agent-pins', pane, json.dumps(owner), verified, json.dumps(current)],
                cwd=self.root, env=env, timeout=35, check=True)
-        self.assertEqual(self.cli('capture', pane), 'original-safe')
+        self.assertEqual(self.cli('capture', pane), 'originalF-safe')
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         session, = json.loads(self.cli('gents', 'list'))['sessions']

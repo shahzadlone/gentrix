@@ -9119,8 +9119,72 @@ private slots:
         QTest::keyClick(actions, Qt::Key_Return);
         QTRY_VERIFY(focus->isVisible() && toggle->text() == "Focus · 1");
         QVERIFY(focus->findChild<QPlainTextEdit *>("focusSource")->toPlainText().contains(previous["installation"].toString()));
+        auto *add = pins->findChild<QPushButton *>("agentFocusAdd");
+        QVERIFY(add);
+        pins->setFocus();
+        QTest::keyClick(pins, Qt::Key_Home);
+        QTRY_VERIFY(add->isVisible() && !add->isEnabled());
+        QVERIFY(add->accessibleName().contains(pins->item(0)->text().right(8)));
+        QTest::keyClick(pins, Qt::Key_Down);
+        QTRY_VERIFY(add->isEnabled());
+        QVERIFY(add->accessibleName().contains(pins->item(1)->text().right(8)));
+        QTest::keyPress(pins, Qt::Key_F, Qt::ShiftModifier);
+        QTest::keyClick(pins, Qt::Key_Up);
+        QTest::keyClick(pins, Qt::Key_Down);
+        QTest::keyRelease(pins, Qt::Key_F, Qt::ShiftModifier);
+        QCOMPARE(toggle->text(), "Focus · 1");
+        QTest::mousePress(add, Qt::LeftButton);
+        QTest::keyClick(pins, Qt::Key_Home);
+        QTest::keyClick(pins, Qt::Key_End);
+        QTest::mouseRelease(add, Qt::LeftButton);
+        QCOMPARE(toggle->text(), "Focus · 1");
+        QInputMethodEvent composition("候", {}), end;
+        QApplication::sendEvent(pins, &composition);
+        QTest::keyClick(pins, Qt::Key_F, Qt::ShiftModifier);
+        QApplication::sendEvent(pins, &end);
+        QCOMPARE(toggle->text(), "Focus · 1");
+        QTest::keyClick(pins, Qt::Key_Home);
+        const auto hover = [&](int row) {
+            auto *port = pins->viewport();
+            const auto point = pins->visualItemRect(pins->item(row)).center();
+            QMouseEvent move(QEvent::MouseMove, point, port->mapToGlobal(point), Qt::NoButton, Qt::NoButton, {});
+            QApplication::sendEvent(port, &move);
+        };
+        hover(1);
+        QCOMPARE(pins->currentRow(), 0);
+        QVERIFY(add->isVisible() && add->isEnabled() && add->accessibleName().contains(pins->item(1)->text().right(8)));
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".focus-add.png", "PNG"));
+        QTest::keyPress(pins, Qt::Key_F, Qt::ShiftModifier);
+        hover(0);
+        hover(1);
+        QTest::keyRelease(pins, Qt::Key_F, Qt::ShiftModifier);
+        QCOMPARE(toggle->text(), "Focus · 1");
+        QTest::keyClick(pins, Qt::Key_F, Qt::ShiftModifier);
+        QTRY_COMPARE(toggle->text(), "Focus · 2");
+        QCOMPARE(pins->currentRow(), 0);
+        QVERIFY(pins->hasFocus() && !add->isEnabled() && !holdClient(qApp, "gents"));
+        const auto cards = focus->findChildren<QWidget *>("focusView");
+        QCOMPARE(cards.size(), 2);
+        for (auto *card : cards) {
+            if (!card->findChild<QPlainTextEdit *>("focusSource")->toPlainText().contains(current["installation"].toString())) continue;
+            card->findChild<QPushButton *>("focusRemove")->click();
+        }
+        QTRY_COMPARE(toggle->text(), "Focus · 1");
+        pins->setFocus();
+        QTest::keyClick(pins, Qt::Key_End);
+        QTRY_VERIFY(add->isVisible() && add->isEnabled());
+        QTest::mouseClick(add, Qt::LeftButton);
+        QTRY_COMPARE(toggle->text(), "Focus · 2");
         focus->findChild<QPushButton *>("focusExit")->click();
         QTRY_VERIFY(terminal->hasFocus() && !toggle->isChecked());
+        hover(1);
+        QVERIFY(!add->isVisible());
+        QTest::keyClicks(terminal, "F");
+        QTRY_VERIFY(terminal->toPlainText().contains("originalF") && !toggle->isChecked());
+        // Offscreen can deliver the pin menu's deferred deactivation
+        // during the PTY echo. Begin the next gesture in the active desk.
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTest::mouseDClick(divider, Qt::LeftButton);
         QCOMPARE(divider->value(), 50);
         pins->setFocus();
@@ -9136,11 +9200,15 @@ private slots:
         QVERIFY(!QApplication::activePopupWidget());
         QCOMPARE(pins->currentRow(), 1);
         const auto point = pins->visualItemRect(pins->item(0)).center();
+        QCOMPARE(pins->itemAt(point), pins->item(0));
+        QVERIFY(pins->hasFocus() && desk->isActiveWindow() && !modal());
         QContextMenuEvent context(QContextMenuEvent::Mouse, point, pins->viewport()->mapToGlobal(point));
         QApplication::sendEvent(pins->viewport(), &context);
-        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-        QVERIFY(menu && menu->objectName() == "agentActions" && !holdClient(qApp, "gents"));
         QCOMPARE(pins->currentRow(), 0);
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        QCOMPARE(menu->objectName(), "agentActions");
+        QVERIFY(!holdClient(qApp, "gents"));
         QTest::keyClick(menu, Qt::Key_Down);
         QVERIFY(menu->activeAction() && menu->activeAction()->text().contains("Saved tasks"));
         QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(menu->activeAction()).center());
@@ -9182,8 +9250,9 @@ private slots:
         QTest::keyClick(menu, Qt::Key_Return);
         QTRY_VERIFY(terminal->hasFocus() && pins->isHidden() && bottom->isHidden() && !pins->count());
         QVERIFY(!holdClient(qApp, "gents"));
+        QCOMPARE(toggle->text(), "Focus · 2");
         QTest::keyClicks(terminal, "-safe");
-        QTRY_VERIFY(terminal->toPlainText().contains("original-safe"));
+        QTRY_VERIFY(terminal->toPlainText().contains("originalF-safe"));
     }
 
     void gentsSource()

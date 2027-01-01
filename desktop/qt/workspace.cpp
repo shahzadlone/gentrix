@@ -2199,7 +2199,8 @@ public:
             switch (action) {
             case AgentRail::Open::Focus:
                 focusDesk->keep({GatherSession{scope, {{"Agents / Pinned in this window", {}}}, {}}});
-                return showFocus();
+                if (focusDesk->isHidden()) showFocus();
+                return;
             case AgentRail::Open::Gather: return sections->gather(owner, preview, true);
             case AgentRail::Open::Inspect: return inspectPinnedSession(desk, owner, scope, preview);
             case AgentRail::Open::Tasks: return showSessionTasks(desk, owner, scope, preview);
@@ -2285,6 +2286,7 @@ public:
         focusToggle->setToolTip("Show or leave this window’s read-only Gents links. No terminal or editing control.");
         focusDesk = new FocusDesk(pages->window());
         body->insertWidget(body->indexOf(pages), focusDesk, 1);
+        sections->attachFocus(focusDesk);
         connect(focusToggle, &QPushButton::clicked, this, [this](bool open) {
             if (this->fence.composing || QApplication::activeModalWidget()) {
                 focusToggle->setChecked(!focusDesk->isHidden());

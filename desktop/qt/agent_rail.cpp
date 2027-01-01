@@ -1,5 +1,6 @@
 #include "agent_rail.h"
 #include "colors.h"
+#include "focus_desk.h"
 #include "palette.h"
 #include "space_list.h"
 #include "visible_message.h"
@@ -209,6 +210,145 @@ QToolButton *heading(const QString &name)
 
 } // namespace
 
+// A single affordance follows the last real pointer or keyboard move.
+// Never install a window-wide shortcut for a printable letter. An editor,
+// terminal or modal keeps its own input even with the pointer over a pin.
+class AgentRail::PinOffer final : public QObject {
+public:
+    PinOffer(AgentRail *rail, FocusDesk *focus)
+        : QObject(rail), rail(rail), focus(focus), pins(rail->pins), button(new QPushButton(pins->viewport())),
+          activation(rail->window())
+    {
+        button->hide();
+        button->setObjectName("agentFocusAdd");
+        button->setFocusPolicy(Qt::NoFocus);
+        deskStyle(button, "QPushButton { padding: 2px 5px; border: 1px solid palette(link); border-radius: 4px; background: palette(button); }"
+                          "QPushButton:disabled { border-color: palette(mid); } QPushButton:hover { background: palette(alternate-base); }");
+        activation.bind(button, [this] { add(); });
+        pins->setMouseTracking(true);
+        pins->installEventFilter(this);
+        pins->viewport()->installEventFilter(this);
+        focus->installEventFilter(this);
+        connect(pins, &QListWidget::currentItemChanged, this, &PinOffer::reset);
+        connect(pins->verticalScrollBar(), &QScrollBar::valueChanged, this, &PinOffer::reset);
+        connect(focus, &FocusDesk::countChanged, this, [this] { show(hover); });
+        connect(qApp, &QApplication::focusChanged, this, [this](QWidget *old, QWidget *next) {
+            if (old == receiver || old == this->pins || next == this->pins) reset();
+            if (receiver) receiver->removeEventFilter(this);
+            receiver = nullptr;
+            if (!next || next->window() != this->rail->window() || !qobject_cast<QAbstractButton *>(next)) return;
+            if (this->focus->isAncestorOf(next) || this->rail->isAncestorOf(next)) {
+                receiver = next;
+                next->installEventFilter(this);
+            }
+        });
+    }
+
+    void reset() { show({}); }
+
+private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        const auto type = event->type();
+        if (object == pins->viewport()) {
+            if (type == QEvent::MouseMove && focus->isVisible()) {
+                const auto *mouse = static_cast<QMouseEvent *>(event);
+                if (!mouse->buttons()) {
+                    const auto next = pins->indexAt(mouse->pos());
+                    if (next != hover) show(next);
+                }
+            } else if (type == QEvent::Leave || type == QEvent::Hide || type == QEvent::Resize || type == QEvent::TouchCancel) reset();
+            return false;
+        }
+        if (object == focus) {
+            if (type == QEvent::Show || type == QEvent::Hide) reset();
+            return false;
+        }
+        if (type == QEvent::FocusOut || type == QEvent::WindowBlocked || type == QEvent::WindowDeactivate ||
+            type == QEvent::Hide || type == QEvent::InputMethod) {
+            composing = type == QEvent::InputMethod && !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
+            reset();
+            return false;
+        }
+        if (type != QEvent::KeyPress && type != QEvent::KeyRelease && type != QEvent::ShortcutOverride) return false;
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() != Qt::Key_F || key->modifiers() != Qt::ShiftModifier || composing || layoutCommit(*key)) {
+            if (type == QEvent::KeyPress && key->key() != Qt::Key_Shift) reset();
+            if (type == QEvent::KeyRelease && key->key() == Qt::Key_F) held = 0;
+            return false;
+        }
+        if (!pins->isVisible() || !rail->window()->isActiveWindow() || QApplication::activeModalWidget() ||
+            QApplication::activePopupWidget() || QApplication::mouseButtons() || object != QApplication::focusWidget()) return false;
+        if (!pins->hasFocus() && (!hover.isValid() || !focus->isVisible())) return false;
+        event->accept();
+        if (type == QEvent::ShortcutOverride || key->isAutoRepeat()) return true;
+        if (type == QEvent::KeyPress) {
+            pins->revoke();
+            held = 0;
+            if (!hover.isValid() && revealFocusedRow(pins)) return true;
+            if (target().isValid()) held = strokeId(*key);
+        } else if (std::exchange(held, 0) == strokeId(*key)) add();
+        return true;
+    }
+
+    QModelIndex target() const
+    {
+        if (hover.isValid()) return hover;
+        return pins->hasFocus() ? pins->currentIndex() : QModelIndex{};
+    }
+
+    bool visible(const QModelIndex &index) const
+    {
+        return index.isValid() && !pins->isRowHidden(index.row()) && pins->isVisible() &&
+               pins->viewport()->rect().contains(pins->visualRect(index).center());
+    }
+
+    void show(const QModelIndex &index)
+    {
+        held = 0;
+        activation.cancel();
+        hover = index;
+        const auto row = target();
+        if (!focus->isVisible() || !visible(row)) return button->hide();
+        const auto scope = row.data(Qt::UserRole).toJsonObject();
+        const bool kept = focus->contains(scope);
+        const auto name = visibleMessage(scope["sessionId"].toString()) + " · " + row.data(SessionKey).toString().left(8);
+        button->setText(kept ? "Kept" : "Add");
+        button->setEnabled(!kept);
+        button->setAccessibleName((kept ? "Already in Focus: " : "Add to Focus: ") + name);
+        button->setToolTip(button->accessibleName() + " · Shift+F");
+        const auto rect = pins->visualRect(row);
+        const auto size = button->sizeHint().boundedTo(rect.size());
+        button->setGeometry(pins->isRightToLeft() ? rect.left() : rect.right() + 1 - size.width(),
+                            rect.top() + (rect.height() - size.height()) / 2, size.width(), size.height());
+        button->show();
+        button->raise();
+    }
+
+    void add()
+    {
+        const auto row = target();
+        if (!visible(row)) return;
+        const auto scope = row.data(Qt::UserRole).toJsonObject();
+        if (focus->isHidden() || !focus->contains(scope)) rail->open(scope, Open::Focus);
+    }
+
+    AgentRail *rail;
+    FocusDesk *focus;
+    RailList *pins;
+    QPushButton *button;
+    ButtonActivation activation;
+    QPersistentModelIndex hover;
+    QPointer<QWidget> receiver;
+    quint64 held = 0;
+    bool composing = false;
+};
+
+void AgentRail::attachFocus(FocusDesk *focus)
+{
+    magnet = new PinOffer(this, focus);
+}
+
 AgentRail::AgentRail(QWidget *parent, RailList *spaces) : QWidget(parent), spaces(spaces), pins(new RailList(nullptr)),
     spaceHeading(heading("Spaces")), agentHeading(heading("Agents")), balance(new RailBalance(spaces, pins)), box(new QVBoxLayout(this))
 {
@@ -250,7 +390,7 @@ AgentRail::AgentRail(QWidget *parent, RailList *spaces) : QWidget(parent), space
     }
     pins->setObjectName("agentPins");
     pins->setAccessibleName("Pinned Gents sessions in this window");
-    pins->setAccessibleDescription("Arrows preview. Enter checks the session. Space opens actions including local saved tasks. Escape returns to the desk. Pins are not running status.");
+    pins->setAccessibleDescription("Arrows preview. Enter checks the session. Shift+F adds the indicated pin to Focus. Space opens actions including local saved tasks. Escape returns to the desk. Pins are not running status.");
     pins->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     pins->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     pins->setTextElideMode(Qt::ElideMiddle);
@@ -476,6 +616,7 @@ void AgentRail::filter()
         needs->setChecked(false);
     }
     arrange();
+    magnet->reset();
 }
 
 void AgentRail::arrange()

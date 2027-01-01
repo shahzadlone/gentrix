@@ -11,6 +11,7 @@ class QSlider;
 class QToolButton;
 class QVBoxLayout;
 class RailList;
+class FocusDesk;
 
 // A session bookmark here is just a private navigation destination. It
 // neither associates a shell with a session nor asserts a running agent.
@@ -34,6 +35,7 @@ public:
     QSet<QString> questions(const QJsonObject &scope) const;
     enum class Open { Inspect, Tasks, Questions, Gather, Focus };
     bool hasPins() const;
+    void attachFocus(FocusDesk *focus);
     void gather(const QJsonObject &instance, const LinkedPreview &preview, bool visibleOnly) const;
     std::function<void(const QJsonObject &, Open)> open;
     std::function<void()> leave;
@@ -43,6 +45,8 @@ signals:
     void updated();
 
 private:
+    class PinOffer;
+    PinOffer *magnet = nullptr;
     void cancelMenu();
     void showMenu(const QJsonObject &scope, const QPoint &point);
     QPointer<QMenu> offer;
