@@ -368,6 +368,8 @@ class Events(LocalDesk):
         self.assertEqual(components['node']['version'], components['clientVersion'])
         self.assertEqual(components['keeper']['version'], components['clientVersion'])
         self.assertNotIn('diagnostics', components)
+        self.assertEqual(components['negotiation']['missing'], [])
+        self.assertGreater(components['negotiation']['negotiated'], 0)
 
     def test_json_tab_previews_pin_both_sides_without_applying_a_layout_or_reserving_an_operation(self):
         first = self.cli('open', '--purpose', 'private-job', '--', '/bin/cat')

@@ -48,6 +48,8 @@ class Upgrade(runtime.LocalDesk):
         old = json.loads(self.cli('health', '--components'))
         self.assertEqual(old['instance'], original)
         self.assertEqual((old['node'], old['keeper']), (None, None))
+        old_gaps = {gap['capability'] for gap in old['negotiation']['missing']}
+        self.assertTrue({'host.components', 'host.power', 'storage.capacity'} <= old_gaps)
         self.cli('receipt', runtime.OP, '--instance', original['boot'], original['keeper'], failure='Unsupported')
         self.cli('recovery-find', 'pane:' + pane, '--instance', original['boot'], original['keeper'], failure='Unsupported')
         self.cli('terminal', pane, 'reset', failure='unavailable on this host')
@@ -194,6 +196,16 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(report['nodeVersion'], report['clientVersion'])
         self.assertIsNone(mixed['keeper'])
         self.assertNotIn('keeperVersion', report)
+        self.assertNotIn('negotiation', report)
+        self.assertNotIn('host.power', json.dumps(report))
+        self.assertEqual(mixed['negotiation']['negotiated'], len(names))
+        gaps = mixed['negotiation']['missing']
+        missing = [gap['capability'] for gap in gaps]
+        self.assertEqual(missing, sorted(set(missing)))
+        self.assertTrue(set(missing).isdisjoint(names))
+        self.assertTrue({'host.power', 'run.memory', 'pane.close'} <= set(missing) < old_gaps)
+        self.assertTrue(all(set(gap) == {'capability', 'effect'} and gap['effect'] for gap in gaps))
+        self.assertNotIn('preserved', json.dumps(gaps))
         self.assertNotIn('ownerLosses', report)
         self.assertNotIn('interruptedOwnerLosses', report)
         self.cli('managed', '64', '96', '0', '--operation', runtime.OP, '--', '/bin/cat', failure='Unsupported')
@@ -259,8 +271,11 @@ class Upgrade(runtime.LocalDesk):
         old = sp.check_output([self.bin / 'previous-client', 'capture', pane], cwd=self.root,
                               env=self.env, timeout=5, text=True)
         self.assertIn('echo preserved', old)
+        ui = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            ui['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([self.bin / 'gentrix-qt-test', '--older-keeper', self.cli('address', pane), pane], cwd=self.root,
-               env=dict(self.env, QT_QPA_PLATFORM='offscreen'), timeout=20, check=True)
+               env=ui, timeout=20, check=True)
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '2')
         self.assertIn('echo preserved-live', self.cli('capture', pane))
         runtime.stop(self.node)

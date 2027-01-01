@@ -5,6 +5,9 @@ use super::*;
 macro_rules! methods {
     ($($name:literal => ($usage:literal, $effect:literal, $result:literal, $storage:literal)),+ $(,)?) => {
         pub const METHODS: &[&str] = &[$($name),+];
+        // Local explanations for gaps. Never offer executable syntax for a
+        // method the connected service did not negotiate.
+        pub const METHOD_EFFECTS: &[(&str, &str)] = &[$(($name, $effect)),+];
         fn describe(name: &str, fault: Option<StorageFault>) -> Method {
             let (usage, effect, result, durable) = match name {
                 $($name => ($usage, $effect, $result, $storage)),+,

@@ -109,6 +109,35 @@ struct Diagnostics<'a> {
 }
 
 #[derive(Serialize)]
+struct Gap {
+    capability: &'static str,
+    effect: &'static str,
+}
+
+#[derive(Serialize)]
+struct Negotiation {
+    negotiated: usize,
+    missing: Vec<Gap>,
+}
+
+impl Negotiation {
+    fn read(client: &Client) -> Self {
+        // Client::connect offers the entire registry. A permission refusal
+        // or storage block does not remove the negotiated wire method.
+        let mut missing: Vec<_> = gentrix_local::METHOD_EFFECTS
+            .iter()
+            .filter(|&&(name, _)| !client.supports(name))
+            .map(|&(capability, effect)| Gap { capability, effect })
+            .collect();
+        missing.sort_unstable_by_key(|gap| gap.capability);
+        Self {
+            negotiated: gentrix_local::METHODS.len() - missing.len(),
+            missing,
+        }
+    }
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Components {
     instance: Instance,
@@ -117,6 +146,8 @@ struct Components {
     transport: &'static str,
     node: Option<RunningService>,
     keeper: Option<RunningService>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    negotiation: Option<Negotiation>,
 }
 
 // No arbitrary build metadata in forwarded or exported versions.
@@ -131,7 +162,7 @@ fn release(version: &str) -> bool {
     }) && numbers.next().is_none()
 }
 
-fn components(client: &mut Client) -> io::Result<Components> {
+fn components(client: &mut Client, redacted: bool) -> io::Result<Components> {
     let (node, keeper) = if client.supports("host.components") {
         match client.request(Action::Components {})? {
             Outcome::Components {
@@ -158,6 +189,7 @@ fn components(client: &mut Client) -> io::Result<Components> {
         transport: "local_unix",
         node,
         keeper,
+        negotiation: (!redacted).then(|| Negotiation::read(client)),
     })
 }
 
@@ -168,6 +200,7 @@ struct Local<'a> {
     transport: &'static str,
     node_uptime_seconds: Option<Revision>,
     keeper_uptime_seconds: Option<Revision>,
+    negotiation: Option<Negotiation>,
     revision: Revision,
     saved_revision: Option<Revision>,
     serial: Option<Revision>,
@@ -179,10 +212,10 @@ pub(super) fn show(client: &mut Client, args: &[String]) -> io::Result<()> {
     let redacted = match args {
         [] => false,
         [flag] if flag == "--redacted" => true,
-        [flag] if flag == "--components" => return print_private(&components(client)?),
+        [flag] if flag == "--components" => return print_private(&components(client, false)?),
         _ => return Err(invalid()),
     };
-    let services = components(client)?;
+    let services = components(client, redacted)?;
     // Read saved state first. A later keeper observation can legitimately be
     // ahead of it. Neither the comparison nor capacity is a write admission.
     let mut known = false;
@@ -282,6 +315,7 @@ pub(super) fn show(client: &mut Client, args: &[String]) -> io::Result<()> {
             transport: services.transport,
             node_uptime_seconds: services.node.as_ref().map(|s| s.uptime_seconds),
             keeper_uptime_seconds: services.keeper.as_ref().map(|s| s.uptime_seconds),
+            negotiation: services.negotiation,
             revision: live.revision,
             saved_revision: saved.as_ref().map(|s| s.layout.revision),
             serial: saved.as_ref().map(|s| s.serial),

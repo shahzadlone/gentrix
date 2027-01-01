@@ -1,6 +1,8 @@
 #include "health.h"
 #include "confirm_choice.h"
 #include "fetch.h"
+#include "filtered_tree.h"
+#include "tree_place.h"
 #include "gentrix.h"
 #include "list_activation.h"
 #include "private_copy.h"
@@ -511,14 +513,39 @@ public:
             label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
             stack->addWidget(label);
         }
-        auto *explain = new QLabel("Refresh to ask the connected services again. Uptime is elapsed service time, not the age of a task. "
-                                   "The desktop and Qt versions, transport and uptimes stay out of redacted diagnostics.\n\n"
-                                   "Matching versions do not guarantee identical builds. Check Show operation for available capabilities. "
-                                   "Restarting the keeper can interrupt running jobs. Do not restart it just to match versions.");
+        auto *explain = new QLabel("Uptime is service time, not task age. Matching versions do not guarantee identical builds. "
+                                   "Do not restart a keeper just to match versions: that can interrupt jobs.\n\n"
+                                   "Negotiation is not permission or a storage check. See Show operation for available methods. "
+                                   "Capability gaps, uptime, transport and desktop details stay out of redacted diagnostics.");
         explain->setWordWrap(true);
-        stack->addSpacing(12);
         stack->addWidget(explain);
-        stack->addStretch();
+        coverage->setObjectName("healthCoverage");
+        coverage->setWordWrap(true);
+        stack->addWidget(coverage);
+        filter->setObjectName("healthGapFilter");
+        filter->setPlaceholderText("Filter missing capabilities or effects");
+        filter->setAccessibleName(filter->placeholderText());
+        filter->setClearButtonEnabled(true);
+        stack->addWidget(filter);
+        gaps->setObjectName("healthGaps");
+        gaps->setAccessibleName("Capabilities this client offered but did not negotiate");
+        gaps->setRootIsDecorated(false);
+        gaps->setHeaderLabel("Not negotiated");
+        gaps->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        gaps->setUniformRowHeights(true);
+        effect->setObjectName("healthGapEffect");
+        effect->setAccessibleName("Selected capability and effect described by this client");
+        effect->setReadOnly(true);
+        effect->setTabChangesFocus(true);
+        auto *detail = new QHBoxLayout;
+        detail->addWidget(gaps, 2);
+        detail->addWidget(effect, 3);
+        stack->addLayout(detail, 1);
+        connect(gaps, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *row) {
+            effect->setPlainText(row && !row->isHidden() ? row->text(0) + "\n\n" + row->data(0, Qt::AccessibleDescriptionRole).toString() : QString());
+        });
+        installListKeys(filter, gaps, {}, ListEntry::FirstIfEmpty);
+        connect(filter, &QLineEdit::textChanged, this, [this] { filterGaps({}); });
         tabs->addTab(runtime, "Runtime");
         connect(sample, &QPushButton::clicked, this, &Health::measureCache);
         box->addWidget(tabs, 1);
@@ -638,9 +665,43 @@ private:
         });
     }
 
+    void filterGaps(const QString &previous)
+    {
+        if (negotiated < 0) return;
+        const auto text = filter->text().trimmed();
+        QTreeWidgetItem *next = nullptr;
+        int matches = 0;
+        for (int i = 0; i < gaps->topLevelItemCount(); ++i) {
+            auto *row = gaps->topLevelItem(i);
+            row->setHidden(!row->text(0).contains(text, Qt::CaseInsensitive) &&
+                           !row->data(0, Qt::AccessibleDescriptionRole).toString().contains(text, Qt::CaseInsensitive));
+            if (row->isHidden()) continue;
+            ++matches;
+            if (!next && (previous.isEmpty() || row->text(0) == previous)) next = row;
+        }
+        gaps->publishOrder();
+        gaps->setCurrentItem(next);
+        if (next) gaps->scrollToItem(next);
+        const auto count = gaps->topLevelItemCount();
+        QString summary = QString("%1 negotiated · %2 not negotiated").arg(negotiated).arg(count);
+        if (count && !text.isEmpty()) summary += matches ? QString(" · %1 matching").arg(matches) : " · No matches";
+        coverage->setText(summary);
+    }
+
     void read()
     {
         activation.cancel();
+        const auto place = TreePlace::capture(gaps);
+        const auto previous = gaps->currentItem() ? gaps->currentItem()->text(0) : QString();
+        negotiated = -1;
+        gaps->clear();
+        effect->clear();
+        coverage->clear();
+        if (services->text().isEmpty()) {
+            gaps->hide();
+            effect->hide();
+            filter->hide();
+        }
         diskAvailable = false;
         sampling(true);
         room->setText("Available space unknown · Check Data health first.");
@@ -656,7 +717,7 @@ private:
         save->setEnabled(false);
         status->setText("Comparing local keeper and saved layout…");
         fetch(this, {"health", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
-              [this](const QJsonObject &data) {
+              [this, place, previous, term = filter->text()](const QJsonObject &data) {
             refresh->setEnabled(true);
             const auto d = data["diagnostics"].toObject();
             if (data["instance"] != instance || d["schema"].toInt() != 1 || !d["live"].isObject()) {
@@ -665,6 +726,25 @@ private:
                 return;
             }
             services->setText(serviceReport(data, d));
+            const auto offered = data["negotiation"].toObject();
+            negotiated = offered["negotiated"].toInt(-1);
+            if (negotiated >= 0 && offered["missing"].isArray()) {
+                for (const auto &entry : offered["missing"].toArray()) {
+                    const auto gap = entry.toObject();
+                    const auto name = gap["capability"].toString();
+                    auto *row = new QTreeWidgetItem(gaps, {name});
+                    row->setData(0, Qt::UserRole, name);
+                    row->setData(0, Qt::AccessibleDescriptionRole, gap["effect"].toString());
+                }
+                filterGaps(term == filter->text() ? previous : QString());
+            } else {
+                negotiated = -1;
+                coverage->setText("Capability coverage not reported.");
+            }
+            const bool missing = gaps->topLevelItemCount() > 0;
+            gaps->setVisible(missing);
+            effect->setVisible(missing);
+            filter->setVisible(missing);
             live->setText("Revision " + data["revision"].toString() + " · " + counts(d["live"].toObject()) +
                           QString("\nPrograms: %1 · Leader exits: %2 · Output drained: %3 · Temporary shells: %4")
                               .arg(d["programs"].toInt()).arg(d["exited"].toInt()).arg(d["drained"].toInt())
@@ -709,6 +789,12 @@ private:
             copy->setEnabled(true);
             save->setEnabled(true);
             status->setText("Separate read-only observations · Refresh to check for changes.");
+            if (missing && term == filter->text() && place.key.isValid()) {
+                // Clearing the wrapped service report during a read grows the
+                // viewport. Restore against the final extent, not that spare room.
+                gaps->parentWidget()->layout()->activate();
+                place.restore(gaps);
+            }
         });
     }
 
@@ -716,6 +802,11 @@ private:
     ButtonActivation activation{this};
     QLabel *live = new QLabel, *saved = new QLabel, *admission = new QLabel, *status = new QLabel;
     QLabel *services = new QLabel;
+    QLabel *coverage = new QLabel;
+    QLineEdit *filter = new QLineEdit;
+    FilteredTree *gaps = new FilteredTree;
+    QPlainTextEdit *effect = new QPlainTextEdit;
+    int negotiated = -1;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *sizes = new QLabel, *cache = new QLabel, *room = new QLabel;
     QPushButton *capacity = new QPushButton("Check available space");

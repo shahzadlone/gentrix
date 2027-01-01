@@ -795,6 +795,7 @@ os.write(1, b'finished')
                      json.dumps(dict(report, keeperVersion='1.2.65536')).encode(),
                      json.dumps(dict(report, nodeVersion='1.2.3.4')).encode(),
                      json.dumps(dict(report, nodeUptimeSeconds='7')).encode(),
+                     json.dumps(dict(report, negotiation=dict(negotiated=1, missing=[]))).encode(),
                      json.dumps({k: v for k, v in report.items() if k != 'nodeVersion'}).encode(),
                      json.dumps(dict(report, storageStage='private-path')).encode(),
                      json.dumps(dict(report, ownerLosses=dict(report['ownerLosses'], target='private'))).encode(),
@@ -889,6 +890,9 @@ os.write(1, b'finished')
             self.assertGreaterEqual(int(service['uptimeSeconds']), int(initial[name + 'UptimeSeconds']))
             self.assertNotIn(name + 'UptimeSeconds', initial['diagnostics'])
         self.assertNotIn('transport', initial['diagnostics'])
+        self.assertNotIn('negotiation', initial['diagnostics'])
+        self.assertEqual(components['negotiation'], initial['negotiation'])
+        self.assertEqual(initial['negotiation']['missing'], [])
         space = self.cli('space-new', 'private-space')
         pane = self.cli('open', '--operation', OP, '--space', space, '--purpose', 'private-purpose', '--',
                         '/bin/sh', '-c', 'echo private-output; exit 37')

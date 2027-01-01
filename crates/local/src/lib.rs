@@ -391,7 +391,7 @@ mod methods;
 pub mod project;
 pub mod recovery_folder;
 pub mod scope;
-pub use methods::METHODS;
+pub use methods::{METHOD_EFFECTS, METHODS};
 
 // Node projections with no keeper-side method or execution dependency.
 fn node_only(name: &str) -> bool {
