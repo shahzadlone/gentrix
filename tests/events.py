@@ -199,7 +199,10 @@ class Events(LocalDesk):
                 self.assertEqual(command[1:], [verbs[name], *guard])
                 self.assertEqual(json.loads(self.cli(*command, failure='NotConfigured')), {'refused': 'not_configured'})
                 continue
-            result = self.cli(*command, failure='timed out' if command[0] == 'wait' else None)
+            result = self.cli(*command)
+            if command[0] == 'wait':
+                self.assertFalse(json.loads(result)['observed'])
+                self.assertEqual(json.loads(self.cli('observe', data=json.dumps(example['request']).encode())), json.loads(result))
             if name == 'events.subscribe':
                 self.assertTrue(json.loads(result)['resume'].endswith(':' + address['tab']))
         self.assertEqual(self.status(pane), before)
@@ -247,7 +250,8 @@ class Events(LocalDesk):
         for variant in schema['oneOf']:
             props = variant['properties']
             kind, = props['scope']['required']
-            advertised[kind] = set(props['capability']['enum'])
+            if 'wait' not in props or props['wait']['properties']['until']['const'] in ('exit', 'drain'):
+                advertised.setdefault(kind, set()).update(props['capability']['enum'])
         self.assertEqual(set(advertised), {'host', 'space', 'task', 'tab'})
         requests = {}
         for kind, selection in [('host', []), ('space', ['space:' + address['space']]),
@@ -349,6 +353,41 @@ class Events(LocalDesk):
         stop(self.node)
         self.cli('observe', data=payload, failure='cannot connect')
         self.cli('list', failure='cannot connect')
+
+    def test_json_waits_bind_the_predicate_timeout_and_exact_task_or_original_tab(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        other = self.cli('open', '--', '/bin/cat')
+        address = json.loads(self.cli('address', pane))
+        examples = json.loads(self.cli('describe', '--examples', 'task:' + address['task'],
+                                       '--target', json.dumps(address['target'])))['examples']
+        poll = examples['program.exit']['request']
+        task = poll['scope']
+        tab = examples['events.subscribe']['request']
+        progress = examples['output.wait']['request']
+        def observe(request, failure=None):
+            return json.loads(self.cli('observe', data=json.dumps(request).encode(), failure=failure))
+        before = self.status(pane)
+        self.assertEqual(observe(poll), dict(until='exit', target=address['target'], observed=False, exit=None, eof=False))
+        self.assertFalse(observe(dict(poll, wait=dict(until='exit', seconds=1)))['observed'])
+        self.assertFalse(observe(dict(tab, wait=dict(until='tab', seconds=0)))['observed'])
+        self.assertFalse(observe(dict(tab, scope=task, wait=dict(until='pane', seconds=0)))['observed'])
+        mark = observe(progress)['resume']
+        wrong = json.loads(self.cli('output-cursor', other))['resume']
+        for altered in [dict(poll, wait=wait) for wait in [None, {}, dict(seconds=0), dict(until='exit'),
+                          dict(until='exit', seconds=86401), dict(until='exit', seconds=-1),
+                          dict(until='exit', seconds='1'), dict(until='exit', seconds=0, after=mark),
+                          dict(until='exit', seconds=0, after=None), dict(until='drain', seconds=0),
+                          dict(until='screen', seconds=0, text='secret')]] + [
+                dict(poll, scope=tab['scope']), dict(tab, wait=dict(until='pane', seconds=0)),
+                dict(tab, scope=task, wait=dict(until='tab', seconds=0)),
+                dict(tab, page=dict(after='unused', waitMs=0), wait=dict(until='tab', seconds=0)),
+                dict(progress, wait=dict(until='bytes', seconds=0)), dict(progress, wait=dict(until='bytes', seconds=0, after='invalid'))]:
+            self.assertEqual(observe(altered, 'Invalid'), {'refused': 'invalid'})
+        for cursor, reason in [(wrong, 'Stale'), (mark.rsplit(':', 1)[0] + ':999999', 'Gap')]:
+            req = dict(progress, wait=dict(until='bytes', seconds=0, after=cursor))
+            self.assertEqual(observe(req, reason), {'refused': reason.lower()})
+        self.assertEqual(self.status(pane), before)
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
 
     def test_json_event_pages_never_widen_an_empty_interval_or_lose_their_issuer(self):
         pane = self.cli('open', '--', '/bin/cat')

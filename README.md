@@ -352,6 +352,8 @@ The `until` field identifies `exit` (leader), `drain` (leader and output), `pane
 
 In **Activity**, select a task and choose **Wait…**. In the separate read-only window choose leader exit, exit and drained output, pane removal or original tab End. **Check now** reads once. Set a time limit in seconds for **Start wait**. The pane follows moves; original tab End does not. **Cancel wait** and closing the window leave the job alone. **Copy command** copies the same pinned observation for a terminal without running it.
 
+**Copy request** in **Wait** copies a `gentrix observe` request with the chosen condition and time limit (0–86400 seconds). `program.exit` waits for `exit`; `program.wait` waits for `drain`. Both task examples start with `wait.seconds` set to 0. Check `observed` even when the command succeeds. For `events.subscribe`, `wait.until` is `pane` with the exact task scope or `tab` with the original tab scope. A wait cannot also request an event page. For `output.wait`, **Mark output** first: the `bytes` wait includes the mark as `wait.after`. Text matches only offer **Copy command**, with no pattern on the clipboard.
+
 **Wait for output** without taking a writer or changing the view:
 
 ```sh

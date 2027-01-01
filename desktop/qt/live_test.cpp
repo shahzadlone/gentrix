@@ -17363,14 +17363,27 @@ private slots:
         auto *cancel = wait->findChild<QPushButton *>("waitCancel");
         auto *result = wait->findChild<QLabel *>("waitResult");
         auto *copy = wait->findChild<QPushButton *>("waitCopy");
+        auto *json = wait->findChild<QPushButton *>("waitRequest");
         auto *address = wait->findChild<QPlainTextEdit *>("waitAddress");
-        QVERIFY(condition && limit && start && cancel && result && copy && address);
+        QVERIFY(condition && limit && start && cancel && result && copy && json && address);
+        const auto saveRead = [json, condition, limit](const QString &name) {
+            QVERIFY(json->isEnabled() && json->isVisible());
+            QTest::keyClick(json, Qt::Key_Space);
+            const auto raw = QApplication::clipboard()->text().toUtf8();
+            const auto request = QJsonDocument::fromJson(raw).object();
+            QCOMPARE(request["wait"].toObject()["until"].toString(), condition->currentData().toString());
+            QCOMPARE(request["wait"].toObject()["seconds"].toInt(-1), limit->value());
+            QVERIFY(!raw.contains("last bytes") && !raw.contains("unmatched private text"));
+            QFile file(name);
+            QVERIFY(file.open(QFile::WriteOnly));
+            QCOMPARE(file.write(raw), raw.size());
+        };
         QVERIFY(address->toPlainText().contains(panes[2]) && address->toPlainText().contains(panes[3]));
         QTRY_VERIFY(condition->hasFocus());
         auto *mark = wait->findChild<QPushButton *>("waitMark");
         QVERIFY(mark && !mark->isVisible());
         condition->setCurrentIndex(condition->findData("bytes"));
-        QVERIFY(mark->isVisible() && !start->isEnabled() && !copy->isEnabled());
+        QVERIFY(mark->isVisible() && !start->isEnabled() && !copy->isEnabled() && !json->isEnabled());
         mark->click();
         QVERIFY(!condition->isEnabled() && !start->isEnabled());
         cancel->click();
@@ -17382,6 +17395,7 @@ private slots:
         QVERIFY(byteCommand.open(QFile::WriteOnly));
         byteCommand.write(QApplication::clipboard()->text().toUtf8());
         byteCommand.close();
+        saveRead("read-bytes");
         start->click();
         QTRY_VERIFY(result->text().contains("Not observed"));
         limit->setValue(30);
@@ -17393,7 +17407,10 @@ private slots:
         limit->setValue(0);
         condition->setCurrentIndex(0);
         if (panes[0] == "--activity-retire") {
+            condition->setCurrentIndex(2);
+            saveRead("read-moving");
             condition->setCurrentIndex(3);
+            saveRead("read-retired");
             limit->setValue(30);
             start->click();
             QVERIFY(cancel->isEnabled());
@@ -17432,10 +17449,18 @@ private slots:
         QVERIFY(command.open(QFile::WriteOnly));
         command.write(QApplication::clipboard()->text().toUtf8());
         command.close();
+        const auto unchanged = QApplication::clipboard()->text();
+        QTest::mousePress(json, Qt::LeftButton);
+        limit->setValue(1);
+        limit->setValue(0);
+        QTest::mouseRelease(json, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), unchanged);
+        saveRead("read-exit");
         start->setFocus();
         QTest::keyClick(start, Qt::Key_Space);
         QTRY_VERIFY(result->text().contains("signal 15") && result->text().contains("Output still open"));
         condition->setCurrentIndex(1);
+        saveRead("read-drain");
         start->click();
         QTRY_VERIFY(result->text().contains("Not observed") && result->text().contains("signal 15"));
         limit->setValue(1);
@@ -17475,7 +17500,9 @@ private slots:
         QTRY_VERIFY(result->text().contains("Marked after output closed"));
         start->click();
         QTRY_VERIFY(result->text().contains("closed without new bytes"));
+        saveRead("read-eof");
         condition->setCurrentIndex(condition->findData("screen"));
+        QVERIFY(!json->isEnabled());
         auto *literal = wait->findChild<QLineEdit *>("waitLiteral");
         auto *line = wait->findChild<QCheckBox *>("waitLine");
         auto *physical = wait->findChild<QCheckBox *>("waitPhysical");
@@ -17509,6 +17536,7 @@ private slots:
         start->click();
         QTRY_VERIFY(result->text().contains("Matched the first frame") && result->text().contains("history rows"));
         literal->setText("unmatched private text");
+        QVERIFY(!json->isEnabled());
         QVERIFY(!result->text().contains("Matched"));
         start->click();
         QTRY_VERIFY(result->text().contains("closed without a match"));
@@ -17516,6 +17544,7 @@ private slots:
         QCOMPARE(QApplication::clipboard()->text(), privateCommand);
         condition->setCurrentIndex(2);
         limit->setValue(0);
+        saveRead("read-pane");
         start->click();
         QTRY_VERIFY(result->text().contains("Not observed") && result->text().contains(panes[3]));
         limit->setValue(30);
@@ -17529,6 +17558,7 @@ private slots:
         limit->setValue(0);
         start->click();
         QTRY_VERIFY(result->text().contains("Original tab ended") && result->text().contains(QString(32, '1')));
+        saveRead("read-tab");
         if (!capture.isEmpty()) QVERIFY(wait->grab().save(capture + ".wait-end.png", "PNG"));
         puts("wait-restart");
         fflush(stdout);

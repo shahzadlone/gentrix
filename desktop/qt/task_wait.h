@@ -91,20 +91,35 @@ public:
         box->addWidget(result);
         auto *bar = new QHBoxLayout;
         copy->setObjectName("waitCopy");
+        copyRequest->setObjectName("waitRequest");
+        copyRequest->setToolTip("Copy one bounded JSON read for gentrix observe. Private text patterns are never copied.");
         auto *close = new QPushButton("Close");
         start->setObjectName("waitStart");
         stop->setObjectName("waitCancel");
-        for (auto *button : {copy, close, stop, start}) {
+        for (auto *button : {copy, copyRequest, close, stop, start}) {
             button->setAutoDefault(false);
             bar->addWidget(button);
         }
-        bar->insertStretch(1, 1);
+        bar->insertStretch(2, 1);
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(seconds, &QSpinBox::valueChanged, this, &TaskWait::preview);
         connect(condition, &QComboBox::currentIndexChanged, this, &TaskWait::preview);
         activation.bind(start, [this] { begin(); });
         activation.bind(stop, [this] { cancel("Wait cancelled. Nothing was stopped."); });
+        activation.bind(copyRequest, [this] {
+            const auto until = condition->currentData().toString();
+            const auto method = until == "exit" ? "program.exit" : until == "drain" ? "program.wait" :
+                                until == "bytes" ? "output.wait" : "events.subscribe";
+            QJsonObject wait{{"until", until}, {"seconds", seconds->value()}};
+            if (until == "bytes") wait["after"] = cursor;
+            const QJsonObject scope = until == "tab"
+                ? QJsonObject{{"tab", QJsonObject{{"instance", owner}, {"id", ticket.tab}}}}
+                : QJsonObject{{"task", QJsonObject{{"id", ticket.task}, {"target", ticket.target}}}};
+            const QJsonObject read{{"version", 1}, {"capability", method}, {"scope", scope}, {"wait", wait}};
+            QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(read).toJson(QJsonDocument::Compact)));
+            announce(result, "Request copied for gentrix observe. Not run.");
+        });
         activation.bind(copy, [this] {
             auto args = arguments();
             // Target is a compact protocol record of identifiers, not guest text.
@@ -135,6 +150,7 @@ private:
         const auto until = condition->currentData().toString();
         mark->setVisible(until == "bytes");
         match->setVisible(textWait());
+        copyRequest->setEnabled(!textWait() && (until != "bytes" || !cursor.isEmpty()));
         recent->setVisible(until == "recent");
         if (textWait()) {
             const auto text = literal->text();
@@ -330,6 +346,7 @@ private:
     QLabel *explanation = new QLabel, *result = new QLabel;
     QPushButton *start = new QPushButton, *stop = new QPushButton("Cancel wait");
     QPushButton *copy = new QPushButton("Copy command"), *mark = new QPushButton("Mark output");
+    QPushButton *copyRequest = new QPushButton("Copy request");
     QWidget *match = new QWidget;
     QLineEdit *literal = new QLineEdit;
     QSpinBox *recent = new QSpinBox;

@@ -1,0 +1,155 @@
+use super::*;
+
+const MAX_SECONDS: u32 = 86_400;
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Until {
+    Exit,
+    Drain,
+    Pane,
+    Tab,
+    Bytes,
+}
+
+impl Until {
+    fn method(self) -> &'static str {
+        match self {
+            Self::Exit => "program.exit",
+            Self::Drain => "program.wait",
+            Self::Pane | Self::Tab => EVENTS.0,
+            Self::Bytes => "output.wait",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Wait<'a> {
+    until: Until,
+    seconds: u32,
+    #[serde(
+        default,
+        borrow,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    after: Option<&'a str>,
+}
+
+impl Wait<'_> {
+    pub(super) fn method(&self) -> &'static str {
+        self.until.method()
+    }
+
+    pub(super) fn args(&self, capability: &str, scope: Pin) -> Result<Vec<String>, Refusal> {
+        if self.after.is_some_and(|mark| {
+            mark.rsplit_once(':')
+                .is_none_or(|(_, counter)| counter.parse::<u64>().is_err())
+        }) {
+            return Err(Refusal::Invalid);
+        }
+        if self.until.method() != capability
+            || self.seconds > MAX_SECONDS
+            || (self.until == Until::Bytes) != self.after.is_some()
+        {
+            return Err(Refusal::Invalid);
+        }
+        let seconds = self.seconds.to_string();
+        let (id, target) = match (self.until, scope) {
+            (Until::Tab, Pin::Tab { id, .. }) => {
+                return Ok(vec![
+                    "wait-close".into(),
+                    "--observe".into(),
+                    id.to_string(),
+                    seconds,
+                ]);
+            }
+            (Until::Tab, _) => return Err(Refusal::Invalid),
+            (_, Pin::Task { id, target }) => (id, target),
+            _ => return Err(Refusal::Invalid),
+        };
+        let mut args = match self.until {
+            Until::Pane => vec!["wait-close".into(), "--observe".into(), "--pane".into()],
+            Until::Bytes => vec!["wait-output".into(), "--observe".into()],
+            _ => vec!["wait".into(), "--observe".into()],
+        };
+        args.extend([format!("task:{id}"), seconds]);
+        if self.until == Until::Exit {
+            args.push("--exit".into());
+        }
+        if let Some(after) = self.after {
+            // The normal byte-wait handler checks the target and canonical
+            // counter before sending anything to the output service.
+            args.extend(["--after".into(), after.into()]);
+        }
+        args.extend(["--target".into(), serde_json::to_string(&target).unwrap()]);
+        Ok(args)
+    }
+}
+
+pub(super) fn example(method: &str, context: &Scope) -> Option<Example> {
+    let Scope::Task(task) = context else {
+        return None;
+    };
+    let (until, boundary) = match method {
+        "program.exit" => (
+            Until::Exit,
+            "Poll for leader exit only. Output may still be open.",
+        ),
+        "program.wait" => (
+            Until::Drain,
+            "Poll once for exit and drain. Check observed, not the command’s exit code.",
+        ),
+        _ => return None,
+    };
+    let scope = Pin::Task {
+        id: task.task,
+        target: task.target,
+    };
+    let wait = Wait {
+        until,
+        seconds: 0,
+        after: None,
+    };
+    let capability = until.method();
+    let args = wait.args(capability, scope).ok()?;
+    Some(Example {
+        command: command(scope, args),
+        boundary,
+        request: Some(Request {
+            version: VERSION,
+            capability,
+            scope,
+            page: None,
+            wait: Some(wait),
+        }),
+    })
+}
+
+pub(super) fn schemas(info: &Description, task: &Value, tab: &Value, choices: &mut Vec<Value>) {
+    for until in [
+        Until::Exit,
+        Until::Drain,
+        Until::Pane,
+        Until::Tab,
+        Until::Bytes,
+    ] {
+        let capability = until.method();
+        if !info
+            .methods
+            .iter()
+            .any(|m| !m.blocked && m.capability == capability)
+            || (until == Until::Pane && !info.methods.iter().any(|m| m.capability == "pane.close"))
+        {
+            continue;
+        }
+        let mut fields = json!({"until":{"const":until},"seconds":{"type":"integer","minimum":0,"maximum":MAX_SECONDS}});
+        if until == Until::Bytes {
+            fields["after"] = json!({"type":"string","description":"Exact resume mark from output.wait for this occupant",
+                "pattern":"^([a-f0-9]{32}:){3}(0|[1-9][0-9]{0,19}):([a-f0-9]{32}:){2}(0|[1-9][0-9]{0,19})$"});
+        }
+        let scope = if until == Until::Tab { tab } else { task };
+        choices.push(record(json!({"version":{"const":VERSION},"capability":{"enum":[capability]},"scope":scope,"wait":record(fields)})));
+    }
+}

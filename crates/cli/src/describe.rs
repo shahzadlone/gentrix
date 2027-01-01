@@ -161,14 +161,6 @@ fn example(method: &str, owner: &str, context: &Scope, pin: &str) -> Option<Exam
                     format!("gents linked task:{task} {pin} {owner}"),
                     "Shows the private saved session and request IDs. Does not contact Gents or read messages.",
                 ),
-                "program.wait" => (
-                    format!("wait task:{task} 0 {pin}"),
-                    "Poll once for exit and drain. Timeout leaves the program alone.",
-                ),
-                "program.exit" => (
-                    format!("wait task:{task} 0 --exit {pin}"),
-                    "Poll for leader exit only. Output may still be open.",
-                ),
                 "tab.inspect" if s.active => (
                     format!("park-review {} {} {owner}", s.tab, s.tab_revision.0),
                     "Preview the whole tab at this revision. Does not park it.",

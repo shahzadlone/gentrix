@@ -1,5 +1,6 @@
 //! Local reads only. No command strings, unpinned selectors, grants or
 //! provider calls. The same fixed routes drive discovery and dispatch.
+mod wait;
 use super::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -39,10 +40,17 @@ pub(crate) struct Request<'a> {
     #[serde(
         default,
         borrow,
-        deserialize_with = "page",
+        deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     page: Option<Page<'a>>,
+    #[serde(
+        default,
+        borrow,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    wait: Option<wait::Wait<'a>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -52,8 +60,10 @@ struct Page<'a> {
     wait_ms: u32,
 }
 
-fn page<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Page<'de>>, D::Error> {
-    Page::deserialize(input).map(Some)
+fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
 }
 
 pub(crate) fn continuation(
@@ -67,6 +77,7 @@ pub(crate) fn continuation(
         capability: EVENTS.0,
         scope: tab.map_or(Pin::Host(instance), |id| Pin::Tab { instance, id }),
         page: Some(Page { after, wait_ms }),
+        wait: None,
     }
 }
 
@@ -287,6 +298,15 @@ impl Pin {
     }
 }
 
+fn command(scope: Pin, mut args: Vec<String>) -> String {
+    if let Pin::Task { .. } = scope {
+        // Only the canonical, typed Target JSON needs shell quoting.
+        let target = args.last_mut().unwrap();
+        *target = format!("'{target}'");
+    }
+    format!("gentrix {}", args.join(" "))
+}
+
 pub(super) fn example(method: &str, instance: Instance, context: &Scope) -> Option<Example> {
     let host = Pin::Host(instance);
     let focus = match context {
@@ -317,24 +337,22 @@ pub(super) fn example(method: &str, instance: Instance, context: &Scope) -> Opti
         },
         Scope::Host => host,
     };
-    let (scope, route) = focus
+    let Some((scope, route)) = focus
         .route(method)
         .map(|r| (focus, r))
-        .or_else(|| host.route(method).map(|r| (host, r)))?;
-    let mut args = scope.args(route);
-    if let Pin::Task { .. } = scope {
-        // Only the canonical, typed Target JSON needs shell quoting.
-        let target = args.last_mut().unwrap();
-        *target = format!("'{target}'");
-    }
+        .or_else(|| host.route(method).map(|r| (host, r)))
+    else {
+        return wait::example(method, context);
+    };
     Some(Example {
-        command: format!("gentrix {}", args.join(" ")),
+        command: command(scope, scope.args(route)),
         boundary: route.3,
         request: Some(Request {
             version: VERSION,
             capability: route.0,
             scope,
             page: None,
+            wait: None,
         }),
     })
 }
@@ -385,11 +403,21 @@ pub(crate) fn read(options: &[String]) -> Result<Observation, Refusal> {
     if req.version != VERSION {
         return Err(Refusal::Unsupported);
     }
+    let instance = req.scope.instance();
+    if let Some(wait) = req.wait {
+        if req.page.is_some() {
+            return Err(Refusal::Invalid);
+        }
+        return Ok(Observation {
+            args: wait.args(req.capability, req.scope)?,
+            capability: wait.method(),
+            instance,
+        });
+    }
     let route = req
         .scope
         .route(req.capability)
         .ok_or(Refusal::Unsupported)?;
-    let instance = req.scope.instance();
     let args = if let Some(page) = req.page {
         if route.0 != EVENTS.0 || page.wait_ms > 5000 {
             return Err(Refusal::Invalid);
@@ -434,20 +462,19 @@ pub(super) fn schema(info: &Description) -> Value {
         json!({"instance":instance, "pane":id, "occupant":revision, "run":id, "attempt":id}),
     );
     let mut choices = Vec::new();
+    let task = record(json!({"task":record(json!({"id":id,"target":target}))}));
+    let tab = record(json!({"tab":record(json!({"instance":instance,"id":id}))}));
+    wait::schemas(info, &task, &tab, &mut choices);
     for (scope, routes) in [
-        (json!({"host":instance}), HOST),
+        (record(json!({"host":instance})), HOST),
+        (tab, TAB),
         (
-            json!({"tab":record(json!({"instance":instance,"id":id}))}),
-            TAB,
-        ),
-        (
-            json!({"space":record(json!({"instance":instance,"id":id,"layoutRevision":revision}))}),
+            record(
+                json!({"space":record(json!({"instance":instance,"id":id,"layoutRevision":revision}))}),
+            ),
             SPACE,
         ),
-        (
-            json!({"task":record(json!({"id":id,"target":target}))}),
-            TASK,
-        ),
+        (task, TASK),
     ] {
         let methods: Vec<_> = routes
             .iter()
@@ -459,9 +486,9 @@ pub(super) fn schema(info: &Description) -> Value {
             })
             .collect();
         if !methods.is_empty() {
-            let tab = scope.get("tab").is_some();
+            let tab = scope["properties"].get("tab").is_some();
             let mut request = record(
-                json!({"version":{"const":VERSION},"capability":{"enum":methods},"scope":record(scope)}),
+                json!({"version":{"const":VERSION},"capability":{"enum":methods},"scope":scope}),
             );
             if methods.contains(&EVENTS.0) {
                 let suffix = if tab { ":[a-f0-9]{32}" } else { "" };
