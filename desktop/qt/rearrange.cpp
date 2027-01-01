@@ -20,6 +20,22 @@
 #include <QVBoxLayout>
 #include <utility>
 
+// Undo each split in reverse replay order. Its two children are complete
+// here, even when unrelated subtrees were interleaved in the original list.
+QList<SplitExtent> splitExtents(const QJsonArray &branches)
+{
+    QList<SplitExtent> extents(branches.size());
+    QHash<QString, SplitChild> children;
+    for (int i = branches.size() - 1; i >= 0; --i) {
+        const auto branch = branches.at(i).toObject();
+        const auto anchor = branch["anchor"].toString(), other = branch["target"].toObject()["pane"].toString();
+        auto &pair = extents[i];
+        pair = {children.value(anchor), children.take(other)};
+        children.insert(anchor, {pair.anchor.count + pair.incoming.count, i});
+    }
+    return extents;
+}
+
 namespace {
 
 QLabel *note(const QString &text)
@@ -155,20 +171,16 @@ private:
         return QDialog::eventFilter(watched, event);
     }
 
-    // Undo the splits in reverse replay order. At each anchor the two
-    // children are complete, even when other branches were interleaved.
     void collectGroups()
     {
-        struct Extent { int count = 1, root = -1; };
-        QHash<QString, Extent> extents;
         QString source = pane;
         const auto branches = tab["splits"].toArray();
+        if (branches.size() < 2) return;
+        const auto extents = splitExtents(branches);
         for (int i = branches.size() - 1; i >= 0; --i) {
             const auto branch = branches.at(i).toObject();
             const auto anchor = branch["anchor"].toString(), other = branch["target"].toObject()["pane"].toString();
-            const auto a = extents.value(anchor), b = extents.take(other);
-            const int count = a.count + b.count;
-            extents.insert(anchor, {count, i});
+            const auto &[a, b] = extents.at(i);
             if (source == anchor || source == other) {
                 const bool incoming = source == other;
                 if ((incoming ? b : a).count == 1) {
@@ -181,7 +193,7 @@ private:
                 continue;
             }
             const auto id = forkId(branch, i);
-            group->addItem(QString("Divider %1 · %2 panes").arg(id).arg(count), id);
+            group->addItem(QString("Divider %1 · %2 panes").arg(id).arg(a.count + b.count), id);
             group->setItemData(group->count() - 1, i, Qt::UserRole + 1);
         }
     }

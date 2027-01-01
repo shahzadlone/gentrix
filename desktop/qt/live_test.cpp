@@ -8367,7 +8367,15 @@ private slots:
             window->findChild<QPushButton *>("copyWindowId")->click();
             QCOMPARE(QApplication::clipboard()->text(), id);
             auto *copy = window->findChild<QPushButton *>("copyWindowMap");
+            auto *receipt = window->findChild<QLabel *>("windowReceipt");
+            // A clipboard claim arriving after release but before the
+            // keeper reply must not be overwritten by this older lookup.
+            copy->click();
+            QApplication::clipboard()->setText("newer selection");
+            QTRY_VERIFY(receipt->text().contains("canceled"));
+            QCOMPARE(QApplication::clipboard()->text(), "newer selection");
             QTest::mouseClick(copy, Qt::LeftButton);
+            QTRY_VERIFY(receipt->text().contains("snapshot copied"));
             const auto raw = QApplication::clipboard()->text();
             QVERIFY2(!raw.contains("private-") && !raw.contains("owner") && !raw.contains("generation"), qPrintable(raw.left(80)));
             data = QJsonDocument::fromJson(raw.toUtf8()).object();
@@ -8383,6 +8391,22 @@ private slots:
             const auto above = members.last().toObject();
             QCOMPARE(above["anchor"].toString(), panes[2]);
             QCOMPARE(above["side"].toString(), "above");
+            QVERIFY(!root.contains("fork"));
+            QCOMPARE(split["fork"].toString(), "2");
+            QCOMPARE(split["anchorPanes"].toInt(), 1);
+            QCOMPARE(split["incomingPanes"].toInt(), 2);
+            QCOMPARE(above["fork"].toString(), "3");
+            QCOMPARE(above["incomingPanes"].toInt(), 1);
+            QVERIFY(tree->toPlainText().contains("Divider 2 · 3 panes · 2 on incoming side"));
+            const auto parked = entries.last().toObject();
+            QVERIFY(parked["parked"].toBool() && parked["view"].isNull());
+            const auto wrapped = parked["panes"].toArray();
+            QCOMPARE(wrapped.at(1).toObject()["fork"].toString(), "4");
+            QCOMPARE(wrapped.at(1).toObject()["anchorPanes"].toInt(), 2);
+            QCOMPARE(wrapped.at(1).toObject()["incomingPanes"].toInt(), 1);
+            QVERIFY(wrapped.at(1).toObject()["weights"].isNull());
+            QCOMPARE(wrapped.at(2).toObject()["fork"].toString(), "3");
+            QVERIFY(tree->toPlainText().contains("Divider 4 · 3 panes · 1 on incoming side"));
             QCOMPARE(root["target"].toObject(), pin.target);
             QCOMPARE(root["task"].toString(), pin.task);
             QCOMPARE(split["target"].toObject()["pane"].toString(), panes[2]);
@@ -8415,7 +8439,7 @@ private slots:
                 QTest::mouseRelease(copy, Qt::LeftButton);
                 QCOMPARE(QApplication::clipboard()->text(), "unchanged");
                 if (copy->isEnabled()) copy->click();
-                QVERIFY(!copy->isEnabled() && window->findChild<QLabel *>("windowReceipt")->text().contains("Nothing copied"));
+                QTRY_VERIFY(!copy->isEnabled() && receipt->text().contains("Nothing copied"));
                 QCOMPARE(QApplication::clipboard()->text(), "unchanged");
             } else {
                 QVERIFY(root["viewers"].toArray().isEmpty());
@@ -8506,6 +8530,7 @@ private slots:
             QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "operationWindowMap");
             auto *window = QApplication::activeModalWidget();
             window->findChild<QPushButton *>("copyWindowMap")->click();
+            QTRY_VERIFY(window->findChild<QLabel *>("windowReceipt")->text().contains("snapshot copied"));
             const auto snapshot = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
             QCOMPARE(snapshot["selectedSpace"].toString(), panes[2]);
             QVERIFY(snapshot["selectedTab"].isNull());
@@ -8532,10 +8557,21 @@ private slots:
             QCOMPARE(sample, "gentrix spaces --explain " + panes[2] + " --layout " + location["layoutRevision"].toString()
                      + " --instance " + owner["boot"].toString() + " " + owner["keeper"].toString());
             if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".methods-space.png", "PNG"));
+            map->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "operationWindowMap");
+            window = QApplication::activeModalWidget();
+            auto *snapshotCopy = window->findChild<QPushButton *>("copyWindowMap");
+            QTest::mousePress(snapshotCopy, Qt::LeftButton);
             QProcess open;
             open.start(QCoreApplication::applicationDirPath() + "/gentrix", {"open", "--space", panes[2], "--", "/bin/cat"});
             QTRY_COMPARE(open.state(), QProcess::NotRunning);
             QCOMPARE(open.exitCode(), 0);
+            QTest::mouseRelease(snapshotCopy, Qt::LeftButton);
+            QTRY_VERIFY(!snapshotCopy->isEnabled() && window->findChild<QLabel *>("windowReceipt")->text().contains("Nothing copied"));
+            QCOMPARE(QApplication::clipboard()->text(), sample);
+            QTest::keyClick(window, Qt::Key_Escape);
+            dialog->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(dialog));
             QTest::keyClick(query, Qt::Key_F5);
             QTRY_VERIFY(authority->text().contains("unavailable"));
             QVERIFY(!copy->isEnabled() && !scope->isEnabled() && !request->isEnabled() && details->toPlainText().isEmpty());

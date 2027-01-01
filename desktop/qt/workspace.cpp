@@ -350,9 +350,9 @@ public:
         return local;
     }
 
-    QJsonValue dividerWeights(const QJsonObject &branch, int index) const
+    QJsonValue dividerWeights(const QString &fork) const
     {
-        auto *split = dividers.value(forkId(branch, index));
+        auto *split = dividers.value(fork);
         // Hidden widgets can still be at Qt's provisional minimum. Never
         // present those values as the reader's chosen split proportions.
         if (!split || (!split->isVisible() && !savedSizes.contains(split))) return QJsonValue::Null;
@@ -2335,6 +2335,8 @@ private:
             QJsonObject entry{{"id", id}, {"space", tab["space"].toString(home)}, {"revision", tab["revision"]},
                               {"parked", held}, {"view", page ? QJsonValue(page->tabProjection()) : QJsonValue::Null}};
             QJsonArray members;
+            const auto branches = tab["splits"].toArray();
+            const auto extents = splitExtents(branches);
             const auto append = [&](const QJsonObject &target, const QJsonObject &split) {
                 const auto task = tasks.value(target["run"].toString());
                 QJsonArray readers;
@@ -2345,13 +2347,18 @@ private:
                 if (!split.isEmpty()) {
                     member["anchor"] = split["anchor"];
                     member["side"] = split["side"];
-                    member["fork"] = split["fork"];
-                    member["weights"] = page ? page->dividerWeights(split, members.size() - 1) : QJsonValue::Null;
+                    const int index = members.size() - 1;
+                    const auto fork = forkId(split, index);
+                    const auto &extent = extents.at(index);
+                    member["fork"] = fork;
+                    member["anchorPanes"] = extent.anchor.count;
+                    member["incomingPanes"] = extent.incoming.count;
+                    member["weights"] = page ? page->dividerWeights(fork) : QJsonValue::Null;
                 }
                 members.append(member);
             };
             append(tab["root"].toObject(), {});
-            for (const auto &branch : tab["splits"].toArray()) {
+            for (const auto &branch : branches) {
                 const auto split = branch.toObject();
                 append(split["target"].toObject(), split);
             }

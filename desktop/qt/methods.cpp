@@ -69,6 +69,9 @@ QString mapSummary(const QJsonObject &data, int &current)
                 if (here) current = text.size();
                 text += "    Pane " + id + (here ? " · current pane\n" : "\n");
                 if (pane.contains("anchor")) {
+                    const int incoming = pane["incomingPanes"].toInt();
+                    text += QString("      Divider %1 · %2 panes · %3 on incoming side\n")
+                                .arg(pane["fork"].toString()).arg(incoming + pane["anchorPanes"].toInt()).arg(incoming);
                     text += "      " + pane["side"].toString() + " of " + pane["anchor"].toString();
                     const auto weights = pane["weights"].toObject();
                     if (!weights.isEmpty()) {
@@ -170,19 +173,47 @@ public:
             QApplication::clipboard()->setText(id);
             report("Window ID copied. This ID expires when the window closes.");
         });
-        activation.bind(copyMap, [desk, data, rev, copyMap, report] {
-            if (desk.sample(rev) != data) {
-                copyMap->setEnabled(false);
-                return report("Window changed. Nothing copied. Close and refresh Show operation before inspecting again.");
-            }
-            QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
-            report("Window snapshot copied. Not a request or a grant.");
+        connect(QApplication::clipboard(), &QClipboard::dataChanged, this, [this] { ++intent; });
+        activation.bind(copyMap, [this, desk, data, rev, copyMap, status, report] {
+            if (checking) return;
+            checking = true;
+            const auto issued = ++intent;
+            const auto owner = data["instance"].toObject();
+            const auto space = data["selectedSpace"].toString();
+            status->setText("Checking the original window and keeper…");
+            // Workspace defers refresh while a modal is open. A matching
+            // cached window alone cannot rule out another client's edit.
+            fetch(this, {"spaces", "--explain", space, "--layout", rev, "--instance",
+                         owner["boot"].toString(), owner["keeper"].toString()},
+                  [this, desk, data, rev, space, owner, issued, copyMap, status, report](const QJsonObject &live) {
+                checking = false;
+                if (QApplication::activeModalWidget() != this || !isVisible()) return;
+                if (issued != intent) {
+                    if (status->text() == "Checking the original window and keeper…")
+                        report("Window copy canceled. Nothing copied.");
+                    return;
+                }
+                if (live["instance"] != owner || live["space"] != space || live["revision"] != rev || desk.sample(rev) != data) {
+                    copyMap->setEnabled(false);
+                    return report("Window changed or unavailable. Nothing copied. Close and refresh Show operation before inspecting again.");
+                }
+                QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
+                report("Window snapshot copied. Not a request or a grant.");
+            });
         });
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         open();
         returnToPlace();
     }
 private:
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::WindowBlocked || event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide)
+            ++intent;
+        return QDialog::event(event);
+    }
+    quint64 intent = 0;
+    bool checking = false;
     ButtonActivation activation{this};
 };
 

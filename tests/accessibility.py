@@ -117,9 +117,13 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         path.parent.mkdir(parents=True)
         path.write_text('schema=1\n[list_keys]\npalette_next="ctrl+j"\npalette_previous="ctrl+k"\n')
         pane = self.cli('open', '--purpose', 'private title', '--', '/bin/cat')
+        peer = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
+        child = self.cli('split', peer, 'below', '2', '--', '/bin/cat')
         address, journal = self.cli('address', pane), self.cli('journal')
         self.run_reader('methods', pane)
         self.assertEqual(self.cli('capture', pane), 'ab')
+        for other in (peer, child):
+            self.assertEqual(self.cli('capture', other), '')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(self.cli('address', pane), address)
         self.assertEqual(self.cli('journal'), journal)
@@ -376,6 +380,7 @@ def actions_journey(screen, desk, bus, events, source, locations):
         tree = focused('Spaces, tabs, panes and controls in this window at inspection')
         observed = read_node(bus, tree).text
         assert source in observed and 'writer here' in observed and 'private title' not in observed, observed
+        assert 'Divider 2 · 3 panes · 2 on incoming side' in observed and 'Divider 3 · 2 panes' in observed, observed
         type_keys(screen, ['Escape'])
         focus_window(screen, 'Show operation · Local')
         type_keys(screen, ['Escape'])

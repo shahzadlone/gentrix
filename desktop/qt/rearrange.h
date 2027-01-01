@@ -28,6 +28,14 @@ inline QString forkId(const QJsonObject &branch, int index)
     return id.isEmpty() ? QString::number(index + 2) : id;
 }
 
+struct SplitChild {
+    int count = 1, root = -1;
+};
+struct SplitExtent {
+    SplitChild anchor, incoming;
+};
+QList<SplitExtent> splitExtents(const QJsonArray &branches);
+
 using ArrangementMap = std::function<QIcon(const QJsonObject &, const QString &, const QSet<QString> &)>;
 QDialog *reviewArrangement(QWidget *parent, const QJsonObject &tab, const QString &pane, const QString &initial,
                            const ArrangementMap &diagram, std::function<QString(const QJsonObject &)> fit,

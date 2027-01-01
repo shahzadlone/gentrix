@@ -2943,14 +2943,18 @@ with open('typed', 'wb', buffering=0) as record:
         cold = [self.cli('open', '--', '/bin/cat') for _ in range(31)]
         space = self.cli('space-new', 'private-other')
         parked = self.cli('open', '--space', space, '--', '/bin/cat')
-        self.cli('park', json.loads(self.cli('address', parked))['tab'], '1', 'unlimited')
+        peer = self.cli('split', parked, 'left', '1', '--', '/bin/cat')
+        child = self.cli('split', peer, 'above', '2', '--', '/bin/cat')
+        tab = json.loads(self.cli('address', parked))['tab']
+        self.cli('arrange', tab, '3', 'group', parked, 'below', '3')
+        self.cli('park', tab, '4', 'unlimited')
         before = json.loads(self.cli('tabs'))['layout']
         self.explain_action('--method-window', self.cli('address', root), split)
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
         self.assertEqual(self.cli('capture', root), 'private-draft')
         programs = {p['target']['pane']:p['grants'] for p in json.loads(self.cli('list'))}
         self.assertEqual(programs[root]['writer']['generation'], '1')
-        for pane in [*cold, parked]:
+        for pane in [*cold, parked, peer, child]:
             for channel in ('writer', 'size'):
                 self.assertEqual(programs[pane][channel]['generation'], '0')
 
