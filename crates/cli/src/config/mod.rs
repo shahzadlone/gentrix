@@ -258,6 +258,7 @@ struct Report<'a> {
     plan: Option<String>,
     changes: Vec<Change<'a>>,
     origin_changes: Vec<OriginChange<'a>>,
+    route_changes: Vec<routes::RouteChange<'a>>,
 }
 
 fn digest(value: &impl Serialize) -> io::Result<String> {
@@ -303,6 +304,9 @@ fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> 
         plan,
         changes,
         origin_changes,
+        route_changes: review.map_or_else(Vec::new, |(prior, _)| {
+            routes::changes(&prior.intent, &active.value.intent)
+        }),
     };
     println!("{}", serde_json::to_string(&report)?);
     Ok(())

@@ -3537,10 +3537,22 @@ done
                                    (b'"Host"', b'"Bay"', 'review required'),
                                    (b'62, 38', b'61, 39', 'review required'),
                                    (b'"local"', b'"laptop"', 'unsupported place')]:
-            profile.write_bytes(source.replace(old, new))
+            proposed = source.replace(old, new)
+            preview = json.loads(self.cli('config', 'plan', '-', data=proposed))
+            by_id = {r['id']: r for r in preview['routeChanges']}
+            if old == b'size = 14':
+                self.assertFalse(by_id)
+            else:
+                self.assertEqual(by_id['atlas']['matchScope'], 'unchanged' if expected == 'available' else 'changed')
+                self.assertEqual('beacon' in by_id, old == b'"Host"')
+                if old == b'62, 38':
+                    self.assertEqual(by_id['atlas']['fields'], ['layoutDefinition'])
+            self.assertNotIn(left, json.dumps(preview))
+            self.assertEqual(state(), 'available')
+            profile.write_bytes(proposed)
             self.assertEqual(state(), expected, old)
             self.assertNotEqual(self.invoke(*second).returncode, 0)
-        profile.write_bytes(source)
+            profile.write_bytes(source)
         moved = root.rename(self.root / 'moved')
         self.assertEqual(state(), 'missing')
         root.mkdir()

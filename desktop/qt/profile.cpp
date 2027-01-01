@@ -502,6 +502,8 @@ public:
         changeSearch->setClearButtonEnabled(true);
         reviewBox->addWidget(changeSearch);
         reviewBox->addWidget(changeCount);
+        routeNote->setText("Route scope compares portable settings only. Check changed matches in Compare setups. No local bindings were read or changed.");
+        reviewBox->addWidget(routeNote);
         reviewBox->addWidget(changes, 1);
         installListKeys(changeSearch, changes, {}, ListEntry::FirstIfEmpty);
         connect(changeSearch, &QLineEdit::textChanged, this, [this] {
@@ -793,6 +795,47 @@ private:
         filterShortcuts(initial ? nullptr : &place);
     }
 
+    void presentRoutes(const QJsonArray &edits, const QJsonObject &proposal)
+    {
+        const auto base = current["intent"].toObject();
+        const auto before = base["route"].toArray(), after = proposal["route"].toArray();
+        for (const auto &item : edits) {
+            const auto edit = item.toObject();
+            const auto id = edit["id"].toString();
+            const auto scope = edit["matchScope"].toString();
+            const auto prior = before.at(edit["before"].toInt() - 1).toObject();
+            const auto next = after.at(edit["after"].toInt() - 1).toObject();
+            const auto kind = scope == "added" ? "Route added" : scope == "removed" ? "Route removed" :
+                              scope == "changed" ? "Scope changed" : "Scope unchanged";
+            const auto row = [this, &id, kind](const QString &field, const QString &a, const QString &b) {
+                new QTreeWidgetItem(changes, {"route." + id + '.' + field, kind, a, b});
+            };
+            if (edit["before"] != edit["after"])
+                row("position", displayValue(edit["before"]), displayValue(edit["after"]));
+            const auto value = [](const QJsonObject &route, const QString &key) {
+                return route.contains(key) ? displayValue(route[key]) : QString("(absent)");
+            };
+            if (prior.isEmpty() || next.isEmpty()) {
+                const auto &route = prior.isEmpty() ? next : prior;
+                for (auto it = route.begin(); it != route.end(); ++it)
+                    if (it.key() != "id") row(it.key(), value(prior, it.key()), value(next, it.key()));
+                continue;
+            }
+            for (const auto &name : edit["fields"].toArray()) {
+                const auto field = name.toString();
+                if (field == "environment") {
+                    row(field, value(base["workspace"].toObject(), field), value(proposal["workspace"].toObject(), field));
+                } else if (field == "layoutDefinition") {
+                    // Refer to the shared layout diff instead of duplicating a
+                    // potentially large tree for every route using it.
+                    row(field, "layout." + prior["layout"].toString(), "Revised · layout." + next["layout"].toString());
+                } else {
+                    row(field, value(prior, field), value(next, field));
+                }
+            }
+        }
+    }
+
     void present(const QJsonObject &data)
     {
         displayed = data;
@@ -817,11 +860,15 @@ private:
         tabs->setTabVisible(1, preview);
         changes->clear();
         if (preview) {
+            const auto routes = data["routeChanges"].toArray();
+            routeNote->setVisible(!routes.isEmpty());
             for (const auto &item : data["changes"].toArray()) {
                 const auto change = item.toObject();
+                if (change["key"] == "route" && !routes.isEmpty()) continue;
                 new QTreeWidgetItem(changes, {change["key"].toString(), "Value", displayValue(change["before"]),
                                                displayValue(change["after"])});
             }
+            if (!routes.isEmpty()) presentRoutes(routes, data["intent"].toObject());
             for (const auto &item : data["originChanges"].toArray()) {
                 const auto change = item.toObject();
                 new QTreeWidgetItem(changes, {change["key"].toString(), "Origin", change["before"].toString(),
@@ -991,7 +1038,8 @@ private:
                 !data["keyboard"].toObject()["rules"].isArray() ||
                 data["base"].toString().isEmpty() || data["fingerprint"].toString().isEmpty() ||
                 (planning && (data["plan"].toString().isEmpty() ||
-                !data["changes"].isArray() || !data["originChanges"].isArray() || (!restore && input != bytes)))) {
+                !data["changes"].isArray() || !data["originChanges"].isArray() || !data["routeChanges"].isArray() ||
+                (!restore && input != bytes)))) {
                 fail("Incomplete profile response. Reopen Settings to check the profile.");
                 return;
             }
@@ -1077,6 +1125,7 @@ private:
                                    {"Physical sequence", "Action", "Status", "Origin"});
     QLineEdit *changeSearch = new QLineEdit;
     QLabel *changeCount = label("changeCount");
+    QLabel *routeNote = label("routeScopeNote");
     FilteredTree *changes = table("profileChanges", "Reviewed changes", {"Key", "Kind", "Before", "After"});
     QPushButton *inspect = button("profileWindow", "This window…");
     QJsonObject current, displayed;

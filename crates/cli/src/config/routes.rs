@@ -72,22 +72,102 @@ pub(crate) fn local(args: &[String]) -> io::Result<()> {
     }
 }
 
-// Scope material changes suspend the match. Keep it across typography, label,
-// navigation and shortcut edits, but not a destination or environment change.
-fn scope(path: &Path, intent: &Value, route: &Value, project: &Project) -> io::Result<String> {
+// Keep the portable part of a match identical in offline plans and live
+// binding checks. The order is part of the stored v1 scope.
+fn material<'a>(intent: &'a Value, route: &'a Value) -> [(&'static str, &'a Value); 6] {
     let layout = route["layout"].as_str().unwrap();
+    [
+        ("place", &route["place"]),
+        ("workspace", &route["workspace"]),
+        ("entry", &route["entry"]),
+        ("layout", &route["layout"]),
+        ("layoutDefinition", &intent["layout"][layout]),
+        ("environment", &intent["workspace"]["environment"]),
+    ]
+}
+
+fn scope(path: &Path, intent: &Value, route: &Value, project: &Project) -> io::Result<String> {
+    let [place, workspace, entry, layout, tree, environment] =
+        material(intent, route).map(|(_, v)| v);
     digest(&(
         "gentrix.route.workspace.v1",
         path,
         &route["id"],
-        &route["place"],
-        &route["workspace"],
-        &route["entry"],
+        place,
+        workspace,
+        entry,
         layout,
-        &intent["layout"][layout],
-        &intent["workspace"]["environment"],
+        tree,
+        environment,
         project,
     ))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct RouteChange<'a> {
+    id: &'a str,
+    before: Option<usize>,
+    after: Option<usize>,
+    match_scope: &'static str,
+    fields: Vec<&'static str>,
+}
+
+// Positions are one-based, not identities. Match by ID even when labels
+// coincide. No project lookup, saved binding or path belongs in this plan.
+pub(super) fn changes<'a>(prior: &'a Value, next: &'a Value) -> Vec<RouteChange<'a>> {
+    fn rows(intent: &Value) -> &[Value] {
+        intent["route"].as_array().map_or(&[], Vec::as_slice)
+    }
+    let mut old: BTreeMap<_, _> = rows(prior)
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (r["id"].as_str().unwrap(), (i + 1, r)))
+        .collect();
+    let mut changes = Vec::new();
+    for (i, route) in rows(next).iter().enumerate() {
+        let id = route["id"].as_str().unwrap();
+        let mut change = RouteChange {
+            id,
+            before: None,
+            after: Some(i + 1),
+            match_scope: "added",
+            fields: Vec::new(),
+        };
+        if let Some((position, previous)) = old.remove(id) {
+            change.before = Some(position);
+            let before = material(prior, previous);
+            for ((name, a), (_, b)) in before.into_iter().zip(material(next, route)) {
+                if a != b {
+                    change.fields.push(name);
+                }
+            }
+            change.match_scope = if change.fields.is_empty() {
+                "unchanged"
+            } else {
+                "changed"
+            };
+            for name in ["label", "tags"] {
+                if previous.get(name) != route.get(name) {
+                    change.fields.push(name);
+                }
+            }
+            if change.before == change.after && change.fields.is_empty() {
+                continue;
+            }
+        }
+        changes.push(change);
+    }
+    for (id, (position, _)) in old {
+        changes.push(RouteChange {
+            id,
+            before: Some(position),
+            after: None,
+            match_scope: "removed",
+            fields: Vec::new(),
+        });
+    }
+    changes
 }
 
 fn unbound(route: &Value) -> &'static str {

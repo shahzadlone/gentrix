@@ -16509,6 +16509,43 @@ private slots:
         QTest::keyClick(dialog, Qt::Key_Escape);
         QTRY_COMPARE(QApplication::activeModalWidget(), profile);
         QVERIFY(draft->toPlainText().contains("# pending edit"));
+        const auto base = draft->toPlainText();
+        auto modified = base;
+        modified.replace("62, 38", "61, 39").replace("Beacon", "Atlas").replace("atlas-checkout", "new-checkout");
+        draft->setPlainText(modified);
+        auto *plan = profile->findChild<QPushButton *>("profilePlan");
+        auto *apply = profile->findChild<QPushButton *>("profileApply");
+        auto *changes = profile->findChild<QTreeWidget *>("profileChanges");
+        auto *search = profile->findChild<QLineEdit *>("changeSearch");
+        auto *note = profile->findChild<QLabel *>("routeScopeNote");
+        plan->click();
+        QTRY_VERIFY(apply->isEnabled() && changes->isVisible() && note->isVisible());
+        QVERIFY(changes->findItems("route", Qt::MatchExactly).isEmpty());
+        auto *destinationRow = changes->findItems("route.atlas.workspace", Qt::MatchExactly).value(0);
+        auto *treeRow = changes->findItems("route.atlas.layoutDefinition", Qt::MatchExactly).value(0);
+        auto *renamed = changes->findItems("route.beacon.label", Qt::MatchExactly).value(0);
+        QVERIFY(destinationRow && treeRow && renamed);
+        QCOMPARE(destinationRow->text(1), "Scope changed");
+        QCOMPARE(destinationRow->text(2), "\"atlas-checkout\"");
+        QCOMPARE(destinationRow->text(3), "\"new-checkout\"");
+        QVERIFY(treeRow->text(3).contains("layout.build"));
+        QCOMPARE(renamed->text(1), "Scope unchanged");
+        QCOMPARE(renamed->text(3), "\"Atlas\"");
+        search->setText("scope changed");
+        QVERIFY(!destinationRow->isHidden() && !treeRow->isHidden() && renamed->isHidden());
+        profile->resize(1200, 800);
+        if (!capture.isEmpty()) QVERIFY(profile->grab().save(capture + ".route-drift.png", "PNG"));
+        draft->setPlainText(QString(base).replace("\"beacon\"", "\"delta\"").replace("\"Host\"", "\"Bay\""));
+        plan->click();
+        QTRY_VERIFY(apply->isEnabled() && search->text().isEmpty());
+        auto *removed = changes->findItems("route.beacon.position", Qt::MatchExactly).value(0);
+        auto *added = changes->findItems("route.delta.position", Qt::MatchExactly).value(0);
+        auto *environment = changes->findItems("route.atlas.environment", Qt::MatchExactly).value(0);
+        QVERIFY(removed && added && environment);
+        QCOMPARE(removed->text(3), "(absent)");
+        QCOMPARE(added->text(2), "(absent)");
+        QCOMPARE(environment->text(2), "\"Host\"");
+        QCOMPARE(environment->text(3), "\"Bay\"");
     }
 
     static QPointer<QWidget> startSettings()

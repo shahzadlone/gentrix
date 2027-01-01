@@ -674,6 +674,33 @@ class Config(unittest.TestCase):
         self.assertEqual(merged['changes'], [dict(key='navigation.park_seconds', before=600, after=71),
                                              dict(key='navigation.tab_edge', before=None, after='left')])
 
+    def test_route_plan_tracks_id_not_label_or_position_and_never_needs_the_private_book(self):
+        book = self.home / '.local/state/gentrix-desktop/route-bindings'
+        book.parent.mkdir(parents=True)
+        book.write_bytes(b'damaged private book')
+        base = b'schema=1\n[layout.main]\naxis="rows"\nweights=[50,50]\npanes=["work","shell"]\n'
+        def route(key):
+            return (f'[[route]]\nid="{key}"\nlabel="Same"\nplace="local"\nworkspace="checkout"\n'
+                    'entry="shell"\nlayout="main"\n').encode()
+        a, b, c, d = map(route, 'abcd')
+        original = base + a + b + c
+        self.apply(original)
+        draft = base.replace(b'"shell"', b'"terminal"') + b + a + b'tags=["team"]\n' + d
+        plan = self.config('plan', '-', data=draft)
+        self.assertEqual(plan['routeChanges'], [
+            dict(id='b', before=2, after=1, matchScope='unchanged', fields=[]),
+            dict(id='a', before=1, after=2, matchScope='unchanged', fields=['tags']),
+            dict(id='d', before=None, after=3, matchScope='added', fields=[]),
+            dict(id='c', before=3, after=None, matchScope='removed', fields=[]),
+        ])
+        self.assertEqual(plan['changes'][0]['key'], 'route')
+        self.config('apply', '-', plan['plan'], data=draft)
+        undo = self.config('plan', '--previous')
+        self.assertEqual([(r['id'], r['matchScope']) for r in undo['routeChanges']],
+                         [('a', 'unchanged'), ('b', 'unchanged'), ('c', 'added'), ('d', 'removed')])
+        self.assertEqual(self.config('plan', '-', data=draft)['routeChanges'], [])
+        self.assertEqual(book.read_bytes(), b'damaged private book')
+
     def test_exact_bytes_preview_races_and_rollback(self):
         self.config('init')
         self.config('init', failure='already exists')
