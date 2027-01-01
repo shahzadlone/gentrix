@@ -8883,6 +8883,36 @@ private slots:
             QCOMPARE(field->text(), task);
             QCOMPARE(rows->currentItem(), row);
             QCOMPARE(info->toPlainText(), summary);
+            if (!online && !limited && index == 2) {
+                auto *retained = list->findChild<QPushButton *>("activityOutput");
+                QVERIFY(retained->isEnabled());
+                retained->click();
+                QTRY_VERIFY(modal() && modal()->objectName() == "routeEvidence");
+                auto *evidence = modal();
+                auto *facts = evidence->findChild<QLabel *>("evidenceDetails");
+                QTRY_VERIFY(facts->text().startsWith("Frame "));
+                QVERIFY(!facts->text().contains(document));
+                auto *historyLink = evidence->findChild<QPushButton *>("linkedHistory");
+                QTest::keyClick(historyLink, Qt::Key_Space);
+                QTRY_VERIFY(modal() && modal()->objectName() == "gentsLinked");
+                QTRY_VERIFY(modal()->findChild<QPushButton *>("gentsCheckRequest")->isEnabled());
+                QCOMPARE(modal()->findChild<QPlainTextEdit *>("gentsLinkedDetails")->toPlainText(), text);
+                QVERIFY(modal()->findChild<QLabel *>("gentsLinkedStatus")->text().contains("not been checked"));
+                QTest::keyClick(modal(), Qt::Key_Escape);
+                QTRY_COMPARE(modal(), evidence);
+                evidence->findChild<QPushButton *>("inspectRecoveryFolder")->click();
+                QTRY_VERIFY(modal() && modal()->objectName() == "recoveryFolder");
+                QTRY_VERIFY(modal()->findChild<QLabel *>("folderObservation")->text().contains("Location not checked"));
+                const auto path = modal()->findChild<QPlainTextEdit *>("folderEvidence")->toPlainText();
+                QVERIFY(path.contains("task:" + task) && path.contains("/shared"));
+                QVERIFY(!modal()->findChild<QPushButton *>("reviewFolderNow")->isVisible());
+                QTest::keyClick(modal(), Qt::Key_Escape);
+                QTRY_COMPARE(modal(), evidence);
+                QTest::keyClick(evidence, Qt::Key_Escape);
+                QTRY_COMPARE(modal(), list);
+                QCOMPARE(rows->currentItem(), row);
+                QCOMPARE(field->text(), task);
+            }
         }
     }
 
@@ -15691,6 +15721,29 @@ private slots:
         QVERIFY(savedPosition->isVisible() && savedPosition->isEnabled());
         QCOMPARE(text->textCursor().selectedText(), "17777");
         dialog->resize(540, 480);
+        for (const auto *name : {"evidenceOutput", "linkedHistory", "inspectRecoveryFolder"}) {
+            auto *reference = dialog->findChild<QPushButton *>(name);
+            QVERIFY(reference && reference->isEnabled());
+            coverConfirmation(dialog, reference);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+        }
+        dialog->findChild<QPushButton *>("linkedHistory")->click();
+        auto *link = QApplication::activeModalWidget();
+        QVERIFY(link && link->objectName() == "gentsLinked");
+        QTRY_VERIFY(link->findChild<QLabel *>("gentsLinkedStatus")->text().contains("No saved history link"));
+        QVERIFY(!link->findChild<QPushButton *>("gentsReadMessage")->isEnabled());
+        QTest::keyClick(link, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        dialog->findChild<QPushButton *>("inspectRecoveryFolder")->click();
+        auto *folder = QApplication::activeModalWidget();
+        QVERIFY(folder && folder->objectName() == "recoveryFolder");
+        QTRY_VERIFY(folder->findChild<QLabel *>("folderObservation")->text().contains("No folder was saved"));
+        QVERIFY(!folder->findChild<QPushButton *>("reviewFolderNow")->isVisible());
+        QTest::keyClick(folder, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        dialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dialog));
+        QCOMPARE(text->textCursor().selectedText(), "17777");
         QTRY_VERIFY(text->viewport()->rect().intersects(text->cursorRect()));
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".return-match.png", "PNG"));

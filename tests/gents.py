@@ -438,6 +438,7 @@ class Gents(runtime.LocalDesk):
         activity('online')
         runtime.stop(self.server)
         self.configure(CLI)
+        self.cli('park', a['tab'], '2', 'unlimited')
         activity('offline')
         after = self.cli('journal')
         apply(plan)

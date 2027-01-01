@@ -9,6 +9,7 @@
 #include "fetch.h"
 #include "find.h"
 #include "output_search.h"
+#include "palette.h"
 #include "preview_find.h"
 #include "recovery.h"
 #include "saved_output.h"
@@ -1880,16 +1881,33 @@ public:
         auto *clips = new QPushButton("Saved text…");
         clips->setObjectName("evidenceOutput");
         clips->setToolTip("Check separate local snapshots of this exact run. The keyring may prompt for access.");
-        clips->setAutoDefault(false);
-        actions->addWidget(clips);
-        connect(clips, &QPushButton::clicked, this, [this, ticket] {
+        auto *link = new QPushButton("Linked history…");
+        link->setObjectName("linkedHistory");
+        link->setToolTip("Look up the saved Gents request for this task without connecting to Gents.");
+        auto *folder = new QPushButton("Recovery folder…");
+        folder->setObjectName("inspectRecoveryFolder");
+        folder->setToolTip("Read the saved folder for this task without checking or opening the path.");
+        auto *references = new QHBoxLayout;
+        for (auto *button : {clips, link, folder}) {
+            button->setAutoDefault(false);
+            references->addWidget(button);
+        }
+        references->addStretch();
+        box->addLayout(references);
+        activation.bind(clips, [this, ticket] {
             inspectSavedOutput(this, ticket.task, ticket.target, this->anchor);
+        });
+        activation.bind(link, [this, ticket] {
+            inspectGentsLink(this, ticket.target["instance"].toObject(), ticket.task, ticket.target);
+        });
+        activation.bind(folder, [this, ticket] {
+            inspectRecoveryFolder(this, ticket.target["instance"].toObject(), ticket);
         });
         auto *close = new QPushButton("Close");
         actions->addWidget(close);
         box->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        for (auto *control : QList<QWidget *>{this, older, newer, screen, find, clips, saved, close})
+        for (auto *control : QList<QWidget *>{this, older, newer, screen, find, clips, link, folder, saved, close})
             control->installEventFilter(search);
         activation.bind(older, [this] { page(qMax(0, first - 64), first); });
         activation.bind(newer, [this] { page(end, qMin(end + 64, retained)); });
