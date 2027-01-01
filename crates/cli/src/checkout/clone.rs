@@ -191,7 +191,11 @@ impl Plan {
             Instant::now() + Duration::from_secs(60),
         )?;
         let copy = inspect_directory(&request.stage, identity)?.ok_or(Refusal::Stale)?;
-        if !request.matches(&copy)
+        if !request.matches(&copy) {
+            return Err(Refusal::Stale);
+        }
+        receipts::prepared(request, identity, &copy)?;
+        if inspect_directory(&request.stage, identity)?.as_ref() != Some(&copy)
             || inspect(&self.source)?.as_ref() != Some(&self.snapshot)
             || source(&catalog(client)?, request.project, path)? != &self.source
         {
@@ -266,6 +270,9 @@ fn execute(client: &mut Client, args: &[String]) -> Result<Value, Refusal> {
         return Err(Refusal::Unsupported);
     }
     match args {
+        [cmd, operation, root] if cmd == "verify" => {
+            receipts::verify(operation, root, Some(client))
+        }
         [cmd, id, root] if cmd == "review" => {
             let operation = Client::operation_id().map_err(|_| Refusal::Offline)?;
             let plan = prepare(
@@ -325,8 +332,20 @@ fn execute(client: &mut Client, args: &[String]) -> Result<Value, Refusal> {
     }
 }
 
+pub(crate) fn offline(args: &[String]) -> io::Result<()> {
+    output(match args {
+        [cmd] if cmd == "receipts" => receipts::history(),
+        [cmd, operation, path] if cmd == "verify" => receipts::verify(operation, path, None),
+        _ => Err(Refusal::Invalid),
+    })
+}
+
 pub(crate) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
-    match execute(client, args) {
+    output(execute(client, args))
+}
+
+fn output(result: Result<Value, Refusal>) -> io::Result<()> {
+    match result {
         Ok(report) => print_private(&report),
         Err(reason) => print_outcome(Outcome::Refused(reason)),
     }

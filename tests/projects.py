@@ -1509,6 +1509,95 @@ done
         for private in [str(src), str(dest), request['branch'], request['commit']]:
             self.assertNotIn(private.encode(), journal)
 
+    def test_clone_receipt_can_verify_the_exact_destination_offline_without_recording_paths(self):
+        self.assertEqual(json.loads(self.cli('project-clone', 'receipts')), {'present': False, 'receipts': []})
+        src, project = self.clone_fixture()
+        dest = self.root / 'unique private copy'
+        plan = self.clone_plan(project, dest)
+        request = plan['request']
+        self.clone_action(plan)
+        other = self.root / 'second'
+        duplicate = self.clone_plan(project, other)
+        self.clone_action(duplicate)
+        log = self.root / 'state/gentrix-desktop/project-clones'
+        raw = log.read_bytes()
+        for private in [str(dest), str(src), str(other), request['commit'], request['branch']]:
+            self.assertNotIn(private.encode(), raw)
+        stop(self.node)
+        stop(self.keeper)
+        history = json.loads(self.cli('project-clone', 'receipts'))
+        self.assertEqual([r['operation'] for r in history['receipts']], [duplicate['request']['operation'], request['operation']])
+        row = history['receipts'][-1]
+        self.assertEqual((row['state'], row['checkable']), ('published', True))
+        self.assertGreater(int(row['startedUnixMs']), 0)
+        args = ('project-clone', 'verify', request['operation'])
+        self.cli(*args, other, failure='Stale')
+        self.cli('project-clone', 'verify', OP, dest, failure='Missing')
+        self.assertEqual(json.loads(self.cli(*args, dest)), dict(operation=request['operation'], root=str(dest),
+            branch=request['branch'], commit=request['commit'], receipt='published', projectReview=None))
+        (dest / 'note').write_text('keep local edits')
+        self.git(dest, 'switch', '-q', '-c', 'same-commit')
+        self.cli(*args, dest, failure='Stale')
+        self.git(dest, 'switch', '-q', 'topic/local')
+        self.assertEqual(json.loads(self.cli(*args, dest))['receipt'], 'published')
+        # A different repository at the same path and same commit isn't the copy.
+        (dest / '.git').rename(self.root / 'kept-meta')
+        (other / '.git').rename(dest / '.git')
+        self.cli(*args, dest, failure='Stale')
+        dest.rename(self.root / 'moved')
+        self.cli(*args, dest, failure='Missing')
+        self.cli(*args, self.root / 'moved', failure='Stale')
+        self.assertEqual(log.read_bytes(), raw)
+        log.write_bytes(raw[:-1])
+        self.cli('project-clone', 'receipts', failure='StorageBlocked')
+        self.cli(*args, dest, failure='StorageBlocked')
+        self.assertEqual(log.read_bytes(), raw[:-1])
+
+    def test_clone_restart_preserves_unknown_publication_and_legacy_receipts_without_inventing_success(self):
+        src, project = self.clone_fixture()
+        dest = self.root / 'verified'
+        first = self.clone_plan(project, dest)
+        self.clone_action(first)
+        older = self.clone_plan(project, self.root / 'legacy')
+        self.clone_action(older)
+        log = self.root / 'state/gentrix-desktop/project-clones'
+        data = json.loads(log.read_bytes()[32:])
+        # Restore the last durable record from just before rename: the folder
+        # is present, the copy was verified, the publisher never confirmed it.
+        data['v1'][0]['state'] = 'unknown'
+        for key in ['witness', 'started']:
+            del data['v1'][1][key]
+        body = json.dumps(data).encode()
+        log.write_bytes(hashlib.sha256(body).digest() + body)
+        self.assertEqual(self.clone_action(first)['state'], 'unknown')
+        self.assertEqual(self.clone_action(older, 'inspect')['state'], 'published')
+        self.restart(cold=True)
+        legacy, current = json.loads(self.cli('project-clone', 'receipts'))['receipts']
+        self.assertEqual((legacy['checkable'], legacy['startedUnixMs']), (False, None))
+        self.cli('project-clone', 'verify', legacy['operation'], self.root / 'legacy', failure='Unsupported')
+        self.assertEqual((current['checkable'], current['state']), (True, 'unknown'))
+        src.rename(self.root / 'source-moved')
+        origin = self.cli('open', '--', '/bin/cat')
+        before = self.layout()
+        guard = ['--instance', before['instance']['boot'], before['instance']['keeper']]
+        verify = ('project-clone', 'verify', current['operation'], dest, *guard)
+        read = json.loads(self.cli(*verify))
+        self.assertEqual(read['receipt'], 'unknown')
+        self.assertEqual(read['projectReview'], self.review(dest))
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--copy-receipts', origin, current['operation'], dest],
+               env=env, cwd=self.root, timeout=25, check=True)
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        check = json.loads(self.cli(*verify))
+        self.assertEqual(check['receipt'], 'unknown')
+        self.assertEqual(check['projectReview']['existing'], self.review(dest)['existing'])
+        self.assertIsNotNone(check['projectReview']['existing'])
+        self.assertEqual(log.read_bytes()[32:], body)
+
     def test_clone_background_and_lost_reply_preserve_input_and_require_separate_save(self):
         source, project = self.clone_fixture()
         extra = self.root / 'twin' / source.name

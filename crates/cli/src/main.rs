@@ -91,6 +91,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix project-discover PATH [--review NAME PIN] [--instance BOOT KEEPER]  (direct child checkout markers only)\n\
   gentrix project-import FILE [--review ROW PIN [--locate DIRECTORY]] [--instance BOOT KEEPER]  (local .code-workspace folders only)\n\
   gentrix project-clone review PROJECT ABSOLUTE_DEST | project-clone apply|inspect REVIEW  (--instance BOOT KEEPER required; pass request JSON on stdin to apply or inspect)\n\
+  gentrix project-clone receipts | project-clone verify OPERATION ABSOLUTE_DEST [--instance BOOT KEEPER]  (offline unless checking the catalog)\n\
   gentrix files PROJECT_ID [--instance BOOT KEEPER]  (directory request on stdin; {} for root)\n\
   gentrix files-find PROJECT_ID [--instance BOOT KEEPER]  (query and hidden on stdin; file names only)\n\
   gentrix files-check PROJECT_ID [--instance BOOT KEEPER]  (path and version on stdin; metadata only)\n\
@@ -436,6 +437,12 @@ fn run() -> io::Result<()> {
     }
     if command == "config" {
         return config::run(rest);
+    }
+    if command == "project-clone"
+        && (matches!(rest, [cmd] if cmd == "receipts")
+            || matches!(rest, [cmd, _, _] if cmd == "verify"))
+    {
+        return checkout::clone::offline(rest);
     }
     if command == "diagnostics" {
         return health::export::run(rest);

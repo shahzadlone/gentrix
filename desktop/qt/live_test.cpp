@@ -21588,6 +21588,82 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
     }
 
+    void copyReceipts()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1270, 725);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *projects = desk->findChild<QPushButton *>("projects");
+        QTRY_VERIFY(projects->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        projects->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "projectsDialog");
+        auto *list = dialog->findChild<QTreeWidget *>("projectList");
+        QTRY_COMPARE(list->topLevelItemCount(), 1);
+        dialog->findChild<QPushButton *>("projectAdd")->click();
+        auto *save = dialog->findChild<QPushButton *>("projectSave");
+        dialog->findChild<QPushButton *>("projectCopies")->click();
+        auto *history = QApplication::activeModalWidget();
+        QVERIFY(history && history->objectName() == "cloneHistory");
+        auto *rows = history->findChild<QTreeWidget *>("cloneReceipts");
+        auto *path = history->findChild<QLineEdit *>("copyLocation");
+        auto *check = history->findChild<QPushButton *>("copyCheck");
+        auto *adopt = history->findChild<QPushButton *>("copyAdopt");
+        auto *state = history->findChild<QLabel *>("copyStatus");
+        auto *details = history->findChild<QPlainTextEdit *>("copyDetails");
+        QTRY_COMPARE(rows->topLevelItemCount(), 2);
+        QVERIFY(!save->isEnabled() && !adopt->isEnabled() && !check->isEnabled() && path->text().isEmpty());
+        QTest::keyClick(rows, Qt::Key_Home);
+        path->setText(panes[3]);
+        QVERIFY(!check->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Down);
+        QCOMPARE(rows->currentItem()->text(3), panes[2]);
+        QVERIFY(check->isEnabled());
+        check->click();
+        QVERIFY(holdClient(qApp, "project-clone"));
+        rows->setCurrentItem(rows->topLevelItem(0));
+        rows->setCurrentItem(rows->topLevelItem(1));
+        QTRY_VERIFY(!holdClient(qApp, "project-clone"));
+        QVERIFY(!adopt->isEnabled() && details->toPlainText().isEmpty());
+        path->setText(panes[3] + "-other");
+        check->click();
+        QTRY_VERIFY(check->isEnabled() && state->text().contains("No verified match"));
+        QVERIFY(!adopt->isEnabled());
+        path->setFocus();
+        path->setText(panes[3]);
+        QTest::keyClick(path, Qt::Key_Return);
+        QTRY_VERIFY(adopt->isEnabled());
+        QVERIFY(state->text().contains("not confirmed") && details->toPlainText().contains("topic/local"));
+        QTest::mousePress(adopt, Qt::LeftButton);
+        path->setText(panes[3] + "-other");
+        path->setText(panes[3]);
+        QTest::mouseRelease(adopt, Qt::LeftButton);
+        QVERIFY(!adopt->isEnabled() && !save->isEnabled() && details->toPlainText().isEmpty());
+        check->click();
+        QTRY_VERIFY(adopt->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(history->grab().save(capture + ".copy-receipts.png", "PNG"));
+        QTest::keyClick(adopt, Qt::Key_Space);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(save->isEnabled());
+        QCOMPARE(dialog->findChild<QLineEdit *>("projectPath")->text(), panes[3]);
+        QCOMPARE(list->topLevelItemCount(), 1);
+        save->click();
+        QTRY_COMPARE(list->topLevelItemCount(), 2);
+        QCOMPARE(list->currentItem()->text(1), panes[3]);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+    }
+
     void cloneProject()
     {
         auto desk = makeDesk({}, false);
@@ -26087,6 +26163,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "registeredWorktrees"});
     if (test.panes.size() == 5 && test.panes.first() == "--repair-project")
         return QTest::qExec(&test, QStringList{app.applicationName(), "repairProject"});
+    if (test.panes.size() == 4 && test.panes.first() == "--copy-receipts")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "copyReceipts"});
     if (test.panes.size() == 6 && test.panes.first() == "--clone-project")
         return QTest::qExec(&test, QStringList{app.applicationName(), "cloneProject"});
     if (test.panes.size() == 4 && test.panes.first() == "--workspace-import")
