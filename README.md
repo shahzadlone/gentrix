@@ -1090,7 +1090,9 @@ Paste a full ID or use `task:`, `pane:`, `run:`, `tab:`, `space:` or `project:` 
 
 Counts reflect the check time and exclude local snoozes. Check again after a snooze expires. **Refresh** clears the check. Returning to a filtered visit requires **Check questions** again before the old result can be selected. If a check fails, counts are unknown, not zero. Clear **Needs you** to see unfiltered panes.
 
-Select a pane and choose **Linked questions…** to inspect only the revisions counted for it, including on a parked tab. **Refresh** in that Inbox never substitutes a newer question. Already closed or changed revisions drop out. Choose **Read private question** separately to see its text. Escape returns to the Projects selection. To include new requests, use **Check questions** again.
+Choose **Matching questions…** beside the total to review the distinct questions across the filtered Projects results. No pane selection is required. A question linked to several matching panes appears once. For just one pane, select it and choose **Linked questions…**, including on a parked tab.
+
+**Refresh** in either Inbox checks only the counted revisions. Already closed or changed revisions drop out. Choose **Read private question** separately to see its text. Escape returns to the Projects selection. To include new requests, use **Check questions** again.
 
 For scripts use `gentrix gents inbox --tasks --layout REV --instance BOOT KEEPER` with the revision and owner from `gentrix tabs`. Each `active` entry has a private revision fingerprint (`key`) and the current `tasks` linked to that question, possibly none. `snoozed` counts open questions hidden locally. This requires Inbox, origin and tab inspection support. No new origin reads start after three seconds. An incomplete check or changed layout produces no counts.
 

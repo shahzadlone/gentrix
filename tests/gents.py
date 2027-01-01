@@ -1426,6 +1426,39 @@ class Gents(runtime.LocalDesk):
                          {'refused': 'runtime_unavailable'})
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_matching_questions_follow_the_filtered_panes_not_the_selected_pane(self):
+        self.ask(dict(version=1, prompt='Which file?',
+                      options=[dict(id='one', label='Notes'), dict(id='two', label='Index')]))
+        request = self.query('utils', 'debug', 'request', 'submit', '--session-id', 'second', '--no-wait',
+                             '--content', 'Please ask using mailbox which file I want to review.')
+        self.await_request(request['request_id'], 'completed')
+        pane = self.cli('open', '--purpose', 'First review', '--', '/bin/cat')
+        other = self.cli('open', '--space', self.cli('space-new', 'Other'), '--purpose', 'Second review', '--', '/bin/cat')
+        original = self.status(other)['grants']
+        layout = json.loads(self.cli('tabs'))['layout']
+        guard = ['--instance', layout['instance']['boot'], layout['instance']['keeper']]
+        routes = json.loads(self.cli('gents', 'inbox', *guard))['questions']
+        pages = []
+        for target, route in zip((pane, other), routes, strict=True):
+            page = json.loads(self.cli('gents', 'updates', json.dumps(route['scope'])))
+            turn, = page['requests']
+            pages.append(page)
+            self.link_task(json.loads(self.cli('address', target)),
+                           dict(scope=page['scope'], requestId=turn['requestId'], createdAt=turn['createdAt'],
+                                documentId=turn['update']['documentId']), guard)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--matching-questions', pane, *(r['item']['documentId'] for r in routes)],
+               cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual(json.loads(self.cli('gents', 'inbox', *guard))['questions'], routes)
+        for page in pages:
+            self.assertEqual(json.loads(self.cli('gents', 'read-state', data=json.dumps(page).encode()))['unread'], 1)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.assertEqual(self.cli('capture', pane), 'kept-safe')
+        self.assertEqual(self.status(other)['grants'], original)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
     def test_question_inbox_preserves_only_exact_routes_across_sessions(self):
         first, _ = self.ask(dict(version=1, prompt='Which file?',
                                  options=[dict(id='one', label='Notes'), dict(id='two', label='Index')]))

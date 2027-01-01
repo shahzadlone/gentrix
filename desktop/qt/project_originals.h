@@ -127,7 +127,17 @@ public:
         coverage->setObjectName("projectCoverage");
         coverage->setWordWrap(true);
         coverage->setTextFormat(Qt::PlainText);
-        box->addWidget(coverage);
+        auto *summary = new QHBoxLayout;
+        summary->addWidget(coverage, 1);
+        reviewMatches->setObjectName("projectMatchingQuestions");
+        reviewMatches->setAutoDefault(false);
+        reviewMatches->setToolTip("Recheck the distinct questions counted across these results, not just the selected pane. No question text opens.");
+        reviewMatches->hide();
+        summary->addWidget(reviewMatches);
+        box->addLayout(summary);
+        activation.bind(reviewMatches, [this, layer] {
+            showCountedQuestions(layer, this->instance, this->visit.linked, "the filtered Projects results", matchingQuestions);
+        });
         panes->setObjectName("projectPanes");
         panes->setAccessibleName("Original terminal panes. Enter to visit the selected pane.");
         panes->setHeaderLabels({"Purpose / alias", "Project", "Space", "Tab", "Pane", "Layout", "Needs you", "Foreground at check"});
@@ -174,7 +184,7 @@ public:
         });
         bottom->addLayout(visitActions);
         box->addLayout(bottom);
-        for (QWidget *control : QList<QWidget *>{search, catalog, panes, all, unbound, choose, go, detail, questions, needs, reviewQuestions})
+        for (QWidget *control : QList<QWidget *>{search, catalog, panes, all, unbound, choose, go, detail, questions, needs, reviewMatches, reviewQuestions})
             control->installEventFilter(this);
         connect(all, &QPushButton::clicked, this, [this] { group({}); });
         connect(unbound, &QPushButton::clicked, this, [this] { group(None); });
@@ -297,6 +307,7 @@ public:
         tools->setEnabled(false);
         cancelCheck();
         reviewQuestions->setEnabled(false);
+        reviewMatches->setEnabled(false);
         cancelQuestions();
         questions->setEnabled(false);
         needs->setEnabled(false);
@@ -550,6 +561,7 @@ private:
         delete std::exchange(questionRead, nullptr);
         questions->setEnabled(loaded && !stale);
         questionState->setText(lastCheck);
+        reviewMatches->setEnabled(!stale && !matchingQuestions.isEmpty());
         reviewQuestions->setEnabled(!stale && byTask.contains(current.task));
     }
 
@@ -558,6 +570,8 @@ private:
         cancelQuestions();
         sampled = false;
         byTask.clear();
+        matchingQuestions.clear();
+        reviewMatches->hide();
         reviewQuestions->hide();
         needs->setChecked(false);
         needs->setEnabled(false);
@@ -572,6 +586,7 @@ private:
     {
         if (!loaded || stale || questionRead) return;
         questions->setEnabled(false);
+        reviewMatches->setEnabled(false);
         reviewQuestions->setEnabled(false);
         questionState->setText(sampled ? "Checking Gents · Previous counts still shown…" : "Checking Gents and saved task links…");
         questionRead = new QObject(this);
@@ -827,7 +842,7 @@ private:
                    !text.isEmpty() || subset.contains(id);
         };
         QHash<QString, QSet<QString>> layouts, projectQuestions;
-        QSet<QString> matchingQuestions;
+        matchingQuestions.clear();
         QHash<QString, int> counts;
         int total = 0;
         for (int i = 0; i < panes->topLevelItemCount(); ++i) {
@@ -928,6 +943,9 @@ private:
         if (putAway) summary += QString(" · %1 put away · Search to include").arg(putAway);
         if (view == "usual" && projectStates.contains(originProject)) summary += " · Current project included";
         coverage->setText(summary);
+        reviewMatches->setVisible(sampled);
+        reviewMatches->setEnabled(!stale && !questionRead && !matchingQuestions.isEmpty());
+        reviewMatches->setAccessibleDescription(summary);
         preview();
         changed();
     }
@@ -1002,6 +1020,8 @@ private:
     QLabel *branchState = new QLabel;
     QObject *check = nullptr;
     QHash<QString, QSet<QString>> byTask;
+    QSet<QString> matchingQuestions;
+    QPushButton *reviewMatches = new QPushButton("Matching questions…");
     QString revision, lastCheck;
     QPushButton *questions = new QPushButton("Check questions");
     QPushButton *reviewQuestions = new QPushButton("Linked questions…");

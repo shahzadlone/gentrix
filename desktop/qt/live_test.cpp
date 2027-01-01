@@ -7335,6 +7335,88 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(explorer));
     }
 
+    void matchingQuestions()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "kept");
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        desk->findChild<QPushButton *>("projects")->click();
+        auto *projects = modal();
+        auto *filter = projects->findChild<QLineEdit *>("projectFilter");
+        auto *check = projects->findChild<QPushButton *>("projectQuestions");
+        auto *open = projects->findChild<QPushButton *>("projectMatchingQuestions");
+        auto *list = projects->findChild<QTreeWidget *>("projectPanes");
+        QTRY_VERIFY(check->isEnabled());
+        QVERIFY(open->isHidden());
+        check->click();
+        QTRY_VERIFY_WITH_TIMEOUT(open->isVisible() && open->isEnabled(), 9000);
+        const auto inspect = [&](QStringList documents) {
+            const auto query = filter->text();
+            const auto *selected = list->currentItem();
+            open->setFocus();
+            QTest::keyClick(open, Qt::Key_Space);
+            auto *inbox = modal();
+            QVERIFY(inbox && inbox->objectName() == "gentsInbox");
+            auto *rows = inbox->findChild<QTreeWidget *>("gentsQuestionRows");
+            QTRY_VERIFY_WITH_TIMEOUT(inbox->findChild<QPushButton *>("gentsQuestionRefresh")->isEnabled(), 9000);
+            QVERIFY(inbox->findChild<QLabel *>("gentsQuestionScope")->text().contains("filtered Projects"));
+            QCOMPARE(rows->topLevelItemCount(), documents.size());
+            for (int i = 0; i < documents.size(); ++i) QCOMPARE(rows->topLevelItem(i)->text(3), documents[i]);
+            QVERIFY(!rows->currentItem() && !inbox->findChild<QPlainTextEdit *>("gentsQuestionBody"));
+            QTest::keyClick(inbox, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), projects);
+            projects->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(projects));
+            QCOMPARE(filter->text(), query);
+            QCOMPARE(list->currentItem(), selected);
+        };
+        filter->setText("review");
+        QVERIFY(list->currentItem());
+        inspect({panes[2], panes[3]});
+        if (QTest::currentTestFailed()) return;
+        QTest::mousePress(open, Qt::LeftButton);
+        filter->setText("Second review");
+        filter->setText("review");
+        QTest::mouseRelease(open, Qt::LeftButton);
+        QCOMPARE(modal(), projects);
+        filter->setText("Second review");
+        inspect({panes[3]});
+        if (QTest::currentTestFailed()) return;
+        filter->setText("absent");
+        QVERIFY(!open->isEnabled());
+        filter->clear();
+        check->click();
+        QVERIFY(!open->isEnabled());
+        filter->setText("First review");
+        QVERIFY(!open->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(open->isEnabled(), 9000);
+        inspect({panes[2]});
+        if (QTest::currentTestFailed()) return;
+        QFile damaged(qEnvironmentVariable("XDG_STATE_HOME") + "/gentrix-desktop/question-snoozes");
+        QVERIFY(damaged.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+        QCOMPARE(damaged.write("{"), 1);
+        damaged.close();
+        check->click();
+        QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), 9000);
+        QVERIFY(open->isHidden() && projects->findChild<QLabel *>("projectQuestionState")->text().contains("unknown"));
+        QVERIFY(damaged.remove());
+        QTest::keyClick(filter, Qt::Key_Escape);
+        QTRY_VERIFY(filter->text().isEmpty());
+        QTest::keyClick(projects, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "-safe");
+        QTRY_VERIFY(terminal->toPlainText().contains("kept-safe"));
+    }
+
     void questionTasks()
     {
         const bool earlier = panes[2] == "earlier";
@@ -7362,6 +7444,7 @@ private slots:
         auto *roots = explorer->findChild<QTreeWidget *>("projectList");
         auto *go = explorer->findChild<QPushButton *>("projectVisit");
         auto *refresh = explorer->findChild<QPushButton *>("projectsRefresh");
+        auto *matches = explorer->findChild<QPushButton *>("projectMatchingQuestions");
         QTRY_VERIFY(verify && verify->isEnabled());
         QVERIFY(!needs->isEnabled() && originals->isColumnHidden(6) && status->text().contains("not checked"));
         verify->setFocus();
@@ -7372,6 +7455,7 @@ private slots:
         QVERIFY(!status->text().contains(panes[6]) && !status->text().contains("Which file?"));
         if (earlier) {
             QVERIFY(status->text().contains("1 without a current pane"));
+            QVERIFY(!matches->isEnabled());
             needs->click();
             QVERIFY(total->text().contains("0 panes") && !go->isEnabled());
         } else {
@@ -7395,6 +7479,18 @@ private slots:
             QVERIFY(total->text().contains("2 panes") && total->text().contains("1 distinct"));
             QVERIFY(!originals->currentItem() && !go->isEnabled());
             if (!capture.isEmpty()) QVERIFY(explorer->grab().save(capture + ".project-questions.png", "PNG"));
+            QVERIFY(matches->isEnabled());
+            matches->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "gentsInbox");
+            auto *matched = modal()->findChild<QTreeWidget *>("gentsQuestionRows");
+            QTRY_COMPARE_WITH_TIMEOUT(matched->topLevelItemCount(), 1, 9000);
+            QCOMPARE(matched->topLevelItem(0)->text(3), panes[6]);
+            QVERIFY(modal()->findChild<QLabel *>("gentsQuestionStatus")->text().contains("1 of 1"));
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_COMPARE(modal(), explorer);
+            explorer->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(explorer));
+            QVERIFY(!originals->currentItem() && !go->isEnabled());
             filter->setText("parked");
             QVERIFY(total->text().contains("1 pane") && !go->isEnabled());
             QCOMPARE(originals->currentItem()->text(4), panes[4].left(10));
@@ -7453,7 +7549,9 @@ private slots:
             QCOMPARE(modal(), explorer);
             verify->click();
             refresh->click();
+            QVERIFY(!matches->isEnabled());
             QTRY_VERIFY(verify->isEnabled() && refresh->isEnabled());
+            QVERIFY(matches->isHidden());
             QVERIFY(!needs->isChecked() && !needs->isEnabled() && originals->isColumnHidden(6));
             QVERIFY(status->text().contains("not checked"));
             verify->click();
@@ -34122,6 +34220,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "sessionMap"});
     if (test.panes.size() == 4 && test.panes.first() == "--gents-reply")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsReply"});
+    if (test.panes.size() == 4 && test.panes.first() == "--matching-questions")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "matchingQuestions"});
     if (test.panes.size() == 8 && test.panes.first() == "--gents-origin")
         return QTest::qExec(&test, QStringList{app.applicationName(), "questionTasks"});
     if (test.panes.size() == 4 && test.panes.first() == "--gents-delivery")
