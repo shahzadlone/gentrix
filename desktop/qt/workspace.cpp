@@ -2054,7 +2054,7 @@ private:
             if (entry && entry->offline) offline.append(leaf->objectName());
         }
         if (!offline.isEmpty()) state += QString(" · %1 offline").arg(offline.size());
-        button->setTitle(name, live, state, mark, !offline.isEmpty());
+        button->setTitle(name, live, state, mark, !offline.isEmpty(), zoomed());
         if (compact && position)
             position->setText(QString("Pane %1 of %2").arg(ordered.indexOf(leaves.value(current)) + 1).arg(ordered.size()));
         const auto task = tasks.value(current);

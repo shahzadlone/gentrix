@@ -2000,7 +2000,7 @@ If another dialog covers a control while you press it, review and press again. T
 
 To size the shared grid for several readers, take size control, leave automatic divider fitting off and choose **Fit viewers…**. Check the numbered windows to include. Only live **View in new window** readers of this terminal in this app are eligible, outside Review and not minimized. **Apply resize** uses the smallest column and row counts across this view and the checked readers, subject to terminal limits. A closed viewer or changed fit requires a new review. Resizing or zooming a viewer later has no effect on the shared grid.
 
-Press `F6`, then `Z` on the tab to zoom its active pane in this window. The maps still show the full layout. Repeat to restore it, or press Escape in the zoomed terminal. Escape cancels composition or exits Review first. When there’s nothing to dismiss it goes to the foreground program.
+Press `F6`, then `Z` on the tab to zoom its active pane in this window. Four corner marks identify a zoomed tab even in **Maps only**. The maps still show the full layout. Repeat to restore it, or press Escape in the zoomed terminal. Escape cancels composition or exits Review first. When there’s nothing to dismiss it goes to the foreground program.
 
 On trackpads that report native pinch gestures, **spread two fingers** over the focused terminal to zoom it, or **pinch inward** to restore its layout. Lift your fingers to apply. A small movement or reversing back to where you started does nothing. Moving focus or typing during the gesture cancels it. This changes neither the text size nor the shared terminal grid.
 

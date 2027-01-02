@@ -187,10 +187,11 @@ public:
         return (reported ? programLabel(source, false) : source) + " · " + id.left(6) + suffix + markDescription();
     }
 
-    void setTitle(const QString &title, bool live, const QString &state, TabMark icon, bool offline)
+    void setTitle(const QString &title, bool live, const QString &state, TabMark icon, bool offline, bool zoomed)
     {
-        if (disconnected != offline) {
+        if (disconnected != offline || expanded != zoomed) {
             disconnected = offline;
+            expanded = zoomed;
             update();
         }
         if (icon != mark) {
@@ -306,6 +307,18 @@ protected:
             QPainter painter(this);
             drawTabMark(painter, mark, {width() - 9, height() / 2}, palette().buttonText().color());
         }
+        if (expanded) {
+            // Zoom is local to this tab. Frame the button, not the map
+            // shared with the space row, even when the suffix is elided.
+            QPainter painter(this);
+            const auto ink = palette().buttonText();
+            for (int x : {4, width() - 11}) {
+                for (int y : {4, height() - 11}) {
+                    painter.fillRect(x, y == 4 ? y : y + 5, 7, 2, ink);
+                    painter.fillRect(x == 4 ? x : x + 5, y, 2, 7, ink);
+                }
+            }
+        }
         if (disconnected) {
             // A broken underline survives maps-only mode, elision and Alt
             // overlays without taking the pin or the user's icon position.
@@ -368,7 +381,7 @@ private:
     QString location, details, summary, overlay;
     QString source, name, suffix, mode;
     TabMark mark = TabMark::None;
-    bool reported = false, disconnected = false;
+    bool reported = false, disconnected = false, expanded = false;
     int position = 0;
     bool rail = false, even = false;
 };
