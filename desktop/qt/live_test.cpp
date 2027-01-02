@@ -23952,6 +23952,28 @@ private slots:
         auto *editKey = palette->findChild<QPushButton *>("paletteEdit");
         auto *note = palette->findChild<QLabel *>("paletteStatus");
         QVERIFY(splitChoice && editKey && note);
+        auto *preview = palette->findChild<QLabel *>("palettePreview");
+        field->setText("SpRi");
+        QCOMPARE(rows->currentItem(), splitChoice);
+        QVERIFY(preview->text().contains("Abbreviation match") && field->hasFocus());
+        QTest::keyPress(field, Qt::Key_Return);
+        field->setText("ptp");
+        QVERIFY(rows->currentItem() && rows->currentItem()->text(0) == "Preview tab panes");
+        field->setText("spri");
+        QTest::keyRelease(field, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), palette);
+        QCOMPARE(rows->currentItem(), splitChoice);
+        if (!capture.isEmpty()) QVERIFY(palette->grab().save(capture + ".action-abbreviation.png", "PNG"));
+        field->setText("nps");
+        QVERIFY(rows->currentItem() && rows->currentItem()->text(0) == "navigation.park_seconds");
+        QVERIFY(preview->text().contains("Abbreviation match") && !editKey->isEnabled());
+        for (const auto *miss : {"ac.vty", "ac+vty", "acvty2", "ctrl+a → acvty", "ytvca"}) {
+            field->setText(miss);
+            QVERIFY(!rows->currentItem() && !openAction->isEnabled());
+        }
+        field->setText("split ri");
+        QCOMPARE(rows->currentItem(), splitChoice);
+        QVERIFY(!preview->text().contains("Abbreviation match"));
         for (const auto &binding : {"ctrl+g", "alt+shift+right", "leader y", "Ctrl+Space → Y", "ctrl+a y"}) {
             field->setText(binding);
             QCOMPARE(rows->currentItem(), splitChoice);

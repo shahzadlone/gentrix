@@ -19,6 +19,9 @@
 #include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <QVarLengthArray>
+#include <algorithm>
+#include <limits>
 #include <tuple>
 #include <utility>
 
@@ -26,6 +29,30 @@ namespace {
 QString words(QString text)
 {
     return text.toLower().replace('.', ' ').replace('_', ' ').simplified();
+}
+
+constexpr int noMatch = std::numeric_limits<int>::max() / 2;
+constexpr int abbreviated = 5; // Lower ranks are reserved for literal matches.
+
+// Track the best alignment of each prefix and the one ending at the
+// previous character. A greedy scan misses later initials and compact runs.
+int abbreviationRank(QStringView text, QStringView query)
+{
+    if (query.isEmpty() || query.size() > text.size()) return noMatch;
+    struct Path { int best = noMatch, adjacent = noMatch; };
+    QVarLengthArray<Path, 48> paths(query.size() + 1);
+    paths[0].best = abbreviated;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const bool start = !i || !text[i - 1].isLetterOrNumber();
+        for (auto n = qMin(i + 1, query.size()); n > 0; --n) {
+            auto &path = paths[n];
+            const auto &before = paths[n - 1];
+            path.adjacent = text[i] != query[n - 1] ? noMatch :
+                qMin(before.best + (start ? 0 : 4), before.adjacent + 1);
+            path.best = qMin(path.best, path.adjacent);
+        }
+    }
+    return paths.last().best;
 }
 
 class Choice final : public QTreeWidgetItem {
@@ -42,7 +69,9 @@ public:
             setForeground(0, rows->palette().color(QPalette::Light));
     }
 
-    void match(const QString &query, const QStringList &terms, const ShortcutMatch &trigger)
+    bool abbreviation() const { return rank >= abbreviated && rank != noMatch; }
+
+    void match(const QString &query, const QStringList &terms, const ShortcutMatch &trigger, QStringView letters)
     {
         const bool hit = !setting && !trigger.action.isEmpty() && trigger.action == command.id;
         if (hit || matchedShortcut) {
@@ -65,12 +94,13 @@ public:
             rank = 4;
             for (const auto &term : terms) {
                 if (!title.startsWith(term) && !id.startsWith(term) && !title.contains(' ' + term) && !id.contains(' ' + term)) {
-                    rank = 5;
+                    rank = abbreviationRank(title, letters);
+                    if (rank > abbreviated && id != title) rank = qMin(rank, abbreviationRank(id, letters));
                     break;
                 }
             }
         }
-        setHidden(rank == 5);
+        setHidden(rank == noMatch);
     }
 
     QVariant data(int column, int role) const override
@@ -80,6 +110,7 @@ public:
         if (isHidden()) return {};
         auto description = text(1) + " · " + command.id + (command.available ? "" : " · Unavailable here");
         if (matchedShortcut) description += " · " + text(2);
+        if (abbreviation()) description += " · Abbreviation match";
         return description;
     }
 
@@ -261,12 +292,18 @@ private:
 
     void filter(Choice *keep, bool cleared = false)
     {
-        const auto trigger = shortcuts.find(query->text());
-        const auto text = words(query->text());
+        const auto raw = query->text();
+        const auto trigger = shortcuts.find(raw);
+        const auto text = words(raw);
         const auto terms = text.split(' ', Qt::SkipEmptyParts);
+        // Never reinterpret a missed chord, dotted path or position as initials.
+        const auto input = QStringView(raw).trimmed();
+        const bool abbreviate = input.size() >= 3 && trigger.source.isEmpty() && !trigger.sequence &&
+            std::all_of(input.begin(), input.end(), [](QChar c) { return c.isLetter(); });
+        const auto letters = abbreviate ? QStringView(text) : QStringView();
         const QSignalBlocker blocked(rows);
         for (int i = 0; i < rows->topLevelItemCount(); ++i)
-            static_cast<Choice *>(rows->topLevelItem(i))->match(text, terms, trigger);
+            static_cast<Choice *>(rows->topLevelItem(i))->match(text, terms, trigger, letters);
         rows->sortItems(0, Qt::AscendingOrder);
         rows->publishOrder();
         auto *first = rows->topLevelItem(0);
@@ -290,7 +327,8 @@ private:
         go->setEnabled(canOpen);
         edit->setEnabled(canEdit);
         detail->setText(!row ? "No matching action or setting" :
-            (row->command.available ? QString() : QString("Unavailable here · ")) + row->command.detail);
+            (row->command.available ? QString() : QString("Unavailable here · ")) +
+            (row->abbreviation() ? QString("Abbreviation match · ") : QString()) + row->command.detail);
     }
 
     const ShortcutLookup shortcuts;
