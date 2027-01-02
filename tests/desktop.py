@@ -5273,6 +5273,18 @@ with open('typed', 'wb', buffering=0) as out:
             self.assertEqual(self.status(pane)['grants'], before['grants'])
             self.assertFalse((self.root / 'recovered').exists())
 
+    def test_direct_shelf_targets_a_chosen_split_with_back_and_forward(self):
+        self.search_hold('recover', '--shelf-hold')
+
+    def test_direct_shelf_follows_only_the_receipt_after_a_lost_reply(self):
+        self.search_hold('lost', '--shelf-hold')
+
+    def test_direct_shelf_keeps_newer_input_at_the_origin(self):
+        self.search_hold('newer', '--shelf-hold')
+
+    def test_direct_shelf_refuses_replacement_of_the_selected_hold(self):
+        self.search_hold('stale', '--shelf-hold')
+
     def test_search_hold_preserves_the_chosen_split_through_review_and_recovery(self):
         self.search_hold('recover')
 

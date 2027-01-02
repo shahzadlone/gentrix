@@ -4679,18 +4679,21 @@ private:
         const auto layout = snapshot["layout"].toObject();
         const auto home = layout["space"].toString();
         const auto access = readOnly ? ShelfAccess::Observe : storageBlocked ? ShelfAccess::StorageBlocked : ShelfAccess::Edit;
-        const auto selected = reviewed.ticket.pane();
         const auto origin = active() ? locate(layout, active()->current) : Ticket{};
         const auto linked = linkedPreview([this, space = currentSpace, origin] { return currentTarget(space, origin); });
-        showShelf(parent, layout, currentSpace, access, reviewed.ticket, windowNames(false), linked, [this, selected](const QJsonObject &tab) {
+        showShelf(parent, layout, currentSpace, access, reviewed.ticket, windowNames(false), linked, [this](const QJsonObject &tab, const QString &pane) {
             const auto *page = cached.value(tab["id"].toString());
-            return Page::diagram(pages->window()->palette(), tab, true, page, selected, {}, QSize(180, 104));
-        }, [this, home, reviewed](const QJsonObject &tab) {
+            return Page::diagram(pages->window()->palette(), tab, true, page, pane, {}, QSize(180, 104));
+        }, [this, home, reviewed](const QJsonObject &tab, QString pane) {
             const auto id = tab["id"].toString();
-            auto pane = reviewed.ticket.pane();
             std::optional<Travel> route;
             if (!pane.isEmpty()) {
-                route = Travel{here(), reviewed, Direction::Recover};
+                const auto layout = snapshot["layout"].toObject();
+                const auto target = locate(layout, pane);
+                if (target.tab != id || !layout["tabs"].toArray().contains(tab) ||
+                    (!reviewed.ticket.tab.isEmpty() && target != reviewed.ticket))
+                    return error("Parked pane changed. Refresh the desk and review the hold again.");
+                route = Travel{here(), reviewed.ticket.tab.isEmpty() ? Visit{target} : reviewed, Direction::Recover};
             } else if (const auto *prior = cached.value(id)) {
                 if (!prior->collapsed()) pane = prior->current;
             } else {

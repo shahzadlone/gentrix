@@ -19556,6 +19556,9 @@ private slots:
         const auto alias = detail.indexOf("Pane alias in this window: hold:Night shift");
         QVERIFY(detail.contains("Tab name in this window: Overnight jobs"));
         QVERIFY(detail.indexOf(panes.first()) < alias && alias < detail.indexOf(panes.last()));
+        auto *focus = dialog->findChild<QComboBox *>("shelfFocusPane");
+        QVERIFY(focus->isVisible() && focus->itemText(1).contains("hold:Night shift"));
+        QCOMPARE(focus->currentIndex(), 0);
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".named-hold.png", "PNG"));
         QTest::mouseClick(recover, Qt::LeftButton);
         QTRY_VERIFY(park->isEnabled());
@@ -19849,6 +19852,7 @@ private slots:
     void searchHold()
     {
         const bool activity = panes[0] == "--activity-hold";
+        const bool direct = panes[0] == "--shelf-hold";
         const bool stale = panes[1] == "stale";
         const bool newer = panes[1] == "newer";
         if (activity && panes[1] == "recover") {
@@ -19870,6 +19874,7 @@ private slots:
             QVERIFY(dialog->findChild<QLabel *>("shelfAccess")->text().contains("Read-only"));
             QVERIFY(!dialog->findChild<QPushButton *>("shelfRecover")->isVisible());
             QVERIFY(!dialog->findChild<QPushButton *>("shelfEnd")->isVisible());
+            QVERIFY(!dialog->findChild<QComboBox *>("shelfFocusPane")->isVisible());
             QTest::keyClick(dialog, Qt::Key_Escape);
             QTRY_COMPARE(QApplication::activeModalWidget(), group);
             QTest::keyClick(group, Qt::Key_Escape);
@@ -19903,8 +19908,85 @@ private slots:
         QTRY_VERIFY(origin->hasFocus());
         auto *back = desk->findChild<QPushButton *>("navigateBack");
         auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        const auto replaceHold = [&] {
+            QProcess cli;
+            const auto binary = QCoreApplication::applicationDirPath() + "/gentrix";
+            cli.start(binary, {"recover", panes[5], "3", panes[6]});
+            QVERIFY(cli.waitForFinished(3000));
+            QCOMPARE(cli.exitCode(), 0);
+            cli.start(binary, {"park", panes[5], "4", "unlimited"});
+            QVERIFY(cli.waitForFinished(3000));
+            QCOMPARE(cli.exitCode(), 0);
+        };
+        const auto submit = [&](QPushButton *recover) {
+            recover->setFocus();
+            QTest::keyClick(recover, Qt::Key_Space);
+            QVERIFY(!back->isEnabled() && !shelf->isEnabled());
+            if (newer || panes[1] == "lost") {
+                auto *client = holdClient(desk.get(), "recover");
+                QVERIFY(client);
+                client->closeReadChannel(QProcess::StandardOutput);
+            }
+            if (newer) {
+                // Deliver window activation, but not the QProcess notifications.
+                desk->activateWindow();
+                QCoreApplication::processEvents(QEventLoop::ExcludeSocketNotifiers);
+                origin->setFocus();
+                QVERIFY(origin->hasFocus() && !shelf->isEnabled());
+                QTest::keyClicks(origin, "-newer");
+            }
+        };
         for (int visit = 0; visit < 2; ++visit) {
             QVERIFY(!back->isEnabled() && !forward->isEnabled());
+            if (direct && visit) {
+                shelf->click();
+                auto *dialog = QApplication::activeModalWidget();
+                auto *focus = dialog->findChild<QComboBox *>("shelfFocusPane");
+                auto *preview = dialog->findChild<QPlainTextEdit *>("shelfPreview");
+                auto *query = dialog->findChild<QLineEdit *>("shelfQuery");
+                auto *map = dialog->findChild<QLabel *>("shelfMap");
+                auto *recover = dialog->findChild<QPushButton *>("shelfRecover");
+                auto *end = dialog->findChild<QPushButton *>("shelfEnd");
+                const auto id = "task:" + panes[4];
+                query->setText(id);
+                QTRY_VERIFY(focus->isVisible() && focus->isEnabled() && recover->isEnabled());
+                QCOMPARE(focus->count(), 3);
+                QCOMPARE(focus->currentIndex(), 0);
+                focus->setFocus();
+                QTest::keyClick(focus, Qt::Key_Down);
+                const auto first = map->pixmap().toImage();
+                QTest::keyClick(focus, Qt::Key_Down);
+                QCOMPARE(focus->currentData().toString(), panes[3]);
+                QVERIFY(first != map->pixmap().toImage());
+                QVERIFY(preview->toPlainText().contains("Selected pane: " + panes[3]));
+                for (auto *action : {recover, end}) {
+                    QTest::mousePress(action, Qt::LeftButton);
+                    focus->setCurrentIndex(1);
+                    focus->setCurrentIndex(2);
+                    QTest::mouseRelease(action, Qt::LeftButton);
+                    QCOMPARE(QApplication::activeModalWidget(), dialog);
+                }
+                query->setText("name:" + id);
+                // The decoy executable itself is named after the original pane.
+                QVERIFY(!focus->isVisible() && preview->toPlainText().contains("Pane: " + panes[7]));
+                QVERIFY(!preview->toPlainText().contains("Selected pane:"));
+                query->setText(id);
+                QCOMPARE(focus->currentIndex(), 0);
+                QVERIFY(!preview->toPlainText().contains("Selected pane:"));
+                focus->setFocus();
+                QTest::keyClick(focus, Qt::Key_End);
+                QCOMPARE(focus->currentData().toString(), panes[3]);
+                if (stale) {
+                    replaceHold();
+                    QTRY_VERIFY(preview->toPlainText().contains("This hold changed"));
+                    QVERIFY(!focus->isEnabled() && !recover->isEnabled() && !end->isEnabled());
+                    return;
+                }
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".shelf-focus.png", "PNG"));
+                submit(recover);
+                break;
+            }
             if (activity) {
                 auto *open = desk->findChild<QPushButton *>("openActivity");
                 QTRY_VERIFY(open->isEnabled() && open->isVisible());
@@ -19955,16 +20037,7 @@ private slots:
             query->setText(panes[3]);
             QTest::mouseRelease(review, Qt::LeftButton);
             QCOMPARE(QApplication::activeModalWidget(), search);
-            if (stale && visit) {
-                QProcess cli;
-                const auto binary = QCoreApplication::applicationDirPath() + "/gentrix";
-                cli.start(binary, {"recover", panes[5], "3", panes[6]});
-                QVERIFY(cli.waitForFinished(3000));
-                QCOMPARE(cli.exitCode(), 0);
-                cli.start(binary, {"park", panes[5], "4", "unlimited"});
-                QVERIFY(cli.waitForFinished(3000));
-                QCOMPARE(cli.exitCode(), 0);
-            }
+            if (stale && visit) replaceHold();
             review->setFocus();
             QTest::keyClick(review, Qt::Key_Space);
             auto *dialog = QApplication::activeModalWidget();
@@ -19976,6 +20049,7 @@ private slots:
             QVERIFY(!dialog->findChild<QLineEdit *>("shelfQuery")->isVisible());
             QVERIFY(preview->toPlainText().contains(panes[6]) && !preview->toPlainText().contains(panes[7]));
             QVERIFY(preview->toPlainText().contains("Selected pane: " + panes[3]));
+            QVERIFY(!dialog->findChild<QComboBox *>("shelfFocusPane")->isVisible());
             QTRY_VERIFY(cancel->hasFocus());
             if (stale && visit) {
                 QTRY_VERIFY(preview->toPlainText().contains("This hold changed"));
@@ -20001,22 +20075,7 @@ private slots:
             if (visit) {
                 const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
                 if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".search-hold.png", "PNG"));
-                recover->click();
-                QVERIFY(!back->isEnabled() && !shelf->isEnabled());
-                if (newer || panes[1] == "lost") {
-                    auto *client = holdClient(desk.get(), "recover");
-                    QVERIFY(client);
-                    client->closeReadChannel(QProcess::StandardOutput);
-                }
-                if (newer) {
-                    // Deliver window activation after the nested modal closes,
-                    // but not the QProcess notifications for the recovery.
-                    desk->activateWindow();
-                    QCoreApplication::processEvents(QEventLoop::ExcludeSocketNotifiers);
-                    origin->setFocus();
-                    QVERIFY(origin->hasFocus() && !shelf->isEnabled());
-                    QTest::keyClicks(origin, "-newer");
-                }
+                submit(recover);
                 break;
             }
             QTest::keyClick(cancel, Qt::Key_Escape);
@@ -20061,9 +20120,9 @@ private slots:
         QTest::keyClick(right, Qt::Key_O, Qt::AltModifier);
         auto *again = QApplication::activeModalWidget();
         QVERIFY(again && again->objectName() == "taskSearch");
-        QCOMPARE(again->findChild<QLineEdit *>("searchQuery")->text(), activity ? QString() : panes[3]);
+        QCOMPARE(again->findChild<QLineEdit *>("searchQuery")->text(), activity || direct ? QString() : panes[3]);
         QCOMPARE(again->findChild<QComboBox *>("searchState")->currentText(), "Open");
-        if (!activity) QTRY_VERIFY(again->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[3]));
+        if (!activity && !direct) QTRY_VERIFY(again->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[3]));
         QTest::keyClick(again, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -41360,7 +41419,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "reviewThreshold"});
     if (test.panes.size() == 3 && test.panes.first() == "--hold-receipt")
         return QTest::qExec(&test, QStringList{app.applicationName(), "holdReceipt"});
-    if (test.panes.size() == 8 && (test.panes.first() == "--hold-route" || test.panes.first() == "--activity-hold"))
+    if (test.panes.size() == 8 && (test.panes.first() == "--hold-route" || test.panes.first() == "--activity-hold" || test.panes.first() == "--shelf-hold"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "searchHold"});
     if (test.panes.size() == 6 && test.panes.first() == "--shelf-questions")
         return QTest::qExec(&test, QStringList{app.applicationName(), "shelfQuestions"});

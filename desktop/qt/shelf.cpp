@@ -58,9 +58,9 @@ struct Lookup {
 class Shelf final : public QDialog {
 public:
     Shelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
-          const WindowNames &localNames, const LinkedPreview &linked, const std::function<QIcon(const QJsonObject &)> &map,
-          std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end)
-        : QDialog(parent), map(map), owner(layout["instance"].toObject()),
+          const WindowNames &localNames, const LinkedPreview &linked, const PreviewMap &map,
+          std::function<void(QJsonObject, QString)> recover, std::function<void(QJsonObject)> end)
+        : QDialog(parent), map(map), names(localNames), owner(layout["instance"].toObject()),
           revision(layout["revision"].toString().toULongLong()), editable(access == ShelfAccess::Edit)
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -134,6 +134,15 @@ public:
         preview->setMaximumHeight(175);
         panel->addWidget(preview, 1);
         box->addLayout(panel);
+        auto *landing = new QHBoxLayout;
+        focusLabel->setBuddy(focusPane);
+        landing->addWidget(focusLabel);
+        focusPane->setObjectName("shelfFocusPane");
+        focusPane->setAccessibleName("Focus after recovery");
+        focusPane->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        landing->addWidget(focusPane, 1);
+        box->addLayout(landing);
+        connect(focusPane, &QComboBox::currentIndexChanged, this, &Shelf::changed);
         auto *guide = choiceHint(rows);
         box->addWidget(guide);
         choice.bind(inspect, guide, [this, linked] {
@@ -183,8 +192,13 @@ public:
         if (editable) {
             restore->installEventFilter(this);
             review->installEventFilter(this);
-            choice.bind(restore, guide, [this, recover = std::move(recover)] { choose(recover); });
-            choice.bind(review, guide, [this, end = std::move(end)] { choose(end); });
+            choice.bind(restore, guide, [this, recover = std::move(recover)] {
+                const auto pane = destination();
+                if (auto tab = choose(); !tab.isEmpty()) recover(tab, pane);
+            });
+            choice.bind(review, guide, [this, end = std::move(end)] {
+                if (auto tab = choose(); !tab.isEmpty()) end(tab);
+            });
             connect(query, &QLineEdit::textChanged, guide, &QLabel::clear);
             connect(scope, &QComboBox::currentIndexChanged, guide, &QLabel::clear);
         }
@@ -632,10 +646,44 @@ private:
         return editable && holdNotice.isEmpty() && row && row->notice.isEmpty() && !row->pending && row->verified;
     }
 
+    QString destination() const
+    {
+        return selectedPane.isEmpty() ? focusPane->currentData().toString() : selectedPane;
+    }
+
+    void showFocusChoice(const Parked *row, bool ready)
+    {
+        // Search and Activity already have an exact destination. On the direct
+        // shelf, never carry a split index from one hold to another.
+        if (!editable || !selectedPane.isEmpty() || !row || row->panes.size() < 2) row = nullptr;
+        if (row != focusRow) {
+            activation.cancel();
+            const QSignalBlocker block(focusPane);
+            focusRow = row;
+            focusPane->clear();
+            if (row) {
+                focusPane->addItem("Previous selection");
+                const auto add = [this](const QJsonObject &target) {
+                    const auto pane = target["pane"].toString();
+                    auto label = QString("Pane %1 · ").arg(focusPane->count());
+                    if (const auto *report = names.report(target); report && !report->alias.isEmpty())
+                        label += report->alias + " · ";
+                    focusPane->addItem(label + pane, pane);
+                };
+                add(row->tab["root"].toObject());
+                for (const auto &split : row->tab["splits"].toArray()) add(split.toObject()["target"].toObject());
+            }
+        }
+        focusPane->setEnabled(ready);
+        focusLabel->setVisible(row);
+        focusPane->setVisible(row);
+    }
+
     void describe()
     {
         auto *row = selected();
         const bool ready = available(row);
+        showFocusChoice(row, ready);
         updateQuestions(row);
         restore->setEnabled(ready);
         review->setEnabled(ready);
@@ -647,13 +695,14 @@ private:
                                   checking ? "Checking parked programs…" : "No matching parked tabs.");
             return;
         }
-        diagram->setPixmap(map(row->tab).pixmap(144, 88));
+        const auto pane = destination();
+        diagram->setPixmap(map(row->tab, pane).pixmap(144, 88));
         auto text = row->path + '\n';
         if (!row->notice.isEmpty()) text += row->notice + '\n';
         else if (!holdNotice.isEmpty()) text += holdNotice + '\n';
-        if (!selectedPane.isEmpty()) {
+        if (!pane.isEmpty()) {
             text += "Whole tab · Hold " + row->tab["hold"].toObject()["operation"].toString() +
-                    "\nSelected pane: " + selectedPane + '\n';
+                    "\nSelected pane: " + pane + '\n';
         } else {
             text += "Hold " + row->tab["hold"].toObject()["operation"].toString() + '\n';
         }
@@ -665,17 +714,21 @@ private:
         preview->setPlainText(text);
     }
 
-    void choose(const std::function<void(QJsonObject)> &action)
+    QJsonObject choose()
     {
         const auto *row = selected();
-        if (!available(row))
-            return;
+        if (!available(row)) return {};
         const auto tab = row->tab;
         auto *source = qobject_cast<QDialog *>(parentWidget());
-        if (acceptLayer(this, source) && (!source || acceptLayer(source))) action(tab);
+        if (!acceptLayer(this, source) || (source && !acceptLayer(source))) return {};
+        return tab;
     }
 
-    std::function<QIcon(const QJsonObject &)> map;
+    PreviewMap map;
+    const WindowNames names;
+    const Parked *focusRow = nullptr;
+    QLabel *focusLabel = new QLabel("Focus after recovery");
+    QComboBox *focusPane = new QComboBox;
     const QJsonObject owner;
     quint64 revision;
     LayoutWatch watcher;
@@ -759,8 +812,8 @@ void ShelfClock::update()
 }
 
 void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
-               const WindowNames &localNames, const LinkedPreview &linked, const std::function<QIcon(const QJsonObject &)> &map,
-               std::function<void(QJsonObject)> recover, std::function<void(QJsonObject)> end)
+               const WindowNames &localNames, const LinkedPreview &linked, const PreviewMap &map,
+               std::function<void(QJsonObject, QString)> recover, std::function<void(QJsonObject)> end)
 {
     new Shelf(parent, layout, space, access, target, localNames, linked, map, std::move(recover), std::move(end));
 }
