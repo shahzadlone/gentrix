@@ -2,6 +2,8 @@ mod archive;
 mod arrange;
 mod attention;
 mod build;
+mod capture;
+mod cells;
 mod checkout;
 mod completions;
 mod config;
@@ -301,8 +303,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix history PANE [FRAME START COUNT] [--target JSON] [--cells]\n\
   gentrix link PANE FRAME ROW COLUMN [--target JSON]  (inspect only; row -1 is the latest history row)\n\
   gentrix terminal PANE clear|clear-above|purge|reset  (shared effect; interactive review)\n\
-  gentrix capture PANE [--recent 1..64|--before-cursor] [--logical] [--trim-tail] [--frame REV] [--target JSON]\n\
-  gentrix capture PANE --command|--output [--frame REV] [--target JSON]  (--frame requires --target)\n\
+  gentrix capture PANE [--recent 1..64|--before-cursor] [--logical] [--trim-tail] [--no-final-newline]\n\
+      [--format text|ansi|html] [--frame REV] [--target JSON]  (--before-cursor already omits the final newline)\n\
+  gentrix capture PANE --command|--output [--format text|ansi|html] [--frame REV] [--target JSON]  (--frame requires --target)\n\
   gentrix resize PANE COLS ROWS [--generation REV] [--target JSON]\n\
       --generation requires --target and the free writer generation from controls (size generation for resize)\n\
   gentrix wait [--observe] PANE|task:ID SECONDS [--exit] [--target JSON] [--instance BOOT KEEPER]\n\
@@ -901,7 +904,7 @@ fn run() -> io::Result<()> {
     let mut client = if start && expected.is_none() {
         Client::start()
     } else if (command == "attach" && matches!(rest, [_, flag, ..] if flag == "--read-only"))
-        || (command == "capture" && matches!(rest, [_, flag, ..] if matches!(flag.as_str(), "--recent" | "--before-cursor" | "--logical" | "--trim-tail")))
+        || (command == "capture" && capture::needs_grid(rest))
     {
         Client::text_view()
     } else {
@@ -1641,7 +1644,7 @@ fn run() -> io::Result<()> {
                         Err(reason) => print_outcome(Outcome::Refused(reason))?,
                     }
                 }
-                ("capture", args) => output::capture(&mut client, target, args)?,
+                ("capture", args) => capture::run(&mut client, target, args)?,
                 ("wait", [secs, options @ ..]) => {
                     let exit_only = match check_pin(target, options, observe_wait)? {
                         [] => false,

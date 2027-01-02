@@ -378,6 +378,38 @@ os.write(1, b'\x1b[?25h\x1b[9;53Hfinal')
         self.assertEqual(process.wait(timeout=3), 0)
         self.assertEqual(owner.wait(timeout=3), 0)
 
+    def test_capture_styles_cross_the_last_history_seam_and_clip_the_visible_cursor(self):
+        pane = self.cli('open', '--grid', '12x3', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, ('omit\r\n0123456789\x1b[38;2;12;34;56mred&<\x1b[0m\r\n'
+             '\x1b[8m界e\u0301\x1b[0m!\r\n\x1b[1mend<private\x1b[0m\x1b[3;4H').encode())
+os.read(0, 1)
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'private')
+        held = self.status(pane)
+        pin = ('--frame', held['frame'], '--target', json.dumps(held['target']))
+        args = ('capture', pane, '--recent', '1', '--logical', '--format')
+        ansi = sp.run([self.bin / 'gentrix', *args, 'ansi', *pin], env=self.env, cwd=self.root,
+                      capture_output=True, check=True, timeout=4)
+        self.assertIn(b'Earlier retained rows outside --recent: 1', ansi.stderr)
+        self.assertNotIn(b'gap', ansi.stderr.lower())
+        red = '\x1b[0;38;2;12;34;56m'
+        self.assertEqual(ansi.stdout.decode(), f'0123456789{red}re\x1b[0m{red}d&<\x1b[0m\n'
+                         '\x1b[0m   \x1b[0m!\n\x1b[0;1mend<private\x1b[0m\n')
+        page = self.cli(*args, 'html', *pin)
+        self.assertNotIn('omit', page)
+        self.assertNotIn('界', page)
+        self.assertIn('>re</span><span style="color:#0c2238;', page)
+        self.assertIn('>d&amp;&lt;</span>\n', page)
+        self.assertIn('>   </span>!\n', page)
+        clipped = self.cli('capture', pane, '--before-cursor', '--format', 'html', *pin)
+        self.assertNotIn('private', clipped)
+        self.assertTrue(clipped.endswith('>end</span></span></pre>'))
+        self.assertEqual(self.status(pane), held)
+        self.cli('send', pane, data=b'q')
+        self.finish(pane)
+
     def test_rescue_styles_are_local_and_concealed_cells_never_reach_the_outer_pty(self):
         code = r"""import os, tty
 tty.setraw(0)
@@ -390,6 +422,16 @@ os.read(0,1)
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', code)
         self.cli('wait-output', pane, '3', '--screen', 'ready')
         before = self.status(pane)['grants']
+        ansi = self.cli('capture', pane, '--trim-tail', '--format', 'ansi')
+        page = self.cli('capture', pane, '--trim-tail', '--format', 'html')
+        for display in (ansi, page):
+            self.assertIn('link ', display)
+            for unsafe in ('hidden', 'unsafe', 'Y2xpcA', '\x1b]'):
+                self.assertNotIn(unsafe, display)
+        self.assertIn('\x1b[0;1;3;4;7;9;38;2;255;0;0;48;2;8;8;8m日e\u0301\x1b[0m!', ansi)
+        self.assertIn('color:#080808;background-color:#ff0000;', page)
+        self.assertIn('font-weight:bold;font-style:italic;text-decoration: underline line-through;', page)
+        self.assertNotIn('\x1b', page)
         for term, env, style in [
             ('xterm-256color', dict(COLORTERM='truecolor'), b';38;2;255;0;0;48;2;8;8;8'),
             ('xterm-256color', {}, b';38;5;196;48;5;232'),

@@ -276,6 +276,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(focused['status']['target'], initial['target'])
         self.assertEqual([p['pid'] for p in focused['processes']], [initial['pid']])
         self.cli('capture', pane, '--command', failure='Unsupported')
+        self.assertEqual(self.cli('capture', pane, '--command', '--format', 'html', failure='Unsupported'), '')
+        self.assertEqual(self.cli('capture', pane, '--format', 'text'), self.cli('capture', pane))
         for mode in ('--command', '--output'):
             self.assertEqual(json.loads(self.cli('search-output', mode, data=b'preserved', failure='Unsupported')),
                              {'refused': 'unsupported'})

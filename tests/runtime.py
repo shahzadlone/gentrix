@@ -616,6 +616,12 @@ os.write(1, b'\x1b[2J\x1b[H\x1b[?25h')
         screen = 'first\n\n𐐀e\u0301界  LAST\nprivate\n'
         self.assertEqual(capture(*frame), screen + '\n\n')
         self.assertEqual(capture('--logical', '--trim-tail', *frame), screen)
+        self.assertEqual(capture('--no-final-newline', *frame), screen + '\n')
+        self.assertEqual(capture('--trim-tail', '--no-final-newline', '--format', 'ansi', *frame), screen[:-1])
+        self.assertEqual(capture('--before-cursor', '--format', 'ansi', *frame), 'first\n\n𐐀e\u0301界  ')
+        for bad in (['--format', 'raw'], ['--format', 'html', '--format', 'ansi'],
+                    ['--before-cursor', '--no-final-newline'], ['--command', '--no-final-newline']):
+            self.assertEqual(self.cli('capture', pane, *bad, failure='Gentrix ·'), '')
         for bad in (['--logical', '--logical'], ['--recent', '1', '--before-cursor'], ['--command', '--trim-tail']):
             self.assertEqual(self.cli('capture', pane, *bad, failure='Gentrix ·'), '')
         for n in ('0', '65'):
@@ -632,6 +638,8 @@ os.write(1, b'\x1b[2J\x1b[H\x1b[?25h')
         self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
         self.assertEqual(capture('--logical'), '\n' * 6)
         self.assertEqual(capture('--trim-tail'), '')
+        self.assertEqual(capture('--no-final-newline', '--format', 'ansi'), '\n' * 5)
+        self.assertEqual(capture('--trim-tail', '--format', 'ansi'), '')
         self.assertEqual(capture('--before-cursor'), '')
 
     def test_history_windows_gap_and_stalled_terminal(self):
@@ -676,6 +684,7 @@ os.write(1, b'\x1b[2J\x1b[H\x1b[?25h')
         full = sp.run([self.bin / 'gentrix', 'capture', task, '--recent', '64', '--trim-tail', '--frame', frame, *pin],
                       cwd=self.root, env=self.env, capture_output=True, check=True, timeout=5)
         self.assertIn(b'History gap', full.stderr)
+        self.assertIn(f'Earlier retained rows outside --recent: {page["retained"] - 64}'.encode(), full.stderr)
         self.assertEqual(full.stdout, b''.join(f'{n}\n'.encode() for n in range(17914, 18001)))
         self.assertFalse(retained['eof'])
         self.assertIsNone(retained['exit'])

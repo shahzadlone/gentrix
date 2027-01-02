@@ -1245,6 +1245,7 @@ impl Peer {
                 "storage.temporary",
                 "pane.retention",
                 "pane.history",
+                "pane.styled",
                 "viewport.v1",
                 "viewport.cells",
                 "viewport.follow",

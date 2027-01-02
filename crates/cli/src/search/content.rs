@@ -386,7 +386,9 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
                         }
                         Err(error) => return Err(error),
                     };
-                    let (history, gap) = match output::recent(client, &grid, scope.recent) {
+                    let output::Recent {
+                        rows: history, gap, ..
+                    } = match output::recent(client, &grid, scope.recent, false) {
                         Ok(result) => result,
                         Err(reason) if unavailable(reason) => {
                             report.unavailable += 1;

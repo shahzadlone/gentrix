@@ -1326,6 +1326,8 @@ assert os.read(0, 1) == b'q'
         self.assertEqual(self.cli('capture', pane, '--recent', '1', '--logical', *pin, failure='Gap'), '')
         self.assertEqual(self.cli('capture', pane, '--recent', '1', failure='alternate screen'), '')
         self.assertEqual(self.cli('capture', pane, '--logical', '--trim-tail'), 'alt-only')
+        self.assertEqual(self.cli('capture', pane, '--recent', '1', '--format', 'html', failure='alternate screen'), '')
+        self.assertEqual(self.cli('capture', pane, '--trim-tail', '--format', 'ansi'), 'alt-only')
         alt = match('--recent', '64', 'alt-only')
         observed = json.loads(self.cli('wait-output', '--observe', pane, '0', '--recent', '64', 'old'))
         self.assertEqual((observed['observed'], observed['outcome'], observed['alternate'], observed['historyGap']),

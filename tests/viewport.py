@@ -579,6 +579,13 @@ os.read(0, 1)
         command = rpc(marked=mark)['marked']['rows']
         self.assertEqual(command[0], dict(text='a𐐀é', wrapped=False, paint=[[1, 4, *ink]]))
         self.assertEqual(rpc(marked=dict(mark, scope='output'))['marked']['rows'][0]['paint'], rows[1]['paint'])
+        pin = ('--frame', cut, '--target', json.dumps(target))
+        self.assertEqual(self.cli('capture', self.pane, '--command', '--format', 'ansi', *pin),
+                         'a\x1b[0;1;38;2;23;45;67m𐐀é\x1b[0m')
+        html = self.cli('capture', self.pane, '--output', '--format', 'html')
+        self.assertIn('background-color:#010203;font-style:italic;">界</span>!\n</span></pre>', html)
+        self.assertNotIn('ready', html)
+        self.assertNotIn('𐐀', html)
         for action, request in [('history', page), ('marked', mark)]:
             plain = rpc(**{action: dict(request, styled=False)})[action]
             self.assertNotIn('paint', plain['rows'][0])
@@ -591,6 +598,8 @@ os.read(0, 1)
         self._advance(1)
         self.assertEqual(rpc(marked=mark), {'refused': 'gap'})
         self.assertEqual(rpc(history=page), {'refused': 'gap'})
+        for scope in (['--output'], ['--recent', '4']):
+            self.assertEqual(self.cli('capture', self.pane, *scope, '--format', 'html', *pin, failure='Gap'), '')
         self._detach()
 
     def test_dense_paint_pages_and_atomic_marked_plain_text(self):
@@ -613,6 +622,14 @@ os.read(0, 1)
         rows = rpc(marked=dict(target=target, frame=frame, scope='output', styled=True))['marked']['rows']
         self.assertTrue(all('paint' not in row for row in rows))
         self.assertEqual([r['text'] for r in rows], ['xy' * 40] * 155 + [''])
+        for fmt in ('html', 'ansi'):
+            self.assertEqual(self.cli('capture', pane, '--output', '--format', fmt, failure='style budget'), '')
+        self.assertEqual(self.cli('capture', pane, '--output', '--format', 'text').splitlines(), ['xy' * 40] * 155)
+        # The last 64 history rows span several independently bounded paint replies.
+        html = self.cli('capture', pane, '--recent', '64', '--format', 'html')
+        self.assertEqual(html.count('>x</span>'), 87 * 40)
+        self.assertEqual(html.count('>y</span>'), 87 * 40)
+        self.assertTrue(html.endswith('ready\n</span></pre>'))
         page = dict(target=target, frame=frame, start=1, count=64, styled=True)
         styled = rpc(history=page)['history']['rows']
         self.assertTrue(0 < len(styled) < 64)

@@ -194,15 +194,26 @@ pub(super) fn screen_rows(grid: &Grid) -> impl Iterator<Item = (&str, bool)> {
     })
 }
 
+#[derive(Default)]
+pub(super) struct Recent {
+    pub rows: Vec<HistoryRow>,
+    pub gap: Option<bool>,
+    pub omitted: u32,
+}
+
 // The history API numbers rows from the oldest. Pin the count and every
 // subsequent page to this viewport, even across the history/screen seam.
 pub(super) fn recent(
     client: &mut Client,
     grid: &Grid,
     count: u32,
-) -> Result<(Vec<HistoryRow>, Option<bool>), Refusal> {
+    styled: bool,
+) -> Result<Recent, Refusal> {
     if count == 0 || grid.modes.alternate {
-        return Ok((Vec::new(), None));
+        return Ok(Recent::default());
+    }
+    if styled && !client.supports("pane.styled") {
+        return Err(Refusal::Unsupported);
     }
     let mut start = 0;
     let mut meta = None;
@@ -215,7 +226,7 @@ pub(super) fn recent(
                 frame: Some(grid.frame),
                 start,
                 count: limit,
-                styled: false,
+                styled,
             })
             .map_err(|_| Refusal::Offline)?
         {
@@ -243,139 +254,34 @@ pub(super) fn recent(
             start = retained - count;
             continue;
         }
+        if styled {
+            for row in &rows {
+                validate_paints(&row.text, row.paint.as_deref().ok_or(Refusal::Exhausted)?)?;
+                validate_spans(
+                    &row.text,
+                    grid.size.cols,
+                    row.spans.as_deref().ok_or(Refusal::Unsupported)?,
+                )?;
+            }
+        }
         start += rows.len() as u32;
         history.extend(rows);
         if start == retained {
-            return Ok((history, Some(gap)));
+            return Ok(Recent {
+                rows: history,
+                gap: Some(gap),
+                omitted: retained.saturating_sub(count),
+            });
         }
     }
 }
 
-fn history_count(rows: &str) -> io::Result<u32> {
+pub(super) fn history_count(rows: &str) -> io::Result<u32> {
     let count = rows.parse::<u32>().map_err(|_| invalid())?;
     if !(1..=64).contains(&count) {
         return Err(io::Error::other("expected 1..64 recent history rows"));
     }
     Ok(count)
-}
-
-// The renderer reports a cluster boundary in UTF-16, not a byte or column
-// offset. Include padding before the cursor but never its own cell.
-fn before_cursor(grid: &Grid) -> io::Result<(usize, &str)> {
-    let caret = grid
-        .cursor
-        .ok_or_else(|| io::Error::other("Program cursor hidden; no text captured"))?;
-    let row = usize::from(caret.row);
-    let text = &grid.rows[row].text;
-    let mut units = caret.utf16;
-    for (i, c) in text.char_indices() {
-        if units == 0 {
-            return Ok((row, &text[..i]));
-        }
-        units = units
-            .checked_sub(c.len_utf16() as u32)
-            .ok_or_else(invalid)?;
-    }
-    if units != 0 {
-        return Err(invalid());
-    }
-    Ok((row, text))
-}
-
-pub(super) fn capture(client: &mut Client, target: Target, options: &[String]) -> io::Result<()> {
-    let args = pinned(target, options)?;
-    let (args, frame) = match args {
-        [rest @ .., flag, value] if flag == "--frame" => {
-            if args.len() == options.len() {
-                return Err(io::Error::other("--frame requires --target JSON"));
-            }
-            (rest, Some(revision(value)?))
-        }
-        _ => (args, None),
-    };
-    if args.is_empty() {
-        let snapshot = client.snapshot(target, None)?.ok_or_else(invalid)?;
-        if frame.is_some_and(|f| f != snapshot.frame) {
-            return Err(io::Error::other(gentrix_client::Refused(Refusal::Gap)));
-        }
-        return writeln!(io::stdout().lock(), "{}", snapshot.text);
-    }
-    if let [option] = args
-        && matches!(option.as_str(), "--command" | "--output")
-    {
-        let scope = if option == "--command" {
-            MarkedScope::Command
-        } else {
-            MarkedScope::Output
-        };
-        let cut = client
-            .marked(target, frame, scope, false)?
-            .map_err(|reason| {
-                io::Error::other(format!("Marked display range unavailable: {reason:?}"))
-            })?;
-        return io::stdout().lock().write_all(cut.into_text().as_bytes());
-    }
-    let (args, count, before) = match args {
-        [flag, n, rest @ ..] if flag == "--recent" => (rest, history_count(n)?, false),
-        [flag, rest @ ..] if flag == "--before-cursor" => (rest, 0, true),
-        _ => (args, 0, false),
-    };
-    let (mut logical, mut trim) = (false, false);
-    for flag in args {
-        match flag.as_str() {
-            "--logical" if !logical => logical = true,
-            "--trim-tail" if !trim => trim = true,
-            _ => return Err(invalid()),
-        }
-    }
-    let grid = client.viewport(target, None)?.ok_or_else(invalid)?;
-    if frame.is_some_and(|f| f != grid.frame) {
-        return Err(io::Error::other(gentrix_client::Refused(Refusal::Gap)));
-    }
-    if count != 0 && grid.modes.alternate {
-        return Err(io::Error::other(
-            "No primary history on the alternate screen; omit --recent for screen only",
-        ));
-    }
-    let cursor = before.then(|| before_cursor(&grid)).transpose()?;
-    let (history, gap) = recent(client, &grid, count)
-        .map_err(|reason| io::Error::other(gentrix_client::Refused(reason)))?;
-    if gap == Some(true) {
-        eprintln!(
-            "History gap: older output was lost or cleared; showing only retained rows and screen"
-        );
-    }
-    // Finish every fallible read before emitting any private text. Delay only
-    // line breaks so trim-tail never needs a second copy of the entire cut.
-    let mut out = io::BufWriter::new(io::stdout().lock());
-    let mut breaks = 0usize;
-    let mut any = false;
-    let rows = history
-        .iter()
-        .map(|r| (r.text.as_str(), r.wrapped))
-        .chain(screen_rows(&grid).take(cursor.map_or(grid.rows.len(), |(row, _)| row)))
-        .map(|(text, wrapped)| (text, !logical || !wrapped))
-        .chain(cursor.map(|(_, text)| (text, false)));
-    for (text, newline) in rows {
-        if !text.is_empty() {
-            for _ in 0..breaks {
-                out.write_all(b"\n")?;
-            }
-            breaks = 0;
-            out.write_all(text.as_bytes())?;
-            any = true;
-        }
-        if newline {
-            breaks += 1;
-        }
-    }
-    if trim {
-        breaks = usize::from(any && breaks > 0);
-    }
-    for _ in 0..breaks {
-        out.write_all(b"\n")?;
-    }
-    out.flush()
 }
 
 pub fn wait(
@@ -450,7 +356,9 @@ pub fn wait(
     let mut grid = client.viewport(target, None)?.ok_or_else(invalid)?;
     let mut existing = true;
     loop {
-        let (history, gap) = recent(client, &grid, count)
+        let Recent {
+            rows: history, gap, ..
+        } = recent(client, &grid, count, false)
             .map_err(|reason| io::Error::other(gentrix_client::Refused(reason)))?;
         let mut rows = history
             .iter()
