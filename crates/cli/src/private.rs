@@ -83,6 +83,11 @@ pub(super) const MAP: Kind = Kind {
     name: "session-map",
     limit: 24 << 20,
 };
+pub(super) const PROGRAMS: Kind = Kind {
+    name: "program-presets",
+    // 32 presets, their resolved paths and metadata, plus base64 and sealing.
+    limit: 2 << 20,
+};
 pub(super) const REMINDERS: Kind = Kind {
     name: "reminders",
     limit: 128 << 10,

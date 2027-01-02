@@ -1,11 +1,10 @@
 //! Explicit, device-only terminal text. No hook in launch, attach or shutdown.
 mod capture;
 mod copy;
-mod protection;
 
 use super::*;
 use capture::Text;
-use protection::{Envelope, Protection};
+use protection::{Envelope, Protection, Purpose};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -226,7 +225,7 @@ impl Archive {
             // Establish the complete set before publishing its header. A
             // partial initialization contains no terminal text and cannot
             // be mistaken for a blank archive after a crash.
-            let protection = Protection::create()?;
+            let protection = Protection::create(Purpose::Output)?;
             for name in SLOTS {
                 self.record.select(name);
                 let empty = Slot {

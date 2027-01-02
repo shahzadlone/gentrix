@@ -1,4 +1,4 @@
-"""Protected terminal text with a real isolated session bus and login keyring."""
+"""Protected terminal text and saved programs with a real isolated session bus and login keyring."""
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import hashlib
@@ -17,6 +17,7 @@ class ArchiveDesk(LocalDesk):
     def setUp(self):
         super().setUp()
         self.area = self.root / 'state/gentrix-output'
+        self.presets = self.root / 'state/gentrix-desktop/program-presets'
         self.pane = self.cli('open', '--', '/bin/sh', '-c',
                              'seq 1 18000; echo private-history; seq 1 40; echo private-screen; exec cat')
         self.cli('wait-output', self.pane, '4', '--screen', 'private-screen')
@@ -34,8 +35,57 @@ class ArchiveDesk(LocalDesk):
         plan = self.archive('review', *self.scope, *options)
         return self.archive('save', *self.scope, *options, review=plan['review'])['id']
 
+    def programs(self, *cmd, preset=None, failure=None):
+        data = b'' if preset is None else json.dumps(preset, ensure_ascii=False).encode()
+        result = json.loads(self.cli('programs', *cmd, data=data, failure=failure))
+        if failure:
+            reason = 'storage_blocked' if failure == 'StorageBlocked' else failure.lower()
+            self.assertEqual(result, {'refused': reason})
+        return result
+
+    def preset_fixture(self):
+        script = self.root / 'private executable'
+        script.write_text(f'#!/bin/sh\ntouch "{self.root}/launched"\n')
+        script.chmod(0o700)
+        alias = self.root / 'private program link'
+        alias.symlink_to(script)
+        return dict(name='Private Builder λ', icon='build', program=str(alias),
+                    args=['', 'private-argument λ', ' "$HOME" ', '*', '--review'])
+
 
 class WithoutService(ArchiveDesk):
+    def test_presets_require_keyring_without_plaintext_fallback(self):
+        preset = self.preset_fixture()
+        stop(self.node)
+        stop(self.keeper)
+        empty = dict(revision=None, entries=[])
+        self.assertEqual(self.programs('presets'), empty)
+        plan = self.programs('preset-review', 'none', preset=preset)
+        self.assertEqual(plan, dict(revision=None, id=None, preset=preset, format='script',
+                                    executable=str(Path(preset['program']).resolve()),
+                                    version=plan['version'], review=plan['review']))
+        self.assertRegex(plan['version'], r'^sha256:[0-9a-f]{64}$')
+        self.assertRegex(plan['review'], r'^sha256:[0-9a-f]{64}$')
+        self.programs('preset-save', 'none', plan['review'], preset=preset, failure='Offline')
+        self.assertEqual(self.programs('presets'), empty)
+        self.assertFalse(self.presets.exists())
+        self.assertFalse((self.root / 'launched').exists())
+        for path in self.presets.parent.glob('*'):
+            if path.is_file():
+                self.assertNotIn(b'private-argument', path.read_bytes())
+
+    def test_preset_review_bounds_and_folder_exclusion(self):
+        preset = self.preset_fixture()
+        limit = dict(preset, name='λ' * 48, args=[''] * 256)
+        self.assertEqual(self.programs('preset-review', 'none', preset=limit)['preset'], limit)
+        for change in [dict(name=''), dict(name='  '), dict(name='λ' * 48 + 'z'), dict(icon='custom'),
+                       dict(program='sh'), dict(args=[''] * 257), dict(args=['hidden\nline']),
+                       dict(cwd=str(self.root)), dict(expectedVersion='sha256:' + '0' * 64)]:
+            with self.subTest(change=change):
+                self.programs('preset-review', 'none', preset=dict(preset, **change), failure='Invalid')
+        self.programs('preset-review', 'none', preset=dict(preset, args=['a' * 32768]), failure='Exhausted')
+        self.assertFalse(self.presets.exists())
+
     def test_no_implicit_storage_or_plaintext_fallback(self):
         self.assertFalse(self.area.exists())
         self.assertEqual(self.archive('status'), {'state': 'absent'})
@@ -131,6 +181,169 @@ class Protected(ArchiveDesk):
 
     def files(self):
         return {path.name: path.read_bytes() for path in self.area.iterdir()}
+
+    def create_preset(self, preset, revision='none'):
+        plan = self.programs('preset-review', revision, preset=preset)
+        result = self.programs('preset-save', revision, plan['review'], preset=preset)
+        self.assertRegex(result['revision'], r'^[0-9a-f]{32}$')
+        self.assertNotEqual(result['revision'], revision)
+        self.assertRegex(result['id'], r'^[0-9a-f]{32}$')
+        return result['revision'], result['id']
+
+    def test_presets_two_editors_publish_only_one_review_and_never_reset_locked_data(self):
+        preset = self.preset_fixture()
+        rev, item = self.create_preset(preset)
+        changes = [dict(preset, args=[arg]) for arg in ('first editor', 'other editor')]
+        reviews = [self.programs('preset-review', rev, item, preset=edit)['review'] for edit in changes]
+        def save(i):
+            return sp.run([self.bin / 'gentrix', 'programs', 'preset-save', rev, reviews[i], item],
+                          cwd=self.root, env=self.env, input=json.dumps(changes[i]).encode(),
+                          capture_output=True, timeout=8)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(save, range(2)))
+        winner, = [i for i, r in enumerate(results) if r.returncode == 0]
+        self.assertIn(json.loads(results[1 - winner].stdout)['refused'], ('busy', 'stale'))
+        current = json.loads(results[winner].stdout)['revision']
+        self.assertEqual(self.programs('preset', current, item)['preset'], changes[winner])
+        before = self.presets.read_bytes()
+        sp.run(['secret-tool', 'lock'], cwd=self.root, env=self.env, timeout=5, check=True)
+        self.programs('presets', failure='Denied')
+        self.programs('preset-review', current, item, preset=preset, failure='Denied')
+        self.programs('preset-remove-review', current, item, failure='Denied')
+        self.assertEqual(self.presets.read_bytes(), before)
+        records = json.loads(self.cli('footprint', '--device'))['desktop']['records']
+        record, = (r for r in records if r['name'] == 'program-presets')
+        self.assertEqual(record['logicalBytes'], str(len(before)))
+        self.assertFalse(record['overLimit'])
+
+    def test_presets_offline_aliases_and_stale_writes(self):
+        preset = self.preset_fixture()
+        stop(self.node)
+        stop(self.keeper)
+        first = self.programs('preset-review', 'none', preset=preset)
+        self.programs('preset-save', 'none', first['review'], preset=dict(preset, args=[]), failure='Stale')
+        rev, item = self.create_preset(preset)
+        self.assertEqual(self.programs('presets'), dict(revision=rev, entries=[
+            dict(id=item, name=preset['name'], icon='build', argumentCount=len(preset['args']))]))
+        self.assertEqual(self.programs('preset', rev, item), dict(revision=rev, id=item, preset=preset,
+                         state='verified', executable=first['executable'], format='script', version=first['version']))
+        self.programs('preset-review', rev, preset=dict(preset, name=preset['name'].upper()), failure='Conflict')
+        edit = dict(preset, args=['replacement'])
+        change = self.programs('preset-review', rev, item, preset=edit)
+        removal = self.programs('preset-remove-review', rev, item)
+        self.assertEqual(removal['preset'], preset)
+        alias = dict(preset, name='Separate test', icon='test', args=['second'])
+        current, sibling = self.create_preset(alias, rev)
+        self.assertNotEqual(item, sibling)
+        prior = self.presets.read_bytes()
+        self.programs('preset', rev, item, failure='Stale')
+        self.programs('preset-save', rev, change['review'], item, preset=edit, failure='Stale')
+        self.programs('preset-remove', rev, item, removal['review'], failure='Stale')
+        self.programs('preset-save', current, change['review'], item, preset=edit, failure='Stale')
+        self.programs('preset-remove', current, item, removal['review'], failure='Stale')
+        remove = self.programs('preset-remove-review', current, item)
+        self.programs('preset-remove', current, sibling, remove['review'], failure='Stale')
+        self.assertEqual(self.presets.read_bytes(), prior)
+        receipt = self.programs('preset-remove', current, item, remove['review'])
+        self.assertEqual(receipt['removed'], item)
+        self.assertNotEqual(receipt['revision'], current)
+        self.assertEqual(self.programs('preset', receipt['revision'], sibling)['preset'], alias)
+        self.assertEqual(self.programs('presets')['entries'], [
+            dict(id=sibling, name=alias['name'], icon='test', argumentCount=1)])
+        self.assertFalse((self.root / 'launched').exists())
+
+    def test_preset_replacement_requires_reviewed_repair_and_fresh_draft(self):
+        preset = self.preset_fixture()
+        space = self.cli('space-new', 'Programs')
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        preview = ('program-review', space, layout['revision'], '--stdin', '--instance', owner['boot'], owner['keeper'])
+        rev, item = self.create_preset(preset)
+        original = self.programs('preset', rev, item)
+        change = self.programs('preset-review', rev, item, preset=preset)
+        source = dict(program=preset['program'], args=preset['args'], cwd=str(self.root),
+                      expectedVersion=original['version'])
+        draft = json.dumps(source).encode()
+        self.assertEqual(json.loads(self.cli(*preview, data=draft))['source'], source)
+        path = Path(original['executable'])
+        old = path.rename(self.root / 'old executable')
+        self.assertEqual(self.programs('preset', rev, item)['state'], 'missing')
+        path.write_bytes(old.read_bytes())
+        path.chmod(0o700)
+        self.assertEqual(self.programs('preset', rev, item), dict(original, state='changed'))
+        self.programs('preset-save', rev, change['review'], item, preset=preset, failure='Stale')
+        replacement = self.programs('preset-review', rev, item, preset=preset)
+        self.assertNotEqual(replacement['version'], original['version'])
+        result = self.programs('preset-save', rev, replacement['review'], item, preset=preset)
+        self.assertEqual(result['id'], item)
+        current = result['revision']
+        self.assertNotEqual(current, rev)
+        self.assertEqual(self.programs('preset', current, item),
+                         dict(original, revision=current, version=replacement['version']))
+        self.assertEqual(json.loads(self.cli(*preview, data=draft, failure='Stale')), {'refused': 'stale'})
+        source['expectedVersion'] = replacement['version']
+        self.assertEqual(json.loads(self.cli(*preview, data=json.dumps(source).encode()))['source'], source)
+        path.unlink()
+        removal = self.programs('preset-remove-review', current, item)
+        receipt = self.programs('preset-remove', current, item, removal['review'])
+        self.assertEqual(self.programs('presets'), dict(revision=receipt['revision'], entries=[]))
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.assertFalse((self.root / 'launched').exists())
+
+    def test_preset_limit_never_evicts_an_alias(self):
+        preset = self.preset_fixture()
+        rev, ids = 'none', set()
+        for index in range(32):
+            rev, item = self.create_preset(dict(preset, name=f'Alias {index}'), rev)
+            ids.add(item)
+        prior = self.presets.read_bytes()
+        self.programs('preset-review', rev, preset=preset, failure='Exhausted')
+        self.assertEqual(self.presets.read_bytes(), prior)
+        self.assertEqual(len(ids), 32)
+        self.assertEqual({entry['id'] for entry in self.programs('presets')['entries']}, ids)
+
+    def test_preset_ciphertext_and_keys_are_independent_of_saved_text(self):
+        text = self.save()
+        saved = self.files()
+        preset = self.preset_fixture()
+        rev, item = self.create_preset(preset)
+        remove = self.programs('preset-remove-review', rev, item)
+        prior = self.presets.read_bytes()
+        self.assertEqual(self.presets.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(prior[:32], hashlib.sha256(prior[32:]).digest())
+        envelope = json.loads(prior[32:])
+        reference = envelope['vault']
+        self.assertNotEqual(reference, json.loads(saved['vault'][32:])['vault'])
+        for path in self.presets.parent.iterdir():
+            if path.is_file():
+                data = path.read_bytes()
+                for secret in (b'Private Builder', b'private-argument', b'private program link', b'private executable'):
+                    self.assertNotIn(secret, data)
+        cipher = envelope['ciphertext']
+        envelope['ciphertext'] = ('A' if cipher[0] != 'A' else 'B') + cipher[1:]
+        body = json.dumps(envelope).encode()
+        for damage in (b'torn', hashlib.sha256(body).digest() + body):
+            self.presets.write_bytes(damage)
+            self.programs('presets', failure='StorageBlocked')
+            self.programs('preset-remove', rev, item, remove['review'], failure='StorageBlocked')
+            self.assertEqual(self.presets.read_bytes(), damage)
+        self.presets.write_bytes(prior)
+        bus = self.env.pop('DBUS_SESSION_BUS_ADDRESS')
+        self.programs('presets', failure='Offline')
+        self.env['DBUS_SESSION_BUS_ADDRESS'] = bus
+        self.assertEqual(self.programs('preset', rev, item)['preset'], preset)
+        attributes = ['gentrix.programs.v1', reference]
+        sp.run(['secret-tool', 'clear', *attributes], cwd=self.root, env=self.env, timeout=5, check=True)
+        self.programs('presets', failure='Denied')
+        self.programs('preset-remove', rev, item, remove['review'], failure='Denied')
+        self.assertEqual(self.presets.read_bytes(), prior)
+        sp.run(['secret-tool', 'store', '--label=Unrelated test key', *attributes], input=b'A' * 43 + b'=',
+               cwd=self.root, env=self.env, timeout=5, check=True)
+        self.programs('presets', failure='StorageBlocked')
+        self.programs('preset-remove', rev, item, remove['review'], failure='StorageBlocked')
+        self.assertEqual(self.presets.read_bytes(), prior)
+        self.assertEqual(self.files(), saved)
+        self.assertIn('private-screen', self.archive('read', text)['text']['screen'])
 
     def test_cold_exact_cut_no_plaintext_and_offline_discard(self):
         before = self.status(self.pane)

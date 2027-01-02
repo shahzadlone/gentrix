@@ -1,6 +1,8 @@
 //! Explicit client-side executable discovery. A PATH hit is not evidence of
 //! a particular application, adapter, signed-in account or running task.
-use crate::{bounded_request, executable_probe, print_private};
+mod presets;
+
+use crate::{Refusal, bounded_request, executable_probe, print_private};
 use gentrix_local::project::files::display_control;
 use serde::{Deserialize, Serialize};
 use std::{env, io, path::Path};
@@ -78,7 +80,18 @@ fn check<'a>(name: &'a str, command: &'a str, roots: &[&Path]) -> Program<'a> {
     row
 }
 
+pub(super) fn source<T: serde::de::DeserializeOwned>() -> Result<T, Refusal> {
+    bounded_request(32 << 10)
+}
+
+pub(super) fn valid_args(args: &[String]) -> bool {
+    args.len() <= 256 && !args.iter().any(|s| s.chars().any(display_control))
+}
+
 pub(super) fn inspect(args: &[String]) -> io::Result<()> {
+    if args.first().is_some_and(|s| s.starts_with("preset")) {
+        return presets::run(args);
+    }
     let invalid = || {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -88,7 +101,7 @@ pub(super) fn inspect(args: &[String]) -> io::Result<()> {
     let custom = match args {
         [] => None,
         [option] if option == "--stdin" => {
-            let Query { command } = bounded_request(32 << 10).map_err(|_| invalid())?;
+            let Query { command } = source().map_err(|_| invalid())?;
             if command.is_empty()
                 || command.len() > MAX_PATH
                 || command.chars().any(display_control)

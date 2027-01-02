@@ -3,6 +3,7 @@
 #include "filtered_tree.h"
 #include "local_field.h"
 #include "palette.h"
+#include "program_presets.h"
 #include "quoted_literal.h"
 #include "visible_choice.h"
 #include "visible_message.h"
@@ -18,12 +19,57 @@
 #include <QTextDocument>
 #include <QVBoxLayout>
 
-namespace {
+namespace ProgramInput {
 bool safeText(const QString &value)
 {
     static const QRegularExpression controls("[\\p{Cc}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]");
     return !value.isEmpty() && value.isValidUtf16() && !value.contains(controls);
 }
+
+bool programPath(const QString &path)
+{
+    return path.startsWith('/') && safeText(path) && path.toUtf8().size() <= 4095;
+}
+
+bool validArguments(const QJsonArray &args)
+{
+    if (args.size() > 256) return false;
+    for (const auto &arg : args) {
+        const auto text = arg.toString();
+        if (!arg.isString() || (!text.isEmpty() && !safeText(text))) return false;
+    }
+    return true;
+}
+
+QString parseArguments(const QString &raw, QJsonArray &args)
+{
+    // toPlainText normalizes non-breaking spaces, changing literal arguments.
+    auto text = raw;
+    text.replace(QChar::ParagraphSeparator, '\n');
+    // Qt accepts unknown escapes by discarding the backslash.
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        if (text.at(i) != '\\') continue;
+        if (++i == text.size() || !QStringLiteral("\"\\/bfnrtu").contains(text.at(i)))
+            return "Invalid JSON escape. Use two backslashes for a literal backslash.";
+    }
+    const auto json = QJsonDocument::fromJson(text.toUtf8());
+    args = json.array();
+    if (!text.isValidUtf16() || !json.isArray() || args.size() > 256)
+        return "Use a JSON array of up to 256 strings, or [] for no arguments.";
+    if (!validArguments(args))
+        return "Use only strings without control or direction marks. Empty strings are allowed.";
+    return {};
+}
+
+QString argumentText(const QJsonArray &args)
+{
+    return QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact));
+}
+} // namespace ProgramInput
+
+namespace {
+using ProgramInput::programPath;
+using ProgramInput::safeText;
 
 QString availability(const QJsonObject &program)
 {
@@ -50,11 +96,6 @@ void integration(QTreeWidgetItem *item, const QString &label)
     item->setData(0, Qt::AccessibleTextRole, item->text(0) + " · Terminal: " + item->text(1) + " · Integration: " + label);
 }
 
-bool programPath(const QString &path)
-{
-    return path.startsWith('/') && safeText(path) && path.toUtf8().size() <= 4095;
-}
-
 using StartProgram = std::function<void(QString, QString, QByteArray)>;
 
 struct Destination {
@@ -64,8 +105,9 @@ struct Destination {
 
 class ProgramTab final : public QDialog {
 public:
-    ProgramTab(QDialog *picker, const QJsonObject &instance, const Destination &destination, const QString &path)
-        : QDialog(picker), instance(instance), destination(destination), path(path)
+    ProgramTab(QDialog *picker, const QJsonObject &instance, const Destination &destination, const QString &path,
+               const QJsonArray &args, const QString &expectedVersion)
+        : QDialog(picker), instance(instance), destination(destination), path(path), expectedVersion(expectedVersion)
     {
         setObjectName("programTab");
         setWindowTitle("Run program · New tab");
@@ -88,6 +130,8 @@ public:
         };
         label("Host · New terminal tab · Uses the keeper’s environment, not a shell profile. "
               "Terminal only, not a native session. Account, model, cost and privileges are unknown.");
+        if (!expectedVersion.isEmpty())
+            label("Independent draft · Changes here won’t update the saved program. Only the saved executable version can run.");
         auto *program = new QLineEdit(quotedLiteral(path));
         program->setReadOnly(true);
         program->setAccessibleName("Selected program · Quoted path");
@@ -103,7 +147,7 @@ public:
               "Avoid secrets: other processes or terminal output may expose them.");
         arguments->setObjectName("programArguments");
         arguments->setAccessibleName("Literal arguments as a JSON string array");
-        arguments->setPlainText("[]");
+        arguments->setPlainText(ProgramInput::argumentText(args));
         arguments->setTabChangesFocus(true);
         arguments->setMinimumHeight(3 * arguments->fontMetrics().lineSpacing() + 16);
         box->addWidget(arguments, 1);
@@ -208,24 +252,12 @@ private:
             return report("Enter an absolute working folder up to 4095 UTF-8 bytes without control or direction marks.");
         if (arguments->document()->characterCount() > 32769)
             return report("Shorten the arguments. The request must fit in 32 KiB.");
-        // toPlainText normalizes non-breaking spaces, changing literal arguments.
         raw = arguments->document()->toRawText();
-        auto text = raw;
-        text.replace(QChar::ParagraphSeparator, '\n');
-        // Qt accepts unknown escapes by discarding the backslash.
-        for (qsizetype i = 0; i < text.size(); ++i) {
-            if (text.at(i) != '\\') continue;
-            if (++i == text.size() || !QStringLiteral("\"\\/bfnrtu").contains(text.at(i)))
-                return report("Invalid JSON escape. Use two backslashes for a literal backslash.");
-        }
-        const auto json = QJsonDocument::fromJson(text.toUtf8());
-        const auto args = json.array();
-        if (!text.isValidUtf16() || !json.isArray() || args.size() > 256)
-            return report("Use a JSON array of up to 256 strings, or [] for no arguments.");
-        for (const auto &arg : args)
-            if (!arg.isString() || (!arg.toString().isEmpty() && !safeText(arg.toString())))
-                return report("Use only strings without control or direction marks. Empty strings are allowed.");
-        const QJsonObject source{{"program", path}, {"args", args}, {"cwd", directory}};
+        QJsonArray args;
+        const auto error = ProgramInput::parseArguments(raw, args);
+        if (!error.isEmpty()) return report(error);
+        QJsonObject source{{"program", path}, {"args", args}, {"cwd", directory}};
+        if (!expectedVersion.isEmpty()) source.insert("expectedVersion", expectedVersion);
         const auto input = QJsonDocument(source).toJson(QJsonDocument::Compact);
         if (input.size() > 32768) return report("Shorten the arguments or paths. The request must fit in 32 KiB.");
         review->setEnabled(false);
@@ -246,11 +278,14 @@ private:
             if (!id.match(operation).hasMatch() || !token.match(proof).hasMatch() || data["instance"] != instance ||
                 data["space"] != destination.space || data["layout"] != destination.revision || data["source"] != source ||
                 !safeText(name) || !programPath(executable) || !programPath(cwd) || (format != "native" && format != "script"))
-                return report("Review failed. Check the executable format and folder, or reopen New tab to refresh the destination. Nothing started.");
+                return report(expectedVersion.isEmpty()
+                    ? "Review failed. Check the executable format and folder, or reopen New tab to refresh the destination. Nothing started."
+                    : "Review failed. Check the folder and destination. If the executable changed, review it in Saved programs and make a new draft. Nothing started.");
             details->setPlainText("Host · New tab in " + quotedLiteral(name) + " · Space " + destination.space +
                 "\nProgram: " + quotedLiteral(path) + "\nResolved executable: " + quotedLiteral(executable) +
                 (format == "script" ? " · Script\nInterpreter receives /dev/fd/… instead of the script path. "
                                       "Tools that locate files relative to their own name may fail." : " · Native executable") +
+                (expectedVersion.isEmpty() ? QString{} : "\nSaved version: " + expectedVersion) +
                 "\nWorking folder: " + quotedLiteral(directory) + "\nResolved folder: " + quotedLiteral(cwd) +
                 "\nLiteral arguments: " + quotedLiteral(source["args"]));
             body = input;
@@ -261,7 +296,7 @@ private:
 
     const QJsonObject instance;
     const Destination destination;
-    const QString path;
+    const QString path, expectedVersion;
     LocalField *folder = new LocalField;
     QPlainTextEdit *arguments = new QPlainTextEdit;
     QPlainTextEdit *details = new QPlainTextEdit;
@@ -277,7 +312,7 @@ private:
 class Programs final : public QDialog {
 public:
     Programs(QWidget *parent, const QJsonObject &owner, Destination destination = {})
-        : QDialog(parent), instance(owner)
+        : QDialog(parent), instance(owner), destination(std::move(destination))
     {
         setObjectName("availablePrograms");
         setWindowTitle("Available programs");
@@ -338,25 +373,30 @@ public:
         actions->addWidget(adapter);
         actions->addStretch();
         box->addLayout(actions);
-        if (destination.start) {
+        auto *saved = new QPushButton("Saved programs…");
+        saved->setObjectName("programPresets");
+        saved->setToolTip("Manage encrypted programs on this device. The desktop keyring may ask to unlock.");
+        activation.bind(saved, [this] {
+            ProgramDraft draft;
+            if (use) draft = [this](const QString &path, const QJsonArray &args, const QString &version) {
+                openTab(path, args, version);
+            };
+            showProgramPresets(this, std::move(draft));
+        });
+        auto *bottom = new QHBoxLayout;
+        bottom->addWidget(saved);
+        bottom->addStretch();
+        bottom->addWidget(close);
+        if (this->destination.start) {
             use = new QPushButton("Use program…");
             use->setObjectName("useProgram");
             use->setAutoDefault(false);
             use->installEventFilter(this);
-            choice.bind(use, status, [this, destination = std::move(destination)] {
-                const auto path = selected()["path"].toString();
-                if (tab || !programPath(path)) return;
-                tab = new ProgramTab(this, instance, destination, path);
-                connect(tab, &QDialog::finished, this, [this] { tab = nullptr; });
-            });
-            auto *bottom = new QHBoxLayout;
-            bottom->addStretch();
-            bottom->addWidget(close);
+            choice.bind(use, status, [this] { openTab(selected()["path"].toString(), {}, {}); });
             bottom->addWidget(use);
-            box->addLayout(bottom);
-        } else if (width() < 440) box->addWidget(close, 0, Qt::AlignRight);
-        else actions->addWidget(close);
-        for (auto *button : {check, refresh, copy, adapter, close}) {
+        }
+        box->addLayout(bottom);
+        for (auto *button : {check, refresh, copy, adapter, saved, close}) {
             button->setAutoDefault(false);
             button->installEventFilter(this);
         }
@@ -410,6 +450,14 @@ private:
     {
         status->setText(message);
         announce(status, message);
+    }
+
+    void openTab(const QString &path, const QJsonArray &args, const QString &version)
+    {
+        if (tab || !programPath(path) || QApplication::activeModalWidget() != this ||
+            instance["boot"].toString().isEmpty() || instance["keeper"].toString().isEmpty()) return;
+        tab = new ProgramTab(this, instance, destination, path, args, version);
+        connect(tab, &QDialog::finished, this, [this] { tab = nullptr; });
     }
 
     void reset()
@@ -558,6 +606,7 @@ private:
     }
 
     const QJsonObject instance;
+    const Destination destination;
     QObject *request = nullptr;
     bool custom = false;
     QString summary;

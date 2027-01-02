@@ -131,6 +131,7 @@ pub(crate) fn show() -> io::Result<()> {
             CLONES,
             PROJECT_INITS,
             PROJECT_FOLDERS,
+            PROGRAMS,
             SCRATCH,
             ORGANIZATION,
             DISPOSITION,

@@ -32,6 +32,7 @@ mod program_wait;
 mod programs;
 mod project_file;
 mod projects;
+mod protection;
 mod recovery;
 mod recovery_folder;
 mod reminders;
@@ -56,6 +57,9 @@ use std::{
 const USAGE: &str = "Gentrix · local runtime\n\
   gentrix help\n\
   gentrix programs [--stdin]  (offline; local executable checks only, or one JSON command on stdin)\n\
+  gentrix programs presets | programs preset REV ID  (local encrypted names or one program and its arguments; keyring may prompt)\n\
+  gentrix programs preset-review REV [ID] | programs preset-save REV REVIEW [ID]  (private JSON on stdin; initial REV is none)\n\
+  gentrix programs preset-remove-review REV ID | programs preset-remove REV ID REVIEW\n\
   gentrix completions bash|zsh|fish  (temporary script on stdout; no profile changes)\n\
   gentrix completions bash|zsh|fish review DIRECTORY | completions bash|zsh|fish install DIRECTORY REVIEW\n\
   gentrix config [--file PATH] init|show|desktop|check [--strict] [SOURCE]|explain KEY|export --exact\n\

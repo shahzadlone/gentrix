@@ -77,8 +77,8 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 "Close the view. No answers, approvals or dismissals. Snoozes affect only this device.", "gents.inbox"};
     if (id == "programs.available")
         return {"Local client · Host commands", {"gents.adapter"},
-                "None. Checks file access on the client PATH. Checking the configured Gents adapter is separate. No sign-in, program launch or session lookup.",
-                "Close the view. Copying a path replaces the clipboard, not a command in the terminal.", "gents.adapter"};
+                "Opening checks client PATH only. Checking the Gents adapter is separate. Saved programs can prompt for your login keyring; reviewed changes affect encrypted presets on this device. No sign-in, launch or session lookup.",
+                "Close the view. Copying a path replaces the clipboard. Removing a preset does not uninstall or stop the program.", "gents.adapter"};
     if (id == "gents.read")
         return {"Configured local Gents client · No session chosen",
                 {"gents.adapter", "gents.runtime", "gents.read", "gents.continuation", "gents.updates", "gents.queue", "gents.questions", "gents.inbox"},

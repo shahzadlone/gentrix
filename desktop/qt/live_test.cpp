@@ -12980,6 +12980,161 @@ private slots:
         QTRY_VERIFY(!holdClient(qApp, "reminders"));
     }
 
+    void programPresets()
+    {
+        const bool manage = panes.first() == "--manage-program-presets";
+        const auto &path = panes[2], &name = panes[3], &arguments = panes[4];
+        auto desk = makeDesk({}, false);
+        desk->resize(1260, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, manage ? "kept-draft" : "-returned");
+        QTRY_COMPARE(origin->document()->firstBlock().text(), manage ? "kept-draft" : "kept-draft-returned");
+
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTest::keyClick(origin, Qt::Key_T, Qt::AltModifier);
+        QTRY_VERIFY(modal() && modal()->objectName() == "toolPicker");
+        if (manage) {
+            pickTool("Available programs", "Available programs");
+        } else {
+            auto *query = modal()->findChild<QLineEdit *>("toolQuery");
+            QTRY_VERIFY(query->hasFocus());
+            QTest::keyClick(query, Qt::Key_Return); // Terminal group
+            pickTool("run program", "Run program…");
+        }
+        QTRY_VERIFY(modal() && modal()->objectName() == "availablePrograms");
+        auto *inventory = modal();
+        auto *presets = inventory->findChild<QPushButton *>("programPresets");
+        QVERIFY(presets && presets->isVisible());
+        QTRY_VERIFY(presets->isEnabled());
+        QTest::mouseClick(presets, Qt::LeftButton);
+        QTRY_VERIFY(modal() && modal()->objectName() == "savedPrograms");
+        auto *saved = modal();
+        auto *rows = saved->findChild<QTreeWidget *>("presetList");
+        auto *details = saved->findChild<QPlainTextEdit *>("presetDetails");
+        auto *status = saved->findChild<QLabel *>("presetStatus");
+        auto *use = saved->findChild<QPushButton *>("presetUse");
+        QVERIFY(rows && details && status && details->isReadOnly());
+        if (manage) {
+            auto *add = saved->findChild<QPushButton *>("presetNew");
+            QVERIFY(add && (!use || !use->isVisible() || !use->isEnabled()));
+            QTRY_VERIFY2(add->isEnabled(), qPrintable(status->text()));
+            QCOMPARE(rows->topLevelItemCount(), 0);
+            QTest::mouseClick(add, Qt::LeftButton);
+            auto *title = saved->findChild<QLineEdit *>("presetName");
+            auto *icon = saved->findChild<QComboBox *>("presetIcon");
+            auto *program = saved->findChild<QLineEdit *>("presetPath");
+            auto *args = saved->findChild<QPlainTextEdit *>("presetArguments");
+            auto *review = saved->findChild<QPushButton *>("presetReview");
+            auto *save = saved->findChild<QPushButton *>("presetSave");
+            QVERIFY(title && icon && program && args && review && save);
+            QTRY_VERIFY(title->isVisible());
+            title->setText(name);
+            icon->setCurrentIndex(icon->findData("test"));
+            QCOMPARE(icon->currentData().toString(), "test");
+            program->setText(path);
+            args->setPlainText("[\"discarded\"]");
+            QVERIFY(!save->isEnabled());
+            review->click();
+            QTRY_VERIFY2(save->isEnabled(), qPrintable(status->text()));
+            QVERIFY(details->toPlainText().contains("discarded"));
+
+            // Releasing the first press must not commit a different, newly reviewed draft.
+            QTest::mousePress(save, Qt::LeftButton);
+            args->setPlainText(arguments);
+            QVERIFY(!save->isEnabled() && !details->toPlainText().contains("discarded"));
+            review->click();
+            QTRY_VERIFY2(save->isEnabled(), qPrintable(status->text()));
+            const auto summary = details->toPlainText();
+            QVERIFY2(summary.contains(name) && summary.contains(path) && summary.contains("two words") &&
+                     summary.contains("$(touch injected)") && !summary.contains("discarded"), qPrintable(summary));
+            QTest::mouseRelease(save, Qt::LeftButton);
+            QVERIFY(save->isEnabled() && save->isVisible());
+            QVERIFY(!QFile::exists("state/gentrix-desktop/program-presets"));
+            save->setFocus();
+            QTest::keyClick(save, Qt::Key_Space);
+            auto *removeReview = saved->findChild<QPushButton *>("presetRemoveReview");
+            QVERIFY(removeReview);
+            QTRY_VERIFY2(rows->topLevelItemCount() == 1 && removeReview->isVisible() && removeReview->isEnabled(),
+                         qPrintable(status->text()));
+            QVERIFY(rows->currentItem() && rows->currentItem()->text(0).contains(name));
+            QTest::mouseClick(removeReview, Qt::LeftButton);
+            auto *remove = saved->findChild<QPushButton *>("presetRemove");
+            auto *cancel = saved->findChild<QPushButton *>("presetCancel");
+            QVERIFY(remove && cancel);
+            QTRY_VERIFY2(remove->isVisible() && remove->isEnabled(), qPrintable(status->text()));
+            QVERIFY(details->toPlainText().contains(name) && details->toPlainText().contains("private-check"));
+            QTest::mouseClick(cancel, Qt::LeftButton);
+            auto *close = saved->findChild<QPushButton *>("presetClose");
+            QVERIFY(close);
+            QTRY_VERIFY((!remove->isVisible() || !remove->isEnabled()) && rows->isVisible() && close->isEnabled());
+            QTest::mouseClick(close, Qt::LeftButton);
+            QTRY_COMPARE(modal(), inventory);
+            QTest::keyClick(inventory, Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(origin->hasFocus());
+            QCOMPARE(origin->document()->firstBlock().text(), "kept-draft");
+            QVERIFY(!QFile::exists("launches") && !holdClient(qApp, "allocate"));
+            return;
+        }
+
+        QTRY_VERIFY2(rows->topLevelItemCount() == 1, qPrintable(status->text()));
+        auto *row = rows->topLevelItem(0);
+        QVERIFY(row->text(0).contains(name) && rows->selectedItems().isEmpty());
+        QVERIFY(use && !use->isEnabled() && !details->toPlainText().contains(path) &&
+                !details->toPlainText().contains("private-check"));
+        QTest::mouseClick(rows->viewport(), Qt::LeftButton, {}, rows->visualItemRect(row).center());
+        QTRY_VERIFY2(use->isVisible() && use->isEnabled(), qPrintable(status->text()));
+        QVERIFY(details->toPlainText().contains(path) && details->toPlainText().contains("private-check"));
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(saved->grab().save(capture + ".presets.png", "PNG"));
+        use->setFocus();
+        QTest::keyClick(use, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "programTab");
+        auto *form = modal();
+        auto *folder = form->findChild<QLineEdit *>("programFolder");
+        auto *args = form->findChild<QPlainTextEdit *>("programArguments");
+        auto *review = form->findChild<QPushButton *>("programReview");
+        auto *open = form->findChild<QPushButton *>("programOpen");
+        auto *preview = form->findChild<QPlainTextEdit *>("programDetails");
+        auto *message = form->findChild<QLabel *>("programTabStatus");
+        QVERIFY(folder && args && review && open && preview && message);
+        QCOMPARE(folder->text(), QDir::homePath());
+        QCOMPARE(QJsonDocument::fromJson(args->toPlainText().toUtf8()), QJsonDocument::fromJson(arguments.toUtf8()));
+        QVERIFY(!open->isEnabled() && preview->toPlainText().isEmpty() && !QFile::exists("launches"));
+
+        // Changing the alias after Use as draft cannot silently retarget the ordinary launch review.
+        const auto original = path + ".original";
+        QVERIFY(QFile::rename(path, original));
+        QVERIFY(QFile::link("/bin/true", path));
+        review->click();
+        QTRY_VERIFY2(review->isEnabled() && message->text().contains("Review failed"), qPrintable(message->text()));
+        QVERIFY(!open->isEnabled() && preview->toPlainText().isEmpty());
+        QVERIFY(QFile::remove(path) && QFile::rename(original, path));
+        review->click();
+        QTRY_VERIFY2(open->isEnabled(), qPrintable(message->text()));
+        const auto summary = preview->toPlainText();
+        QVERIFY2(summary.contains(path) && summary.contains(QFileInfo(path).canonicalFilePath()) &&
+                 summary.contains("$(touch injected)") && summary.contains("private-check"), qPrintable(summary));
+        QVERIFY(!QFile::exists("launches") && !holdClient(qApp, "allocate"));
+        open->setFocus();
+        QTest::keyClick(open, Qt::Key_Space);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->focusWidget() != origin && qobject_cast<QPlainTextEdit *>(desk->focusWidget()) &&
+                    desk->focusWidget()->testAttribute(Qt::WA_InputMethodEnabled));
+        auto *launched = qobject_cast<QPlainTextEdit *>(desk->focusWidget());
+        QTRY_VERIFY(launched->toPlainText().contains("audit-started"));
+        QTRY_VERIFY(!holdClient(qApp, "reminders"));
+    }
+
     void availablePrograms()
     {
         auto desk = makeDesk({}, false);
@@ -45583,6 +45738,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsMove"});
     if (test.panes.size() == 4 && test.panes.first() == "--program-tab")
         return QTest::qExec(&test, QStringList{app.applicationName(), "programTab"});
+    if (test.panes.size() == 5 && (test.panes.first() == "--manage-program-presets" || test.panes.first() == "--run-program-preset"))
+        return QTest::qExec(&test, QStringList{app.applicationName(), "programPresets"});
     if (test.panes.size() == 4 && (test.panes.first() == "--programs" || test.panes.first() == "--programs-native"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "availablePrograms"});
     if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--gents")

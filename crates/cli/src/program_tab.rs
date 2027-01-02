@@ -7,11 +7,21 @@ use gentrix_local::project::{
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Source {
     program: String,
     args: Vec<String>,
     cwd: String,
+    #[serde(
+        default,
+        deserialize_with = "version",
+        skip_serializing_if = "Option::is_none"
+    )]
+    expected_version: Option<String>,
+}
+
+fn version<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(input).map(Some)
 }
 
 #[derive(Serialize)]
@@ -49,15 +59,21 @@ fn prepare<'a>(
         .find(|(id, _)| *id == space)
         .ok_or(Refusal::Stale)?
         .1;
-    let source: Source = bounded_request(32 << 10)?;
-    if source.args.len() > 256
-        || source.args.iter().any(|s| s.chars().any(display_control))
+    let source: Source = programs::source()?;
+    if !programs::valid_args(&source.args)
         || !source.cwd.starts_with('/')
         || source.cwd.chars().any(display_control)
     {
         return Err(Refusal::Invalid);
     }
     let program = executable::pin(&source.program)?;
+    if source
+        .expected_version
+        .as_ref()
+        .is_some_and(|v| v != &program.version)
+    {
+        return Err(Refusal::Stale);
+    }
     let (folder, directory) = project::review(source.cwd.clone())?;
     if folder.root.chars().any(display_control) {
         return Err(Refusal::Invalid);
