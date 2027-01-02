@@ -13410,7 +13410,7 @@ private slots:
             const auto heading = dialog->findChild<QLabel *>("explainHeading")->text();
             QVERIFY(heading.contains("Read-only window") && heading.contains("Unavailable here"));
         } else {
-            for (const auto &side : {QString("right"), QString("left"), QString("above"), QString("below"), QString("window")}) {
+            for (const auto &side : {QString("right"), QString("left"), QString("above"), QString("below"), QString("window"), QString("best fit")}) {
                 const auto title = "Split " + side;
                 field->setText(title);
                 QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(0) == title);
@@ -13422,7 +13422,12 @@ private slots:
                 if (side == "window") {
                     QVERIFY(!copy->isEnabled() && text.contains("Check the shared dock side"));
                 } else {
-                    QVERIFY(copy->isEnabled() && text.contains("Incoming side: " + side));
+                    auto incoming = side;
+                    if (side == "best fit") {
+                        QVERIFY(text.contains("Best fit when Actions opened"));
+                        incoming = text.contains("Incoming side: right") ? "right" : "below";
+                    }
+                    QVERIFY(copy->isEnabled() && text.contains("Incoming side: " + incoming));
                     copy->click();
                     auto words = QApplication::clipboard()->text().split(' ');
                     QCOMPARE(words.takeFirst(), "gentrix");
@@ -13431,7 +13436,7 @@ private slots:
                     client.start(QCoreApplication::applicationDirPath() + "/gentrix", words);
                     QVERIFY(client.waitForFinished(4000) && !client.exitCode());
                     const auto placement = QJsonDocument::fromJson(client.readAllStandardOutput()).object()["placement"].toObject();
-                    QCOMPARE(placement["side"].toString(), side);
+                    QCOMPARE(placement["side"].toString(), incoming);
                     QCOMPARE(placement["anchor"].toObject()["pane"].toString(), panes[1]);
                     const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
                     if (!capture.isEmpty() && side == "below") QVERIFY(dialog->grab().save(capture + ".explain-split.png", "PNG"));
@@ -15145,6 +15150,27 @@ private slots:
             const auto sizes = branch->sizes();
             return qRound(100.0 * sizes[index] / (sizes[0] + sizes[1]));
         };
+        // Actions pins the physical recommendation, not a request to
+        // recompute it after the user has read the preview.
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        auto *search = QApplication::activeModalWidget();
+        QVERIFY(search && search->objectName() == "taskSearch");
+        search->findChild<QPushButton *>("searchActions")->click();
+        auto *palette = QApplication::activeModalWidget();
+        QVERIFY(palette && palette->objectName() == "commandPalette");
+        palette->findChild<QLineEdit *>("paletteQuery")->setText("split.best");
+        QVERIFY(palette->findChild<QLabel *>("palettePreview")->text().contains("Preview right"));
+        desk->resize(850, 1200);
+        QTRY_VERIFY(source->height() > source->width());
+        palette->findChild<QPushButton *>("paletteOpen")->click();
+        auto *pinned = QApplication::activeModalWidget();
+        QVERIFY(pinned && pinned->objectName() == "splitPlacement");
+        QVERIFY(pinned->findChild<QToolButton *>("right")->isChecked());
+        QVERIFY(pinned->findChild<QPushButton *>("splitBest")->text().contains("below"));
+        QTest::keyClick(pinned, Qt::Key_Escape);
+        desk->resize(1840, 620);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         int count = 0;
         for (const auto &side : {QString("left"), QString("above"), QString("right"), QString("below")}) {
             const auto horizontal = side == "left" || side == "right";
@@ -15153,6 +15179,30 @@ private slots:
                 desk->resize(2040, 1200);
             terminal->setFocus();
             QTRY_VERIFY(terminal->hasFocus() && split->isEnabled());
+            if (count < 2) {
+                if (count) {
+                    QTest::keyClick(terminal, Qt::Key_Space, Qt::ControlModifier);
+                    QTest::keyClick(terminal, Qt::Key_J);
+                } else {
+                    QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Return, Qt::AltModifier, {}, true);
+                    QApplication::sendEvent(terminal, &repeat);
+                    QVERIFY(!QApplication::activeModalWidget());
+                    QTest::keyClick(terminal, Qt::Key_Return, Qt::AltModifier);
+                }
+                auto *preview = QApplication::activeModalWidget();
+                QVERIFY(preview && preview->objectName() == "splitPlacement");
+                QVERIFY(preview->findChild<QToolButton *>(count ? "below" : "right")->isChecked());
+                QVERIFY(preview->findChild<QPushButton *>("splitOpen")->isEnabled());
+                QVERIFY(preview->findChild<QLabel *>("splitTarget")->text().contains(panes.last()));
+                QVERIFY(preview->findChild<QPushButton *>("splitBest")->text().contains("Alt+"));
+                if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); count && !capture.isEmpty())
+                    QVERIFY(preview->grab().save(capture + ".best-fit.png", "PNG"));
+                QTest::keyClick(preview, Qt::Key_Escape);
+                desk->activateWindow();
+                QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+                QTRY_VERIFY(terminal->hasFocus());
+                QCOMPARE(desk->findChildren<QSplitter *>().size(), count);
+            }
             split->click();
             auto *dialog = QApplication::activeModalWidget();
             QVERIFY(dialog);

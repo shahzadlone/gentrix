@@ -121,6 +121,7 @@ fn implemented(action: &str) -> bool {
             | "terminal.quote"
             | "resize.mode"
             | "split.window"
+            | "split.best"
     ) || matches!(
         action.split_once('.'),
         Some((
@@ -189,6 +190,8 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
         notes.push(LAST_PANE);
     } else if action == "resize.mode" {
         notes.push(RESIZE_MODE);
+    } else if action == "split.best" {
+        notes.push("Previews Right or Below based on this window’s docked layout. Nothing opens until confirmed.");
     } else if action == "tab.close" {
         notes.push(PARK_REVIEW);
     } else if action == "pane.close" {

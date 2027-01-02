@@ -3269,6 +3269,14 @@ private:
                     placement(side);
             }});
         }
+        const auto best = split->isEnabled() ? active()->bestSplit() : QString();
+        const auto fit = best.isEmpty() ? QString("No split available here.") :
+            "Preview " + best + " based on room in this pane’s docked position. " +
+                (hostAllowed ? "Nothing starts until confirmed." : "Move an existing pane only. Host launches unavailable.");
+        items.append({"split.best", "Split best fit", fit, fence.keys->shortcut("split.best"), !best.isEmpty(), true,
+                      [this, current, best] {
+            if (current() && split->isEnabled() && !best.isEmpty()) placement(best);
+        }});
         SettingsRoute route;
         if (settings)
             route = [this](QWidget *parent, const QString &key, const QString &action) { profile(parent, key, action); };
@@ -3277,7 +3285,7 @@ private:
         // Pin history destinations when opening the palette. A later desk
         // refresh must not substitute another task while Explain is visible.
         const auto *previous = previousTask();
-        auto explain = [layout, ticket, space, order, tabPanes = std::move(tabPanes), observer = readOnly, last = previous ? previous->ticket : Ticket{},
+        auto explain = [layout, ticket, space, order, best, tabPanes = std::move(tabPanes), observer = readOnly, last = previous ? previous->ticket : Ticket{},
                         inspectorPin = panel ? panel->pinnedProject() : QString{}, host = hostAllowed,
                         back = past.isEmpty() ? Ticket{} : past.last().ticket,
                         forward = future.isEmpty() ? Ticket{} : future.last().ticket]
@@ -3322,8 +3330,11 @@ private:
                     }
                 }
             }
+            // Pin the recommendation from Actions, even across a window resize.
+            const auto incoming = command.id == "split.best" ? best :
+                command.id.startsWith("split.") ? splitSide(command.id) : QString();
             explainCommand(parent, command, setting, {layout["instance"].toObject(), layout["revision"].toString(),
-                                                       target, project, observer, inspectorPin, host});
+                                                       target, project, observer, inspectorPin, host, incoming});
         };
         openPalette(dialog, fence.keys->installedKeys(), context, std::move(items), recentCommands,
                     std::move(route), std::move(explain));
@@ -3436,7 +3447,7 @@ private:
                 if (current())
                     allocate(proposal, plan);
             });
-        }, selected, *fence.keys);
+        }, selected == "best" ? best : selected, *fence.keys);
     }
 
     void reviewTransfer(const QString &id, const QString &pane, const QString &destination, const SplitPlan &plan = {})

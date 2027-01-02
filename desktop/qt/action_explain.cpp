@@ -1,5 +1,4 @@
 #include "method_scope.h"
-#include "arrange.h"
 #include "list_activation.h"
 #include "palette.h"
 
@@ -204,7 +203,9 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 "Reposition with a new review. A retired tab ID cannot be reused.", "pane.transfer"};
     if (id.startsWith("split.")) {
         const bool window = id == "split.window";
-        const auto edge = window ? QString("Float here · Check the shared dock side in Split") : "Incoming side: " + splitSide(id);
+        const auto edge = window ? QString("Float here · Check the shared dock side in Split") :
+            scope.incomingSide.isEmpty() ? QString("No split available here.") : "Incoming side: " + scope.incomingSide +
+                (id == "split.best" ? " · Best fit when Actions opened, using this window’s docked layout." : "");
         const auto anchor = "Anchor: " + pane + (scope.project.isEmpty() ? QString() : " · Project " + scope.project) + "\n" + edge;
         if (!scope.hostAllowed)
             return {anchor, {"pane.transfer"}, "transferred for both tabs after review. No new shell. Choose the source in Open here → Existing tab.",
@@ -216,7 +217,8 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
             choices << "project.open";
         return {anchor, choices,
                 "opened for a new shell, or transferred for both tabs when moving an existing pane. The source is chosen in review.",
-                launch + " Moving back needs another review; retired tabs cannot be restored.", window ? "" : "pane.split"};
+                launch + " Moving back needs another review; retired tabs cannot be restored.",
+                window || scope.incomingSide.isEmpty() ? "" : "pane.split"};
     }
     if (id == "pane.share" || id == "pane.equalize" || id == "pane.emphasize")
         return {(id == "pane.emphasize" ? pane : tab) + " · This window" + (id == "pane.share" ? " · Divider pending" : ""),
@@ -342,7 +344,7 @@ private:
                         tab["id"] == ticket.tab && preview["revision"] == ticket.revision && preview["kind"] == "split" &&
                         preview["anchor"] == ticket.pane()) {
                         example = "gentrix split-review " + ticket.tab + " " + ticket.revision + " " + ticket.pane() + " " +
-                            splitSide(id) + " --instance " + scope.instance["boot"].toString() + " " + scope.instance["keeper"].toString();
+                            scope.incomingSide + " --instance " + scope.instance["boot"].toString() + " " + scope.instance["keeper"].toString();
                         boundary = "New leaf only. No folder, program, divider size or input selected.";
                     }
                 } else example = sample["command"].toString();

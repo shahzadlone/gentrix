@@ -565,6 +565,7 @@ class Config(unittest.TestCase):
 "leader ?"="refresh"
 "alt+h"="keyboard.help"
 "alt+m"="task.switch"
+"alt+enter"="split.best"
 '''
         plan = self.config('plan', '-', data=source)
         self.assertFalse(self.path.exists())
@@ -587,6 +588,10 @@ class Config(unittest.TestCase):
         self.assertTrue(winners[False, 'alt+u']['available'])
         self.assertIn('Escape cancels', ' '.join(winners[False, 'alt+u']['warnings']))
         self.assertEqual(winners[True, 'shift+5']['action'], 'split.right')
+        fit = winners[False, 'alt+enter']
+        self.assertTrue(fit['available'])
+        self.assertEqual(fit['contexts'], ['terminal'])
+        self.assertIn('Nothing opens until confirmed', ' '.join(fit['warnings']))
         self.assertEqual(winners[True, 'z']['shadows'], 'pane.zoom')
         self.assertEqual(winners[True, 'd']['action'], 'pane.share')
         self.assertTrue(winners[True, 'd']['available'])

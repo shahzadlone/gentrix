@@ -34,6 +34,7 @@ struct ActionScope {
     bool readOnly;
     QString inspectorPin;
     bool hostAllowed;
+    QString incomingSide;
 };
 
 void explainCommand(QWidget *parent, const DeskCommand &command, bool setting, ActionScope scope);

@@ -387,7 +387,8 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target
     label("Tab " + target.tab + " · Revision " + target.revision + "\nPane " + pane)->setObjectName("splitTarget");
     auto *options = new QHBoxLayout;
     box->addLayout(options);
-    auto *fit = new QPushButton("&Best fit · " + best);
+    const auto fitKey = keys.shortcut("split.best");
+    auto *fit = new QPushButton("&Best fit · " + best + (fitKey.isEmpty() ? QString() : " · " + fitKey));
     fit->setObjectName("splitBest");
     fit->setToolTip("Choose the side with more room for two terminals. Review before opening.");
     fit->setAutoDefault(false);

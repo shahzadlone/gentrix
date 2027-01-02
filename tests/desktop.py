@@ -2284,10 +2284,17 @@ os.write(1, b'\x1b]2;done\x07complete')
             self.assertEqual((self.root / 'window-path').read_text().strip(), str(root))
 
     def test_requested_split_shares_are_private_and_follow_the_incoming_side(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+enter"="split.best"\n"leader j"="split.best"\n')
         source = self.cli('open', '--', '/bin/cat')
         before = self.status(source)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([runtime.BIN / 'gentrix-qt-test', '--split-shares', source],
-               env=dict(self.env, QT_QPA_PLATFORM='offscreen'), cwd=self.root, timeout=30, check=True)
+               env=env, cwd=self.root, timeout=30, check=True)
+        self.assertEqual(self.cli('capture', source), 'original')
         tab, = json.loads(self.cli('tabs'))['layout']['tabs']
         self.assertEqual([(b['anchor'], b['side']) for b in tab['splits']],
                          [(source, side) for side in ('left', 'above', 'right', 'below')])
