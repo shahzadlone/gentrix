@@ -51,7 +51,8 @@ public:
     enum class Scope { Terminal, Inspector, Desk };
     KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke, TabLegends legends);
     void install(const QJsonObject &keyboard);
-    void layoutChanged();
+    enum class OrderChange { None, Strip, Layout };
+    void orderChanged(OrderChange change);
     void setLauncher(bool empty, bool canCreate, bool hostAllowed);
     bool claims(const QKeyEvent &event) const;
     Result press(QWidget *widget, const QKeyEvent &event, Scope scope, bool writer = false);
@@ -82,7 +83,7 @@ private:
     };
     QHash<int, Binding> direct, leaves;
     std::optional<QHash<int, Binding>> beforeReload;
-    bool heldOrderChanged = false, leaderOrderChanged = false;
+    OrderChange heldChange = OrderChange::None, leaderChange = OrderChange::None;
     QHash<QString, QString> preferred;
     QJsonObject installed;
     QPointer<QWidget> owner;

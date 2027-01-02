@@ -4565,7 +4565,7 @@ private:
             }
             const bool changed = next != revision;
             if (changed) {
-                fence.keys->layoutChanged();
+                fence.keys->orderChanged(KeyTable::OrderChange::Layout);
                 list->settle();
                 if (receipt.operation.isEmpty()) motion->settle();
             }

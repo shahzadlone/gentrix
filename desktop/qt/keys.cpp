@@ -398,7 +398,8 @@ void KeyTable::reset()
 {
     timer.stop();
     if (quoting || !panel->isHidden()) hint->setToolTip(terminalGuide);
-    quoting = leaderOrderChanged = false;
+    quoting = false;
+    leaderChange = OrderChange::None;
     panel->hide();
     owner.clear();
     repeat.clear();
@@ -406,13 +407,13 @@ void KeyTable::reset()
     hint->setAccessibleDescription({});
 }
 
-void KeyTable::layoutChanged()
+void KeyTable::orderChanged(OrderChange change)
 {
-    // Keep listening for the final key. Cancelling the leader here would
-    // turn the intended position into ordinary input for the guest.
-    if (pending()) leaderOrderChanged = true;
+    // Keep listening for the final key; cancelling would leak it to the
+    // guest. A local reorder must never clear an earlier shared-layout fence.
+    if (pending()) leaderChange = qMax(leaderChange, change);
     if (!capOwner) return;
-    heldOrderChanged = true;
+    heldChange = qMax(heldChange, change);
     if (displayed) {
         displayed = 0;
         legends(positions, {});
@@ -423,9 +424,9 @@ void KeyTable::showModifiers(QWidget *widget, int modifiers)
 {
     if (!modifiers || widget != capOwner) {
         beforeReload.reset();
-        heldOrderChanged = false;
+        heldChange = OrderChange::None;
     }
-    const int visible = !heldOrderChanged && !beforeReload && keycaps.contains(modifiers) && !pending() ? modifiers : 0;
+    const int visible = heldChange == OrderChange::None && !beforeReload && keycaps.contains(modifiers) && !pending() ? modifiers : 0;
     capOwner = modifiers ? widget : nullptr;
     if (displayed == visible)
         return;
@@ -657,12 +658,14 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
     }
     if (!second && command.isEmpty())
         return Pass;
-    const bool staleOrder = second ? leaderOrderChanged : heldOrderChanged && widget == capOwner;
+    const auto change = second ? leaderChange : widget == capOwner ? heldChange : OrderChange::None;
     if (second)
         reset();
-    if (staleOrder && (command.startsWith("tab.") || command.startsWith("task.")) &&
+    if (change != OrderChange::None &&
+        (command.startsWith("tab.") || (change == OrderChange::Layout && command.startsWith("task."))) &&
         (command.back().isDigit() || command.endsWith(".next") || command.endsWith(".previous") || command == "tab.last")) {
-        message("Layout changed · Release and repeat the shortcut · Nothing sent");
+        message(change == OrderChange::Strip ? "Tab order changed · Release and repeat the shortcut · Nothing sent" :
+                                              "Layout changed · Release and repeat the shortcut · Nothing sent");
         return Handled;
     }
     if (command == "leader" || command == "leader.alternate" || command == "terminal.quote") {

@@ -266,7 +266,7 @@ Search by name or description across all tools or inside one group. Down moves f
 
 In **Actions and settings**, search for a position or its shortcut, **Next tab**, **Previous tab** or **Last tab in this space**. Preview the tab and its selected pane before jumping. **F1** explains that destination, not the pane you’re leaving. Positions include this window’s pinned tabs. If the position, pane or shared layout changes, choose again. **Back** returns to the original pane.
 
-If the shared layout changes while you’re holding a modifier or waiting for a leader key, repeat the position shortcut from the start. It won’t open a replacement tab or task. If a reload removes or reassigns a direct binding mid-chord, release the modifiers before using the new mapping. The interrupted shortcut sends nothing to the program.
+If the shared layout changes while you’re holding a modifier or waiting for a leader key, repeat the position shortcut from the start. It won’t open a replacement tab or task. Reordering or pinning tabs in this window also interrupts tab shortcuts when it changes their positions, but leaves shared task shortcuts alone. If a reload removes or reassigns a direct binding mid-chord, release the modifiers before using the new mapping. The interrupted shortcut sends nothing to the program.
 
 **F6** then **P**, or **Pin tab in this window** on the tab menu, moves a tab to the front. Reorder pins separately from other tabs. Unpin to restore the tab to ordinary order or park it. Pins follow tabs between spaces in this window. They don't lock a session or change other windows.
 

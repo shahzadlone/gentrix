@@ -290,6 +290,7 @@ public:
 
     QPointer<SpaceDrop> spaceDrop;
     QPointer<FocusDesk> focusDesk;
+    QPointer<KeyTable> keys;
     bool pointing() const
     {
         return (pressed && (!dragging || rect().contains(mapFromGlobal(pointer)))) ||
@@ -931,7 +932,9 @@ private:
 
     void place(QPushButton *tab, int index)
     {
-        const int first = qMin(index, row->indexOf(tab));
+        const int previous = row->indexOf(tab);
+        if (keys && previous != index) keys->orderChanged(KeyTable::OrderChange::Strip);
+        const int first = qMin(index, previous);
         row->removeWidget(tab);
         row->insertWidget(index, tab, even && !vertical ? 1 : 0);
         refreshPositions(first);
@@ -1179,6 +1182,7 @@ std::unique_ptr<Desk> buildDesk(const QStringList &panes, bool readOnly, const Q
             [tabs] { return tabs->pointing(); },
             [tabs](TabButton *tab) { tabs->revised(tab); }
         }, directory, start);
+        tabs->keys = desk->fence.keys;
     } else {
         auto *warning = new QLabel;
         warning->setTextFormat(Qt::PlainText);
