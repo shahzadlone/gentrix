@@ -358,6 +358,30 @@ fn with_matches<T>(
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+enum ProjectFilter {
+    #[serde(rename = "unbound")]
+    Unbound,
+    #[serde(untagged)]
+    Bound(ProjectId),
+}
+
+impl ProjectFilter {
+    fn parse(value: &str) -> io::Result<Self> {
+        match value {
+            "unbound" => Ok(Self::Unbound),
+            _ => Ok(Self::Bound(value.parse().map_err(io::Error::other)?)),
+        }
+    }
+
+    fn matches(self, project: Option<ProjectId>) -> bool {
+        match self {
+            Self::Unbound => project.is_none(),
+            Self::Bound(id) => project == Some(id),
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct ProcessMatch {
     #[serde(skip)]
@@ -373,9 +397,11 @@ struct ProcessMatch {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ProcessSearch {
+struct ProcessSearch<'a> {
     instance: Instance,
     revision: Revision,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    projects: Option<&'a [ProjectFilter]>,
     space: Option<SpaceId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tab: Option<TabId>,
@@ -434,12 +460,13 @@ pub(super) fn processes(client: &mut Client, args: &[String]) -> io::Result<()> 
     if let Err(reason) = scope.validate(&layout) {
         return print_outcome(Outcome::Refused(reason));
     }
-    let tasks: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b.task)).collect();
+    let tasks: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b)).collect();
     let query = query.trim().to_lowercase();
     let pid = query.parse::<u32>().ok();
     let mut report = ProcessSearch {
         instance: layout.instance,
         revision: layout.revision,
+        projects: scope.projects.as_deref(),
         space: scope.space,
         tab: scope.tab,
         state: scope.state,
@@ -452,7 +479,7 @@ pub(super) fn processes(client: &mut Client, args: &[String]) -> io::Result<()> 
         results: Vec::new(),
     };
     let deadline = Instant::now() + Duration::from_secs(3);
-    for (tab, place, state) in scope.tabs(&layout) {
+    for (tab, place, state) in scope.tabs(&layout, &tasks) {
         if state == content::State::Ended {
             if scope.tab.is_some() {
                 return print_outcome(Outcome::Refused(Refusal::Stale));
@@ -467,7 +494,7 @@ pub(super) fn processes(client: &mut Client, args: &[String]) -> io::Result<()> 
                 report.limited = true;
                 break;
             }
-            let task = *tasks.get(&target.run).ok_or_else(invalid)?;
+            let task = tasks.get(&target.run).ok_or_else(invalid)?.task;
             let mut tree = match client.request(Action::Processes { target })? {
                 Outcome::Processes(tree) => tree,
                 Outcome::Refused(Refusal::Offline | Refusal::Unknown) => {

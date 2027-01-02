@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSet>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -49,6 +50,8 @@ public:
         setText(3, !pin.isEmpty() ? "Linked prompt" : !field.isEmpty() ? "Last " + field : anchor.start.y() < 0 ? QString("History %1").arg(anchor.start.y()) :
             QString(hit["alternate"].toBool() ? "Alternate %1" : "Screen %1").arg(anchor.start.y() + 1));
         setText(4, ticket.task.left(10));
+        setText(5, scanProject(record));
+        setToolTip(5, text(5));
     }
 
     QVariant data(int column, int role) const override
@@ -61,6 +64,7 @@ public:
             .arg(treeWidget()->topLevelItemCount()) + text(1) + " · " + text(2) + " · " + text(3);
         if (pin.isEmpty()) description += " · Frame " + anchor.frame;
         description += " · Space " + ticket.space + " · Tab " + ticket.tab + " · task:" + ticket.task + " · Pane " + ticket.pane();
+        description += " · Project: " + text(5);
         if (!active) description += " · Read only";
         return description;
     }
@@ -143,7 +147,7 @@ void readPrivateMatch(QDialog *parent, const Match &hit, const QString &literal,
 class OutputSearch final : public QDialog {
 public:
     OutputSearch(QWidget *parent, const QJsonObject &snapshot, const SearchFilter &scope,
-                 const QJsonObject &keys, std::function<void(Ticket)> jump) : QDialog(parent)
+                 const QJsonObject &keys, std::function<void(Ticket)> jump) : QDialog(parent), projects(scope.projects)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -156,7 +160,7 @@ public:
         revision = layout["revision"].toString();
         for (const auto &v : snapshot["results"].toArray()) {
             const auto entry = v.toObject();
-            tasks.insert(entry["task"].toString(), entry);
+            if (SearchFilter::includesProject(projects, entry)) tasks.insert(entry["task"].toString(), entry);
         }
         for (const auto &v : layout["tabs"].toArray()) {
             const auto tab = v.toObject();
@@ -172,6 +176,16 @@ public:
         source->addItem("Linked Gents prompts", "prompt");
         privacy->setWordWrap(true);
         box->addWidget(privacy);
+        auto *projectBar = new QHBoxLayout;
+        auto *bindings = new QLineEdit(projects.isEmpty() ? QStringLiteral("All projects") : projects.join(", "));
+        bindings->setObjectName("outputProjects");
+        bindings->setAccessibleName("Projects to scan, change in Search");
+        bindings->setReadOnly(true);
+        bindings->setCursorPosition(0);
+        projectBar->addWidget(new QLabel(projects.isEmpty() ? QStringLiteral("Projects:") : QString("Projects (%1):").arg(projects.size())));
+        projectBar->addWidget(bindings, 1);
+        projectBar->addWidget(new QLabel("Change in Search"));
+        box->addLayout(projectBar);
         auto *scopeBar = new QHBoxLayout;
         space->setObjectName("outputSpace");
         space->setAccessibleName("Space to scan");
@@ -197,7 +211,7 @@ public:
         tabFilter->setObjectName("outputTab");
         box->addWidget(tabFilter);
         tabFilter->pin = scope.tab;
-        tabFilter->load(snapshot);
+        tabFilter->load(snapshot, projects);
         tabFilter->list(scope.space, scope.state);
         space->setEnabled(tabFilter->currentIndex() == 0);
         state->setEnabled(tabFilter->currentIndex() == 0);
@@ -217,7 +231,7 @@ public:
         rows->setObjectName("outputMatches");
         rows->setAccessibleName("Terminal matches without text");
         rows->setRootIsDecorated(false);
-        rows->setHeaderLabels({"Purpose", "Space", "State", "First row", "Task"});
+        rows->setHeaderLabels({"Purpose", "Space", "State", "First row", "Task", "Project"});
         rows->header()->setSectionResizeMode(QHeaderView::Stretch);
         rows->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
         box->addWidget(rows, 1);
@@ -308,7 +322,7 @@ private:
             return;
         }
         details->setText("task:" + m->ticket.task + (prompts() ? QString(" · Linked request") : " · Frame " + m->anchor.frame) +
-            "\nPane: " + m->ticket.pane() + (lost ? QString(" · Owner unavailable. Read only. Nothing restarted.") :
+            " · Project: " + m->text(5) + "\nPane: " + m->ticket.pane() + (lost ? QString(" · Owner unavailable. Read only. Nothing restarted.") :
                 !m->active ? QString(" · Read only. No recovery or restart.") : prompts() ?
                 QString(" · Jump focuses the terminal, not the conversation.") : QString(" · Jump opens the current task, not the old frame.")));
     }
@@ -362,40 +376,54 @@ private:
         status->setText(prompts() ? "Checking linked prompts…" : kind.isEmpty() ? "Checking the selected screens…" : "Checking marked " + kind + "…");
         QStringList args = prompts() ? QStringList{"gents", "search-linked"} : QStringList{"search-output"};
         args << "--layout" << revision;
-        if (space->currentIndex())
-            args << "--space" << space->currentData().toString();
-        if (state->currentIndex())
-            args << "--state" << state->currentText().toLower();
-        const auto tab = tabFilter->currentData().toString();
+        const auto here = space->currentData().toString();
+        const auto filter = state->currentIndex() ? state->currentText().toLower() : QString();
+        const auto tab = tabFilter->pin.id;
+        if (!projects.isEmpty()) args << "--projects" << projects.join(',');
+        if (!here.isEmpty()) args << "--space" << here;
+        if (!filter.isEmpty()) args << "--state" << filter;
         if (!tab.isEmpty()) args << "--tab" << tab;
         if (!prompts() && !kind.isEmpty()) args << "--" + kind;
         else if (kind.isEmpty() && recent->isChecked()) args << "--recent" << "64";
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
-        fetch(pending, args, [this, kind, tab](const QJsonObject &data) {
+        fetch(pending, args, [this, kind, here, filter, tab](const QJsonObject &data) {
             if (!isVisible()) return;
             pending->deleteLater();
             pending = nullptr;
             scan->setEnabled(!query->text().isEmpty());
             if (data["instance"] != instance || data["revision"] != revision || !data["results"].isArray() ||
                 (kind == "command") != data.contains("missingCommands") || (kind == "output") != data.contains("missingOutputs") ||
-                prompts() != data.contains("unlinked") || data["tab"].toString() != tab) {
+                prompts() != data.contains("unlinked") || (tab.isEmpty() ? data.contains("tab") : data["tab"] != tab) ||
+                (projects.isEmpty() ? data.contains("projects") : data["projects"] != QJsonArray::fromStringList(projects))) {
                 reportScan(data["refused"] == "stale" ? "Layout changed. Reopen Search before scanning again." :
                     prompts() ? gentsRepair(data["refused"].toString()) :
                     !kind.isEmpty() && data["refused"] == "unsupported" ? "This keeper does not support marked ranges." :
                     "Scan unavailable. No verified results.");
                 return;
             }
+            const auto stateOf = [](const QJsonObject &entry) {
+                return entry["ended"].toBool() ? "ended" : entry["parked"].toBool() ? "parked" : "open";
+            };
+            QSet<QString> eligible;
+            for (auto it = tasks.cbegin(); it != tasks.cend(); ++it) {
+                const auto &entry = it.value();
+                if ((here.isEmpty() || entry["space"] == here) && (tab.isEmpty() || entry["tab"] == tab) &&
+                    (filter.isEmpty() || filter == stateOf(entry))) eligible.insert(it.key());
+            }
+            const auto results = data["results"].toArray();
+            const int scanned = data["scanned"].toInt(-1);
+            if (data["eligible"].toInt(-1) != eligible.size() || scanned < results.size() || scanned > eligible.size()) {
+                reportScan("The original tasks could not be verified. Reopen Search.");
+                return;
+            }
             const auto startKey = kind + "Start", endKey = kind + "End";
-            for (const auto &value : data["results"].toArray()) {
+            for (const auto &value : results) {
                 const auto hit = value.toObject();
-                const auto entry = tasks.value(hit["task"].toString());
-                const auto expectedState = entry["ended"].toBool() ? "ended" : entry["parked"].toBool() ? "parked" : "open";
+                const auto task = hit["task"].toString();
+                const auto entry = tasks.value(task);
                 const auto start = hit[startKey].toInt(-1), end = hit[endKey].toInt(-1);
-                if (entry.isEmpty() || hit["state"] != expectedState ||
+                if (!eligible.remove(task) || hit["state"] != stateOf(entry) ||
                     (prompts() ? hit["pin"].toObject().isEmpty() : hit.contains("pin") || hit["frame"].toString().isEmpty()) ||
-                    (space->currentIndex() && hit["space"] != space->currentData().toString()) ||
-                    (!tab.isEmpty() && hit["tab"] != tab) ||
-                    (state->currentIndex() && hit["state"] != state->currentText().toLower()) ||
                     (kind.isEmpty() ? !hit["start"].isObject() || !hit["end"].isObject() : start < 0 || end != qint64(start) + query->text().size()) ||
                     hit["target"] != entry["target"] || hit["space"] != entry["space"] ||
                     hit["tab"] != entry["tab"] || hit["tabRevision"] != revisions.value(hit["tab"].toString())) {
@@ -431,6 +459,7 @@ private:
         }, input);
     }
 
+    const QStringList projects;
     QJsonObject instance;
     QString revision;
     QHash<QString, QJsonObject> tasks;

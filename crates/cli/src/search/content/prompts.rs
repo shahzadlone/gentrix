@@ -40,9 +40,11 @@ struct Match {
 }
 
 #[derive(Serialize)]
-struct Results {
+struct Results<'a> {
     instance: Instance,
     revision: Revision,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    projects: Option<&'a [ProjectFilter]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tab: Option<TabId>,
     eligible: usize,
@@ -99,6 +101,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
     let mut report = Results {
         instance: layout.instance,
         revision: layout.revision,
+        projects: scope.projects.as_deref(),
         tab: scope.tab,
         eligible: 0,
         unlinked: 0,
@@ -118,6 +121,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
             || scope.tab.is_some_and(|id| id != placement.tab)
             || state.is_some_and(|s| s != placement.state)
             || scope.space.is_some_and(|s| s != placement.space)
+            || !scope.includes(placement.project)
         {
             return Ok(());
         }

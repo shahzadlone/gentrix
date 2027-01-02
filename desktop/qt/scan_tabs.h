@@ -9,6 +9,12 @@
 #include <QSignalBlocker>
 #include <utility>
 
+inline QString scanProject(const QJsonObject &entry)
+{
+    const auto binding = entry["project"];
+    return binding.isNull() ? QStringLiteral("unbound") : binding.toString();
+}
+
 // A private read is scoped by tab ID, never by the row, purpose or text
 // query. A refresh can invalidate a pin but cannot silently widen it.
 class ScanTabs final : public QComboBox {
@@ -53,24 +59,38 @@ public:
 
     SearchFilter::TabScope pin;
 
-    void load(const QJsonObject &snapshot)
+    void load(const QJsonObject &snapshot, const QStringList &projects)
     {
         reset();
-        QHash<QString, QString> names;
+        struct Members { QString purpose, project; qsizetype count = 0; };
+        QHash<QString, Members> members;
         for (const auto &v : snapshot["results"].toArray()) {
             const auto entry = v.toObject();
-            const auto id = entry["tab"].toString();
-            if (!names.contains(id)) names.insert(id, visibleMessage(entry["purpose"].toString("Terminal")));
+            if (!SearchFilter::includesProject(projects, entry)) continue;
+            auto &group = members[entry["tab"].toString()];
+            if (++group.count == 1) {
+                group.purpose = visibleMessage(entry["purpose"].toString("Terminal"));
+                group.project = scanProject(entry);
+            } else if (group.project != scanProject(entry)) {
+                group.project.clear();
+            }
         }
         const auto layout = snapshot["layout"].toObject();
         const auto home = layout["space"].toString();
         for (const auto &v : layout["tabs"].toArray()) {
             const auto tab = v.toObject();
             const auto id = tab["id"].toString();
-            const int n = 1 + tab["splits"].toArray().size();
+            const auto n = 1 + tab["splits"].toArray().size();
+            // A pin covers every pane. Only the purpose comes from the first
+            // row; all members must establish the same project or unbound.
+            const auto group = members.constFind(id);
+            const bool known = group != members.cend() && group->count == n && !group->project.isEmpty();
+            if (!known && !projects.isEmpty()) continue;
             const QString mode = tab.contains("end") ? "Ended" : tab["hold"].isObject() ? "Parked" : "Open";
-            choices.append({{id, tab["space"].toString(home), tab["revision"].toString()}, mode,
-                            "Tab " + id + " · " + mode + " · " + QString::number(n) + (n == 1 ? " pane · " : " panes · ") + names.value(id)});
+            auto label = "Tab " + id + " · " + mode + " · " + QString::number(n) + (n == 1 ? " pane · " : " panes · ");
+            if (group != members.cend()) label += group->purpose + " · ";
+            label += known ? "Project: " + group->project : QStringLiteral("Project unavailable");
+            choices.append({{id, tab["space"].toString(home), tab["revision"].toString()}, mode, std::move(label)});
         }
     }
 

@@ -7,6 +7,7 @@ pub(crate) mod prompts;
 
 #[derive(Default)]
 pub(super) struct Scope {
+    pub(super) projects: Option<Vec<ProjectFilter>>,
     pub(super) space: Option<SpaceId>,
     pub(super) tab: Option<TabId>,
     pub(super) state: Option<State>,
@@ -51,6 +52,17 @@ impl Scope {
                 return Err(invalid());
             };
             match flag.as_str() {
+                "--projects" if scope.projects.is_none() => {
+                    let mut projects = Vec::new();
+                    for entry in value.split(',') {
+                        let project = ProjectFilter::parse(entry)?;
+                        if projects.len() == 256 || projects.contains(&project) {
+                            return Err(invalid());
+                        }
+                        projects.push(project);
+                    }
+                    scope.projects = Some(projects);
+                }
                 "--space" if scope.space.is_none() => {
                     scope.space = Some(value.parse().map_err(io::Error::other)?)
                 }
@@ -98,7 +110,10 @@ impl Scope {
         // An exact tab is a placement guard. Don't report an empty search
         // if it was removed, moved out of scope, parked or ended.
         if let Some(id) = self.tab
-            && self.tabs(layout).next().is_none()
+            && self
+                .matching_tabs(layout, |run| layout.tasks.iter().find(|b| b.run == run))
+                .next()
+                .is_none()
         {
             return Err(if layout.tabs.iter().any(|tab| tab.id == id) {
                 Refusal::Stale
@@ -109,9 +124,24 @@ impl Scope {
         Ok(())
     }
 
+    fn includes(&self, project: Option<ProjectId>) -> bool {
+        self.projects
+            .as_ref()
+            .is_none_or(|filters| filters.iter().any(|filter| filter.matches(project)))
+    }
+
     pub(super) fn tabs<'a>(
         &self,
         layout: &'a Layout,
+        bindings: &HashMap<RunId, &'a Binding>,
+    ) -> impl Iterator<Item = (&'a Tab, SpaceId, State)> {
+        self.matching_tabs(layout, move |run| bindings.get(&run).copied())
+    }
+
+    fn matching_tabs<'a>(
+        &self,
+        layout: &'a Layout,
+        binding: impl Fn(RunId) -> Option<&'a Binding>,
     ) -> impl Iterator<Item = (&'a Tab, SpaceId, State)> {
         layout.tabs.iter().filter_map(move |tab| {
             if self.tab.is_some_and(|id| id != tab.id) {
@@ -126,6 +156,16 @@ impl Scope {
                 State::Open
             };
             if self.space.is_some_and(|s| space != s) || self.state.is_some_and(|s| state != s) {
+                return None;
+            }
+            // Split and transfer require the same project throughout a tab.
+            // Check every member before admitting the tab to a private scan;
+            // a missing binding is not evidence of an unbound launch.
+            if self.projects.is_some()
+                && !tab
+                    .targets()
+                    .all(|target| binding(target.run).is_some_and(|b| self.includes(b.project)))
+            {
                 return None;
             }
             Some((tab, space, state))
@@ -192,9 +232,11 @@ enum Coverage {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Report {
+struct Report<'a> {
     instance: Instance,
     revision: Revision,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    projects: Option<&'a [ProjectFilter]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tab: Option<TabId>,
     eligible: usize,
@@ -288,10 +330,11 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
         }
         Some(view)
     };
-    let tasks: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b.task)).collect();
+    let tasks: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b)).collect();
     let mut report = Report {
         instance: layout.instance,
         revision: layout.revision,
+        projects: scope.projects.as_deref(),
         tab: scope.tab,
         eligible: 0,
         scanned: 0,
@@ -317,7 +360,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
         .marked
         .map(|kind| (kind, query.encode_utf16().count()));
     let deadline = Instant::now() + Duration::from_secs(3);
-    for (tab, space, state) in scope.tabs(&layout) {
+    for (tab, space, state) in scope.tabs(&layout, &tasks) {
         for target in tab.targets() {
             report.eligible += 1;
             if report.eligible > 64 || Instant::now() >= deadline {
@@ -417,7 +460,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
             report.scanned += 1;
             if let Some((frame, position)) = observed {
                 report.results.push(Hit {
-                    task: *tasks.get(&target.run).ok_or_else(invalid)?,
+                    task: tasks.get(&target.run).ok_or_else(invalid)?.task,
                     target,
                     space,
                     tab: tab.id,

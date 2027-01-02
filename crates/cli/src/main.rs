@@ -176,7 +176,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix address --explain --stdin [--instance BOOT KEEPER]  (same selector on stdin, no trailing newline)\n\
   gentrix jobs PANE [--resources | --foreground] [--target JSON]\n\
   gentrix jobs task:ID --folders|--scratch --target JSON\n\
-  gentrix search-folders [--scratch] [--stdin] [--space ID] [--tab ID] [--state open|parked|ended] [--layout REV] [--instance BOOT KEEPER]  (private paths; --stdin filters by literal case-sensitive substring)\n\
+  gentrix search-folders [--scratch] [--stdin] [--space ID] [--tab ID] [--state open|parked|ended] [--projects LIST] [--layout REV] [--instance BOOT KEEPER]  (private paths; --stdin filters by literal case-sensitive substring)\n\
   gentrix resources [--instance BOOT KEEPER]  (compare local task samples without attaching)\n\
   gentrix memory [PANE [--target JSON]] [--instance BOOT KEEPER]  (host and keeper or task leader pressure)\n\
   gentrix pressure [PANE [--target JSON]] [--instance BOOT KEEPER]  (shared sustained memory warnings)\n\
@@ -188,12 +188,13 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix search [QUERY] [--instance BOOT KEEPER]\n\
       search and browse: words, label:TEXT (exact purpose), name:TEXT (names and paths), or an ID prefix:\n\
       task:PREFIX | pane:PREFIX | run:PREFIX | tab:PREFIX | space:PREFIX | project:PREFIX\n\
-  gentrix processes [QUERY] [--space ID] [--tab ID] [--state open|parked] [--layout REV] [--instance BOOT KEEPER]\n\
+      --projects LIST on private scans: 1..256 distinct full project IDs or unbound, separated by commas\n\
+  gentrix processes [QUERY] [--space ID] [--tab ID] [--state open|parked] [--projects LIST] [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix evidence task:ID [--target JSON] [--cells]\n\
-  gentrix search-blocked SPACE [--layout REV] [--instance BOOT KEEPER]\n\
-  gentrix search-blocked --open [--project ID|unbound] [--space SPACE] [--layout REV] [--instance BOOT KEEPER]\n\
-  gentrix search-branches [--branch TEXT] [--space ID] [--tab ID] [--state open|parked|ended] [--layout REV] [--instance BOOT KEEPER]\n\
-  gentrix search-output [--space ID] [--tab ID] [--state open|parked|ended] [--recent 1..64|--command|--output] [--layout REV] [--instance BOOT KEEPER]\n\
+  gentrix search-blocked SPACE [--projects LIST] [--layout REV] [--instance BOOT KEEPER]\n\
+  gentrix search-blocked --open [--project ID|unbound | --projects LIST] [--space SPACE] [--layout REV] [--instance BOOT KEEPER]\n\
+  gentrix search-branches [--branch TEXT] [--space ID] [--tab ID] [--state open|parked|ended] [--projects LIST] [--layout REV] [--instance BOOT KEEPER]\n\
+  gentrix search-output [--space ID] [--tab ID] [--state open|parked|ended] [--recent 1..64|--command|--output] [--projects LIST] [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix command-at PANE FRAME --target JSON --instance BOOT KEEPER  (one private marked command)\n\
   gentrix output-at PANE FRAME --target JSON --instance BOOT KEEPER  (one private marked output)\n\
       literal case-sensitive text on stdin, no newline; returns positions without text\n\
@@ -219,7 +220,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents session-links --instance BOOT KEEPER  (scope on stdin; saved task references only, no Gents read)\n\
   gentrix gents linked-sessions --layout REV --instance BOOT KEEPER  (group current task references locally, no Gents read)\n\
   gentrix gents link-check task:ID --target JSON --instance BOOT KEEPER  (ask Gents for that request’s status only)\n\
-  gentrix gents search-linked [--space ID] [--tab ID] [--state open|parked|ended] [--layout REV] --instance BOOT KEEPER  (literal on stdin; reads private linked prompts)\n\
+  gentrix gents search-linked [--space ID] [--tab ID] [--state open|parked|ended] [--projects LIST] [--layout REV] --instance BOOT KEEPER  (literal on stdin; reads private linked prompts)\n\
   gentrix gents linked-prompt task:ID --target JSON --instance BOOT KEEPER  (pin on stdin; one verified private prompt)\n\
   gentrix gents requests SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (physical request metadata only)\n\
   gentrix gents updates SCOPE_JSON [--limit 1..64] [--instance BOOT KEEPER]  (include document and completion evidence)\n\

@@ -359,6 +359,9 @@ class Gents(runtime.LocalDesk):
         owner = json.loads(self.cli('tabs'))['layout']['instance']
         guard = ['--instance', owner['boot'], owner['keeper']]
         group = self.cli('space-new', 'Overflow')
+        root = self.root / 'last project'
+        root.mkdir()
+        project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
         for i in range(9):
             self.query('utils', 'debug', 'request', 'submit', '--content', 'match-' + ('x' * 32768 if not i else str(i)),
                        '--no-wait', '--session-id', 'bulk')
@@ -367,7 +370,7 @@ class Gents(runtime.LocalDesk):
         entries = json.loads(self.cli('gents', 'queue', json.dumps(scope)))['entries']
         self.assertEqual(len(entries), 9)
         for i, item in enumerate(entries):
-            pane = self.cli('open', *(['--space', group] if i == 8 else []), '--', '/bin/cat')
+            pane = self.cli('project-open', project, group) if i == 8 else self.cli('open', '--', '/bin/cat')
             location = json.loads(self.cli('address', pane))
             key = dict(scope=scope, requestId=item['requestId'], createdAt=item['createdAt'], documentId=item['documentId'])
             plan = json.loads(self.cli('gents', 'link-review', 'task:' + location['task'], '--target',
@@ -388,6 +391,15 @@ class Gents(runtime.LocalDesk):
         last = scan('--tab', location['tab'])
         self.assertEqual((last['tab'], last['documents'], last['eligible'], last['limited']), (location['tab'], 1, 1, False))
         self.assertEqual(last['results'], narrowed['results'])
+        # The eight earlier links (including oversized input) cannot consume the selected project's read budget.
+        projects = ['f' * 32, project]
+        scoped = scan('--projects', ','.join(projects))
+        self.assertEqual(scoped['projects'], projects)
+        self.assertEqual((scoped['eligible'], scoped['documents'], scoped['scanned'], scoped['unavailable'],
+                          scoped['limited'], scoped['issues']), (1, 1, 1, 0, False, []))
+        self.assertEqual(scoped['results'], last['results'])
+        absent = scan('--projects', projects[0])
+        self.assertEqual((absent['eligible'], absent['documents'], absent['results']), (0, 0, []))
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1', 'needs a live user systemd manager')
     def test_linked_prompt_survives_owner_loss_after_opening_search(self):

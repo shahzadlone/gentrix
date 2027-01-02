@@ -72,6 +72,13 @@ struct SearchFilter {
     std::optional<Position> position;
     struct TabScope { QString id, space, revision; } tab;
     QString switchProject; // Temporary Switch task scope, never a regular Search visit.
+    QStringList projects; // Ordered IDs carried by this visit, never names or paths.
+    static bool includesProject(const QStringList &ids, const QJsonObject &record)
+    {
+        if (ids.isEmpty()) return true;
+        const auto project = record["project"];
+        return record["task"].isString() && (project.isNull() || project.isString()) && ids.contains(project.toString("unbound"));
+    }
 };
 
 // Read-only sample. No lookup, process scan, jump or clipboard actions.

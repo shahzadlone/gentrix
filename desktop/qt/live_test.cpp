@@ -25144,6 +25144,180 @@ private slots:
         QTRY_VERIFY(QFile::exists("proof"));
     }
 
+    void projectScope()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1250, 780);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(search->isEnabled() && desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "scope");
+        QTRY_VERIFY(origin->toPlainText().contains("scope"));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        search->click();
+        auto *dialog = modal();
+        auto *query = dialog->findChild<QLineEdit *>("searchQuery");
+        auto *rows = dialog->findChild<QTreeWidget *>("searchResults");
+        auto *choose = dialog->findChild<QPushButton *>("searchProjects");
+        auto *jump = dialog->findChild<QPushButton *>("searchJump");
+        auto *preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+        auto *kind = dialog->findChild<QComboBox *>("searchKind");
+        auto *sample = dialog->findChild<QPushButton *>("searchSample");
+        auto *tabs = dialog->findChild<QComboBox *>("searchSampleTab");
+        auto *coverage = dialog->findChild<QLabel *>("sampleCoverage");
+        auto *output = dialog->findChild<QPushButton *>("searchOutput");
+        const auto visible = [&] {
+            int count = 0;
+            for (int i = 0; i < rows->topLevelItemCount(); ++i) count += !rows->topLevelItem(i)->isHidden();
+            return count;
+        };
+        QTRY_VERIFY(choose && choose->isEnabled());
+        query->setText("Twin");
+        query->setSelection(1, 2);
+        QCOMPARE(visible(), 3);
+        const auto toggle = [modal](const QString &id) {
+            auto *filter = modal()->findChild<QLineEdit *>("scopeFilter");
+            auto *choices = modal()->findChild<QTreeWidget *>("scopeProjects");
+            filter->setFocus();
+            filter->setText(id);
+            QTest::keyClick(filter, Qt::Key_Down);
+            QTRY_VERIFY(choices->hasFocus() && choices->currentItem());
+            QCOMPARE(choices->currentItem()->text(3), id);
+            const auto before = choices->currentItem()->checkState(0);
+            QTest::keyClick(choices, Qt::Key_Space);
+            QVERIFY(choices->currentItem()->checkState(0) != before);
+        };
+        choose->click();
+        QVERIFY(modal() && modal()->objectName() == "searchProjectScope");
+        auto *apply = modal()->findChild<QPushButton *>("scopeApply");
+        QVERIFY(!apply->isEnabled());
+        toggle(panes[4]);
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        QCOMPARE(visible(), 3);
+        QTest::keyClick(choose, Qt::Key_Space);
+        apply = modal()->findChild<QPushButton *>("scopeApply");
+        toggle(panes[2]);
+        toggle(panes[3]);
+        QVERIFY(modal()->findChild<QLabel *>("scopeStatus")->text().contains("1 checked outside"));
+        auto *filter = modal()->findChild<QLineEdit *>("scopeFilter");
+        QTest::mousePress(apply, Qt::LeftButton);
+        filter->clear();
+        QTest::mouseRelease(apply, Qt::LeftButton);
+        QVERIFY(modal() != dialog && apply->isEnabled());
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".scope.png", "PNG"));
+        QTest::keyClick(apply, Qt::Key_Space);
+        QTRY_COMPARE(modal(), dialog);
+        QCOMPARE(query->text(), "Twin");
+        QCOMPARE(query->selectedText(), "wi");
+        QCOMPARE(visible(), 2);
+        query->clear();
+        QCOMPARE(visible(), 2);
+        QTest::keyClick(query, Qt::Key_F5);
+        QTRY_VERIFY(choose->isEnabled() && visible() == 2);
+        QVERIFY(choose->accessibleDescription().contains(panes[2]) && choose->accessibleDescription().contains(panes[3]));
+        QVERIFY(!choose->accessibleDescription().contains(panes[4]));
+        output->click();
+        auto *scan = modal();
+        QVERIFY(scan && scan->objectName() == "outputSearch");
+        auto *projectIds = scan->findChild<QLineEdit *>("outputProjects");
+        QVERIFY(projectIds && projectIds->isReadOnly() && projectIds->text().contains(panes[2]) && !projectIds->text().contains(panes[4]));
+        QCOMPARE(scan->findChild<QComboBox *>("outputTab")->count(), 3);
+        scan->findChild<QLineEdit *>("outputQuery")->setText("union-needle");
+        scan->findChild<QPushButton *>("outputScan")->click();
+        auto *hits = scan->findChild<QTreeWidget *>("outputMatches");
+        QTRY_VERIFY2(hits->topLevelItemCount() == 2, qPrintable(scan->findChild<QLabel *>("outputCoverage")->text()));
+        for (int i = 0; i < 2; ++i) QVERIFY(!hits->topLevelItem(i)->text(5).contains(panes[4].left(10)));
+        if (!capture.isEmpty()) QVERIFY(scan->grab().save(capture + ".scope-output.png", "PNG"));
+        QTest::keyClick(scan, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        for (const auto &mode : QStringList{"Processes", "Branches", "Folders"}) {
+            kind->setCurrentText(mode);
+            QCOMPARE(tabs->count(), 3);
+            QVERIFY(sample->isEnabled());
+            sample->click();
+            QTRY_VERIFY2(sample->isEnabled() && visible() == 2, qPrintable(coverage->text()));
+        }
+        tabs->setCurrentIndex(1);
+        sample->click();
+        QVERIFY(holdClient(qApp, "search-folders"));
+        choose->click();
+        toggle(panes[2]);
+        toggle(panes[3]);
+        toggle("unbound");
+        modal()->findChild<QPushButton *>("scopeApply")->click();
+        QTRY_COMPARE(modal(), dialog);
+        QTRY_VERIFY(!holdClient(qApp, "search-folders"));
+        QCOMPARE(tabs->currentIndex(), -1);
+        QVERIFY(!sample->isEnabled() && !jump->isEnabled() && !visible());
+        tabs->setCurrentIndex(0);
+        sample->click();
+        QTRY_VERIFY2(sample->isEnabled() && visible() == 1, qPrintable(coverage->text()));
+        kind->setCurrentText("Space or blocked elsewhere");
+        sample->click();
+        QTRY_VERIFY2(sample->isEnabled() && visible() == 1 && jump->isEnabled(), qPrintable(coverage->text()));
+        QVERIFY(preview->toPlainText().contains(panes[1]));
+        kind->setCurrentText("All destinations");
+        dialog->findChild<QComboBox *>("searchSpace")->setCurrentIndex(0);
+        const auto address = "task:" + panes[6];
+        query->setText(address);
+        auto *reveal = dialog->findChild<QPushButton *>("searchRevealTask");
+        QVERIFY(reveal && reveal->isVisible() && !jump->isEnabled() && !visible());
+        QTest::mousePress(reveal, Qt::LeftButton);
+        query->clear();
+        query->setText(address);
+        QTest::mouseRelease(reveal, Qt::LeftButton);
+        QCOMPARE(modal(), dialog);
+        for (bool follow : {false, true}) {
+            reveal->click();
+            auto *outside = modal();
+            QVERIFY(outside && outside != dialog);
+            auto *go = outside->findChild<QPushButton *>("searchJump");
+            QTRY_VERIFY(go && go->isEnabled());
+            QVERIFY(outside->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[5]));
+            QVERIFY(outside->findChild<QLabel *>("searchGuide")->text().contains("Outside checked projects"));
+            if (follow) go->click();
+            else {
+                if (!capture.isEmpty()) QVERIFY(outside->grab().save(capture + ".scope-reveal.png", "PNG"));
+                QTest::keyClick(outside, Qt::Key_Escape);
+                QTRY_COMPARE(modal(), dialog);
+                QVERIFY(query->text() == address && reveal->isVisible() && !visible());
+            }
+        }
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[5]) && back->isEnabled());
+        auto *reader = desk->findChild<QWidget *>(panes[5])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(reader->hasFocus() && !reader->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(reader, "wrong");
+        search->click();
+        dialog = modal();
+        query = dialog->findChild<QLineEdit *>("searchQuery");
+        choose = dialog->findChild<QPushButton *>("searchProjects");
+        QTRY_VERIFY(choose->isEnabled() && choose->text().contains("No project"));
+        QCOMPARE(query->text(), address);
+        choose->click();
+        modal()->findChild<QPushButton *>("scopeAll")->click();
+        QTRY_VERIFY(dialog->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains("Press Down") || dialog->findChild<QPushButton *>("searchJump")->isEnabled());
+        QTest::keyClick(query, Qt::Key_Down);
+        QTRY_VERIFY(dialog->findChild<QPushButton *>("searchJump")->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-draft");
+        QTRY_VERIFY(origin->toPlainText().contains("scope-draft"));
+    }
+
     void switchScope()
     {
         auto desk = makeDesk({}, false);
@@ -44629,6 +44803,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "historySwipes"});
     if (test.panes.size() == 2 && test.panes.first() == "--search-place")
         return QTest::qExec(&test, QStringList{app.applicationName(), "searchReturnPlace"});
+    if (test.panes.size() == 7 && test.panes.first() == "--search-projects")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "projectScope"});
     if (test.panes.size() == 8 && test.panes.first() == "--switch-scope")
         return QTest::qExec(&test, QStringList{app.applicationName(), "switchScope"});
     if (test.panes.size() > 5 && test.panes.first() == "--refresh-search")

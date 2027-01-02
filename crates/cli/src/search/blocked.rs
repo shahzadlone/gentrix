@@ -19,23 +19,17 @@ struct Claim {
     evicted: bool,
 }
 
-#[derive(Clone, Copy, Serialize)]
-enum Project {
-    #[serde(rename = "unbound")]
-    Unbound,
-    #[serde(untagged)]
-    Bound(ProjectId),
-}
-
 #[derive(Serialize)]
-struct Coverage {
+struct Coverage<'a> {
     instance: Instance,
     revision: Revision,
     space: Option<SpaceId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     state: Option<content::State>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    project: Option<Project>,
+    project: Option<ProjectFilter>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    projects: Option<&'a [ProjectFilter]>,
     eligible: usize,
     scanned: usize,
     evicted: usize,
@@ -54,17 +48,15 @@ pub(crate) fn blocked(client: &mut Client, selector: &str, args: &[String]) -> i
     };
     let (project, args) = match args {
         [flag, value, rest @ ..] if include.is_none() && flag == "--project" => {
-            let filter = if value == "unbound" {
-                Project::Unbound
-            } else {
-                Project::Bound(value.parse().map_err(io::Error::other)?)
-            };
-            (Some(filter), rest)
+            (Some(ProjectFilter::parse(value)?), rest)
         }
         _ => (None, args),
     };
     let mut scope = content::Scope::placement(args)?;
-    if scope.tab.is_some() || scope.state.is_some() || (include.is_some() && scope.space.is_some())
+    if scope.tab.is_some()
+        || scope.state.is_some()
+        || (include.is_some() && scope.space.is_some())
+        || (project.is_some() && scope.projects.is_some())
     {
         return Err(invalid());
     }
@@ -88,6 +80,7 @@ pub(crate) fn blocked(client: &mut Client, selector: &str, args: &[String]) -> i
         space: include.or(scope.space),
         state: scope.state,
         project,
+        projects: scope.projects.as_deref(),
         eligible: 0,
         scanned: 0,
         evicted: 0,
@@ -98,17 +91,14 @@ pub(crate) fn blocked(client: &mut Client, selector: &str, args: &[String]) -> i
     // Keep every local match even when the budget expires mid-walk. Only
     // outside, non-ended tasks participate in the coverage denominator.
     let deadline = Instant::now() + Duration::from_secs(3);
-    for (tab, location, state) in scope.tabs(&layout) {
+    for (tab, location, state) in scope.tabs(&layout, &tasks) {
         let local = include == Some(location);
         if !local && state == content::State::Ended {
             continue;
         }
         for target in tab.targets() {
             let binding = tasks.get(&target.run).ok_or_else(invalid)?;
-            if project.is_some_and(|filter| match filter {
-                Project::Unbound => binding.project.is_some(),
-                Project::Bound(id) => binding.project != Some(id),
-            }) {
+            if project.is_some_and(|filter| !filter.matches(binding.project)) {
                 continue;
             }
             let blocked = if local {

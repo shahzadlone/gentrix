@@ -4759,6 +4759,147 @@ done
         self.cli('park', address['tab'], '2', 'unlimited')
         self.assertEqual(matches('tab:' + address['tab']), ([left, right], []))
 
+    def test_project_union_limits_private_samples_and_keeps_exact_tab_guards(self):
+        home = self.layout()['space']
+        roots = [self.root / name for name in ('included', 'excluded')]
+        for root in roots:
+            root.mkdir()
+            self.git(root, 'init', '-q', '-b', root.name)
+        project, other = map(self.add, roots)
+        first = self.cli('project-open', project, home)
+        split = self.cli('split', first, 'right', '1', '--', '/bin/sh', '-i')
+        excluded = self.cli('project-open', other, home)
+        # A matching working directory is not a project binding.
+        plain = self.cli('open', '--cwd', roots[1], '--', '/bin/sh', '-i')
+        self.cli('project-open', project, self.cli('space-new', 'Away'))
+        selected = [first, split, plain]
+        for pane in selected:
+            self.cli('send', pane, data=br"printf '\033]133;A\007$ \033]133;B\007scopehit\n\033]133;C\007scopehit\n"
+                     br"\033]133;D;0\007scan-%s\n' done" + b'\n')
+            self.cli('wait-output', pane, '3', '--screen', 'scan-done')
+        self.cli('send', excluded, data=b'echo scopehit\n')
+        self.cli('wait-output', excluded, '3', '--screen', 'scopehit')
+        layout = self.layout()
+        owner = layout['instance']
+        pin = ('--layout', layout['revision'], '--instance', owner['boot'], owner['keeper'])
+        tab = json.loads(self.cli('address', first))['tab']
+        outside = json.loads(self.cli('address', excluded))['tab']
+        absent = 'f' * 32
+        union = ['unbound', absent, project]
+
+        def scan(command, *args, projects=union, failure=None):
+            scope = ('--projects', ','.join(projects)) if projects else ()
+            raw = self.cli(*command, '--space', home, *scope, '--state', 'open', *args, *pin,
+                           data=b'scopehit', failure=failure)
+            report = json.loads(raw)
+            if failure:
+                self.assertEqual(report, {'refused': failure.lower()})
+            elif projects:
+                self.assertEqual(report['projects'], projects)
+            else:
+                self.assertNotIn('projects', report)
+            return report
+
+        samples = [('search-output',), ('search-output', '--recent', '4'), ('search-output', '--command'),
+                   ('search-output', '--output'), ('processes',), ('search-folders',)]
+        linked = ('gents', 'search-linked')
+        branches = ('search-branches',)
+        scratch = ('search-folders', '--scratch')
+        for command in [*samples, linked, scratch, branches]:
+            with self.subTest(command=command):
+                empty = scan(command, projects=[absent])
+                self.assertEqual((empty['eligible'], empty['results']), (0, []))
+                scan(command, '--tab', outside, failure='Stale')
+                scan(command, '--tab', absent, failure='Missing')
+                scan(command, projects=[])
+        for command in samples:
+            with self.subTest(command=command):
+                report = scan(command)
+                self.assertEqual((report['eligible'], report['scanned'], report['limited']), (3, 3, False))
+                self.assertEqual([hit['target']['pane'] for hit in report['results']], selected)
+                if command == ('processes',):
+                    self.assertEqual(report['observed'], 3)
+                if command == ('search-folders',):
+                    self.assertEqual(report['results'][-1]['starting'], str(roots[1]))
+        exact = scan(('processes',), '--tab', tab)
+        self.assertEqual((exact['eligible'], exact['scanned']), (2, 2))
+        self.assertEqual([hit['target']['pane'] for hit in exact['results']], [first, split])
+        prompts = scan(linked)
+        self.assertEqual((prompts['eligible'], prompts['unlinked'], prompts['documents']), (3, 3, 0))
+
+        watch = self.watch_reads(roots[1] / '.git/HEAD')
+        report = scan(branches)
+        self.assertEqual((report['eligible'], report['named']), (1, 1))
+        row, = report['results']
+        self.assertEqual((row['project'], [m['target']['pane'] for m in row['tasks']]), (project, [first, split]))
+        scan(branches, '--tab', outside, failure='Stale')
+        self.assertEqual(scan(branches, projects=[absent])['eligible'], 0)
+        with self.assertRaises(BlockingIOError):
+            os.read(watch, 4096)
+        both = scan(branches, projects=[other, project])
+        self.assertTrue(os.read(watch, 4096))
+        self.assertEqual([hit['project'] for hit in both['results']], [project, other])
+        self.cli('space-new', 'Changed')
+        scan(('search-output',), projects=[absent], failure='Stale')
+
+    def test_project_union_scopes_scratch_and_both_sides_of_blocked_search(self):
+        home = self.layout()['space']
+        away = self.cli('space-new', 'Away')
+        def add_project(name):
+            root = self.root / name
+            root.mkdir()
+            return self.add(root)
+        project, other = add_project('first'), add_project('other')
+        local = self.cli('project-open', project, home)
+        self.cli('project-open', other, home)
+        remote = self.cli('project-open', project, away)
+        excluded = self.cli('project-open', other, away)
+        scratch = self.scratch_task(away, self.scratch_source(self.root))
+        self.cli('open', '--space', away, '--', '/bin/cat')
+        for pane in (remote, excluded, scratch):
+            self.cli('send', pane, data=br"printf '\033]7501;state=blocked:id=private-app\007scan-%s\n' done" + b'\n')
+            self.cli('wait-output', pane, '3', '--screen', 'scan-done')
+        union = ['unbound', project]
+        def scan(*command, projects=union):
+            report = json.loads(self.cli(*command, '--projects', ','.join(projects)))
+            self.assertEqual(report['projects'], projects)
+            self.assertNotIn('project', report)
+            self.assertEqual(report['eligible'], report['scanned'])
+            return report['eligible'], [r['target']['pane'] for r in report['results']]
+
+        folders = ('search-folders', '--scratch')
+        self.assertEqual(scan(*folders, projects=[project]), (0, []))
+        self.assertEqual(scan(*folders), (2, [scratch]))
+        self.assertEqual(scan('search-blocked', home), (3, [local, remote, scratch]))
+        self.assertEqual(scan('search-blocked', '--open'), (4, [remote, scratch]))
+        self.assertEqual(scan('search-blocked', '--open', '--space', away, projects=['unbound']), (2, [scratch]))
+        for selector in (home, '--open'):
+            self.assertEqual(scan('search-blocked', selector, projects=['f' * 32]), (0, []))
+            self.assertNotIn('projects', json.loads(self.cli('search-blocked', selector)))
+        legacy = json.loads(self.cli('search-blocked', '--open', '--project', project))
+        self.assertNotIn('projects', legacy)
+        self.assertEqual((legacy['project'], legacy['eligible']), (project, 2))
+
+    def test_project_union_rejects_malformed_lists_conflicts_and_more_than_256_entries(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        ids = [f'{i:032x}' for i in range(1, 256)] + ['unbound']
+        full = ','.join(ids)
+        report = json.loads(self.cli('processes', '--projects', full))
+        self.assertEqual(report['projects'], ids)
+        self.assertEqual([r['target']['pane'] for r in report['results']], [pane])
+        for value in ('', ',unbound', 'unbound,', ids[0] + ',,unbound', 'unbound,unbound',
+                      f'{ids[0]},unbound,{ids[0]}', 'Unbound', ' unbound', 'unbound ', 'A' * 32,
+                      'a' * 31, 'a' * 33, 'g' * 32, 'project:' + ids[0], full + ',' + 'f' * 32):
+            with self.subTest(value=value):
+                result = self.invoke('processes', '--projects', value)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, '')
+        self.assertEqual(self.cli('processes', '--projects', failure='Gentrix'), '')
+        duplicate = ('--projects', ids[0], '--projects', 'unbound')
+        self.assertEqual(self.cli('search-output', *duplicate, data=b'x', failure='Gentrix'), '')
+        for flags in (('--project', ids[0], '--projects', 'unbound'), ('--projects', 'unbound', '--project', ids[0])):
+            self.assertEqual(self.cli('search-blocked', '--open', *flags, failure='Gentrix'), '')
+
     def test_output_scan_uses_layout_order_and_pins_space_state_and_occupants(self):
         group = self.cli('space-new', 'Group')
         def launch(*args):

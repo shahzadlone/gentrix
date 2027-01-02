@@ -23,6 +23,8 @@ struct Match<'a> {
 struct Report<'a> {
     instance: Instance,
     revision: Revision,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    projects: Option<&'a [ProjectFilter]>,
     space: Option<SpaceId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tab: Option<TabId>,
@@ -54,7 +56,7 @@ pub(crate) fn branches(client: &mut Client, args: &[String]) -> io::Result<()> {
     let bindings: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b)).collect();
     let mut grouped = HashMap::<ProjectId, Vec<Member>>::new();
     let mut order = Vec::new();
-    for (tab, place, _) in scope.tabs(&layout) {
+    for (tab, place, _) in scope.tabs(&layout, &bindings) {
         for target in tab.targets() {
             let binding = bindings.get(&target.run).ok_or_else(invalid)?;
             let Some(id) = binding.project else { continue };
@@ -72,10 +74,10 @@ pub(crate) fn branches(client: &mut Client, args: &[String]) -> io::Result<()> {
             });
         }
     }
-    let catalog = projects::catalog(client)?;
     let mut report = Report {
         instance: layout.instance,
         revision: layout.revision,
+        projects: scope.projects.as_deref(),
         space: scope.space,
         tab: scope.tab,
         state: scope.state,
@@ -86,6 +88,12 @@ pub(crate) fn branches(client: &mut Client, args: &[String]) -> io::Result<()> {
         unavailable: 0,
         limited: false,
         results: Vec::new(),
+    };
+    let read_catalog = scope.projects.is_none() || !order.is_empty();
+    let catalog = if read_catalog {
+        projects::catalog(client)?
+    } else {
+        Vec::new()
     };
     let deadline = Instant::now() + Duration::from_secs(3);
     for id in order {
@@ -112,9 +120,9 @@ pub(crate) fn branches(client: &mut Client, args: &[String]) -> io::Result<()> {
         }
     }
     // A project repair need not advance the layout revision.
-    let after = projects::catalog(client)?;
+    let changed = read_catalog && projects::catalog(client)? != catalog;
     let (cut, _) = tabs::tabs(client)?;
-    if cut.instance != layout.instance || cut.revision != layout.revision || after != catalog {
+    if cut.instance != layout.instance || cut.revision != layout.revision || changed {
         return print_outcome(Outcome::Refused(Refusal::Stale));
     }
     print_private(&report)

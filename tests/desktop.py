@@ -4669,6 +4669,38 @@ with open('typed', 'wb', buffering=0) as out:
         incoming = json.loads(self.cli('address', 'label:Incoming'))['target']['pane']
         self.assertEqual(self.status(incoming)['grants']['writer']['generation'], '0')
 
+    def test_search_project_union_limits_reads_and_reveals_only_one_outside_task(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        # Outside the initial space, opening the window requests no writers.
+        studio = self.cli('space-new', 'Studio')
+        other = self.cli('space-new', 'Other')
+        self.cli('space-new', 'Vacant')
+        projects, peers = [], []
+        for name in ('east', 'west', 'outside'):
+            root = self.root / name / 'Twin'
+            root.mkdir(parents=True)
+            sp.run(['/usr/bin/git', 'init', '-q', '-b', 'topic/' + name], cwd=root, env=self.env, timeout=5, check=True)
+            project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+            pane = self.cli('project-open', project, studio if name == 'east' else other)
+            projects.append(project)
+            peers.append(pane)
+            self.cli('send', pane, data=b'union-needle')
+            self.cli('wait-output', pane, '3', '--screen', 'union-needle')
+        before = json.loads(self.cli('tabs'))['layout']
+        grants = [self.status(p)['grants'] for p in peers]
+        task = json.loads(self.cli('address', peers[-1]))['task']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--search-projects', origin, *projects, peers[-1], task],
+               cwd=self.root, env=env, timeout=35, check=True)
+        self.assertEqual(self.cli('capture', origin), 'scope-draft')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        self.assertEqual([self.status(p)['grants'] for p in peers], grants)
+        for p in peers:
+            self.assertNotIn('wrong', self.cli('capture', p))
+
     def test_switch_scopes_keep_project_identity_without_following_a_duplicate_folder(self):
         def add(parent):
             root = self.root / parent / 'Same'

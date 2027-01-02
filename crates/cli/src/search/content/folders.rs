@@ -24,9 +24,11 @@ enum Paths {
 }
 
 #[derive(Serialize)]
-struct Report {
+struct Report<'a> {
     instance: Instance,
     revision: Revision,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    projects: Option<&'a [ProjectFilter]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     host: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -72,6 +74,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
     let mut report = Report {
         instance: layout.instance,
         revision: layout.revision,
+        projects: scope.projects.as_deref(),
         scratch,
         host: scratch.then(local_name),
         space: scope.space,
@@ -84,7 +87,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
         results: Vec::new(),
     };
     let deadline = Instant::now() + Duration::from_secs(3);
-    for (tab, space, _) in scope.tabs(&layout) {
+    for (tab, space, _) in scope.tabs(&layout, &tasks) {
         for target in tab.targets() {
             let binding = tasks.get(&target.run).ok_or_else(invalid)?;
             if scratch && binding.project.is_some() {

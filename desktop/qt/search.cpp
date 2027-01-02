@@ -16,6 +16,7 @@
 #include "recovery.h"
 #include "saved_output.h"
 #include "scan_tabs.h"
+#include "search_projects.h"
 #include "scratch_promotion.h"
 #include "keys.h"
 #include "leader_result.h"
@@ -321,7 +322,7 @@ public:
         attentionRank = activeQuestions > 0 ? 0 : scope.kind == SearchFilter::Tasks && inclusion.isObject() ? 1 : 2;
         const bool outside = scope.kind == SearchFilter::SpaceOrBlocked;
         if ((outside ? inclusion.isUndefined() : !scope.space.isEmpty() && record["space"] != scope.space) ||
-            !inProject(scope.switchProject) ||
+            !inProject(scope.switchProject) || !SearchFilter::includesProject(scope.projects, record) ||
             (scope.kind == SearchFilter::Branches && !inclusion.isString()) ||
             (!scope.state.isEmpty() && placement != scope.state) ||
             (scope.kind == SearchFilter::Empty && !task.isEmpty()) ||
@@ -980,6 +981,51 @@ public:
                 discardSample();
                 filterRows();
             });
+        } else if (linked.isEmpty()) {
+            selectedProjects = filter.projects;
+            projectScope = new QPushButton;
+            projectScope->setObjectName("searchProjects");
+            projectScope->setAutoDefault(false);
+            projectScope->setEnabled(false);
+            projectScope->setToolTip("Choose one or more project IDs or No project. Checked projects also limit private reads.");
+            scopeLabel();
+            filters->addWidget(projectScope);
+            activation.bind(projectScope, [this, keys] {
+                const auto range = queryRange();
+                auto *picker = new SearchProjects(this, snapshot["results"].toArray(), selectedProjects, keys, [this](QStringList ids) {
+                    if (ids == selectedProjects) return;
+                    // Keep the precise choice only if it still matches. A
+                    // narrowed list cannot donate a different task to Jump.
+                    returning = position();
+                    selectedProjects = std::move(ids);
+                    scopeLabel();
+                    sampleTab->reset();
+                    listTabs();
+                    discardSample();
+                    allowOutput();
+                    projectRows();
+                });
+                connect(refresh, &QPushButton::clicked, picker, &QDialog::reject);
+                connect(picker, &QDialog::finished, this, [this, range] {
+                    if (QApplication::activeModalWidget() != this) return;
+                    query->setFocus();
+                    range.restore(query);
+                });
+            });
+            reveal = new QPushButton("Reveal task…");
+            reveal->setObjectName("searchRevealTask");
+            reveal->setAutoDefault(false);
+            reveal->hide();
+            filters->addWidget(reveal);
+            activation.bind(reveal, [this, names, keys, jump] {
+                if (exception.isEmpty()) return;
+                const auto previous = returnPoint();
+                const auto link = exception;
+                searchLinkedTask(this, owner, link, names, keys, this->map, this->savedMap, [this, previous, link, jump](Ticket ticket) {
+                    if (exception == link && ticket.task == link["task"] && ticket.target == link["target"].toObject() && acceptLayer(this))
+                        jump(ticket, previous);
+                });
+            });
         }
         sample->setObjectName("searchSample");
         sample->setAutoDefault(false);
@@ -1006,6 +1052,12 @@ public:
                     space->setCurrentIndex(0);
                     state->setCurrentIndex(0);
                     query->setText(address);
+                }
+                if (!selectedProjects.isEmpty()) {
+                    selectedProjects.clear();
+                    scopeLabel();
+                    sampleTab->pin = {};
+                    sampleTab->reset();
                 }
                 blurredRange.reset();
                 filterRows();
@@ -1128,7 +1180,7 @@ public:
                 if (QApplication::activeModalWidget() == this) query->setFocus();
             });
         });
-        auto *cancel = new QPushButton("Cancel");
+        auto *cancel = new QPushButton(linked["outsideProjects"].toBool() ? "Return to search" : "Cancel");
         cancel->setAutoDefault(false);
         actions->addWidget(cancel);
         observer->setObjectName("searchObserver");
@@ -1265,6 +1317,15 @@ private:
         });
     }
 
+    void scopeLabel()
+    {
+        projectScope->setText(selectedProjects.isEmpty() ? QString("All projects…") :
+                              selectedProjects.size() == 1 && selectedProjects.first() == unboundProject ? QString("No project…") :
+                              QString("Projects · %1…").arg(selectedProjects.size()));
+        projectScope->setAccessibleDescription(selectedProjects.isEmpty() ? "All project bindings, unbound tasks and empty spaces" :
+                                             "Checked: " + selectedProjects.join(", "));
+    }
+
     void allowOutput()
     {
         // Output search accepts a space or tab, not an arbitrary set of tasks.
@@ -1278,6 +1339,7 @@ private:
     {
         loaded = false;
         ambiguity.clear();
+        if (projectScope) projectScope->setEnabled(false);
         if (explain->hasFocus()) query->setFocus();
         explain->hide();
         selector.clear();
@@ -1393,6 +1455,7 @@ private:
             snapshot = data;
             loaded = true;
             kind->setEnabled(true);
+            if (projectScope) projectScope->setEnabled(true);
             listTabs();
             discardSample();
             allowOutput();
@@ -1464,6 +1527,7 @@ private:
         SearchFilter result{query->text(), space->currentData().toString(), state->currentData().toString(),
                             SearchFilter::Kind(kind->currentIndex())};
         if (project) result.switchProject = project->currentData().toString();
+        result.projects = selectedProjects;
         return result;
     }
 
@@ -1524,7 +1588,7 @@ private:
     {
         sampleTab->setVisible(tabSample());
         if (tabSample()) {
-            if (!sampleTab->count()) sampleTab->load(snapshot);
+            if (!sampleTab->count()) sampleTab->load(snapshot, selectedProjects);
             sampleTab->list(space->currentData().toString(), state->currentData().toString(), checkingProcesses());
             sampleTab->setEnabled(loaded);
         }
@@ -1551,7 +1615,7 @@ private:
             const auto windows = viewerWindows();
             for (auto it = windows.cbegin(); it != windows.cend(); ++it) {
                 auto *entry = tasks.value(it.key());
-                if (!entry) continue;
+                if (!entry || !SearchFilter::includesProject(selectedProjects, entry->record)) continue;
                 entry->readers = openViewers({{}, {}, it.key(), entry->record["target"].toObject(), {}}, it.value());
                 if (entry->readers.isEmpty()) continue;
                 QStringList numbers;
@@ -1612,7 +1676,8 @@ private:
         QHash<QString, int> expected;
         for (const auto *entry : std::as_const(tasks)) {
             const auto &row = entry->record;
-            if (row["project"].isString() && entry->inPlacement(here, filter, sampleTab->pin.id)) ++expected[row["project"].toString()];
+            if (row["project"].isString() && SearchFilter::includesProject(selectedProjects, row) &&
+                entry->inPlacement(here, filter, sampleTab->pin.id)) ++expected[row["project"].toString()];
         }
         if (eligible != expected.size()) return false;
         QHash<Destination *, QString> matches;
@@ -1660,7 +1725,8 @@ private:
         // row. No fall-through to a neighbouring split, name or task ID.
         QHash<Destination *, QJsonValue> matches;
         const auto inScope = [&](const Destination *entry) {
-            return !switching || ((here.isEmpty() || entry->record["space"] == here) && entry->inProject(binding));
+            return switching ? (here.isEmpty() || entry->record["space"] == here) && entry->inProject(binding) :
+                               SearchFilter::includesProject(selectedProjects, entry->record);
         };
         int local = 0, reported = 0, evictions = 0;
         for (const auto &value : data["results"].toArray()) {
@@ -1684,8 +1750,9 @@ private:
         }
         int expected = 0;
         for (const auto *entry : std::as_const(tasks)) {
+            if (!inScope(entry)) continue;
             if (!switching && entry->record["space"] == here) --local;
-            else if (inScope(entry) && !entry->record["ended"].toBool()) ++expected;
+            else if (!entry->record["ended"].toBool()) ++expected;
         }
         if (local || expected != eligible || reported > scanned || evictions > lost) return false;
         for (auto it = matches.cbegin(); it != matches.cend(); ++it) {
@@ -1717,7 +1784,8 @@ private:
         } else if (data.contains("scratch") || scanned != results.size()) return false;
         QSet<Destination *> expected;
         for (auto *entry : std::as_const(tasks))
-            if (entry->inPlacement(here, filter, sampleTab->pin.id) && (!checkingScratch() || entry->inProject(unboundProject)))
+            if (SearchFilter::includesProject(selectedProjects, entry->record) && entry->inPlacement(here, filter, sampleTab->pin.id) &&
+                (!checkingScratch() || entry->inProject(unboundProject)))
                 expected.insert(entry);
         if (expected.size() != eligible) return false;
         for (const auto &value : results) {
@@ -1764,7 +1832,8 @@ private:
             (!data["limited"].toBool() && unavailable != eligible - scanned)) return false;
         QSet<const Destination *> expected;
         for (const auto *entry : std::as_const(tasks)) {
-            if (!entry->record["ended"].toBool() && entry->inPlacement(here, filter, sampleTab->pin.id))
+            if (!entry->record["ended"].toBool() && SearchFilter::includesProject(selectedProjects, entry->record) &&
+                entry->inPlacement(here, filter, sampleTab->pin.id))
                 expected.insert(entry);
         }
         if (eligible != expected.size()) return false;
@@ -1818,6 +1887,7 @@ private:
                 request << "search-blocked" << here;
             }
         }
+        if (!selectedProjects.isEmpty()) request << "--projects" << selectedProjects.join(',');
         request << "--layout" << revision << "--instance" << owner["boot"].toString() << owner["keeper"].toString();
         projectRows();
         sampleLookup = new QObject(this);
@@ -1825,8 +1895,10 @@ private:
             sampleLookup->deleteLater();
             sampleLookup = nullptr;
             sample->setEnabled(true);
-            const bool ok = (switching || checkingBlocks()) ? applyBlocks(data) : data["tab"].toString() == sampleTab->pin.id &&
-                (checkingFolders() ? applyFolders(data) : checkingProcesses() ? applyProcesses(data) : applyBranches(data));
+            const bool scopeMatches = selectedProjects.isEmpty() ? !data.contains("projects") :
+                data["projects"] == QJsonArray::fromStringList(selectedProjects);
+            const bool ok = scopeMatches && ((switching || checkingBlocks()) ? applyBlocks(data) : data["tab"].toString() == sampleTab->pin.id &&
+                (checkingFolders() ? applyFolders(data) : checkingProcesses() ? applyProcesses(data) : applyBranches(data)));
             if (!ok) {
                 sampleCoverage->setText(checkingFolders() ? (data["refused"] == "unsupported" ? "This keeper cannot report task folders." :
                     "No verified folder list. Refresh the desk list, then read folders again.") :
@@ -1981,7 +2053,18 @@ private:
             preview->setPlainText("Invalid " + field + " address.");
             return;
         }
-        if (kind->currentIndex() == SearchFilter::Empty || kind->currentIndex() == SearchFilter::Recent || viewing() ||
+        if (!selectedProjects.isEmpty()) {
+            for (const auto *entry : std::as_const(tasks)) {
+                const auto &record = entry->record;
+                if ((field == "task" ? record["task"] : record["target"].toObject()[field]) != id ||
+                    SearchFilter::includesProject(selectedProjects, record)) continue;
+                exception = {{"task", record["task"]}, {"target", record["target"]}, {"outsideProjects", true}};
+                preview->setPlainText("This task is outside the checked projects. Reveal task opens just this address without changing your filters.");
+                reveal->show();
+                return;
+            }
+        }
+        if (!selectedProjects.isEmpty() || kind->currentIndex() == SearchFilter::Empty || kind->currentIndex() == SearchFilter::Recent || viewing() ||
             space->currentIndex() || state->currentIndex()) {
             preview->setPlainText("No result in this scope. Clear the filters to check the exact " + field + " address.");
             return;
@@ -2114,6 +2197,8 @@ private:
         lookup = nullptr;
         saved = {};
         removed = {};
+        exception = {};
+        if (reveal) reveal->hide();
         historyAddress.clear();
         if (history->hasFocus() || hold->hasFocus() || recovery->hasFocus() || promote->hasFocus() || go->hasFocus() || copy->hasFocus() || resources->hasFocus() ||
             observer->hasFocus() || viewers->isAncestorOf(QApplication::focusWidget()))
@@ -2159,19 +2244,21 @@ private:
                 : checkingBranches() ? "No matching branch in the checked projects."
                 : switching ? (rows->topLevelItem(0) && !rows->topLevelItem(0)->isHidden() ?
                     "Press Down or select an open task to preview it." : "No matching open tasks.")
+                : rows->topLevelItem(0) && !rows->topLevelItem(0)->isHidden() ? "Press Down or select a destination to preview it."
                 : viewing() ? "No matching read-only viewers in this app. Refresh to check again."
                 : kind->currentIndex() == SearchFilter::Recent ? "No matching recent tasks in this window."
                 : kind->currentIndex() == SearchFilter::Tabs ? "No matching local tabs." : "No matching local tasks or spaces.");
             diagram->hide();
             diagram->clear();
-            if (!item && loaded && !switching) missingTask();
+            if (!item && loaded && !switching && (!rows->topLevelItem(0) || rows->topLevelItem(0)->isHidden())) missingTask();
         }
         const bool historical = !history->isHidden();
         if (historical && rows->hasFocus()) query->setFocus();
         rows->setVisible(!historical);
         for (auto *action : {resources, copy, go}) action->setVisible(!historical);
         observer->setVisible(!historical && linked.isEmpty() && !viewing());
-        guide->setText(!linked.isEmpty() ? "Exact linked task · Escape returns to linked tasks" :
+        guide->setText(linked["outsideProjects"].toBool() ? "Outside checked projects · Escape returns to your filtered Search" :
+                       !linked.isEmpty() ? "Exact linked task · Escape returns to linked tasks" :
                        switching ? "Down to browse · 1–9 in results to preview · Release Enter to switch · Esc cancels" :
                        historical ? "No live destination · Read only · Escape returns to the workspace" :
                        viewing() ? "Enter shows the selected viewer · Jump goes to the task · F5 checks windows again" :
@@ -2269,6 +2356,9 @@ private:
 
     QComboBox *kind = new QComboBox, *space = new QComboBox, *state = new QComboBox;
     QComboBox *project = nullptr;
+    QStringList selectedProjects;
+    QPushButton *projectScope = nullptr, *reveal = nullptr;
+    QJsonObject exception;
     QPushButton *questions = nullptr, *inspectQuestions = nullptr;
     QLabel *questionState = nullptr;
     QObject *questionRead = nullptr;
