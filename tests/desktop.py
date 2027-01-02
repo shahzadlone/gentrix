@@ -2342,6 +2342,23 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(self.cli('capture', origin), 'draftsafe')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_active_space_header_survives_fold_scroll_and_long_literal_names(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        for n in range(11):
+            self.cli('space-new', f'Bench {n}')
+        target = self.cli('space-new', '<b>' + 'W' * 84 + '\u202e' + 'Finish')
+        before = json.loads(self.cli('tabs'))
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--space-trail', origin, target], env=env,
+               cwd=self.root, timeout=25, check=True)
+        after = json.loads(self.cli('tabs'))
+        self.assertGreaterEqual(int(after.pop('nowMs')), int(before.pop('nowMs')))
+        self.assertEqual(after, before)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
     def test_space_order_is_a_window_view_not_layout_or_focus_history(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

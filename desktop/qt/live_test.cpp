@@ -2327,6 +2327,8 @@ private slots:
         QTest::keyClick(rail, Qt::Key_Return);
         auto *title = desk->findChild<QLabel *>("launcherTitle");
         QTRY_VERIFY(other->isSelected() && title && title->accessibleName() == "Beta");
+        auto *trail = desk->findChild<QLabel *>("railPlace");
+        QVERIFY(trail->text().endsWith(" / Beta") && trail->toolTip().contains(id));
         desk->findChild<QPushButton *>("launcherSearch")->click();
         QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
         modal()->findChild<QPushButton *>("searchActions")->click();
@@ -2363,6 +2365,7 @@ private slots:
         modal()->findChild<QLineEdit *>("renameSpaceName")->setText("Zen");
         modal()->findChild<QPushButton *>("renameSpaceConfirm")->click();
         QTRY_VERIFY(!modal() && title->accessibleName() == "Zen" && rail->item(2) == other);
+        QVERIFY(trail->text().endsWith(" / Zen") && trail->toolTip().contains(id) && !trail->toolTip().contains("Beta"));
         QVERIFY(other->isSelected() && other->data(Qt::UserRole) == id && back->isEnabled());
         activate();
         if (!path.isEmpty()) QVERIFY(desk->grab().save(path + ".renamed-space.png", "PNG"));
@@ -2370,6 +2373,57 @@ private slots:
         QTRY_VERIFY(origin->hasFocus() && home->isSelected() && !back->isEnabled());
         QTest::keyClicks(origin, "safe");
         QTRY_VERIFY(origin->toPlainText().contains("draftsafe"));
+    }
+
+    void spaceTrail()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1220, 670);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *trail = desk->findChild<QLabel *>("railPlace");
+        auto *compact = desk->findChild<QLabel *>("compactPlace");
+        auto *section = desk->findChild<QToolButton *>("foldSpaces");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(rail->count() == 13 && rail->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "draft");
+        rail->setFocus();
+        QTest::keyClick(rail, Qt::Key_End);
+        auto *target = rail->currentItem();
+        QCOMPARE(target->data(Qt::UserRole).toString(), panes[2]);
+        QTRY_VERIFY(rail->visualItemRect(rail->item(0)).bottom() < 0);
+        QVERIFY(trail->isVisible() && trail->text().endsWith(" / Home") && !back->isEnabled());
+        QVERIFY(!target->text().contains(QChar(0x202e)) && target->text().contains("U+202E"));
+        QTest::keyClick(rail, Qt::Key_Return);
+        QTRY_VERIFY(target->isSelected() && back->isEnabled());
+        const auto path = trail->accessibleName();
+        QVERIFY(path.startsWith("Local · ") && path.contains(" / <b>" + QString(84, 'W')) && path.endsWith("⟨U+202E⟩Finish"));
+        QCOMPARE(trail->textFormat(), Qt::PlainText);
+        QVERIFY(trail->text().contains(QChar(0x2026)) && trail->text().endsWith("Finish"));
+        QVERIFY(trail->toolTip().contains("&lt;b&gt;") && trail->toolTip().contains(panes[2]));
+        section->click();
+        QVERIFY(rail->isHidden() && trail->isVisible() && !compact->isVisible());
+        QCOMPARE(trail->accessibleName(), path);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".folded-trail.png", "PNG"));
+        desk->resize(610, 640);
+        QTRY_VERIFY(compact->isVisible() && !trail->isVisible());
+        QCOMPARE(desk->width(), 610);
+        QVERIFY(compact->text().endsWith("Finish") && compact->text().contains(QChar(0x2026)));
+        auto *accessible = QAccessible::queryAccessibleInterface(compact);
+        QCOMPARE(accessible->text(QAccessible::Name), path);
+        QVERIFY(accessible->text(QAccessible::Description).contains(panes[2]));
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".narrow-trail.png", "PNG"));
+        desk->resize(1220, 670);
+        QTRY_VERIFY(trail->isVisible() && !rail->isVisible());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus() && trail->text().endsWith(" / Home"));
+        QVERIFY(!trail->toolTip().contains(panes[2]));
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
     }
 
     void spaceOrdering()
@@ -39104,6 +39158,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "hiddenDestination"});
     if (test.panes.size() == 2 && test.panes.first() == "--rename-space")
         return QTest::qExec(&test, QStringList{app.applicationName(), "sharedSpaceRename"});
+    if (test.panes.size() == 3 && test.panes.first() == "--space-trail")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "spaceTrail"});
     if (test.panes.size() == 2 && test.panes.first() == "--space-order")
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceOrdering"});
     if (test.panes.size() == 2 && test.panes.first() == "--held-space")

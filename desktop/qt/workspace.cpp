@@ -1998,8 +1998,9 @@ public:
         // The same widgets serve several empty spaces. Even returning to
         // the original one is a new visit, not a continuation of a press.
         activation.cancel();
-        title->setAccessibleName(cold && !cold->isHidden() ? "Live · " + space : space);
-        title->setToolTip(space.toHtmlEscaped());
+        const auto name = visibleMessage(space);
+        title->setAccessibleName(cold && !cold->isHidden() ? "Live · " + name : name);
+        title->setToolTip(name.toHtmlEscaped());
         hint->setText(message);
         const bool canStart = writable && hostAllowed;
         repair->setVisible(writable && !hostAllowed);
@@ -2056,6 +2057,56 @@ private:
     QVBoxLayout *box = new QVBoxLayout(panel);
     QLabel *title = new QLabel, *hint = new QLabel;
     QHBoxLayout *start = new QHBoxLayout, *find = new QHBoxLayout;
+};
+
+// A row under the cursor may not be the active space. Keep the committed
+// location above the list, even when its selection scrolls out of view.
+class PlaceTrail final : public QLabel {
+public:
+    explicit PlaceTrail(const QString &machine) : host(machine)
+    {
+        setTextFormat(Qt::PlainText);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        setText("Local · " + host);
+    }
+
+    void showSpace(const QString &id, const QString &name)
+    {
+        if (space == id && label == name) return;
+        space = id;
+        label = name;
+        setAccessibleName("Local · " + host + " / " + label);
+        setAccessibleDescription("Active space · ID " + id);
+        setToolTip("<qt>" + accessibleName().toHtmlEscaped() + "<br>" + accessibleDescription() + "</qt>");
+        fit();
+    }
+
+private:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QLabel::resizeEvent(event);
+        fit();
+    }
+
+    void changeEvent(QEvent *event) override
+    {
+        QLabel::changeEvent(event);
+        if (event->type() == QEvent::FontChange) fit();
+    }
+
+    void fit()
+    {
+        if (space.isEmpty()) return;
+        const auto metrics = fontMetrics();
+        const int room = contentsRect().width() - metrics.horizontalAdvance("Local ·  / ");
+        const int reserve = qMin(room / 2, metrics.horizontalAdvance(label));
+        const auto machine = metrics.elidedText(host, Qt::ElideMiddle, qMax(0, room - reserve));
+        const auto destination = metrics.elidedText(label, Qt::ElideMiddle, qMax(0, room - metrics.horizontalAdvance(machine)));
+        setText("Local · " + machine + " / " + destination);
+    }
+
+    const QString host;
+    QString space, label;
 };
 
 class Workspace final : public QObject {
@@ -2141,16 +2192,13 @@ public:
         auto *column = new QVBoxLayout;
         across->addLayout(column, 1);
         across->addWidget(new RailWidth(rail));
-        const auto machine = "Local · " + QSysInfo::machineHostName();
-        auto *host = new QLabel(machine);
-        host->setTextFormat(Qt::PlainText);
-        host->setWordWrap(true);
-        column->addWidget(host);
+        const auto machine = visibleMessage(QSysInfo::machineHostName());
+        railPlace = new PlaceTrail(machine);
+        railPlace->setObjectName("railPlace");
+        column->addWidget(railPlace);
         auto *place = new QHBoxLayout;
-        compactPlace = new QLabel(machine);
+        compactPlace = new PlaceTrail(machine);
         compactPlace->setObjectName("compactPlace");
-        compactPlace->setTextFormat(Qt::PlainText);
-        compactPlace->setWordWrap(true);
         place->addWidget(compactPlace, 2);
         spaceStatus = new SpaceStatus;
         spaceStatus->hide();
@@ -2333,7 +2381,7 @@ public:
             auto *menu = new QMenu(list);
             menu->setObjectName("spaceActions");
             menu->setAttribute(Qt::WA_DeleteOnClose);
-            const auto name = row->data(Qt::UserRole + 1).toString();
+            const auto name = row->data(RailList::DisplayName).toString();
             menu->setAccessibleName(name + " · Space actions");
             menu->addAction(menu->fontMetrics().elidedText(name, Qt::ElideMiddle, 245).replace('&', "&&"))->setEnabled(false);
             menu->addSeparator();
@@ -4113,6 +4161,7 @@ private:
                 row->setData(Qt::UserRole, id);
             }
             row->setData(Qt::UserRole + 1, name);
+            row->setData(RailList::DisplayName, visibleMessage(name));
             order.append({row, name, lastEntered.value(id)});
         };
         append(layout["space"].toString(), "Home");
@@ -4170,7 +4219,7 @@ private:
         for (int position = 0; position < list->count(); ++position) {
             auto *row = list->item(position);
             const auto id = row->data(Qt::UserRole).toString();
-            const auto name = row->data(Qt::UserRole + 1).toString();
+            const auto name = row->data(RailList::DisplayName).toString();
             const auto space = counts.value(id);
             const auto summary = QString("%1 open · %2 parked").arg(space.open).arg(space.parked);
             auto label = space.open ? QString::number(space.open) : QString();
@@ -4194,7 +4243,8 @@ private:
             } else row->setIcon({});
             if (id == currentSpace) {
                 list->reflect(row);
-                compactPlace->setText("Local · " + QSysInfo::machineHostName() + "   /   " + name);
+                railPlace->showSpace(id, name);
+                compactPlace->showSpace(id, name);
             }
         }
     }
@@ -5382,7 +5432,7 @@ private:
     }
     QWidget *rail;
     QToolButton *toggle;
-    QLabel *compactPlace;
+    PlaceTrail *railPlace, *compactPlace;
     SpaceStatus *spaceStatus;
     PressureNotice *pressure;
     QuestionDelivery *delivery;

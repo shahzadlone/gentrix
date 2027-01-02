@@ -33,6 +33,7 @@ public:
         connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { pending = QPersistentModelIndex(); });
     }
 
+    static constexpr int DisplayName = Qt::UserRole + 4;
     static QString previewTab(const QListWidgetItem *item) { return item->data(Tab).toString(); }
 
     // A space ID survives changes to its previewed tab and the number of

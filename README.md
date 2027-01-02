@@ -1719,7 +1719,7 @@ Set visibility to always, multiple tabs only, hover, or hidden. **F6** or **Tabs
 
 For a file-based edit, `gentrix config tab-display tab_edge=bottom tab_fill=even tab_visibility=multiple < draft.toml` returns a proposed `source` without saving. See `[navigation]` in `examples/gentrix.toml`. Set `tab_wheel` to `"standard"` (default), `"deliberate"`, `"fast"` or `"off"`. This changes only the workspace tab strip, not terminal scrolling.
 
-Hide or show the workspace rail with the arrow beside Gentrix, `F6` then `S`, or `leader s` (`sidebar.toggle`). Drag its divider or focus it and use Left/Right. Escape cancels a drag and double-click restores the default width. Width and visibility belong to this window. Narrow windows fold the rail and move excess commands into **Actions**. The machine and space stay visible, and `Ctrl+Shift+P` still opens Search.
+Hide or show the workspace rail with the arrow beside Gentrix, `F6` then `S`, or `leader s` (`sidebar.toggle`). Drag its divider or focus it and use Left/Right. Escape cancels a drag and double-click restores the default width. Width and visibility belong to this window. Narrow windows fold the rail and move excess commands into **Actions**. The header shows the current machine and space, even when exploring other rows or folding Spaces. Hover for the full names and space ID. `Ctrl+Shift+P` still opens Search.
 
 When a focused command moves into **Actions**, keyboard focus follows it to the menu button. Widen the window while focus is still there to return to the command. If the row changes or you switch tasks during a menu choice, open **Actions** again before choosing.
 
