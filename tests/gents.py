@@ -1701,12 +1701,16 @@ class Gents(runtime.LocalDesk):
         unchanged = marks.read_bytes()
         with profile.open('a') as settings:
             settings.write('[navigation]\nalerts="grouped"\nagents="inbox"\n[attention]\ncoalesce_ms=100\n')
-        sp.run([self.bin / 'gentrix-qt-test', '--gents-delivery', pane, first['_docID'], second['_docID']],
-               cwd=self.root, env=env, timeout=55, check=True)
-        self.assertEqual((self.root / 'delivery-proof').read_text(), 'draft\n')
-        self.assertIn('agents="inbox"', profile.read_text())
-        self.assertEqual(marks.read_bytes(), unchanged)
-        self.assertEqual(json.loads(self.cli(*delivery)), burst)
+        for reduced in ('1', '0'):
+            with self.subTest(reduced=reduced):
+                proof = self.root / 'delivery-proof'
+                proof.unlink(missing_ok=True)
+                sp.run([self.bin / 'gentrix-qt-test', '--gents-delivery', pane, first['_docID'], second['_docID']],
+                       cwd=self.root, env=dict(env, GENTRIX_REDUCE_MOTION=reduced), timeout=55, check=True)
+                self.assertEqual(proof.read_text(), 'draft\n')
+                self.assertIn('agents="inbox"', profile.read_text())
+                self.assertEqual(marks.read_bytes(), unchanged)
+                self.assertEqual(json.loads(self.cli(*delivery)), burst)
         sp.run([self.bin / 'gentrix-qt-test', '--gents-oldest', pane, first['_docID'], second['_docID']],
                cwd=self.root, env=env, timeout=45, check=True)
         self.assertEqual((self.root / 'oldest-proof').read_text(), 'still-here\n')

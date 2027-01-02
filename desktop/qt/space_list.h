@@ -62,7 +62,7 @@ public:
         active = item;
         restore();
         if (entering && isVisible() && !window()->isMinimized() && scene->effectiveMotion() != "Still")
-            playSpaceEntry(entry, scene->effectiveMotion() == "Subtle");
+            playRowAccent(entry, scene->effectiveMotion() == "Subtle");
     }
 
     void settle()

@@ -9315,6 +9315,16 @@ private slots:
         QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
         auto *badge = desk->findChild<QuestionDelivery *>();
         QVERIFY(badge && !badge->isVisible());
+        auto *pulse = badge->findChild<QVariantAnimation *>("questionPulse");
+        auto *scene = desk->findChild<DeskScene *>("deskScene");
+        QVERIFY(pulse && scene);
+        int pulses = 0;
+        connect(pulse, &QAbstractAnimation::stateChanged, this, [&](auto state) {
+            if (state == QAbstractAnimation::Running) {
+                ++pulses;
+                pulse->pause();
+            }
+        });
         terminal->setFocus();
         QTest::keyClicks(terminal, "echo dra");
         QTest::keyClick(terminal, Qt::Key_N, Qt::ControlModifier | Qt::ShiftModifier);
@@ -9375,6 +9385,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(all->isEnabled() && status->text().contains("Active: 1 · Snoozed: 1"), 9000);
         QCOMPARE(badge->text(), "Questions · 1");
         QVERIFY(!recent->isEnabled());
+        QCOMPARE(pulses, 0);
         QCOMPARE(needs->text(), "Needs you · 1");
         QVERIFY(needs->isVisible() && needs->isEnabled());
         QCOMPARE(pins->item(0), firstPin);
@@ -9534,9 +9545,19 @@ private slots:
         QTest::keyClick(pins, Qt::Key_Escape);
         QTRY_VERIFY(terminal->hasFocus());
         inspect();
+        QCOMPARE(pulses, 0);
+        // Hold the unrelated host pressure feed steady while checking a real
+        // grouped arrival, then deliver pressure during the visible cue.
+        auto *pressure = desk->findChild<PressureNotice *>();
+        QVERIFY(pressure);
+        QSignalBlocker isolatePressure(pressure);
+        scene->setMemoryPressure(false);
         check->click();
         QTRY_VERIFY_WITH_TIMEOUT(recent->isEnabled(), 10000);
         QCOMPARE(badge->text(), "Questions · 2 · 1 new");
+        const int expected = qEnvironmentVariableIntValue("GENTRIX_REDUCE_MOTION") ? 0 : 1;
+        QCOMPARE(pulses, expected);
+        if (expected) pulse->setCurrentTime(pulse->duration() / 2);
         QCOMPARE(needs->text(), "Needs you · 1");
         QVERIFY(!pins->item(0)->isHidden() && pins->item(0)->data(Qt::UserRole).toJsonObject() == second);
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -9544,6 +9565,18 @@ private slots:
             QVERIFY(panel->grab().save(capture + ".question-delivery.png", "PNG"));
             QVERIFY(desk->grab().save(capture + ".question-badge.png", "PNG"));
         }
+        if (expected) {
+            const auto lit = badge->grab().toImage();
+            scene->setMemoryPressure(true);
+            QCOMPARE(pulse->state(), QAbstractAnimation::Stopped);
+            QVERIFY(lit != badge->grab().toImage());
+            QCOMPARE(badge->text(), "Questions · 2 · 1 new");
+        }
+        isolatePressure.unblock();
+        scene->setMemoryPressure(pressure->sharedPressure());
+        check->click();
+        QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled() && recent->isEnabled(), 9000);
+        QCOMPARE(pulses, expected);
         recent->click();
         QTRY_VERIFY(modal() && modal()->objectName() == "gentsInbox");
         auto *matches = modal()->findChild<QTreeWidget *>("gentsQuestionRows");
@@ -9570,6 +9603,8 @@ private slots:
         QVERIFY(!check->isEnabled());
         panel->findChild<QPushButton *>("deliveryStop")->click();
         QVERIFY(!badge->isVisible() && !check->isEnabled() && !all->isEnabled());
+        QCOMPARE(pulses, expected);
+        QCOMPARE(pulse->state(), QAbstractAnimation::Stopped);
         QVERIFY(!needs->isVisible() && !needs->isChecked() && !pins->item(0)->text().contains("waiting"));
         QVERIFY(rail->contains(second) && rail->questions(second).isEmpty());
         rail->restore(filtered);
@@ -17146,7 +17181,7 @@ private slots:
         connect(transition, &QAbstractAnimation::stateChanged, transition, [transition](auto state) {
             if (state == QAbstractAnimation::Running) transition->pause();
         });
-        for (const auto &name : {"Enter space", "Park tab", "Recover tab", "Remove pane", "End tab", "Close window", "Zoom pane", "Balance splits"}) {
+        for (const auto &name : {"Enter space", "Park tab", "Recover tab", "Remove pane", "End tab", "Close window", "Zoom pane", "Balance splits", "Questions"}) {
             kind->setCurrentText(name);
             QCOMPARE(transition->state(), QAbstractAnimation::Paused);
             QCOMPARE(transition->startValue().toDouble(), name == QString("Recover tab") ? 1. : 0.);
@@ -17164,6 +17199,10 @@ private slots:
                 QVERIFY(dialog->grab().save(capture + ".park-preview.png", "PNG"));
             if (!capture.isEmpty() && name == QString("Balance splits"))
                 QVERIFY(dialog->grab().save(capture + ".balance-preview.png", "PNG"));
+            if (name == QString("Questions")) {
+                QVERIFY(outcome.contains("No Inbox check"));
+                if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".questions-preview.png", "PNG"));
+            }
             still->click();
             QCOMPARE(transition->state(), QAbstractAnimation::Stopped);
             QVERIFY(!stage->isEnabled() && !scene->running());

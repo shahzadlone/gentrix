@@ -2292,7 +2292,7 @@ public:
                 return false;
             };
         }
-        delivery = new QuestionDelivery;
+        delivery = new QuestionDelivery(scene);
         place->addWidget(delivery);
         connect(delivery, &QToolButton::clicked, this, [this] {
             if (this->fence.composing || QApplication::activeModalWidget()) return;

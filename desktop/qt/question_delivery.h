@@ -6,6 +6,9 @@
 #include <QTime>
 #include <QTimer>
 #include <QToolButton>
+#include <QVariantAnimation>
+
+class DeskScene;
 
 struct SessionQuestions {
     QSet<QString> keys;
@@ -29,7 +32,7 @@ struct DeliverySample {
 class QuestionDelivery final : public QToolButton {
     Q_OBJECT
 public:
-    QuestionDelivery();
+    explicit QuestionDelivery(DeskScene *scene);
     void configure(const QJsonObject &profile);
     void inspect(QWidget *parent, const QJsonObject &instance, const LinkedPreview &preview);
     static bool quietAt(QTime now, QTime from, QTime until);
@@ -40,6 +43,9 @@ signals:
     void sessions(const QHash<QString, SessionQuestions> &matches, bool known, bool following);
 
 private:
+    void paintEvent(QPaintEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+    void settle();
     void check();
     void stop();
     void receive(const QJsonObject &data, bool grouped);
@@ -48,6 +54,8 @@ private:
     void render();
     bool muted() const;
 
+    DeskScene *scene;
+    QVariantAnimation pulse{this};
     QJsonObject owner, policy;
     QString source, status;
     QSet<QString> active, pending, shown;

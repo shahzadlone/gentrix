@@ -2,11 +2,14 @@
 #include "announce.h"
 #include "fetch.h"
 #include "list_activation.h"
+#include "lifecycle.h"
 #include "palette.h"
+#include "scene.h"
 
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QPainter>
 #include <QRegularExpression>
 #include <QVBoxLayout>
 
@@ -22,9 +25,13 @@ bool reviewingInbox()
 
 } // namespace
 
-QuestionDelivery::QuestionDelivery()
+QuestionDelivery::QuestionDelivery(DeskScene *scene) : scene(scene)
 {
     setObjectName("questionBadge");
+    setMinimumHeight(fontMetrics().height() + 12);
+    pulse.setObjectName("questionPulse");
+    connect(scene, &DeskScene::motionChanged, this, &QuestionDelivery::settle);
+    connect(&pulse, &QVariantAnimation::valueChanged, this, [this] { update(); });
     setFocusPolicy(Qt::TabFocus);
     hide();
     for (auto *timer : {&next, &group, &expire}) timer->setSingleShot(true);
@@ -42,6 +49,27 @@ QuestionDelivery::QuestionDelivery()
             render();
         }
     });
+}
+
+void QuestionDelivery::settle()
+{
+    if (pulse.state() == QAbstractAnimation::Stopped) return;
+    pulse.stop();
+    update();
+}
+
+void QuestionDelivery::hideEvent(QHideEvent *event)
+{
+    settle();
+    QToolButton::hideEvent(event);
+}
+
+void QuestionDelivery::paintEvent(QPaintEvent *event)
+{
+    QToolButton::paintEvent(event);
+    if (pulse.state() == QAbstractAnimation::Stopped) return;
+    QPainter p(this);
+    paintQuestionPulse(p, rect(), palette().link().color(), pulse.currentValue().toDouble(), scene->effectiveMotion() == "Subtle");
 }
 
 bool QuestionDelivery::quietAt(QTime now, QTime from, QTime until)
@@ -191,11 +219,15 @@ void QuestionDelivery::publish()
     shown = std::exchange(pending, {});
     expire.start(8000);
     render();
+    const auto &motion = scene->effectiveMotion();
+    if (motion != "Still" && isVisible() && !window()->isMinimized())
+        playRowAccent(pulse, motion == "Subtle");
     announce(this, QString("%1 newly active Gents questions. Review in question delivery.").arg(shown.size()));
 }
 
 void QuestionDelivery::render()
 {
+    if (shown.isEmpty()) settle();
     setVisible(!owner.isEmpty());
     setText(!verified ? (paused ? "Questions · Unknown" : "Questions · Checking…") :
         QString("Questions · %1").arg(active.size()) + (shown.isEmpty() ? QString() : QString(" · %1 new").arg(shown.size())));

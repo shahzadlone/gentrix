@@ -40,7 +40,7 @@ constexpr const char *backgrounds[] = {"Matrix", "Aurora", "Constellation", "Rip
 
 class MotionSample final : public QWidget {
 public:
-    enum Kind { Cursor, Space, Park, Recover, Remove, End, Detach, Zoom, Balance };
+    enum Kind { Cursor, Space, Park, Recover, Remove, End, Detach, Zoom, Balance, Questions };
 
     MotionSample(QWidget *parent, DeskScene *scene) : QWidget(parent), scene(scene)
     {
@@ -78,8 +78,8 @@ public:
         const auto &motion = scene->effectiveMotion();
         if (motion == "Still" || !isVisible()) return;
         const bool subtle = motion == "Subtle";
-        if (kind == Space) {
-            playSpaceEntry(clock, subtle);
+        if (kind == Space || kind == Questions) {
+            playRowAccent(clock, subtle);
         } else if (kind == End || kind == Remove || kind == Detach) {
             playRemoval(clock, subtle || kind == Detach);
         } else if (kind == Zoom) {
@@ -121,6 +121,7 @@ public:
         case Detach: return after ? "After: the window is closed. Both jobs keep running." : "Before: a window showing two running jobs.";
         case Zoom: return after ? "After: B fills the view. A is still running. Input ownership is unchanged." : "Before: B is focused beside A.";
         case Balance: return after ? "After: both dividers centered. No terminals resize." : "Before: three uneven tiles.";
+        case Questions: return after ? "After: two new questions, one summary. No Inbox check." : "Before: one active question.";
         }
         Q_UNREACHABLE();
     }
@@ -158,6 +159,14 @@ private:
             p.setPen(active ? ink : colors.text().color());
             p.drawText(area, Qt::AlignCenter, text);
         };
+        if (kind == Questions) {
+            const QRect badge(10, 9, 246, 32);
+            label(badge, after ? "Questions · 3 · 2 new" : "Questions · 1", after);
+            label({10, 45, 246, 28}, "Terminal · Draft kept", false);
+            if (playing)
+                paintQuestionPulse(p, badge, ink, clock.currentValue().toDouble(), scene->effectiveMotion() == "Subtle");
+            return;
+        }
         if (kind == Space) {
             const QRect row(10, 43, 98, 30);
             label({10, 9, 98, 30}, "Home", !after);
@@ -504,7 +513,7 @@ public:
         auto *example = new QComboBox;
         example->setObjectName("motionExample");
         example->setAccessibleName("Motion example");
-        example->addItems({"Cursor", "Enter space", "Park tab", "Recover tab", "Remove pane", "End tab", "Close window", "Zoom pane", "Balance splits"});
+        example->addItems({"Cursor", "Enter space", "Park tab", "Recover tab", "Remove pane", "End tab", "Close window", "Zoom pane", "Balance splits", "Questions"});
         connect(example, &QComboBox::currentIndexChanged, sample, &Sample::choose);
         actions->addWidget(example);
         action("sampleLeft", "←", "Move left or show before", [this] { sample->advance(-1); });

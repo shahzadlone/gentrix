@@ -280,13 +280,24 @@ void paintRemoval(QPainter &p, const QRectF &tile, const QColor &ink, double pha
     p.restore();
 }
 
-void playSpaceEntry(QVariantAnimation &clock, bool subtle)
+void playRowAccent(QVariantAnimation &clock, bool subtle)
 {
     clock.setDuration(subtle ? 95 : 230);
     clock.setStartValue(0.);
     clock.setEndValue(1.);
     clock.setEasingCurve(QEasingCurve::Linear);
     clock.start();
+}
+
+void paintQuestionPulse(QPainter &p, const QRect &badge, const QColor &ink, double phase, bool subtle)
+{
+    // The count, focus border and hit target stay still. Paint only inside
+    // the padding, once per grouped summary rather than per question.
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(ink, 2));
+    p.setOpacity(subtle ? 1. - phase : 4. * phase * (1. - phase));
+    p.drawRoundedRect(QRectF(badge).adjusted(3, 3, -3, -3), 4, 4);
 }
 
 void paintSpaceEntry(QPainter &p, const QRect &row, const QColor &ink, double phase, bool subtle, bool rtl)
