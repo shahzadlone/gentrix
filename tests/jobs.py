@@ -103,6 +103,7 @@ input()
         self.env['SHELL'] = str(self.root / 'missing shell')
         before = self.cli('journal'), self.cli('reminders')
         plan = self._program_plan()
+        self.assertNotIn('interpreters', plan)
         self._no_program_started(self.layout)
         self.assertEqual((self.cli('journal'), self.cli('reminders')), before)
         self._program_denied('inspect', plan['operation'])
@@ -133,6 +134,95 @@ input()
         self._program_private(result.stdout, result.stderr, receipt.encode(), reminders.encode(),
                               (self.root / 'state/gentrix-desktop/reminders').read_bytes(),
                               self.cli('jobs', launch['target']['pane']).encode(), self.cli('events').encode())
+
+    def test_program_env_reviews_the_wrapper_not_its_delegate(self):
+        self._program_fixture()
+        self.script.write_text(self.script.read_text().replace('#!/usr/bin/python3', '#!/usr/bin/env python3'))
+        plan = self._program_plan()
+        self.assertEqual(plan['interpreters'], [
+            dict(program='/usr/bin/env', executable=str(Path('/usr/bin/env').resolve()), argument='python3')])
+        self._program_started(json.loads(self.cli(*self._program_command(plan), data=self.body)))
+
+    def test_program_four_scripts_preserve_each_filename_and_literal_argument(self):
+        self._program_fixture()
+        first, second, reporter = (self.root / name for name in ('first', 'second', 'reporter'))
+        alias = self.root / 'alias'
+        alias.symlink_to(second)
+        scripts = [self.script, first, second, reporter]
+        arguments = ['outer  word\tend', None, 'inner\t two  words', '-B']
+        chain = []
+        for script, interpreter, argument in zip(scripts, [first, alias, reporter, Path('/usr/bin/python3')],
+                                                 arguments, strict=True):
+            script.write_text(f'#! \t{interpreter}\t {argument or ""} \t\n')
+            script.chmod(0o700)
+            chain.append(dict(program=str(interpreter), executable=str(interpreter.resolve()), argument=argument))
+        with reporter.open('a') as out:
+            out.write(f'''import json, os, sys
+with open({str(self.record)!r}, 'w') as log:
+    json.dump([sys.argv, [os.path.realpath(sys.argv[i]) for i in (0, 2, 3, 5)], sys.dont_write_bytecode], log)
+print('reported-start', flush=True)
+input()
+''')
+        plan = self._program_plan()
+        self.assertEqual(plan['interpreters'], chain)
+        launch = json.loads(self.cli(*self._program_command(plan), data=self.body))
+        self.cli('wait-output', launch['target']['pane'], '3', '--screen', 'reported-start')
+        argv, paths, no_bytecode = json.loads(self.record.read_text())
+        self.assertTrue(no_bytecode)
+        self.assertEqual(paths, list(map(str, reversed(scripts))))
+        for i in (0, 2, 3, 5):
+            self.assertRegex(argv[i], r'^/dev/fd/[0-9]+$')
+        self.assertEqual([argv[1], argv[4], *argv[6:]], [arguments[2], arguments[0], *self.arguments])
+
+    def test_program_review_refuses_invalid_interpreters_cycles_and_fifth_script(self):
+        self._program_fixture()
+        disabled = self.root / 'disabled'
+        disabled.write_text('#!/bin/sh\n')
+        disabled.chmod(0o600)
+        cycle = self.root / 'cycle'
+        cycle.write_text(f'#!{cycle}\n')
+        cycle.chmod(0o700)
+        next_path = '/bin/sh'
+        for i in range(4):
+            layer = self.root / f'layer{i}'
+            layer.write_text(f'#!{next_path}\n')
+            layer.chmod(0o700)
+            next_path = layer
+        for header in (b'#!/bin/sh', b'#!/bin/sh'.ljust(255) + b'\n'):
+            self.script.write_bytes(header)
+            self.assertEqual(self._program_plan()['interpreters'], [
+                dict(program='/bin/sh', executable=str(Path('/bin/sh').resolve()), argument=None)])
+        for header, reason in [
+            (b'#! \t\n', 'invalid'), (b'#!bin/sh\n', 'invalid'), (b'#!/bin/sh\r\n', 'invalid'),
+            (b'#!/bin/sh\0secret\n', 'invalid'), (b'#!/bin/sh'.ljust(256) + b'\n', 'unsupported'),
+            (b'#!' + bytes(self.root / 'absent') + b'\n', 'missing'),
+            (b'#!' + bytes(disabled) + b'\n', 'denied'),
+            (b'#!' + bytes(cycle) + b'\n', 'unsupported'),
+            (b'#!' + bytes(next_path) + b'\n', 'unsupported'),
+        ]:
+            with self.subTest(header=header):
+                self.script.write_bytes(header + b'touch unexpected\n')
+                result = self._program_denied(*self.preview, data=self.body)
+                self.assertEqual(json.loads(result.stdout), dict(refused=reason))
+                self._program_private(result.stdout, result.stderr)
+        self._no_program_started(self.layout)
+        self.assertFalse((self.folder / 'unexpected').exists())
+
+    def test_program_approval_rejects_replaced_nested_interpreter_at_same_path(self):
+        self._program_fixture()
+        reporter = self.script.rename(self.root / 'reporter')
+        wrapper = self.root / 'wrapper'
+        wrapper.write_text(f'#!{reporter}\n')
+        wrapper.chmod(0o700)
+        self.script.write_text(f'#!{wrapper} private-argument\n')
+        self.script.chmod(0o700)
+        plan = self._program_plan()
+        old = reporter.rename(self.root / 'old')
+        reporter.write_bytes(old.read_bytes())
+        reporter.chmod(0o700)
+        result = self._program_denied(*self._program_command(plan), data=self.body)
+        self._program_private(result.stdout, result.stderr)
+        self._no_program_started(self.layout)
 
     def test_program_undispatched_reminder_cannot_finish_as_a_shell_or_replay_arguments(self):
         from storage import blocked_dispatch

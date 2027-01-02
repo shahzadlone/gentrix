@@ -65,6 +65,45 @@ QString argumentText(const QJsonArray &args)
 {
     return QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact));
 }
+
+QString executableDetails(const QJsonObject &data, bool reviewed)
+{
+    const auto executable = data["executable"].toString();
+    const bool script = data["format"] == "script";
+    if (!programPath(executable) || (!script && data["format"] != "native")) return {};
+    auto text = "Resolved executable: " + quotedLiteral(executable) + (script ? " · Script" : " · Native executable");
+    // Removal and unverified entries describe stored evidence, not a live chain.
+    if (!script || !reviewed) return data.contains("interpreters") ? QString{} : text;
+
+    const auto chain = data["interpreters"].toArray();
+    if (chain.isEmpty() || chain.size() > 4) return {};
+    bool env = false;
+    int number = 0;
+    for (const auto &value : chain) {
+        const auto step = value.toObject();
+        const auto program = step["program"].toString(), resolved = step["executable"].toString();
+        const auto argument = step["argument"];
+        if (step.size() != 3 || !program.startsWith('/') || program.contains(' ') || !safeText(program) ||
+            !programPath(resolved)) return {};
+        // The 256-byte line includes #!, one optional separator and a newline.
+        auto bytes = 3 + program.toUtf8().size();
+        if (!argument.isNull()) {
+            auto arg = argument.toString();
+            bytes += 1 + arg.toUtf8().size();
+            // Only internal tabs are allowed here. Quote the original single argument below.
+            arg.replace('\t', ' ');
+            if (!safeText(arg) || arg.startsWith(' ') || arg.endsWith(' ')) return {};
+        }
+        if (bytes > 256) return {};
+        text += "\nInterpreter " + QString::number(++number) + ": " + quotedLiteral(program) + " → " +
+                quotedLiteral(resolved) + " · Argument: " + (argument.isNull() ? "none" : quotedLiteral(argument));
+        env |= program == "/usr/bin/env" || program == "/bin/env" || resolved == "/usr/bin/env" || resolved == "/bin/env";
+    }
+    text += "\nEach script runs as /dev/fd/N. Lookup relative to the script path may fail.";
+    if (env) text += "\nOnly env itself is pinned, not the command it starts.";
+    text += "\nWrappers can interpret arguments and start unreviewed programs.";
+    return text;
+}
 } // namespace ProgramInput
 
 namespace {
@@ -131,7 +170,7 @@ public:
         label("Host · New terminal tab · Uses the keeper’s environment, not a shell profile. "
               "Terminal only, not a native session. Account, model, cost and privileges are unknown.");
         if (!expectedVersion.isEmpty())
-            label("Independent draft · Changes here won’t update the saved program. Only the saved executable version can run.");
+            label("Independent draft · Changes here won’t update the saved program. The program and any interpreters must still match.");
         auto *program = new QLineEdit(quotedLiteral(path));
         program->setReadOnly(true);
         program->setAccessibleName("Selected program · Quoted path");
@@ -143,7 +182,7 @@ public:
         folder->setText(QDir::homePath());
         box->addWidget(folder);
         label("Literal arguments · JSON array of up to 256 strings, e.g. [\"two words\", \"\"]. "
-              "No shell expansion. Scripts run their interpreter; a shell you start can interpret arguments. "
+              "Gentrix does not expand arguments. Programs can interpret them. "
               "Avoid secrets: other processes or terminal output may expose them.");
         arguments->setObjectName("programArguments");
         arguments->setAccessibleName("Literal arguments as a JSON string array");
@@ -271,20 +310,25 @@ private:
             review->setEnabled(true);
             if (!unchanged() || QApplication::activeModalWidget() != this) return invalidate();
             static const QRegularExpression id("\\A[0-9a-f]{32}\\z"), token("\\Asha256:[0-9a-f]{64}\\z");
-            const auto executable = data["executable"].toString(), cwd = data["cwd"].toString();
-            const auto format = data["format"].toString(), name = data["spaceName"].toString();
+            const auto executable = ProgramInput::executableDetails(data, true);
+            const auto cwd = data["cwd"].toString(), name = data["spaceName"].toString();
             operation = data["operation"].toString();
             proof = data["review"].toString();
             if (!id.match(operation).hasMatch() || !token.match(proof).hasMatch() || data["instance"] != instance ||
                 data["space"] != destination.space || data["layout"] != destination.revision || data["source"] != source ||
-                !safeText(name) || !programPath(executable) || !programPath(cwd) || (format != "native" && format != "script"))
+                !safeText(name) || executable.isEmpty() || !programPath(cwd)) {
+                if (data["refused"] == "unsupported")
+                    return report("Review failed. Check the executable format. Scripts need a complete #! line within 256 bytes and up to four interpreters without loops. Nothing started.");
+                if (data["refused"] == "invalid")
+                    return report("Review failed. Check the folder and arguments. Each #! line needs an absolute interpreter path. Nothing started.");
+                if (data["refused"] == "missing")
+                    return report("Review failed. Check for a missing program, interpreter or working folder. Nothing started.");
                 return report(expectedVersion.isEmpty()
-                    ? "Review failed. Check the executable format and folder, or reopen New tab to refresh the destination. Nothing started."
-                    : "Review failed. Check the folder and destination. If the executable changed, review it in Saved programs and make a new draft. Nothing started.");
+                    ? "Review failed. Check the program, interpreters and folder, or reopen New tab to refresh the destination. Nothing started."
+                    : "Review failed. Check the folder and destination. If the program or an interpreter changed, review it in Saved programs and make a new draft. Nothing started.");
+            }
             details->setPlainText("Host · New tab in " + quotedLiteral(name) + " · Space " + destination.space +
-                "\nProgram: " + quotedLiteral(path) + "\nResolved executable: " + quotedLiteral(executable) +
-                (format == "script" ? " · Script\nInterpreter receives /dev/fd/… instead of the script path. "
-                                      "Tools that locate files relative to their own name may fail." : " · Native executable") +
+                "\nProgram: " + quotedLiteral(path) + "\n" + executable +
                 (expectedVersion.isEmpty() ? QString{} : "\nSaved version: " + expectedVersion) +
                 "\nWorking folder: " + quotedLiteral(directory) + "\nResolved folder: " + quotedLiteral(cwd) +
                 "\nLiteral arguments: " + quotedLiteral(source["args"]));

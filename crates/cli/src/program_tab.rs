@@ -35,6 +35,8 @@ struct Review<'a> {
     source: Source,
     executable: String,
     format: &'static str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    interpreters: Vec<executable::Interpreter>,
     cwd: String,
     review: String,
     #[serde(skip)]
@@ -67,6 +69,9 @@ fn prepare<'a>(
         return Err(Refusal::Invalid);
     }
     let program = executable::pin(&source.program)?;
+    if !program.interpreters.is_empty() && !client.supports("program.script") {
+        return Err(Refusal::Unsupported);
+    }
     if source
         .expected_version
         .as_ref()
@@ -98,6 +103,7 @@ fn prepare<'a>(
         source,
         executable: program.path,
         format: program.format,
+        interpreters: program.interpreters,
         cwd: folder.root,
         directory,
         version: program.version,

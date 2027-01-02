@@ -49,14 +49,14 @@ struct Definition {
 }
 
 impl Definition {
-    fn inspect(&self) -> &'static str {
+    fn inspect(&self) -> Result<executable::Executable, &'static str> {
         match executable::pin(&self.preset.program) {
-            Ok(file) if file.version == self.version => "verified",
-            Ok(_) => "changed",
-            Err(Refusal::Missing) => "missing",
-            Err(Refusal::Denied) => "denied",
-            Err(Refusal::Unsupported) => "unsupported",
-            Err(_) => "unavailable",
+            Ok(file) if file.version == self.version => Ok(file),
+            Ok(_) => Err("changed"),
+            Err(Refusal::Missing) => Err("missing"),
+            Err(Refusal::Denied) => Err("denied"),
+            Err(Refusal::Unsupported) => Err("unsupported"),
+            Err(_) => Err("unavailable"),
         }
     }
 }
@@ -88,7 +88,7 @@ impl Registry {
 
     fn publish(self) -> Result<OperationId, Refusal> {
         self.commit(|entries| {
-            if entries[0].definition.inspect() != "verified" {
+            if entries[0].definition.inspect().is_err() {
                 return Err(Refusal::Stale);
             }
             Ok(())
@@ -149,6 +149,9 @@ impl Registry {
         let token = self.token("save", id, &definition)?;
         let Some(approval) = confirm else {
             let mut review = self.description(id, &definition);
+            if !file.interpreters.is_empty() {
+                review["interpreters"] = json!(file.interpreters);
+            }
             review["review"] = token.into();
             return Ok(review);
         };
@@ -215,7 +218,17 @@ fn execute(args: &[String]) -> Result<Value, Refusal> {
             let registry = original(rev)?;
             let definition = &registry.entries[registry.position(id)?].definition;
             let mut details = registry.description(Some(id), definition);
-            details["state"] = definition.inspect().into();
+            // The sealed record keeps only the composite version. Never show
+            // a changed file's shebang as if it were part of the saved draft.
+            match definition.inspect() {
+                Ok(file) => {
+                    details["state"] = "verified".into();
+                    if !file.interpreters.is_empty() {
+                        details["interpreters"] = json!(file.interpreters);
+                    }
+                }
+                Err(state) => details["state"] = state.into(),
+            }
             Ok(details)
         }
         [verb, rev, rest @ ..] if matches!(verb.as_str(), "preset-review" | "preset-save") => {

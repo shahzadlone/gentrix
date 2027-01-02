@@ -211,12 +211,17 @@ class Reminders(LocalDesk):
         directory = self.root / 'private'
         directory.mkdir()
         program = self.root / 'program'
-        source = json.dumps(dict(program=str(program), args=[], cwd=str(directory))).encode()
-        for changed in ['program', 'folder', 'layout', 'bad elf', 'bad interpreter']:
+        interpreter = self.root / 'interpreter'
+        source = json.dumps(dict(program=str(program), args=['private-argument'], cwd=str(directory))).encode()
+        for changed in ['program', 'folder', 'interpreter', 'layout', 'bad elf', 'bad interpreter']:
             with self.subTest(changed=changed):
-                content = {'bad elf': b'\x7fELF\ntouch unexpected\n',
-                           'bad interpreter': b'#!/no/such/interpreter\ntouch unexpected\n'}
-                program.write_bytes(content.get(changed, b'#!/bin/sh\ntouch unexpected\n'))
+                script = b'#!/bin/sh\ntouch unexpected\n'
+                bad_elf = b'\x7fELF\ntouch unexpected\n'
+                if changed in ('interpreter', 'bad interpreter'):
+                    interpreter.write_bytes(bad_elf if changed == 'bad interpreter' else script)
+                    interpreter.chmod(0o700)
+                    script = f'#!{interpreter} private-option\ntouch unexpected\n'.encode()
+                program.write_bytes(bad_elf if changed == 'bad elf' else script)
                 program.chmod(0o700)
                 layout = json.loads(self.cli('tabs'))['layout']
                 review = json.loads(self.cli('program-review', layout['space'], layout['revision'], '--stdin',
@@ -228,6 +233,8 @@ class Reminders(LocalDesk):
                         program.rename(self.root / 'old-program')
                         program.write_bytes(b'#!/bin/sh\ntouch replacement\n')
                         program.chmod(0o700)
+                    elif changed == 'interpreter':
+                        interpreter.write_bytes(b'#!/bin/sh\ntouch replacement\n')
                     elif changed == 'folder':
                         directory.rename(self.root / 'previous')
                         directory.mkdir()
@@ -237,7 +244,13 @@ class Reminders(LocalDesk):
                     self.assertEqual(len(os.read(read, size)), size)
                     self.assertNotEqual(client.wait(timeout=5), 0)
                     self.assertEqual(client.stdout.read(), b'')
+                    os.set_blocking(read, False)
+                    announcement = os.read(read, fcntl.fcntl(read, fcntl.F_GETPIPE_SZ))
+                    self.assertIn(b'launchPending', announcement)
                 self.cli('inspect', op, failure='Stale' if changed == 'layout' else 'LaunchFailed')
+                for report in (announcement, self.path.read_bytes(), self.cli('events').encode()):
+                    for secret in (bytes(self.root), b'private-argument', b'private-option'):
+                        self.assertNotIn(secret, report)
                 self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
                 self.assertFalse(list(self.root.glob('*/unexpected')))
                 self.assertFalse((directory / 'replacement').exists())

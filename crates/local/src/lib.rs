@@ -1328,6 +1328,7 @@ impl Peer {
                         | "shell.first_slot"
                         | "shell.directory"
                         | "program.tab"
+                        | "program.script"
                         | "shell.scratch"
                         | "shell.split_directory"
                         | "shell.managed"

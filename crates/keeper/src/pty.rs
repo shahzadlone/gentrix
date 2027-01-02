@@ -332,6 +332,37 @@ mod tests {
     }
 
     #[test]
+    fn reviewed_interpreter_and_script_survive_name_loss_after_binding() {
+        use std::fs;
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
+
+        let dir = Path::new("/tmp").join(format!("gx-{:032x}", gentrix_local::nonce().unwrap()));
+        fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let shell = dir.join("shell");
+        let program = dir.join("script");
+        symlink("/bin/sh", &shell).unwrap();
+        fs::write(
+            &program,
+            format!("#!{} -e\nprintf '%s' \"$1\"\n", shell.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        let path = program.to_str().unwrap();
+        let version = gentrix_local::project::executable::pin(path)
+            .unwrap()
+            .version;
+        let mut command = Command::new(path);
+        reviewed::bind(&mut command, path, &["original file".into()], &version).unwrap();
+        // The owner has checked both names. No path lookup may follow.
+        fs::remove_file(shell).unwrap();
+        fs::remove_file(program).unwrap();
+        fs::remove_dir(dir).unwrap();
+        let output = command.output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, b"original file");
+    }
+
+    #[test]
     fn failed_exec_is_not_an_immediate_exit() {
         let failure = Pty::spawn(
             "/dev/null/not-a-program",

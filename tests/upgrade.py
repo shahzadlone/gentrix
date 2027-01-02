@@ -120,6 +120,7 @@ class Upgrade(runtime.LocalDesk):
                              {'refused': 'unsupported'})
         self.assertNotIn('program.reporter', names)
         self.assertNotIn('program.tab', names)
+        self.assertNotIn('program.script', names)
         old_layout = json.loads(self.cli('tabs'))['layout']
         self.assertEqual(json.loads(self.cli('program-review', old_layout['space'], old_layout['revision'], '--stdin',
                                              '--instance', original['boot'], original['keeper'], failure='Unsupported',

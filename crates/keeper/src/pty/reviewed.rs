@@ -57,12 +57,28 @@ pub(super) fn bind(
     if pinned.version != expected {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let argv = Vector::new(
-        std::iter::once(program)
-            .chain(args.iter().map(String::as_str))
-            .map(CString::new)
-            .collect::<Result<_, _>>()?,
-    );
+    // Enter the pinned ELF directly. Asking the kernel to execute a script
+    // would look up each interpreter by name again *after* our last check.
+    // Each shebang consumes argv[0], prepending [interpreter, arg?, script].
+    let mut words = Vec::with_capacity(1 + 2 * pinned.interpreters.len() + args.len());
+    let name = pinned
+        .interpreters
+        .last()
+        .map_or(program, |i| i.program.as_str());
+    words.push(CString::new(name)?);
+    for step in pinned.interpreters.iter().rev() {
+        if let Some(arg) = &step.argument {
+            words.push(CString::new(arg.as_str())?);
+        }
+        words.push(CString::new(format!(
+            "/dev/fd/{}",
+            step.script.as_raw_fd()
+        ))?);
+    }
+    for arg in args {
+        words.push(CString::new(arg.as_str())?);
+    }
+    let argv = Vector::new(words);
     // Use the same overrides and removals as ordinary PTYs without relying
     // on the ordering of Command's environment setup relative to pre_exec.
     let mut vars = env::vars_os()
@@ -76,19 +92,18 @@ pub(super) fn bind(
     );
     let envp = Vector::new(vars);
     command.env_clear();
-    let script = pinned.format == "script";
     // SAFETY: runs after start_session and its close_range. No allocation,
     // PATH search, locks or unwinding. The closure owns the FD and vectors.
     unsafe {
         command.pre_exec(move || {
-            let fd = pinned.file.as_raw_fd();
-            // The kernel passes /dev/fd/N to a shebang interpreter. Keep
-            // only that O_PATH handle available; ELF needs no inherited FD.
-            if script && libc::fcntl(fd, libc::F_SETFD, 0) == -1 {
-                return Err(io::Error::last_os_error());
+            // Only the script O_PATH handles need to survive exec.
+            for step in &pinned.interpreters {
+                if libc::fcntl(step.script.as_raw_fd(), libc::F_SETFD, 0) == -1 {
+                    return Err(io::Error::last_os_error());
+                }
             }
             libc::execveat(
-                fd,
+                pinned.binary.as_raw_fd(),
                 c"".as_ptr(),
                 argv.as_ptr().cast(),
                 envp.as_ptr().cast(),

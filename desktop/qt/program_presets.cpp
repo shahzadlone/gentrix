@@ -43,43 +43,37 @@ bool validName(const QString &name)
     return ProgramInput::safeText(name) && name.trimmed() == name && name.toUtf8().size() <= 96;
 }
 
-bool evidence(const QJsonObject &data)
+QString description(const QJsonObject &data, bool reviewed)
 {
-    return ProgramInput::programPath(data["executable"].toString()) && digest(data["version"]) &&
-           (data["format"] == "native" || data["format"] == "script");
-}
-
-QString description(const QJsonObject &data)
-{
+    const auto executable = ProgramInput::executableDetails(data, reviewed);
+    if (executable.isEmpty() || !digest(data["version"])) return {};
     const auto preset = data["preset"].toObject();
     return "Name: " + quotedLiteral(preset["name"]) + " · Icon: " + stockLabel(preset["icon"].toString()) +
-           "\nProgram: " + quotedLiteral(preset["program"]) +
-           "\nResolved executable: " + quotedLiteral(data["executable"]) +
-           (data["format"] == "script" ? " · Script" : " · Native executable") +
+           "\nProgram: " + quotedLiteral(preset["program"]) + "\n" + executable +
            "\nVersion: " + data["version"].toString() + "\nLiteral arguments: " + quotedLiteral(preset["args"]);
 }
 
 QString stateLabel(const QJsonValue &state)
 {
     if (state == "verified") return "Verified";
-    if (state == "changed") return "Executable changed";
-    if (state == "missing") return "Executable missing";
-    if (state == "denied") return "Executable access denied";
-    if (state == "unsupported") return "Unsupported executable";
-    if (state == "unavailable") return "Executable unavailable";
+    if (state == "changed") return "Program or interpreter changed";
+    if (state == "missing") return "Program or interpreter missing";
+    if (state == "denied") return "Program or interpreter access denied";
+    if (state == "unsupported") return "Unsupported program or interpreter";
+    if (state == "unavailable") return "Program or interpreter unavailable";
     return {};
 }
 
 QString repair(const QJsonObject &data)
 {
     const auto reason = data["refused"].toString();
-    if (reason == "stale") return "Saved programs or the executable changed. Refresh the list and review again.";
+    if (reason == "stale") return "Saved programs, the executable or an interpreter changed. Refresh the list and review again.";
     if (reason == "conflict") return "That name is already saved. Choose a different name.";
-    if (reason == "invalid") return "Check the name, absolute executable path and literal arguments, then review again.";
-    if (reason == "missing") return "Program or file missing. Check the path or refresh the list.";
+    if (reason == "invalid") return "Check the name and literal arguments. Program and interpreter paths must be absolute.";
+    if (reason == "missing") return "Program, interpreter or file missing. Check the paths or refresh the list.";
     if (reason == "offline") return "Desktop keyring offline. Start or unlock it on this device, then try again.";
     if (reason == "denied") return "Access denied. Check file permissions and unlock the desktop keyring, then try again.";
-    if (reason == "unsupported") return "Unsupported program or storage. Check the executable format and desktop keyring.";
+    if (reason == "unsupported") return "Check the executable format and desktop keyring. Scripts need a complete #! line within 256 bytes and up to four interpreters without loops.";
     if (reason == "busy") return "Saved programs are busy. Wait for other changes to finish, then try again.";
     if (reason == "storage_blocked") return "Encrypted storage blocked. Check Data health and the original keyring before retrying.";
     if (reason == "exhausted") return "Saved program limit reached. Remove an entry or shorten the arguments.";
@@ -167,8 +161,7 @@ public:
         activation.bind(save, [this] { commit(); });
         choice.bind(remove, status, [this] { commit(); });
         activation.bind(cancel, [this] {
-            browse();
-            display();
+            restore();
             focusListSelection(rows);
         });
         browse();
@@ -248,10 +241,8 @@ private:
                 stop();
                 updateActions();
                 report("Draft not copied. Check the selection and choose Use as draft again.");
-            } else if (mode == Mode::Remove) {
-                browse();
-                display();
-            } else if (!approval.isEmpty()) edited();
+            } else if (mode == Mode::Remove) restore();
+            else if (!approval.isEmpty()) edited();
         }
         return QDialog::event(event);
     }
@@ -396,7 +387,7 @@ private:
     {
         const auto preset = data["preset"].toObject();
         const auto args = preset["args"].toArray();
-        return data["revision"] == revision && data["id"] == entry["id"] && evidence(data) &&
+        return data["revision"] == revision && data["id"] == entry["id"] &&
                preset["name"] == entry["name"] && preset["icon"] == entry["icon"] &&
                ProgramInput::programPath(preset["program"].toString()) && preset["args"].isArray() &&
                args.size() == entry["argumentCount"].toInt() && ProgramInput::validArguments(args);
@@ -408,12 +399,18 @@ private:
                data["executable"] == sample["executable"] && data["format"] == sample["format"] && data["version"] == sample["version"];
     }
 
-    void display()
+    void restore()
+    {
+        browse();
+        if (sample.isEmpty()) return report("Select a program to check its version.");
+        display(description(sample, sample.value("state") == "verified"));
+    }
+
+    void display(const QString &summary)
     {
         updateActions();
-        if (sample.isEmpty()) return report("Select a program to check its version.");
         const auto state = sample.value("state");
-        details->setPlainText(stateLabel(state) + " · Saved on this device\n" + description(sample));
+        details->setPlainText(stateLabel(state) + " · Saved on this device\n" + summary);
         if (state != "verified")
             return report(stateLabel(state) + " · Cannot use as a draft. Edit and review the executable again or remove this entry.");
         report(use ? "Verified · Use as draft copies the path and arguments. Choose a folder and review before opening."
@@ -424,15 +421,19 @@ private:
     {
         request({"preset", revisionArg(), selectedId()}, asDraft ? "Rechecking the saved executable before copying…" : "Checking the saved executable…",
                 [this, asDraft](const QJsonObject &data) {
-            if (!matchesEntry(data) || stateLabel(data["state"]).isEmpty() || (asDraft && !matchesSample(data))) {
+            const bool verified = data["state"] == "verified";
+            const bool matches = matchesEntry(data) && !stateLabel(data["state"]).isEmpty() &&
+                (!asDraft || (matchesSample(data) && (!verified || data["interpreters"] == sample.value("interpreters"))));
+            const auto summary = matches ? description(data, verified) : QString{};
+            if (summary.isEmpty()) {
                 sample = {};
                 details->clear();
                 updateActions();
                 return report(repair(data));
             }
             sample = data;
-            display();
-            if (!asDraft || data["state"] != "verified" || QApplication::activeModalWidget() != this ||
+            display(summary);
+            if (!asDraft || !verified || QApplication::activeModalWidget() != this ||
                 entry != selection() || !choice.review(status)) return;
             const auto preset = data["preset"].toObject();
             auto send = std::move(draft);
@@ -493,15 +494,17 @@ private:
         if (mode == Mode::Edit) command << selectedId();
         request(command, "Checking the executable without starting it…", [this, preset](const QJsonObject &data) {
             if (QApplication::activeModalWidget() != this) return edited();
-            if (data["revision"] != revision || !(mode == Mode::Create ? data["id"].isNull() : data["id"] == entry.value("id")) ||
-                data["preset"] != preset || !evidence(data) || !digest(data["review"]) || !unchanged(data)) {
+            const bool matches = data["revision"] == revision && (mode == Mode::Create ? data["id"].isNull() : data["id"] == entry.value("id")) &&
+                data["preset"] == preset && digest(data["review"]) && unchanged(data);
+            const auto summary = matches ? description(data, true) : QString{};
+            if (summary.isEmpty()) {
                 updateActions();
                 return report(repair(data));
             }
             approval = data;
             const auto title = mode == Mode::Create ? QStringLiteral("Save new program") :
                 "Replace " + quotedLiteral(entry.value("name")) + (sample.value("version") == data["version"] ? "" : " · Executable version changed");
-            details->setPlainText(title + "\n" + description(data));
+            details->setPlainText(title + "\n" + summary);
             updateActions();
             report("Review ready · Check the exact program and arguments. Save stores them encrypted on this device only.");
         }, body);
@@ -510,13 +513,15 @@ private:
     void previewRemoval()
     {
         request({"preset-remove-review", revisionArg(), selectedId()}, "Checking which saved program to remove…", [this](const QJsonObject &data) {
-            if (!matchesSample(data) || !digest(data["review"]) || QApplication::activeModalWidget() != this) {
+            const bool matches = matchesSample(data) && digest(data["review"]) && QApplication::activeModalWidget() == this;
+            const auto summary = matches ? description(data, false) : QString{};
+            if (summary.isEmpty()) {
                 updateActions();
                 return report(repair(data));
             }
             mode = Mode::Remove;
             approval = data;
-            details->setPlainText("Remove from this device\n" + description(data));
+            details->setPlainText("Remove from this device\n" + summary);
             updateActions();
             report("Review removal · Only the saved entry will be removed. Files, open tabs and existing drafts won’t change.");
             cancel->setFocus();
@@ -549,10 +554,8 @@ private:
                 rows->clear();
                 return report("Change not confirmed. Refresh and check saved programs before trying again.");
             }
-            if (removing) {
-                browse();
-                display();
-            } else edited();
+            if (removing) restore();
+            else edited();
             report(repair(data));
         }, body);
     }

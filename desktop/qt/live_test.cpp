@@ -12963,6 +12963,8 @@ private slots:
             QVERIFY(!holdClient(qApp, "allocate") && !QFile::exists("launches"));
             const auto summary = details->toPlainText();
             QVERIFY2(summary.contains("Host") && summary.contains("script", Qt::CaseInsensitive) &&
+                     summary.contains("Interpreter 1: \"/bin/sh\" → \"" + QFileInfo("/bin/sh").canonicalFilePath() + "\"") &&
+                     summary.contains("/dev/fd/") &&
                      summary.contains(panes[2]) && summary.contains(panes[3]) && summary.contains("two words") &&
                      summary.contains("$(touch injected)") && !summary.contains("discarded"), qPrintable(summary));
             if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
@@ -12984,6 +12986,7 @@ private slots:
     {
         const bool manage = panes.first() == "--manage-program-presets";
         const auto &path = panes[2], &name = panes[3], &arguments = panes[4];
+        const auto interpreter = "Interpreter 1: \"/usr/bin/python3\" → \"" + QFileInfo("/usr/bin/python3").canonicalFilePath() + "\"";
         auto desk = makeDesk({}, false);
         desk->resize(1260, 760);
         desk->show();
@@ -13051,6 +13054,7 @@ private slots:
             QTRY_VERIFY2(save->isEnabled(), qPrintable(status->text()));
             const auto summary = details->toPlainText();
             QVERIFY2(summary.contains(name) && summary.contains(path) && summary.contains("two words") &&
+                     summary.contains(interpreter) && summary.contains("/dev/fd/") &&
                      summary.contains("$(touch injected)") && !summary.contains("discarded"), qPrintable(summary));
             QTest::mouseRelease(save, Qt::LeftButton);
             QVERIFY(save->isEnabled() && save->isVisible());
@@ -13062,13 +13066,16 @@ private slots:
             QTRY_VERIFY2(rows->topLevelItemCount() == 1 && removeReview->isVisible() && removeReview->isEnabled(),
                          qPrintable(status->text()));
             QVERIFY(rows->currentItem() && rows->currentItem()->text(0).contains(name));
+            QVERIFY(details->toPlainText().contains(interpreter));
             QTest::mouseClick(removeReview, Qt::LeftButton);
             auto *remove = saved->findChild<QPushButton *>("presetRemove");
             auto *cancel = saved->findChild<QPushButton *>("presetCancel");
             QVERIFY(remove && cancel);
             QTRY_VERIFY2(remove->isVisible() && remove->isEnabled(), qPrintable(status->text()));
             QVERIFY(details->toPlainText().contains(name) && details->toPlainText().contains("private-check"));
+            QVERIFY(!details->toPlainText().contains(interpreter));
             QTest::mouseClick(cancel, Qt::LeftButton);
+            QVERIFY(details->toPlainText().contains(interpreter));
             auto *close = saved->findChild<QPushButton *>("presetClose");
             QVERIFY(close);
             QTRY_VERIFY((!remove->isVisible() || !remove->isEnabled()) && rows->isVisible() && close->isEnabled());
@@ -13092,6 +13099,7 @@ private slots:
         QTest::mouseClick(rows->viewport(), Qt::LeftButton, {}, rows->visualItemRect(row).center());
         QTRY_VERIFY2(use->isVisible() && use->isEnabled(), qPrintable(status->text()));
         QVERIFY(details->toPlainText().contains(path) && details->toPlainText().contains("private-check"));
+        QVERIFY(details->toPlainText().contains(interpreter));
         if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
             QVERIFY(saved->grab().save(capture + ".presets.png", "PNG"));
         use->setFocus();
@@ -13121,6 +13129,7 @@ private slots:
         QTRY_VERIFY2(open->isEnabled(), qPrintable(message->text()));
         const auto summary = preview->toPlainText();
         QVERIFY2(summary.contains(path) && summary.contains(QFileInfo(path).canonicalFilePath()) &&
+                 summary.contains(interpreter) &&
                  summary.contains("$(touch injected)") && summary.contains("private-check"), qPrintable(summary));
         QVERIFY(!QFile::exists("launches") && !holdClient(qApp, "allocate"));
         open->setFocus();

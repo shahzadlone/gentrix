@@ -63,6 +63,7 @@ class WithoutService(ArchiveDesk):
         plan = self.programs('preset-review', 'none', preset=preset)
         self.assertEqual(plan, dict(revision=None, id=None, preset=preset, format='script',
                                     executable=str(Path(preset['program']).resolve()),
+                                    interpreters=[dict(program='/bin/sh', executable=str(Path('/bin/sh').resolve()), argument=None)],
                                     version=plan['version'], review=plan['review']))
         self.assertRegex(plan['version'], r'^sha256:[0-9a-f]{64}$')
         self.assertRegex(plan['review'], r'^sha256:[0-9a-f]{64}$')
@@ -226,7 +227,8 @@ class Protected(ArchiveDesk):
         self.assertEqual(self.programs('presets'), dict(revision=rev, entries=[
             dict(id=item, name=preset['name'], icon='build', argumentCount=len(preset['args']))]))
         self.assertEqual(self.programs('preset', rev, item), dict(revision=rev, id=item, preset=preset,
-                         state='verified', executable=first['executable'], format='script', version=first['version']))
+                         state='verified', executable=first['executable'], format='script', version=first['version'],
+                         interpreters=first['interpreters']))
         self.programs('preset-review', rev, preset=dict(preset, name=preset['name'].upper()), failure='Conflict')
         edit = dict(preset, args=['replacement'])
         change = self.programs('preset-review', rev, item, preset=edit)
@@ -252,6 +254,32 @@ class Protected(ArchiveDesk):
             dict(id=sibling, name=alias['name'], icon='test', argumentCount=1)])
         self.assertFalse((self.root / 'launched').exists())
 
+    def test_preset_interpreter_replacement_requires_a_fresh_review_of_the_same_script(self):
+        preset = self.preset_fixture()
+        shell = self.root / 'interpreter'
+        shell.symlink_to('/bin/sh')
+        script = Path(preset['program']).resolve()
+        script.write_text(f'#!{shell} -e\ntouch "{self.root}/launched"\n')
+        review = self.programs('preset-review', 'none', preset=preset)
+        self.assertEqual(review['interpreters'], [dict(program=str(shell), executable=str(shell.resolve()), argument='-e')])
+        rev, key = self.create_preset(preset)
+        old = self.programs('preset', rev, key)
+        self.assertEqual(old['interpreters'], review['interpreters'])
+        edit = self.programs('preset-review', rev, key, preset=preset)
+        contents = self.presets.read_bytes()
+        shell.unlink()
+        self.assertEqual(self.programs('preset', rev, key)['state'], 'missing')
+        shell.symlink_to('/bin/true')
+        changed = self.programs('preset', rev, key)
+        self.assertEqual(changed['state'], 'changed')
+        self.assertNotIn('interpreters', changed)
+        self.programs('preset-save', rev, edit['review'], key, preset=preset, failure='Stale')
+        self.assertEqual(self.presets.read_bytes(), contents)
+        replacement = self.programs('preset-review', rev, key, preset=preset)
+        self.assertEqual(replacement['interpreters'][0]['executable'], str(shell.resolve()))
+        self.assertNotEqual(replacement['version'], old['version'])
+        self.assertFalse((self.root / 'launched').exists())
+
     def test_preset_replacement_requires_reviewed_repair_and_fresh_draft(self):
         preset = self.preset_fixture()
         space = self.cli('space-new', 'Programs')
@@ -270,7 +298,9 @@ class Protected(ArchiveDesk):
         self.assertEqual(self.programs('preset', rev, item)['state'], 'missing')
         path.write_bytes(old.read_bytes())
         path.chmod(0o700)
-        self.assertEqual(self.programs('preset', rev, item), dict(original, state='changed'))
+        changed = dict(original, state='changed')
+        del changed['interpreters']
+        self.assertEqual(self.programs('preset', rev, item), changed)
         self.programs('preset-save', rev, change['review'], item, preset=preset, failure='Stale')
         replacement = self.programs('preset-review', rev, item, preset=preset)
         self.assertNotEqual(replacement['version'], original['version'])
