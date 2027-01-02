@@ -743,7 +743,6 @@ public:
         box->addWidget(copy);
         connect(copy, &QLineEdit::textChanged, this, &FileCheck::reset);
         connect(compare, &QCheckBox::toggled, this, [this](bool enabled) {
-            expected->setEnabled(!enabled);
             copy->setVisible(enabled);
             inspect->setText(enabled ? "Compare files" : "Check file");
             reset();
@@ -765,7 +764,7 @@ public:
             auto observation = "Past file check · Not refreshed with launch evidence\nPath: " + path->text() +
                                "\n" + result->toPlainText() + "\n" + location();
             if (compare->isChecked()) observation += "\nSeparate copy: " + copy->text();
-            else if (!expected->text().isEmpty()) observation += "\nExpected SHA-256: " + expected->text();
+            if (!expected->text().isEmpty()) observation += "\nExpected SHA-256: " + expected->text();
             if (acceptLayer(this, parent)) report(observation);
         });
         inspect->setObjectName("recoveryFileCheck");
@@ -818,7 +817,7 @@ private:
         QJsonObject request{{"path", path->text()}, {"root", root}};
         if (compare->isChecked())
             request["copy"] = copy->text();
-        else if (!expected->text().isEmpty())
+        if (!expected->text().isEmpty())
             request["sha256"] = expected->text();
         fetch(this, command, [this](const QJsonObject &data) {
             path->setReadOnly(false);
@@ -829,15 +828,18 @@ private:
             const auto file = data["file"].toObject();
             const bool paired = compare->isChecked();
             const auto other = file["copy"].toObject();
+            const bool reference = !expected->text().isEmpty();
+            const auto checks = file["referenceMatches"].toObject();
             const auto complete = [](const QJsonObject &item) {
                 return item["sha256"].toString().size() == 64 && item["bytes"].isString();
             };
             if (data["instance"] != instance || data["evidence"] != record || !complete(file) ||
-                (paired && !complete(other)) || ((paired || !expected->text().isEmpty()) && !file["matches"].isBool())) {
+                (paired && !complete(other)) || ((paired || reference) && !file["matches"].isBool()) ||
+                (paired && reference && (!checks["selected"].isBool() || !checks["copy"].isBool()))) {
                 const auto reason = data["refused"].toString();
                 result->setPlainText(reason == "missing" ? (paired ? "File not found. Check both paths." : "File not found under this folder.") :
                     reason == "conflict" ? "These paths name the same file. Choose a separate copy." :
-                    reason == "invalid" && paired ? "Enter a relative path and an absolute copy path without dot components." :
+                    reason == "invalid" && paired ? "Enter a relative path and an absolute copy path without dot components. A supplied SHA-256 needs 64 hexadecimal digits." :
                     reason == "invalid" ? "Enter a relative path without dot components and, if supplied, 64 hexadecimal digits." :
                     reason == "exhausted" ? "File or request too large. File limit: 16 MiB." :
                     reason == "denied" ? "Cannot read this path. Check permissions, links, mount boundaries and file type." :
@@ -846,9 +848,15 @@ private:
                 return;
             }
             const bool same = file["matches"].toBool();
-            const QString comparison = paired ? (same ? "Files match by SHA-256." : "Files differ by SHA-256.") :
-                expected->text().isEmpty() ? "No reference digest supplied." :
+            QString comparison = paired ? (same ? "Files match by SHA-256." : "Files differ by SHA-256.") :
+                !reference ? "No reference digest supplied." :
                 same ? "File matches the supplied SHA-256." : "File differs from the supplied SHA-256.";
+            if (paired && reference) {
+                const bool selected = checks["selected"].toBool(), restored = checks["copy"].toBool();
+                const QString verdict = selected ? (restored ? "Both files match" : "Only the selected file matches") :
+                                                   (restored ? "Only the separate copy matches" : "Neither file matches");
+                comparison.prepend(verdict + " the supplied SHA-256.\n");
+            }
             auto text = comparison + "\nChecked: " + QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) +
                         "\nSelected file · " + facts(file);
             if (paired) text += "\nSeparate copy · " + facts(other);
@@ -860,7 +868,7 @@ private:
     const QString root;
     const QStringList command;
     QLineEdit *path = new QLineEdit, *expected = new QLineEdit;
-    QCheckBox *compare = new QCheckBox("Compare with a separate local file instead");
+    QCheckBox *compare = new QCheckBox("Compare with a separate local file");
     QLineEdit *copy = new QLineEdit;
     QPlainTextEdit *result = new QPlainTextEdit;
     QPushButton *inspect = new QPushButton("Check file");

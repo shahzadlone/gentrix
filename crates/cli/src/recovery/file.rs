@@ -13,11 +13,20 @@ const MAX_FILE: u64 = 16 << 20;
 #[serde(deny_unknown_fields)]
 struct Input {
     path: String,
+    #[serde(default, deserialize_with = "digest")]
     sha256: Option<String>,
     #[serde(default, deserialize_with = "absolute")]
     root: Option<String>,
     #[serde(default, deserialize_with = "absolute")]
     copy: Option<String>,
+}
+
+fn digest<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let hex = String::deserialize(d)?;
+    if hex.len() != 64 || !hex.bytes().all(|v| v.is_ascii_hexdigit()) {
+        return Err(serde::de::Error::custom("invalid SHA-256"));
+    }
+    Ok(Some(hex))
 }
 
 // A missing pin means a direct check by project ID. Never treat an explicit
@@ -33,12 +42,19 @@ fn absolute<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D:
 pub(super) struct Check {
     path: CString,
     pub(super) root: Option<String>,
-    reference: Option<Reference>,
+    digest: Option<String>,
+    copy: Option<CopyPath>,
 }
 
-enum Reference {
-    Digest(String),
-    Copy { parent: String, name: CString },
+struct CopyPath {
+    parent: String,
+    name: CString,
+}
+
+#[derive(Serialize)]
+struct ReferenceMatches {
+    selected: bool,
+    copy: bool,
 }
 
 #[derive(Serialize)]
@@ -56,6 +72,8 @@ pub(super) struct Observation {
     matches: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     copy: Option<Sample>,
+    #[serde(rename = "referenceMatches", skip_serializing_if = "Option::is_none")]
+    reference_matches: Option<ReferenceMatches>,
 }
 
 fn relative(path: &str) -> bool {
@@ -85,14 +103,11 @@ pub(super) fn request() -> Result<Check, Refusal> {
     if !relative(&path) {
         return Err(Refusal::Invalid);
     }
-    let reference = match (sha256, copy) {
-        (None, None) => None,
-        (Some(hex), None) if hex.len() == 64 && hex.bytes().all(|v| v.is_ascii_hexdigit()) => {
-            Some(Reference::Digest(hex))
-        }
-        (None, Some(path)) if root.is_some() && relative(&path[1..]) => {
+    let copy = match copy {
+        None => None,
+        Some(path) if root.is_some() && relative(&path[1..]) => {
             let (parent, name) = path.rsplit_once('/').ok_or(Refusal::Invalid)?;
-            Some(Reference::Copy {
+            Some(CopyPath {
                 parent: if parent.is_empty() { "/" } else { parent }.to_owned(),
                 name: CString::new(name).map_err(|_| Refusal::Invalid)?,
             })
@@ -102,7 +117,8 @@ pub(super) fn request() -> Result<Check, Refusal> {
     Ok(Check {
         path: CString::new(path).map_err(|_| Refusal::Invalid)?,
         root,
-        reference,
+        digest: sha256,
+        copy,
     })
 }
 
@@ -118,8 +134,8 @@ impl Check {
         let pin = || project::pin_directory(root, identity).map_err(|_| Refusal::Stale);
         let directory = pin()?;
         let target = Regular::pin(&directory, &self.path)?;
-        let (sample, matches, copy) = match &self.reference {
-            Some(Reference::Copy { parent, name }) => {
+        let (sample, copy) = match &self.copy {
+            Some(CopyPath { parent, name }) => {
                 let (folder, identity) = project::review(parent.clone())?;
                 if folder.root != *parent {
                     return Err(Refusal::Denied);
@@ -138,24 +154,35 @@ impl Check {
                 other.verify(
                     &project::pin_directory(parent, identity).map_err(|_| Refusal::Stale)?,
                 )?;
-                let matches = sample.sha256 == copy.sha256;
-                (sample, Some(matches), Some(copy))
+                (sample, Some(copy))
             }
-            reference => {
-                let sample = Sample::read(&target)?;
-                let matches = if let Some(Reference::Digest(hex)) = reference {
-                    Some(hex.eq_ignore_ascii_case(&sample.sha256))
-                } else {
-                    None
-                };
-                (sample, matches, None)
-            }
+            None => (Sample::read(&target)?, None),
         };
         target.verify(&pin()?)?;
+        let selected = || {
+            self.digest
+                .as_ref()
+                .map(|hex| hex.eq_ignore_ascii_case(&sample.sha256))
+        };
+        // With two files, matches always compares the files to each other.
+        // Both can agree while differing from the independent reference.
+        let matches = copy
+            .as_ref()
+            .map(|other| sample.sha256 == other.sha256)
+            .or_else(selected);
+        let reference_matches =
+            self.digest
+                .as_ref()
+                .zip(copy.as_ref())
+                .map(|(hex, other)| ReferenceMatches {
+                    selected: hex.eq_ignore_ascii_case(&sample.sha256),
+                    copy: hex.eq_ignore_ascii_case(&other.sha256),
+                });
         Ok(Observation {
             project: sample,
             matches,
             copy,
+            reference_matches,
         })
     }
 }

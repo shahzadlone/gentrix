@@ -2940,12 +2940,25 @@ done
             return observe(path, error=error, raw=json.dumps(dict(pair, **changes)).encode())
         other = dict(bytes=str(len(body)), modifiedUnixMs='7890123', sha256=reference)
         self.assertEqual(compare(), dict(expected, copy=other))
+        self.assertEqual(compare(sha256=reference.upper()),
+                         dict(expected, copy=other, referenceMatches=dict(selected=True, copy=True)))
+        wrong = 'f' * 64
+        agreed = compare(sha256=wrong)
+        self.assertEqual(agreed, dict(expected, copy=other, referenceMatches=dict(selected=False, copy=False)))
+        self.assertNotIn(wrong, str(agreed))
         self.assertEqual((file.stat().st_atime_ns, copy.stat().st_atime_ns), (123000000000, 111000000000))
         copy.write_bytes(body[::-1])
         os.utime(copy, ns=(111000000000, 1200123456789))
         other.update(modifiedUnixMs='1200123', sha256=hashlib.sha256(body[::-1]).hexdigest())
         self.assertEqual(compare(), dict(expected, matches=False, copy=other))
-        compare('Invalid', sha256=reference)
+        for ref, selected, copied in [(reference, True, False), (other['sha256'].upper(), False, True), (wrong, False, False)]:
+            self.assertEqual(compare(sha256=ref), dict(expected, matches=False, copy=other,
+                                                      referenceMatches=dict(selected=selected, copy=copied)))
+        for invalid in (None, False, '', 'f' * 63, 'f' * 65, 'z' * 64):
+            compare('Invalid', sha256=invalid)
+        compare('Stale', root=str(restored), sha256=reference)
+        compare('Conflict', copy=str(file), sha256=reference)
+        compare('Missing', copy=str(restored / 'absent'), sha256=reference)
         observe(path, error='Invalid', raw=json.dumps(dict(path=path, copy=str(copy))).encode())
         for bad in (None, '', 'other', '/', '/a//b', '/a/./b', '/a/../b', '/a/\u200e', '/a/\n'):
             compare('Invalid', copy=bad)
@@ -3169,7 +3182,7 @@ done
         read_file('Stale', root=str(self.root), path='missing')
         read_file('Conflict', copy=str(proof))
         read_file('Invalid', path='../other copy')
-        read_file('Invalid', copy=str(backup), sha256=digest)
+        self.assertEqual(read_file(copy=str(backup), sha256=digest)['referenceMatches'], dict(selected=True, copy=True))
         (root / 'link').symlink_to(backup)
         read_file('Denied', path='link')
         self.assertNotIn(str(root), self.cli('saved'))
@@ -3189,8 +3202,10 @@ done
         self.assertTrue(read_file(copy=str(backup))['matches'])
         backup.write_bytes(b'different content')
         self.assertFalse(read_file(copy=str(backup))['matches'])
+        self.assertEqual(read_file(copy=str(backup), sha256=hashlib.sha256(backup.read_bytes()).hexdigest())['referenceMatches'],
+                         dict(selected=False, copy=True))
         def blocked(state):
-            read_file('Stale', copy=str(backup))
+            read_file('Stale', copy=str(backup), sha256=digest)
             self.assertEqual(folder('show'), selected)
             self.assertEqual(folder('check'), dict(request=selected, state=state))
             proposal = json.loads(self.cli(*check))

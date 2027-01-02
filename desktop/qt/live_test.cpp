@@ -28160,6 +28160,7 @@ private slots:
         if (!copy.isEmpty()) {
             reader->findChild<QCheckBox *>("recoveryCompareCopy")->click();
             reader->findChild<QLineEdit *>("recoveryCopyPath")->setText(copy);
+            reader->findChild<QLineEdit *>("recoveryFileExpected")->setText(QString(64, '0'));
         }
         // The directory changed after it was offered, before the explicit read.
         QVERIFY(QDir().rename(root, "detached-root"));
@@ -28175,6 +28176,9 @@ private slots:
         QVERIFY(!client->arguments().join(' ').contains(name));
         QTRY_VERIFY2(report->isEnabled(), qPrintable(result->toPlainText()));
         QVERIFY(result->toPlainText().contains(copy.isEmpty() ? "No reference digest" : "Files match by SHA-256"));
+        if (!copy.isEmpty()) {
+            QVERIFY(result->toPlainText().startsWith("Neither file matches"));
+        }
         QCOMPARE(past->toPlainText(), folder);
         QVERIFY(file->isHidden());
         QTest::keyClick(report, Qt::Key_Space);
@@ -39907,7 +39911,7 @@ private slots:
         QVERIFY(compare && !compare->isChecked() && copyPath && !copyPath->isVisible());
         compare->setFocus();
         QTest::keyClick(compare, Qt::Key_Space);
-        QVERIFY(copyPath->hasFocus() && !expected->isEnabled() && !read->isEnabled());
+        QVERIFY(copyPath->hasFocus() && expected->isEnabled() && !read->isEnabled());
         QVERIFY(result->toPlainText().isEmpty());
         const auto restored = QDir().absoluteFilePath("restored file"), another = QDir().absoluteFilePath("another file");
         copyPath->setText(restored);
@@ -39921,8 +39925,14 @@ private slots:
         compare->click();
         QTest::keyRelease(read, Qt::Key_Space);
         QVERIFY(result->toPlainText().isEmpty() && read->isEnabled());
-        run("Files match by SHA-256");
+        run("Neither file matches the supplied SHA-256");
+        QVERIFY(result->toPlainText().contains("Files match by SHA-256"));
         QVERIFY(report->isEnabled() && past->isHidden());
+        QTest::keyPress(report, Qt::Key_Space);
+        expected->setText(panes[1].toUpper());
+        QTest::keyRelease(report, Qt::Key_Space);
+        QVERIFY(!report->isEnabled() && result->toPlainText().isEmpty() && past->isHidden());
+        run("Both files match the supplied SHA-256");
         QTest::mousePress(report, Qt::LeftButton);
         copyPath->setText(another);
         copyPath->setText(restored);
@@ -39937,6 +39947,13 @@ private slots:
         run("Files differ by SHA-256");
         QCOMPARE(result->toPlainText().count(panes[1]), 1);
         QVERIFY(!result->toPlainText().contains("other content"));
+        QVERIFY(result->toPlainText().startsWith("Only the selected file matches"));
+        const auto restoredDigest = result->toPlainText().section("SHA-256: ", -1);
+        expected->setText(restoredDigest.left(63));
+        run("64 hexadecimal digits");
+        QVERIFY(!report->isEnabled() && !result->toPlainText().contains(panes[1]));
+        expected->setText(restoredDigest);
+        run("Only the separate copy matches the supplied SHA-256");
         dialog->resize(685, 545);
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".file-compare.png", "PNG"));
         copyPath->setText(QDir().absoluteFilePath("recorded root/file.bin"));
@@ -39955,6 +39972,9 @@ private slots:
         compare->click();
         copyPath->setText(another);
         run("Files differ by SHA-256");
+        QVERIFY(!result->toPlainText().contains("supplied SHA-256"));
+        expected->setText(restoredDigest);
+        run("Only the separate copy matches");
         const auto supplied = result->toPlainText();
         report->setFocus();
         QTest::keyClick(report, Qt::Key_Space);
@@ -39965,7 +39985,7 @@ private slots:
         const auto observation = past->toPlainText();
         QVERIFY(observation.contains(supplied) && observation.contains("recorded root") && observation.contains("file.bin"));
         QVERIFY(observation.contains(another) && !observation.contains(restored) && !observation.contains("private bytes"));
-        QVERIFY(!observation.contains("other content") && !observation.contains("Expected SHA-256"));
+        QVERIFY(!observation.contains("other content") && observation.contains("Expected SHA-256: " + restoredDigest));
         if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".file-card.png", "PNG"));
         QVERIFY(QDir().rename("recorded root", "original"));
         QVERIFY(QDir().mkdir("recorded root"));

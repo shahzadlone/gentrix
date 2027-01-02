@@ -1535,7 +1535,9 @@ On an interrupted layout or a lost terminal’s recovery card, choose **Recovery
 
 Supply a SHA-256 from a trusted copy to compare it, or leave the reference blank to see the digest, size and modification time. The paths, files and reference digest stay local to the client. Gentrix does not save or upload them.
 
-To check a restored file without calculating a digest, select **Compare with a separate local file instead**, enter the absolute path to that copy and choose **Compare files**. The result shows the check time, both modification times and both SHA-256 digests. Two paths to the same file don’t count. Matching files don’t establish when the backup was made or whether the rest of the project can be restored. No file is written.
+Select **Compare with a separate local file**, enter the absolute path to a restored copy and choose **Compare files**. If you also supply an expected SHA-256, the first line tells you which files match it: both, only the selected file, only the copy or neither. Two files can match each other but both differ from your trusted version.
+
+The result shows the check time, both modification times and both SHA-256 digests. Two paths to the same file don’t count. Matching files don’t establish when the backup was made or whether the rest of the project can be restored. No file is written.
 
 After a successful check, **Show on card** keeps the result, paths and digests on this recovery card only. **Check again** refreshes launch and directory evidence without reopening either file. The past check still names the original folder, even after a path repair. Choose **Clear file check**, show another result or close the card to remove it.
 
@@ -1545,7 +1547,7 @@ For the CLI, insert `--file PROJECT_ID` before `--target` and send JSON such as 
 
 For a saved leader folder instead, use `gentrix recovery-folder check task:ID --target JSON --instance BOOT KEEPER`. Verify `state` is `available`. Use `request.operation` as `SAVED_ID` in `gentrix recovery-folder file task:ID --target JSON --operation SAVED_ID --instance BOOT KEEPER`. Send the same JSON on stdin, with `root` **required** and equal to `request.entry.path`. Use the current keeper and original target even after a reboot. The response identifies the saving operation but does not include paths or file contents.
 
-To compare two files on the CLI, provide `root` and `path` as above and add `"copy":"/absolute/path/to/restored/file"` instead of `sha256`. The same 16 MiB limit applies to each file. Use the real path to the copy, without links or dot components. Its parent must report directory creation time. `file.copy` contains the second observation and `file.matches` compares the digests. If either file can’t be verified, neither digest is returned.
+To compare two files on the CLI, provide `root` and `path` as above and add `"copy":"/absolute/path/to/restored/file"`. The same 16 MiB limit applies to each file. Use the real path to the copy, without links or dot components. Its parent must report directory creation time. `file.copy` contains the second observation. With `copy`, `file.matches` always compares the two files to each other. If you include `sha256` too, `file.referenceMatches.selected` and `file.referenceMatches.copy` report each file’s match to that digest. If either file can’t be verified, neither digest is returned.
 
 **Removed panes** shows the recorded leader exit, output drain, original placement and removal operation separately from the saved tree. The layout checkpoint does not contain terminal text. **Retired tabs** identifies tabs emptied by moving their last pane. Neither retiring a tab nor requesting End proves a job exited.
 
