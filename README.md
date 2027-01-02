@@ -137,7 +137,9 @@ gentrix config plan examples/gentrix.toml
 gentrix config apply examples/gentrix.toml PLAN
 ```
 
-Read the changes and replace `PLAN` with the returned `plan` value. This replaces the **whole file**. A different destination, an external edit or even a comment change in the proposal requires a new review. Use `-` for stdin. `config plan --previous` and `config rollback PLAN` review and restore the previous source; `config export --exact` prints expanded portable TOML.
+Read the changes and replace `PLAN` with the returned `plan` value. A changed draft replaces the **whole file**. A different destination, an external edit or even a comment change in the proposal requires a new review. Use `-` for stdin. `config plan --previous` and `config rollback PLAN` review and restore the previous source; `config export --exact` prints expanded portable TOML.
+
+To keep a valid external edit as the last approved profile, open **Settings → Review changes → Approve for recovery**. For the CLI, plan and apply the installed file itself. When `sourceUnchanged` is true, applying approves those exact bytes without replacing the profile or rotating its rollback copy. Merely reading or reloading the file does not approve it.
 
 In **Settings → Review changes** and **Review rollback**, search **Changes** by key, kind, before or after. **Value** rows show effective changes. **Origin** rows show existing settings switching between `daily-1` and an explicit `profile` value. Setting `navigation.park_seconds = 600` explicitly can change its origin without changing its value or the intent fingerprint. A key can have both rows. Filtering never limits what Apply replaces. CLI plans list these separately as `changes` and `originChanges`.
 

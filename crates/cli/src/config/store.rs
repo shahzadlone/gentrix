@@ -123,6 +123,10 @@ impl Source {
         format!("{:x}", digest.finalize())
     }
 
+    pub fn source_unchanged(&self, candidate: &str) -> bool {
+        self.current.as_deref() == Some(candidate)
+    }
+
     pub fn publish(&self, requested: &Path, candidate: &str) -> io::Result<()> {
         let parent = self
             .path
@@ -147,19 +151,21 @@ impl Source {
         check()?;
         if self.current.is_some() {
             writable(&self.path)?;
-            if self.current.as_deref() == Some(candidate) {
+        }
+        let accepted = self.backup("accepted");
+        check_backup(&accepted)?;
+        if self.source_unchanged(candidate) {
+            // A valid external edit is live but not yet approved for recovery.
+            // Do not replace the user's file or consume their rollback point.
+            if self.accepted().is_ok_and(|text| text == candidate) {
                 return Ok(());
             }
+            check()?;
+            replace(&accepted, candidate, false)?;
+            return lock.sync_all();
         }
         let previous = self.backup("previous");
-        let accepted = self.backup("accepted");
-        for path in [&previous, &accepted] {
-            match path.symlink_metadata() {
-                Ok(_) => writable(path)?,
-                Err(e) if e.kind() == ErrorKind::NotFound => (),
-                Err(e) => return Err(e),
-            }
-        }
+        check_backup(&previous)?;
         // Keep the exact prior file, including comments and line endings. A
         // crash before replacement leaves the original as the only authority.
         let prior = self.current.as_deref().unwrap_or(MINIMAL);
@@ -175,6 +181,14 @@ impl Source {
                     "profile replaced; recovery sync failed ({e}); inspect before retrying"
                 ))
             })
+    }
+}
+
+fn check_backup(path: &Path) -> io::Result<()> {
+    match path.symlink_metadata() {
+        Ok(_) => writable(path),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
     }
 }
 

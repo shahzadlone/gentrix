@@ -258,6 +258,8 @@ struct Report<'a> {
     warning: Option<&'a str>,
     can_rollback: bool,
     plan: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_unchanged: Option<bool>,
     changes: Vec<Change<'a>>,
     origin_changes: Vec<OriginChange<'a>>,
     route_changes: Vec<routes::RouteChange<'a>>,
@@ -305,6 +307,7 @@ fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> 
         warning: active.warning.as_deref(),
         can_rollback,
         plan,
+        source_unchanged: review.map(|_| file.source_unchanged(&active.source)),
         changes,
         origin_changes,
         route_changes: review.map_or_else(Vec::new, |(prior, _)| {

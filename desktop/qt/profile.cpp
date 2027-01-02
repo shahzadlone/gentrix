@@ -483,9 +483,9 @@ public:
         box->addWidget(digest);
         box->addWidget(warning);
         warning->hide();
-        auto *scope = new QLabel(parent ? "Apply replaces the entire profile, including comments. Omitted settings use defaults. "
-                                        "It does not launch tools or change running terminals."
-                                      : "Settings only · No desk, services or shell started. Apply replaces the entire profile, "
+        auto *scope = new QLabel(parent ? "A changed draft replaces the entire profile, including comments. Omitted settings use defaults. "
+                                        "Applying does not launch tools or change running terminals."
+                                      : "Settings only · No desk, services or shell started. A changed draft replaces the entire profile, "
                                         "including comments. Omitted settings use defaults.");
         scope->setWordWrap(true);
         box->addWidget(scope);
@@ -784,7 +784,7 @@ private:
         rollback->setText(isRollback() ? "Back to draft" : "Review rollback");
         rollback->setAccessibleName(rollback->text());
         apply->setEnabled(ready && !token.isEmpty());
-        apply->setText(isRollback() ? "Apply rollback" : "Apply replacement");
+        apply->setText(isRollback() ? "Apply rollback" : displayed["sourceUnchanged"].toBool() ? "Approve for recovery" : "Apply replacement");
         apply->setAccessibleName(apply->text());
         closeButton->setEnabled(!saving);
         sourceTitle->setText(isRollback() ? "Previous profile · Read only" : "TOML draft · UTF-8 · 256 KiB max");
@@ -1190,11 +1190,13 @@ private:
                     previous->setPlainText(text);
                     editors->setCurrentWidget(previous);
                 }
-                status->setText(!data["changes"].toArray().isEmpty() ? "Review the changes and local readiness. Nothing applied yet." :
+                status->setText(data["sourceUnchanged"].toBool() ? "File unchanged · Approve this exact source for recovery without replacing the file or its rollback copy." :
+                    !data["changes"].toArray().isEmpty() ? "Review the changes and local readiness. Nothing applied yet." :
                     !data["originChanges"].toArray().isEmpty() ? "Origins changed · Same effective values. Applying replaces the whole file." :
                     "No effective changes · Applying still replaces the whole file.");
             } else {
-                status->setText(saving ? "Profile applied · Running terminals unchanged." : data["warning"].toString().isEmpty()
+                status->setText(saving && displayed["sourceUnchanged"].toBool() ? "Approved for recovery · Profile file unchanged." :
+                                saving ? "Profile applied · Running terminals unchanged." : data["warning"].toString().isEmpty()
                                 ? "Current profile · No changes staged." : "See Local readiness for the file error.");
                 if (saving && applied)
                     applied(data);
