@@ -594,6 +594,46 @@ os.write(1, b' reflowed')
             os.write(fd, b'\x1d')
             self.assertEqual(client.wait(timeout=4), 0)
 
+    def test_capture_clips_at_guest_cells_and_keeps_exact_line_breaks(self):
+        pane = self.cli('open', '--grid', '12x6', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, 'first\r\n\r\n𐐀e\u0301界  LAST\r\nprivate\x1b[3;7H'.encode())
+assert os.read(0, 1) == b'h'
+os.write(1, b'\x1b[?25lhidden')
+assert os.read(0, 1) == b'c'
+os.write(1, b'\x1b[2J\x1b[H\x1b[?25h')
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'private')
+        status = self.status(pane)
+        pin = ('--target', json.dumps(status['target']))
+        frame = ('--frame', status['frame'], *pin)
+        def capture(*args):
+            return sp.check_output([self.bin / 'gentrix', 'capture', pane, *args], env=self.env,
+                                   cwd=self.root, timeout=4).decode()
+        self.assertEqual(capture('--before-cursor', *frame), 'first\n\n𐐀e\u0301界  ')
+        self.assertEqual(capture('--before-cursor', '--logical', '--trim-tail', *frame), 'first\n\n𐐀e\u0301界  ')
+        screen = 'first\n\n𐐀e\u0301界  LAST\nprivate\n'
+        self.assertEqual(capture(*frame), screen + '\n\n')
+        self.assertEqual(capture('--logical', '--trim-tail', *frame), screen)
+        for bad in (['--logical', '--logical'], ['--recent', '1', '--before-cursor'], ['--command', '--trim-tail']):
+            self.assertEqual(self.cli('capture', pane, *bad, failure='Gentrix ·'), '')
+        for n in ('0', '65'):
+            self.assertEqual(self.cli('capture', pane, '--recent', n, failure='1..64'), '')
+        self.assertEqual(self.cli('capture', pane, '--frame', status['frame'], failure='requires --target'), '')
+        stale = json.dumps(dict(status['target'], occupant='2'))
+        self.assertEqual(self.cli('capture', pane, '--before-cursor', '--target', stale, failure='Stale'), '')
+        self.assertEqual(self.status(pane)['grants'], status['grants'])
+        self.cli('send', pane, data=b'h')
+        self.cli('wait-output', pane, '3', '--screen', 'hidden')
+        self.assertEqual(self.cli('capture', pane, '--before-cursor', *pin, failure='cursor hidden'), '')
+        self.assertEqual(self.cli('capture', pane, *frame, failure='Gap'), '')
+        self.cli('send', pane, data=b'c')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        self.assertEqual(capture('--logical'), '\n' * 6)
+        self.assertEqual(capture('--trim-tail'), '')
+        self.assertEqual(capture('--before-cursor'), '')
+
     def test_history_windows_gap_and_stalled_terminal(self):
         # Hold the TUI's outer output. Its own PTY fills; the child must still
         # reach its last line, and another connection must get a coherent cut.
@@ -633,6 +673,10 @@ os.write(1, b' reflowed')
                          (frame, page['retained'], True))
         facts = json.loads(self.cli('retention', task, *pin))
         self.assertEqual((facts['frame'], facts['historyRows'], facts['historyGap']), (frame, page['retained'], True))
+        full = sp.run([self.bin / 'gentrix', 'capture', task, '--recent', '64', '--trim-tail', '--frame', frame, *pin],
+                      cwd=self.root, env=self.env, capture_output=True, check=True, timeout=5)
+        self.assertIn(b'History gap', full.stderr)
+        self.assertEqual(full.stdout, b''.join(f'{n}\n'.encode() for n in range(17914, 18001)))
         self.assertFalse(retained['eof'])
         self.assertIsNone(retained['exit'])
         self.assertNotIn(str(first) + '\n', retained['text'].splitlines(keepends=True))
@@ -643,6 +687,7 @@ os.write(1, b' reflowed')
         self.cli('resize', pane, '100', '35')
         self.cli('history', pane, frame, '64', '1', failure='Gap')
         self.cli('history', task, frame, '64', '1', *pin, failure='Gap')
+        self.assertEqual(self.cli('capture', task, '--recent', '64', '--frame', frame, *pin, failure='Gap'), '')
 
     def test_early_exit_and_exec_error_are_different(self):
         self.cli('open', '--operation', OP, '--', '/nonexistent/gentrix-test', failure='LaunchFailed')

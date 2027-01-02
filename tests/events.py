@@ -1265,6 +1265,7 @@ os.read(0, 1)
         task = 'task:' + json.loads(self.cli('address', pane))['task']
         screen = '01234567890 \nend\nlast\nready'
         self.assertEqual(self.cli('capture', pane), screen)
+        self.assertEqual(self.cli('capture', task, '--logical'), '01234567890 end\nlast\nready')
         self.assertEqual(json.loads(self.cli('evidence', task))['text'], screen)
         mapped = json.loads(self.cli('evidence', task, '--cells'))
         self.assertEqual(mapped['text'], screen)
@@ -1309,6 +1310,11 @@ assert os.read(0, 1) == b'q'
         self.assertFalse(joined['historyGap'])
         self.assertEqual(joined['historyRows'], 1)
         self.assertEqual(match('--recent', '64', 'old')['historyRows'], 2)
+        pin = ('--frame', self.status(pane)['frame'], '--target', json.dumps(self.status(pane)['target']))
+        self.assertEqual(self.cli('capture', pane, '--recent', '1', *pin), '0123456789AB\ncd\nhard\nbreak')
+        self.assertEqual(self.cli('capture', pane, '--recent', '1', '--logical', *pin), '0123456789ABcd\nhard\nbreak')
+        self.assertEqual(self.cli('capture', pane, '--recent', '64', '--logical', *pin), 'old\n0123456789ABcd\nhard\nbreak')
+        self.assertEqual(self.cli('capture', pane, '--logical', *pin), 'cd\nhard\nbreak')
         self.assertTrue(match('--recent', '1', '0123456789AB', '--line', '--physical')['physical'])
         self.assertEqual(self.status(pane)['grants'], before)
         for n in ('0', '65'):
@@ -1317,6 +1323,9 @@ assert os.read(0, 1) == b'q'
             self.cli('wait-output', pane, '0', '--screen', text, failure='1..4096')
         self.cli('send', pane, data=b'g')
         self.cli('wait-output', pane, '3', '--screen', 'alt-only')
+        self.assertEqual(self.cli('capture', pane, '--recent', '1', '--logical', *pin, failure='Gap'), '')
+        self.assertEqual(self.cli('capture', pane, '--recent', '1', failure='alternate screen'), '')
+        self.assertEqual(self.cli('capture', pane, '--logical', '--trim-tail'), 'alt-only')
         alt = match('--recent', '64', 'alt-only')
         observed = json.loads(self.cli('wait-output', '--observe', pane, '0', '--recent', '64', 'old'))
         self.assertEqual((observed['observed'], observed['outcome'], observed['alternate'], observed['historyGap']),

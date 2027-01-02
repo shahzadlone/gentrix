@@ -301,7 +301,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix history PANE [FRAME START COUNT] [--target JSON] [--cells]\n\
   gentrix link PANE FRAME ROW COLUMN [--target JSON]  (inspect only; row -1 is the latest history row)\n\
   gentrix terminal PANE clear|clear-above|purge|reset  (shared effect; interactive review)\n\
-  gentrix capture PANE [--command|--output] [--target JSON]\n\
+  gentrix capture PANE [--recent 1..64|--before-cursor] [--logical] [--trim-tail] [--frame REV] [--target JSON]\n\
+  gentrix capture PANE --command|--output [--frame REV] [--target JSON]  (--frame requires --target)\n\
   gentrix resize PANE COLS ROWS [--generation REV] [--target JSON]\n\
       --generation requires --target and the free writer generation from controls (size generation for resize)\n\
   gentrix wait [--observe] PANE|task:ID SECONDS [--exit] [--target JSON] [--instance BOOT KEEPER]\n\
@@ -899,7 +900,9 @@ fn run() -> io::Result<()> {
         || no_launch;
     let mut client = if start && expected.is_none() {
         Client::start()
-    } else if command == "attach" && matches!(rest, [_, flag, ..] if flag == "--read-only") {
+    } else if (command == "attach" && matches!(rest, [_, flag, ..] if flag == "--read-only"))
+        || (command == "capture" && matches!(rest, [_, flag, ..] if matches!(flag.as_str(), "--recent" | "--before-cursor" | "--logical" | "--trim-tail")))
+    {
         Client::text_view()
     } else {
         Client::connect()
@@ -1426,7 +1429,7 @@ fn run() -> io::Result<()> {
             };
             let target = lookup.inspect_err(report)?;
             let (options, generation) = match command.as_str() {
-                "attach" | "capture" => (pinned(target, options)?, None),
+                "attach" => (pinned(target, options)?, None),
                 "key" | "send" | "paste" | "resize" => {
                     let args = pinned(target, options)?;
                     if let [rest @ .., flag, value] = args
@@ -1638,25 +1641,7 @@ fn run() -> io::Result<()> {
                         Err(reason) => print_outcome(Outcome::Refused(reason))?,
                     }
                 }
-                ("capture", [option]) => {
-                    let scope = match option.as_str() {
-                        "--command" => MarkedScope::Command,
-                        "--output" => MarkedScope::Output,
-                        _ => return Err(invalid()),
-                    };
-                    let cut = client
-                        .marked(target, None, scope, false)?
-                        .map_err(|reason| {
-                            io::Error::other(format!(
-                                "Marked display range unavailable: {reason:?}"
-                            ))
-                        })?;
-                    io::stdout().lock().write_all(cut.into_text().as_bytes())?;
-                }
-                ("capture", []) => {
-                    let snapshot = client.snapshot(target, None)?.ok_or_else(invalid)?;
-                    println!("{}", snapshot.text);
-                }
+                ("capture", args) => output::capture(&mut client, target, args)?,
                 ("wait", [secs, options @ ..]) => {
                     let exit_only = match check_pin(target, options, observe_wait)? {
                         [] => false,
