@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import select
 import socket
 import subprocess as sp
 import tempfile
@@ -111,6 +112,13 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('reports', pane, failure='Unsupported')), {'refused': 'unsupported'})
         page = json.loads(self.cli('events', '--after', original['keeper'] + ':0', '--wait-change'))
         self.assertEqual(page['events'][0]['activity']['opened']['program']['target'], initial['target'])
+        feed = sp.Popen([self.bin / 'gentrix', 'events', '--after', original['keeper'] + ':0', '--follow'],
+                        env=self.env, cwd=self.root, stdout=sp.PIPE, stderr=sp.DEVNULL)
+        self.addCleanup(runtime.stop, feed)
+        self.assertTrue(select.select([feed.stdout], [], [], 2)[0])
+        self.assertEqual(json.loads(feed.stdout.readline()), page)
+        feed.stdout.close()
+        self.assertNotEqual(feed.wait(timeout=2), 0)
         operation = page['events'][0]['activity']['opened']['operation']
         self.assertEqual(json.loads(self.cli('receipt', operation, '--instance', original['boot'], original['keeper']))['outcome'],
                          {'opened': initial['target']})

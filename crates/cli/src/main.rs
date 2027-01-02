@@ -239,6 +239,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
   gentrix events [--tab TAB|--personal] | events --after CURSOR [--wait MS|--wait-change] [--explain] [--instance BOOT KEEPER]\n\
+  gentrix events [--tab TAB|--after CURSOR] --follow [--explain] [--instance BOOT KEEPER]  (JSON lines until cancelled or interrupted)\n\
   gentrix task-state REVISION|none --instance BOOT KEEPER  (JSON task, target, state on stdin; local marks only)\n\
   gentrix wait-close [--observe] TAB SECONDS [--instance BOOT KEEPER]\n\
   gentrix wait-close [--observe] --pane PANE|task:ID SECONDS [--target JSON] [--instance BOOT KEEPER]\n\

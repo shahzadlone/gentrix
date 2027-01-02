@@ -113,26 +113,36 @@ fn next(
 
 pub fn read(client: &mut Client, args: &[String], typed: bool) -> io::Result<()> {
     let (args, explain) = match args {
-        [args @ .., flag]
-            if flag == "--explain" && args.first().is_some_and(|a| a == "--after") =>
-        {
-            (args, true)
-        }
+        [args @ .., flag] if flag == "--explain" => (args, true),
         _ => (args, false),
     };
-    let personal = !typed && matches!(args, [flag] if flag == "--personal");
+    // JSON observe requests always return one answer with a continuation.
+    let (args, follow) = match args {
+        [args @ .., flag] if !typed && flag == "--follow" => (args, true),
+        _ => (args, false),
+    };
+    if explain && !follow && args.first().is_none_or(|s| s != "--after") {
+        return Err(invalid());
+    }
+    let personal = !typed && !follow && matches!(args, [flag] if flag == "--personal");
     let mut wait_ms = Some(0);
-    let (cursor, snapshot, events) = match if personal { &[] } else { args } {
+    let (mut cursor, mut snapshot, mut events) = match if personal { &[] } else { args } {
         [] => {
             let cut = observe(client, None)?;
             (cut.cursor, Some(cut), Vec::new())
         }
         [flag, id] if flag == "--tab" => {
-            let cut = snapshot(client, Some(id.parse().map_err(io::Error::other)?), typed)?;
+            let cut = snapshot(
+                client,
+                Some(id.parse().map_err(io::Error::other)?),
+                typed || follow,
+            )?;
             (cut.cursor, Some(cut), Vec::new())
         }
         [flag, key, rest @ ..] if flag == "--after" => {
             let millis = match rest {
+                [] if follow => None,
+                _ if follow => return Err(invalid()),
                 [] => Some(0),
                 [option, value] if option == "--wait" => {
                     Some(value.parse().map_err(|_| invalid())?)
@@ -141,16 +151,11 @@ pub fn read(client: &mut Client, args: &[String], typed: bool) -> io::Result<()>
                 _ => return Err(invalid()),
             };
             wait_ms = millis;
-            let (cursor, events) = next(client, cursor(key)?, millis, explain)?;
+            let (cursor, events) = next(client, cursor(key)?, millis, explain || follow)?;
             (cursor, None, events)
         }
         _ => return Err(invalid()),
     };
-    let mut resume = format!("{}:{}", cursor.keeper, cursor.sequence.0);
-    if let Some(tab) = cursor.tab {
-        resume.push(':');
-        resume.push_str(&tab.to_string());
-    }
     #[derive(serde::Serialize)]
     struct Page<'a> {
         resume: &'a str,
@@ -163,31 +168,57 @@ pub fn read(client: &mut Client, args: &[String], typed: bool) -> io::Result<()>
         #[serde(skip_serializing_if = "Option::is_none")]
         explanations: Option<Vec<explain::Explanation>>,
     }
-    let explanations = explain.then(|| {
-        let receipts = client.supports("operation.receipt");
-        events
-            .iter()
-            .map(|e| explain::describe(client.instance(), e, receipts))
-            .collect()
-    });
-    let mut out = io::stdout().lock();
-    serde_json::to_writer(
-        &mut out,
-        &Page {
-            resume: &resume,
-            next: typed.then(|| {
-                describe::observe::continuation(client.instance(), cursor.tab, &resume, wait_ms)
-            }),
-            disposition: snapshot
-                .as_deref()
-                .filter(|_| personal)
-                .map(disposition::project),
-            snapshot,
-            events,
-            explanations,
-        },
-    )?;
-    writeln!(out)
+    let receipts = explain && client.supports("operation.receipt");
+    let mut resume = String::with_capacity(86);
+    loop {
+        use std::fmt::Write as _;
+        resume.clear();
+        write!(resume, "{}:{}", cursor.keeper, cursor.sequence.0).unwrap();
+        if let Some(tab) = cursor.tab {
+            write!(resume, ":{tab}").unwrap();
+        }
+        // Stop at the source transfer even on keepers which don't refuse a
+        // subsequent quiet read. A destination or host subscription lives on.
+        let retire = follow && cursor.tab.is_some_and(|tab| events.iter().any(|event| {
+            matches!(event.activity, Activity::Transferred {source, retired: true, ..} if source.tab == tab)
+        }));
+        let explanations = (explain && snapshot.is_none()).then(|| {
+            events
+                .iter()
+                .map(|e| explain::describe(client.instance(), e, receipts))
+                .collect()
+        });
+        let mut out = io::stdout().lock();
+        serde_json::to_writer(
+            &mut out,
+            &Page {
+                resume: &resume,
+                next: typed.then(|| {
+                    describe::observe::continuation(client.instance(), cursor.tab, &resume, wait_ms)
+                }),
+                disposition: snapshot
+                    .as_deref()
+                    .filter(|_| personal)
+                    .map(disposition::project),
+                snapshot,
+                events,
+                explanations,
+            },
+        )?;
+        writeln!(out)?;
+        out.flush()?;
+        drop(out);
+        if !follow {
+            return Ok(());
+        }
+        if retire {
+            return Err(retired(true));
+        }
+        // No local queue: only ask for the next page once the current line
+        // is delivered. A lagging reader gets Gap, never a silent rebase.
+        snapshot = None;
+        (cursor, events) = next(client, cursor, None, true)?;
+    }
 }
 
 // Retirement is a CLI conclusion from a transfer or a retained tab version,

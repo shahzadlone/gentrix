@@ -1897,6 +1897,75 @@ os.read(0, 1)
             self.fail('pressure subscription did not sleep between samples')
         self.assertEqual(self.status(pane)['grants'], before['grants'])
 
+    def _feed(self, *args, explain=False, pin=(), pipesize=-1):
+        flags = ['--explain'] if explain else []
+        proc = sp.Popen([BIN / 'gentrix', 'events', *args, '--follow', *flags, *pin], env=self.env,
+                        cwd=self.root, stdout=sp.PIPE, stderr=sp.DEVNULL, bufsize=0, pipesize=pipesize)
+        self.addCleanup(stop, proc)
+        return proc
+
+    def _line(self, proc):
+        self.assertTrue(select.select([proc.stdout], [], [], 3)[0], 'no flushed event page')
+        line = proc.stdout.readline()
+        self.assertTrue(line.endswith(b'\n'), line)
+        return json.loads(line)
+
+    def test_follow_stream_keeps_one_tab_across_pages_and_stops_on_connection_loss(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        other = self.cli('open', '--', '/bin/cat')
+        tab = json.loads(self.cli('address', pane))['tab']
+        before = self.status(pane)
+        instance = before['target']['instance']
+        pin = ('--instance', instance['boot'], instance['keeper'])
+        feed = self._feed('--tab', tab, explain=True, pin=pin)
+        cut = self._line(feed)
+        self.assertEqual(cut, self.events('--tab', tab))
+        self.assertNotIn(other, str(cut))
+        self.cli('resize', other, '93', '29')
+        self.assertFalse(select.select([feed.stdout], [], [], .1)[0])
+        for action in [('split', pane, 'right', '1', '--', '/bin/cat'), ('park', tab, '2', 'unlimited')]:
+            self.cli(*action)
+            page = self._line(feed)
+            self.assertEqual(page, self.events('--after', cut['resume'], '--explain'))
+            self.assertIsNone(page['snapshot'])
+            self.assertNotIn(other, str(page))
+            self.assertEqual(len(page['explanations']), 1)
+            cut = page
+        hold = page['events'][0]['activity']['changed']['hold']['operation']
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+        stop(self.node)
+        self.assertNotEqual(feed.wait(timeout=3), 0)
+        self.assertEqual(feed.stdout.read(), b'')
+        self.node = self.service('gentrix-node')
+        self.cli('recover', tab, '3', hold)
+        resumed = self._feed('--after', cut['resume'], pin=pin)
+        self.assertEqual(self._line(resumed), self.events('--after', cut['resume']))
+        resumed.stdout.close()
+        self.assertNotEqual(resumed.wait(timeout=2), 0)
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+        for bad in [('--after', cut['resume'], '--wait', '1'), ('--personal',), ('--follow',),
+                    ('--after', cut['resume'], '--wait-change'), ('--tab', tab, '--after', cut['resume'])]:
+            self.assertEqual(self.cli('events', *bad, '--follow', failure='Gentrix ·'), '')
+
+    def test_follow_from_empty_desk_never_rebases_an_old_cursor_on_keeper_loss(self):
+        feed = self._feed()
+        cut = self._line(feed)
+        self.assertEqual(cut, self.events())
+        pane = self.cli('open', '--', '/bin/cat')
+        opened = self._line(feed)
+        self.assertEqual(opened, self.events('--after', cut['resume']))
+        self.assertEqual(opened['events'][0]['activity']['opened']['program']['target']['pane'], pane)
+        stop(self.keeper)
+        self.assertNotEqual(feed.wait(timeout=3), 0)
+        self.assertEqual(feed.stdout.read(), b'')
+        stop(self.node)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('events', '--after', opened['resume'], '--follow', failure='Stale')),
+                         {'refused': 'stale'})
+        self.assertEqual(json.loads(self.cli('events', '--tab', 'e' * 32, '--follow', failure='Missing')),
+                         {'refused': 'missing'})
+
     def test_wait_change_is_scoped_cancellable_and_returns_just_one_page(self):
         left = self.cli('open', '--', '/bin/cat')
         tab = json.loads(self.cli('address', left))['tab']
@@ -2201,6 +2270,8 @@ os.read(0, 1)
         layout = self.events()['snapshot']['layout']
         src, dst = [t['id'] for t in layout['tabs']]
         cut = self.events('--tab', src)
+        dest_feed = self._feed('--tab', dst)
+        dest_cut = self._line(dest_feed)
         rpc = self.connect(['view.attach', 'terminal.resize'])
         view = rpc(attach=dict(target=self.status(pane)['target']))['attached']['view']
         generation = rpc(grant=dict(view=view, right='size', expected='0'))['granted']['generation']
@@ -2222,6 +2293,16 @@ os.read(0, 1)
         self.assertEqual(transfer['activity']['transferred']['operation'], plan['request']['operation'])
         self.assertTrue(transfer['activity']['transferred']['retired'])
         self.assertEqual(final['next']['scope'], scope)
+        streamed = self._feed('--after', cut['resume'], explain=True)
+        for page in (first, final):
+            self.assertEqual(self._line(streamed), {k: v for k, v in page.items() if k != 'next'})
+        self.assertEqual(self._line(streamed), {'refused': 'retired'})
+        self.assertNotEqual(streamed.wait(timeout=2), 0)
+        self.assertEqual(streamed.stdout.read(), b'')
+        received = self._line(dest_feed)
+        self.assertEqual(received, self.events('--after', dest_cut['resume']))
+        self.cli('resize', anchor, '102', '37')
+        self.assertEqual(self._line(dest_feed), self.events('--after', received['resume']))
         for read in (final['next'], request):
             self.assertEqual(observe(read, 'retired'), {'refused': 'retired'})
         self.assertEqual(self.events('--after', final['resume'])['events'], [])
@@ -2581,6 +2662,7 @@ os.read(0, 1)
         missing = self.cli('events', '--after', initial, '--explain', failure='Gap')
         self.assertEqual(json.loads(missing), {'refused': 'gap'})
         self.assertEqual(self.cli('events', '--after', initial, '--wait-change', '--explain', failure='Gap'), missing)
+        self.assertEqual(self.cli('events', '--after', initial, '--follow', failure='Gap'), missing)
         page = dict(version=1, capability='events.subscribe', scope=dict(host=target['instance']),
                     page=dict(after=initial, waitMs=0))
         self.assertEqual(self.cli('observe', data=json.dumps(page).encode(), failure='Gap'), missing)
@@ -2600,6 +2682,18 @@ os.read(0, 1)
         self.assertEqual(current['cursor']['sequence'], '259')
         self.assertEqual(current['programs'][0]['size'], size)
         self.assertIsNone(self.status(pane)['grants']['writer']['owner'])
+
+        # The first 64-event page cannot fit in one Linux pipe page. Let a
+        # stalled reader fall behind, then drain only its intact page and Gap.
+        stalled = self._feed('--after', first['resume'], pipesize=4096)
+        self.assertTrue(select.select([stalled.stdout], [], [], 3)[0])
+        for n in range(257):
+            size = dict(cols=108 + n % 2, rows=29)
+            self.assertEqual(rpc(resize=dict(view=view, generation=generation, size=size))['status']['size'], size)
+        self.assertEqual(self._line(stalled), second)
+        self.assertEqual(self._line(stalled), {'refused': 'gap'})
+        self.assertNotEqual(stalled.wait(timeout=2), 0)
+        self.assertEqual(stalled.stdout.read(), b'')
 
 
 if __name__ == '__main__':
