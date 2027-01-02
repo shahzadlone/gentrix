@@ -530,6 +530,54 @@ time.sleep(15)
         missing = json.loads(self.cli('search-blocked', group))
         self.assertEqual((missing['scanned'], missing['unavailable'], missing['results']), (1, 1, []))
 
+    @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
+    def test_warm_mark_distinguishes_lost_owner_from_healthy_split_and_parked_tab(self):
+        home = self.cli('open', '--purpose', 'Twin', '--', '/bin/cat')
+        space = self.cli('space-new', 'Other')
+        root = self.launch('--space', space, '--purpose', 'Twin', '--', '/bin/cat')
+        neighbor = self.cli('split', root, 'left', '1', '--purpose', 'Twin', '--', '/bin/cat')
+        parked = self.launch('--purpose', 'Twin', '--', '/bin/cat')
+        owner_pids = {p: json.loads(self.cli('memory', p))['managed']['ownerPid'] for p in (root, parked)}
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(os.environ['GENTRIX_QT_CAPTURE']).resolve()))
+        def mark(pane, revision):
+            address = json.loads(self.cli('address', pane))
+            self.cli('recovery-focus', 'save', revision, 'task:' + address['task'], '--target',
+                     json.dumps(address['target']), '--track-output')
+            return address
+        revision = 'none'
+        for pane, mode in ((root, 'lost-open'), (parked, 'lost-parked')):
+            address = mark(pane, revision)
+            if pane == parked:
+                self.cli('park', address['tab'], address['tabRevision'], 'unlimited')
+            saved = self.cli('recovery-focus')
+            before = json.loads(self.cli('tabs'))['layout']
+            cursor = json.loads(self.cli('events'))['resume']
+            self.kill_unit('owner', address['target'], [owner_pids[pane]])
+            event, = json.loads(self.cli('events', '--after', cursor, '--wait', '3000'))['events']
+            self.assertEqual(event['activity']['program']['target'], address['target'])
+            result = json.loads(self.cli('desk', '--remember'))['recoveryFocus']
+            expected = dict(task=address['task'], target=address['target'], ownerUnavailable=True,
+                            state='open' if pane == root else 'parked')
+            if pane == root:
+                expected['outputSinceSave'] = None
+            self.assertEqual(result, expected)
+            sp.run([BIN / 'gentrix-qt-test', '--recovery-focus', mode, pane, address['task']],
+                   cwd=self.root, env=env, timeout=15, check=True)
+            self.assertEqual(self.cli('recovery-focus'), saved)
+            self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+            revision = json.loads(saved)['focus']['revision']
+            if pane == root:
+                live = mark(neighbor, revision)
+                healthy = json.loads(self.cli('desk', '--remember'))['recoveryFocus']
+                self.assertEqual(healthy, dict(state='open', task=live['task'], target=live['target'],
+                                               outputSinceSave=dict(newBytes='0', eof=False)))
+                revision = json.loads(self.cli('recovery-focus'))['focus']['revision']
+        survivors = json.loads(self.cli('list'))['partial_inventory']['live']
+        self.assertCountEqual([s['target']['pane'] for s in survivors], [home, neighbor])
+        self.assertTrue(all(s['grants']['writer']['generation'] == '0' for s in survivors))
+        for p in (home, neighbor):
+            self.assertEqual(self.cli('capture', p), '')
+
     def test_interruptions_survive_node_restart_without_rewriting_layout(self):
         pane = self.launch('--', '/bin/cat')
         other = self.cli('open', '--', '/bin/cat')
@@ -597,6 +645,8 @@ time.sleep(15)
         self.assertEqual(after['snapshot']['programs'], [observation])
         self.assertEqual(json.loads(self.cli('tabs'))['unavailable'], [observation])
         self.assertEqual(json.loads(self.cli('search', pane))['results'], [found[pane]])
+        self.assertEqual(json.loads(self.cli('desk', '--remember'))['recoveryFocus'],
+                         dict(state='open', ownerUnavailable=True, task=address['task'], target=before['target']))
         self.assertEqual(json.loads(self.cli('saved')), checkpoint)
         self.assertEqual(json.loads(self.cli('events', '--after', page['resume']))['events'], [])
         stop(self.node)

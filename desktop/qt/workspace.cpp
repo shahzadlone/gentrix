@@ -5351,7 +5351,6 @@ private:
                     page->select(select);
             } else if (id == restored.tab) {
                 page->select(restored.pane());
-                page->restorePosition(restored, {OutputAnchor::fromJson(focus["position"].toObject())});
             } else if (!select.isEmpty()) {
                 page->select(select);
             }
@@ -5369,15 +5368,21 @@ private:
         for (const auto &id : cached.keys())
             if (!retainedIds.contains(id))
                 delete cached.take(id);
+        bool savedOwnerLost = focus["ownerUnavailable"].toBool();
         interruptedRuns.clear();
         for (const auto &value : data["unavailable"].toArray()) {
             const auto program = value.toObject(), target = program["target"].toObject();
             const auto ticket = locate(layout, paneId(target));
             if (ticket.task.isEmpty() || ticket.target != target || !program["ownerLoss"].isObject()) continue;
             if (!activeIds.contains(ticket.tab) && !retainedIds.contains(ticket.tab)) continue;
+            if (ticket == restored) savedOwnerLost = true;
             if (interruptedWork(program)) interruptedRuns.insert(target["run"].toString());
             if (auto *page = byId.value(ticket.tab, cached.value(ticket.tab)))
                 page->interrupt(ticket, program);
+        }
+        if (!savedOwnerLost && !restored.task.isEmpty()) {
+            if (auto *page = byId.value(restored.tab))
+                page->restorePosition(restored, {OutputAnchor::fromJson(focus["position"].toObject())});
         }
         updateInterruptions();
         if (entering && select.isEmpty() && byId.contains(preferred))
@@ -5430,13 +5435,15 @@ private:
                 state == "parked" ? "Saved focus is parked. Use Parked to review it. No input requested." :
                 state == "removed" || state == "ended" ? "Saved focus was removed or ended. Check Activity for retained output." :
                 "Saved focus unavailable. No input requested. Review it in Settings → Data health.";
+            if (savedOwnerLost) message += " Owner unavailable.";
             if (!restored.task.isEmpty()) {
                 if (focus["dividers"].isObject()) message += " Saved divider proportions applied.";
                 if (focus["dividers"].isNull()) message += " Tab changed; saved proportions skipped.";
                 if (progress.isNull()) message += " Output since save unknown.";
                 if (observation["newBytes"].isString())
                     message += " PTY output since save: " + observation["newBytes"].toString() + " bytes.";
-                if (observation["eof"].toBool()) message += " Output closed.";
+                if (savedOwnerLost) message += " See Recovery details. Nothing restarted.";
+                else if (observation["eof"].toBool()) message += " Output closed.";
                 else if (focus["position"].isObject()) message += " Request input to type (Esc if in Review).";
                 else message += " Request input to type.";
             }

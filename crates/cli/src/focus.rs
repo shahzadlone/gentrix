@@ -228,7 +228,7 @@ pub(super) fn project(
     later: &[LaterDecision],
     exits: &[ObservedExit],
     losses: &[ObservedLoss],
-    live: Option<&mut Client>,
+    live: Option<(&mut Client, &[Program])>,
 ) -> Option<serde_json::Value> {
     let mark = match result {
         Err(_) => return Some(serde_json::json!({"state":"unavailable"})),
@@ -288,14 +288,23 @@ pub(super) fn project(
     if let Some(position) = mark.position {
         report["position"] = serde_json::json!(position);
     }
-    if state == "open"
-        && let (Some(client), Some(saved)) = (live, mark.parsed)
+    if let Some((client, unavailable)) = live
         && client.instance() == mark.target.instance
     {
+        // Owner loss does not move, end or unpark a tab. Keep its original
+        // placement and distinguish it from a healthy sibling in the same tab.
+        let lost = unavailable.iter().any(|p| p.target == mark.target);
+        if lost {
+            report["ownerUnavailable"] = true.into();
+        }
+        let Some(saved) = mark.parsed.filter(|_| state == "open") else {
+            return Some(report);
+        };
         // Missing progress is not an idle terminal. Never read the viewport
         // or use a frame delta: resize alone can publish a new frame.
         report["outputSinceSave"] = serde_json::Value::Null;
-        if client.supports("output.wait")
+        if !lost
+            && client.supports("output.wait")
             && let Ok(now) = output::progress(client, mark.target, None, 0)
             && let Some(bytes) = now.parsed.0.checked_sub(saved.0)
         {

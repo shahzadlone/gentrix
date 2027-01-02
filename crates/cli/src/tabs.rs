@@ -349,7 +349,9 @@ fn report(
             interrupted
                 .as_ref()
                 .map_or(&[], |saved| saved.observed_losses.as_slice()),
-            interrupted.is_none().then_some(&mut *client),
+            interrupted
+                .is_none()
+                .then_some((&mut *client, &unavailable)),
         )
     {
         report["recoveryFocus"] = mark;

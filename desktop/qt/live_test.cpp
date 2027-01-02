@@ -37348,8 +37348,28 @@ private slots:
         desk->show();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         auto *notice = desk->findChild<QLabel *>("workspaceNotice");
-        if (mode == "parked") {
+        if (mode == "lost-open") {
+            QTRY_VERIFY(notice->isVisible() && notice->text().contains("Owner unavailable"));
+            QVERIFY(notice->text().contains("Output since save unknown") && !notice->text().contains("Request input"));
+            auto *leaf = desk->findChild<QWidget *>(pane);
+            QVERIFY(leaf && leaf->isVisible());
+            auto *terminal = leaf->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(terminal->hasFocus());
+            QVERIFY(!terminal->testAttribute(Qt::WA_InputMethodEnabled));
+            QTest::keyClicks(terminal, "not-input");
+            auto *review = leaf->findChild<QPushButton *>("resumeInput");
+            QTRY_VERIFY(review->isVisible() && review->text() == "Recovery details…");
+            if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".lost-focus.png", "PNG"));
+            review->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "ownerRecovery");
+            const auto facts = QApplication::activeModalWidget()->findChild<QPlainTextEdit *>("ownerEvidence")->toPlainText();
+            QVERIFY(facts.contains(task) && facts.contains(pane) && facts.contains("No exit observed"));
+            return;
+        }
+        if (mode == "parked" || mode == "lost-parked") {
             QTRY_VERIFY(notice->isVisible() && notice->text().contains("Saved focus is parked"));
+            QCOMPARE(notice->text().contains("Owner unavailable"), mode == "lost-parked");
+            QVERIFY(!notice->text().contains("Request input"));
             QVERIFY(!notice->text().contains("output since save"));
             QVERIFY(!desk->findChild<QWidget *>(pane));
             auto *other = desk->findChild<QPlainTextEdit *>();
