@@ -1,6 +1,7 @@
 //! Local file metadata and explicit private reads. Never interpret path bytes
 //! as a pathspec, a URL, a shell command or a path outside the saved root.
 mod find;
+mod photo;
 pub(super) mod snapshot;
 use super::*;
 use crate::project_file::{Name, Regular, request};
@@ -315,6 +316,49 @@ pub(super) fn bytes(client: &mut Client, id: &str, mode: ByteMode) -> io::Result
         Ok(Bytes {
             size: Revision(file.before.len()),
             bytes: STANDARD.encode(data),
+        })
+    });
+    publish(client, &project, result)
+}
+
+// The CLI is a one-request process. Bound the decoder here, not in the
+// desktop or either service. Never relax a tighter inherited limit.
+fn photo_limits() -> Result<(), Refusal> {
+    for (resource, ceiling) in [
+        (libc::RLIMIT_CORE, 0),
+        (libc::RLIMIT_CPU, 6),
+        (libc::RLIMIT_AS, 384 << 20),
+    ] {
+        let mut limit = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        if unsafe { libc::getrlimit(resource, &mut limit) } != 0 {
+            return Err(Refusal::Denied);
+        }
+        limit.rlim_cur = limit.rlim_cur.min(ceiling);
+        limit.rlim_max = limit.rlim_cur;
+        if unsafe { libc::setrlimit(resource, &limit) } != 0 {
+            return Err(Refusal::Denied);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn photograph(client: &mut Client, id: &str) -> io::Result<()> {
+    #[derive(Serialize)]
+    struct Preview {
+        size: Revision,
+        #[serde(flatten)]
+        pixels: photo::Photo,
+    }
+    let project = projects::resolve(client, id.parse().map_err(io::Error::other)?)?;
+    let result = observe(&project, |file, _| {
+        photo_limits()?;
+        let data = file.format_source()?;
+        Ok(Preview {
+            size: Revision(file.before.len()),
+            pixels: photo::decode(&data)?,
         })
     });
     publish(client, &project, result)

@@ -12,6 +12,16 @@
 #include <QPushButton>
 #include <QToolButton>
 
+class KeptFiles;
+
+struct PrivateFileView {
+    QString source, origin;
+    QStringList guard;
+    QString project;
+    QJsonObject selection;
+    KeptFiles *kept;
+};
+
 // The inspector rebuilds its tree on every refresh. Explicitly kept reads
 // belong to the desk instead, with no further dependency on a live checkout.
 class KeptFiles final : public QToolButton {
@@ -71,10 +81,9 @@ public:
         });
     }
 
-    void offerTable(QDialog *table, QPushButton *keep, QLabel *state, const QStringList &guard,
-                    const QString &id, const QJsonObject &selection, const QString &source, const QString &format)
+    void offerProjection(QDialog *view, QPushButton *keep, QLabel *state, const PrivateFileView &file, const QString &format)
     {
-        offerView(table, keep, state, guard, id, selection, source, format, {});
+        offerView(view, keep, state, file.guard, file.project, file.selection, file.source, format, {});
     }
 
 private:
@@ -95,7 +104,7 @@ private:
             return;
         }
         connect(keep, &QPushButton::clicked, this, [=, this] {
-            // A table can be opened from an ordinary modal read or from
+            // A projection can open from an ordinary modal read or from
             // another kept view. Never close a kept parent on promotion.
             auto *reader = format.isEmpty() ? nullptr : qobject_cast<QDialog *>(preview->parentWidget());
             if (auto *other = existing(key)) {
@@ -111,7 +120,7 @@ private:
             preview->setWindowModality(Qt::NonModal);
             preview->setAttribute(Qt::WA_QuitOnClose, false);
             if (reader && reader->isModal()) reader->reject();
-            preview->setObjectName(format.isEmpty() ? "keptFilePreview" : "keptTablePreview");
+            preview->setObjectName(format.isEmpty() ? "keptFilePreview" : "keptProjection");
             preview->setWindowTitle("Files · Kept snapshot " + number + (format.isEmpty() ? QString() : " · " + format));
             const auto labelState = "Kept " + number + " · " + state->text() + " · Not live. ";
             state->setText(labelState + "The file may have changed.");

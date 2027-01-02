@@ -105,7 +105,7 @@ Snapshot decode(int code, const QByteArray &raw, const QString &project, const Q
 
 class Table final : public QDialog {
 public:
-    Table(QDialog *parent, const TableFile &file, char delimiter) : QDialog(parent), file(file), delimiter(delimiter)
+    Table(QDialog *parent, const PrivateFileView &file, char delimiter) : QDialog(parent), file(file), delimiter(delimiter)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("privateTable");
@@ -235,8 +235,7 @@ public:
             std::iota(initial.begin(), initial.end(), 0);
             publish(std::move(initial));
             if (file.kept)
-                file.kept->offerTable(this, keep, version, file.guard, file.project, file.selection,
-                                      file.source, delimiter == ',' ? "CSV" : "TSV");
+                file.kept->offerProjection(this, keep, version, file, delimiter == ',' ? "CSV" : "TSV");
         });
         watch->setFuture(task);
     }
@@ -315,7 +314,7 @@ private:
         }
     }
 
-    const TableFile file;
+    const PrivateFileView file;
     const char delimiter;
     QLabel *version = new QLabel("Private table");
     QPushButton *keep = new QPushButton;
@@ -333,7 +332,7 @@ private:
 };
 } // namespace
 
-void openPrivateTable(QDialog *parent, const TableFile &file, char delimiter, const std::optional<QString> &text, int size)
+void openPrivateTable(QDialog *parent, const PrivateFileView &file, char delimiter, const std::optional<QString> &text, int size)
 {
     auto *table = new Table(parent, file, delimiter);
     if (text) {

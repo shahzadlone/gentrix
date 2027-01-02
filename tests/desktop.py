@@ -4816,6 +4816,31 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(json.loads(self.cli('address', split))['space'], third if move else studio)
         self.assertIn('echo source-draft', self.cli('capture', one))
 
+    def test_private_jpeg_orients_pixels_only_on_request_and_keeps_the_original_snapshot(self):
+        from jpeg_fixture import photo
+        root = self.root / 'photos'
+        root.mkdir()
+        # Two legal, ignored application markers put this over the plain-read limit.
+        encoded = photo()
+        original = encoded[:2] + (b'\xff\xef\x80\x02' + bytes(32768)) * 2 + encoded[2:]
+        (root / 'portrait.jpg').write_bytes(original)
+        (root / 'broken.jpg').write_bytes(encoded[:-2])
+        (root / 'replaced.jpg').write_bytes(encoded)
+        (root / 'large.jpg').write_bytes(bytes(8 * 1024 * 1024 + 1))
+        project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+        pane = self.cli('project-open', project, json.loads(self.cli('tabs'))['layout']['space'])
+        before = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--file-photo', pane], cwd=self.root, env=env, timeout=25, check=True)
+        after, = json.loads(self.cli('list'))
+        self.assertEqual((after['target'], after['pid']), (before['target'], before['pid']))
+        self.assertEqual(after['grants']['writer']['generation'], '1')
+        self.assertEqual((root / 'portrait.jpg').read_bytes(), original)
+        self.assertEqual((root / 'broken.jpg').read_bytes(), encoded[:-2])
+        self.assertEqual({p.name for p in root.iterdir()}, {'portrait.jpg', 'replaced.jpg', 'broken.jpg', 'large.jpg'})
+
     def test_table_snapshot_keeps_the_selected_source_cell_through_held_paging_and_replacement(self):
         root = self.root / 'records'
         root.mkdir()

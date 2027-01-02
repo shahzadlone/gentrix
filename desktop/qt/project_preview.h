@@ -5,6 +5,7 @@
 #include "private_hex.h"
 #include "private_json.h"
 #include "private_markdown.h"
+#include "private_photo.h"
 #include "private_table.h"
 #include "preview_find.h"
 #include "visible_message.h"
@@ -30,7 +31,7 @@ public:
         std::optional<QString> text;
         QString identity, digest;
         int binarySize = 0;
-        int tableSize = 0;
+        int largeSize = 0;
     };
 
     static Snapshot decode(const QJsonObject &data, const QString &id, const QString &pin,
@@ -55,8 +56,8 @@ public:
         if (data["kind"] == "too_large") {
             const int bytes = data["size"].toString().toInt();
             if (type == File && bytes > 65536 && bytes <= (8 << 20))
-                return {size + "Over the 64 KiB text limit. Tables require a separate read.", {}, {}, {}, 0, bytes};
-            return {size + (type == File ? "Over the 8 MiB table and 64 KiB text limits. No partial preview." :
+                return {size + "Over the 64 KiB text limit. Tables and photos require a separate read.", {}, {}, {}, 0, bytes};
+            return {size + (type == File ? "Over the 8 MiB table/photo and 64 KiB text limits. No partial preview." :
                                           "Over the 64 KiB limit. No partial preview."), {}};
         }
         if (data["kind"] != "text" || !data["content"].isString()) return {"Could not verify the selected text.", {}};
@@ -143,18 +144,29 @@ public:
         box->addLayout(bar);
         const auto present = [=, this](const Snapshot &snapshot) {
             state->setText(snapshot.status);
-            if (snapshot.tableSize || (mode != "120000" && snapshot.text && !snapshot.text->isEmpty())) {
-                if (snapshot.tableSize)
-                    note->setText("Read the complete file as a private UTF-8 table, up to 8 MiB. The exact version is checked again. No formulas run.");
+            if (file && (snapshot.largeSize || snapshot.binarySize > 0)) {
+                auto *photo = new QPushButton("Read JPEG photo…");
+                photo->setObjectName("previewPhoto");
+                photo->setAutoDefault(false);
+                photo->setToolTip("Check this version again and decode a private JPEG preview · 8 MiB, 16 MP maximum");
+                photo->installEventFilter(search);
+                bar->insertWidget(bar->indexOf(find), photo);
+                connect(photo, &QPushButton::clicked, this, [=, this, size = snapshot.largeSize ? snapshot.largeSize : snapshot.binarySize] {
+                    openPrivatePhoto(this, {source, origin->text(), guard, id, selection, kept}, size);
+                });
+            }
+            if (snapshot.largeSize || (mode != "120000" && snapshot.text && !snapshot.text->isEmpty())) {
+                if (snapshot.largeSize)
+                    note->setText("Read this exact version again, up to 8 MiB. Choose a UTF-8 table (no formulas run) or a JPEG photo (up to 16 MP).");
                 for (const char separator : {',', '\t'}) {
                     const QString name = separator == ',' ? "CSV" : "TSV";
-                    auto *table = new QPushButton((snapshot.tableSize ? "Read " : "") + name + "…");
+                    auto *table = new QPushButton((snapshot.largeSize ? "Read " : "") + name + "…");
                     table->setObjectName("preview" + name);
                     table->setAutoDefault(false);
-                    table->setToolTip(snapshot.tableSize ? "Read this file version as a table" : "Show this snapshot as a table without a new read");
+                    table->setToolTip(snapshot.largeSize ? "Read this file version as a table" : "Show this snapshot as a table without a new read");
                     table->installEventFilter(search);
                     bar->insertWidget(bar->indexOf(find), table);
-                    connect(table, &QPushButton::clicked, this, [=, this, text = snapshot.text, size = snapshot.tableSize] {
+                    connect(table, &QPushButton::clicked, this, [=, this, text = snapshot.text, size = snapshot.largeSize] {
                         openPrivateTable(this, {source, origin->text(), guard, id, selection, kept}, separator, text, size);
                     });
                 }
@@ -164,7 +176,7 @@ public:
                 bytes->setObjectName("readPrivateBytes");
                 bytes->setAutoDefault(false);
                 bar->insertWidget(0, bytes);
-                note->setText("Binary contents are private. Read bytes checks this exact file version again. Nothing is run or extracted.");
+                note->setText("Binary contents are private. Read bytes or JPEG photo checks this exact file version again. Nothing is run or extracted.");
                 connect(bytes, &QPushButton::clicked, this, [=, this, size = snapshot.binarySize] {
                     bytes->setEnabled(false);
                     state->setText("Checking the selected version and reading private bytes…");

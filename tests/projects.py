@@ -10,6 +10,7 @@ import subprocess as sp
 import unittest
 
 from config import EXAMPLE
+from jpeg_fixture import gray_photo, photo
 from runtime import BIN, LocalDesk, OP, stop, until
 
 
@@ -316,6 +317,116 @@ class Projects(LocalDesk):
         self.addCleanup(os.close, watch)
         self.assertGreaterEqual(libc.inotify_add_watch(watch, os.fsencode(source), 0x21), 0)  # IN_OPEN | IN_ACCESS
         return watch
+
+    def test_files_photo_orients_only_pixels_and_preserves_original_bytes(self):
+        root = self.root / 'photos'
+        root.mkdir()
+        project = self.add(root)
+        source = root / 'picture'
+        colors = dict(R=(255, 0, 0), G=(0, 255, 0), B=(0, 0, 255), Y=(255, 255, 0))
+        # Top left, top right, bottom left, bottom right in display order.
+        corners = ['RGBY', 'GRYB', 'YBGR', 'BYRG', 'RBGY', 'BRYG', 'YGBR', 'GYRB']
+        for tag in [None, *range(1, 9)]:
+            with self.subTest(orientation=tag):
+                original = photo(tag, endian='>' if tag in (3, 5, 8) else '<')
+                source.write_bytes(original)
+                key = json.loads(self.cli('files', project, data=b'{}'))['entries'][0]['key']
+                data = json.dumps(key).encode()
+                reply = self.cli('files-read', project, '--photo', data=data)
+                self.assertNotIn('private-photo-description', reply)
+                result = json.loads(reply)
+                rgb = base64.b64decode(result.pop('rgb'), validate=True)
+                orientation = tag or 1
+                w, h = (96, 64) if orientation <= 4 else (64, 96)
+                expected = dict(project=project, selection=key, size=str(len(original)))
+                self.assertEqual(result, dict(expected, source_width=96, source_height=64,
+                                              orientation=orientation, width=w, height=h))
+                self.assertEqual(len(rgb), w * h * 3)
+                for pixel, color in zip((0, w - 1, w * (h - 1), w * h - 1), corners[orientation - 1]):
+                    actual = rgb[3 * pixel:3 * pixel + 3]
+                    for value, target in zip(actual, colors[color]):
+                        self.assertAlmostEqual(value, target, delta=4)
+                if tag == 6:
+                    raw = json.loads(self.cli('files-read', project, '--bytes', data=data))
+                    self.assertEqual(base64.b64decode(raw.pop('bytes'), validate=True), original)
+                    self.assertEqual(raw, expected)
+
+    def test_files_photo_rejects_invalid_input_and_conflicting_modes(self):
+        root = self.root / 'photos'
+        root.mkdir()
+        project = self.add(root)
+        source = root / 'picture.jpg'
+        for label, content in [('text', b'private-photo-description'), ('PNG', b'\x89PNG\r\n\x1a\n'),
+                               ('missing EOI', photo()[:-2]), ('short scan', photo()[:-32] + b'\xff\xd9'),
+                               ('appended picture', photo() + photo()), ('duplicate EXIF', photo(image=photo())),
+                               ('multi-picture', b'\xff\xd8\xff\xe2\x00\x06MPF\0' + photo()[2:]),
+                               ('duplicate orientation', photo().replace(b'\x0e\x01\x02\x00', b'\x12\x01\x03\x00', 1)),
+                               ('broken TIFF', photo().replace(b'II*\x00', b'II?\x00', 1)),
+                               ('orientation zero', photo(0)), ('orientation nine', photo(9, endian='>'))]:
+            with self.subTest(label=label):
+                source.write_bytes(content)
+                key = json.loads(self.cli('files', project, data=b'{}'))['entries'][0]['key']
+                reply = self.cli('files-read', project, '--photo', data=json.dumps(key).encode(), failure='Unsupported')
+                self.assertEqual(json.loads(reply), {'refused': 'unsupported'})
+        source.write_bytes(photo())
+        key = json.loads(self.cli('files', project, data=b'{}'))['entries'][0]['key']
+        owner = self.layout()['instance']
+        for flags in [('--photo', '--bytes'), ('--bytes', '--photo'), ('--photo', '--table-source'),
+                      ('--table-source', '--photo'), ('--photo', '--photo'), ('--photo=1',),
+                      ('--instance', owner['boot'], owner['keeper'], '--photo')]:
+            self.assertEqual(self.cli('files-read', project, *flags, data=json.dumps(key).encode(), failure='Gentrix'), '')
+
+    def test_files_photo_scales_grayscale_and_bounds_source_before_preview(self):
+        root = self.root / 'photos'
+        root.mkdir()
+        project = self.add(root)
+        source = root / 'picture.jpg'
+        def read(failure=None):
+            key = json.loads(self.cli('files', project, data=b'{}'))['entries'][0]['key']
+            return json.loads(self.cli('files-read', project, '--photo', data=json.dumps(key).encode(), failure=failure))
+        for width, height, preview in [(1600, 16, (16, 1600)), (1601, 16, (8, 801)),
+                                       (16, 3201, (801, 4)), (8192, 16, (2, 1024))]:
+            with self.subTest(width=width, height=height):
+                source.write_bytes(photo(image=gray_photo(width, height)))
+                result = read()
+                self.assertEqual((result['source_width'], result['source_height']), (width, height))
+                self.assertEqual((result['width'], result['height']), preview)
+                rgb = base64.b64decode(result['rgb'], validate=True)
+                self.assertEqual(rgb, b'\x80' * (3 * preview[0] * preview[1]))
+        for width, height in [(8193, 8), (8, 8193), (4001, 4000)]:
+            with self.subTest(width=width, height=height):
+                source.write_bytes(gray_photo(width, height))
+                self.assertEqual(read('Exhausted'), {'refused': 'exhausted'})
+        with source.open('wb') as out:
+            out.write(photo())
+            out.truncate((8 << 20) + 1)
+        watch = self.watch_reads(source)
+        self.assertEqual(read('Exhausted'), {'refused': 'exhausted'})
+        with self.assertRaises(BlockingIOError):
+            os.read(watch, 4096)
+
+    def test_files_photo_pins_instance_and_rejects_replacement(self):
+        root = self.root / 'photos'
+        root.mkdir()
+        project = self.add(root)
+        source = root / 'picture.jpg'
+        source.write_bytes(photo())
+        key = json.loads(self.cli('files', project, data=b'{}'))['entries'][0]['key']
+        owner = self.layout()['instance']
+        def read(failure=None):
+            return json.loads(self.cli('files-read', project, '--photo', '--instance', owner['boot'], owner['keeper'],
+                                       data=json.dumps(key).encode(), failure=failure))
+        self.assertEqual(read()['selection'], key)
+        self.restart(cold=True)
+        self.assertEqual(read('Stale'), {'refused': 'stale'})
+        owner = self.layout()['instance']
+        self.assertEqual(read()['orientation'], 6)
+        saved = source.stat()
+        replacement = root / 'replacement'
+        replacement.write_bytes(photo(3))
+        os.utime(replacement, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+        replacement.replace(source)
+        self.assertEqual(read('Stale'), {'refused': 'stale'})
 
     def test_files_table_source_has_an_explicit_complete_eight_mib_limit(self):
         root = self.root / 'table'

@@ -160,11 +160,13 @@ impl<'a> Regular<'a> {
         bounded(self.before.len(), MAX_TEXT, || self.load())?.ok_or(Refusal::Exhausted)
     }
 
+    pub(crate) fn format_source(&self) -> Result<Vec<u8>, Refusal> {
+        const MAX_FORMAT_SOURCE: usize = 8 << 20;
+        bounded(self.before.len(), MAX_FORMAT_SOURCE, || self.load())?.ok_or(Refusal::Exhausted)
+    }
+
     pub(crate) fn table_source(&self) -> Result<Vec<u8>, Refusal> {
-        const MAX_TABLE_SOURCE: usize = 8 << 20;
-        let bytes = bounded(self.before.len(), MAX_TABLE_SOURCE, || self.load())?
-            .ok_or(Refusal::Exhausted)?;
-        utf8_text(bytes)
+        utf8_text(self.format_source()?)
             .map(String::into_bytes)
             .ok_or(Refusal::Unsupported)
     }

@@ -32907,6 +32907,115 @@ private slots:
         QTRY_VERIFY(origin->hasFocus() && origin->toPlainText().contains("echo source-draft"));
     }
 
+    void photograph()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 770);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo photo-draft");
+        QTRY_VERIFY(terminal->toPlainText().contains("echo photo-draft"));
+        const int fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+        QFile watch;
+        QVERIFY(fd >= 0 && watch.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle));
+        QVERIFY(inotify_add_watch(fd, "photos/portrait.jpg", IN_OPEN | IN_ACCESS) >= 0);
+        auto *files = desk->findChild<QPushButton *>("files");
+        files->click();
+        auto *tree = desk->findChild<QTreeWidget *>("filesTree");
+        auto *shelf = desk->findChild<QToolButton *>("keptFiles");
+        QTRY_VERIFY(tree && tree->topLevelItemCount() == 4);
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        QApplication::clipboard()->setText("outside-photo");
+        for (const QString name : {"large.jpg", "broken.jpg", "replaced.jpg", "portrait.jpg"}) {
+            auto *row = tree->findItems(name, Qt::MatchExactly).value(0);
+            QVERIFY(row);
+            tree->setCurrentItem(row);
+            tree->setFocus();
+            QTest::keyClick(tree, Qt::Key_Return);
+            QTRY_VERIFY(modal() && modal()->objectName() == "filePreview");
+            auto *reader = modal();
+            auto *state = reader->findChild<QLabel *>("filePreviewState");
+            QTRY_VERIFY(state->text().contains("bytes"));
+            auto *button = reader->findChild<QPushButton *>("previewPhoto");
+            if (name == "large.jpg") {
+                QVERIFY(!button && state->text().contains("8 MiB"));
+            } else {
+                QVERIFY(button && button->isVisible() && button->isEnabled());
+                if (name == "replaced.jpg") {
+                    QSaveFile replacement("photos/replaced.jpg");
+                    QVERIFY(replacement.open(QIODevice::WriteOnly) && replacement.write("other") == 5 && replacement.commit());
+                }
+                inotify_event event{};
+                QCOMPARE(::read(fd, &event, sizeof(event)), -1);
+                QCOMPARE(errno, EAGAIN);
+                button->setFocus();
+                QTest::keyClick(button, Qt::Key_Space);
+                QTRY_VERIFY(modal() && modal()->objectName() == "privatePhoto");
+                QPointer<QWidget> photo = modal();
+                auto *status = photo->findChild<QLabel *>("photoStatus");
+                auto *actual = photo->findChild<QCheckBox *>("photoActual");
+                auto *keep = photo->findChild<QPushButton *>("keepPhoto");
+                if (name == "portrait.jpg") {
+                    QTRY_VERIFY2(actual->isEnabled() && keep->isVisible(), qPrintable(status->text()));
+                    QVERIFY(status->text().contains("96 × 64") && status->text().contains("Orientation 6"));
+                    QVERIFY(status->text().contains("64 × 96"));
+                    auto *picture = photo->findChild<QWidget *>("photoPixels");
+                    QVERIFY(picture && picture->accessibleName() == status->text());
+                    for (auto *label : photo->findChildren<QLabel *>()) QVERIFY(!label->text().contains("private-photo-description"));
+                    const auto fitted = picture->grab().toImage();
+                    const int cx = fitted.width() / 2, cy = fitted.height() / 2;
+                    QVERIFY(fitted.pixelColor(cx - 24, cy - 36).blue() > 230);
+                    QVERIFY(fitted.pixelColor(cx + 24, cy - 36).red() > 230);
+                    QVERIFY(fitted.pixelColor(cx + 24, cy + 36).green() > 230);
+                    if (!capture.isEmpty()) QVERIFY(photo->grab().save(capture + ".portrait.png", "PNG"));
+                    QVERIFY(::read(fd, &event, sizeof(event)) > 0 && (event.mask & IN_OPEN));
+                    while (::read(fd, &event, sizeof(event)) > 0) QVERIFY(event.mask & IN_ACCESS);
+                    actual->setFocus();
+                    QTest::keyClick(actual, Qt::Key_Space);
+                    QVERIFY(actual->isChecked());
+                    QCOMPARE(picture->minimumSize(), QSize(64, 96));
+                    const auto preview = picture->grab().toImage();
+                    QVERIFY(preview.pixelColor(cx - 16, cy - 24).blue() > 230);
+                    QVERIFY(preview.pixelColor(cx + 16, cy - 24).red() > 230);
+                    QVERIFY(preview.pixelColor(cx + 16, cy + 24).green() > 230);
+                    QVERIFY(preview.pixelColor(cx - 16, cy + 24).red() > 230 && preview.pixelColor(cx - 16, cy + 24).green() > 230);
+                    QVERIFY(preview.pixelColor(cx + 55, cy + 55) != fitted.pixelColor(cx + 55, cy + 55));
+                    keep->click();
+                    QTRY_VERIFY(!modal() && photo && photo->isVisible() && !photo->isModal());
+                    QCOMPARE(photo->parentWidget(), desk.get());
+                    QCOMPARE(shelf->menu()->actions().size(), 1);
+                    QVERIFY(shelf->menu()->actions().first()->text().contains("JPEG"));
+                    keep->click();
+                    QTRY_VERIFY(photo->findChild<QLabel *>("photoVersion")->text().contains("Metadata matched"));
+                    QVERIFY(actual->isChecked() && picture->isVisible());
+                    QCOMPARE(::read(fd, &event, sizeof(event)), -1);
+                    QCOMPARE(errno, EAGAIN);
+                    QCOMPARE(QApplication::clipboard()->text(), "outside-photo");
+                    photo->close();
+                    QTRY_VERIFY(!photo && shelf->menu()->actions().isEmpty());
+                    break;
+                }
+                QTRY_VERIFY2(status->text().contains(name == "broken.jpg" ? "Cannot decode" : "changed"), qPrintable(status->text()));
+                QVERIFY(!actual->isEnabled() && !keep->isVisible() && !photo->findChild<QWidget *>("photoPixels"));
+                QTest::keyClick(photo, Qt::Key_Escape);
+                QTRY_COMPARE(modal(), reader);
+            }
+            QTest::keyClick(reader, Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        }
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        files->click();
+        QTRY_VERIFY(terminal->hasFocus() && terminal->toPlainText().contains("echo photo-draft"));
+    }
+
     void tableLimits()
     {
         auto mixed = Delimited::parse("x,,\r\n\"one,two\",\"ab\"\"cd\",\"\"\r1,2,3\n,,", ',');
@@ -42892,6 +43001,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "taskNavigation"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--file-photo")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "photograph"});
     if (test.panes.size() == 2 && test.panes.first() == "--file-table")
         return QTest::qExec(&test, QStringList{app.applicationName(), "tableLimits", "tableSnapshot"});
     if (test.panes.size() >= 6 && test.panes.first() == "--originals")
