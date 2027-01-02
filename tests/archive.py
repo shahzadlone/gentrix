@@ -61,6 +61,10 @@ class WithoutService(ArchiveDesk):
         self.assertNotIn('cells', plain['text'])
         self.assertNotIn('spans', plain['text']['history'][0])
         self.assertNotEqual(plain['review'], mapped['review'])
+        self.assertEqual(self.archive('review', *self.scope, '--cells', '--explain'), mapped)
+        self.assertEqual(self.archive('review', *self.scope, '--explain'), plain)
+        self.archive('save', *self.scope, '--explain', review=plain['review'], failure='Invalid')
+        self.archive('review', *self.scope, '--explain', '--cells', failure='Invalid')
         self.archive('save', *self.scope, review=mapped['review'], failure='Stale')
         self.archive('save', *self.scope, '--cells', review=plain['review'], failure='Stale')
         self.archive('review', *self.scope, '--cells', '--cells', failure='Invalid')
@@ -72,6 +76,8 @@ class WithoutService(ArchiveDesk):
         scope = 'task:' + address['task'], '--target', json.dumps(address['target'])
         self.assertIn('ready', self.archive('review', *scope)['text']['screen'])
         self.archive('review', *scope, '--cells', failure='Exhausted')
+        self.assertEqual(self.archive('review', *scope, '--cells', '--explain'), {'limit': 'cells'})
+        self.archive('save', *scope, '--cells', review=self.archive('review', *scope)['review'], failure='Exhausted')
         self.assertFalse(list(self.area.iterdir()))
 
     def test_alternate_screen_and_oversize_refuse_before_persistence(self):
@@ -81,6 +87,12 @@ class WithoutService(ArchiveDesk):
             self.cli('wait-output', pane, '3', '--screen', 'ready')
             address = json.loads(self.cli('address', pane))
             self.archive('review', 'task:' + address['task'], '--target', json.dumps(address['target']), failure=failure)
+            scope = 'task:' + address['task'], '--target', json.dumps(address['target'])
+            if failure == 'Unsupported':
+                self.archive('review', *scope, '--cells', '--explain', failure=failure)
+            else:
+                for options in ([], ['--cells']):
+                    self.assertEqual(self.archive('review', *scope, *options, '--explain'), {'limit': 'capture'})
         self.assertFalse(list(self.area.iterdir()))
 
 
@@ -203,6 +215,7 @@ class Protected(ArchiveDesk):
         self.assertEqual([e['id'] for e in self.archive('list')['entries']], ids)
         prior = self.files()
         self.archive('review', *self.scope, failure='Exhausted')
+        self.assertEqual(self.archive('review', *self.scope, '--cells', '--explain'), {'limit': 'collection'})
         self.archive('discard', first, review=old['review'], failure='Stale')
         self.assertEqual(self.files(), prior)
         self.archive('discard', first, review=self.archive('discard-review', first)['review'])
@@ -313,6 +326,35 @@ os.write(1, b'\r\nnew-cut')
                cwd=self.root, env=env, timeout=20, check=True)
         self.assertEqual(self.files(), original)
         self.assertEqual(json.loads(self.cli('list')), [])
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
+    def test_cell_heavy_review_requires_fresh_text_only_approval_and_preserves_every_row(self):
+        self.cli('park', json.loads(self.cli('address', self.pane))['tab'], '1', 'unlimited')
+        pane = self.cli('open', '--grid', '420x80', '--', '/usr/bin/python3', '-c', r'''
+import os, time
+print(('界' * 200 + '\n') * 76 + 'dense-ready', flush=True)
+for token in ['new-review', 'stale-review']:
+    while not os.path.exists(token):
+        time.sleep(.01)
+    print(token, flush=True)
+while True:
+    time.sleep(10)
+''')
+        self.cli('wait-output', pane, '4', '--screen', 'dense-ready')
+        address = json.loads(self.cli('address', pane))
+        scope = 'task:' + address['task'], '--target', json.dumps(address['target'])
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--saved-output', 'dense', pane, address['task']],
+               cwd=self.root, env=env, timeout=35, check=True)
+        entry, = self.archive('list')['entries']
+        text = self.archive('read', entry['id'])['text']
+        self.assertEqual(text, self.archive('review', *scope)['text'])
+        self.assertNotIn('cells', text)
+        self.assertEqual(text['screen'].count('界'), 200 * 76)
+        self.assertIn('dense-ready\nnew-review\nstale-review', text['screen'])
+        self.assertNotIn(b'dense-ready', b''.join(self.files().values()))
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
     def test_keyboard_review_cold_observer_and_permanent_discard(self):

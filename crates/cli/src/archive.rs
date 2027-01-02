@@ -244,6 +244,10 @@ fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
         [verb, task, flag, exact, options @ ..]
             if matches!(verb.as_str(), "review" | "save") && flag == "--target" =>
         {
+            let (options, explain) = match options {
+                [rest @ .., flag] if flag == "--explain" && verb == "review" => (rest, true),
+                _ => (options, false),
+            };
             let (rest, cells) = output::cell_option(options);
             if !rest.is_empty() {
                 return Err(Refusal::Invalid);
@@ -251,8 +255,25 @@ fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
             let (task, target) = scope(task, exact)?;
             let approval = (verb == "save").then(approval).transpose()?;
             let mut archive = Archive::load()?;
-            let index = archive.free()?;
-            let text = capture::capture(task, target, cells)?;
+            let index = match archive.free() {
+                Err(Refusal::Exhausted) if explain => return Ok(json!({"limit":"collection"})),
+                other => other?,
+            };
+            let text = match capture::capture(task, target, cells) {
+                Err(Refusal::Exhausted) if explain => return Ok(json!({"limit":"capture"})),
+                other => other?,
+            };
+            if !text.fits() {
+                if !explain {
+                    return Err(Refusal::Exhausted);
+                }
+                let limit = if cells && text.fits_without_cells() {
+                    "cells"
+                } else {
+                    "capture"
+                };
+                return Ok(json!({"limit":limit}));
+            }
             let review = archive.review("save", &text)?;
             let Some(approval) = approval else {
                 return Ok(

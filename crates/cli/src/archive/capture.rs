@@ -34,6 +34,21 @@ pub(super) struct Text {
 }
 
 impl Text {
+    // Count quoting, rows and maps without allocating another plaintext copy.
+    pub(super) fn fits(&self) -> bool {
+        serde_json::to_writer(EncodedLimit(MAX_BYTES), self).is_ok()
+    }
+
+    // This projection is for a size explanation only. Consume the original
+    // so the reduced cut can never be approved or saved by this request.
+    pub(super) fn fits_without_cells(mut self) -> bool {
+        self.cells = None;
+        for row in &mut self.history {
+            row.spans = None;
+        }
+        self.fits()
+    }
+
     pub(super) fn screen_rows(&self) -> impl Iterator<Item = (&str, bool)> {
         let mut wraps = self.screen_wraps.iter().copied().peekable();
         self.screen
@@ -181,16 +196,13 @@ pub(super) fn capture(task: TaskId, target: Target, cells: bool) -> Result<Text,
         saved_rows,
         bytes,
     };
-    let text = Text {
+    Ok(Text {
         cut,
         screen: screen.text,
         screen_wraps: screen.wraps,
         cells: screen.cells,
         history,
-    };
-    // Count quoting, rows and maps without allocating another plaintext copy.
-    serde_json::to_writer(EncodedLimit(MAX_BYTES), &text).map_err(|_| Refusal::Exhausted)?;
-    Ok(text)
+    })
 }
 
 struct EncodedLimit(usize);

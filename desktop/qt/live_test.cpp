@@ -38784,6 +38784,68 @@ private slots:
         QApplication::clipboard()->setText("untouched");
         auto modal = [] { return QApplication::activeModalWidget(); };
         auto button = [](QWidget *owner, const QString &name) { return owner->findChild<QPushButton *>(name); };
+        if (mode == "dense") {
+            QTRY_VERIFY(desk->findChild<QWidget *>(pane));
+            auto *save = desk->findChild<QAction *>("saveTerminalText");
+            QVERIFY(save && save->isEnabled());
+            auto advance = [&](const QString &token) {
+                QFile gate(token);
+                QVERIFY(gate.open(QIODevice::WriteOnly));
+                gate.close();
+                QProcess client;
+                client.start(QCoreApplication::applicationDirPath() + "/gentrix", {"wait-output", pane, "3", "--screen", token});
+                QTRY_COMPARE(client.state(), QProcess::NotRunning);
+                QCOMPARE(client.exitCode(), 0);
+            };
+            for (int pass = 0; pass < 3; ++pass) {
+                save->trigger();
+                QTRY_VERIFY(modal() && modal()->objectName() == "outputSnapshot");
+                auto *dialog = modal();
+                auto *status = dialog->findChild<QLabel *>("snapshotStatus");
+                auto *screen = dialog->findChild<QPlainTextEdit *>("snapshotScreen");
+                auto *apply = button(dialog, "snapshotApply");
+                QTRY_VERIFY2(button(dialog, "snapshotTextOnly"), qPrintable(status->text()));
+                auto *smaller = button(dialog, "snapshotTextOnly");
+                QVERIFY(smaller->isVisible() && !smaller->isDefault() && !apply->isEnabled());
+                QVERIFY(screen->document()->isEmpty() && status->text().contains("128 KiB"));
+                QVERIFY(dialog->findChild<QLabel *>("snapshotScope")->text().contains(task));
+                QVERIFY(!QFile::exists(QDir::home().filePath("state/gentrix-output/vault")));
+                if (pass == 1) advance("new-review");
+                if (!pass && !capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".cells-limit.png", "PNG"));
+                smaller->setFocus();
+                QTest::keyClick(smaller, Qt::Key_Space);
+                QVERIFY(!smaller->isVisible() && !apply->isEnabled());
+                if (!pass) {
+                    QDialog cover(dialog);
+                    cover.open();
+                    QCOMPARE(modal(), &cover);
+                    cover.reject();
+                    QTRY_VERIFY(!holdClient(qApp, "archive"));
+                    QVERIFY(!apply->isEnabled() && screen->document()->isEmpty() && status->text().contains("Opening canceled"));
+                } else {
+                    QTRY_VERIFY2(apply->isEnabled(), qPrintable(status->text()));
+                    QVERIFY(status->text().contains("No rectangle recovery"));
+                    QVERIFY(screen->isReadOnly() && screen->toPlainText().contains("new-review"));
+                    QCOMPARE(screen->toPlainText().contains("stale-review"), pass == 2);
+                    QVERIFY(!QFile::exists(QDir::home().filePath("state/gentrix-output/vault")));
+                    QVERIFY(button(dialog, "snapshotClose")->isDefault() && !apply->isDefault());
+                    if (pass == 1) advance("stale-review");
+                    else if (!capture.isEmpty()) {
+                        QVERIFY(screen->find("stale-review"));
+                        QVERIFY(dialog->grab().save(capture + ".cells-text.png", "PNG"));
+                    }
+                    QTest::keyClick(apply, Qt::Key_Space);
+                    QTRY_VERIFY2(status->text().contains(pass == 1 ? "collection changed" : "Saved locally"), qPrintable(status->text()));
+                    QVERIFY(!apply->isVisible());
+                }
+                QCOMPARE(QApplication::clipboard()->text(), "untouched");
+                QTest::keyClick(dialog, Qt::Key_Escape);
+                QTRY_VERIFY(!modal());
+                desk->activateWindow();
+                QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            }
+            return;
+        }
         if (mode == "save") {
             QTRY_VERIFY(desk->findChild<QWidget *>(pane));
             auto *leaf = desk->findChild<QWidget *>(pane);

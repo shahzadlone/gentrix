@@ -109,7 +109,6 @@ public:
                                 : mode == Copy ? "Separate encrypted copy. Nothing restored to the collection. No commands will run."
                                 : "Private local snapshot. This does not verify exit, newer output or backup status. Nothing will run.");
         box->addWidget(warning);
-        auto *tabs = new QTabWidget;
         tabs->setObjectName("snapshotPages");
         for (auto *view : {screen, history}) {
             view->setReadOnly(true);
@@ -123,21 +122,18 @@ public:
         history->setAccessibleName("Recent history text");
         tabs->addTab(screen, "Screen");
         tabs->addTab(history, "Recent history");
-        auto *find = new QPushButton("Find…");
         find->setObjectName("snapshotFind");
         find->setAutoDefault(false);
         find->setToolTip("Find in the displayed text only · Ctrl+F");
-        auto *search = new PreviewFind(screen, find);
         box->addWidget(search);
         connect(find, &QPushButton::clicked, this, [this] { activation.cancel(); });
-        connect(tabs, &QTabWidget::currentChanged, this, [this, search, tabs] {
+        connect(tabs, &QTabWidget::currentChanged, this, [this] {
             activation.cancel();
             search->setPage(tabs->currentWidget());
         });
         box->addWidget(tabs, 1);
         box->addWidget(boundary);
         box->addWidget(status);
-        auto *actions = new QHBoxLayout;
         copy->setObjectName("snapshotCopy");
         copy->setAutoDefault(false);
         copy->setVisible(mode == Manage || mode == Salvage);
@@ -161,19 +157,35 @@ public:
         for (auto *control : QList<QWidget *>{this, tabs, copy, apply, find, closeButton, scope, warning, boundary, status})
             control->installEventFilter(search);
         open();
+        load(mode, anchor, file);
+    }
+
+    void reject() override
+    {
+        if (!writing)
+            QDialog::reject();
+    }
+
+private:
+    void load(Mode mode, const OutputAnchor &anchor, const QString &file)
+    {
         closeButton->setFocus();
-        status->setText(saving ? "Checking this task and current screen…" : "Checking the selected snapshot…");
+        status->setText(!saving ? "Checking the selected snapshot…" : withCells ? "Checking this task and current screen…"
+                                                                                : "Checking current text without cell boundaries…");
         const auto args = saving ? command("review") : mode == Copy ? QStringList{"archive", "read-copy", file} :
                           QStringList{"archive", "read", id};
         opening = new QObject(this);
-        fetch(opening, args, [this, cut, tabs, anchor, mode, find, actions, search](const QJsonObject &data) {
+        fetch(opening, args, [this, anchor, mode](const QJsonObject &data) {
             std::exchange(opening, nullptr)->deleteLater();
+            if (saving && data["limit"].isString()) return explainLimit(data["limit"].toString());
+            const auto cut = entry["cut"].toObject();
             const auto text = data["text"].toObject();
             const auto actual = text["cut"].toObject();
             const auto rows = text["history"].toArray();
             if (saving)
                 review = data["review"].toString().toLatin1();
-            const bool same = saving ? actual["target"] == cut["target"] && actual["task"] == cut["task"] && review.size() == 64
+            const bool same = saving ? actual["target"] == cut["target"] && actual["task"] == cut["task"] && review.size() == 64 &&
+                                         (withCells ? text["cells"].isObject() : !text.contains("cells"))
                                      : matches(data, actual);
             if (!same || !text["screen"].isString() || !text["history"].isArray() || actual["savedRows"].toInt(-1) != rows.size()) {
                 status->setText(mode == Copy ? "Copy changed or unavailable. Close and check the file again. No text loaded." : failure(data));
@@ -231,7 +243,7 @@ public:
                     saved->setAutoDefault(false);
                     saved->installEventFilter(search);
                     actions->insertWidget(1, saved);
-                    activation.bind(saved, [this, search, reveal] {
+                    activation.bind(saved, [this, reveal] {
                         search->reset();
                         status->setText(reveal());
                     });
@@ -265,21 +277,38 @@ public:
                 .arg(actual["frame"].toString()).arg(actual["bytes"].toInt()).arg(rows.size()).arg(actual["omittedRows"].toInt())
                 .arg(actual["historyGap"].toBool() ? " · Earlier history lost" : ""));
             status->setText(!position.isEmpty() ? position :
-                saving ? "Text and terminal cell boundaries only. No images or styles. Changes require a new review."
-                       : "Read only. Direction and control marks are shown as code points.");
+                !saving ? "Read only. Direction and control marks are shown as code points." :
+                withCells ? "Text and terminal cell boundaries only. No images or styles. Changes require a new review."
+                          : "Text only · No rectangle recovery, images or styles. Check this new frame before saving.");
             find->setEnabled(true);
             apply->setEnabled(saving || mode == Manage);
             copy->setEnabled(mode == Manage || mode == Salvage);
         }, mode == Copy ? entry["review"].toString().toLatin1() : QByteArray());
     }
 
-    void reject() override
+    void explainLimit(const QString &limit)
     {
-        if (!writing)
-            QDialog::reject();
+        if (limit == "collection") {
+            status->setText("All 8 snapshots are in use. Review Saved text in Data health. Nothing was replaced.");
+        } else if (limit == "cells" && withCells) {
+            status->setText("Cell boundaries push this snapshot over 128 KiB. Text alone fits, but cannot restore rectangles. "
+                            "Review the current screen and history again before saving.");
+            auto *smaller = new QPushButton("Review text only…");
+            smaller->setObjectName("snapshotTextOnly");
+            smaller->setAutoDefault(false);
+            actions->insertWidget(actions->indexOf(apply), smaller);
+            apply->hide();
+            activation.bind(smaller, [this, smaller] {
+                smaller->hide();
+                withCells = false;
+                apply->show();
+                load(Save, {}, {});
+            });
+        } else {
+            status->setText("Capture exceeds the terminal or 128 KiB snapshot limit. No text was shortened or saved.");
+        }
     }
 
-private:
     bool event(QEvent *event) override
     {
         // A keyring prompt outside this process can take focus. Only a
@@ -295,8 +324,11 @@ private:
     QStringList command(const QString &verb) const
     {
         const auto cut = entry["cut"].toObject();
-        return {"archive", verb, "task:" + cut["task"].toString(), "--target",
-                QString::fromUtf8(QJsonDocument(cut["target"].toObject()).toJson(QJsonDocument::Compact)), "--cells"};
+        QStringList args{"archive", verb, "task:" + cut["task"].toString(), "--target",
+                         QString::fromUtf8(QJsonDocument(cut["target"].toObject()).toJson(QJsonDocument::Compact))};
+        if (withCells) args << "--cells";
+        if (verb == "review") args << "--explain";
+        return args;
     }
 
     bool matches(const QJsonObject &data, const QJsonObject &cut) const
@@ -347,11 +379,16 @@ private:
     const QJsonObject entry;
     const QString id;
     const bool saving;
+    bool withCells = true;
     QObject *opening = nullptr;
     bool writing = false;
     QByteArray review;
     QLabel *scope = note("snapshotScope"), *boundary = note("snapshotRange"), *status = note("snapshotStatus");
     QPlainTextEdit *screen = new QPlainTextEdit, *history = new QPlainTextEdit;
+    QTabWidget *tabs = new QTabWidget;
+    QPushButton *find = new QPushButton("Find…");
+    PreviewFind *search = new PreviewFind(screen, find);
+    QHBoxLayout *actions = new QHBoxLayout;
     ButtonActivation activation{this};
     std::optional<ReaderRectangle> rectangle;
     QPushButton *copy = new QPushButton("Save encrypted copy…");
