@@ -1,4 +1,5 @@
 #include "colors.h"
+#include "fetch.h"
 #include "local_field.h"
 #include "health.h"
 #include "host_shell.h"
@@ -308,7 +309,15 @@ public:
         name->setObjectName("spaceName");
         name->setAccessibleName("Space name");
         fields->addWidget(note("Space name"));
-        fields->addWidget(name);
+        auto *naming = new QHBoxLayout;
+        auto *suggest = new QPushButton("Suggest name");
+        suggest->setObjectName("spaceSuggest");
+        suggest->setAutoDefault(false);
+        suggest->setAccessibleDescription("Check for an unused name on this machine. No reservation or launch.");
+        naming->addWidget(name, 1);
+        naming->addWidget(suggest);
+        fields->addLayout(naming);
+        name->installEventFilter(this);
         auto *policy = new QPlainTextEdit("Checking new-space settings…");
         policy->setObjectName("spaceStartup");
         policy->setAccessibleName("Startup plan");
@@ -329,16 +338,50 @@ public:
         auto *latest = note({});
         latest->setObjectName("spaceBackgroundStatus");
         fields->addWidget(latest);
-        const auto validate = [this, name, starts, background] {
+        const auto offerSuggestion = [this, name, starts, suggest] {
+            suggest->setEnabled(name->isEnabled() && name->text().isEmpty() && !starts->busy() && !looking && !review.isEmpty());
+        };
+        const auto validate = [this, name, starts, background, offerSuggestion] {
             const auto text = name->text();
             const bool valid = validSpaceName(text);
             approval.cancel();
             confirm->setEnabled(valid && !review.isEmpty() && !starts->busy());
+            offerSuggestion();
             background->setEnabled(valid && !review.isEmpty() && !starts->full());
             status->setText(valid || text.isEmpty() ? QString()
                 : "Enter a name of up to 96 UTF-8 bytes without controls or surrounding spaces.");
         };
-        connect(name, &QLineEdit::textChanged, this, validate);
+        connect(name, &QLineEdit::textChanged, this, [this, validate] {
+            ++edit;
+            validate();
+        });
+        approval.bind(suggest, [this, instance, name, suggest, validate, offerSuggestion] {
+            looking = true;
+            validate();
+            status->setText("Checking names on this machine…");
+            name->setFocus();
+            fetch(this, {"space-suggest", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+                  [this, instance, name, suggest, offerSuggestion, requested = edit](const QJsonObject &data) {
+                looking = false;
+                offerSuggestion();
+                if (edit != requested || !suggest->isEnabled() || !name->hasFocus() ||
+                    QApplication::activeModalWidget() != this) {
+                    if (edit == requested && name->isEnabled()) status->clear();
+                    return;
+                }
+                const auto proposed = data["name"].toString();
+                if (data["instance"] == instance && validSpaceName(proposed)) {
+                    name->setText(proposed);
+                    name->selectAll();
+                    status->setText("Available when checked · Edit or confirm this name. It is not reserved.");
+                } else if (data["refused"] == "exhausted") {
+                    status->setText("Spaces full · No name reserved.");
+                } else {
+                    status->setText("Could not check names on this machine. Nothing created.");
+                }
+                announce(status, status->text());
+            });
+        });
         auto update = [this, starts, latest, validate] {
             latest->setText(starts->status());
             latest->setVisible(!latest->text().isEmpty());
@@ -430,6 +473,18 @@ public:
     }
 
 private:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::InputMethod) {
+            ++edit;
+            approval.cancel();
+            if (looking) status->clear();
+        }
+        return SpaceDialog::eventFilter(watched, event);
+    }
+
+    quint64 edit = 0;
+    bool looking = false;
     QString mode, review;
     QJsonObject allocation;
 };

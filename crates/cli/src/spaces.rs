@@ -270,6 +270,38 @@ pub(super) fn names(layout: &Layout) -> impl Iterator<Item = (SpaceId, &str)> {
         .chain(layout.spaces.iter().map(|s| (s.id, s.name.as_str())))
 }
 
+pub(super) fn suggest(client: &mut Client) -> io::Result<()> {
+    use gentrix_core::layout::{MAX_SPACES, valid_name};
+    const TONES: [&str; 8] = [
+        "Amber", "Blue", "Coral", "Golden", "Jade", "Silver", "Violet", "White",
+    ];
+    const PLACES: [&str; 8] = [
+        "Bay", "Grove", "Peak", "Harbor", "River", "Field", "Lake", "Ridge",
+    ];
+    const { assert!(TONES.len() * PLACES.len() >= MAX_SPACES) };
+    let (layout, _) = tabs::tabs(client)?;
+    if layout.spaces.len() + 1 >= MAX_SPACES {
+        return print_outcome(Outcome::Refused(Refusal::Exhausted));
+    }
+    let taken: std::collections::HashSet<_> = names(&layout)
+        .map(|(_, name)| name.to_lowercase())
+        .collect();
+    // Walk diagonally through the product so consecutive creations vary
+    // both words. The same layout gives every window the same suggestion.
+    for offset in 0..PLACES.len() {
+        for (i, tone) in TONES.iter().enumerate() {
+            let place = PLACES[(offset + i) % PLACES.len()];
+            let name = format!("{tone} {place}");
+            if valid_name(&name) && !taken.contains(&name.to_lowercase()) {
+                return print_private(
+                    &json!({"instance":layout.instance, "revision":layout.revision, "name":name}),
+                );
+            }
+        }
+    }
+    Err(invalid())
+}
+
 pub fn list(client: &mut Client) -> io::Result<()> {
     let (layout, _) = tabs::tabs(client)?;
     let spaces: Vec<_> = names(&layout)

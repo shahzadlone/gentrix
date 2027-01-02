@@ -9,7 +9,7 @@ pub use arrange::{ArrangementHistory, arrange, close_pane, group_example, transf
 pub const MAX_SPACES: usize = 64;
 pub const MAX_SPACE_NAME_BYTES: usize = 96;
 
-fn valid_name(name: &str) -> bool {
+pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_SPACE_NAME_BYTES
         && name.trim() == name

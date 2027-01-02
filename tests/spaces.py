@@ -465,6 +465,34 @@ class Spaces(LocalDesk):
         self.assertEqual(json.loads(self.cli('desk'))['layout']['tabs'], [])
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_space_suggestion_checks_every_name_without_reserving_or_changing_case(self):
+        before = self.layout()
+        owner = before['instance']
+        request = ('space-suggest', '--instance', owner['boot'], owner['keeper'])
+        self.cli('space-suggest', failure='Invalid')
+        self.cli(*request[:-1], '2' * 32, failure='Stale')
+        def suggest(layout):
+            proposal = json.loads(self.cli(*request))
+            self.assertEqual(proposal, dict(name=proposal['name'], instance=owner, revision=layout['revision']))
+            return proposal['name']
+        first = suggest(before)
+        self.assertEqual(first, suggest(before))
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(json.loads(self.cli('health', '--limits'))['operations']['used'], 0)
+        self.cli('space-new', first.swapcase())
+        self.cli('space-new', first, failure='Conflict')
+        names = {first.lower()}
+        for _ in range(62):
+            layout = self.layout()
+            proposal = suggest(layout)
+            self.assertNotIn(proposal.lower(), names)
+            names.add(proposal.lower())
+            self.cli('space-new', proposal)
+        self.assertEqual(json.loads(self.cli(*request, failure='Exhausted')), dict(refused='exhausted'))
+        self.assertEqual(self.layout()['spaces'][0]['name'], first.swapcase())
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(self.drafts(), [])
+
     def test_space_limit_includes_home(self):
         home = self.layout()['space']
         ids = [self.cli('space-new', f'Group {n}') for n in range(63)]

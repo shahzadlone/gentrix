@@ -1,7 +1,7 @@
 //! Local history of fresh submissions, not a queue. Neither the name nor a
 //! missing receipt can authorize a create, launch, or retry.
 use super::*;
-use gentrix_core::layout::MAX_SPACE_NAME_BYTES;
+use gentrix_core::layout::{MAX_SPACE_NAME_BYTES, valid_name};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashSet, VecDeque};
 
@@ -31,13 +31,6 @@ struct Entry {
     target: Option<Target>,
     state: State,
     reason: Option<Refusal>,
-}
-
-fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= MAX_SPACE_NAME_BYTES
-        && name.trim() == name
-        && !name.chars().any(char::is_control)
 }
 
 impl Entry {
