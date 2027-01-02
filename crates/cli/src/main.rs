@@ -287,21 +287,22 @@ const USAGE: &str = "Gentrix · local runtime\n\
       --from: original process; --foreground: separate foreground group leader. Splits require the exact non-project anchor.\n\
                or --project ID with BUDGET (for splits: the anchor's project only)\n\
   gentrix browse [QUERY] [--instance BOOT KEEPER]  (read-only; / filters in place; Ctrl+] returns from preview)\n\
-  gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
+  gentrix attach PANE [--read-only] [--target JSON]  (Ctrl+] detaches)\n\
   gentrix controls PANE [--target JSON]  (read-only input, size and paste observations)\n\
-  gentrix send PANE [--target JSON]  (exact stdin, no added newline)\n\
-  gentrix key PANE KEY [--target JSON]  (one guest key in the current mode; reports encoded bytes)\n\
+  gentrix send PANE [--generation REV] [--target JSON]  (exact stdin, no added newline)\n\
+  gentrix key PANE KEY [--generation REV] [--target JSON]  (one guest key in the current mode; reports encoded bytes)\n\
       Ctrl+, Alt+, Shift+ with an unshifted US key, or optional modifiers with Enter, Escape, Tab,\n\
       Space, Backspace, Insert, Delete, Left, Right, Up, Down, Home, End, PageUp, PageDown, F1–F25 or KP0–KP9\n\
-  gentrix paste PANE [--bracketed] [--target JSON]  (UTF-8 stdin, explicit expected mode)\n\
+  gentrix paste PANE [--bracketed] [--generation REV] [--target JSON]  (UTF-8 stdin, explicit expected mode)\n\
   gentrix paste-status PANE [--target JSON]\n\
   gentrix ack-paste PANE WRITER_GENERATION [--target JSON]\n\
   gentrix reports PANE [--target JSON]  (private OSC 7501 claims, not verified requests)\n\
   gentrix history PANE [FRAME START COUNT] [--target JSON] [--cells]\n\
   gentrix link PANE FRAME ROW COLUMN [--target JSON]  (inspect only; row -1 is the latest history row)\n\
   gentrix terminal PANE clear|clear-above|purge|reset  (shared effect; interactive review)\n\
-  gentrix capture PANE [--command|--output]\n\
-  gentrix resize PANE COLS ROWS [--target JSON]\n\
+  gentrix capture PANE [--command|--output] [--target JSON]\n\
+  gentrix resize PANE COLS ROWS [--generation REV] [--target JSON]\n\
+      --generation requires --target and the free writer generation from controls (size generation for resize)\n\
   gentrix wait [--observe] PANE|task:ID SECONDS [--exit] [--target JSON] [--instance BOOT KEEPER]\n\
 Use a full pane ID or task:ID for PANE and ANCHOR. Open starts missing services. Closing never ends a job.";
 fn invalid() -> io::Error {
@@ -897,7 +898,7 @@ fn run() -> io::Result<()> {
         || no_launch;
     let mut client = if start && expected.is_none() {
         Client::start()
-    } else if command == "attach" && matches!(rest, [_, flag] if flag == "--read-only") {
+    } else if command == "attach" && matches!(rest, [_, flag, ..] if flag == "--read-only") {
         Client::text_view()
     } else {
         Client::connect()
@@ -1423,6 +1424,23 @@ fn run() -> io::Result<()> {
                 }
             };
             let target = lookup.inspect_err(report)?;
+            let (options, generation) = match command.as_str() {
+                "attach" | "capture" => (pinned(target, options)?, None),
+                "key" | "send" | "paste" | "resize" => {
+                    let args = pinned(target, options)?;
+                    if let [rest @ .., flag, value] = args
+                        && flag == "--generation"
+                    {
+                        if args.len() == options.len() {
+                            return Err(io::Error::other("--generation requires --target JSON"));
+                        }
+                        (rest, Some(revision(value)?))
+                    } else {
+                        (args, None)
+                    }
+                }
+                _ => (options, None),
+            };
             match (command.as_str(), options) {
                 ("controls", args) if pinned(target, args)?.is_empty() => {
                     let status = client.wait(target, 0)?;
@@ -1673,14 +1691,17 @@ fn run() -> io::Result<()> {
                         break;
                     }
                 }
-                ("key", args) => keys::send(client, target, pinned(target, args)?)?,
+                ("key", args) => keys::send(client, target, args, generation)?,
                 ("send" | "paste", args) => {
                     let paste = command == "paste";
-                    let bracketed = match pinned(target, args)? {
+                    let bracketed = match args {
                         [] => false,
                         [flag] if paste && flag == "--bracketed" => true,
                         _ => return Err(invalid()),
                     };
+                    // Take no writer while stdin can stall. A writer turn during
+                    // the read invalidates this observation even after detach.
+                    let mut view = client.attach_idle(target, Right::Write, generation)?;
                     let max = if bracketed { PASTE_MAX } else { INPUT_MAX };
                     let mut buf = Vec::new();
                     io::stdin().take(max as u64 + 1).read_to_end(&mut buf)?;
@@ -1691,7 +1712,6 @@ fn run() -> io::Result<()> {
                     } else if buf.is_empty() || buf.len() > max {
                         return Err(io::Error::other("send expects 1 to 16384 bytes"));
                     }
-                    let mut view = client.attach(target)?;
                     view.grant(Right::Write)?;
                     let n = if paste {
                         view.paste(&buf, bracketed)?
@@ -1706,17 +1726,14 @@ fn run() -> io::Result<()> {
                         )));
                     }
                 }
-                ("resize", args) => {
-                    let [cols, rows] = pinned(target, args)? else {
-                        return Err(invalid());
-                    };
+                ("resize", [cols, rows]) => {
                     let size = Size {
                         cols: cols.parse().map_err(|_| invalid())?,
                         rows: rows.parse().map_err(|_| invalid())?,
                     }
                     .validate()
                     .map_err(|_| invalid())?;
-                    let mut view = client.attach(target)?;
+                    let mut view = client.attach_idle(target, Right::Size, generation)?;
                     view.grant(Right::Size)?;
                     println!("{}", serde_json::to_string(&view.resize(size)?)?);
                     view.detach()?;

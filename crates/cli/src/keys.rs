@@ -1,5 +1,5 @@
 //! One physical guest key, independent of Gentrix bindings and keyboard focus.
-use crate::{Client, Right, Target};
+use crate::{Client, Revision, Right, Target};
 use std::io;
 
 pub(crate) const BASES: &str = "`1234567890-=[]\\;',./";
@@ -73,7 +73,12 @@ fn stroke(name: &str) -> Option<([u8; 5], usize)> {
     ))
 }
 
-pub(super) fn send(client: Client, target: Target, args: &[String]) -> io::Result<()> {
+pub(super) fn send(
+    client: Client,
+    target: Target,
+    args: &[String],
+    generation: Option<Revision>,
+) -> io::Result<()> {
     let invalid = || {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -90,7 +95,7 @@ pub(super) fn send(client: Client, target: Target, args: &[String]) -> io::Resul
             "Key input unavailable on this host; nothing sent",
         ));
     }
-    let mut view = client.attach(target)?;
+    let mut view = client.attach_idle(target, Right::Write, generation)?;
     view.grant(Right::Write)?;
     let pressed = view
         .key(&record[..len])

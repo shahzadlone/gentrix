@@ -286,6 +286,30 @@ impl Client {
             _ => Err(unexpected()),
         }
     }
+    /// Observe a free grant without acquiring it. A later View::grant checks
+    /// this same generation, even if another owner has already detached.
+    pub fn attach_idle(
+        self,
+        target: Target,
+        right: Right,
+        expected: Option<Revision>,
+    ) -> io::Result<View> {
+        let view = self.attach(target)?;
+        let grant = match right {
+            Right::Write => view.grants.writer,
+            Right::Size => view.grants.size,
+        };
+        if expected.is_some_and(|generation| generation != grant.generation) {
+            return Err(io::Error::other(Refused(Refusal::Stale)));
+        }
+        // Disconnect clears the owner without necessarily advancing its
+        // generation. Never queue behind a writer seen at attach time.
+        if grant.owner.is_some() {
+            return Err(io::Error::other(Refused(Refusal::Busy)));
+        }
+        Ok(view)
+    }
+
     pub fn attach(mut self, target: Target) -> io::Result<View> {
         let Outcome::Attached { view, grants } = self.checked(Action::Attach { target })? else {
             return Err(unexpected());

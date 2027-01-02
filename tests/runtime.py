@@ -99,6 +99,32 @@ class LocalDesk(unittest.TestCase):
 
 
 class Runtime(LocalDesk):
+    def test_pinned_rescue_rejects_replacement_before_display_or_control(self):
+        pane = self.cli('open', '--', '/bin/sh', '-c', 'read -r line; echo "confirmed $line"; exec cat')
+        self.cli('send', pane, data=b'original')
+        self.cli('wait-output', pane, '3', '--screen', 'original')
+        prior = self.status(pane)
+        task = 'task:' + json.loads(self.cli('address', pane))['task']
+        stale = ('--target', json.dumps(dict(prior['target'], occupant='2')))
+        for verb, flags in [('attach', []), ('attach', ['--read-only']), ('capture', []),
+                            ('capture', ['--command']), ('capture', ['--output'])]:
+            self.assertEqual(self.cli(verb, task, *flags, *stale, failure='Stale'), '')
+        pin = ('--target', json.dumps(prior['target']))
+        self.assertEqual(self.cli('capture', task, *pin), 'original')
+        reader, mirror = self.attach(task, '--read-only', *pin)
+        until(reader, b'original')
+        os.write(reader, b'ignored\x1d')
+        self.assertEqual(mirror.wait(timeout=4), 0)
+        self.assertEqual(self.status(pane), prior)
+        fd, ui = self.attach(task, *pin)
+        until(fd, b'original')
+        os.write(fd, b'-writer\r')
+        until(fd, b'confirmed original-writer')
+        os.write(fd, b'\x1d')
+        self.assertEqual(ui.wait(timeout=4), 0)
+        self.assertEqual(self.cli('capture', task, *pin), 'original-writer\nconfirmed original-writer')
+        self.assertEqual(self.status(pane)['grants']['size'], prior['grants']['size'])
+
     def test_real_shell_handoff(self):
         pane = self.cli('open', '--operation', OP, '--', '/bin/sh', '-i')
         before = self.status(pane)

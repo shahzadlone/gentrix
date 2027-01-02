@@ -1,7 +1,9 @@
 """Public paste requests, independently observed on the actual slave."""
 import json
 import os
+import select
 import socket
+import subprocess as sp
 import unittest
 
 from runtime import LocalDesk, until
@@ -121,6 +123,52 @@ with open('gestures', 'wb') as log:
         self.cli('key', task, 'Enter', *pin, failure='Busy')
         self.assertEqual(self.status(pane)['grants'], parked)
         self.assertEqual(self.cli('capture', task), 'draft\ndraft')
+
+    def test_stalled_stdin_neither_holds_a_writer_nor_follows_the_next_turn(self):
+        pane = self.cli('open', '--', '/bin/sh', '-c', 'read -r line; echo "confirmed $line"')
+        pin = ('--target', json.dumps(self.status(pane)['target']))
+        for index, verb in enumerate(('send', 'paste')):
+            # Wait for the CLI to consume a full pipe, leaving EOF pending.
+            # This observes the read instead of racing client startup.
+            with sp.Popen([self.bin / 'gentrix', verb, pane, *pin], cwd=self.root, env=self.env,
+                          stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE, pipesize=4096) as pending:
+                self.assertEqual(os.write(pending.stdin.fileno(), b'x' * 4096), 4096)
+                self.assertTrue(select.select([], [pending.stdin], [], 3)[1])
+                self.assertIsNone(pending.poll())
+                before = self.status(pane)['grants']['writer']
+                self.assertEqual(before, dict(owner=None, generation=str(index)))
+                self.cli('send', pane, data=b'draft')
+                after = self.status(pane)['grants']['writer']
+                self.assertEqual(after, dict(owner=None, generation=str(index + 1)))
+                out, err = pending.communicate(timeout=3)
+                self.assertNotEqual(pending.returncode, 0)
+                self.assertEqual(out, b'')
+                self.assertIn(b'Stale', err)
+                self.assertEqual(self.status(pane)['grants']['writer'], after)
+        self.cli('key', pane, 'Enter')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        self.assertEqual(self.cli('capture', pane, *pin), 'draftdraft\nconfirmed draftdraft')
+
+    def test_generation_checks_the_requested_right_and_requires_a_target(self):
+        pane = self.cli('open', '--', '/bin/sh', '-c', 'read -r line; echo "confirmed $line"')
+        sample = json.loads(self.cli('controls', pane))
+        pin = ('--target', json.dumps(sample['target']))
+        original = ('--generation', sample['grants']['writer']['generation'], *pin)
+        self.cli('send', pane, '--generation', '0', data=b'wrong', failure='requires --target')
+        for generation in ['01', '+0', '-1', '', str(2**64)]:
+            self.cli('key', pane, 'Enter', '--generation', generation, *pin, failure='Gentrix ·')
+        self.cli('send', pane, *original, data=b'first')
+        self.cli('resize', pane, '88', '28', *original)
+        changed = json.loads(self.cli('controls', pane))
+        self.assertEqual(changed['size'], dict(cols=88, rows=28))
+        for verb, args in [('key', ['Enter']), ('send', []), ('paste', []), ('resize', ['80', '24'])]:
+            self.cli(verb, pane, *args, *original, data=b'wrong', failure='Stale')
+        self.assertEqual(json.loads(self.cli('controls', pane)), changed)
+        self.cli('paste', pane, '--generation', '1', *pin, data=b'-second')
+        self.cli('key', pane, 'Enter', '--generation', '2', *pin)
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        self.assertEqual(self.cli('capture', pane, *pin), 'first-second\nconfirmed first-second')
+        self.assertEqual(self.status(pane)['grants']['size'], changed['grants']['size'])
 
     def test_bounds_and_bracketed_paste_are_exact(self):
         sizes = (1, 16383, 16384, 16385, 65535, 65536)
