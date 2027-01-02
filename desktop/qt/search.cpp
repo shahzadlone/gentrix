@@ -466,6 +466,99 @@ public:
     }
 };
 
+QString targetJson(const Ticket &ticket)
+{
+    return QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact));
+}
+
+// Keep private paths out of the resource sample, search preview and announcements.
+class TaskFolders final : public QDialog {
+public:
+    TaskFolders(QWidget *parent, const Ticket &ticket) : QDialog(parent), ticket(ticket)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setObjectName("taskFolders");
+        setWindowTitle("Task folders · Read only");
+        resize(760, 390);
+        auto *box = new QVBoxLayout(this);
+        auto *scope = new QLabel("Local · " + QSysInfo::machineHostName() + " · task:" + ticket.task +
+                                 "\nPane: " + ticket.pane() + " · Run: " + ticket.target["run"].toString());
+        scope->setObjectName("folderScope");
+        scope->setTextFormat(Qt::PlainText);
+        scope->setWordWrap(true);
+        scope->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
+        box->addWidget(scope);
+        paths->setObjectName("taskFolderPaths");
+        paths->setAccessibleName("Private task folders, read only");
+        paths->setReadOnly(true);
+        paths->setTabChangesFocus(true);
+        paths->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        box->addWidget(paths, 1);
+        auto *note = new QLabel("The starting folder is not a current location. Process folders can change after this check. "
+                                "Other members of a pipeline may use different folders.");
+        note->setWordWrap(true);
+        box->addWidget(note);
+        auto *actions = new QHBoxLayout;
+        actions->addStretch();
+        refresh->setObjectName("refreshFolders");
+        refresh->setAutoDefault(false);
+        actions->addWidget(refresh);
+        auto *close = new QPushButton("Close");
+        close->setDefault(true);
+        actions->addWidget(close);
+        box->addLayout(actions);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(this, &QDialog::finished, paths, &QPlainTextEdit::clear);
+        activation.bind(refresh, [this] { read(); });
+        open();
+        close->setFocus();
+        read();
+    }
+
+private:
+    static QString quoted(const QJsonValue &path)
+    {
+        // Also escape line breaks and tabs so a path cannot add another heading.
+        const auto encoded = QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact);
+        return visibleMessage(QString::fromUtf8(encoded.constData() + 1, encoded.size() - 2));
+    }
+
+    static QString observation(const QJsonObject &process, bool foreground)
+    {
+        const auto state = process["state"];
+        if (state == "exited") return foreground ? "Unavailable · Original process exited" : "Exited";
+        if (foreground && state == "same") return "Same as original process";
+        const auto pid = process["pid"].toInteger();
+        if (state != "observed" || pid <= 0 || !process["cwd"].toString().startsWith('/'))
+            return "Folder unavailable";
+        return "PID " + QString::number(pid) + " · Observed\n" + quoted(process["cwd"]);
+    }
+
+    void read()
+    {
+        refresh->setEnabled(false);
+        paths->setPlainText("Checking folders for the original task…");
+        fetch(this, {"jobs", "task:" + ticket.task, "--folders", "--target", targetJson(ticket)},
+              [this](const QJsonObject &data) {
+            if (!isVisible()) return;
+            refresh->setEnabled(true);
+            if (data["task"] != ticket.task || data["target"] != ticket.target || !data["starting"].toString().startsWith('/')) {
+                paths->setPlainText("No verified folders. The task changed, the desk is offline or this keeper lacks folder reporting.");
+                return;
+            }
+            paths->setPlainText("Starting folder · Requested at launch\n" + quoted(data["starting"]) +
+                                "\n\nOriginal process · " + observation(data["leader"].toObject(), false) +
+                                "\n\nForeground group leader · " + observation(data["foreground"].toObject(), true));
+        });
+    }
+
+    const Ticket ticket;
+    QPlainTextEdit *paths = new QPlainTextEdit;
+    QPushButton *refresh = new QPushButton("Refresh");
+    ButtonActivation activation{this};
+};
+
 // Each refresh is an explicit, one-shot observation of this exact occupant.
 class Resources final : public QDialog {
 public:
@@ -514,6 +607,17 @@ public:
         auto *footer = new QHBoxLayout;
         age->setObjectName("sampleAge");
         footer->addWidget(age, 1);
+        auto *folders = new QPushButton("Inspect folders…");
+        folders->setObjectName("inspectTaskFolders");
+        folders->setToolTip("Read this task’s private starting folder and observed process folders on this machine.");
+        folders->setAutoDefault(false);
+        footer->addWidget(folders);
+        activation.bind(folders, [this, folders] {
+            auto *review = new TaskFolders(this, this->ticket);
+            connect(review, &QDialog::finished, folders, [folders] {
+                if (folders->isVisible() && folders->isEnabled()) folders->setFocus();
+            });
+        });
         refresh->setObjectName("refreshResources");
         refresh->setAutoDefault(false);
         footer->addWidget(refresh);
@@ -529,17 +633,12 @@ public:
     }
 
 private:
-    QString targetJson() const
-    {
-        return QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact));
-    }
-
     void releaseCache()
     {
         release->setEnabled(false);
         refresh->setEnabled(false);
         releaseNote->setText("Releasing the sampled viewport cache…");
-        fetch(this, {"release-cache", "task:" + ticket.task, cachedFrame, evictions, "--target", targetJson()},
+        fetch(this, {"release-cache", "task:" + ticket.task, cachedFrame, evictions, "--target", targetJson(ticket)},
               [this](const QJsonObject &data) {
             refresh->setEnabled(true);
             const auto pin = data["pin"].toObject();
@@ -577,7 +676,7 @@ private:
         age->clear();
         rows->clear();
         summary->setText("Sampling the original task…");
-        const auto pin = targetJson();
+        const auto pin = targetJson(ticket);
         retention->setText("Reading terminal retention…");
         pending = 3;
         memory->reset();

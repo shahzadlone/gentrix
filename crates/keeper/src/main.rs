@@ -194,16 +194,21 @@ impl Keeper {
                     .transpose()
             }
             .map_err(|_| Refusal::LaunchFailed)?;
-            if let Some(file) = &pinned {
-                launch.cwd = gentrix_local::project::descriptor(file);
-            }
-            match managed {
+            let starting = pinned.as_ref().map(|file| {
+                std::mem::replace(&mut launch.cwd, gentrix_local::project::descriptor(file))
+            });
+            let (mut job, start) = match managed {
                 Some(budget) => {
                     job::managed::start(target, task, launch, budget, self.feed.clone())
                 }
                 None => Job::start(target, task, launch, Some(self.feed.clone()))
                     .map_err(|_| Refusal::LaunchFailed),
+            }?;
+            // The descriptor is only an exec mechanism, not the user's path.
+            if let Some(path) = starting {
+                job.starting = path;
             }
+            Ok((job, start))
         })();
         let mut state = self.state.lock().unwrap();
         state.release(tab);
@@ -549,6 +554,19 @@ impl Keeper {
                 return memory::observe(self, job.as_deref())
                     .map(Box::new)
                     .map(Outcome::Memory);
+            }
+            Action::StartingFolder { task, target } => {
+                // Temporary PTYs have no desk task and use private descriptors.
+                let state = self.state.lock().unwrap();
+                let job = state.jobs.get(&target.pane).ok_or(Refusal::Missing)?;
+                if job.target != target || job.task != task {
+                    return Err(Refusal::Stale);
+                }
+                return Ok(Outcome::StartingFolder {
+                    task,
+                    target,
+                    starting: job.starting.clone(),
+                });
             }
             Action::Processes { target } | Action::Resources { target } => {
                 let job = self.job(target)?;

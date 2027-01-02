@@ -143,6 +143,10 @@ class Managed(LocalDesk):
     def check_shell(self, target, folder):
         status = self.status(target['pane'])
         self.assertEqual(os.readlink(f"/proc/{status['pid']}/cwd"), str(folder))
+        task = json.loads(self.cli('address', target['pane']))['task']
+        paths = json.loads(self.cli('jobs', 'task:' + task, '--folders', '--target', json.dumps(target)))
+        self.assertEqual(paths['starting'], str(folder))
+        self.assertEqual(paths['leader']['cwd'], str(folder))
         sample = json.loads(self.cli('memory', target['pane']))
         self.assertNotEqual(leaf(status['pid']), leaf(sample['managed']['ownerPid']))
         expected = dict(high=str(64 << 20), max=str(96 << 20), swap='0')
@@ -915,6 +919,11 @@ x = bytearray(40 * 1024 * 1024)
         self.assertEqual(report['live'][0]['pid'], second['pid'])
         self.assertEqual(events.Events.connect(self, ['run.inspect'])(list={}), {'refused': 'unsupported'})
         self.assertEqual(self.cli('wait', a, '3', failure='Offline'), '')
+        task = json.loads(self.cli('address', a))['task']
+        paths = json.loads(self.cli('jobs', 'task:' + task, '--folders', '--target', json.dumps(first['target'])))
+        self.assertEqual(paths['starting'], str(self.root))
+        for role in ('leader', 'foreground'):
+            self.assertEqual(paths[role], {'state': 'unavailable'})
         for condition in (['--screen', 'absent'], ['--recent', '4', 'absent']):
             answer = self.cli('wait-output', '--observe', a, '0', *condition, failure='Offline')
             self.assertEqual(json.loads(answer), {'refused': 'offline'})

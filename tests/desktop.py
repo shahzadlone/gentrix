@@ -3995,8 +3995,12 @@ os.read(0, 1)
         space = self.cli('space-new', 'Group')
         os.mkfifo(self.root / 'release')
         self.addCleanup(os.close, os.open(self.root / 'release', os.O_RDWR | os.O_NONBLOCK))
+        (self.root / 'tool work').mkdir()
+        # Keep the original shell alive instead of letting it exec the final command.
         target = self.cli('open', '--space', space, '--purpose', 'Worker', '--',
-                          '/bin/sh', '-i', '-c', 'head -c 120 < release & echo ready; cat')
+                          '/bin/sh', '-i', '-c', '''head -c 120 < release & echo ready
+/bin/sh -c 'cd "tool work" && exec cat'
+exit $?''')
         self.cli('wait-output', target, '3', '--screen', 'ready')
         duplicate = self.cli('open', '--space', space, '--purpose', 'Worker', '--', '/bin/cat')
         self.cli('park', json.loads(self.cli('address', duplicate))['tab'], '1', 'unlimited')
@@ -4008,6 +4012,7 @@ os.read(0, 1)
             jobs = json.loads(self.cli('jobs', target))
             pids = {p['executable']: str(p['pid']) for p in jobs['processes']}
             if 'head' in pids and 'cat' in pids and jobs['status']['foreground'] == int(pids['cat']):
+                self.assertNotEqual(jobs['status']['pid'], int(pids['cat']))
                 break
             self.assertLess(time.monotonic(), end)
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')

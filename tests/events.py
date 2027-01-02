@@ -359,6 +359,11 @@ if select.select([gate], [], [], 20)[0]:
                 result = json.loads(self.cli('observe', data=payload))
                 if name in ('task.resolve', 'task.references', 'space.list', 'storage.stage', 'project.inspect', 'pane.history', 'output.wait', 'operation.receipt'):
                     self.assertEqual(result, json.loads(self.cli(*shlex.split(example['command'])[1:])))
+                if name == 'run.folders':
+                    self.assertEqual(kind, 'task')
+                    self.assertEqual(result['target'], address['target'])
+                    self.assertEqual(result['starting'], str(self.root))
+                    self.assertEqual(result['leader']['cwd'], str(self.root))
                 if name == 'run.resources' and kind == 'task':
                     self.assertEqual(result['status']['target'], address['target'])
                     self.assertIn('sample', result)

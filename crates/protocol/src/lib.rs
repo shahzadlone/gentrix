@@ -689,6 +689,10 @@ pub enum Action {
     Receipt {
         operation: OperationId,
     },
+    StartingFolder {
+        task: TaskId,
+        target: Target,
+    },
     Processes {
         target: Target,
     },
@@ -1064,6 +1068,11 @@ pub enum Outcome {
         purposes: Vec<(TaskId, String)>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         unavailable: Vec<RunId>,
+    },
+    StartingFolder {
+        task: TaskId,
+        target: Target,
+        starting: String,
     },
     Processes(Box<ProcessTree>),
     Memory(Box<MemorySample>),

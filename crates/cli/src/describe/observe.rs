@@ -285,6 +285,12 @@ const TASK: &[Route] = &[
     ),
     Route(PROCESSES, "jobs", "", "Process ancestry can be incomplete."),
     Route(
+        "run.folders",
+        "jobs",
+        "--folders",
+        "Private launch path and current process folders. Not a directory check or an instruction to reuse a path.",
+    ),
+    Route(
         "run.pressure",
         "pressure",
         "",

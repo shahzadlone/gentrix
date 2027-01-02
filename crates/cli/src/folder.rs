@@ -39,7 +39,7 @@ fn live(client: &mut Client, target: Target) -> io::Result<Status> {
 
 // Never guess at a pipeline member. Only the controlling terminal's distinct
 // foreground group leader, observed in this task's tree and session, qualifies.
-fn tool_folder(client: &mut Client, status: &Status) -> io::Result<(Folder, Foreground)> {
+fn tool_process(client: &mut Client, status: &Status) -> io::Result<(fs::File, Foreground)> {
     let unavailable = || {
         io::Error::other(
             "No separate foreground group leader with a verified folder. Review again or choose a directory.",
@@ -77,19 +77,110 @@ fn tool_folder(client: &mut Client, status: &Status) -> io::Result<(Folder, Fore
                 && !matches!(p.state.as_str(), "Z" | "X" | "x")
         })
         .ok_or_else(unavailable)?;
-    let mut directory = Folder::resolve(
-        client,
-        &format!("{}/cwd", gentrix_local::project::descriptor(&handle)),
-    )?;
-    // The descriptor number is private to this CLI invocation, not an identity.
-    directory.source = format!("/proc/{pid}/cwd");
     Ok((
-        directory,
+        handle,
         Foreground {
             pid,
             started_ticks: process.started_ticks,
         },
     ))
+}
+
+fn tool_folder(client: &mut Client, status: &Status) -> io::Result<(Folder, Foreground)> {
+    let (handle, tool) = tool_process(client, status)?;
+    let mut directory = Folder::resolve(
+        client,
+        &format!("{}/cwd", gentrix_local::project::descriptor(&handle)),
+    )?;
+    // The descriptor number is private to this CLI invocation, not an identity.
+    directory.source = format!("/proc/{}/cwd", tool.pid);
+    Ok((directory, tool))
+}
+
+// This is a process observation. Do not follow the path, check a mount,
+// consult Git, or turn the sample into a directory review.
+fn observed_cwd(path: &str) -> Option<String> {
+    let cwd = fs::read_link(path)
+        .ok()?
+        .into_os_string()
+        .into_string()
+        .ok()?;
+    (cwd.starts_with('/') && !cwd.ends_with(" (deleted)")).then_some(cwd)
+}
+
+fn folder_status(client: &mut Client, target: Target) -> io::Result<Option<Status>> {
+    match client.request(Action::Wait { target, millis: 0 })? {
+        Outcome::Status(s) if s.target == target => Ok(Some(s)),
+        Outcome::Refused(Refusal::Offline | Refusal::Busy) => Ok(None),
+        Outcome::Refused(reason) => Err(io::Error::other(format!("{reason:?}"))),
+        _ => Err(invalid()),
+    }
+}
+
+fn process_folders(client: &mut Client, target: Target) -> io::Result<(Value, Value)> {
+    let unavailable = || json!({"state":"unavailable"});
+    let exited = || json!({"state":"exited"});
+    let Some(before) = folder_status(client, target)? else {
+        return Ok((unavailable(), unavailable()));
+    };
+    if before.exit.is_some() {
+        return Ok((exited(), exited()));
+    }
+    let pid = before.pid;
+    let cwd = observed_cwd(&format!("/proc/{pid}/cwd"));
+    let foreground = if before.foreground == Some(pid as i32) {
+        json!({"state":"same"})
+    } else if !before.eof
+        && let Ok((handle, tool)) = tool_process(client, &before)
+        && let Some(cwd) = observed_cwd(&format!(
+            "{}/cwd",
+            gentrix_local::project::descriptor(&handle)
+        ))
+    {
+        json!({"state":"observed", "pid":tool.pid, "startedTicks":tool.started_ticks, "cwd":cwd})
+    } else {
+        unavailable()
+    };
+    // The owner records exit before reusing the PID is possible in a
+    // subsequent live status. Never expose a path across that boundary.
+    let Some(after) = folder_status(client, target)? else {
+        return Ok((unavailable(), unavailable()));
+    };
+    if after.exit.is_some() {
+        return Ok((exited(), exited()));
+    }
+    if after.pid != pid {
+        return Err(io::Error::other("Stale original process"));
+    }
+    let leader = cwd.map_or_else(
+        unavailable,
+        |cwd| json!({"state":"observed", "pid":pid, "cwd":cwd}),
+    );
+    let foreground = if after.foreground == before.foreground && !after.eof {
+        foreground
+    } else {
+        unavailable()
+    };
+    Ok((leader, foreground))
+}
+
+pub(super) fn inspect(client: &mut Client, task: TaskId, target: Target) -> io::Result<()> {
+    if target.instance != client.instance() {
+        return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    let starting = match client.request(Action::StartingFolder { task, target })? {
+        Outcome::StartingFolder {
+            task: found,
+            target: original,
+            starting,
+        } if found == task && original == target && starting.starts_with('/') => starting,
+        Outcome::Refused(reason) => return print_outcome(Outcome::Refused(reason)),
+        _ => return Err(invalid()),
+    };
+    let (leader, foreground) = process_folders(client, target)?;
+    print_private(
+        &json!({"task":task, "target":target, "starting":starting, "leader":leader, "foreground":foreground}),
+    )
 }
 
 impl Leader {

@@ -237,6 +237,7 @@ pub(crate) fn start(
             target,
             task,
             purpose: setup.launch.purpose,
+            starting: setup.launch.cwd,
             parked: RwLock::new(false),
             pid: ready.pid,
             pidfd,

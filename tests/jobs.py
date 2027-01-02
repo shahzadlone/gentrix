@@ -16,6 +16,101 @@ class Jobs(LocalDesk):
         self.addCleanup(os.close, fd)
         return fd
 
+    def test_task_folders_follow_the_live_leaders_not_the_starting_folder(self):
+        start = self.root / 'private start'
+        shell = start / 'private shell'
+        tool = shell / 'private tool'
+        tool.mkdir(parents=True)
+        pane = self.cli('open', '--cwd', start, '--', '/bin/sh', '-i', '-c', r'''
+cd "private shell" || exit 1
+/bin/sh -c 'cd "private tool" || exit 1
+printf "\033]7;file://localhost/untrusted\007"
+echo tool-ready; read next
+cd -P .. || exit 2
+echo tool-moved; read done'
+cd ..; echo shell-ready; read finish
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'tool-ready')
+        address = json.loads(self.cli('address', pane))
+        task, target = address['task'], address['target']
+        status = self.status(pane)
+        leader, fg = status['pid'], status['foreground']
+        self.assertNotEqual(leader, fg)
+        ticks = Path(f'/proc/{fg}/stat').read_bytes().rsplit(b')', 1)[1].split()[19].decode()
+
+        def folders():
+            view = json.loads(self.cli('jobs', 'task:' + task, '--folders', '--target', json.dumps(target)))
+            self.assertEqual((view['task'], view['target'], view['starting']), (task, target, str(start)))
+            return view['leader'], view['foreground']
+
+        original = dict(state='observed', pid=leader, cwd=str(shell))
+        foreground = dict(state='observed', pid=fg, cwd=str(tool), startedTicks=ticks)
+        self.assertEqual(folders(), (original, foreground))
+        self.assertEqual(self.status(pane)['grants'], status['grants'])
+        for args in [('jobs', pane), ('jobs', pane, '--foreground'), ('list',), ('tabs',), ('events',)]:
+            self.assertNotIn(str(self.root), self.cli(*args))
+
+        # A non-UTF-8 cwd cannot be reported. Never substitute another process's folder.
+        os.rename(tool, bytes(shell) + b'/\xff')
+        current, unavailable = folders()
+        self.assertEqual(current, original)
+        self.assertEqual(unavailable['state'], 'unavailable')
+        self.assertIsNone(unavailable.get('cwd'))
+        self.cli('send', pane, data=b'next\n')
+        self.cli('wait-output', pane, '3', '--screen', 'tool-moved')
+        self.assertEqual(folders(), (original, dict(foreground, cwd=str(shell))))
+        self.cli('send', pane, data=b'done\n')
+        self.cli('wait-output', pane, '3', '--screen', 'shell-ready')
+        current, same = folders()
+        self.assertEqual(current, dict(original, cwd=str(start)))
+        self.assertEqual(same['state'], 'same')
+        self.assertIsNone(same.get('cwd'))
+        self.cli('send', pane, data=b'finish\n')
+        self.cli('wait', pane, '3')
+        for ended in folders():
+            self.assertEqual(ended['state'], 'exited')
+            self.assertIsNone(ended.get('cwd'))
+
+    def test_task_folders_require_an_exact_pin_and_negotiated_private_read(self):
+        from events import Events
+        physical = self.root / 'private physical'
+        physical.mkdir()
+        alias = self.root / 'alias'
+        alias.symlink_to(physical)
+        peer = self.cli('open', '--', '/bin/cat')
+        other = json.loads(self.cli('address', peer))
+        space = other['space']
+        plan = json.loads(self.cli('directory-review', space, '--cwd', alias))
+        owner = plan['instance']
+        launch = json.loads(self.cli('allocate', owner['boot'], owner['keeper'], space, plan['layout'],
+                                     '--cwd', alias, '--review', plan['review']))
+        target = launch['target']
+        pane = target['pane']
+        address = json.loads(self.cli('address', pane))
+        task = address['task']
+        query = dict(task=task, target=target)
+        with self.assertRaises(EOFError):
+            Events.connect(self, ['task.resolve', 'run.resources'])(starting_folder=query)
+        rpc = Events.connect(self, ['run.folders'])
+        expected = dict(query, starting=str(physical))
+        self.assertEqual(rpc(starting_folder=query), {'starting_folder': expected})
+        for stale in [dict(query, task=other['task']), dict(query, target=dict(target, occupant='2'))]:
+            self.assertEqual(rpc(starting_folder=stale), {'refused': 'stale'})
+            refused = self.cli('jobs', 'task:' + stale['task'], '--folders', '--target',
+                               json.dumps(stale['target']), failure='Stale')
+            self.assertEqual(json.loads(refused), {'refused': 'stale'})
+        self.cli('jobs', pane, '--folders', '--target', json.dumps(target), failure='Gentrix')
+        self.cli('jobs', 'task:' + task, '--folders', failure='Gentrix')
+
+        self.cli('park', address['tab'], address['tabRevision'], 'unlimited')
+        before = self.status(pane)
+        moved = physical.rename(self.root / 'renamed')
+        view = json.loads(self.cli('jobs', 'task:' + task, '--folders', '--target', json.dumps(target)))
+        self.assertEqual(view['starting'], str(physical))
+        self.assertEqual(view['leader'], dict(state='observed', pid=before['pid'], cwd=str(moved)))
+        self.assertEqual(rpc(starting_folder=query), {'starting_folder': expected})
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+
     def test_shell_job_groups_and_private_arguments(self):
         background = self.fifo('background')
         foreground = self.fifo('foreground')

@@ -541,6 +541,7 @@ fn method(action: &Action) -> &'static str {
         Action::Resolve(_) => "task.resolve",
         Action::TaskReferences { .. } => "task.references",
         Action::Destinations {} => "task.search",
+        Action::StartingFolder { .. } => "run.folders",
         Action::Processes { .. } => "run.processes",
         Action::Resources { .. } => "run.resources",
         Action::Memory { .. } => "run.memory",
@@ -1274,6 +1275,7 @@ impl Peer {
                         | "viewport.echo"
                         | "viewport.images"
                         | "viewport.image_notice"
+                        | "run.folders"
                         | "run.resources"
                         | "run.memory"
                         | "run.pressure"

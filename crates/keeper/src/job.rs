@@ -95,6 +95,8 @@ pub struct Job {
     pub target: Target,
     pub task: TaskId,
     pub purpose: Option<String>,
+    // Private job metadata, never part of Status, layout or the event feed.
+    pub starting: String,
     pub parked: RwLock<bool>,
     pid: u32,
     pidfd: Weak<File>,
@@ -160,7 +162,7 @@ impl Job {
         thread::Builder::new()
             .name("pty-owner".into())
             .spawn(move || {
-                let mut owner = match Owner::new(target, task, launch, feed, prepared) {
+                let (mut owner, starting) = match Owner::new(target, task, launch, feed, prepared) {
                     Ok(owner) => owner,
                     Err(e) => {
                         let _ = ready.send(Err(e));
@@ -170,13 +172,14 @@ impl Job {
                 let leader = (
                     owner.pty.pid(),
                     Arc::downgrade(owner.pidfd.as_ref().unwrap()),
+                    starting,
                 );
                 if ready.send(Ok(leader)).is_ok() && published.recv().is_ok() {
                     let _ = owner.run(reader, rx, &notify);
                     notify.lock().unwrap().disconnect();
                 }
             })?;
-        let (pid, pidfd) = started
+        let (pid, pidfd, starting) = started
             .recv()
             .map_err(|_| io::Error::other("owner stopped during launch"))??;
         Ok((
@@ -184,6 +187,7 @@ impl Job {
                 target,
                 task,
                 purpose,
+                starting,
                 pid,
                 pidfd,
                 parked: RwLock::new(false),
@@ -427,7 +431,7 @@ impl Owner {
         launch: Launch,
         feed: Option<Reporter>,
         prepared: Option<Pty>,
-    ) -> io::Result<Self> {
+    ) -> io::Result<(Self, String)> {
         let size = launch.size;
         let cell_pixels = launch.cell_pixels;
         let terminal = Terminal::with_cell_pixels(
@@ -447,7 +451,7 @@ impl Owner {
             )?,
         };
         let pidfd = Some(pid_handle(pty.pid())?);
-        Ok(Self {
+        let owner = Self {
             target,
             feed,
             pty,
@@ -465,7 +469,8 @@ impl Owner {
             eof: false,
             replies: Vec::new(),
             reply_gap: false,
-        })
+        };
+        Ok((owner, launch.cwd))
     }
     fn lifecycle(&self) {
         let program = Program {

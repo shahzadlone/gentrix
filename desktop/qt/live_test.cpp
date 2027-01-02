@@ -27797,6 +27797,69 @@ private slots:
         QTest::keyClick(scan, Qt::Key_Space);
         QTRY_VERIFY(coverage->text().contains("Tasks checked: 1/1") && preview->toPlainText().contains(panes[3]));
         QVERIFY(!jump->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto inspectFolders = [&](bool parked) {
+            const auto before = preview->toPlainText();
+            const auto clipboard = QApplication::clipboard()->text();
+            const auto task = results->currentItem()->data(0, Qt::UserRole).toString();
+            const auto path = "\"" + QDir::currentPath() + "\"";
+            auto *resources = dialog->findChild<QPushButton *>("searchResources");
+            QVERIFY(resources->isEnabled());
+            QTest::mouseClick(resources, Qt::LeftButton);
+            auto *view = QApplication::activeModalWidget();
+            QVERIFY(view && view->objectName() == "taskResources");
+            for (auto *client : qApp->findChildren<QProcess *>())
+                QVERIFY(!client->arguments().contains("--folders"));
+            auto *inspect = view->findChild<QPushButton *>("inspectTaskFolders");
+            auto *summary = view->findChild<QLabel *>("resourceSummary");
+            QTRY_VERIFY(view->findChild<QPushButton *>("refreshResources")->isEnabled());
+            QVERIFY(summary->text().startsWith("Leader PID "));
+            const auto leader = summary->text().section(' ', 2, 2);
+            coverConfirmation(view, inspect);
+            QVERIFY(!holdClient(qApp, "jobs") && QApplication::activeModalWidget() == view);
+            view->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(view));
+            inspect->setFocus();
+            QTest::keyClick(inspect, Qt::Key_Space);
+            QPointer<QWidget> review = QApplication::activeModalWidget();
+            QVERIFY(review && review->objectName() == "taskFolders");
+            const auto scope = review->findChild<QLabel *>("folderScope")->text();
+            QVERIFY(scope.contains("Local · " + dialog->windowTitle().section(" · ", 2)));
+            QVERIFY(scope.contains("task:" + task) && scope.contains(parked ? panes[3] : panes[2]));
+            auto *paths = review->findChild<QPlainTextEdit *>("taskFolderPaths");
+            auto *refresh = review->findChild<QPushButton *>("refreshFolders");
+            QTRY_VERIFY(refresh->isEnabled());
+            QVERIFY(paths->isReadOnly() && paths->isVisible());
+            const auto evidence = paths->toPlainText();
+            QVERIFY(evidence.contains("Starting folder · Requested at launch\n" + path));
+            QVERIFY(evidence.contains("Original process · PID " + leader + " · Observed\n" + path));
+            if (parked) {
+                QVERIFY(evidence.contains("Foreground group leader · Same as original process"));
+            } else {
+                const auto tool = "\"" + QDir::currentPath() + "/tool work\"";
+                QVERIFY(evidence.contains("Foreground group leader · PID " + panes[4] + " · Observed\n" + tool));
+                if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".task-folders.png", "PNG"));
+                paths->setFocus();
+                QTest::keyClick(paths, Qt::Key_A, Qt::ControlModifier);
+                QVERIFY(paths->textCursor().selectedText().contains(path));
+                QTest::mouseClick(refresh, Qt::LeftButton);
+                QVERIFY(!refresh->isEnabled() && !paths->toPlainText().contains(path));
+                QTRY_COMPARE(paths->toPlainText(), evidence);
+            }
+            QTest::keyClick(review, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), view);
+            QTRY_VERIFY(!review);
+            view->activateWindow();
+            QTRY_VERIFY(inspect->hasFocus());
+            QCOMPARE(QApplication::clipboard()->text(), clipboard);
+            QTest::keyClick(view, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            dialog->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(dialog));
+            QCOMPARE(preview->toPlainText(), before);
+            QVERIFY(origin->isVisible() && !desk->findChild<QWidget *>(panes[2]));
+        };
+        inspectFolders(true);
         state->setCurrentText("Open");
         QVERIFY(!jump->isEnabled() && !results->currentItem());
         for (int i = 0; i < results->topLevelItemCount(); ++i) QVERIFY(results->topLevelItem(i)->text(6).isEmpty());
@@ -27818,10 +27881,10 @@ private slots:
         QTRY_VERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[2]));
         QTest::keyRelease(query, Qt::Key_Return);
         QVERIFY(dialog->isVisible() && !desk->findChild<QWidget *>(panes[2]));
-        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".process-search.png", "PNG"));
-        QVERIFY(origin->isVisible() && !desk->findChild<QWidget *>(panes[2]));
+        inspectFolders(false);
+        query->setFocus();
         query->setSelection(1, 2);
         QTest::mouseClick(jump, Qt::LeftButton);
         QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
