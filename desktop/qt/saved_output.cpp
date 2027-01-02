@@ -40,6 +40,15 @@ QString provenance(const QJsonObject &entry)
            (source == original ? QString() : " · Original " + original);
 }
 
+SavedTextMark savedMark(const QJsonObject &entry)
+{
+    if (entry.isEmpty()) return {};
+    const auto id = entry["id"].toString();
+    const auto cut = entry["cut"].toObject();
+    return {id, entry["restored"].toObject()["original"].toString(id),
+            cut["frame"].toString().toULongLong(), cut["parsed"].toString().toULongLong()};
+}
+
 QString failure(const QJsonObject &data, bool writing = false)
 {
     const auto reason = data["refused"].toString();
@@ -339,7 +348,7 @@ struct SavedScope {
 
 class CheckCopy final : public QDialog {
 public:
-    CheckCopy(QWidget *parent, const SavedScope &selection, std::function<void(const QString &)> report = {})
+    CheckCopy(QWidget *parent, const SavedScope &selection, SavedTextReport report = {})
         : QDialog(parent), scope(selection), report(std::move(report))
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -487,7 +496,8 @@ private:
     void publish(const QString &summary)
     {
         status->setText(summary);
-        if (report) report("Text copy checked " + QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) + "\n" + summary);
+        if (report) report("Text copy checked " + QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) + "\n" + summary,
+                           savedMark(verified));
     }
 
     void invalidate()
@@ -503,7 +513,7 @@ private:
     ButtonActivation activation{this};
     quint64 generation = 0;
     const SavedScope scope;
-    const std::function<void(const QString &)> report;
+    const SavedTextReport report;
     QJsonObject verified;
     QLineEdit *path = new QLineEdit;
     QLabel *status = note("copyStatus");
@@ -514,7 +524,7 @@ private:
 
 class Collection final : public QDialog {
 public:
-    explicit Collection(QWidget *parent, SavedScope selection = {}, std::function<void(const QString &)> report = {})
+    explicit Collection(QWidget *parent, SavedScope selection = {}, SavedTextReport report = {})
         : QDialog(parent), scope(std::move(selection)), show(report ? new QPushButton("Show on card") : nullptr)
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -572,7 +582,8 @@ public:
             choice.bind(show, hint, [this, report = std::move(report)] {
                 const auto summary = "Saved text checked " + checkedAt + (complete ? "" : " · Collection incomplete") +
                                      "\n" + details->text();
-                if (acceptLayer(this, qobject_cast<QDialog *>(parentWidget()))) report(summary);
+                const auto mark = savedMark(rows->currentItem()->data(0, Qt::UserRole).toJsonObject());
+                if (acceptLayer(this, qobject_cast<QDialog *>(parentWidget()))) report(summary, mark);
             });
         }
         view->setObjectName("readOutput");
@@ -697,13 +708,13 @@ void manageSavedOutput(QWidget *parent)
 }
 
 void checkSavedCopy(QWidget *parent, const QString &task, const QJsonObject &target, const OutputAnchor &anchor,
-                    std::function<void(const QString &)> report)
+                    SavedTextReport report)
 {
     new CheckCopy(parent, {task, target, anchor}, std::move(report));
 }
 
 void inspectSavedOutput(QWidget *parent, const QString &task, const QJsonObject &target, const OutputAnchor &anchor,
-                        std::function<void(const QString &)> report)
+                        SavedTextReport report)
 {
     new Collection(parent, {task, target, anchor}, std::move(report));
 }

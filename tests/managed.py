@@ -1021,6 +1021,13 @@ x = bytearray(40 * 1024 * 1024)
             self.cli('wait-output', pane, '3', '--screen', 'later-frame')
             later = json.loads(self.cli('archive', 'review', *scope))
             second = json.loads(self.cli('archive', 'save', *scope, data=later['review'].encode()))['id']
+            copy = self.root / 'later'
+            copy.mkdir(mode=0o700)
+            delta = int(later['text']['cut']['parsed']) - int(plan['cut']['parsed'])
+            self.assertGreater(delta, 0)
+            self.env['GENTRIX_TEST_DELTA'] = str(delta)
+            export = json.loads(self.cli('archive', 'export', 'review', second, copy))
+            self.cli('archive', 'export', 'save', second, copy, data=export['review'].encode())
             self.env['GENTRIX_TEST_DIRECT'] = saved
             if damaged:
                 self.env['GENTRIX_TEST_DAMAGED_FOCUS'] = '1'

@@ -27999,7 +27999,34 @@ private slots:
             QTest::keyClick(modal(), Qt::Key_Escape);
             QTRY_COMPARE(modal(), card);
             QCOMPARE(local->text(), selected);
+            auto *comparison = card->findChild<QLabel *>("recoveryTextComparison");
+            QVERIFY(comparison->isVisible() && comparison->text().contains("Same snapshot"));
+            snapshots->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "savedOutput");
+            rows = modal()->findChild<QTreeWidget *>("outputRows");
+            QTRY_COMPARE(rows->topLevelItemCount(), 2);
+            rows->setCurrentItem(rows->topLevelItem(rows->topLevelItem(0)->text(4) == saved ? 1 : 0));
+            modal()->findChild<QPushButton *>("showSnapshotEvidence")->click();
+            QTRY_COMPARE(modal(), card);
+            const auto delta = qEnvironmentVariable("GENTRIX_TEST_DELTA");
+            QVERIFY(comparison->text().contains("Earlier frame · " + delta + " fewer parsed PTY bytes"));
             if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".owner-checks.png", "PNG"));
+            snapshots->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "savedOutput");
+            rows = modal()->findChild<QTreeWidget *>("outputRows");
+            QTRY_COMPARE(rows->topLevelItemCount(), 2);
+            rows->setCurrentItem(rows->topLevelItem(rows->topLevelItem(0)->text(4) == saved ? 0 : 1));
+            modal()->findChild<QPushButton *>("showSnapshotEvidence")->click();
+            QTRY_COMPARE(modal(), card);
+            QVERIFY(comparison->text().contains("Same snapshot"));
+            card->findChild<QPushButton *>("checkRecoveryCopy")->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "verifySnapshotCopy");
+            path = modal()->findChild<QLineEdit *>("copyFile");
+            path->setText(QDir::home().filePath("later/gentrix-saved-text.json"));
+            QTest::keyClick(path, Qt::Key_Return);
+            QTRY_VERIFY(comparison->text().contains("Later frame · " + delta + " more parsed PTY bytes"));
+            QVERIFY(comparison->text().contains("Latest output unknown"));
+            QTest::keyClick(modal(), Qt::Key_Escape);
         }
         QTRY_COMPARE(modal(), card);
         QCOMPARE(past->toPlainText(), observation);
@@ -38624,6 +38651,25 @@ private slots:
                 const auto checked = past->toPlainText();
                 QVERIFY(past->isVisible() && checked.contains("proof.txt") && checked.contains("No reference digest"));
                 QVERIFY(!checked.contains("private-file-body"));
+                auto *comparison = card->findChild<QLabel *>("recoveryTextComparison");
+                QVERIFY(comparison->isHidden());
+                const auto compare = [&](const QString &folder, const QString &expected) {
+                    QTest::keyClick(button(card, "checkRecoveryCopy"), Qt::Key_Space);
+                    auto *dialog = modal();
+                    QVERIFY(dialog && dialog->objectName() == "verifySnapshotCopy");
+                    auto *path = dialog->findChild<QLineEdit *>("copyFile");
+                    path->setText(QDir::home().filePath(folder + "gentrix-saved-text.json"));
+                    QTest::keyClick(path, Qt::Key_Return);
+                    QTRY_VERIFY(button(dialog, "checkCopy")->isEnabled());
+                    QCOMPARE(button(dialog, "readCopy")->isEnabled(), !expected.isEmpty());
+                    QTest::keyClick(dialog, Qt::Key_Escape);
+                    QTRY_COMPARE(modal(), card);
+                    QCOMPARE(comparison->isVisible(), !expected.isEmpty());
+                    if (expected.isEmpty()) QVERIFY(comparison->text().isEmpty());
+                    else QVERIFY2(comparison->text().contains(expected), qPrintable(comparison->text()));
+                    QVERIFY(!external->text().contains(hidden) && !external->text().contains("private-"));
+                    QVERIFY(!card->findChild<QPlainTextEdit *>("snapshotScreen"));
+                };
                 for (const auto &id : {direct, restored}) {
                     const auto before = local->text();
                     QTest::keyClick(button(card, "checkRecoverySnapshots"), Qt::Key_Space);
@@ -38665,7 +38711,17 @@ private slots:
                     again->click();
                     QTRY_VERIFY(again->isEnabled());
                     QCOMPARE(local->text(), observation);
-                    QVERIFY(external->text().contains("Not checked"));
+                    if (id == direct) {
+                        QVERIFY(external->text().contains("Not checked") && comparison->isHidden());
+                        compare("resized/", "Later frame · Same parsed byte count");
+                        compare("restored/", "Same frame, separate saves");
+                        compare("other/", {});
+                        compare("", "Same frame, separate saves");
+                    } else {
+                        QVERIFY(comparison->text().contains("Same original save, different snapshot IDs"));
+                        QVERIFY(comparison->text().contains("Latest output unknown"));
+                        QVERIFY(!comparison->text().contains(source) && !comparison->text().contains(task));
+                    }
                     QCOMPARE(past->toPlainText(), checked);
                     QVERIFY(card->findChild<QPlainTextEdit *>("recoveryEvidence")->toPlainText().contains("last successful restore: unknown"));
                 }

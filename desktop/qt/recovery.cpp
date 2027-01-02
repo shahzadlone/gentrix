@@ -170,6 +170,35 @@ public:
     QObject *pending = nullptr;
 };
 
+class TextComparison final : public QLabel {
+public:
+    SavedTextMark snapshot, copy;
+
+    void compare()
+    {
+        if (snapshot.id.isEmpty() || copy.id.isEmpty()) {
+            clear();
+            hide();
+            return;
+        }
+        QString result;
+        if (copy.id == snapshot.id) result = "Same snapshot";
+        else if (copy.original == snapshot.original) result = "Same original save, different snapshot IDs";
+        else if (copy.frame == snapshot.frame) result = "Same frame, separate saves";
+        else result = copy.frame < snapshot.frame ? "Earlier frame" : "Later frame";
+        // The parser can advance without a repaint, and a resize can change
+        // the frame without output. Neither counter is a wall clock.
+        if (copy.parsed < snapshot.parsed)
+            result += QString(" · %1 fewer parsed PTY bytes").arg(snapshot.parsed - copy.parsed);
+        else if (copy.parsed > snapshot.parsed)
+            result += QString(" · %1 more parsed PTY bytes").arg(copy.parsed - snapshot.parsed);
+        else if (copy.frame != snapshot.frame)
+            result += " · Same parsed byte count";
+        setText("Copy vs selected snapshot · " + result + ". Latest output unknown.");
+        show();
+    }
+};
+
 static QWidget *textChecks(QDialog *card, RecoveryChecks &activation, const QString &task,
                            const QJsonObject &target, std::optional<OutputAnchor> checkpoint = std::nullopt)
 {
@@ -184,7 +213,13 @@ static QWidget *textChecks(QDialog *card, RecoveryChecks &activation, const QStr
         notice->hide();
         box->addWidget(notice);
     }
-    auto observation = [&](const QString &name, const QString &initial, QPushButton *button, auto inspect) {
+    auto *comparison = new TextComparison;
+    comparison->setObjectName("recoveryTextComparison");
+    comparison->setTextFormat(Qt::PlainText);
+    comparison->setWordWrap(true);
+    comparison->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
+    comparison->hide();
+    auto observation = [&](const QString &name, const QString &initial, QPushButton *button, auto inspect, SavedTextMark *mark) {
         auto *line = new QHBoxLayout;
         auto *last = new QLabel(initial);
         last->setObjectName(name);
@@ -195,9 +230,13 @@ static QWidget *textChecks(QDialog *card, RecoveryChecks &activation, const QStr
         button->setAutoDefault(false);
         line->addWidget(button);
         box->addLayout(line);
-        activation.bind(button, [card, last, task, target, checkpoint, inspect, notice, &activation] {
-            const auto open = [card, last, task, target, inspect](const OutputAnchor &anchor) {
-                inspect(card, task, target, anchor, [last](const QString &result) { last->setText(result); });
+        activation.bind(button, [card, last, task, target, checkpoint, inspect, notice, comparison, mark, &activation] {
+            const auto open = [card, last, task, target, inspect, comparison, mark](const OutputAnchor &anchor) {
+                inspect(card, task, target, anchor, [last, comparison, mark](const QString &result, const SavedTextMark &checked) {
+                    last->setText(result);
+                    *mark = checked;
+                    comparison->compare();
+                });
             };
             // An interrupted layout owns a frozen choice (including no mark).
             // A live loss card instead checks the current device mark on demand.
@@ -217,11 +256,13 @@ static QWidget *textChecks(QDialog *card, RecoveryChecks &activation, const QStr
     auto *local = new QPushButton("Saved text…");
     local->setObjectName("checkRecoverySnapshots");
     local->setToolTip("Check this run’s saved and restored snapshots. The login keyring may ask for access.");
-    observation("recoverySnapshotStatus", "Saved text · No snapshot selected for this card.", local, inspectSavedOutput);
+    observation("recoverySnapshotStatus", "Saved text · No snapshot selected for this card.", local, inspectSavedOutput,
+                &comparison->snapshot);
     auto *check = new QPushButton("Check text copy…");
     check->setObjectName("checkRecoveryCopy");
     check->setToolTip("Check one encrypted copy for this exact run with the original keyring. No text opened or restored.");
-    observation("recoveryCopyStatus", "Separate text copy · Not checked in this window.", check, checkSavedCopy);
+    observation("recoveryCopyStatus", "Separate text copy · Not checked in this window.", check, checkSavedCopy, &comparison->copy);
+    box->addWidget(comparison);
     return group;
 }
 

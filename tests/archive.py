@@ -465,10 +465,23 @@ os.write(1, b'\r\nnew-cut')
         self.archive('discard', first, review=self.archive('discard-review', first)['review'])
         plan = self.archive('restore', 'review', path, review=self.archive('check-copy', path)['review'])
         restored = self.archive('restore', 'save', path, review=plan['review'])
+        self.cli('resize', self.pane, '108', '30')
+        resized = self.save()
+        resized_cut = self.archive('read', resized)['text']['cut']
+        self.assertGreater(int(resized_cut['frame']), int(restored['cut']['frame']))
+        self.assertEqual(resized_cut['parsed'], restored['cut']['parsed'])
+        for name, snapshot in [('resized', resized), ('restored', restored['id'])]:
+            folder = self.root / name
+            folder.mkdir(mode=0o700)
+            self.export(snapshot, folder)
+        self.archive('discard', resized, review=self.archive('discard-review', resized)['review'])
         other = self.cli('open', '--', '/bin/cat')
         address = json.loads(self.cli('address', other))
         self.scope = ('task:' + address['task'], '--target', json.dumps(address['target']))
         hidden = self.save()
+        folder = self.root / 'other'
+        folder.mkdir(mode=0o700)
+        self.export(hidden, folder)
         stop(self.node)
         stop(self.keeper)
         self.keeper = self.service('gentrix-keeper')
