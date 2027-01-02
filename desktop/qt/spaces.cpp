@@ -6,6 +6,7 @@
 #include "launch_progress.h"
 #include "announce.h"
 #include "quoted_literal.h"
+#include "space_drafts.h"
 #include "spaces.h"
 
 #include <QApplication>
@@ -298,11 +299,11 @@ private:
 
 class NewSpaceDialog final : public SpaceDialog {
 public:
-    NewSpaceDialog(QWidget *parent, const QJsonObject &instance, SpaceCreated submit)
+    NewSpaceDialog(QWidget *parent, const QJsonObject &instance, SpaceStarts *starts, SpaceCreated submit)
         : SpaceDialog(parent, "newSpace", "Create space", instance,
                       [this, submit = std::move(submit)](const QString &id) { submit(id, allocation); })
     {
-        resize(480, 320);
+        resize(570, 405);
         auto *name = new LocalField;
         name->setObjectName("spaceName");
         name->setAccessibleName("Space name");
@@ -315,15 +316,55 @@ public:
         policy->setTabChangesFocus(true);
         policy->setMinimumHeight(4 * policy->fontMetrics().lineSpacing() + 24);
         fields->addWidget(policy, 1);
-        const auto validate = [this, name] {
+        auto *submissions = new QPushButton("Submissions…");
+        submissions->setObjectName("spaceDrafts");
+        submissions->setAutoDefault(false);
+        row->insertWidget(0, submissions);
+        auto *background = new QPushButton("Create in background");
+        background->setObjectName("spaceBackground");
+        background->setAutoDefault(false);
+        row->insertWidget(row->count() - 1, background);
+        auto *guide = note("Background keeps this form open. Submitted names are saved on this device. No input requested.");
+        fields->addWidget(guide);
+        auto *latest = note({});
+        latest->setObjectName("spaceBackgroundStatus");
+        fields->addWidget(latest);
+        const auto validate = [this, name, starts, background] {
             const auto text = name->text();
             const bool valid = validSpaceName(text);
             approval.cancel();
-            confirm->setEnabled(valid && !review.isEmpty());
+            confirm->setEnabled(valid && !review.isEmpty() && !starts->busy());
+            background->setEnabled(valid && !review.isEmpty() && !starts->full());
             status->setText(valid || text.isEmpty() ? QString()
                 : "Enter a name of up to 96 UTF-8 bytes without controls or surrounding spaces.");
         };
         connect(name, &QLineEdit::textChanged, this, validate);
+        auto update = [this, starts, latest, validate] {
+            latest->setText(starts->status());
+            latest->setVisible(!latest->text().isEmpty());
+            cancel->setText(starts->busy() ? "Close" : "Cancel");
+            validate();
+        };
+        update();
+        connect(starts, &SpaceStarts::changed, this, [this, update, latest] {
+            update();
+            if (QApplication::activeModalWidget() == this) announce(latest, latest->text());
+        });
+        approval.bind(background, [this, name, instance, starts] {
+            if (name->isReadOnly() || !name->isEnabled() || starts->full()) return;
+            // Hand off exactly this revision. No callback may consume a later
+            // edit, even if it happens to spell the same name.
+            starts->submit(instance, name->text(), review);
+            name->resetQuery();
+            name->setFocus();
+        });
+        approval.bind(submissions, [this, instance, name] {
+            showSpaceDrafts(this, instance, name->text().isEmpty(), [this, name](const QString &text) {
+                if (!name->text().isEmpty() || name->isReadOnly() || !name->isEnabled()) return;
+                name->setText(text);
+                name->setFocus();
+            });
+        });
         const auto showPlan = [this, instance, policy, validate](const QJsonObject &data) {
             review.clear();
             mode = data["mode"].toString();
@@ -346,7 +387,8 @@ public:
                 ? QString("Cannot verify startup on this machine. Refresh the desk and try again.") : description);
             validate();
         };
-        approval.bind(confirm, [this, name, instance, showPlan] {
+        approval.bind(confirm, [this, name, instance, showPlan, background] {
+            background->setEnabled(false);
             mutate({"space-new", "--announce", "--review", review, "--remember", name->text()}, name, [this, instance](const QByteArray &out) {
                 const auto data = QJsonDocument::fromJson(out).object();
                 const auto space = data["space"].toString();
@@ -369,11 +411,22 @@ public:
                 if (QApplication::activeModalWidget() == this) name->setFocus();
             });
         });
+        const auto loadPlan = [this, showPlan] {
+            run({"space-plan"}, [showPlan](const Reply &reply) {
+                showPlan(reply.success ? QJsonDocument::fromJson(reply.output).object() : QJsonObject{});
+            });
+        };
+        connect(starts, &SpaceStarts::settingsChanged, this, [this, instance, validate, loadPlan, policy]
+                (const QJsonObject &owner, const QString &rejected) {
+            if (instance != owner || review != rejected) return;
+            review.clear();
+            validate();
+            policy->setPlainText("Startup changed · Checking the new plan…");
+            loadPlan();
+        });
         name->setFocus();
         open();
-        run({"space-plan"}, [showPlan](const Reply &reply) {
-            showPlan(reply.success ? QJsonDocument::fromJson(reply.output).object() : QJsonObject{});
-        });
+        loadPlan();
     }
 
 private:
@@ -708,9 +761,9 @@ void SpaceDrop::release(const QString &tab, QPoint global)
     review(tab, id);
 }
 
-void newSpace(QWidget *parent, const QJsonObject &instance, SpaceCreated submit)
+void newSpace(QWidget *parent, const QJsonObject &instance, SpaceStarts *starts, SpaceCreated submit)
 {
-    new NewSpaceDialog(parent, instance, std::move(submit));
+    new NewSpaceDialog(parent, instance, starts, std::move(submit));
 }
 
 void renameSpace(QWidget *parent, const QJsonObject &layout, const QString &space,

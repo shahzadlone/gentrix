@@ -179,9 +179,9 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 "space_renamed after confirmation. No names in the event. No task, placement or grant changes.",
                 "Rename again against the current layout. The earlier name may no longer be available."};
     if (id == "space.new")
-        return {"Local keeper · New name pending", {"space.create", "space.open"},
-                "space_created after creation. An optional shell has a separate opened event and operation.",
-                "No automatic undo. Creating the space does not prove a shell started."};
+        return {"Local keeper · New name pending", {"space.create", "space.open", "operation.receipt"},
+                "space_created after creation. An optional shell has a separate opened event and operation. Background creation records the submitted name on this device and does not enter the space.",
+                "No automatic undo. Creating the space does not prove a shell started. Dismissing a submission never stops work."};
     if (id == "tab.all" || id == "tab.panes")
         return {id == "tab.panes" ? tab + " · Open panes in this space" : QString("Local keeper · All spaces"), {"task.search", "tab.inspect"},
                 "No event for browsing. Jump checks the selected pane and tab again. No input or size control requested.",

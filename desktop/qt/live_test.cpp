@@ -39866,6 +39866,114 @@ private slots:
         QTRY_VERIFY(QFile::exists("capacity-proof"));
     }
 
+    void backgroundSpaces()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *create = desk->findChild<QPushButton *>("newSpace");
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *stack = desk->findChild<QStackedWidget *>();
+        QTRY_VERIFY(create->isEnabled() && stack->currentWidget());
+        auto *origin = stack->currentWidget()->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin && origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "preserved input");
+        QTRY_VERIFY(origin->toPlainText().contains("preserved input"));
+        auto *page = stack->currentWidget();
+        QTest::mouseClick(create, Qt::LeftButton);
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "newSpaceDialog");
+        auto *name = dialog->findChild<QLineEdit *>("spaceName");
+        auto *policy = dialog->findChild<QPlainTextEdit *>("spaceStartup");
+        auto *submit = dialog->findChild<QPushButton *>("spaceBackground");
+        auto *enter = dialog->findChild<QPushButton *>("newSpaceConfirm");
+        auto *history = dialog->findChild<QPushButton *>("spaceDrafts");
+        auto *latest = dialog->findChild<QLabel *>("spaceBackgroundStatus");
+        QTest::keyClicks(name, "A");
+        QTRY_VERIFY(enter->isEnabled() && submit->isEnabled() && policy->toPlainText().contains("Plain shell"));
+        QTest::mousePress(submit, Qt::LeftButton);
+        name->setText("B");
+        name->setText("A");
+        QTest::mouseRelease(submit, Qt::LeftButton);
+        QVERIFY(!holdClient(qApp, "space-submit"));
+        QCOMPARE(name->text(), "A");
+        QTest::mouseClick(submit, Qt::LeftButton);
+        auto *first = holdClient(qApp, "space-submit");
+        QVERIFY(first && name->text().isEmpty() && !name->isUndoAvailable());
+        first->closeReadChannel(QProcess::StandardOutput);
+        name->setText("B");
+        QVERIFY(!enter->isEnabled() && submit->isEnabled());
+        QTest::mouseClick(submit, Qt::LeftButton);
+        QVERIFY(name->text().isEmpty() && latest->text().contains("2 pending"));
+        name->setText("B"); // a new revision, even though the text matches
+        QTRY_VERIFY(enter->isEnabled() && latest->text().contains("Space and shell created"));
+        QCOMPARE(name->text(), "B");
+        QCOMPARE(stack->currentWidget(), page);
+        QCOMPARE(rail->currentRow(), 0);
+        QVERIFY(name->hasFocus());
+        QTest::mouseClick(submit, Qt::LeftButton);
+        name->setText("Still editing");
+        QTRY_VERIFY(latest->text().contains("Name already in use"));
+        QCOMPARE(name->text(), "Still editing");
+        QVERIFY(name->hasFocus());
+        QFile profile(".config/gentrix/gentrix.toml");
+        QVERIFY(profile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(profile.write("schema=1\n[workspace]\nauto_start=false\n") > 0);
+        profile.close();
+        QTest::mouseClick(submit, Qt::LeftButton);
+        name->setText("Do not replace");
+        QTRY_VERIFY(latest->text().contains("Startup changed") && policy->toPlainText().contains("empty space"));
+        QCOMPARE(name->text(), "Do not replace");
+        QVERIFY(name->hasFocus() && submit->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".background-spaces.png", "PNG"));
+        QTest::mouseClick(history, Qt::LeftButton);
+        auto *browser = QApplication::activeModalWidget();
+        QVERIFY(browser && browser->objectName() == "spaceDraftsDialog");
+        auto *rows = browser->findChild<QTreeWidget *>("spaceDraftRows");
+        auto *check = browser->findChild<QPushButton *>("spaceDraftCheck");
+        auto *reopen = browser->findChild<QPushButton *>("spaceDraftReopen");
+        auto *details = browser->findChild<QPlainTextEdit *>("spaceDraftDetails");
+        QTRY_COMPARE(rows->topLevelItemCount(), 4);
+        rows->setCurrentItem(rows->topLevelItem(1));
+        QVERIFY(details->toPlainText().contains("Name already in use") && !reopen->isEnabled());
+        rows->setCurrentItem(rows->topLevelItem(3));
+        QVERIFY(check->isEnabled() && !reopen->isEnabled());
+        QVERIFY(details->toPlainText().contains("Submitted name: \"A\"") && details->toPlainText().contains("Original pane: "));
+        QTest::mouseClick(check, Qt::LeftButton);
+        auto *status = browser->findChild<QLabel *>("spaceDraftStatus");
+        QTRY_VERIFY(status->text().contains("Space and shell created") && status->text().contains("No retry sent"));
+        if (!capture.isEmpty()) QVERIFY(browser->grab().save(capture + ".space-submissions.png", "PNG"));
+        QTest::keyClick(browser, Qt::Key_Escape);
+        QTRY_VERIFY(QApplication::activeModalWidget() == dialog);
+        QCOMPARE(name->text(), "Do not replace");
+        name->clear();
+        QTest::mouseClick(history, Qt::LeftButton);
+        browser = QApplication::activeModalWidget();
+        QVERIFY(browser && browser->objectName() == "spaceDraftsDialog");
+        rows = browser->findChild<QTreeWidget *>("spaceDraftRows");
+        QTRY_COMPARE(rows->topLevelItemCount(), 4);
+        rows->setCurrentItem(rows->topLevelItem(0));
+        reopen = browser->findChild<QPushButton *>("spaceDraftReopen");
+        QVERIFY(reopen->isEnabled());
+        QTest::mouseClick(reopen, Qt::LeftButton);
+        QTRY_COMPARE(name->text(), "Still editing");
+        QVERIFY(!holdClient(qApp, "space-submit"));
+        QTest::mouseClick(submit, Qt::LeftButton);
+        QVERIFY(holdClient(qApp, "space-submit"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_COMPARE(rail->count(), 4);
+        QCOMPARE(rail->currentRow(), 0);
+        QCOMPARE(stack->currentWidget(), page);
+        QVERIFY(rail->item(3)->text().contains("Still editing"));
+        origin->setFocus();
+        QTest::keyClicks(origin, " after");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(origin->toPlainText().count("preserved input after") >= 2);
+    }
+
     void spaceStartup()
     {
         auto desk = makeDesk({}, false);
@@ -46197,6 +46305,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceLauncher"});
     if (test.panes.size() == 4 && test.panes.first() == "--full-pool")
         return QTest::qExec(&test, QStringList{app.applicationName(), "fullPool"});
+    if (test.panes.size() == 2 && test.panes.first() == "--background-spaces")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "backgroundSpaces"});
     if (test.panes.size() == 2 && test.panes.first() == "--startup")
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceStartup"});
     if (test.panes.size() == 3 && test.panes.first() == "--transfer") {

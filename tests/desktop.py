@@ -5516,6 +5516,29 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual((self.root / 'capacity-proof').read_text(), 'original-retained\n')
 
+    def test_background_spaces_retain_edits_and_never_navigate_or_acquire_input(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--background-spaces', origin],
+               cwd=self.root, env=env, timeout=35, check=True)
+        spaces = json.loads(self.cli('spaces'))['spaces']
+        self.assertEqual([(s['name'], len(s['tabs'])) for s in spaces],
+                         [('Home', 1), ('A', 1), ('B', 1), ('Still editing', 0)])
+        entries = json.loads(self.cli('space-drafts'))['entries']
+        self.assertEqual([(e['name'], e['state']) for e in entries],
+                         [('Still editing', 'created'), ('Still editing', 'startup_changed'),
+                          ('B', 'refused'), ('B', 'started'), ('A', 'started')])
+        self.assertCountEqual([r['operation'] for r in json.loads(self.cli('reminders'))['reminders']],
+                              [e['startupOperation'] for e in entries if e['state'] == 'started'])
+        for child in json.loads(self.cli('list')):
+            generation = '1' if child['target']['pane'] == origin else '0'
+            self.assertEqual(child['grants']['writer']['generation'], generation)
+
     def test_new_space_starts_only_the_reviewed_host_shell(self):
         origin = self.cli('open', '--', '/bin/cat')
         profile = self.root / '.config/gentrix/gentrix.toml'

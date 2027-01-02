@@ -92,6 +92,10 @@ pub(super) const PROGRAMS: Kind = Kind {
     // 32 presets, their resolved paths and metadata, plus base64 and sealing.
     limit: 2 << 20,
 };
+pub(super) const SPACE_DRAFTS: Kind = Kind {
+    name: "space-drafts",
+    limit: 64 << 10,
+};
 pub(super) const REMINDERS: Kind = Kind {
     name: "reminders",
     limit: 128 << 10,

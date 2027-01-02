@@ -120,6 +120,7 @@ pub(crate) fn show() -> io::Result<()> {
         DESKTOP,
         [
             REMINDERS,
+            SPACE_DRAFTS,
             FOCUS,
             STARTING_FOLDER,
             ROUTES,

@@ -40,6 +40,7 @@
 #include "search.h"
 #include "session_map.h"
 #include "shelf.h"
+#include "space_drafts.h"
 #include "spaces.h"
 #include "space_list.h"
 #include "space_status.h"
@@ -2549,9 +2550,10 @@ public:
         auto *shortcut = new QShortcut(QKeySequence("Alt+N"), pages->window(), addSpace, &QPushButton::click);
         shortcut->setAutoRepeat(false);
         shortcut->setEnabled(!readOnly);
-        connect(addSpace, &QPushButton::clicked, this, [this] {
+        auto *starts = new SpaceStarts(this);
+        connect(addSpace, &QPushButton::clicked, this, [this, starts] {
             const auto owner = snapshot["layout"].toObject()["instance"].toObject();
-            newSpace(list->window(), owner, [this](const QString &space, const QJsonObject &allocation) {
+            newSpace(list->window(), owner, starts, [this](const QString &space, const QJsonObject &allocation) {
                 run({"tabs"}, paneId(allocation["target"]), visit, {}, false, space, {}, {allocation, {}});
             });
         });

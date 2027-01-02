@@ -210,6 +210,175 @@ class Spaces(LocalDesk):
         self.assertEqual(self.layout(), dict(before, revision=str(int(before['revision']) + 1),
                          renames='1', spaces=[dict(id=space, name=winner)]))
 
+    def submit(self, plan, instance, name):
+        result = json.loads(self.cli('space-submit', plan['review'], '--instance',
+                                     instance['boot'], instance['keeper'], data=name.encode()))
+        self.assertRegex(result['operation'], '^[0-9a-f]{32}$')
+        self.assertEqual((result['instance'], result['name']), (instance, name))
+        return result
+
+    def drafts(self):
+        return json.loads(self.cli('space-drafts'))['entries']
+
+    def check_draft(self, entry):
+        owner = entry['instance']
+        checked = self.cli('space-drafts', 'check', entry['operation'], '--instance',
+                           owner['boot'], owner['keeper'])
+        self.assertEqual(json.loads(checked), entry)
+
+    def test_background_competing_names_and_offline_history(self):
+        instance = self.layout()['instance']
+        plan = json.loads(self.cli('space-plan'))
+        names = ['Équipe', 'éQUIPE', '--remember']
+        with ThreadPoolExecutor(len(names)) as pool:
+            entries = list(pool.map(lambda name: self.submit(plan, instance, name), names))
+        self.assertEqual(len({entry['operation'] for entry in entries}), len(entries))
+        self.assertCountEqual(self.drafts(), entries)
+        self.assertEqual(entries[2]['state'], 'created')
+        loser, = [entry for entry in entries if entry['state'] == 'refused']
+        created = []
+        for entry in entries:
+            failed = entry == loser
+            self.assertEqual(entry, dict(instance=instance, operation=entry['operation'],
+                             name=entry['name'], mode='empty', startupOperation=None, target=None,
+                             space=None if failed else entry['space'],
+                             state='refused' if failed else 'created', reason='conflict' if failed else None))
+            if not failed:
+                self.assertRegex(entry['space'], '^[0-9a-f]{32}$')
+                created.append(dict(id=entry['space'], name=entry['name']))
+        before = self.layout()
+        self.assertCountEqual(before['spaces'], created)
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        for entry in entries:
+            self.check_draft(entry)
+        self.assertEqual(self.layout(), before)
+        history = self.drafts()
+        stop(self.node)
+        stop(self.keeper)
+        self.assertEqual(self.drafts(), history)
+        op = loser['operation']
+        self.assertEqual(json.loads(self.cli('space-drafts', 'dismiss', op)), dict(dismissed=op))
+        remaining = [entry for entry in history if entry != loser]
+        self.assertEqual(self.drafts(), remaining)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        current = self.layout()['instance']
+        self.assertNotEqual(current, instance)
+        for owner in (instance, current):
+            refused = self.cli('space-drafts', 'check', remaining[0]['operation'], '--instance',
+                               owner['boot'], owner['keeper'], failure='Stale')
+            self.assertEqual(json.loads(refused), dict(refused='stale'))
+        self.assertEqual(self.drafts(), remaining)
+
+    def test_background_review_drift_and_independent_shell_reminder(self):
+        before = self.layout()
+        owner = before['instance']
+        empty = json.loads(self.cli('space-plan'))
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
+        shell = json.loads(self.cli('space-plan'))
+        drift = self.submit(empty, owner, 'Studio')
+        self.assertEqual(drift['state'], 'startup_changed')
+        self.assertIsNone(drift['space'])
+        self.assertIsNone(drift['target'])
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+
+        started = self.submit(shell, owner, 'Studio')
+        self.assertEqual((started['state'], started['mode'], started['reason']), ('started', 'shell', None))
+        self.assertEqual(self.drafts(), [started, drift])
+        book = self.root / 'state/gentrix-desktop/space-drafts'
+        raw = book.read_bytes()
+        self.assertEqual(book.stat().st_mode & 0o777, 0o600)
+        for secret in (shell['program'], shell['cwd'], shell['review'], empty['review']):
+            self.assertNotIn(secret.encode(), raw)
+        ticket, = json.loads(self.cli('reminders'))['reminders']
+        self.assertEqual((ticket['operation'], ticket['instance'], ticket['space']),
+                         (started['startupOperation'], owner, started['space']))
+        self.assertNotEqual(ticket['operation'], started['operation'])
+        tab, = self.layout()['tabs']
+        self.assertEqual((tab['space'], tab['root']), (started['space'], started['target']))
+        child, = json.loads(self.cli('list'))
+        self.assertEqual(child['target'], started['target'])
+        self.assertEqual(child['grants']['writer']['generation'], '0')
+        self.assertIsNone(child['grants']['writer']['owner'])
+        self.check_draft(started)
+        self.cli('space-drafts', 'dismiss', started['operation'])
+        self.assertEqual(self.drafts(), [drift])
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
+        after, = json.loads(self.cli('list'))
+        self.assertEqual((after['target'], after['grants']), (child['target'], child['grants']))
+
+    def test_background_invalid_input_and_blocked_storage_never_dispatch(self):
+        before = self.layout()
+        owner = before['instance']
+        plan = json.loads(self.cli('space-plan'))
+        guard = ('--instance', owner['boot'], owner['keeper'])
+
+        def reject(review, data):
+            result = sp.run([BIN / 'gentrix', 'space-submit', review, *guard], input=data,
+                            capture_output=True, env=self.env, cwd=self.root, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            response = json.loads(result.stdout)
+            self.assertEqual(set(response), {'refused'})
+            self.assertRegex(response['refused'], '^[a-z_]+$')
+            return response['refused']
+
+        for data in (b'', b' leading', b'trailing ', b'name\n', b'a\x00b', b'\xff', ('é' * 48 + 'x').encode()):
+            with self.subTest(data=data):
+                self.assertEqual(reject(plan['review'], data), 'invalid')
+        self.assertEqual(reject('not-a-review', b'Invalid review'), 'invalid')
+        self.assertEqual(self.drafts(), [])
+        self.assertEqual(self.layout(), before)
+        book = self.root / 'state/gentrix-desktop/space-drafts'
+        book.mkdir(parents=True)
+        reject(plan['review'], b'Blocked')
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        book.rmdir()
+        longest = self.submit(plan, owner, 'é' * 48)
+        self.assertEqual(longest['state'], 'created')
+        self.assertEqual(self.drafts(), [longest])
+
+    def test_background_full_history_preserves_unresolved_attempts(self):
+        owner = self.layout()['instance']
+        plan = json.loads(self.cli('space-plan'))
+        oldest = self.submit(plan, owner, 'Home')
+        self.assertEqual(oldest['state'], 'refused')
+        confirmed = self.submit(plan, owner, 'Confirmed')
+        self.assertEqual(confirmed['state'], 'created')
+        conflicts = [self.submit(plan, owner, 'Home') for _ in range(63)]
+        expected = [*reversed(conflicts), oldest]
+        self.assertEqual(self.drafts(), expected)
+        before = self.layout()
+        result = sp.run([BIN / 'gentrix', 'space-submit', plan['review'], '--instance',
+                         owner['boot'], owner['keeper']], input=b'No room', capture_output=True,
+                        env=self.env, cwd=self.root, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('refused', json.loads(result.stdout))
+        self.assertEqual(self.drafts(), expected)
+        self.assertEqual(self.layout(), before)
+
+    def test_background_shell_exec_refusal_keeps_created_space(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
+        launcher = self.root / 'private-launcher'
+        launcher.write_text('#!/missing-interpreter\n')
+        launcher.chmod(0o700)
+        self.env['SHELL'] = str(launcher)
+        plan = json.loads(self.cli('space-plan'))
+        entry = self.submit(plan, self.layout()['instance'], 'Partial')
+        self.assertEqual((entry['state'], entry['reason']), ('shell_not_started', 'launch_failed'))
+        self.assertIsNone(entry['target'])
+        self.assertEqual(self.layout()['spaces'], [dict(id=entry['space'], name='Partial')])
+        self.env['SHELL'] = '/bin/sh'
+        self.check_draft(entry)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertNotIn(bytes(launcher), (self.root / 'state/gentrix-desktop/space-drafts').read_bytes())
+
     def test_startup_requires_review_and_a_fresh_creation(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

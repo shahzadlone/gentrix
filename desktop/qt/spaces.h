@@ -7,6 +7,7 @@
 class QJsonObject;
 class QListWidget;
 class QListWidgetItem;
+class SpaceStarts;
 
 class SpaceDrop final : public DropMarker {
 public:
@@ -26,7 +27,7 @@ private:
 };
 
 using SpaceCreated = std::function<void(const QString &, const QJsonObject &)>;
-void newSpace(QWidget *parent, const QJsonObject &instance, SpaceCreated submit);
+void newSpace(QWidget *parent, const QJsonObject &instance, SpaceStarts *starts, SpaceCreated submit);
 void renameSpace(QWidget *parent, const QJsonObject &layout, const QString &space,
                  std::function<void(QString)> submitted, std::function<void()> renamed);
 void moveTabs(QWidget *parent, const QJsonObject &layout, const QStringList &tabs,

@@ -132,6 +132,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
       New name on stdin: 1..96 UTF-8 bytes, no controls, newline or surrounding whitespace. Home is fixed.\n\
   gentrix spaces --explain SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix space-plan [--instance BOOT KEEPER]\n\
+  gentrix space-submit REVIEW --instance BOOT KEEPER  (submit one background space; exact name on stdin, no newline)\n\
+  gentrix space-drafts | space-drafts check OPERATION --instance BOOT KEEPER | space-drafts dismiss OPERATION\n\
   gentrix space-new --review TOKEN [--remember] NAME [--instance BOOT KEEPER]\n\
   gentrix space-new --announce --review TOKEN --remember NAME [--instance BOOT KEEPER]\n\
   gentrix projects [--branches|--personal|--checkouts] [--instance BOOT KEEPER]\n\
@@ -722,6 +724,9 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
     if command == "programs" {
         return programs::inspect(rest);
     }
+    if command == "space-drafts" && rest.first().is_none_or(|verb| verb != "check") {
+        return spaces::drafts(rest);
+    }
     if command == "omp"
         && !matches!(
             rest.first().map(String::as_str),
@@ -886,6 +891,8 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
             | "spaces"
             | "space-plan"
             | "space-new"
+            | "space-submit"
+            | "space-drafts"
             | "move-review"
             | "move-tabs-review"
             | "move"
@@ -942,7 +949,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
         _ => (rest, None),
     };
     let expected = expected.or_else(|| observation.as_ref().map(|request| request.instance));
-    if command == "omp" && expected.is_none() {
+    if matches!(command.as_str(), "omp" | "space-submit" | "space-drafts") && expected.is_none() {
         return print_outcome(Outcome::Refused(Refusal::Invalid));
     }
     if matches!(command.as_str(), "power" | "build-gate") && !rest.is_empty() && expected.is_none()
@@ -1165,6 +1172,10 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
             spaces::explain(&mut client, space, rest)?
         }
         ("space-plan", []) => spaces::plan(&client)?,
+        ("space-submit", [review]) => spaces::submit(&mut client, review)?,
+        ("space-drafts", [check, operation]) if check == "check" => {
+            spaces::check_draft(&mut client, operation)?;
+        }
         ("space-new", args) => spaces::create(&mut client, args)?,
         ("space-rename", args) if expected.is_some() => spaces::rename(&mut client, args)?,
         ("projects", []) => projects::list(&mut client)?,

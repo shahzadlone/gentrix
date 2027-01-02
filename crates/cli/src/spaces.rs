@@ -2,32 +2,70 @@ use super::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+mod drafts;
+pub(super) use drafts::{check_draft, local as drafts, submit};
+
 pub fn create(client: &mut Client, args: &[String]) -> io::Result<()> {
     let (operation, [name]) = operation(args)? else {
         return Err(invalid());
     };
-    println!("{}", create_empty(client, operation, name)?.space);
+    let created = create_empty(client, operation, name).map_err(Failure::into_error)?;
+    println!("{}", created.space);
     Ok(())
+}
+
+// Distinguish service refusals from a lost reply and from failures before
+// dispatch. Only the original CLI formats these as human-readable errors.
+enum Failure {
+    Before(Refusal, io::Error),
+    Refused(Refusal),
+    Unconfirmed(io::Error),
+}
+
+impl Failure {
+    fn reason(&self) -> Refusal {
+        match self {
+            Self::Before(reason, _) | Self::Refused(reason) => *reason,
+            Self::Unconfirmed(_) => Refusal::Unknown,
+        }
+    }
+
+    fn into_error(self) -> io::Error {
+        match self {
+            Self::Before(_, error) | Self::Unconfirmed(error) => error,
+            Self::Refused(reason) => io::Error::other(format!("{reason:?}")),
+        }
+    }
+}
+
+fn dispatch(client: &mut Client, action: Action) -> Result<Outcome, Failure> {
+    match client.request(action).map_err(Failure::Unconfirmed)? {
+        Outcome::Refused(reason) => {
+            if reason == Refusal::Exhausted {
+                tabs::capacity_advice(client.instance(), false);
+            }
+            Err(Failure::Refused(reason))
+        }
+        outcome => Ok(outcome),
+    }
 }
 
 fn create_empty(
     client: &mut Client,
     operation: OperationId,
     name: &str,
-) -> io::Result<CreatedSpace> {
+) -> Result<CreatedSpace, Failure> {
     let action = Action::CreateSpace {
         operation,
         instance: client.instance(),
         name: name.into(),
     };
-    eprintln!("operation {operation}");
-    let Outcome::CreatedSpace(created) = tabs::checked(client, action)? else {
-        return Err(invalid());
-    };
-    if created.instance != client.instance() {
-        return Err(invalid());
+    writeln!(io::stderr().lock(), "operation {operation}")
+        .map_err(|error| Failure::Before(Refusal::Offline, error))?;
+    match dispatch(client, action)? {
+        Outcome::CreatedSpace(created) if created.instance == client.instance() => Ok(created),
+        _ => Err(Failure::Unconfirmed(invalid())),
     }
-    Ok(created)
 }
 
 pub(super) fn rename(client: &mut Client, args: &[String]) -> io::Result<()> {
@@ -125,6 +163,69 @@ pub(super) fn plan(client: &Client) -> io::Result<()> {
     print_private(&startup(client.instance())?.0)
 }
 
+struct Created {
+    space: SpaceId,
+    startup: Option<(OperationId, Result<Target, Failure>)>,
+}
+
+// Only a fresh reviewed creation can start a tool. Never follow an explicitly
+// replayed creation receipt, an inspection, or a visit with another open.
+fn create_reviewed(
+    client: &mut Client,
+    operation: OperationId,
+    name: &str,
+    launch: Option<(Launch, ShellProbe)>,
+    mode: reminders::Startup,
+) -> Result<Created, Failure> {
+    let created = create_empty(client, operation, name)?;
+    let space = created.space;
+    let startup = launch.map(|(launch, probe)| {
+        let id = launch.operation;
+        (id, start_shell(client, created, launch, probe, mode))
+    });
+    Ok(Created { space, startup })
+}
+
+fn start_shell(
+    client: &mut Client,
+    created: CreatedSpace,
+    launch: Launch,
+    probe: ShellProbe,
+    mode: reminders::Startup,
+) -> Result<Target, Failure> {
+    let space = created.space;
+    let id = launch.operation;
+    let action = if mode.remembers() {
+        let request = Allocation {
+            launch,
+            origin: ShellOrigin::SpaceStartup,
+            space,
+            layout: created.revision,
+            placement: None,
+            project: None,
+            directory: None,
+            scratch: None,
+            budget: None,
+        };
+        reminders::remember(client, request, Some(probe)).map_err(|reason| {
+            Failure::Before(
+                Refusal::StorageBlocked,
+                io::Error::other(format!(
+                    "Space {space} created. Shell not started. Cannot save private reminder: {reason}"
+                )),
+            )
+        })?
+    } else {
+        Action::OpenIn { launch, space }
+    };
+    mode.report(id, created.instance, space, "space")
+        .map_err(|error| Failure::Before(Refusal::Offline, error))?;
+    match dispatch(client, action)? {
+        Outcome::Opened(target) if target.instance == created.instance => Ok(target),
+        _ => Err(Failure::Unconfirmed(invalid())),
+    }
+}
+
 pub(super) fn reviewed_create(
     client: &mut Client,
     review: &str,
@@ -138,35 +239,22 @@ pub(super) fn reviewed_create(
         print_private(&json!({"refused":"startup_changed", "plan":plan}))?;
         return Err(io::Error::other("New space settings changed; review again"));
     }
-    // Only a fresh creation can start a tool. Never follow an explicitly
-    // replayed creation receipt, an inspection, or a visit with another open.
     let operation = Client::operation_id()?;
-    let created = create_empty(client, operation, name)?;
-    let space = created.space;
+    let Created { space, startup } =
+        create_reviewed(client, operation, name, launch, mode).map_err(Failure::into_error)?;
     let mut receipt = json!({"space":space, "operation":operation, "mode":plan["mode"]});
-    if let Some((launch, probe)) = launch {
-        let id = launch.operation;
-        let remember = mode.remembers();
-        let action = if remember {
-            reminders::remember(client, Allocation {
-                launch, origin: ShellOrigin::SpaceStartup, space, layout: created.revision,
-                placement: None, project: None, directory: None, scratch: None, budget: None,
-            }, Some(probe)).map_err(|reason| io::Error::other(format!(
-                "Space {space} created. Shell not started. Cannot save private reminder: {reason}"
-            )))?
-        } else {
-            Action::OpenIn { launch, space }
-        };
-        mode.report(id, created.instance, space, "space")?;
+    if let Some((id, result)) = startup {
         receipt["startupOperation"] = json!(id);
-        match opened(client, action) {
+        match result {
             Ok(target) => {
                 receipt["pane"] = json!(target.pane);
-                if remember {
+                if mode.remembers() {
                     receipt["allocation"] = json!({"operation":id, "target":target});
                 }
             }
-            Err(reason) => {
+            Err(Failure::Before(_, error)) => return Err(error),
+            Err(error) => {
+                let reason = error.into_error();
                 return Err(io::Error::other(format!(
                     "Space {space} created. Shell not confirmed ({reason}). Inspect operation {id}; no retry."
                 )));

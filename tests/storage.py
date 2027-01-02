@@ -958,7 +958,7 @@ os.write(1, b'finished')
         self.env['XDG_STATE_HOME'] = str(state)
         def measure():
             raw = self.cli('footprint', '--device')
-            for secret in ('secret', str(state), 'draft', 'foreign'):
+            for secret in ('secret', str(state), 'private-draft-text', 'foreign'):
                 self.assertNotIn(secret, raw)
             return json.loads(raw)
         self.assertEqual(measure(), dict(desktop=dict(state='absent'), savedText=dict(state='absent')))
@@ -967,7 +967,7 @@ os.write(1, b'finished')
         records = state / 'gentrix-desktop'
         output = state / 'gentrix-output'
         output.mkdir(mode=0o700)
-        (records / 'foreign').write_text('secret and draft')
+        (records / 'foreign').write_text('secret and private-draft-text')
         guide = records / 'guide'
         os.utime(guide, ns=(1, 1))
         sparse = records / 'session-map'
@@ -2445,6 +2445,34 @@ while True: signal.pause()
         self.assertEqual(self.cli(*park, *pairs), result)
         self.cli(*park, *pairs[2:], *pairs[:2], failure='Conflict')
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], after)
+
+    def test_unsealed_background_space_needs_original_receipt_not_a_matching_name(self):
+        self.cli('open', '--', '/bin/cat')
+        plan = json.loads(self.cli('space-plan'))
+        owner = plan['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        stop(self.node)
+        self.restricted_node(b'rename')
+        sent = json.loads(self.cli('space-submit', plan['review'], *guard, data=b'Design'))
+        self.assertEqual(sent['state'], 'unknown')
+        self.assertIsNone(sent['space'])
+        self.restart()
+        active = json.loads(self.cli('tabs'))['layout']
+        space, = active['spaces']
+        check = ('space-drafts', 'check', sent['operation'], *guard)
+        self.assertEqual(json.loads(self.cli(*check)), sent)
+        self.assertEqual(json.loads(self.cli('pending'))['pending'],
+                         [dict(operation=sent['operation'], instance=owner, sameKeeper=True)])
+        self.cli('inspect', sent['operation'])
+        self.cli('space-rename', owner['boot'], owner['keeper'], space['id'], active['revision'], data=b'Changed')
+        replacement = self.cli('space-new', 'Design')
+        self.assertNotEqual(space['id'], replacement)
+        before = json.loads(self.cli('tabs'))['layout']
+        resolved = json.loads(self.cli(*check))
+        self.assertEqual(resolved, dict(sent, state='created', space=space['id'], reason=None))
+        self.assertEqual(json.loads(self.cli('space-drafts'))['entries'], [resolved])
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
 
     def unsealed_space_rename(self):
         pane = self.cli('open', '--', '/bin/cat')
