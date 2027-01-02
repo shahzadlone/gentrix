@@ -3,7 +3,7 @@
 #include "announce.h"
 #include "fetch.h"
 #include "list_activation.h"
-#include "search.h"
+#include "recovery.h"
 
 #include <QCheckBox>
 #include <QClipboard>
@@ -20,7 +20,7 @@
 // follows one occupant, except for End, which follows one original tab.
 class TaskWait final : public QDialog {
 public:
-    TaskWait(QWidget *desk, const Ticket &source) : QDialog(desk), ticket(source)
+    TaskWait(QWidget *desk, const Ticket &source, bool interrupted) : QDialog(desk), ticket(source), interrupted(interrupted)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -38,13 +38,23 @@ public:
         box->addWidget(address);
         auto *form = new QFormLayout;
         condition->setObjectName("waitCondition");
-        condition->addItem("Leader exits", "exit");
-        condition->addItem("Leader exits and output drains", "drain");
+        // The keeper can still attest to layout events after the PTY owner
+        // disappears. No process result follows from those events.
+        if (!interrupted) {
+            condition->addItem("Leader exits", "exit");
+            condition->addItem("Leader exits and output drains", "drain");
+        } else {
+            auto *notice = new QLabel("Terminal owner unavailable. Only layout changes can be checked, not exit or output.");
+            notice->setWordWrap(true);
+            box->addWidget(notice);
+        }
         condition->addItem("Pane is removed or its tab ends", "pane");
         condition->addItem("Original tab ends", "tab");
-        condition->addItem("New output since a mark", "bytes");
-        condition->addItem("Text appears on screen", "screen");
-        condition->addItem("Text appears on screen or in recent history", "recent");
+        if (!interrupted) {
+            condition->addItem("New output since a mark", "bytes");
+            condition->addItem("Text appears on screen", "screen");
+            condition->addItem("Text appears on screen or in recent history", "recent");
+        }
         form->addRow("&Wait until", condition);
         mark->setObjectName("waitMark");
         mark->setAutoDefault(false);
@@ -88,7 +98,13 @@ public:
         result->setWordWrap(true);
         result->setTextFormat(Qt::PlainText);
         result->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
-        box->addWidget(result);
+        auto *reading = new QHBoxLayout;
+        reading->addWidget(result, 1);
+        recovery->setObjectName("waitRecovery");
+        recovery->setAutoDefault(false);
+        reading->addWidget(recovery);
+        activation.bind(recovery, [this] { inspectOwnerLoss(this, ticket); });
+        box->addLayout(reading);
         auto *bar = new QHBoxLayout;
         copy->setObjectName("waitCopy");
         copyRequest->setObjectName("waitRequest");
@@ -152,6 +168,7 @@ private:
     void preview()
     {
         activation.cancel();
+        recovery->setVisible(interrupted);
         start->setText(seconds->value() ? "Start wait" : "Check now");
         const auto until = condition->currentData().toString();
         mark->setVisible(until == "bytes");
@@ -224,6 +241,7 @@ private:
             preview();
         }
         mark->setEnabled(false);
+        recovery->setEnabled(false);
         request = new QObject(this);
         stop->setEnabled(true);
         if (start->hasFocus()) stop->setFocus();
@@ -242,7 +260,7 @@ private:
                 cursor = data["resume"].toString();
                 finish(data["eof"].toBool() ? "Marked after output closed. No more bytes expected." : "Output marked. No text read.");
             } else {
-                finish(observation(data));
+                finish(observation(data), data["refused"] == "offline");
             }
         }, textWait() ? literal->text().toUtf8() : QByteArray(), FetchLifetime::Subscription);
     }
@@ -253,7 +271,7 @@ private:
         finish(message);
     }
 
-    void finish(const QString &message)
+    void finish(const QString &message, bool offline = false)
     {
         guard.stop();
         activation.cancel();
@@ -262,6 +280,8 @@ private:
         seconds->setEnabled(true);
         mark->setEnabled(true);
         preview();
+        recovery->setEnabled(true);
+        if (offline) recovery->show();
         // Do not turn a held cancellation into another wait on release.
         if (stop->hasFocus()) condition->setFocus();
         stop->setEnabled(false);
@@ -284,7 +304,7 @@ private:
     QString observation(const QJsonObject &data) const
     {
         if (data["refused"] == "stale") return "Keeper changed or the original target no longer matches. Reopen Activity to choose a new target.";
-        if (data["refused"] == "offline") return "Terminal unavailable. This check cannot confirm exit or drained output. Check Activity for the last observations.";
+        if (data["refused"] == "offline") return "Terminal unavailable. No completion inferred. Recovery details checks for last observations.";
         if (data["refused"] == "unsupported") return "This keeper does not support the selected wait. No completion inferred.";
         if (data["refused"] == "gap") {
             if (textWait()) return "The frame or history changed before the check finished. No match inferred.";
@@ -346,6 +366,8 @@ private:
     }
 
     const Ticket ticket;
+    const bool interrupted;
+    QPushButton *recovery = new QPushButton("Recovery details…");
     const QJsonObject owner = ticket.target["instance"].toObject();
     QComboBox *condition = new QComboBox;
     QSpinBox *seconds = new QSpinBox;

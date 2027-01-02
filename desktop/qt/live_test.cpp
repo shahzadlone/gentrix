@@ -26712,6 +26712,80 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("draft-intact"));
     }
 
+    static void checkInterruptedWait(QWidget *activity, const QJsonObject &location, const QString &removed = {})
+    {
+        auto *desk = activity->parentWidget();
+        auto *open = activity->findChild<QPushButton *>("activityWait");
+        QVERIFY(open->isEnabled() && open->accessibleDescription().contains("Owner unavailable"));
+        coverConfirmation(activity, open);
+        QCOMPARE(QApplication::activeModalWidget(), activity);
+        QTest::keyClick(open, Qt::Key_Space);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        auto *wait = desk->findChild<QDialog *>("taskWait");
+        QVERIFY(wait && QTest::qWaitForWindowActive(wait));
+        auto *condition = wait->findChild<QComboBox *>("waitCondition");
+        auto *result = wait->findChild<QLabel *>("waitResult");
+        auto *begin = wait->findChild<QPushButton *>("waitStart");
+        auto *limit = wait->findChild<QSpinBox *>("waitSeconds");
+        auto *review = wait->findChild<QPushButton *>("waitRecovery");
+        QCOMPARE(condition->count(), 2);
+        QCOMPARE(condition->currentData().toString(), "pane");
+        const auto tab = location["tab"].toString();
+        const auto target = location["target"].toObject();
+        for (const auto *kind : {"pane", "tab"}) {
+            condition->setCurrentIndex(condition->findData(kind));
+            wait->findChild<QPushButton *>("waitRequest")->click();
+            const auto request = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object();
+            QCOMPARE(request["capability"].toString(), "events.subscribe");
+            QCOMPARE(request["wait"].toObject()["until"].toString(), QString(kind));
+            const bool pane = condition->currentData() == "pane";
+            const auto scope = request["scope"].toObject();
+            QCOMPARE(scope[pane ? "task" : "tab"].toObject()["id"].toString(), pane ? location["task"].toString() : tab);
+            if (pane) QCOMPARE(scope["task"].toObject()["target"].toObject(), target);
+            else QCOMPARE(scope["tab"].toObject()["instance"], target["instance"]);
+            begin->click();
+            QTRY_VERIFY2(result->text().contains(tab), qPrintable(result->text()));
+            if (pane && !removed.isEmpty()) QVERIFY(result->text().contains("Operation " + removed));
+            else QVERIFY(result->text().contains("Not observed") && !result->text().contains("Operation"));
+            QVERIFY(!result->text().contains("Leader exited"));
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (pane && !removed.isEmpty() && !capture.isEmpty()) QVERIFY(wait->grab().save(capture + ".wait-removed.png", "PNG"));
+        }
+        limit->setValue(30);
+        begin->click();
+        QVERIFY(!review->isEnabled() && result->text().contains("Checking"));
+        wait->findChild<QPushButton *>("waitCancel")->click();
+        QTRY_VERIFY(!holdClient(qApp, "wait-close"));
+        QVERIFY(result->text().contains("cancelled") && review->isEnabled());
+        review->click();
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "ownerRecovery");
+        auto *record = modal()->findChild<QPlainTextEdit *>("ownerEvidence");
+        QTRY_VERIFY(record->toPlainText().contains(target["run"].toString()));
+        QVERIFY(record->toPlainText().contains(removed.isEmpty() ? "No exit observed" : "Exited (19)\nOutput · Drained"));
+        modal()->close();
+        QTRY_VERIFY(!modal());
+        QVERIFY(result->text().contains("cancelled"));
+        wait->close();
+    }
+
+    void removedOwner()
+    {
+        const auto location = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        auto desk = makeDesk({}, true);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        desk->findChild<QPushButton *>("openActivity")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "taskActivity");
+        auto *dialog = QApplication::activeModalWidget();
+        dialog->findChild<QLineEdit *>("activityQuery")->setText(location["task"].toString());
+        auto *rows = dialog->findChild<QTreeWidget *>("activityRows");
+        QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(2) == "Pane removed");
+        QCOMPARE(rows->currentItem()->text(0), "Owner unavailable");
+        checkInterruptedWait(dialog, location, panes[3]);
+    }
+
     void interruptedOwner()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -26756,7 +26830,28 @@ private slots:
         QVERIFY(!result->text().contains("Time limit") && !result->text().contains("Leader exited"));
         if (!capture.isEmpty()) QVERIFY(wait->grab().save(capture + ".wait-offline.png", "PNG"));
         QVERIFY(writer->hasFocus() && writer->testAttribute(Qt::WA_InputMethodEnabled));
+        wait->activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), wait);
+        auto *review = wait->findChild<QPushButton *>("waitRecovery");
+        QVERIFY(review->isVisible() && review->isEnabled());
+        const auto refusal = result->text();
+        review->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), review);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Space);
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "ownerRecovery");
+        auto *last = QApplication::activeModalWidget()->findChild<QPlainTextEdit *>("ownerEvidence");
+        QTRY_VERIFY(last->toPlainText().contains(task) && last->toPlainText().contains("No exit observed"));
+        QApplication::activeModalWidget()->close();
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(result->text(), refusal);
+        QCOMPARE(wait->findChild<QComboBox *>("waitCondition")->currentData().toString(), "exit");
+        QCOMPARE(wait->findChild<QSpinBox *>("waitSeconds")->value(), 30);
+        wait->findChild<QComboBox *>("waitCondition")->setCurrentIndex(1);
+        QVERIFY(review->isHidden());
         wait->close();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(writer->hasFocus());
         QVERIFY(!output->testAttribute(Qt::WA_InputMethodEnabled));
         QVERIFY(output->toPlainText().contains("ready-to-interrupt"));
         QVERIFY(leaf->findChild<QLabel *>("hint")->text().contains("Process state unknown"));
@@ -26817,7 +26912,8 @@ private slots:
         QTRY_VERIFY(modal() && modal()->objectName() == "ownerRecovery");
         QCOMPARE(modal()->findChild<QPlainTextEdit *>("ownerEvidence")->toPlainText(), facts);
         modal()->close();
-        activity->close();
+        QTRY_COMPARE(modal(), activity);
+        checkInterruptedWait(activity, location);
         auto reopened = makeDesk({}, true);
         reopened->show();
         QTRY_VERIFY(reopened->findChild<QWidget *>(pane));
@@ -38727,6 +38823,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedHistory"});
     if (test.panes.size() == 4 && test.panes.first() == "--owner-jump")
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedJump"});
+    if (test.panes.size() == 4 && test.panes.first() == "--removed-owner")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "removedOwner"});
     if (test.panes.size() == 3 && test.panes.first() == "--owner-loss")
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedOwner"});
     if (test.panes.size() == 3 && test.panes.first() == "--managed-resources")

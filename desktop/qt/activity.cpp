@@ -81,10 +81,10 @@ public:
         if (group == Unavailable)
             details.prepend("Owner unavailable · Last observations only · Cause unknown\n");
         details += scopeEvidence(program);
-        if (closed)
-            details += "\nOriginal placement at removal · Operation " + tab["operation"].toString() +
-                       "\nRead retained output with gentrix capture task:" + ticket.task;
-        else if (!active)
+        if (closed) {
+            details += "\nOriginal placement at removal · Operation " + tab["operation"].toString();
+            if (interrupted.isEmpty()) details += "\nRead retained output with gentrix capture task:" + ticket.task;
+        } else if (!active)
             details += tab["end"].isString() ? "\nThis tab ended. No program will be restarted."
                                              : "\n" + holdAddress(hold, ticket.tab) + " · Recovery applies to the whole tab.";
     }
@@ -441,16 +441,16 @@ public:
             inspectGentsLink(this, this->instance, ticket.task, ticket.target);
         });
         wait->setObjectName("activityWait");
-        wait->setToolTip("Check leader exit, drained output, new bytes, pane removal or original tab End without taking control");
         wait->setAutoDefault(false);
         wait->setVisible(!recovery);
         heading->addWidget(wait);
         choice.bind(wait, note, [this] {
             const auto *item = current();
-            if (!item || recovery || item->group == Unavailable) return;
+            if (!item || recovery) return;
             const auto ticket = item->ticket;
+            const bool interrupted = item->group == Unavailable;
             auto *desk = parentWidget();
-            if (acceptLayer(this)) new TaskWait(desk, ticket);
+            if (acceptLayer(this)) new TaskWait(desk, ticket, interrupted);
         });
         watch->setObjectName("activityWatchOpen");
         watch->setToolTip("Watch all tabs in a separate read-only window from this snapshot");
@@ -1002,7 +1002,10 @@ private:
         copy->setEnabled(verified);
         const bool lost = item && item->group == Unavailable;
         reports->setEnabled(verified && !lost);
-        wait->setEnabled(!recovery && verified && !lost);
+        wait->setEnabled(!recovery && verified);
+        wait->setToolTip(lost ? "Owner unavailable. Only pane removal and original tab End can be checked." :
+                              "Check leader exit, drained output, new bytes, pane removal or original tab End without taking control");
+        wait->setAccessibleDescription(wait->toolTip());
         // Saved references survive the terminal owner. They do not attest
         // to the identity of a program that wrote to this terminal.
         linked->setEnabled(verified);

@@ -869,6 +869,30 @@ x = bytearray(40 * 1024 * 1024)
         self.assertEqual(neighbor['grants']['writer']['generation'], '0')
 
     @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
+    def test_removed_pane_wait_keeps_its_operation_when_the_owner_is_lost(self):
+        done = self.launch('--', '/bin/sh', '-c', 'exit 19')
+        final = json.loads(self.cli('wait', done, '3'))
+        owner = json.loads(self.cli('memory', done))['managed']['ownerPid']
+        live = self.cli('split', done, 'right', '1', '--', '/bin/cat')
+        tab, = layout.Layout.tabs(self)
+        fd, review, _ = layout.Layout.review(self, tab, done, command='close-pane', options=['--operation', OP])
+        os.write(fd, f'close {done}\n'.encode())
+        receipt = json.loads(review.communicate(timeout=4)[0])
+        self.assertEqual(receipt['changed']['closed'], done)
+        address = json.loads(self.cli('address', done))
+        before = self.status(live)
+        cut = json.loads(self.cli('events'))['resume']
+        self.kill_unit('owner', final['target'], [owner])
+        event, = json.loads(self.cli('events', '--after', cut, '--wait', '3000'))['events']
+        self.assertIn('ownerLoss', event['activity']['program'])
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(os.environ['GENTRIX_QT_CAPTURE']).resolve()))
+        sp.run([BIN / 'gentrix-qt-test', '--removed-owner', json.dumps(address), live, OP],
+               cwd=self.root, env=env, timeout=20, check=True)
+        survivor, = json.loads(self.cli('list'))['partial_inventory']['live']
+        self.assertEqual((survivor['target'], survivor['grants']), (before['target'], before['grants']))
+        self.assertEqual(json.loads(self.cli('address', done)), address)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
     def test_original_pane_keeps_recovery_and_neighbor_draft(self):
         pane = self.launch('--', '/bin/sh', '-c', 'echo ready-to-interrupt; exec /bin/cat')
         neighbor = self.cli('split', pane, 'right', '1', '--', '/usr/bin/python3', '-c',
