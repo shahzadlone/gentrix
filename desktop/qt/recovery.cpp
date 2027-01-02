@@ -1,6 +1,8 @@
 #include "cold_layout.h"
 #include "colors.h"
 #include "fetch.h"
+#include "filtered_tree.h"
+#include "local_field.h"
 #include "visible_choice.h"
 #include "managed_budget.h"
 #include "method_scope.h"
@@ -23,6 +25,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QSysInfo>
 #include <QTabWidget>
 #include <QTreeWidget>
@@ -426,6 +429,27 @@ struct Evidence final : QTreeWidgetItem {
     QJsonObject tab;
     QString pane, task, detail, boundary, project;
     QJsonObject target, later, observed, loss;
+    QString spaceId, tabId;
+    bool expanded = false;
+
+    QVariant data(int column, int role) const override
+    {
+        if (column || role != Qt::AccessibleDescriptionRole || target.isEmpty())
+            return QTreeWidgetItem::data(column, role);
+        if (isHidden()) return {};
+        QString text = tab.isEmpty() ? "Removed pane · Read only" : "Saved pane · Read only";
+        text += " · Space " + spaceId + " · Tab " + tabId + " · Pane " + pane + " · Run " + target["run"].toString();
+        if (!task.isEmpty()) text += " · task:" + task;
+        return text;
+    }
+
+    bool matches(const DestinationAddress &address) const
+    {
+        return !target.isEmpty() && (address.matchesId(QLatin1String("pane"), pane) ||
+               address.matchesId(QLatin1String("task"), task) || address.matchesId(QLatin1String("tab"), tabId) ||
+               address.matchesId(QLatin1String("space"), spaceId) || address.matchesProject(project) ||
+               address.matchesId(QLatin1String("run"), target["run"].toString()));
+    }
 
     bool canReview() const
     {
@@ -1065,7 +1089,7 @@ public:
         boundary->setObjectName("recoveryBoundary");
         boundary->setWordWrap(true);
         box->addWidget(boundary);
-        if (interrupted) addReviewBar(box);
+        addReviewBar(box, interrupted);
         auto *body = new QHBoxLayout;
         rows->setObjectName("recoveryTree");
         rows->setAccessibleName("Saved spaces, tabs, panes and removal records");
@@ -1200,14 +1224,10 @@ private:
         }
     }
 
-    void addReviewBar(QVBoxLayout *box)
+    void addGroups(QHBoxLayout *bar)
     {
-        auto *bar = new QHBoxLayout;
-        auto *label = new QLabel("Find saved pane");
-        bar->addWidget(label);
         reason = new QComboBox;
         reason->setObjectName("recoveryReason");
-        label->setBuddy(reason);
         reason->setAccessibleName("Saved panes needing review");
         const QString detail = "Counts can overlap. Memory reports describe a scope, not a confirmed victim. F3 next · Shift+F3 previous in the tree.";
         reason->setAccessibleDescription(detail);
@@ -1224,42 +1244,124 @@ private:
         group(Undrained, "Exit without confirmed drain");
         connect(reason, &QComboBox::currentIndexChanged, &activation, &ButtonActivation::cancel);
         bar->addWidget(reason, 1);
-        for (int direction : {-1, 1}) {
-            auto *button = new QPushButton(direction < 0 ? "Previous" : "Next");
+    }
+
+    void addReviewBar(QVBoxLayout *box, bool interrupted)
+    {
+        auto *bar = new QHBoxLayout;
+        auto *label = new QLabel("Find saved pane");
+        bar->addWidget(label);
+        label->setBuddy(query);
+        query->setObjectName("savedAddress");
+        query->setAccessibleName("Find saved pane by address");
+        query->setPlaceholderText("Full ID or task: prefix · Ctrl+F");
+        query->setToolTip("Search this checkpoint only. Use task:, pane:, run:, tab:, space: or project: and an ID prefix. "
+                          "Includes settled and removed panes. Enter reveals a match; Escape clears the address.");
+        query->setAccessibleDescription(query->toolTip());
+        query->setClearButtonEnabled(true);
+        query->installEventFilter(this);
+        bar->addWidget(query, 2);
+        if (interrupted) addGroups(bar);
+        count->setObjectName("savedAddressCount");
+        count->hide();
+        bar->addWidget(count);
+        for (auto *button : {previous, next}) {
+            const int direction = button == next ? 1 : -1;
             button->setObjectName(direction < 0 ? "recoveryPrevious" : "recoveryNext");
             button->setAutoDefault(false);
+            button->setVisible(interrupted);
             button->setToolTip(direction < 0 ? "Previous matching pane · Shift+F3" : "Next matching pane · F3");
             bar->addWidget(button);
             activation.bind(button, [this, direction] { step(direction); });
         }
         box->addLayout(bar);
+        connect(query, &QLineEdit::textChanged, this, &Recovery::filterAddress);
+    }
+
+    // The checkpoint is immutable. Keep the original tree and identities;
+    // a tab or space match can reveal several distinct saved occupants.
+    bool filterBranch(Evidence *item, const std::optional<DestinationAddress> &address, bool clear)
+    {
+        if (!filtering) item->expanded = item->isExpanded();
+        bool show = clear;
+        if (address && !address->value.isEmpty() && item->matches(*address)) {
+            show = true;
+            found.append(item);
+        }
+        for (int i = 0; i < item->childCount(); ++i)
+            show |= filterBranch(static_cast<Evidence *>(item->child(i)), address, clear);
+        item->setHidden(!show);
+        if (show && item->childCount()) item->setExpanded(!clear || item->expanded);
+        return show;
+    }
+
+    void filterAddress(const QString &text)
+    {
+        activation.cancel();
+        rows->setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
+        found.clear();
+        const auto address = DestinationAddress::parse(text.trimmed());
+        {
+            const QSignalBlocker blocked(rows);
+            for (int i = 0; i < rows->topLevelItemCount(); ++i)
+                filterBranch(static_cast<Evidence *>(rows->topLevelItem(i)), address, text.isEmpty());
+        }
+        filtering = !text.isEmpty();
+        rows->publishOrder();
+        describe();
+        if (reason) reason->setVisible(!filtering);
+        for (auto *button : {previous, next}) {
+            button->setVisible(filtering || reason);
+            button->setEnabled(!filtering || !found.isEmpty());
+        }
+        if (filtering) {
+            const auto result = !address || address->value.isEmpty() ? QString("Enter an ID or typed prefix") :
+                                found.size() == 1 ? QString("1 saved pane") : QString("%1 saved panes").arg(found.size());
+            const bool changed = count->isHidden() || result != count->text();
+            count->setText(result);
+            count->show();
+            if (changed) announce(count, result);
+        } else count->hide();
     }
 
     void step(int direction)
     {
         activation.cancel();
-        const auto &matches = review[reason->currentData().toInt()];
+        const auto &matches = filtering ? found : review[reason ? reason->currentData().toInt() : All];
+        if (matches.isEmpty()) return;
         const auto current = matches.indexOf(selected);
         const auto next = current < 0 ? (direction < 0 ? matches.size() - 1 : 0) :
             (current + direction + matches.size()) % matches.size();
         auto *item = matches.at(next);
-        item->parent()->parent()->setExpanded(true);
-        item->parent()->setExpanded(true);
+        for (auto *parent = item->parent(); parent; parent = parent->parent()) parent->setExpanded(true);
         rows->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect);
         rows->scrollToItem(item, QAbstractItemView::EnsureVisible);
-        rows->setFocus();
+        focusListSelection(rows);
     }
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (activation.filter(object, event)) return true;
+        if (activation.filter(object, event, object == query ? next : nullptr)) return true;
         if (event->type() != QEvent::KeyPress || activation.composing()) return false;
         const auto &key = *static_cast<QKeyEvent *>(event);
-        if (reason && key.key() == Qt::Key_F3 && !(key.modifiers() & ~Qt::ShiftModifier) && !layoutCommit(key)) {
+        if (layoutCommit(key)) return false;
+        if (key.matches(QKeySequence::Find)) {
+            query->setFocus();
+            query->selectAll();
+            return true;
+        }
+        if (key.key() == Qt::Key_Escape && !key.modifiers() && filtering) {
+            if (!key.isAutoRepeat()) {
+                query->resetQuery();
+                rows->setFocus();
+            }
+            return true;
+        }
+        if ((filtering || reason) && key.key() == Qt::Key_F3 && !(key.modifiers() & ~Qt::ShiftModifier)) {
             if (!key.isAutoRepeat()) step(key.modifiers() == Qt::ShiftModifier ? -1 : 1);
             return true;
         }
-        if (!key.matches(QKeySequence::Copy) || layoutCommit(key)) return false;
+        if (object == query || !key.matches(QKeySequence::Copy)) return false;
         // Even a group or a deselected cursor must not fall through to
         // Qt's default copy of the tree cell (which can be a private name).
         if (!key.isAutoRepeat()) copy->click();
@@ -1272,7 +1374,7 @@ private:
         hint->clear();
         const auto *item = static_cast<Evidence *>(rows->currentItem());
         // A collapsed ancestor can leave the old current index selected.
-        if (item && item->isSelected()) {
+        if (item && item->isSelected() && !item->isHidden()) {
             for (auto *parent = item->parent(); parent; parent = parent->parent()) {
                 if (parent->isExpanded()) continue;
                 item = nullptr;
@@ -1341,6 +1443,8 @@ private:
                 auto *item = new Evidence(group, {"Pane " + target["pane"].toString().left(8) + " · " + position});
                 item->tab = tab;
                 item->later = facts.decision(target);
+                item->spaceId = tab["space"].toString(home);
+                item->tabId = id;
                 item->observed = facts.exit(target);
                 item->loss = facts.loss(target);
                 item->detail = group->detail + "\n" + laterFacts(item->later, item->observed, item->loss);
@@ -1374,6 +1478,8 @@ private:
                 const auto target = record["target"].toObject();
                 auto *item = new Evidence(group, {"Pane " + target["pane"].toString().left(8) + " · Removed"});
                 item->boundary = "Removed · No saved screen";
+                item->spaceId = record["space"].toString();
+                item->tabId = record["tab"].toString();
                 item->detail = QString("Recorded leader exit: %1 · Output drained before removal").arg(record["exit"].toInt())
                     + "\nRemoval operation: " + record["operation"].toString()
                     + "\nOriginal space: " + spaces.value(record["space"].toString())->text(0) + " · " + record["space"].toString()
@@ -1396,7 +1502,13 @@ private:
     }
 
     PreviewMap map;
-    QTreeWidget *rows = new QTreeWidget;
+    FilteredTree *rows = new FilteredTree;
+    LocalField *query = new LocalField;
+    QLabel *count = new QLabel;
+    QPushButton *previous = new QPushButton("Previous");
+    QPushButton *next = new QPushButton("Next");
+    QList<Evidence *> found;
+    bool filtering = false;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *diagram = new QLabel;
     QPushButton *inspect = new QPushButton("Check recovery evidence…");

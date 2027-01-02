@@ -30,6 +30,7 @@ struct DestinationAddress {
     QString field, value;
     static std::optional<DestinationAddress> parse(const QString &trimmed);
     bool matches(const QJsonObject &record) const;
+    bool matchesId(QLatin1String kind, const QString &id) const;
     bool matchesProject(const QString &id) const;
 };
 

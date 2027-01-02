@@ -267,6 +267,8 @@ public:
             active->setChecked(true);
             pages->setCurrentWidget(pages->findChild<QWidget *>(active->id, Qt::FindDirectChildrenOnly));
             window()->setWindowTitle("Gentrix · " + active->id);
+        } else if (selected) {
+            window()->setWindowTitle({});
         }
         refreshPositions(qMax(0, index - 1));
         updateVisibility();

@@ -58,10 +58,15 @@ std::optional<DestinationAddress> DestinationAddress::parse(const QString &trimm
     return std::nullopt;
 }
 
-bool DestinationAddress::matchesProject(const QString &id) const
+bool DestinationAddress::matchesId(QLatin1String kind, const QString &id) const
 {
     return field.isEmpty() ? !id.compare(value, Qt::CaseInsensitive) :
-           field == "project" && !id.isEmpty() && id.startsWith(value, Qt::CaseInsensitive);
+           field == kind && !id.isEmpty() && id.startsWith(value, Qt::CaseInsensitive);
+}
+
+bool DestinationAddress::matchesProject(const QString &id) const
+{
+    return matchesId(QLatin1String("project"), id);
 }
 
 bool DestinationAddress::matches(const QJsonObject &record) const

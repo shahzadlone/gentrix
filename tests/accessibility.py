@@ -10,7 +10,7 @@ import sys
 import time
 import unittest
 
-from runtime import LocalDesk
+from runtime import LocalDesk, stop
 
 LAB = Path(__file__).resolve().parents[1] / 'lab/desktop'
 
@@ -88,6 +88,19 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         for peer in (right, bottom):
             self.assertEqual(self.cli('capture', peer), '')
+
+    def test_saved_address_focus_identifies_the_exact_occupant_without_announcing_private_ids(self):
+        first = self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
+        second = self.cli('split', first, 'right', '1', '--', '/bin/cat')
+        places = [json.loads(self.cli('address', pane)) for pane in (first, second)]
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        before = self.cli('saved')
+        run_reader(self, 'checkpoint', json.dumps(places))
+        self.assertEqual(self.cli('saved'), before)
+        self.assertEqual(self.cli('list'), '[]')
 
     def test_docked_path_for_an_unnamed_split_survives_filtering_without_entering_it(self):
         origin = self.cli('open', '--purpose', 'Origin', '--', '/bin/cat')
@@ -964,6 +977,37 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
         address, message = events.announcements[-1]
         assert message in read_node(bus, address).name, (address, message)
 
+    if journey == 'checkpoint':
+        first, second = json.loads(source)
+        press('Interrupted layout')
+        focus_window(screen, 'Interrupted layout')
+        query = find('Find saved pane by address')
+        preview = find('Saved identity and placement')
+        events.drain()
+        events.announcements.clear()
+        # Both filters leave exactly one visible child in the same slot.
+        for place, side in ((second, 'right'), (first, 'Root')):
+            target = place['target']
+            pane = target['pane']
+            type_keys(screen, ['Control_L+f'])
+            wait_for(lambda: read_node(bus, query).focused, 'checkpoint address field')
+            type_keys(screen, [*'pane', 'Shift_L+semicolon', *pane])
+            wait_for(lambda: 'Choose a saved item' in read_node(bus, preview).text, 'no substitute')
+            cell = focused_cell(screen, bus, events, 'Return', f'Pane {pane[:8]} · {side}')
+            detail = prop(cell.obj, 'Accessible', 'Description')
+            assert detail.startswith('Saved pane · Read only') and 'private-purpose' not in detail, detail
+            for identity in [place['task'], place['tab'], place['space'], target['run'], pane]:
+                assert identity in detail, detail
+            assert pane in read_node(bus, preview).text
+        messages = announcements()
+        assert '1 saved pane' in messages and all('private-purpose' not in m and
+            not any(p['target']['pane'][:8] in m or p['task'][:8] in m for p in (first, second)) for m in messages), messages
+        capture_desktop(screen, '.saved-address.png')
+        type_keys(screen, ['Escape'])
+        wait_for(lambda: not read_node(bus, query).text, 'address cleared before close')
+        assert 'Choose a saved item' in read_node(bus, preview).text
+        return
+
     terminal = find('Terminal ' + source)
     def current():
         return read_node(bus, terminal)
@@ -1492,7 +1536,8 @@ def reader(binary, journey, source, tab=None, other=None):
         with closing(events.bus), engine, service_process(binary):
             # No window manager on Xvfb. Give only the desk X focus, then
             # traverse its real input path without calling any widget methods.
-            window = focus_window(screen, 'Gentrix · ')
+            # A cold desk has no active tab ID in the title.
+            window = focus_window(screen, 'Gentrix' if journey == 'checkpoint' else 'Gentrix · ')
             window.configure(width=1340, height=800)
             screen.conn.sync()
             if journey == 'group':
@@ -1505,7 +1550,7 @@ def reader(binary, journey, source, tab=None, other=None):
                 return settings_journey(screen, window, bus, events, source, journey == 'alternate')
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
-            if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes', 'pressure', 'placement', 'docked', 'overflow'):
+            if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes', 'pressure', 'placement', 'docked', 'overflow', 'checkpoint'):
                 return review_journey(screen, window, bus, events, journey, source, tab, other)
             assert journey in ('split', 'pinyin', 'accent')
             names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']
