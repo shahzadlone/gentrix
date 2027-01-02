@@ -2,7 +2,7 @@
 #include "announce.h"
 #include "colors.h"
 #include "fetch.h"
-#include "list_activation.h"
+#include "visible_choice.h"
 #include "map_browser.h"
 #include "palette.h"
 
@@ -85,7 +85,8 @@ QString destinationText(const QJsonObject &binding)
 class SessionMap final : public QDialog {
 public:
     SessionMap(QWidget *parent, const QJsonObject &owner, const Ticket &current, bool writable,
-               std::function<void(Ticket)> jump, const LinkedPreview &linked, const ReviewLog &record)
+               std::optional<MapReading> returning, std::function<void(MapReading)> jump,
+               const LinkedPreview &linked, const ReviewLog &record)
         : QDialog(parent), instance(owner), guard{"--instance", owner["boot"].toString(), owner["keeper"].toString()},
           current(current), writable(writable), jump(std::move(jump)), linked(linked), record(record)
     {
@@ -161,9 +162,9 @@ public:
         inspectDelay.setSingleShot(true);
         connect(&inspectDelay, &QTimer::timeout, this, &SessionMap::readBookmark);
         activation.bind(preview, [this] { previewFile(); });
-        activation.bind(terminal, [this] { review(false, QJsonDocument(this->current.target).toJson(QJsonDocument::Compact)); });
-        activation.bind(gents, [this] { review(true, scope->toPlainText().toUtf8()); });
-        activation.bind(choose, [this] {
+        choice.bind(terminal, rows->hint, [this] { review(false, QJsonDocument(this->current.target).toJson(QJsonDocument::Compact)); });
+        choice.bind(gents, rows->hint, [this] { review(true, scope->toPlainText().toUtf8()); });
+        choice.bind(choose, rows->hint, [this] {
             chooseGentsForMap(this, instance, entry["name"].toString() + " · " + id(),
                 [this, before = generation](const QJsonObject &selected) {
                     if (generation != before || !choose->isEnabled()) {
@@ -173,14 +174,22 @@ public:
                     review(true, QJsonDocument(selected).toJson(QJsonDocument::Compact));
                 });
         });
-        activation.bind(forget, [this] {
+        choice.bind(forget, rows->hint, [this] {
             confirm("Forget bookmark", "Remove only this device’s bookmark. The map entry, pane and session stay intact.",
                     routeText(entry) + "\n\nForget this destination\n" + destinationText(binding), {"map", "forget", id(), revision});
         });
-        activation.bind(focus, [this] { resolve(); });
-        activation.bind(inspect, [this] { resolve(); });
+        connect(rows->view()->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { revealedFrom.reset(); });
+        activation.bind(focus, [this] {
+            auto top = revealedFrom ? *revealedFrom : TreePlace::capture(rows->view());
+            if (!choice.review(rows->hint)) {
+                revealedFrom = std::move(top);
+                return;
+            }
+            resolve(std::move(top));
+        });
+        choice.bind(inspect, rows->hint, [this] { resolve({}); });
         open();
-        load();
+        load({}, {}, false, std::move(returning));
     }
 
 private:
@@ -246,7 +255,7 @@ private:
         busy = true;
         controls();
         status->setText(message);
-        const bool targeted = !writing && args[1] != "list";
+        const bool targeted = !writing && args[1] != "list" && args[1] != "inspect";
         fetch(this, args, [this, targeted, before = generation, done = std::move(done)](const QJsonObject &data) {
             if (!isVisible())
                 return;
@@ -261,7 +270,37 @@ private:
         }, input);
     }
 
-    void load(const QString &receipt = {}, const QString &selection = {}, bool preserve = false)
+    void lostSelection(const QString &receipt = {})
+    {
+        const QString lost = "Previous entry unavailable or hidden. Choose an entry to continue.";
+        status->setText(receipt + lost);
+        announce(status, lost);
+    }
+
+    void resume(const QJsonObject &data, const MapReading &point)
+    {
+        // Verify the private association before publishing even a temporary
+        // selection. A list revision alone would reject unrelated additions.
+        const auto key = point.entry["id"].toString();
+        const auto show = [this, data, point](const QJsonObject &check) {
+            const auto saved = check["binding"].toObject();
+            const auto pane = saved["terminal"].toObject();
+            const auto &dest = point.destination;
+            const bool same = check["revision"] == revision && check["entry"] == point.entry &&
+                pane["target"] == dest.target && pane["task"] == dest.task && pane["space"] == dest.space &&
+                pane["project"].toString() == point.project;
+            rows->restore(data, point, same, QApplication::activeModalWidget() == this);
+            if (entry.isEmpty()) return lostSelection();
+            inspectDelay.stop();
+            describe(saved);
+            status->setText("Returned to the bookmark. Focus terminal checks availability again.");
+        };
+        if (bindings.value(key) != "terminal") return show({});
+        request({"map", "inspect", key, revision}, "Checking the saved bookmark…", show);
+    }
+
+    void load(const QString &receipt = {}, const QString &selection = {}, bool preserve = false,
+              std::optional<MapReading> returning = {})
     {
         const auto selected = selection.isEmpty() ? id() : selection;
         ++visit;
@@ -272,19 +311,18 @@ private:
         if (!preserve) scope->clear();
         refreshing = preserve;
         request({"map", "list"}, preserve ? "Refreshing · Showing the previous list…" : "Reading this device’s map…",
-                [this, selected, receipt, preserve](const QJsonObject &data) {
+                [this, selected, receipt, preserve, returning = std::move(returning)](const QJsonObject &data) {
             if (!data["entries"].isArray() || !data["bindings"].isObject())
                 return failed(data, receipt + "Library unavailable. Check private storage and refresh.");
             revision = data["revision"].toString();
             bindings = data["bindings"].toObject();
+            if (returning) return resume(data, *returning);
             // Follow the latest choice, not the row that owned F5 at dispatch.
             const bool hadSelection = preserve ? !entry.isEmpty() : !selected.isEmpty();
             if (preserve) rows->refresh(data);
             else rows->load(data, selected);
             if (hadSelection && entry.isEmpty()) {
-                const QString lost = "Previous entry unavailable or hidden. Choose an entry to continue.";
-                status->setText(receipt + lost);
-                announce(status, lost);
+                lostSelection(receipt);
             } else {
                 status->setText(receipt + (rows->empty() ? "No entries yet. Choose a file to preview."
                     : "Bookmarks are not checked for availability until you ask."));
@@ -300,6 +338,7 @@ private:
     void select(bool reloaded)
     {
         activation.cancel();
+        revealedFrom.reset();
         const auto next = rows->entry();
         if (!reloaded && next == entry) return;
         ++visit;
@@ -323,10 +362,15 @@ private:
             const auto value = data["binding"].toObject();
             if (data["revision"] != rev || data["entry"] != entry || !value[bindings[key].toString()].isObject())
                 return failed(data, "Private bookmark unavailable. Refresh before using this entry.");
-            binding = value;
-            details->setPlainText(destinationText(binding) + "\n\n" + routeText(entry));
-            controls();
+            describe(value);
         });
+    }
+
+    void describe(const QJsonObject &value)
+    {
+        binding = value;
+        details->setPlainText(destinationText(binding) + "\n\n" + routeText(entry));
+        controls();
     }
 
     void previewFile()
@@ -441,9 +485,10 @@ private:
         cancel->setFocus();
     }
 
-    void resolve()
+    void resolve(TreePlace top)
     {
-        request(QStringList{"map", "resolve", id(), revision} + guard, "Verifying this exact bookmark…", [this](const QJsonObject &data) {
+        request(QStringList{"map", "resolve", id(), revision} + guard, "Verifying this exact bookmark…",
+                [this, top = std::move(top)](const QJsonObject &data) mutable {
             if (binding.contains("request")) {
                 const auto destination = binding["request"].toObject();
                 if (data["request"] == destination && showGentsBookmark(this, instance, destination["entry"].toObject(),
@@ -466,7 +511,8 @@ private:
                 if (!ticket.tab.isEmpty() && !ticket.revision.isEmpty() && !ticket.pane().isEmpty() &&
                     pane["task"] == ticket.task && pane["space"] == ticket.space && pane["target"] == ticket.target) {
                     const auto checked = generation;
-                    if (acceptLayer(this) && checked == generation) jump(std::move(ticket));
+                    auto point = rows->reading(std::move(ticket), pane["project"].toString(), std::move(top));
+                    if (acceptLayer(this) && checked == generation) jump(std::move(point));
                     return;
                 }
             }
@@ -478,7 +524,7 @@ private:
     const QStringList guard;
     const Ticket current;
     const bool writable;
-    std::function<void(Ticket)> jump;
+    std::function<void(MapReading)> jump;
     const LinkedPreview linked;
     const ReviewLog record;
     QString revision;
@@ -489,6 +535,8 @@ private:
     bool busy = false, writing = false, refreshing = false;
     QLineEdit *path = new QLineEdit;
     MapBrowser *rows = new MapBrowser("mapTree", "Session Map library on this device");
+    VisibleChoice choice{rows->view(), activation};
+    std::optional<TreePlace> revealedFrom;
     QPlainTextEdit *details = plain("mapDetails", "Portable entry and private bookmark");
     QPlainTextEdit *scope = plain("mapScope", "Private Gents session scope or request JSON");
     QLabel *status = note();
@@ -502,7 +550,8 @@ private:
 } // namespace
 
 void showSessionMap(QWidget *parent, const QJsonObject &instance, const Ticket &current, bool writable,
-                    std::function<void(Ticket)> jump, const LinkedPreview &linked, const ReviewLog &record)
+                    std::optional<MapReading> returning, std::function<void(MapReading)> jump,
+                    const LinkedPreview &linked, const ReviewLog &record)
 {
-    new SessionMap(parent, instance, current, writable, std::move(jump), linked, record);
+    new SessionMap(parent, instance, current, writable, std::move(returning), std::move(jump), linked, record);
 }

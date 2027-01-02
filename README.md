@@ -924,7 +924,9 @@ Use `Ctrl+F` in the library or preview to find a name, entry ID, Bay ID, kind or
 
 **Refresh** (`F5` in the list or filter) keeps your filter, group folds and place in the library even when entries are inserted above it. Keep moving or typing while it reads. Bookmark actions wait for the new list. A pasted Gents scope stays only with the same entry. If the entry disappears or changes, the selection clears and a screen reader can announce the loss without reading the entry’s name or ID. Choose a destination again. A refresh never focuses a terminal or resumes a session.
 
-Changing entries while holding a button cancels that press, even if you return to the same name. If another dialog interrupts verification, return to the map and check the destination again. An interrupted check does not jump or save a bookmark.
+If a selected entry has scrolled out of view, the first bookmark action shows it. Check the destination and repeat the action. Changing entries or scrolling away and back while holding a button cancels that press. If another dialog interrupts verification, return to the map and check the destination again. An interrupted check does not jump or save a bookmark.
+
+After **Focus terminal**, reopen **Import map** on that visit, including after **Back**, **Forward** or **Last task**. The window remembers the filter, text selection, group folds and where you were reading before the reveal. It rereads the library. If the entry or bookmark changed, nothing is selected. The file path and pasted Gents scope do not come back. Reopening the map never follows a bookmark.
 
 For a **local** entry, choose one private bookmark:
 

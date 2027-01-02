@@ -176,6 +176,15 @@ class Bookmarks(runtime.LocalDesk):
         path = library(self.root)
         left = self.cli('open', '--', '/bin/sh', '-i')
         right = self.cli('split', left, 'right', '1', '--', '/bin/sh', '-i')
+        # A different writer changes the visible ranks, then reuses the
+        # original entry with another terminal. Never inherit its actions.
+        book = self.root / 'state/gentrix-desktop/session-map'
+        self.bind(FIRST, imported(self), right)
+        book.rename(self.root / 'rebound')
+        (self.root / 'notes.json').write_text(json.dumps(dict(version=1, entries=[
+            dict(id=f'{i:032x}', name='Notes', kind='local', order=i) for i in range(2, 9997)])))
+        (self.root / 'earlier.json').write_text(json.dumps(dict(version=1, entries=[
+            dict(id='e' * 32, name='Notes', kind='local', order=1)])))
         window(self, left, right, path)
         data = json.loads(self.cli('map', 'list'))
         self.assertEqual(data['bindings'], {FIRST: 'terminal'})

@@ -7680,6 +7680,17 @@ private slots:
         plainRetained(screen, true);
     }
 
+    static void publishMap(const QString &name)
+    {
+        const auto tool = QCoreApplication::applicationDirPath() + "/gentrix";
+        QProcess writer;
+        writer.start(tool, {"map", "preview", name});
+        QVERIFY(writer.waitForFinished(3000) && !writer.exitCode());
+        const auto token = QJsonDocument::fromJson(writer.readAllStandardOutput()).object()["review"].toString();
+        writer.start(tool, {"map", "import", name, token});
+        QVERIFY(writer.waitForFinished(3000) && !writer.exitCode());
+    }
+
     static void refreshMap(QWidget *map, QTreeView *tree, QLineEdit *query, int count)
     {
         auto *model = tree->model();
@@ -7703,16 +7714,7 @@ private slots:
         QVERIFY(held != anchor && !tree->viewport()->rect().intersects(tree->visualRect(tree->currentIndex())));
         // A second writer publishes an entry above the anchor. Keep both
         // positions and do not let the response take back newer focus.
-        const auto publish = [&](const QString &name) {
-            const auto tool = QCoreApplication::applicationDirPath() + "/gentrix";
-            QProcess writer;
-            writer.start(tool, {"map", "preview", name});
-            QVERIFY(writer.waitForFinished(3000) && !writer.exitCode());
-            const auto token = QJsonDocument::fromJson(writer.readAllStandardOutput()).object()["review"].toString();
-            writer.start(tool, {"map", "import", name, token});
-            QVERIFY(writer.waitForFinished(3000) && !writer.exitCode());
-        };
-        publish("insert.json");
+        publishMap("insert.json");
         refresh->click();
         close->setFocus();
         QTRY_VERIFY(refresh->isEnabled());
@@ -7729,7 +7731,7 @@ private slots:
         // selected ID with different metadata, then remove it altogether.
         const auto book = qEnvironmentVariable("XDG_STATE_HOME") + "/gentrix-desktop/session-map";
         QVERIFY(QFile::rename(book, book + ".original"));
-        publish("replacement.json");
+        publishMap("replacement.json");
         tree->setFocus();
         QTest::keyClick(tree, Qt::Key_F5);
         QVERIFY(tree->hasFocus() && !refresh->isEnabled() && !scope->isEnabled());
@@ -7742,7 +7744,7 @@ private slots:
         QVERIFY(scope->isEnabled());
         scope->setPlainText("do not retarget");
         QVERIFY(QFile::rename(book, book + ".replacement"));
-        publish("insert.json");
+        publishMap("insert.json");
         refresh->click();
         QTRY_VERIFY(refresh->isEnabled());
         QVERIFY(!tree->currentIndex().isValid() && !scope->isEnabled() && scope->document()->isEmpty());
@@ -8278,8 +8280,38 @@ private slots:
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
             QTRY_COMPARE(QApplication::focusWidget(), right);
         }
+        publishMap("notes.json");
         open(right);
-        select();
+        auto *library = modal()->findChild<QTreeView *>("mapTree");
+        auto *find = modal()->findChild<QLineEdit *>("mapTreeFind");
+        auto *list = library->model();
+        QCOMPARE(list->rowCount(), 9997);
+        library->collapse(list->index(9996, 0));
+        QTest::keyClick(library, Qt::Key_F, Qt::ControlModifier);
+        find->setText(" nOtes ");
+        find->setSelection(5, -3);
+        library->setFocus();
+        QTest::keyClick(library, Qt::Key_End);
+        QCOMPARE(library->currentIndex().siblingAtColumn(3).data().toString(), QString(32, 'b'));
+        auto *go = modal()->findChild<QPushButton *>("mapFocus");
+        QTRY_VERIFY(go->isEnabled());
+        modal()->findChild<QLineEdit *>("mapPath")->setText("private file path");
+        modal()->findChild<QPlainTextEdit *>("mapScope")->setPlainText("private pasted draft");
+        auto *scroll = library->verticalScrollBar();
+        const auto end = scroll->value();
+        QTest::mousePress(go, Qt::LeftButton);
+        scroll->setValue(0);
+        scroll->setValue(end);
+        QTest::mouseRelease(go, Qt::LeftButton);
+        QVERIFY(go->isEnabled() && !holdClient(qApp, "map"));
+        library->scrollTo(list->index(42, 0), QAbstractItemView::PositionAtTop);
+        scroll->setValue(scroll->value() + 5);
+        const auto anchor = library->indexAt(QPoint(10, 0)).siblingAtColumn(3).data().toString();
+        QCOMPARE(library->visualRect(list->index(42, 0)).top(), -5);
+        press("mapFocus");
+        QVERIFY(!holdClient(qApp, "map") && go->isEnabled());
+        QVERIFY(modal()->findChild<QLabel *>("selectionHint")->text().contains("Selection shown"));
+        QVERIFY(library->viewport()->rect().intersects(library->visualRect(library->currentIndex())));
         press("mapFocus");
         QTRY_VERIFY(!modal());
         desk->activateWindow();
@@ -8291,6 +8323,55 @@ private slots:
         desk->findChild<QPushButton *>("navigateBack")->click();
         QTRY_VERIFY(right->hasFocus());
         QVERIFY(right->toPlainText().contains("echo separate"));
+        publishMap("earlier.json");
+        const auto leave = [&] {
+            modal()->findChild<QPushButton *>("mapClose")->click();
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(!modal());
+        };
+        open(right);
+        QVERIFY(modal()->findChild<QLineEdit *>("mapTreeFind")->text().isEmpty());
+        leave();
+        desk->findChild<QPushButton *>("navigateForward")->click();
+        QTRY_VERIFY(left->hasFocus());
+        open(left);
+        auto *returned = modal()->findChild<QTreeView *>("mapTree");
+        find = modal()->findChild<QLineEdit *>("mapTreeFind");
+        QVERIFY(find->hasFocus());
+        QCOMPARE(find->text(), " nOtes ");
+        QCOMPARE(find->selectedText(), "Ote");
+        QCOMPARE(find->cursorPosition(), 2);
+        QVERIFY(modal()->findChild<QLineEdit *>("mapPath")->text().isEmpty());
+        QVERIFY(modal()->findChild<QPlainTextEdit *>("mapScope")->document()->isEmpty());
+        QCOMPARE(returned->currentIndex().siblingAtColumn(3).data().toString(), QString(32, 'b'));
+        QVERIFY(modal()->findChild<QPushButton *>("mapFocus")->isEnabled());
+        const auto reading = returned->indexAt(QPoint(10, 0));
+        QCOMPARE(reading.row(), 43);
+        QCOMPARE(reading.siblingAtColumn(3).data().toString(), anchor);
+        QCOMPARE(returned->visualRect(reading).top(), -5);
+        QVERIFY(!returned->viewport()->rect().intersects(returned->visualRect(returned->currentIndex())));
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".map-return.png", "PNG"));
+        QTest::keyClick(find, Qt::Key_Down);
+        QVERIFY(returned->hasFocus() && returned->viewport()->rect().intersects(returned->visualRect(returned->currentIndex())));
+        QTest::keyClick(returned, Qt::Key_Escape);
+        QVERIFY(!returned->isExpanded(returned->model()->index(9997, 0)) && !returned->currentIndex().isValid());
+        leave();
+        auto *last = desk->findChild<QPushButton *>("lastTask");
+        last->click();
+        QTRY_VERIFY(right->hasFocus());
+        last->click();
+        QTRY_VERIFY(left->hasFocus());
+        const auto book = qEnvironmentVariable("XDG_STATE_HOME") + "/gentrix-desktop/session-map";
+        QVERIFY(QFile::rename(book, book + ".original") && QFile::rename("rebound", book));
+        open(left);
+        QCOMPARE(modal()->findChild<QLineEdit *>("mapTreeFind")->text(), " nOtes ");
+        QVERIFY(!modal()->findChild<QTreeView *>("mapTree")->currentIndex().isValid());
+        QVERIFY(!modal()->findChild<QPushButton *>("mapFocus")->isEnabled());
+        QVERIFY(modal()->findChild<QPlainTextEdit *>("mapDetails")->document()->isEmpty());
+        QVERIFY(modal()->findChild<QLabel *>("mapStatus")->text().contains("unavailable"));
+        leave();
+        QVERIFY(QFile::rename(book, "rebound") && QFile::rename(book + ".original", book));
     }
 
     void gentsReply()

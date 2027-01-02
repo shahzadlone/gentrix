@@ -1879,6 +1879,7 @@ struct Visit {
     std::optional<ProjectReading> projects;
     std::optional<ActivityReading> programs;
     std::optional<InboxReading> inbox;
+    std::optional<MapReading> map;
     AgentRail::Reading agents;
     FocusDesk::Reading focus;
 };
@@ -3064,10 +3065,13 @@ private:
                       {}, !layout.isEmpty(), false, [this, current, ticket, space, linked, owner = layout["instance"].toObject()] {
             auto origin = ticket;
             origin.space = space;
-            if (current())
-                showSessionMap(pages->window(), owner, origin, !readOnly && !storageBlocked, [this, current](Ticket destination) {
+            if (!current()) return;
+            showSessionMap(pages->window(), owner, origin, !readOnly && !storageBlocked, mapFor(origin),
+                [this, current](MapReading point) {
                     if (current()) {
-                        travel({std::move(destination), filter}, Direction::Jump);
+                        Visit destination{point.destination, filter};
+                        destination.map = std::move(point);
+                        travel(destination, Direction::Jump);
                     } else {
                         notice->setText("The original desk changed. Review the bookmark again.");
                         notice->show();
@@ -3898,6 +3902,7 @@ private:
         if (projectReading && projectReading->selected.target == ticket.target) point.projects = projectReading;
         if (activityReading && activityReading->selected.target == ticket.target) point.programs = activityReading;
         if (inboxReading && inboxReading->target == ticket.target) point.inbox = inboxReading;
+        point.map = mapFor(ticket);
         recent.prepend(std::move(point));
         if (recent.size() > 64)
             recent.removeLast();
@@ -4430,11 +4435,19 @@ private:
             projectReading.reset();
             activityReading.reset();
             inboxReading.reset();
+            mapReading.reset();
             currentSpace = id;
             present(snapshot, {}, {}, true);
         } else if (active()) {
             active()->setFocus();
         }
+    }
+
+    std::optional<MapReading> mapFor(const Ticket &ticket) const
+    {
+        if (mapReading && mapReading->destination.target == ticket.target && mapReading->destination.task == ticket.task &&
+            mapReading->destination.space == ticket.space) return mapReading;
+        return {};
     }
 
     Visit here() const
@@ -4450,6 +4463,7 @@ private:
             if (activityReading && origin.ticket.target == activityReading->selected.target)
                 origin.programs = activityReading;
             if (inboxReading && origin.ticket.target == inboxReading->target) origin.inbox = inboxReading;
+            origin.map = mapFor(origin.ticket);
             origin.tray = page->collapsed();
             if (!origin.tray) {
                 origin.zoomed = page->zoomed();
@@ -4619,6 +4633,7 @@ private:
         projectReading = route.to.projects;
         activityReading = route.to.programs;
         inboxReading = route.to.inbox;
+        mapReading = route.to.map;
         currentSpace = found.space;
         if (!found.tab.isEmpty())
             lastTab[currentSpace] = found.tab;
@@ -5073,6 +5088,7 @@ private:
                 projectReading = route->to.projects;
                 activityReading = route->to.programs;
                 inboxReading = route->to.inbox;
+                mapReading = route->to.map;
                 if (filter.state == "Parked") filter.state = "Open";
             }
             const bool startup = args[0] == "desk" && data.contains("allocation");
@@ -5574,6 +5590,7 @@ private:
     std::optional<ProjectReading> projectReading;
     std::optional<ActivityReading> activityReading;
     std::optional<InboxReading> inboxReading;
+    std::optional<MapReading> mapReading;
     QList<LayoutRequest> recentLayout;
     QString unconfirmedLayout;
     QStackedLayout *footer = new QStackedLayout;
