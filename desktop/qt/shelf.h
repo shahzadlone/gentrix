@@ -35,7 +35,18 @@ inline QString holdAddress(const QString &operation, const QString &tab)
     return "hold:" + operation + "/tab:" + tab;
 }
 
+// A visit remembers where to read, never a selection or verified evidence.
+struct ShelfReading {
+    Ticket destination;
+    QString query;
+    SearchFilter::QueryRange range;
+    TreePlace top;
+    int scope;
+    bool needsQuestions;
+};
+using RecoverHold = std::function<void(QJsonObject, QString, ShelfReading)>;
+
 enum class ShelfAccess { Observe, StorageBlocked, Edit };
 void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
                const WindowNames &localNames, const LinkedPreview &linked, const PreviewMap &map,
-               std::function<void(QJsonObject, QString)> recover, std::function<void(QJsonObject)> end);
+               const std::optional<ShelfReading> &returning, RecoverHold recover, std::function<void(QJsonObject)> end);

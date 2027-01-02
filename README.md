@@ -1445,6 +1445,8 @@ The footer shows the confirmed operation ID. With **Expressive** motion the acti
 
 Find a parked tab by this window’s fixed tab name or a pane alias. The preview shows which pane owns the alias. **Recover** restores the whole tab with its previous selection by default. For a split tab, use **Focus after recovery** to pick a different pane. Check its full ID and the highlighted split, then choose **Recover**. **Back** returns to your previous draft. Choosing a different tab resets the pane choice; typing a name alone never redirects focus.
 
+Reopen **Parked** from the recovered pane, including after **Forward** or **Last task**, to resume that visit’s filter and reading position. The old hold is gone: no other tab is selected, even when a matching tab was parked again. Press Down to choose a hold. If **Needs you** was on, check questions again or clear the filter. The window remembers no question results or approvals.
+
 If the selected row has scrolled out of view, **Recover** and **Review End now…** reveal it first. Check the preview and repeat the action.
 
 While Parked is open, a hold recovered or replaced elsewhere stops counting toward **Needs review** and **Needs you**. If that row drops out of a filter, no other tab is selected. Clear the filter to inspect the original **Hold changed** row. You cannot recover or end it from that row. Other holds stay available. On disconnect the counts become unknown. Refresh the desk and reopen Parked before acting.

@@ -1452,6 +1452,12 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(replacement['splits'], held['splits'])
         self.assertEqual([self.status(p)['grants'] for p in (other['target']['pane'], split)], before)
         self.assertEqual(self.mailbox('list'), [first])
+        sp.run([self.bin / 'gentrix-qt-test', '--shelf-question-return', places[0]['tab'], replacement['id'],
+                replacement['revision'], replacement['hold']['operation'], first['_docID']],
+               cwd=self.root, env=env, timeout=25, check=True)
+        remaining, = json.loads(self.cli('parked'))['layout']['tabs']
+        self.assertEqual(remaining['id'], places[0]['tab'])
+        self.assertEqual(self.mailbox('list'), [first])
         runtime.stop(self.node)
         runtime.stop(self.keeper)
         self.keeper = self.service('gentrix-keeper')

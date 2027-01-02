@@ -1880,6 +1880,7 @@ struct Visit {
     std::optional<ActivityReading> programs;
     std::optional<InboxReading> inbox;
     std::optional<MapReading> map;
+    std::optional<ShelfReading> shelf;
     AgentRail::Reading agents;
     FocusDesk::Reading focus;
 };
@@ -3911,6 +3912,7 @@ private:
         if (activityReading && activityReading->selected.target == ticket.target) point.programs = activityReading;
         if (inboxReading && inboxReading->target == ticket.target) point.inbox = inboxReading;
         point.map = mapFor(ticket);
+        point.shelf = shelfFor(ticket);
         recent.prepend(std::move(point));
         if (recent.size() > 64)
             recent.removeLast();
@@ -4444,6 +4446,7 @@ private:
             activityReading.reset();
             inboxReading.reset();
             mapReading.reset();
+            shelfReading.reset();
             currentSpace = id;
             present(snapshot, {}, {}, true);
         } else if (active()) {
@@ -4456,6 +4459,26 @@ private:
         if (mapReading && mapReading->destination.target == ticket.target && mapReading->destination.task == ticket.task &&
             mapReading->destination.space == ticket.space) return mapReading;
         return {};
+    }
+
+    std::optional<ShelfReading> shelfFor(const Ticket &ticket) const
+    {
+        if (!shelfReading) return {};
+        const auto &dest = shelfReading->destination;
+        // Recover changes the tab revision, not the destination identity.
+        if (dest.target != ticket.target || dest.task != ticket.task || dest.tab != ticket.tab || dest.space != ticket.space)
+            return {};
+        return shelfReading;
+    }
+
+    void restoreFilters(const Visit &point)
+    {
+        filter = point.filter;
+        projectReading = point.projects;
+        activityReading = point.programs;
+        inboxReading = point.inbox;
+        mapReading = point.map;
+        shelfReading = point.shelf;
     }
 
     Visit here() const
@@ -4472,6 +4495,7 @@ private:
                 origin.programs = activityReading;
             if (inboxReading && origin.ticket.target == inboxReading->target) origin.inbox = inboxReading;
             origin.map = mapFor(origin.ticket);
+            origin.shelf = shelfFor(origin.ticket);
             origin.tray = page->collapsed();
             if (!origin.tray) {
                 origin.zoomed = page->zoomed();
@@ -4637,11 +4661,7 @@ private:
         leaveFocus(false);
         if (found != route.from.ticket)
             recordDeparture(route.from, route.direction);
-        filter = route.to.filter;
-        projectReading = route.to.projects;
-        activityReading = route.to.programs;
-        inboxReading = route.to.inbox;
-        mapReading = route.to.map;
+        restoreFilters(route.to);
         currentSpace = found.space;
         if (!found.tab.isEmpty())
             lastTab[currentSpace] = found.tab;
@@ -4684,20 +4704,25 @@ private:
         showShelf(parent, layout, currentSpace, access, reviewed.ticket, windowNames(false), linked, [this](const QJsonObject &tab, const QString &pane) {
             const auto *page = cached.value(tab["id"].toString());
             return Page::diagram(pages->window()->palette(), tab, true, page, pane, {}, QSize(180, 104));
-        }, [this, home, reviewed](const QJsonObject &tab, QString pane) {
+        }, reviewed.ticket.tab.isEmpty() ? shelfFor(origin) : std::nullopt,
+        [this, home, reviewed](const QJsonObject &tab, QString pane, ShelfReading reading) {
             const auto id = tab["id"].toString();
-            std::optional<Travel> route;
-            if (!pane.isEmpty()) {
-                const auto layout = snapshot["layout"].toObject();
-                const auto target = locate(layout, pane);
-                if (target.tab != id || !layout["tabs"].toArray().contains(tab) ||
-                    (!reviewed.ticket.tab.isEmpty() && target != reviewed.ticket))
-                    return error("Parked pane changed. Refresh the desk and review the hold again.");
-                route = Travel{here(), reviewed.ticket.tab.isEmpty() ? Visit{target} : reviewed, Direction::Recover};
-            } else if (const auto *prior = cached.value(id)) {
-                if (!prior->collapsed()) pane = prior->current;
-            } else {
-                pane = paneId(tab["root"]);
+            const auto *prior = cached.value(id);
+            const bool tray = pane.isEmpty() && prior && prior->collapsed();
+            if (pane.isEmpty()) pane = prior ? prior->current : paneId(tab["root"]);
+            const auto layout = snapshot["layout"].toObject();
+            const auto target = locate(layout, pane);
+            if (target.tab != id || !layout["tabs"].toArray().contains(tab) ||
+                (!reviewed.ticket.tab.isEmpty() && target != reviewed.ticket))
+                return error("Parked pane changed. Refresh the desk and review the hold again.");
+            Travel route{here(), reviewed, Direction::Recover};
+            if (reviewed.ticket.tab.isEmpty()) {
+                reading.destination = target;
+                route.to.ticket = target;
+                route.to.filter = filter;
+                route.to.shelf = std::move(reading);
+                // The tray has an occupant for history but doesn't request a visible pane.
+                if (tray) pane.clear();
             }
             const auto hold = tab["hold"].toObject()["operation"].toString();
             run({"recover", id, tab["revision"].toString(), hold}, pane, visit, {}, false, tab["space"].toString(home), route);
@@ -5095,11 +5120,7 @@ private:
                     historyChanged();
                     future.clear(); // The recovery itself filled the empty origin.
                 }
-                filter = route->to.filter;
-                projectReading = route->to.projects;
-                activityReading = route->to.programs;
-                inboxReading = route->to.inbox;
-                mapReading = route->to.map;
+                restoreFilters(route->to);
                 if (filter.state == "Parked") filter.state = "Open";
             }
             const bool startup = args[0] == "desk" && data.contains("allocation");
@@ -5602,6 +5623,7 @@ private:
     std::optional<ActivityReading> activityReading;
     std::optional<InboxReading> inboxReading;
     std::optional<MapReading> mapReading;
+    std::optional<ShelfReading> shelfReading;
     QList<LayoutRequest> recentLayout;
     QString unconfirmedLayout;
     QStackedLayout *footer = new QStackedLayout;

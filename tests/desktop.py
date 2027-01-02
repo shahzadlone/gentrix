@@ -5309,6 +5309,29 @@ with open('typed', 'wb', buffering=0) as out:
     def test_activity_hold_review_rejects_both_older_and_newer_snapshots_after_repark(self):
         self.search_hold('stale', '--activity-hold')
 
+    def test_parked_visits_restore_private_reading_not_the_next_hold(self):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        program = self.root / 'gx-review-queue'
+        program.write_bytes(Path('/bin/cat').read_bytes())
+        program.chmod(0o700)
+        peers = [self.cli('open', '--', str(program)) for _ in range(16)]
+        for tab in json.loads(self.cli('tabs'))['layout']['tabs'][1:]:
+            self.cli('park', tab['id'], '1', 'unlimited')
+        held = json.loads(self.cli('parked'))['layout']['tabs']
+        anchor = held[4]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--shelf-visits', origin, *peers[:2], anchor['id'],
+                anchor['hold']['operation']], cwd=self.root, env=env, timeout=35, check=True)
+        self.assertEqual((self.root / 'returned').read_text(), 'original-draft\n')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        remaining = json.loads(self.cli('parked'))['layout']['tabs']
+        self.assertEqual([t['id'] for t in remaining], [t['id'] for t in held[2:]])
+        self.assertNotEqual(remaining[2]['hold']['operation'], anchor['hold']['operation'])
+        for pane in peers[2:]:
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
+
     def test_open_shelf_retires_only_changed_holds_and_stops_on_disconnect(self):
         panes = [self.cli('open', '--', '/bin/cat') for _ in range(3)]
         for pane in panes:

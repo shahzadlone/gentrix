@@ -23,6 +23,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QQueue>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QSignalBlocker>
 #include <QSysInfo>
@@ -59,7 +60,7 @@ class Shelf final : public QDialog {
 public:
     Shelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
           const WindowNames &localNames, const LinkedPreview &linked, const PreviewMap &map,
-          std::function<void(QJsonObject, QString)> recover, std::function<void(QJsonObject)> end)
+          const std::optional<ShelfReading> &returning, RecoverHold recover, std::function<void(QJsonObject)> end)
         : QDialog(parent), map(map), names(localNames), owner(layout["instance"].toObject()),
           revision(layout["revision"].toString().toULongLong()), editable(access == ShelfAccess::Edit)
     {
@@ -96,6 +97,7 @@ public:
         rows->hideColumn(5);
         rows->setRootIsDecorated(false);
         rows->setUniformRowHeights(true);
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         rows->header()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -180,9 +182,21 @@ public:
             scope->hide();
             rows->setAccessibleName("Whole parked tab containing the selected pane");
             selectedPane = target.pane();
+        } else if (returning) {
+            query->setText(returning->query);
+            scope->setCurrentIndex(returning->scope);
+            needs->setChecked(returning->needsQuestions);
+            needs->setEnabled(returning->needsQuestions);
         }
         connect(scope, &QComboBox::currentIndexChanged, this, &Shelf::filter);
-        connect(query, &QLineEdit::textChanged, this, &Shelf::filter);
+        connect(query, &QLineEdit::textChanged, this, [this] {
+            blurredRange.reset();
+            filter();
+        });
+        connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+            if (!restoring) returnTop = {};
+            revealedFrom.reset();
+        });
         connect(rows, &QTreeWidget::currentItemChanged, this, &Shelf::changed);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Shelf::changed);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
@@ -192,9 +206,17 @@ public:
         if (editable) {
             restore->installEventFilter(this);
             review->installEventFilter(this);
-            choice.bind(restore, guide, [this, recover = std::move(recover)] {
+            activation.bind(restore, [this, guide, recover = std::move(recover)] {
+                if (!available(selected())) return;
+                auto top = revealedFrom ? *revealedFrom : TreePlace::capture(rows);
+                if (!choice.review(guide)) {
+                    revealedFrom = std::move(top);
+                    return;
+                }
                 const auto pane = destination();
-                if (auto tab = choose(); !tab.isEmpty()) recover(tab, pane);
+                ShelfReading reading{{}, query->text(), blurredRange ? *blurredRange : SearchFilter::QueryRange::capture(query),
+                                     std::move(top), scope->currentIndex(), needs->isChecked()};
+                if (auto tab = choose(); !tab.isEmpty()) recover(tab, pane, std::move(reading));
             });
             choice.bind(review, guide, [this, end = std::move(end)] {
                 if (auto tab = choose(); !tab.isEmpty()) end(tab);
@@ -202,10 +224,17 @@ public:
             connect(query, &QLineEdit::textChanged, guide, &QLabel::clear);
             connect(scope, &QComboBox::currentIndexChanged, guide, &QLabel::clear);
         }
-        filter();
+        applyFilter(!returning);
         if (selectedPane.isEmpty()) query->setFocus();
         else cancel->setFocus();
         open();
+        if (returning) {
+            returning->range.restore(query);
+            guide->setText("Previous filter · Choose a parked tab to review it.");
+            this->layout()->activate();
+            returnTop = returning->top;
+            restoreTop();
+        }
         checkHolds();
         // Limit concurrent process observations, even for a large split tree.
         next();
@@ -215,6 +244,10 @@ public:
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (object == query) {
+            if (event->type() == QEvent::FocusOut) blurredRange = SearchFilter::QueryRange::capture(query);
+            if (event->type() == QEvent::FocusIn) blurredRange.reset();
+        }
         if (activation.filter(object, event, qobject_cast<QPushButton *>(object))) return true;
         if (object == query && !activation.composing() && event->type() == QEvent::KeyPress) {
             const auto *key = static_cast<QKeyEvent *>(event);
@@ -242,6 +275,8 @@ private:
 
     void changed()
     {
+        returnTop = {};
+        revealedFrom.reset();
         activation.cancel();
         describe();
     }
@@ -323,7 +358,12 @@ private:
             }
             if (previousDue != due) showDueCount();
             if (refilter) filterEvidence();
-            if (redraw && (!refilter || selected())) changed();
+            // Verifying the hold changes action eligibility, not the user's
+            // choice or position while the program filter is still loading.
+            if (redraw && (!refilter || selected())) {
+                activation.cancel();
+                describe();
+            }
             if (watching)
                 watcher.arm(owner["keeper"].toString(), revision, unavailable.size(), [this](bool changed) {
                     if (!isVisible()) return;
@@ -358,6 +398,7 @@ private:
             auto *row = new Parked(rows);
             ++checking;
             row->tab = tab;
+            row->setData(0, Qt::UserRole, holdAddress(hold["operation"].toString(), id));
             row->here = owner == space;
             hasLocal |= row->here;
             row->path = local + " / " + name + " / " + id;
@@ -532,6 +573,7 @@ private:
                 applyFilter(false);
             else if (!checking && !selected())
                 describe();
+            if (!checking) restoreTop();
         }
         next();
     }
@@ -568,6 +610,7 @@ private:
     // destination or restore a hidden selection when the filter clears.
     void filterEvidence()
     {
+        revealedFrom.reset();
         activation.cancel();
         applyFilter(false);
         if (!selected()) rows->setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
@@ -581,12 +624,24 @@ private:
 
     void filter()
     {
+        returnTop = {};
+        revealedFrom.reset();
         activation.cancel();
         applyFilter(true);
     }
 
+    // Program matches can appear above the anchor or supply the anchor
+    // itself. A newer scroll, selection or edit always takes precedence.
+    void restoreTop()
+    {
+        if (!returnTop.key.isValid()) return;
+        const QScopedValueRollback guard(restoring, true);
+        returnTop.restore(rows);
+    }
+
     void applyFilter(bool selectFirst)
     {
+        const QScopedValueRollback guard(restoring, true);
         const QSignalBlocker block(rows);
         const auto text = query->text().trimmed();
         const bool exact = destinationId(text);
@@ -623,6 +678,7 @@ private:
                 ++choices;
         }
         rows->publishOrder();
+        if (needs->isChecked() && sampled) restoreTop();
         // Program observations and deadlines only admit new matches. Do not
         // arm a late row or disturb the reader's existing preview.
         if (!selectFirst && selected()) return;
@@ -739,6 +795,10 @@ private:
     QLabel *diagram = new QLabel;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QPushButton *review = new QPushButton("Review End now…"), *restore = new QPushButton("Recover");
+    TreePlace returnTop;
+    bool restoring = false;
+    std::optional<TreePlace> revealedFrom;
+    std::optional<SearchFilter::QueryRange> blurredRange;
     ListActivation activation{this, rows, restore};
     VisibleChoice choice{rows, activation};
     QQueue<Lookup> pending;
@@ -813,7 +873,7 @@ void ShelfClock::update()
 
 void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,
                const WindowNames &localNames, const LinkedPreview &linked, const PreviewMap &map,
-               std::function<void(QJsonObject, QString)> recover, std::function<void(QJsonObject)> end)
+               const std::optional<ShelfReading> &returning, RecoverHold recover, std::function<void(QJsonObject)> end)
 {
-    new Shelf(parent, layout, space, access, target, localNames, linked, map, std::move(recover), std::move(end));
+    new Shelf(parent, layout, space, access, target, localNames, linked, map, returning, std::move(recover), std::move(end));
 }
