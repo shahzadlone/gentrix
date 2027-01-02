@@ -135,6 +135,7 @@ private:
         {
             auto result = QAccessibleWidget::state();
             result.readOnly = dividerFixed(seam->splitter());
+            result.pressed = seam->dragging;
             return result;
         }
         QVariant currentValue() const override { return seam->position(); }
@@ -200,6 +201,12 @@ private:
     }
     void center() { place(extent() / 2); }
 public:
+    static Seam *captured(const QWidget *owner)
+    {
+        // FocusOut ends the gesture. Never take another window's capture.
+        auto *seam = dynamic_cast<Seam *>(QApplication::focusWidget());
+        return seam && seam->dragging && seam->page == owner ? seam : nullptr;
+    }
     void step(int percent) { place(position() + qRound(extent() * percent / 100.0)); }
     void protect(bool fixed)
     {
@@ -216,13 +223,11 @@ public:
         QAccessibleStateChangeEvent change(this, fields);
         QAccessible::updateAccessibility(&change);
     }
-private:
     void cancel()
     {
         if (!dragging)
             return;
-        dragging = false;
-        page->removeEventFilter(this);
+        setDragging(false);
         // A constrained pair's visible sizes are not its preferred weights.
         // Restoring only the old pixel boundary would silently commit them.
         if (!original.isEmpty()) {
@@ -230,6 +235,18 @@ private:
             // restoreState doesn't notify the tab and space maps.
             emit splitter()->splitterMoved(position(), 1);
         }
+    }
+private:
+    void setDragging(bool active)
+    {
+        dragging = active;
+        if (active) page->installEventFilter(this);
+        else page->removeEventFilter(this);
+        update();
+        QAccessible::State fields;
+        fields.pressed = true;
+        QAccessibleStateChangeEvent change(this, fields);
+        QAccessible::updateAccessibility(&change);
     }
     bool eventFilter(QObject *, QEvent *event) override
     {
@@ -264,11 +281,10 @@ private:
         if (event->button() != Qt::LeftButton)
             return;
         setFocus(Qt::MouseFocusReason);
-        if (dividerFixed(splitter())) return;
+        if (!hasFocus() || dividerFixed(splitter())) return;
         start = position();
         origin = coordinate(event->globalPosition().toPoint());
-        dragging = true;
-        page->installEventFilter(this);
+        setDragging(true);
     }
     void mouseMoveEvent(QMouseEvent *event) override
     {
@@ -283,8 +299,7 @@ private:
             cancel();
             return;
         }
-        dragging = false;
-        page->removeEventFilter(this);
+        setDragging(false);
         original.clear();
         committed(splitter());
     }
@@ -322,6 +337,12 @@ private:
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
+        if (dragging) {
+            painter.fillRect(rect(), palette().highlight());
+            painter.fillRect(horizontal() ? rect().adjusted(3, 0, -3, 0) : rect().adjusted(0, 3, 0, -3),
+                             palette().highlightedText());
+            return;
+        }
         const auto role = hasFocus() ? QPalette::BrightText : underMouse() ? QPalette::Link : QPalette::Mid;
         // Join the panels visually without reducing the drag or focus target.
         if (flush) painter.fillRect(rect(), palette().base());
@@ -407,6 +428,16 @@ void setDividerFixed(QSplitter *split, bool fixed)
     split->setProperty("fixedShare", fixed);
     for (int i = 0; i < split->count(); ++i)
         static_cast<Seam *>(split->handle(i))->protect(fixed);
+}
+
+bool dividerCaptured(const QWidget *page)
+{
+    return Seam::captured(page) != nullptr;
+}
+
+void cancelDividerDrag(const QWidget *page)
+{
+    if (auto *seam = Seam::captured(page)) seam->cancel();
 }
 
 void moveDivider(QSplitter *branch, int percent)

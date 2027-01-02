@@ -10,6 +10,8 @@ QSplitter *makeDivider(Qt::Orientation axis, QWidget *page, std::function<void(Q
 bool dividerFixed(const QSplitter *split);
 void setDividerFixed(QSplitter *split, bool fixed);
 void moveDivider(QSplitter *branch, int percent);
+bool dividerCaptured(const QWidget *page);
+void cancelDividerDrag(const QWidget *page);
 class QDialog;
 struct SplitPlan {
     QString anchor, side;

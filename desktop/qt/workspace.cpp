@@ -733,6 +733,7 @@ public:
 
     void releasePane(const QString &pane, QWidget *waiting)
     {
+        if (!departed) cancelDividerDrag(this);
         rebuilding = departed = true;
         forgetPane(pane);
         auto *link = links.take(pane);
@@ -821,6 +822,7 @@ public:
 
     void rememberSizes()
     {
+        cancelDividerDrag(this);
         if (!savedSizes.isEmpty())
             return;
         fullSize = canvas->size();
@@ -1086,9 +1088,13 @@ public:
         const auto &plan = arrival.split;
         detailed = detailedMaps;
         if (cue && tab["revision"] != revision) cue->settle();
-        if (tab["revision"] != revision)
+        if (tab["revision"] != revision) {
+            // Roll back before reading weights, even when Qt will reuse
+            // the splitter and the physical boundary hasn't changed.
+            cancelDividerDrag(this);
             for (auto *link : std::as_const(links))
                 if (link->grip) placeGrip(link->grip, &gripHost);
+        }
         const auto old = tree["splits"].toArray();
         const auto branches = tab["splits"].toArray();
         const auto root = tab["root"].toObject();
@@ -3971,11 +3977,11 @@ private:
 
     bool interacting(bool membershipOnly = false) const
     {
-        // The strip and rail need live destinations before release. On a
-        // cold desk a first arrival must also revoke held launcher actions.
+        // Keep drop destinations current and revoke a divider capture or
+        // held launcher before release if its layout was superseded.
         const auto held = QApplication::mouseButtons();
         const bool passive = membershipOnly && held == Qt::LeftButton &&
-                             (strip.pointing() || list->pointing() || snapshot.contains("interrupted"));
+                             (strip.pointing() || list->pointing() || dividerCaptured(active()) || snapshot.contains("interrupted"));
         return fence.composing || QApplication::activeModalWidget() || QApplication::activePopupWidget() ||
                (held && !passive);
     }

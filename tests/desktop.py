@@ -2352,6 +2352,25 @@ os.write(1, b'\x1b]2;done\x07complete')
             self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
             self.assertEqual((self.root / 'window-path').read_text().strip(), str(root))
 
+    def test_topology_change_cancels_divider_capture_before_carrying_over_weights(self):
+        left = self.cli('open', '--', '/bin/cat')
+        right = self.cli('split', left, 'right', '1', '--', '/bin/cat')
+        before = self.status(left)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--divider-replacement', left, right],
+               env=env, cwd=self.root, timeout=25, check=True)
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(tab['revision'], '4')
+        self.assertEqual(self.cli('capture', left), 'same-job')
+        self.assertEqual(self.cli('capture', right), '')
+        after = self.status(left)
+        for field in ('target', 'pid', 'size'):
+            self.assertEqual(after[field], before[field])
+        self.assertEqual(after['grants']['size'], before['grants']['size'])
+        self.assertEqual(after['grants']['writer']['generation'], '1')
+
     def test_requested_split_shares_are_private_and_follow_the_incoming_side(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

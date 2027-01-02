@@ -16460,6 +16460,67 @@ private slots:
         QVERIFY(origin->toPlainText().contains("local"));
     }
 
+    void replaceCapturedDivider()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1560, 948);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *root = desk->findChild<QWidget *>(panes[1]);
+        auto *input = root->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(input->testAttribute(Qt::WA_InputMethodEnabled));
+        const auto pair = [root] { return qobject_cast<QSplitter *>(root->parentWidget()); };
+        auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        const auto program = QCoreApplication::applicationDirPath() + "/gentrix";
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto percent = [&] {
+            const auto sizes = pair()->sizes();
+            return qRound(100.0 * sizes[0] / (sizes[0] + sizes[1]));
+        };
+        pair()->setSizes({580, 420});
+        for (bool rotate : {false, true}) {
+            QPointer<QSplitterHandle> pressed = pair()->handle(1);
+            QCOMPARE(pair()->orientation(), Qt::Horizontal);
+            QCOMPARE(percent(), 58);
+            pressed->setFocus();
+            const auto idle = pressed->grab().toImage();
+            QTest::mousePress(pressed, Qt::LeftButton);
+            QVERIFY(QAccessible::queryAccessibleInterface(pressed)->state().pressed);
+            QVERIFY(idle != pressed->grab().toImage());
+            if (!capture.isEmpty() && !rotate)
+                QVERIFY(desk->grab().save(capture + ".divider-capture.png", "PNG"));
+            QTest::mouseMove(pressed, pressed->rect().center() - QPoint(126, 0));
+            QVERIFY(percent() < 54);
+            QProcess cli;
+            cli.start(program, rotate ? QStringList{"arrange", tabId(tab), "3", "rotate"}
+                                      : QStringList{"split", panes[2], "below", "2", "--", "/bin/cat"});
+            QVERIFY(cli.waitForFinished(3000) && !cli.exitCode());
+            if (rotate) {
+                QTRY_VERIFY(pressed.isNull() && pair()->orientation() == Qt::Vertical);
+            } else {
+                QTRY_VERIFY(qobject_cast<QSplitter *>(pair()->widget(1)));
+                QCOMPARE(pressed.data(), pair()->handle(1));
+            }
+            auto *replacement = pair()->handle(1);
+            QVERIFY(!QAccessible::queryAccessibleInterface(replacement)->state().pressed);
+            QCOMPARE(percent(), 58);
+            const auto baseline = pair()->sizes();
+            const auto point = replacement->rect().center() + (rotate ? QPoint(0, 95) : QPoint(95, 0));
+            QTest::mouseMove(replacement, point);
+            QTest::mouseRelease(replacement, Qt::LeftButton, {}, point);
+            QCOMPARE(pair()->sizes(), baseline);
+        }
+        auto *fresh = pair()->handle(1);
+        QTest::mousePress(fresh, Qt::LeftButton);
+        QTest::mouseMove(fresh, fresh->rect().center() + QPoint(0, 46));
+        QTest::mouseRelease(fresh, Qt::LeftButton);
+        QVERIFY(percent() > 60 && !QAccessible::queryAccessibleInterface(fresh)->state().pressed);
+        input->setFocus();
+        QTest::keyClicks(input, "same-job");
+        QTRY_COMPARE(input->document()->firstBlock().text(), "same-job");
+    }
+
     void splitShares()
     {
         auto desk = makeDesk({}, false);
@@ -46620,6 +46681,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 3 && test.panes.first() == "--split-window")
         return QTest::qExec(&test, QStringList{app.applicationName(), "splitWindow"});
+    if (test.panes.size() == 3 && test.panes.first() == "--divider-replacement")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "replaceCapturedDivider"});
     if (test.panes.size() == 2 && test.panes.first() == "--split-shares")
         return QTest::qExec(&test, QStringList{app.applicationName(), "splitShares"});
     if (test.panes.size() == 2 && test.panes.first() == "--lists")
