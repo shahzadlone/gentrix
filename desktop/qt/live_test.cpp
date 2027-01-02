@@ -19,6 +19,7 @@
 #include "tab_button.h"
 #include "terminal.h"
 #include "temporary.h"
+#include "watch.h"
 
 #include <QAccessible>
 #include <QAbstractItemModelTester>
@@ -25477,6 +25478,60 @@ private slots:
         QTRY_VERIFY(!wait && !client());
     }
 
+    void watchAddresses()
+    {
+        QWidget host;
+        const auto origin = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto target = origin["target"].toObject();
+        const auto pane = target["pane"].toString(), run = target["run"].toString();
+        watchActivity(&host, target["instance"].toObject(), panes[1]);
+        auto *watch = host.findChild<QDialog *>("activityWatch");
+        QVERIFY(watch && QTest::qWaitForWindowActive(watch));
+        auto *rows = watch->findChild<QTreeWidget *>("watchRows");
+        auto *query = watch->findChild<QLineEdit *>("watchQuery");
+        auto *details = watch->findChild<QPlainTextEdit *>("watchDetails");
+        const auto total = panes[7].section(':', 1).toInt() - panes[1].section(':', 1).toInt();
+        QTRY_COMPARE(rows->topLevelItemCount(), total);
+        const auto matches = [query, rows](const QString &term) {
+            query->setText(term);
+            QStringList visible;
+            for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+                auto *item = rows->topLevelItem(i);
+                if (!item->isHidden()) visible << item->text(1);
+            }
+            return visible;
+        };
+        query->setFocus();
+        const QStringList opened{"Program opened"};
+        QCOMPARE(matches("task:" + origin["task"].toString()), opened);
+        QCOMPARE(matches("pane:" + panes[3]), opened);
+        QCOMPARE(matches("tab:" + origin["tab"].toString()), (QStringList{"Program opened", "Pane transferred"}));
+        const auto dest = matches("tab:" + panes[5]);
+        QCOMPARE(dest.count("Pane transferred"), 1);
+        QVERIFY(dest.contains("Pane removed") && !dest.contains("Program opened"));
+        QCOMPARE(matches("space:" + panes[6]), QStringList{"Tab moved"});
+        QVERIFY(matches("space:" + origin["space"].toString()).contains("Tab moved"));
+        QVERIFY(matches("pane:" + panes[4]).isEmpty());
+        QVERIFY(matches("task:" + pane).isEmpty());
+        QVERIFY(matches("tab:" + run).isEmpty());
+        const auto process = matches("run:" + run);
+        QVERIFY(process.contains("Program opened") && process.contains("Program observation"));
+        QCOMPARE(process.size(), process.count("Program observation") + 1);
+        const auto all = matches(pane);
+        QCOMPARE(all.size(), total - 1);
+        QCOMPARE(all.count("Pane transferred"), 2);
+        QVERIFY(all.contains("Stop job") && all.contains("Pane removed") && !all.contains("Tab moved"));
+        QCOMPARE(matches("PANE:" + pane.left(20).toUpper()), all);
+        QTest::keyClick(query, Qt::Key_Down);
+        QTRY_VERIFY(rows->hasFocus() && rows->currentItem());
+        QVERIFY(details->toPlainText().contains(pane));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(watch->grab().save(capture + ".watch-pane.png", "PNG"));
+        watch->findChild<QPushButton *>("watchCopy")->click();
+        QCOMPARE(QApplication::clipboard()->text(), panes[7]);
+        watch->close();
+    }
+
     void watchActivityEvents()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -25596,6 +25651,12 @@ private slots:
         QVERIFY(address->isReadOnly() && check->isVisible());
         const auto exact = "hold:" + due->text(3) + "/tab:" + due->text(2);
         QCOMPARE(address->text(), exact);
+        query->setText(exact);
+        QCOMPARE(counts->text(), "2 of 3 loaded");
+        query->setText("hold:" + due->text(3));
+        QCOMPARE(counts->text(), "2 of 3 loaded");
+        query->clear();
+        QCOMPARE(events->currentItem(), due);
         watch->activateWindow();
         QTRY_COMPARE(QApplication::activeWindow(), watch);
         check->setFocus();
@@ -39813,6 +39874,8 @@ int main(int argc, char **argv)
     if ((test.panes.size() == 4 && test.panes.first() == "--activity-wait") ||
         (test.panes.size() == 5 && test.panes.first() == "--activity-retire"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "activityWait"});
+    if (test.panes.size() == 8 && test.panes.first() == "--watch-addresses")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "watchAddresses"});
     if (test.panes.size() == 2 && test.panes.first() == "--watch-activity")
         return QTest::qExec(&test, QStringList{app.applicationName(), "watchActivityEvents"});
     if ((test.panes.size() == 4 || test.panes.size() == 3) && test.panes.first() == "--linked-activity")

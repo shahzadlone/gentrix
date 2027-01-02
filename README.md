@@ -405,6 +405,8 @@ Select a row for its target, limits and undo boundary. Press **F1** in the list 
 
 Filter the loaded events by sequence, event name, tab, operation or review. Down enters the results, Up from the first returns to the filter, and Escape clears it. Filtering doesn't pause the subscription or change its cursor. Hidden events still count toward the 256-event limit. As older rows leave, Watch keeps the same reading position while that event remains available. New matches don't select themselves.
 
+Paste a full ID or use `task:`, `pane:`, `run:`, `tab:` or `space:` with an ID prefix. Watch matches only identifiers recorded in each event, not today’s layout. For example, `task:` finds the opening record, while `pane:` also finds a split anchored there, transfers, stops and removal. A tab filter matches the reporting tab, so each side of a transfer has its own row. A space move names both spaces. Paste `hold:OPERATION` or `hold:OPERATION/tab:TAB` to match a particular Park and its reminders.
+
 **Copy watch request** copies a `gentrix observe` request for the next nonempty page across **all tabs**, even when the list is filtered. It starts after the displayed sequence, not the selected row. If a new page arrives during the press, nothing is copied. Pause first to hold the starting point steady. After a gap you can still copy the old cursor as evidence, but you need a new snapshot to copy a working continuation.
 
 For scripts append `--explain` to `gentrix events --after CURSOR [--wait MS]` to receive the same explanations keyed by sequence. Add `--instance BOOT KEEPER` to pin the original desk. Neither observations nor copied commands carry input grants.

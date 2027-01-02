@@ -22,6 +22,7 @@
 #include <QPushButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <optional>
 #include <utility>
 
 namespace {
@@ -60,8 +61,12 @@ public:
         box->addLayout(stream);
         auto *search = new QHBoxLayout;
         query->setObjectName("watchQuery");
-        query->setPlaceholderText("Filter loaded events by name, sequence, tab, operation or review");
+        query->setPlaceholderText("Filter loaded events by name, sequence, address, operation or review");
         query->setAccessibleName(query->placeholderText());
+        const auto help = "Use task:, pane:, run:, tab: or space: and an ID prefix, or paste a hold address. "
+                          "Only IDs recorded in each event match. Tab means the reporting tab, not the current location.";
+        query->setAccessibleDescription(help);
+        query->setToolTip(help);
         query->setClearButtonEnabled(true);
         query->installEventFilter(this);
         search->addWidget(query, 1);
@@ -228,9 +233,37 @@ private:
         counts->setText(QString("%1 of %2 loaded").arg(shown).arg(rows->topLevelItemCount()));
     }
 
+    // Read the historical participants, never today's placement or free text
+    // from the explanation. A transfer emits a separate row in each tab.
+    bool mentions(const QTreeWidgetItem *item, const DestinationAddress &id) const
+    {
+        const auto event = item->data(0, Record).toJsonObject();
+        if (id.matchesId(QLatin1String("tab"), event["tab"].toString())) return true;
+        if (id.field.isEmpty() && !item->text(3).compare(id.value, Qt::CaseInsensitive)) return true;
+        const auto activity = event["activity"].toObject();
+        const auto facts = activity.constBegin().value().toObject();
+        if (id.matches(facts)) return true;
+        if (activity.contains("opened")) {
+            if (id.matches(facts["program"].toObject())) return true;
+            const auto split = facts["split"].toArray();
+            return !split.isEmpty() && id.matchesId(QLatin1String("pane"), split.first().toString());
+        }
+        if (activity.contains("moved"))
+            return id.matchesId(QLatin1String("space"), facts["source"].toString()) ||
+                   id.matchesId(QLatin1String("space"), facts["destination"].toString());
+        return id.matchesId(QLatin1String("pane"), facts["pane"].toString()) ||
+               id.matchesId(QLatin1String("pane"), facts["stop"].toObject()["pane"].toString());
+    }
+
     bool matches(const QTreeWidgetItem *item) const
     {
         if (term.isEmpty()) return true;
+        if (participant) return mentions(item, *participant);
+        if (term.startsWith("hold:", Qt::CaseInsensitive)) {
+            const auto hold = item->data(0, Hold).toString();
+            return !hold.isEmpty() && (QStringView(term).sliced(5).compare(hold, Qt::CaseInsensitive) == 0 ||
+                   !term.compare(holdAddress(hold, item->text(2)), Qt::CaseInsensitive));
+        }
         for (int i = 0; i < rows->columnCount(); ++i)
             if (item->text(i).contains(term, Qt::CaseInsensitive)) return true;
         return false;
@@ -241,6 +274,7 @@ private:
         activation.cancel();
         dismissOffer();
         term = query->text().trimmed();
+        participant = DestinationAddress::parse(term);
         const auto place = TreePlace::capture(rows);
         if (auto *item = rows->currentItem(); item && !matches(item))
             rows->setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
@@ -502,6 +536,7 @@ private:
     static constexpr int limit = 256;
     int shown = 0;
     QString term;
+    std::optional<DestinationAddress> participant;
     QLineEdit *query = new LocalField;
     QLabel *counts = new QLabel;
     const QJsonObject instance;

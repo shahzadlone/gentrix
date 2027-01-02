@@ -3853,6 +3853,36 @@ with open('gate') as f:
         self.assertEqual(ui.returncode, 0, tail)
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_watch_addresses_match_only_recorded_participants_after_transfer_stop_and_removal(self):
+        from layout import Layout, transfer_args
+        anchor = self.cli('open', '--', '/bin/cat')
+        space = self.cli('space-new', 'Elsewhere')
+        peer = self.cli('open', '--', '/bin/cat')
+        before = json.loads(self.cli('events'))
+        layout = before['snapshot']['layout']
+        src, dest = layout['tabs']
+        pane = self.cli('split', anchor, 'right', '1', '--', '/bin/cat')
+        original = json.loads(self.cli('address', pane))
+        move = json.loads(self.cli('move-pane-review', src['id'], '2', pane, 'beside', dest['id'], '1', peer, 'left'))
+        self.cli(*transfer_args(move['request']))
+        self.cli('resize', pane, '111', '35')
+        current = json.loads(self.cli('tabs'))['layout']
+        self.cli('move', dest['id'], '2', layout['space'], space, current['revision'])
+        for command, confirm in [('stop', 'stop'), ('close-pane', 'close')]:
+            tab = next(t for t in Layout.tabs(self) if t['id'] == dest['id'])
+            fd, proc, _ = Layout.review(self, tab, pane, command=command)
+            os.write(fd, f'{confirm} {pane}\n'.encode())
+            self.assertEqual(proc.wait(timeout=4), 0)
+            self.cli('wait', pane, '3')
+        facts = json.loads(self.cli('events', '--after', before['resume']))
+        untouched = self.cli('journal'), self.cli('events'), self.cli('list')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--watch-addresses', before['resume'], json.dumps(original),
+                anchor, peer, dest['id'], space, facts['resume']], cwd=self.root, env=env, timeout=15, check=True)
+        self.assertEqual((self.cli('journal'), self.cli('events'), self.cli('list')), untouched)
+
     def test_activity_watch_explains_without_control_and_stops_on_a_lost_interval(self):
         from events import Events
         shell = self.cli('open', '--', '/bin/sh', '-i')
