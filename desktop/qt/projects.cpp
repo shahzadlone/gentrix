@@ -16,6 +16,7 @@
 #include "project_diff.h"
 #include "project_files.h"
 #include <QCheckBox>
+#include <QComboBox>
 #include "project_staged.h"
 #include "rail_width.h"
 
@@ -143,16 +144,12 @@ public:
             query->selectAll();
         });
         find->setAutoRepeat(false);
-        connect(query, &QLineEdit::textChanged, this, [this] {
-            changed();
-            hint->clear();
-            filter();
-        });
+        connect(query, &QLineEdit::textChanged, this, &RootPicker::refilter);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &RootPicker::changed);
         connect(rows, &QTreeWidget::currentItemChanged, this, &RootPicker::changed);
     }
 
-    void addRows(QVBoxLayout *box, const QString &prompt, int stretch = 1)
+    QHBoxLayout *addRows(QVBoxLayout *box, const QString &prompt, int stretch = 1)
     {
         query->setAccessibleName(prompt);
         query->setPlaceholderText(prompt + " · Ctrl+F");
@@ -162,6 +159,14 @@ public:
         box->addLayout(bar);
         box->addWidget(rows, stretch);
         box->addWidget(hint);
+        return bar;
+    }
+
+    void refilter()
+    {
+        changed();
+        hint->clear();
+        filter();
     }
 
     void loaded()
@@ -171,17 +176,25 @@ public:
         filter();
     }
 
+    virtual bool included(const QTreeWidgetItem *) const { return true; }
+
+    bool matchesText(const QTreeWidgetItem *item, const QString &term) const
+    {
+        if (term.isEmpty()) return true;
+        // Search only the displayed columns, not review pins, ignored
+        // workspace data, private lock reasons or verification results.
+        for (int col = 0; col < rows->columnCount(); ++col)
+            if (item->text(col).contains(term, Qt::CaseInsensitive)) return true;
+        return false;
+    }
+
     void filter()
     {
         const auto term = query->text();
         int shown = 0;
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *item = static_cast<RootRow *>(rows->topLevelItem(i));
-            bool match = term.isEmpty();
-            // Search only the displayed columns, not review pins, ignored
-            // workspace data, private lock reasons or verification results.
-            for (int col = 0; col < rows->columnCount() && !match; ++col)
-                match = item->text(col).contains(term, Qt::CaseInsensitive);
+            const bool match = included(item) && matchesText(item, term);
             if (!match && rows->currentItem() == item) rows->setCurrentItem(nullptr);
             item->number = match ? ++shown : 0;
             item->setHidden(!match);
@@ -389,7 +402,14 @@ public:
         rows->setObjectName("workspaceRows");
         rows->setAccessibleName("Workspace folders in source order");
         rows->setHeaderLabels({"Row", "Workspace name", "State", "Original path", "Resolved folder"});
-        addRows(box, "Filter workspace folders by name, state or path");
+        states->setObjectName("workspaceStates");
+        states->setAccessibleName("Workspace row state");
+        states->setToolTip("Counts are source rows in the full preview, before text filtering. Saved rows can refer to the same project.");
+        states->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+        addRows(box, "Filter workspace folders by name, state or path")->insertWidget(1, states);
+        setTabOrder(query, states);
+        setTabOrder(states, rows);
+        connect(states, &QComboBox::currentIndexChanged, this, &RootPicker::refilter);
         box->addWidget(detail);
         replacement->setObjectName("workspaceLocate");
         replacement->setAccessibleName("Replacement for this missing folder");
@@ -447,15 +467,25 @@ public:
                 if (data["other"].toInt()) ignored << QString("%1 other").arg(data["other"].toInt());
                 summary->setText("Relative to: " + visibleMessage(data["base"].toString()) +
                     (ignored.isEmpty() ? QString() : "\nIgnored fields: " + ignored.join(", ")));
+                QHash<QString, int> totals;
                 for (const auto &v : data["folders"].toArray()) {
                     const auto row = v.toObject();
                     auto state = row["state"].toString();
+                    ++totals[state];
                     if (state == "unsupported") state += " · " + skippedReason(row);
                     if (row["external"].toBool()) state += " · external";
                     auto *item = new RootRow(rows, {QString::number(row["row"].toInt()), visibleMessage(row["alias"].toString()),
                         state, visibleMessage(row["path"].toString()), visibleMessage(row["root"].toString())});
                     item->setData(0, Qt::UserRole, row);
                 }
+                for (const QString state : {"new", "missing", "conflict", "unavailable", "duplicate", "unsupported", "saved"}) {
+                    const int n = totals.value(state);
+                    if (!n) continue;
+                    auto label = state;
+                    label[0] = label.at(0).toUpper();
+                    states->addItem(label + " · " + QString::number(n), state);
+                }
+                states->setEnabled(states->count() > 1);
                 loaded();
                 status->setText(rows->topLevelItemCount() ? "Select a folder. A workspace name is not the saved project name." : "No folders listed.");
                 if (rows->topLevelItemCount() && QApplication::activeModalWidget() == this && (file->hasFocus() || load->hasFocus()))
@@ -468,7 +498,8 @@ public:
             auto *first = rows->topLevelItem(selected()["duplicate"].toInt() - 1);
             if (!first) return;
             const bool reveal = first->isHidden();
-            if (reveal) query->clear();
+            if (!included(first)) states->setCurrentIndex(0);
+            if (!matchesText(first, query->text())) query->clear();
             rows->setCurrentItem(first, 0);
             rows->scrollToItem(first, QAbstractItemView::PositionAtCenter);
             if (reveal && QAccessible::isActive()) {
@@ -526,11 +557,19 @@ private:
         return RootPicker::eventFilter(object, event);
     }
 
+    bool included(const QTreeWidgetItem *item) const override
+    {
+        return states->currentIndex() <= 0 || item->data(0, Qt::UserRole).toJsonObject()["state"] == states->currentData().toString();
+    }
+
     void reset()
     {
         changed();
         delete std::exchange(pending, nullptr);
         rows->clear();
+        states->clear();
+        states->addItem("All states");
+        states->setEnabled(false);
         query->resetQuery();
         query->setEnabled(false);
         count->clear();
@@ -590,6 +629,7 @@ private:
 
     const QStringList guard;
     QLineEdit *file = new QLineEdit, *replacement = new QLineEdit;
+    QComboBox *states = new QComboBox;
     QLabel *summary = note({}), *detail = note({}), *status = note({});
     QPushButton *load = button("workspacePreview", "Preview file");
     QPushButton *original = button("workspaceOriginal", "");

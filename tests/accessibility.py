@@ -1280,7 +1280,12 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
         def count(n):
             return prop(read_node(bus, query).obj, 'Accessible', 'Description').startswith(f'{n} of 4')
         wait_for(lambda: count(4), 'both roots, alias and skipped folder loaded')
-        type_keys(screen, ['Control_L+f', *'linux'])
+        type_keys(screen, ['Control_L+f', 'Tab', 'Down'])
+        wait_for(lambda: count(2), 'only new folders, without their duplicate or skipped entry')
+        type_keys(screen, ['Control_L+f', *'twin'])
+        fresh = focused_cell(screen, bus, events, 'Down', '1')
+        assert prop(fresh.obj, 'Accessible', 'Description').startswith('Result 1 of 2 · Workspace name: Twin · State: new')
+        type_keys(screen, ['Up', 'Tab', 'Home', 'Control_L+f', *'linux'])
         wait_for(lambda: count(1), 'filter by skipped folder reason')
         skipped = focused_cell(screen, bus, events, 'Down', '4')
         reason = prop(skipped.obj, 'Accessible', 'Description')

@@ -33179,6 +33179,8 @@ private slots:
             auto *choose = picker->findChild<QPushButton *>("workspaceReview");
             auto *locate = picker->findChild<QLineEdit *>("workspaceLocate");
             auto *state = picker->findChild<QLabel *>("workspaceStatus");
+            auto *states = picker->findChild<QComboBox *>("workspaceStates");
+            QVERIFY(!states->isEnabled() && states->currentIndex() == 0);
             QVERIFY(!save->isEnabled() && !choose->isEnabled() && !rows->topLevelItemCount());
             if (pass == 0) file->setText(panes[2]);
             QCOMPARE(file->text(), panes[2]);
@@ -33202,6 +33204,13 @@ private slots:
                 filter->clear();
                 QTest::mouseRelease(choose, Qt::LeftButton);
                 QVERIFY(choose->isEnabled() && modal() == picker);
+                QTest::keyPress(choose, Qt::Key_Space);
+                states->setCurrentIndex(states->findData("new"));
+                QCOMPARE(count->text(), "2 of 6");
+                QVERIFY(rows->topLevelItem(0)->isHidden() && !rows->topLevelItem(5)->isHidden());
+                states->setCurrentIndex(0);
+                QTest::keyRelease(choose, Qt::Key_Space);
+                QVERIFY(choose->isEnabled() && !holdClient(qApp, "project-import"));
                 filter->setText("not-for-preview");
                 QCOMPARE(count->text(), "0 of 6");
                 filter->setText("URI entry");
@@ -33237,10 +33246,20 @@ private slots:
                 QTest::keyRelease(rows, Qt::Key_Return);
                 QVERIFY(!holdClient(qApp, "project-import"));
                 QTest::keyClick(rows, Qt::Key_Down);
+                states->setCurrentIndex(states->findData("duplicate"));
+                QCOMPARE(count->text(), "1 of 6");
                 original->click();
+                QCOMPARE(states->currentIndex(), 0);
+                QCOMPARE(count->text(), "2 of 6");
                 QCOMPARE(filter->text(), "local");
                 QCOMPARE(rows->currentItem(), rows->topLevelItem(1));
                 QVERIFY(choose->isEnabled() && !holdClient(qApp, "project-import"));
+                choose->click();
+                QVERIFY(holdClient(qApp, "project-import"));
+                states->setCurrentIndex(states->findData("new"));
+                states->setCurrentIndex(0);
+                QTRY_VERIFY(state->text().contains("interrupted"));
+                QVERIFY(!save->isEnabled() && choose->isEnabled());
                 choose->click();
                 QVERIFY(holdClient(qApp, "project-import"));
                 QTest::keyClick(rows, Qt::Key_Down);
@@ -33300,6 +33319,23 @@ private slots:
             } else {
                 rows->setCurrentItem(rows->topLevelItem(5));
                 QVERIFY(!choose->isEnabled() && state->text().contains("Already saved"));
+                QCOMPARE(states->itemText(states->findData("saved")), "Saved · 2");
+                states->setFocus();
+                QTest::keyClick(states, Qt::Key_Down);
+                QCOMPARE(states->currentText(), "New · 1");
+                QVERIFY(rows->selectedItems().isEmpty() && !choose->isEnabled());
+                auto *filter = picker->findChild<QLineEdit *>("rootFilter");
+                filter->setText("saved");
+                auto *count = picker->findChild<QLabel *>("rootCount");
+                QCOMPARE(count->text(), "0 of 6");
+                filter->clear();
+                QCOMPARE(count->text(), "1 of 6");
+                filter->setFocus();
+                QTest::keyClick(filter, Qt::Key_Down);
+                QCOMPARE(rows->currentItem(), rows->topLevelItem(1));
+                QVERIFY(choose->isEnabled() && !save->isEnabled() && !holdClient(qApp, "project-import"));
+                if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+                    QVERIFY(picker->grab().save(capture + ".workspace-remaining.png", "PNG"));
                 QTest::keyClick(rows, Qt::Key_Escape);
                 QTRY_COMPARE(modal(), dialog);
                 QTest::keyClick(dialog, Qt::Key_Escape);

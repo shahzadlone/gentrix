@@ -1953,7 +1953,7 @@ done
         replacement.mkdir()
         self.add(root / 'saved')
         doc = root / 'team.code-workspace'
-        doc.write_text(json.dumps({'folders': [{'path':'saved'}, {'path':'local','name':'API'},
+        doc.write_text(json.dumps({'folders': [{'path':'saved', 'name':'New'}, {'path':'local','name':'API'},
             {'path':'./local'}, {'path':'missing'}, {'name':'not-for-preview','path':'local','uri':'private-remote'},
             {'path':'../renamed'}],
             'settings': {'password':'not-for-preview'}, 'tasks': {'command':'touch setup-ran'}}))
