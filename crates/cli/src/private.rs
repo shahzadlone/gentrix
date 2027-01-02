@@ -83,6 +83,10 @@ pub(super) const MAP: Kind = Kind {
     name: "session-map",
     limit: 24 << 20,
 };
+pub(super) const OMP_LINKS: Kind = Kind {
+    name: "omp-links",
+    limit: 4 << 20,
+};
 pub(super) const PROGRAMS: Kind = Kind {
     name: "program-presets",
     // 32 presets, their resolved paths and metadata, plus base64 and sealing.

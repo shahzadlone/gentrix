@@ -9,6 +9,7 @@
 #include "visible_message.h"
 #include "managed_budget.h"
 #include "method_scope.h"
+#include "omp_history.h"
 #include "palette.h"
 #include "recovery.h"
 #include "rearrange.h"
@@ -305,6 +306,11 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
     history->setObjectName("linkedHistory");
     for (auto *button : {history, copy, close}) button->setAutoDefault(false);
     buttons->addWidget(history);
+    auto *omp = ompHistoryButton("ownerOmp");
+    buttons->addWidget(omp);
+    activation->bind(omp, [dialog, instance, ticket] {
+        inspectOmpHistory(dialog, instance, ticket.task, ticket.target);
+    });
     auto *folder = new QPushButton("Recovery folder…");
     folder->setObjectName("inspectRecoveryFolder");
     folder->setAutoDefault(false);
@@ -323,9 +329,9 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
         QApplication::clipboard()->setText("task:" + task);
     });
     QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
-    const auto enableChecks = [output, history, folder, copy](bool enabled) {
+    const auto enableChecks = [output, history, omp, folder, copy](bool enabled) {
         output->setEnabled(enabled);
-        for (auto *button : {history, folder, copy}) button->setEnabled(enabled);
+        for (auto *button : {history, omp, folder, copy}) button->setEnabled(enabled);
     };
     const auto display = [summary, details, ticket, instance, enableChecks](const QJsonObject &record) {
         const auto leader = record["exit"].isNull() ? QString("Unknown · No exit observed") : shortLeaderResult(record["exit"]);
@@ -945,6 +951,11 @@ public:
         actions->addWidget(history);
         activation.bind(history, [this, report = pastCheck("Request")] {
             inspectGentsLink(this, instance, key["task"].toString(), key["target"].toObject(), report);
+        });
+        auto *omp = ompHistoryButton("interruptedOmp");
+        actions->addWidget(omp);
+        activation.bind(omp, [this] {
+            inspectOmpHistory(this, instance, key["task"].toString(), key["target"].toObject());
         });
         folder->setObjectName("inspectRecoveryFolder");
         folder->setAutoDefault(false);

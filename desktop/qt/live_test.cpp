@@ -13844,6 +13844,98 @@ private slots:
         }
     }
 
+    void ompHistory()
+    {
+        const bool cold = panes.size() == 2;
+        const auto task = "task:" + panes[1];
+        auto desk = makeDesk({}, true);
+        desk->resize(1200, 700);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *open = desk->findChild<QPushButton *>(cold ? "interruptedLayout" : "openActivity");
+        QTRY_VERIFY(open && open->isEnabled());
+        if (cold) {
+            QTRY_VERIFY(open->isVisible());
+            open->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "recoveryDialog");
+            auto *tree = modal();
+            tree->findChild<QLineEdit *>("savedAddress")->setText(task);
+            tree->findChild<QPushButton *>("recoveryNext")->click();
+            QVERIFY(tree->findChild<QPlainTextEdit *>("recoveryDetails")->toPlainText().contains(task));
+            tree->findChild<QPushButton *>("checkRecovery")->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "recoveryCard");
+        } else {
+            chooseActivity(desk.get(), open);
+            QTRY_VERIFY(modal() && modal()->objectName() == "taskActivity");
+            auto *list = modal();
+            list->findChild<QLineEdit *>("activityQuery")->setText(panes[1]);
+            QTRY_VERIFY(list->findChild<QPlainTextEdit *>("activityPreview")->toPlainText().contains(panes[1]));
+        }
+        auto *origin = modal();
+        auto *history = origin->findChild<QPushButton *>(cold ? "interruptedOmp" : "activityOmp");
+        QTRY_VERIFY(history && history->isVisible() && history->isEnabled());
+        QApplication::clipboard()->setText("untouched");
+        QTest::keyClick(history, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "ompHistory");
+        auto *dialog = modal();
+        auto *lookup = dialog->findChild<QPushButton *>("ompLookup");
+        auto *saved = dialog->findChild<QPushButton *>("ompOpen");
+        auto *path = dialog->findChild<QLineEdit *>("ompPath");
+        auto *text = dialog->findChild<QPlainTextEdit *>("ompText");
+        auto *status = dialog->findChild<QLabel *>("ompStatus");
+        QVERIFY(lookup && saved && path && text && status);
+        QVERIFY(lookup->isEnabled() && !saved->isEnabled() && path->text().isEmpty());
+        QVERIFY(text->isReadOnly() && !holdClient(qApp, "omp"));
+        QTest::keyClick(lookup, Qt::Key_Space);
+        QTRY_VERIFY2(lookup->isEnabled(), qPrintable(status->text()));
+        QCOMPARE(saved->isEnabled(), cold);
+        QVERIFY(!text->toPlainText().contains("signing manifest"));
+        if (cold) {
+            QTest::keyClick(saved, Qt::Key_Space);
+        } else {
+            path->setText(panes[2]);
+            auto *scan = dialog->findChild<QPushButton *>("ompScan");
+            auto *branch = dialog->findChild<QComboBox *>("ompBranch");
+            auto *read = dialog->findChild<QPushButton *>("ompRead");
+            QVERIFY(scan && scan->isEnabled() && branch && read);
+            QTest::keyClick(scan, Qt::Key_Space);
+            QTRY_VERIFY2(branch->findData(panes[3]) >= 0, qPrintable(status->text()));
+            QVERIFY(branch->findData("33cd33cd") >= 0);
+            QCOMPARE(branch->currentIndex(), -1);
+            QVERIFY(!read->isEnabled());
+            branch->setCurrentIndex(branch->findData(panes[3]));
+            QVERIFY(read->isEnabled());
+            QTest::keyClick(read, Qt::Key_Space);
+        }
+        QTRY_VERIFY2(text->isVisible() && text->toPlainText().contains("Verify the signing manifest."), qPrintable(status->text()));
+        const auto transcript = text->toPlainText();
+        QVERIFY(transcript.contains("What should we check before release?"));
+        QVERIFY(!transcript.contains("publish immediately") && !transcript.contains("replace the manifest"));
+        QVERIFY(!transcript.contains("private-reasoning"));
+        if (cold) {
+            QVERIFY(!dialog->findChild<QPushButton *>("ompSave")->isEnabled());
+            if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+                QVERIFY(dialog->grab().save(capture + ".omp-history.png", "PNG"));
+        } else {
+            auto *save = dialog->findChild<QPushButton *>("ompSave");
+            QVERIFY(save && save->isEnabled());
+            QTest::keyClick(save, Qt::Key_Space);
+            auto *apply = dialog->findChild<QPushButton *>("ompApply");
+            QTRY_VERIFY2(apply && apply->isVisible() && apply->isEnabled(), qPrintable(status->text()));
+            auto *review = dialog->findChild<QPlainTextEdit *>("ompReview");
+            QVERIFY(review && review->isVisible() && review->isReadOnly());
+            const auto proposal = review->toPlainText();
+            QVERIFY(proposal.contains(task) && proposal.contains(panes[2]) && proposal.contains(panes[3]));
+            QVERIFY(!saved->isEnabled());
+            QTest::keyClick(apply, Qt::Key_Space);
+            QTRY_VERIFY2(saved->isEnabled(), qPrintable(status->text()));
+        }
+        QCOMPARE(QApplication::clipboard()->text(), "untouched");
+        dialog->findChild<QPushButton *>("ompClose")->click();
+        QTRY_COMPARE(modal(), origin);
+    }
+
     void linkedContinuation()
     {
         const auto expected = QJsonDocument::fromJson(panes[1].toUtf8()).object();
@@ -45785,6 +45877,8 @@ int main(int argc, char **argv)
     if ((test.panes.size() == 6 && test.panes.first() == "--gents-questions") ||
         (test.panes.size() == 4 && test.panes.first() == "--gents-answered"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
+    if ((test.panes.size() == 2 || test.panes.size() == 4) && test.panes.first() == "--omp-history")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "ompHistory"});
     if (test.panes.size() == 3 && test.panes.first() == "--linked-continuation")
         return QTest::qExec(&test, QStringList{app.applicationName(), "linkedContinuation"});
     if (test.panes.size() == 7 && test.panes.first() == "--linked-recovery")

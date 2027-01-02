@@ -23,6 +23,7 @@ mod health;
 mod import_json;
 mod keys;
 mod map;
+mod omp;
 mod output;
 mod placements;
 mod private;
@@ -56,6 +57,9 @@ use std::{
 
 const USAGE: &str = "Gentrix · local runtime\n\
   gentrix help\n\
+  gentrix omp scan | omp read  (local v3 JSONL history only, exact path or page request on stdin; no OMP startup)\n\
+  gentrix omp linked | omp check | omp unlink-review | omp unlink REVIEW  (exact private reference on stdin; keyring may prompt)\n\
+  gentrix omp link-review --instance BOOT KEEPER | omp link REVIEW --instance BOOT KEEPER  (exact task, source and branch on stdin)\n\
   gentrix programs [--stdin]  (offline; local executable checks only, or one JSON command on stdin)\n\
   gentrix programs presets | programs preset REV ID  (local encrypted names or one program and its arguments; keyring may prompt)\n\
   gentrix programs preset-review REV [ID] | programs preset-save REV REVIEW [ID]  (private JSON on stdin; initial REV is none)\n\
@@ -716,6 +720,14 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
     if command == "programs" {
         return programs::inspect(rest);
     }
+    if command == "omp"
+        && !matches!(
+            rest.first().map(String::as_str),
+            Some("link-review" | "link")
+        )
+    {
+        return omp::offline(rest);
+    }
     if command == "window-share" {
         return window_share::run(rest);
     }
@@ -885,6 +897,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
             | "directory-review"
             | "program-review"
             | "reports"
+            | "omp"
             | "scratch"
             | "project-folder"
             | "browse"
@@ -927,6 +940,9 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
         _ => (rest, None),
     };
     let expected = expected.or_else(|| observation.as_ref().map(|request| request.instance));
+    if command == "omp" && expected.is_none() {
+        return print_outcome(Outcome::Refused(Refusal::Invalid));
+    }
     if matches!(command.as_str(), "power" | "build-gate") && !rest.is_empty() && expected.is_none()
     {
         return Err(invalid());
@@ -1038,6 +1054,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
         }
         ("allocate", args) => reminders::allocate(&mut client, args)?,
         ("recovery-folder", args) if expected.is_some() => recovery_folder::run(&mut client, args)?,
+        ("omp", args) if expected.is_some() => omp::bind(&mut client, args)?,
         ("recovery-history", args) if expected.is_some() => recovery::history(&mut client, args)?,
         ("recovery-find", [address]) if expected.is_some() => recovery::find(&mut client, address)?,
         ("recovery-evidence", args) => {

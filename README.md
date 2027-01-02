@@ -1063,6 +1063,25 @@ gentrix map forget ENTRY REV
 
 Use the returned library revision for `REV`. For a terminal, take the task ID and target object from `gentrix address PANE`. Run `gentrix map review ENTRY REV terminal TASK --stdin` with the target JSON, or `gentrix map review ENTRY REV gents SPACE --stdin` with the session scope JSON. To approve, repeat with `bind` instead of `review`, append the returned review digest and supply the same input. Standard input accepts up to 8192 bytes. Passing JSON in place of `--stdin` exposes it in process arguments. The desktop uses standard input. `gentrix map resolve ENTRY REV` only returns verified metadata; it cannot move keyboard focus in another window. Treat local paths and IDs as private.
 
+### Inspect a local OMP branch
+
+In **Activity**, choose the original task and **OMP history…**. The same action is available on its recovery card after a terminal owner or keeper is lost. Choose the exact local `.jsonl` file. Compare its session UUID, recorded working folder and start time, then choose the branch by its final entry ID. A newer session in the same folder is not a substitute. An active branch label describes the file, not a running process.
+
+Only inline user and assistant text is shown. Omitted content is marked; tool output, internal reasoning, attachment files, provider records and launch instructions are not opened as separate resources or replayed. This is historical text, not a runnable terminal or proof of a completed action. No OMP executable, sign-in, network access or recent-session search is needed. The recorded folder need not be mounted; check **Recovery folder…** separately before working there.
+
+Review and save a reference to keep **one exact end point** for this task and run. Check the file again to read that branch even after more turns are appended. Gentrix never advances the saved branch to a new tip, follows a fork into another file or uses another session’s history. A replaced file, changed ancestor, missing source or incomplete record blocks the check. Inspect the original file or review a new reference. Unlinking removes only the reference; it does not edit the transcript or end a session.
+
+`gentrix-desktop/omp-links` holds up to 128 references under a separate Secret Service key. It stores identifiers, source paths and checksums, not conversation text. Looking up or changing a reference can prompt for your keyring. Nothing is saved to a portable profile, shared checkpoint or terminal report. A saved reference is a personal choice, not proof that OMP occupied the terminal. If a save reply is lost, look up the reference again before making another change.
+
+All `gentrix omp` commands take a JSON object on **stdin**. Keep private results out of logs.
+
+- `scan` takes `{"path":"/absolute/path/session.jsonl"}`. It lists metadata and branch heads, not messages. `read` takes the returned `source` object and a specific `leaf` string. Pages contain up to 24 entries in chronological order. To read the preceding page pass `earlier` as `before`, keeping the same source and leaf. Rescan after any file change.
+- `linked` takes a scope: `task` (full ID without a prefix) and `target` from `gentrix address PANE` or the original checkpoint. It returns the collection revision and any saved link without opening the file. `check` takes `scope` and `revision`. Read the checked `link.source` and `link.head.leaf`, not the current tip. These commands work with both services stopped.
+- `link-review --instance BOOT KEEPER` takes `scope`, `revision` (initially null), `source` and `leaf`. Check the original task, session and branch, including any reference being replaced. Pass the same JSON to `link REVIEW --instance BOOT KEEPER`. Use the **current** keeper even for an interrupted task. A changed keeper, file or reference collection requires a new review.
+- `unlink-review` takes `scope` and `revision`. Pass that same JSON to `unlink REVIEW`, even if the file or services are no longer available.
+
+Supported input: [OMP v3 session records](https://github.com/can1357/oh-my-pi/blob/745aa29ba5db65fc6d744c539f344581a7f47d78/packages/coding-agent/src/session/session-entries.ts#L582-L627) in a local, user-owned regular file with no links or other writers. Use the physical path. Limit: 64 MiB, 100,000 entries and 512 branch choices. The reader rejects ambiguous ancestry rather than guessing an earlier or newer branch.
+
 ### Inspect an existing Gents session
 
 Choose **Gents sessions → Check adapter** or run `gentrix gents adapter [--instance BOOT KEEPER]` to inspect the local installation without running Gents. The node checks the pinned Linux build and private runtime folder. The report includes the private executable path when available, execution permission (`null` means unknown), installation ID, negotiated operations and node policy for queue edits. None of these verifies a login, grants an edit or proves that a model is available. A changed installation requires a new session list and a fresh selection.
@@ -1768,6 +1787,8 @@ If the launch reply is lost, the window checks the original operation once. A re
 
 If the window closes before the new shell is confirmed, check **Operations → Independent shell reminder**. The reminder identifies the interrupted task (`recoveryTask`), not a command to run. **Finish request…** requires verified absence on the original desk, the same interrupted checkpoint, folder, shell and profile, and a still-empty live layout. Re-enter the starting folder when prompted. An older reminder that cannot distinguish an independent shell from a regular launch on an interrupted desk is for inspection only.
 
+To check a saved OMP branch without resuming the agent, choose **OMP history…** on the original card. The encrypted reference is separate from the shared folder and Gents checks. See [Inspect a local OMP branch](#inspect-a-local-omp-branch).
+
 ### Save terminal text privately
 
 Right-click a tab → **Save terminal text…** to preview its selected pane. Check **Screen** and **Recent history**, then choose **Save encrypted snapshot** or close to cancel. **Settings → Data health → Saved text…** lists snapshots on this device. Choose **Read snapshot…** to see one or review its permanent removal. **Interrupted layout → Saved text…** shows only the selected run and never offers discard. Opening either list may prompt for keyring access.
@@ -1807,7 +1828,7 @@ To identify affected files, open **Device data… → Check text storage** or ru
 
 After the header is verified, `slots` lists each record as `saved`, `empty`, `missing`, `unreadable` (including unsafe permissions or an unsupported file), or `unverified` (the encrypted record could not be verified or decoded for this slot). Only verified empty records count as empty slots. Preserve the entire directory and keyring if a check fails. A successful check does not prove freshness or verify separate backups.
 
-To exercise the protected path, set `GENTRIX_TEST_KEYRING` to an absolute `gnome-keyring-daemon` executable and run `python3 -B tests/archive.py`. Add `GENTRIX_TEST_ARCHIVE_QT=1` after building the desktop to test keyboard review, cold viewing and discard. Run `python3 -B tests/program_presets.py` with the same keyring setting for the saved-program editor and launch journey. The tests start a separate session bus and temporary login collection, never the desktop's keyring.
+To exercise the protected path, set `GENTRIX_TEST_KEYRING` to an absolute `gnome-keyring-daemon` executable and run `python3 -B tests/archive.py`. Add `GENTRIX_TEST_ARCHIVE_QT=1` after building the desktop to test keyboard review, cold viewing and discard. With the same keyring setting, run `python3 -B tests/program_presets.py` for program drafts, `python3 -B tests/omp_history.py` for OMP branches and references, and `python3 -B tests/omp_desktop.py` for cold recovery. The tests start a separate session bus and temporary login collection, never the desktop's keyring.
 
 ### Choose a return point
 

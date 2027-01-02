@@ -2,6 +2,7 @@
 #include "activity.h"
 #include "leader_result.h"
 #include "filtered_tree.h"
+#include "omp_history.h"
 #include "park.h"
 #include "shelf.h"
 #include "status_evidence.h"
@@ -877,6 +878,11 @@ public:
             const auto &ticket = current()->ticket;
             inspectGentsLink(this, this->instance, ticket.task, ticket.target);
         });
+        heading->addWidget(omp);
+        choice.bind(omp, note, [this] {
+            const auto &ticket = current()->ticket;
+            inspectOmpHistory(this, this->instance, ticket.task, ticket.target);
+        });
         wait->setObjectName("activityWait");
         wait->setAutoDefault(false);
         wait->setVisible(!recovery);
@@ -1497,6 +1503,7 @@ private:
         // Saved references survive the terminal owner. They do not attest
         // to the identity of a program that wrote to this terminal.
         linked->setEnabled(verified);
+        omp->setEnabled(verified);
         go->setEnabled(verified && item->active && !lost);
         const bool held = item && !lost && !item->hold.isEmpty();
         go->setVisible(!held);
@@ -1542,6 +1549,7 @@ private:
     QString resume;
     QPushButton *reports = new QPushButton("Program reports…");
     QPushButton *linked = new QPushButton("Linked history…");
+    QPushButton *omp = ompHistoryButton("activityOmp");
     QPushButton *wait = new QPushButton("Wait…");
     QPushButton *watch = new QPushButton("Watch…");
     QPushButton *watchTab = new QPushButton("Watch tab…");

@@ -132,6 +132,7 @@ pub(crate) fn show() -> io::Result<()> {
             PROJECT_INITS,
             PROJECT_FOLDERS,
             PROGRAMS,
+            OMP_LINKS,
             SCRATCH,
             ORGANIZATION,
             DISPOSITION,

@@ -1,8 +1,7 @@
 //! An alias and literal arguments are a draft, not a launch or a native
 //! integration. Keep even names and file identities inside the sealed record.
 use crate::{
-    private,
-    protection::{Envelope, Protection, Purpose},
+    protection::{Collection, Store},
     *,
 };
 use gentrix_local::project::{
@@ -69,105 +68,31 @@ struct Entry {
     definition: Definition,
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Book {
-    revision: OperationId,
-    entries: Vec<Entry>,
-}
-
-fn storage<T>(r: io::Result<T>) -> Result<T, Refusal> {
-    r.map_err(|e| {
-        if e.kind() == io::ErrorKind::WouldBlock {
-            Refusal::Busy
-        } else {
-            Refusal::StorageBlocked
-        }
-    })
-}
-
 fn fresh() -> Result<OperationId, Refusal> {
     Client::operation_id().map_err(|_| Refusal::Offline)
 }
 
-// Never hold the shared desktop directory lock over a keyring prompt. Check
-// the original directory and entire envelope again before publishing a write
-// or presenting decrypted data from a possibly superseded lookup.
-struct Registry {
-    area: (u64, u64),
-    original: Option<Envelope>,
-    protection: Option<Protection>,
-    revision: Option<OperationId>,
-    entries: Vec<Entry>,
-}
+type Registry = Collection<Entry>;
 
 impl Registry {
     fn load() -> Result<Self, Refusal> {
-        let record = storage(private::PROGRAMS.try_open())?;
-        let area = storage(record.identity())?;
-        let original = storage(record.read::<Envelope>())?;
-        drop(record);
-        let Some(sealed) = &original else {
-            return Ok(Self {
-                area,
-                original,
-                protection: None,
-                revision: None,
-                entries: Vec::new(),
-            });
-        };
-        let (protection, book) = Protection::programs::<Book>(sealed)?;
-        if book.entries.len() > MAX
-            || book.entries.iter().enumerate().any(|(i, entry)| {
-                !entry.definition.preset.valid()
-                    || book.entries[..i].iter().any(|old| old.id == entry.id)
-            })
-        {
+        let book = Self::open(Store::Programs, MAX)?;
+        if book.entries.iter().enumerate().any(|(i, entry)| {
+            !entry.definition.preset.valid()
+                || book.entries[..i].iter().any(|old| old.id == entry.id)
+        }) {
             return Err(Refusal::StorageBlocked);
         }
-        let result = Self {
-            area,
-            original,
-            protection: Some(protection),
-            revision: Some(book.revision),
-            entries: book.entries,
-        };
-        result.current()?;
-        Ok(result)
+        Ok(book)
     }
 
-    fn current(&self) -> Result<private::Record, Refusal> {
-        let record = storage(private::PROGRAMS.try_open())?;
-        if storage(record.identity())? != self.area
-            || storage(record.read::<Envelope>())? != self.original
-        {
-            return Err(Refusal::Stale);
-        }
-        Ok(record)
-    }
-
-    fn publish(mut self) -> Result<OperationId, Refusal> {
-        let revision = fresh()?;
-        let protection = match self.protection.take() {
-            Some(key) => key,
-            None => {
-                let key = Protection::create(Purpose::Programs)?;
-                // First publication may have waited for interactive keyring
-                // setup after reviewing the path. Don't save a stale binding.
-                let first = &self.entries[0].definition;
-                if first.inspect() != "verified" {
-                    return Err(Refusal::Stale);
-                }
-                key
+    fn publish(self) -> Result<OperationId, Refusal> {
+        self.commit(|entries| {
+            if entries[0].definition.inspect() != "verified" {
+                return Err(Refusal::Stale);
             }
-        };
-        let book = Book {
-            revision,
-            entries: std::mem::take(&mut self.entries),
-        };
-        let sealed = protection.seal("presets", &book)?;
-        storage(self.current()?.publish(&sealed))?;
-        Ok(revision)
+            Ok(())
+        })
     }
 
     fn position(&self, id: OperationId) -> Result<usize, Refusal> {

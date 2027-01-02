@@ -27,16 +27,35 @@ use std::{
 
 /// Resolve a relative path within one pinned mount, without following links.
 pub fn open_at(root: &File, path: &CStr, flags: i32, mode: u64) -> io::Result<File> {
+    resolve_at(
+        root.as_raw_fd(),
+        path,
+        flags,
+        mode,
+        libc::RESOLVE_BENEATH | libc::RESOLVE_NO_XDEV,
+    )
+}
+
+/// Pin a user-selected absolute location, including on another mount. No
+/// component can be a link. Callers check ownership and type before reading.
+pub fn pin_absolute(path: &CStr) -> io::Result<File> {
+    if !path.to_bytes().starts_with(b"/") {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    resolve_at(libc::AT_FDCWD, path, libc::O_PATH, 0, 0)
+}
+
+fn resolve_at(dir: i32, path: &CStr, flags: i32, mode: u64, constraints: u64) -> io::Result<File> {
     // SAFETY: open_how consists of integer fields. Unused fields must be zero.
     let mut how: libc::open_how = unsafe { std::mem::zeroed() };
     how.flags = (flags | libc::O_CLOEXEC) as u64;
     how.mode = mode;
-    how.resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV;
+    how.resolve = constraints | libc::RESOLVE_NO_SYMLINKS;
     // SAFETY: the descriptor and NUL-terminated path live through the syscall.
     let fd = unsafe {
         libc::syscall(
             libc::SYS_openat2,
-            root.as_raw_fd(),
+            dir,
             path.as_ptr(),
             &how,
             size_of_val(&how),

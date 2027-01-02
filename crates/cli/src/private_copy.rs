@@ -58,6 +58,14 @@ fn read_file(path: &Path, limit: u64, forbidden: u32) -> Result<(Vec<u8>, fs::Me
         .custom_flags(libc::O_PATH | libc::O_NOFOLLOW)
         .open(path)
         .map_err(|_| Refusal::Denied)?;
+    read_pinned(&pinned, limit, forbidden)
+}
+
+pub(super) fn read_pinned(
+    pinned: &File,
+    limit: u64,
+    forbidden: u32,
+) -> Result<(Vec<u8>, fs::Metadata), Refusal> {
     let meta = pinned.metadata().map_err(|_| Refusal::StorageBlocked)?;
     // SAFETY: geteuid has no preconditions.
     if !meta.is_file()
@@ -70,7 +78,7 @@ fn read_file(path: &Path, limit: u64, forbidden: u32) -> Result<(Vec<u8>, fs::Me
     if meta.len() > limit {
         return Err(Refusal::Exhausted);
     }
-    let mut file = File::open(project::descriptor(&pinned)).map_err(|_| Refusal::Denied)?;
+    let mut file = File::open(project::descriptor(pinned)).map_err(|_| Refusal::Denied)?;
     let mut body = Vec::with_capacity(meta.len() as usize);
     (&mut file)
         .take(limit + 1)

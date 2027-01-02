@@ -10,10 +10,14 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+mod collection;
+pub(super) use collection::{Collection, Store};
+
 #[derive(Clone, Copy)]
 pub(super) enum Purpose {
     Output,
     Programs,
+    OmpLinks,
 }
 
 impl Purpose {
@@ -21,6 +25,7 @@ impl Purpose {
         match self {
             Self::Output => "gentrix.output.v1",
             Self::Programs => "gentrix.programs.v1",
+            Self::OmpLinks => "gentrix.omp.links.v1",
         }
     }
 
@@ -28,6 +33,7 @@ impl Purpose {
         match self {
             Self::Output => "--label=Gentrix · saved terminal text",
             Self::Programs => "--label=Gentrix · saved programs",
+            Self::OmpLinks => "--label=Gentrix · OMP history references",
         }
     }
 }
@@ -126,14 +132,6 @@ impl Protection {
             return Err(Refusal::StorageBlocked);
         }
         Ok(protection)
-    }
-
-    pub fn programs<T: serde::de::DeserializeOwned>(
-        record: &Envelope,
-    ) -> Result<(Self, T), Refusal> {
-        let protection = Self::lookup(Purpose::Programs, record)?;
-        let entries = protection.open("presets", record)?;
-        Ok((protection, entries))
     }
 
     fn lookup(purpose: Purpose, header: &Envelope) -> Result<Self, Refusal> {
