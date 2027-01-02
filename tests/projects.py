@@ -3583,6 +3583,26 @@ done
         self.assertEqual(record.read_bytes(), b'broken')
         self.assertEqual(self.cli('config', 'export', '--exact'), export)
 
+    def test_catalog_remains_editable_without_offering_host_shells_until_profile_repair(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        root = self.root / 'work'
+        root.mkdir()
+        project = self.add(root)
+        layout = self.layout()
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        for policy in ('schema=1\n[workspace]\nenvironment="Bay"\n', 'schema=99\n'):
+            profile.write_text(policy)
+            sp.run([self.bin / 'gentrix-qt-test', '--project-access', pane, project], cwd=self.root,
+                   env=env, check=True, timeout=25)
+            self.assertEqual(self.layout(), layout)
+            self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+            self.assertEqual([item['id'] for item in self.projects()], [project])
+        self.assertEqual(self.cli('capture', pane), 'keptkept')
+
     def test_host_profile_and_blocked_storage_refuse_without_launch(self):
         root = self.root / 'project'
         root.mkdir()

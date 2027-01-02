@@ -2365,8 +2365,10 @@ public:
             };
             const auto ticket = route.origin;
             route.linked = linkedPreview([this, space = currentSpace, ticket] { return currentTarget(space, ticket); });
+            const auto access = this->readOnly || storageBlocked ? ProjectAccess::Observe :
+                                hostAllowed ? ProjectAccess::Host : ProjectAccess::Catalog;
             openProjects(projects->window(), currentSpace, name, layout, std::move(route),
-                !this->readOnly && !storageBlocked, referenceLog(), [this, space = currentSpace, layout, ticket](const QStringList &proposal) {
+                access, referenceLog(), [this, space = currentSpace, layout, ticket](const QStringList &proposal) {
                     if (currentLaunch(layout, space, ticket))
                         allocate(proposal);
                     else {

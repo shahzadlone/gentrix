@@ -32533,6 +32533,76 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
     }
 
+    void projectAccess()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *tabs = desk->findChild<QPushButton *>("newTab");
+        const auto inspect = [&](QWidget *window, bool writable, bool host) {
+            auto *projects = window->findChild<QPushButton *>("projects");
+            QTRY_VERIFY(projects->isEnabled());
+            projects->click();
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "projectsDialog");
+            auto *list = dialog->findChild<QTreeWidget *>("projectList");
+            auto *add = dialog->findChild<QPushButton *>("projectAdd");
+            auto *inspect = dialog->findChild<QPushButton *>("projectCheckout");
+            auto *plain = dialog->findChild<QPushButton *>("projectOpen");
+            auto *capped = dialog->findChild<QPushButton *>("projectCapped");
+            QTRY_COMPARE(list->topLevelItemCount(), 1);
+            QCOMPARE(list->topLevelItem(0)->text(3), panes[2]);
+            list->setCurrentItem(list->topLevelItem(0));
+            QTRY_VERIFY(inspect->isEnabled());
+            QCOMPARE(add->isEnabled(), writable);
+            QCOMPARE(dialog->findChild<QPushButton *>("projectOrganize")->isEnabled(), writable);
+            QCOMPARE(plain->isEnabled(), host);
+            QCOMPARE(capped->isEnabled(), host);
+            if (!host) {
+                const auto scope = dialog->findChild<QLabel *>("projectsSpace")->text();
+                QVERIFY(scope.contains(writable ? "Terminal default" : "Read-only"));
+                plain->click();
+                capped->click();
+                QCOMPARE(QApplication::activeModalWidget(), dialog);
+                QVERIFY(!holdClient(qApp, "allocate") && !holdClient(qApp, "directory-review"));
+                if (writable && !capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".project-policy.png", "PNG"));
+                inspect->click();
+                QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "projectCheckoutDialog");
+                auto *checkout = QApplication::activeModalWidget();
+                QTRY_VERIFY(checkout->findChild<QLabel *>("checkoutState")->text().contains("Folder only"));
+                QTest::keyClick(checkout, Qt::Key_Escape);
+                QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            }
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            window->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(window));
+        };
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "ke");
+        QVERIFY(!tabs->isEnabled());
+        inspect(desk.get(), true, false);
+        if (QTest::currentTestFailed()) return;
+        QSaveFile profile(QDir::home().filePath(".config/gentrix/gentrix.toml"));
+        QVERIFY(profile.open(QIODevice::WriteOnly));
+        QVERIFY(profile.write("schema=1\n") > 0 && profile.commit());
+        QTRY_VERIFY(tabs->isEnabled());
+        inspect(desk.get(), true, true);
+        if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "pt");
+        QTRY_VERIFY(origin->toPlainText().contains("kept"));
+        auto observer = makeDesk({}, true);
+        observer->show();
+        QVERIFY(QTest::qWaitForWindowActive(observer.get()));
+        inspect(observer.get(), false, false);
+    }
+
     void projectAdoption()
     {
         auto desk = makeDesk({}, false);
@@ -38662,6 +38732,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "importWorkspace"});
     if (test.panes.size() == 3 && test.panes.first() == "--discover-projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "discoverProjects"});
+    if (test.panes.size() == 3 && test.panes.first() == "--project-access")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "projectAccess"});
     if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectAdoption"});
     if ((test.panes.size() == 1 || test.panes.size() == 3 || test.panes.value(1) == "repair-program") &&

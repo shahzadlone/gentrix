@@ -1317,6 +1317,8 @@ With `shell.managed` and `run.managed`, put `--managed HIGH_MIB MAX_MIB SWAP_MIB
 
 To keep a saved project binding, select the root in **Projects → Capped shell…**, or use **Split → Open here… → Capped project shell…** inside the project. Check the project ID, saved root and limits before opening. An existing tab’s project can’t be changed by splitting it. **Open shell** and **Plain shell in project** still start without a separate cap.
 
+If the profile was rejected or the terminal default is Bay, **Projects** disables both shell buttons. You can still inspect roots and, in a writable window, add or organize them. Close Projects, check **Settings → Workspace**, then reopen Projects to use the updated default. A change never queues a launch.
+
 On the CLI, use `--project ID` instead of `--cwd PATH` in both managed commands. This requires `shell.managed_project`, plus `shell.managed_project_split` and `pane.split` for a split. **Finish request…** rechecks the original project and limits without asking for a directory. A missing or replaced root won’t start a shell elsewhere.
 
 ```sh

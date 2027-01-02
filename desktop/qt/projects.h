@@ -106,5 +106,7 @@ struct ProjectVisit {
     LinkedPreview linked;
 };
 
+enum class ProjectAccess { Observe, Catalog, Host };
+
 void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &layout,
-                  ProjectVisit visit, bool writable, ReviewLog record, std::function<void(QStringList)> openShell);
+                  ProjectVisit visit, ProjectAccess access, ReviewLog record, std::function<void(QStringList)> openShell);

@@ -702,8 +702,9 @@ private:
 class ProjectsDialog final : public QDialog {
 public:
     ProjectsDialog(QWidget *parent, const QString &space, const QString &spaceName,
-                   const QJsonObject &layout, ProjectVisit visit, bool writable, ReviewLog record, std::function<void(QStringList)> openShell)
-        : QDialog(parent), space(space), writable(writable), record(std::move(record)),
+                   const QJsonObject &layout, ProjectVisit visit, ProjectAccess access, ReviewLog record, std::function<void(QStringList)> openShell)
+        : QDialog(parent), space(space), writable(access != ProjectAccess::Observe), host(access == ProjectAccess::Host),
+          record(std::move(record)),
           guard{"--instance", layout["instance"].toObject()["boot"].toString(), layout["instance"].toObject()["keeper"].toString()}
     {
         const auto instance = layout["instance"].toObject();
@@ -755,8 +756,10 @@ public:
         if (writable) originals->saveGroups = [this](const QJsonObject &batch) { saveOrganization(batch, false); };
         items->addWidget(originals, 1);
         items->addWidget(guide);
-        auto *destination = note("Open shell starts a new Host shell at the selected root in the current space: "
-                                 + spaceName + " · Space ID: " + space);
+        const QString scope = host ? "Open shell starts a new Host shell at the selected root in the current space: " :
+            writable ? "Host shells unavailable. Check the profile and Terminal default in Settings → Workspace. Current space: " :
+                       "Read-only · Current space: ";
+        auto *destination = note(scope + spaceName + " · Space ID: " + space);
         destination->setObjectName("projectsSpace");
         auto *shells = new QHBoxLayout;
         shells->addWidget(destination, 1);
@@ -1455,7 +1458,7 @@ private:
         repair->setVisible(writable && moved && pages->currentWidget() != form);
         repair->setEnabled(writable && moved);
         organize->setEnabled(writable && selected && !personal.isEmpty());
-        launch->setEnabled(writable && validId(space) && available);
+        launch->setEnabled(host && validId(space) && available);
         capped->setEnabled(launch->isEnabled());
         capped->setAccessibleDescription({});
         launch->setAccessibleDescription({});
@@ -1465,13 +1468,17 @@ private:
         if (!writable)
             status->setText("Read-only · Adding projects and opening shells are disabled.");
         else if (!selected)
-            status->setText(list->topLevelItemCount() ? "Select a project to open a shell."
+            status->setText(list->topLevelItemCount() ? (host ? "Select a project to open a shell." : "Select a project to inspect its root.")
                                                       : "No projects yet. Add an existing directory.");
         else if (moved)
             status->setText("Root is " + list->currentItem()->text(2) + ". If the original directory moved, choose Repair path. A copy cannot replace it.");
         else if (!available)
             status->setText("Root unavailable. Check access to the original directory and refresh.");
-        else {
+        else if (!host) {
+            status->setText("Saved root available · Inspect the checkout without starting a shell.");
+            launch->setAccessibleDescription("Host shells unavailable. Check Settings → Workspace.");
+            capped->setAccessibleDescription(launch->accessibleDescription());
+        } else {
             // The catalog and pane list scroll independently. The visible
             // pane preview need not be the destination of Open shell.
             const auto root = visibleMessage(list->currentItem()->text(1)).replace('\n', "\\n").replace('\t', "\\t");
@@ -1957,7 +1964,7 @@ private:
     }
 
     const QString space;
-    const bool writable;
+    const bool writable, host;
     const ReviewLog record;
     const QStringList guard;
     QStackedWidget *pages = new QStackedWidget;
@@ -2319,7 +2326,7 @@ void ProjectInspector::refresh()
 }
 
 void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &layout,
-                  ProjectVisit visit, bool writable, ReviewLog record, std::function<void(QStringList)> openShell)
+                  ProjectVisit visit, ProjectAccess access, ReviewLog record, std::function<void(QStringList)> openShell)
 {
-    new ProjectsDialog(parent, space, spaceName, layout, std::move(visit), writable, std::move(record), std::move(openShell));
+    new ProjectsDialog(parent, space, spaceName, layout, std::move(visit), access, std::move(record), std::move(openShell));
 }
