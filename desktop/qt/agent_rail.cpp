@@ -714,6 +714,28 @@ QSet<QString> AgentRail::questions(const QJsonObject &scope) const
     return row < 0 ? QSet<QString>{} : counts.value(pins->item(row)->data(SessionKey).toString()).keys;
 }
 
+QPersistentModelIndex AgentRail::destination(const QString &command) const
+{
+    const auto count = visiblePins.size();
+    if (!count) return {};
+    if (command == "agent.next" || command == "agent.previous") {
+        const auto at = visiblePins.indexOf(pins->currentIndex());
+        if (command == "agent.next") return visiblePins[(at + 1) % count];
+        return visiblePins[at <= 0 ? count - 1 : at - 1];
+    }
+    return visiblePins.value(command.back().digitValue() - 1);
+}
+
+void AgentRail::reveal(const QPersistentModelIndex &pin)
+{
+    agentHeading->setChecked(true);
+    box->activate();
+    auto *row = pins->itemFromIndex(pin);
+    pins->setCurrentItem(row, QItemSelectionModel::NoUpdate);
+    pins->setFocus(Qt::ShortcutFocusReason);
+    pins->scrollToItem(row);
+}
+
 QString AgentRail::view() const { return inbox->isChecked() ? "inbox" : "nested_sub_agents"; }
 
 void AgentRail::setView(const QString &name)
@@ -794,9 +816,28 @@ void AgentRail::filter()
         row->setData(Qt::AccessibleTextRole, prefix + "Pinned local Gents session · " + row->data(Route).toString());
     }
     if (moved) pins->sortItems();
+    // Persistent indices follow a sort but die on removal, even when the
+    // same session is pinned again. Count changes alone don't move a pin.
+    qsizetype shown = 0;
+    bool changed = false;
     for (int i = 0; i < pins->count(); ++i) {
         auto *row = pins->item(i);
         row->setHidden(limited && !counts.contains(row->data(SessionKey).toString()));
+        if (row->isHidden()) continue;
+        const auto index = pins->indexFromItem(row);
+        if (shown == visiblePins.size()) {
+            visiblePins.append(index);
+            changed = true;
+        } else if (visiblePins[shown] != index) {
+            visiblePins[shown] = index;
+            changed = true;
+        }
+        ++shown;
+    }
+    if (changed || shown != visiblePins.size()) {
+        visiblePins.resize(shown);
+        ++revision;
+        emit orderChanged();
     }
     if (current && current->isHidden()) pins->setCurrentItem(nullptr, QItemSelectionModel::NoUpdate);
     else if (current) pins->setCurrentItem(current, QItemSelectionModel::NoUpdate);

@@ -399,7 +399,7 @@ void KeyTable::reset()
     timer.stop();
     if (quoting || !panel->isHidden()) hint->setToolTip(terminalGuide);
     quoting = false;
-    leaderChange = OrderChange::None;
+    leaderChange = {};
     panel->hide();
     owner.clear();
     repeat.clear();
@@ -410,11 +410,11 @@ void KeyTable::reset()
 void KeyTable::orderChanged(OrderChange change)
 {
     // Keep listening for the final key; cancelling would leak it to the
-    // guest. A local reorder must never clear an earlier shared-layout fence.
-    if (pending()) leaderChange = qMax(leaderChange, change);
+    // guest. Agent order, tab strip and shared layout change independently.
+    if (pending()) leaderChange |= change;
     if (!capOwner) return;
-    heldChange = qMax(heldChange, change);
-    if (displayed) {
+    heldChange |= change;
+    if (displayed && change != OrderChange::Agents) {
         displayed = 0;
         legends(positions, {});
     }
@@ -424,9 +424,10 @@ void KeyTable::showModifiers(QWidget *widget, int modifiers)
 {
     if (!modifiers || widget != capOwner) {
         beforeReload.reset();
-        heldChange = OrderChange::None;
+        heldChange = {};
     }
-    const int visible = heldChange == OrderChange::None && !beforeReload && keycaps.contains(modifiers) && !pending() ? modifiers : 0;
+    const bool tabs = terminalModifiers && !heldChange.testFlag(OrderChange::Strip) && !heldChange.testFlag(OrderChange::Layout);
+    const int visible = tabs && !beforeReload && keycaps.contains(modifiers) && !pending() ? modifiers : 0;
     capOwner = modifiers ? widget : nullptr;
     if (displayed == visible)
         return;
@@ -607,12 +608,16 @@ bool KeyTable::chromeEvent(QWidget *widget, QEvent *event, Scope scope)
     }
     if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress) return false;
     const auto &key = *static_cast<QKeyEvent *>(event);
-    if (modifier(key.key())) return false;
+    if (modifier(key.key())) {
+        if (event->type() == QEvent::KeyPress && !key.isAutoRepeat()) press(widget, key, scope);
+        return false;
+    }
     if (composing(key) || protectedInput(key)) {
         cancel(widget);
         return false;
     }
-    if (!pending() && !chromeBinding(physical(key), scope)) return false;
+    if (!pending() && !chromeBinding(physical(key), scope) &&
+        !(capOwner == widget && beforeReload && beforeReload->value(physical(key)).applies(scope))) return false;
     event->accept();
     if (event->type() == QEvent::KeyPress && !key.isAutoRepeat()) press(widget, key, scope);
     return true;
@@ -622,6 +627,7 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
 {
     const auto key = event.key();
     if (const int mod = modifier(key)) {
+        terminalModifiers = scope == Scope::Terminal;
         showModifiers(widget, int(event.modifiers()) | mod);
         return Pass;
     }
@@ -658,14 +664,19 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
     }
     if (!second && command.isEmpty())
         return Pass;
-    const auto change = second ? leaderChange : widget == capOwner ? heldChange : OrderChange::None;
+    const auto change = second ? leaderChange : widget == capOwner ? heldChange : QFlags<OrderChange>{};
     if (second)
         reset();
-    if (change != OrderChange::None &&
-        (command.startsWith("tab.") || (change == OrderChange::Layout && command.startsWith("task."))) &&
+    if (change.testFlag(OrderChange::Agents) && command.startsWith("agent.")) {
+        message("Agent order changed · Release and repeat the shortcut · Nothing sent");
+        return Handled;
+    }
+    const bool layout = change.testFlag(OrderChange::Layout);
+    if (((command.startsWith("tab.") && (layout || change.testFlag(OrderChange::Strip))) ||
+         (command.startsWith("task.") && layout)) &&
         (command.back().isDigit() || command.endsWith(".next") || command.endsWith(".previous") || command == "tab.last")) {
-        message(change == OrderChange::Strip ? "Tab order changed · Release and repeat the shortcut · Nothing sent" :
-                                              "Layout changed · Release and repeat the shortcut · Nothing sent");
+        message(layout ? "Layout changed · Release and repeat the shortcut · Nothing sent" :
+                         "Tab order changed · Release and repeat the shortcut · Nothing sent");
         return Handled;
     }
     if (command == "leader" || command == "leader.alternate" || command == "terminal.quote") {

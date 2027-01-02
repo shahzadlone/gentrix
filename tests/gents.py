@@ -179,6 +179,10 @@ class Gents(runtime.LocalDesk):
         origin = self.cli('open', '--', '/bin/cat')
         other = self.cli('open', '--space', self.cli('space-new', 'Elsewhere'), '--', '/bin/cat')
         before = self.status(other)['grants']
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True, exist_ok=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+j"="agent.next"\n"alt+k"="agent.previous"\n'
+                           '"leader 9"="agent.9"\n"alt+1"="agent.1"\n"ctrl+b"="leader.alternate"\n')
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
@@ -1619,7 +1623,8 @@ class Gents(runtime.LocalDesk):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True, exist_ok=True)
-        profile.write_text('schema=1\n[bindings]\n"primary+shift+n"="attention.next"\n"leader n"="attention.next"\n')
+        profile.write_text('schema=1\n[bindings]\n"primary+shift+n"="attention.next"\n"leader n"="attention.next"\n'
+                           '"alt+1"="agent.1"\n"alt+2"="agent.2"\n"leader 1"="agent.1"\n')
         marks = self.root / 'state/gentrix-desktop/request-reads'
         unchanged = marks.read_bytes()
         with profile.open('a') as settings:

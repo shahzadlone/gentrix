@@ -1166,6 +1166,23 @@ end
             self.assertEqual(row['action'], action)
             self.assertTrue(row['held'] and not row['selected'])
             self.assertIn('across local spaces', row['note'])
+        agents = read('herdr', '[keys]\nfocus_agent="prefix+1..9"\nnext_agent="alt+j"\nprevious_agent="alt+k"')
+        agent_keys = {f'leader {i}': f'agent.{i}' for i in range(1, 10)}
+        agent_keys.update({'alt+j': 'agent.next', 'alt+k': 'agent.previous'})
+        self.assertEqual({r['chord']: r['action'] for r in agents}, agent_keys)
+        for row in agents:
+            self.assertTrue(row['held'] and not row['selected'])
+            self.assertIn('filtered display order', row['note'])
+        chosen = [dict(chord=k, action=v) for k, v in agent_keys.items()]
+        plan = self.config('shortcuts', 'stage', 'merge', '-',
+                           data=json.dumps(dict(source='schema=1\n', rows=chosen)).encode())
+        rules = {row['source']: row for row in plan['keyboard']['rules']}
+        for key, action in agent_keys.items():
+            self.assertEqual(rules[key]['action'], action)
+            self.assertTrue(rules[key]['available'])
+            self.assertIn('filtered display order', ' '.join(rules[key]['warnings']))
+            self.assertEqual(rules[key]['contexts'], ['terminal', 'inspector', 'desk'])
+        self.assertIn('desk', rules['ctrl+space']['contexts'])
         positions = read('herdr', '[keys]\nswitch_workspace="alt+1..9"')
         self.assertEqual([(row['chord'], row['action']) for row in positions],
                          [(f'alt+{n}', f'task.{n}') for n in range(1, 10)])

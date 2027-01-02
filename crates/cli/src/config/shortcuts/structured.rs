@@ -10,6 +10,10 @@ fn json(text: &str) -> io::Result<Json<'_>> {
 const TABS: [&str; 9] = [
     "tab.1", "tab.2", "tab.3", "tab.4", "tab.5", "tab.6", "tab.7", "tab.8", "tab.9",
 ];
+const AGENTS: [&str; 9] = [
+    "agent.1", "agent.2", "agent.3", "agent.4", "agent.5", "agent.6", "agent.7", "agent.8",
+    "agent.9",
+];
 const TASKS: [&str; 9] = [
     "task.1", "task.2", "task.3", "task.4", "task.5", "task.6", "task.7", "task.8", "task.9",
 ];
@@ -249,6 +253,8 @@ fn tui_action(id: &str) -> &'static str {
         "toggle_sidebar" => "sidebar.toggle",
         "next_workspace" => "task.next",
         "previous_workspace" => "task.previous",
+        "next_agent" => "agent.next",
+        "previous_agent" => "agent.previous",
         "goto" => "palette",
         "settings" => "settings.open",
         "focus_pane_left" => "pane.left",
@@ -267,6 +273,7 @@ fn tui_key(rows: &mut Rows, location: &str, id: &str, key: &str) -> io::Result<(
     let actions = match id {
         "switch_tab" => &TABS,
         "switch_workspace" => &TASKS,
+        "focus_agent" => &AGENTS,
         _ => return rows.add(location, key, tui_action(id), "", false),
     };
     let Some(prefix) = key.strip_suffix("1..9") else {

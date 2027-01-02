@@ -908,6 +908,10 @@ Fold **Spaces** and **Agents** separately. Drag their divider or focus it and us
 
 Use the branch and tray buttons below **Agents** to switch views in this window. **Nested sub-agents** keeps pin order. The current Gents rc8 adapter does not report parent sessions, so every pin is a root. **Inbox** puts sessions with active questions first, oldest question first, then the other pins in their original order. **No match** means no active question matched this pin in the last check, not that an agent is idle. Switching views keeps the filter and never starts a check.
 
+**Search → Actions → Focus pinned agent 1** reveals the first pin in the current view, even with the sidebar folded. `agent.1` through `agent.9` skip pins hidden by **Needs you**. `agent.next` and `agent.previous` wrap from the current pin. These actions move keyboard focus only. **Enter** checks the session; **Escape** returns to the desk. If the list changes mid-shortcut, try again.
+
+Bind these actions in Settings to use them from a terminal or workspace controls outside text fields. For example, `"leader 1" = "agent.1"` and `"alt+j" = "agent.next"`. There are no default bindings. Imported Herdr `focus_agent`, `next_agent` and `previous_agent` mappings start unchecked because Gentrix navigates window-local pins, not running processes.
+
 Choose **Settings → Tabs → Agents view** to review and save the default. Or stage `gentrix config tab-display agents=inbox < draft.toml` (or `agents=nested_sub_agents`). Reloading a valid profile restores its default without changing which sessions are pinned.
 
 **Local readiness** and `gentrix config show` report the profile’s Agents default and the question policy that would apply after starting delivery. These aren’t live status checks. If grouped alerts exclude questions, the badge stays available but no question summaries appear.

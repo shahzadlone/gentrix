@@ -2,6 +2,7 @@
 
 #include "question_delivery.h"
 #include "tree_place.h"
+#include <QPersistentModelIndex>
 #include <QPointer>
 #include <QWidget>
 #include <functional>
@@ -35,6 +36,9 @@ public:
     QSet<QString> questions(const QJsonObject &scope) const;
     enum class Open { Inspect, Tasks, Questions, Gather, Focus };
     bool hasPins() const;
+    QPersistentModelIndex destination(const QString &command) const;
+    void reveal(const QPersistentModelIndex &pin);
+    quint64 orderRevision() const { return revision; }
     void attachFocus(FocusDesk *focus);
     void gather(const QJsonObject &instance, const LinkedPreview &preview, bool visibleOnly) const;
     std::function<void(const QJsonObject &, Open)> open;
@@ -42,6 +46,7 @@ public:
 
 signals:
     void membership(bool present);
+    void orderChanged();
     void updated();
 
 private:
@@ -58,6 +63,8 @@ private:
     QToolButton *nested, *inbox;
     QHash<QString, SessionQuestions> counts;
     quint64 nextPin = 0, series = 1, delivery = 0;
+    QList<QPersistentModelIndex> visiblePins;
+    quint64 revision = 0;
     bool known = false, following = false;
     int waiting = 0;
     QSlider *balance;

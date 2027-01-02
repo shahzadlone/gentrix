@@ -256,7 +256,15 @@ public:
         });
         open();
         details->setFocus();
-        load();
+        if (!setting && id.startsWith("agent.")) {
+            refresh->hide();
+            copy->hide();
+            details->setPlainText("Target: " + command.detail +
+                "\n\nOrder: Visible pins in this window, including the Needs you filter. Next and Previous wrap."
+                "\nEvent: None. No session lookup, read mark, terminal input or control request."
+                "\nUndo: Escape returns to the desk. The pin stays in the list.");
+            status->setText("Local preview only. A changed order cancels the choice.");
+        } else load();
     }
 
 private:

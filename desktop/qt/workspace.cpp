@@ -2235,6 +2235,9 @@ public:
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         sections = new AgentRail(rail, list);
         connect(sections, &AgentRail::membership, delivery, &QuestionDelivery::groupPins);
+        connect(sections, &AgentRail::orderChanged, this, [this] {
+            this->fence.keys->orderChanged(KeyTable::OrderChange::Agents);
+        });
         connect(delivery, &QuestionDelivery::sessions, sections, &AgentRail::observe);
         deskStyle(list, R"(
             QListWidget { border: none; outline: 0; }
@@ -2915,6 +2918,25 @@ private:
                       {}, !layout.isEmpty() && sections->hasPins(), false, [this, current, linked, owner = layout["instance"].toObject()] {
             if (current()) sections->gather(owner, linked, false);
         }});
+        const auto agent = [&](const QString &id, const QString &title) {
+            const auto pin = sections->destination(id);
+            const auto detail = pin.isValid() ? pin.data().toString().replace('\n', " · ") + " · Focus only. Enter checks the session." :
+                                                QString("No visible pin at this position. Check Agents and the Needs you filter.");
+            items.append({id, title, detail, fence.keys->shortcut(id), pin.isValid(), true,
+                          [this, current, id, pin, revision = sections->orderRevision()] {
+                if (!current()) return;
+                if (revision != sections->orderRevision() || !pin.isValid() || sections->destination(id) != pin) {
+                    notice->setText("Agent order changed. Open Actions again to choose a pin.");
+                    notice->show();
+                    return;
+                }
+                focusAgent(pin);
+            }});
+        };
+        agent("agent.next", "Next pinned agent");
+        agent("agent.previous", "Previous pinned agent");
+        for (int n = 1; n <= 9; ++n)
+            agent(QString("agent.%1").arg(n), QString("Focus pinned agent %1").arg(n));
         items.append({"gents.inbox", "Question Inbox", "Work · Check open questions across all local Gents sessions. Metadata only.",
                       {}, !layout.isEmpty(), false, [this, current, linked, owner = layout["instance"].toObject()] {
             if (current())
@@ -3287,11 +3309,26 @@ private:
         toggle->setToolTip(name + " · F6 then S");
     }
 
+    void focusAgent(const QPersistentModelIndex &pin)
+    {
+        if (rail->isHidden()) {
+            folded = compact = false;
+            updateNavigation();
+        }
+        sections->reveal(pin);
+    }
+
     bool dispatch(const QString &command)
     {
         auto *focus = QApplication::focusWidget();
         if (!focus || interacting()) return false;
         const bool fromTerminal = active() && active()->isAncestorOf(focus);
+        if (command.startsWith("agent.")) {
+            const auto pin = sections->destination(command);
+            if (!pin.isValid()) return false;
+            focusAgent(pin);
+            return true;
+        }
         if (command == "files.open" || command == "review.open") {
             auto *button = command == "files.open" ? files : changes;
             if (!button->isEnabled()) return false;

@@ -71,6 +71,7 @@ fn contexts(action: &str, origin: &str) -> &'static [&'static str] {
     match (origin, action) {
         ("window", _) => &["window"],
         (_, "tab.picker" | "tab.all") => DESK,
+        _ if action.starts_with("agent.") => DESK,
         (_, "files.open" | "review.open") => INSPECTOR,
         _ => TERMINAL,
     }
@@ -137,8 +138,8 @@ fn implemented(action: &str) -> bool {
                 | "emphasize"
                 | "share"
                 | "undoSizes"
-        )) | Some(("pane" | "tab" | "task", "next" | "previous"))
-    ) || matches!(action.split_once('.'), Some(("tab" | "task", n)) if matches!(n.as_bytes(), [b'1'..=b'9']))
+        )) | Some(("pane" | "tab" | "task" | "agent", "next" | "previous"))
+    ) || matches!(action.split_once('.'), Some(("tab" | "task" | "agent", n)) if matches!(n.as_bytes(), [b'1'..=b'9']))
 }
 
 pub(super) fn task_position(action: &str) -> bool {
@@ -146,6 +147,8 @@ pub(super) fn task_position(action: &str) -> bool {
         .strip_prefix("task.")
         .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
 }
+
+pub(super) const AGENT_FOCUS: &str = "Focuses a visible pin in this window’s Agents list, in filtered display order. Does not inspect a session or switch terminals.";
 
 pub(super) const TASK_POSITION: &str = "Selects an open task by position across local spaces in shared tab order, root then splits. Not a workspace or conversation number.";
 
@@ -166,6 +169,8 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
         notes.push(TASK_CYCLE);
     } else if task_position(action) {
         notes.push(TASK_POSITION);
+    } else if action.starts_with("agent.") {
+        notes.push(AGENT_FOCUS);
     } else if action == "tab.close" {
         notes.push(PARK_REVIEW);
     } else if action == "pane.close" {
