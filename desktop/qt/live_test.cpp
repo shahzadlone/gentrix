@@ -16208,6 +16208,65 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("queue-done"));
     }
 
+    void focusClick()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1480, 630);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *left = desk->findChild<QWidget *>(panes[1]);
+        auto *screen = left->findChild<QPlainTextEdit *>();
+        auto *peer = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(left->findChild<QLabel *>("hint")->text().contains("Program mouse"));
+        QTRY_VERIFY(screen->toPlainText().contains("guest") && peer->testAttribute(Qt::WA_InputMethodEnabled));
+        screen->verticalScrollBar()->setValue(0);
+        auto *view = screen->viewport();
+        auto *window = desk->windowHandle();
+        const auto at = [&](int offset) {
+            QTextCursor cursor(screen->document()->firstBlock());
+            cursor.setPosition(offset);
+            return view->mapTo(desk.get(), screen->cursorRect(cursor).center() + QPoint(1, 0));
+        };
+        const auto start = at(0), end = at(5);
+        QCOMPARE(desk->childAt(start), view);
+        // Route through QWindow, not sendEvent(view): Qt assigns mouse focus
+        // before the editor sees the initiating press.
+        for (auto button : {Qt::LeftButton, Qt::RightButton, Qt::MiddleButton}) {
+            peer->setFocus();
+            QVERIFY(peer->hasFocus());
+            QTest::mousePress(window, button, {}, start);
+            QVERIFY(screen->hasFocus());
+            QTest::mouseMove(window, end);
+            QWheelEvent wheel(view->mapFrom(desk.get(), end), desk->mapToGlobal(end), {}, QPoint(0, -120),
+                              button, {}, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(view, &wheel);
+            QCOMPARE(screen->verticalScrollBar()->value(), 0);
+            QTest::mouseRelease(window, button, {}, end);
+            QVERIFY(!screen->textCursor().hasSelection());
+            if (button == Qt::RightButton) {
+                QContextMenuEvent menu(QContextMenuEvent::Mouse, view->mapFrom(desk.get(), end), desk->mapToGlobal(end));
+                QApplication::sendEvent(view, &menu);
+                QVERIFY(!QApplication::activePopupWidget());
+            }
+            QTest::mouseClick(window, button, {}, start);
+        }
+        peer->setFocus();
+        screen->setFocus(Qt::TabFocusReason);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::ControlModifier, start);
+        peer->setFocus();
+        QTest::mousePress(window, Qt::LeftButton, Qt::ShiftModifier, start);
+        QTest::mouseMove(window, end);
+        QTest::mouseRelease(window, Qt::LeftButton, {}, end);
+        QTRY_COMPARE(screen->textCursor().selectedText(), "guest");
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".focus-click.png", "PNG"));
+        QTest::keyClick(screen, Qt::Key_Escape);
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(screen, "!");
+        QTRY_VERIFY(screen->toPlainText().contains("done"));
+    }
+
     void mouseReporting()
     {
         auto desk = makeDesk({panes.last()}, false);
@@ -46958,6 +47017,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "inlineImages"});
     if (test.panes.size() == 2 && test.panes.first() == "--maintain")
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalMaintenance"});
+    if (test.panes.size() == 3 && test.panes.first() == "--focus-click")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "focusClick"});
     if (test.panes.size() == 2 && test.panes.first() == "--mouse")
         return QTest::qExec(&test, QStringList{app.applicationName(), "mouseReporting"});
     if (test.panes.size() == 2 && test.panes.first() == "--protocol-keys")

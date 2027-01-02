@@ -21,7 +21,7 @@ public:
     bool enabled() const { return follow; }
     bool active() const { return follow && tracking; }
     bool suppressMenu() const { return appMenu; }
-    bool press(QMouseEvent *event, bool live);
+    bool press(QMouseEvent *event, bool live, bool focusing);
     bool move(QMouseEvent *event, bool live);
     bool release(QMouseEvent *event);
     bool wheel(QWheelEvent *event, bool live);

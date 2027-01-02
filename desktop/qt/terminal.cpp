@@ -990,7 +990,7 @@ private:
             else if (observer)
                 detail = "Opened without requesting input control";
             else if (writable())
-                detail = held ? "Input paused" : pointer.active() ? "Program mouse · Shift to select or open menu"
+                detail = held ? "Input paused" : pointer.active() ? "Program mouse · Click to focus first · Shift for selection or menu"
                     : frame.mouse_tracking ? "Local mouse · Right-click for routing" : "Input enabled";
             else
                 detail = "Waiting for the initial view";
@@ -1375,7 +1375,7 @@ private:
     void mouseDoubleClickEvent(QMouseEvent *event) override
     {
         clearTraces();
-        if (pointer.press(event, livePointer()))
+        if (pointer.press(event, livePointer(), std::exchange(focusPress, false)))
             return;
         if (event->button() != Qt::LeftButton || !shown || !preedit.isEmpty())
             return QPlainTextEdit::mouseDoubleClickEvent(event);
@@ -1392,7 +1392,7 @@ private:
         if (event->button() == Qt::LeftButton)
             leaveMotions();
         cancelSelectAll();
-        if (pointer.press(event, livePointer())) {
+        if (pointer.press(event, livePointer(), std::exchange(focusPress, false))) {
             doubleClick.invalidate();
             return;
         }
@@ -1569,6 +1569,10 @@ private:
 
     void focusInEvent(QFocusEvent *event) override
     {
+        // Qt focuses the editor before dispatching a native viewport press.
+        // A click on its scrollbar can focus it too, without a matching press.
+        focusPress = event->reason() == Qt::MouseFocusReason && QApplication::mouseButtons() && pointer.active();
+        if (focusPress) QTimer::singleShot(0, this, [this] { focusPress = false; });
         QPlainTextEdit::focusInEvent(event);
         if (acceptsInput()) resetContext();
         if (!review->isChecked()) viewport()->update(programCell());
@@ -2162,6 +2166,7 @@ private:
     int shownColumns = 0;
     QString rejectedInput;
     Pointer pointer{this, [this] { rejectInput("Mouse input not accepted"); }};
+    bool focusPress = false;
     Rectangle rectangle{this};
     std::optional<CopyMode> motions;
     QString copyNotice;

@@ -1917,6 +1917,31 @@ os.write(1, b'completed')
         self.assertEqual((self.root / 'typed').read_bytes(), b'\x06\x01!')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_mouse_focus_consumes_the_entire_first_click_but_not_the_next_one(self):
+        pane = self.cli('open', '--grid', '60x48', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'\x1b[?1002h\x1b[?1006hguest control')
+with open('typed', 'wb', buffering=0) as log:
+    while True:
+        data = os.read(0, 1024)
+        log.write(data)
+        if data.endswith(b'!'): break
+os.write(1, b'\x1b[?1002l\r\ndone')
+''')
+        peer = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--focus-click', pane, peer],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'typed').read_bytes(),
+                         b'\x1b[<0;1;1M\x1b[<0;1;1m\x1b[<2;1;1M\x1b[<2;1;1m'
+                         b'\x1b[<1;1;1M\x1b[<1;1;1m\x1b[<16;1;1M\x1b[<16;1;1m!')
+        self.assertEqual(self.cli('capture', peer), '')
+        for target in (pane, peer):
+            self.assertEqual(self.status(target)['grants']['writer']['generation'], '1')
+
     def test_mouse_reports_follow_the_press_and_never_the_scrollbar(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

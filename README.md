@@ -2105,7 +2105,9 @@ The desktop displays live palette and RGB colors, text styles and cursor shapes.
 
 While you compose, the desktop keeps the input-method caret in view, including in right-to-left text. Long compositions scroll within a temporary overlay, not the terminal grid. Choose a candidate before switching panes. Clicking another pane or leaving the window cancels unfinished composition without sending it to either program. A pending dead key also clears on focus changes or entry to Review, even if no accent was visible.
 
-When a program requests mouse reporting, the focused writer sends clicks, drags and wheel steps on its current grid. **Hold Shift before pressing** to select locally or open the pane menu. Shift+Alt-drag selects a rectangle. To keep the mouse local in this pane, Shift+right-click and clear **Send mouse to program when requested**. Review, read-only views and the scrollbar stay local. Releasing Shift mid-drag does not change the recipient. Pixel reporting requires explicit launch cell dimensions; older hosts without `terminal.mouse` keep local selection.
+When a program requests mouse reporting, **click once to focus** an unfocused terminal. That click, including a drag or right-click, stays out of the program. The focused writer sends subsequent clicks, drags and wheel steps on its current grid. Focusing by keyboard leaves the first click available to the program.
+
+**Hold Shift before pressing** to select locally or open the pane menu, even on the first click. Shift+Alt-drag selects a rectangle. To keep the mouse local in this pane, Shift+right-click and clear **Send mouse to program when requested**. Review, read-only views and the scrollbar stay local. Releasing Shift mid-drag does not change the recipient. Pixel reporting requires explicit launch cell dimensions; older hosts without `terminal.mouse` keep local selection.
 
 Right-click a live writer outside Review for **shared** terminal actions. Enter cancels the review. From an interactive terminal use `gentrix terminal PANE clear|clear-above|purge|reset`; the CLI must be able to claim input control. A changed frame invalidates the review.
 

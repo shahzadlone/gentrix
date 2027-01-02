@@ -124,7 +124,7 @@ bool Pointer::send(quint8 action, quint8 key, QPoint point, Qt::KeyboardModifier
     return true;
 }
 
-bool Pointer::press(QMouseEvent *event, bool live)
+bool Pointer::press(QMouseEvent *event, bool live, bool focusing)
 {
     if (button)
         return true;
@@ -139,7 +139,8 @@ bool Pointer::press(QMouseEvent *event, bool live)
     if (!point)
         return false;
     appMenu = event->button() == Qt::RightButton;
-    if (send(1, key, *point, event->modifiers()))
+    // A press used to reach this terminal never starts a guest drag.
+    if (!focusing && send(1, key, *point, event->modifiers()))
         button = key;
     else
         cancelled = true;
@@ -184,7 +185,7 @@ bool Pointer::wheel(QWheelEvent *event, bool live)
 {
     if (!active() || !live || (!button && (event->buttons() || (event->modifiers() & Qt::ShiftModifier)))) {
         remainder = {};
-        return false;
+        return cancelled && event->buttons();
     }
     const auto point = position(event->position().toPoint());
     if (!point)
