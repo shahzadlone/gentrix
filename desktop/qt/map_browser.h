@@ -6,7 +6,7 @@
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QShortcut>
 #include <QTreeView>
 #include <QVBoxLayout>
@@ -148,7 +148,7 @@ private:
 
     MapEntries model;
     QTreeView *rows = new QTreeView;
-    QLineEdit *query = new QLineEdit;
+    QLineEdit *query = new LocalField;
     QLabel *count = new QLabel;
     QSet<QString> folds;
     QString filter;

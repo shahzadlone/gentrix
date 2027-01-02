@@ -16,7 +16,7 @@
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -1140,7 +1140,7 @@ private:
     std::optional<SearchFilter::QueryRange> blurredRange;
     quint64 generation = 0;
     bool loaded = false, initialized = false, composing = false, stale = false;
-    QLineEdit *search = new QLineEdit;
+    QLineEdit *search = new LocalField;
     FilteredTree *panes = new FilteredTree;
     QPushButton *all = new QPushButton, *unbound = new QPushButton, *go = new QPushButton("Go to original");
     ListActivation activation;

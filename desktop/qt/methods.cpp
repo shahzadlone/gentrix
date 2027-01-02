@@ -11,7 +11,7 @@
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QShortcut>
@@ -524,7 +524,7 @@ private:
     QPushButton *inspect = new QPushButton("Window…");
     QString command, scopeHint;
     QLabel *authority = new QLabel, *status = new QLabel;
-    QLineEdit *query = new QLineEdit;
+    QLineEdit *query = new LocalField;
     FilteredTree *rows = new FilteredTree;
     VisibleChoice choice{rows, activation};
     QLabel *hint = choiceHint(rows);

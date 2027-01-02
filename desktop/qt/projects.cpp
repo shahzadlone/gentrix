@@ -30,7 +30,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
@@ -210,7 +210,7 @@ public:
     }
 
     RootList *rows = new RootList(this);
-    QLineEdit *query = new QLineEdit;
+    LocalField *query = new LocalField;
     QLabel *count = new QLabel, *hint = choiceHint(rows);
     QPushButton *review = button("", "Review as project…");
     ListActivation activation{this, rows, review};
@@ -529,7 +529,7 @@ private:
         changed();
         delete std::exchange(pending, nullptr);
         rows->clear();
-        query->clear();
+        query->resetQuery();
         query->setEnabled(false);
         count->clear();
         hint->clear();
@@ -690,7 +690,7 @@ public:
 
 private:
     void reject() override { if (!pending) QDialog::reject(); }
-    QLineEdit *alias = new QLineEdit, *group = new QLineEdit, *goal = new QLineEdit, *tags = new QLineEdit;
+    QLineEdit *alias = new LocalField, *group = new LocalField, *goal = new LocalField, *tags = new LocalField;
     QCheckBox *pinned = new QCheckBox("Pin to top of Projects");
     ProjectMark::Picker *mark = new ProjectMark::Picker;
     QLabel *hint = note({});

@@ -25,7 +25,7 @@
 #include <QJsonArray>
 #include <QKeyEvent>
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -1044,7 +1044,7 @@ private:
     QCheckBox *showCleared = nullptr;
     QPushButton *dismiss = nullptr;
     bool loaded = false, stale = true;
-    QLineEdit *query = new QLineEdit;
+    QLineEdit *query = new LocalField;
     QLabel *counts = new QLabel;
     ProgramRows *rows = new ProgramRows;
     QPlainTextEdit *preview = new QPlainTextEdit;

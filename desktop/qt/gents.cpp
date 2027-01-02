@@ -28,7 +28,7 @@
 #include <QJsonArray>
 #include <QLabel>
 #include <QKeyEvent>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QShortcut>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -579,7 +579,7 @@ private:
     GentsRows *rows;
     QPushButton *refresh;
     bool composing = false;
-    QLineEdit *query = new QLineEdit;
+    QLineEdit *query = new LocalField;
     QLabel *matches = new QLabel;
 };
 

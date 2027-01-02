@@ -10,7 +10,7 @@
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
@@ -278,7 +278,7 @@ private:
     bool first = true;
     QString counts;
     QLabel *summary = new QLabel, *status = new QLabel;
-    QLineEdit *filter = new QLineEdit;
+    QLineEdit *filter = new LocalField;
     FilteredTree *rows = new FilteredTree;
     QPlainTextEdit *detail = new QPlainTextEdit;
     QPushButton *refresh = new QPushButton("Refresh");

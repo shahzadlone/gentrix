@@ -905,8 +905,7 @@ public:
             const QSignalBlocker initializing(space);
             if (wasFolders) {
                 const QSignalBlocker editing(query);
-                query->forgetCut();
-                query->setText({});
+                query->resetQuery();
                 blurredRange.reset();
             }
             wasFolders = checkingFolders();

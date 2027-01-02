@@ -6,7 +6,7 @@
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTextEdit>
@@ -66,8 +66,7 @@ public:
         composing = false;
         text.clear();
         offset = -1;
-        // clear() is undoable. A new page must not recover the old query.
-        query->setText({});
+        query->resetQuery();
         count->clear();
     }
 
@@ -167,7 +166,7 @@ private:
     QPlainTextEdit *raw = nullptr;
     QTextEdit *rich = nullptr;
     QPushButton *open;
-    QLineEdit *query = new QLineEdit;
+    LocalField *query = new LocalField;
     QLabel *count = new QLabel;
     QToolButton *previous = new QToolButton, *next = new QToolButton;
     QString text;

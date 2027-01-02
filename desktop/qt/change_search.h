@@ -16,7 +16,7 @@
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QToolButton>
 #include <utility>
 
@@ -314,7 +314,7 @@ private:
     ReviewFolds localFolds{16};
     QComboBox *side = nullptr, *pair = nullptr;
     QString pin, index;
-    QLineEdit *query = new QLineEdit;
+    QLineEdit *query = new LocalField;
     QLabel *count = new QLabel;
     QToolButton *previous = new QToolButton, *next = new QToolButton;
     QCheckBox *tests = new QCheckBox("Tests"), *generated = new QCheckBox("Generated");

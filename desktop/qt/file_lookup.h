@@ -7,7 +7,7 @@
 #include <QDialog>
 #include <QJsonArray>
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTreeWidget>
@@ -150,7 +150,7 @@ private:
         return object == rows && (key == Qt::Key_Return || key == Qt::Key_Enter);
     }
 
-    QLineEdit *query = new QLineEdit;
+    QLineEdit *query = new LocalField;
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *find = new QPushButton("Find"), *reveal = new QPushButton("Reveal in Files");
     ListActivation activation{this, rows, reveal};

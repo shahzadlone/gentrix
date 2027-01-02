@@ -5,7 +5,7 @@
 #include "visible_choice.h"
 
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QVBoxLayout>
 #include <utility>
 
@@ -129,8 +129,9 @@ private:
         rows->setAccessibleName(inside ? inside->name : "All tools");
         query->setPlaceholderText("Search " + rows->accessibleName().toLower());
         query->setAccessibleName(query->placeholderText());
-        if (query->text().isEmpty()) filter();
-        else query->clear();
+        const bool empty = query->text().isEmpty();
+        query->resetQuery();
+        if (empty) filter();
         if (compact) rows->setFocus();
         else query->setFocus();
     }
@@ -176,7 +177,7 @@ private:
     const ToolGroup *inside = nullptr;
     QPushButton *back = new QPushButton("All tools");
     QLabel *section = new QLabel;
-    QLineEdit *query = new QLineEdit;
+    LocalField *query = new LocalField;
     FilteredTree *rows = new FilteredTree;
     QLabel *detail = new QLabel;
     QPushButton *proceed = new QPushButton;

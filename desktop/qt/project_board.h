@@ -8,7 +8,7 @@
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QPlainTextEdit>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -309,7 +309,7 @@ private:
     QJsonArray roots, proposed;
     bool pending = false, blocked = false;
     int shown = 0;
-    QLineEdit *query = new QLineEdit, *name = new QLineEdit;
+    QLineEdit *query = new LocalField, *name = new LocalField;
     QCheckBox *all = new QCheckBox("Include projects outside current filter");
     QTableWidget *grid = new QTableWidget;
     QLabel *detail = new QLabel, *status = new QLabel;

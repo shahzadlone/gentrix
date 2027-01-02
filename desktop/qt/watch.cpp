@@ -15,7 +15,7 @@
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QMenu>
 #include <QPointer>
 #include <QPlainTextEdit>
@@ -502,7 +502,7 @@ private:
     static constexpr int limit = 256;
     int shown = 0;
     QString term;
-    QLineEdit *query = new QLineEdit;
+    QLineEdit *query = new LocalField;
     QLabel *counts = new QLabel;
     const QJsonObject instance;
     QString cursor, baseline;

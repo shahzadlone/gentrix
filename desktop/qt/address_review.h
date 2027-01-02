@@ -7,7 +7,7 @@
 #include <QClipboard>
 #include <QHeaderView>
 #include <QJsonArray>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QPlainTextEdit>
 #include <QVBoxLayout>
 
@@ -144,7 +144,7 @@ private:
     }
 
     QLabel *status = new QLabel("Checking the address on this desk…"), *hint = new QLabel;
-    QLineEdit *filter = new QLineEdit;
+    QLineEdit *filter = new LocalField;
     FilteredTree *rows = new FilteredTree;
     QPlainTextEdit *details = new QPlainTextEdit;
     QPushButton *copy = new QPushButton("Copy task address"), *choose = new QPushButton("Use in Search");

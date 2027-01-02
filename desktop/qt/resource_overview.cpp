@@ -11,7 +11,7 @@
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QPushButton>
 #include <QScreen>
 #include <QSignalBlocker>
@@ -390,7 +390,7 @@ private:
 
     const QJsonObject instance;
     MemoryStrip *memory = new MemoryStrip(instance);
-    QLineEdit *filter = new QLineEdit;
+    QLineEdit *filter = new LocalField;
     QLabel *status = new QLabel;
     FilteredTree *rows = new FilteredTree;
     QLabel *selection = new QLabel;

@@ -17,7 +17,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
@@ -679,7 +679,7 @@ private:
     quint64 revision;
     LayoutWatch watcher;
     QString selectedPane, holdNotice = "Checking the original hold…";
-    QLineEdit *query = new QLineEdit;
+    QLineEdit *query = new LocalField;
     QComboBox *scope = new QComboBox;
     FilteredTree *rows = new FilteredTree;
     QLabel *diagram = new QLabel;

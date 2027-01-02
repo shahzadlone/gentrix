@@ -214,9 +214,9 @@ Traces use geometry only, in a focused terminal with input control. They require
 
 ### Edit names and queries
 
-In tab, pane, space and temporary shell names, Search, Actions, Settings filters, Shortcut help and terminal Find, **Backspace** and **Delete** remove a whole character, including its combining marks. Use the arrow keys to move and Ctrl+Left/Right to move by word.
+In names, project details, list filters, Search, Actions, Shortcut help and terminal or preview Find, **Backspace** and **Delete** remove a whole character, including its combining marks. Use the arrow keys to move and Ctrl+Left/Right to move by word.
 
-**Ctrl+U** cuts to the beginning, **Ctrl+K** to the end, **Ctrl+W** back one word and **Alt+D** forward one word. A selection takes priority. **Ctrl+Y** inserts the last cut in that field only. These cuts leave the clipboard alone. Hiding the field or leaving a private folder search discards the cut. Configured list keys take priority in their own filters. These editing keys don’t change how the terminal handles input.
+**Ctrl+U** cuts to the beginning, **Ctrl+K** to the end, **Ctrl+W** back one word and **Alt+D** forward one word. A selection takes priority. **Ctrl+Y** inserts the last cut in that field only. These cuts leave the clipboard alone. Hiding the field, leaving a private folder search or switching preview pages, workspace files or tool groups discards the cut. Configured list keys take priority in their own filters. These editing keys don’t change how the terminal handles input.
 
 ### Use terminal shortcuts
 

@@ -18,7 +18,7 @@
 #include <QJsonArray>
 #include <QDialog>
 #include <QFileDialog>
-#include <QLineEdit>
+#include "local_field.h"
 #include <QFontDatabase>
 #include <QHeaderView>
 #include <QTreeWidget>
@@ -973,7 +973,7 @@ private:
     QLabel *live = new QLabel, *saved = new QLabel, *admission = new QLabel, *status = new QLabel;
     QLabel *services = new QLabel;
     QLabel *coverage = new QLabel;
-    QLineEdit *filter = new QLineEdit;
+    QLineEdit *filter = new LocalField;
     FilteredTree *gaps = new FilteredTree;
     QPlainTextEdit *effect = new QPlainTextEdit;
     int negotiated = -1;

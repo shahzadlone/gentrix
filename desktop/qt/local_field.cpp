@@ -10,7 +10,7 @@ bool LocalField::event(QEvent *event)
     if (event->type() == QEvent::InputMethod)
         composing = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
     if (event->type() == QEvent::FocusOut) composing = false;
-    if (event->type() == QEvent::Hide) forgetCut();
+    if (event->type() == QEvent::Hide) lastCut.clear();
     // List and form filters have first refusal. Leave platform input and
     // standard copy, cut, paste, selection and navigation with QLineEdit.
     if ((event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) &&
