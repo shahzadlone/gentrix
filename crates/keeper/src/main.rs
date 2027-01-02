@@ -614,6 +614,12 @@ impl Keeper {
                     starting: job.starting.clone(),
                 });
             }
+            Action::ProgramEvidence {
+                target,
+                screen: true,
+            } => {
+                return process::screen_hint(self.job(target)?.as_ref());
+            }
             Action::Processes { target } | Action::Resources { target } => {
                 let job = self.job(target)?;
                 return process::observe(&job, matches!(action, Action::Resources { .. }))
@@ -661,6 +667,10 @@ impl Keeper {
             | Action::Capture { target }
             | Action::Reports { target }
             | Action::ReportTimeline { target }
+            | Action::ProgramEvidence {
+                target,
+                screen: false,
+            }
             | Action::Reporter { target }
             | Action::BlockedReports { target }
             | Action::Link(LinkCell { target, .. })

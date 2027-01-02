@@ -1127,6 +1127,10 @@ with open('instructions') as commands, open('replies', 'w') as replies:
         active = dict(source='1', group=group, status=None, session=first)
         event = dict(source='1', sequence='1', group=group, change=claim['change'], reason=None)
         self.assertEqual(self._report_snapshot(), dict(initial, sequence='1', active=active, events=[event]))
+        explanation = json.loads(self.cli('reports', pane, '--explain'))
+        self.assertEqual((explanation['sessionClaim'], explanation['source'], explanation['state']),
+                         (True, 'unknown', None))
+        self.assertNotIn('private-', json.dumps(explanation))
 
         blocked = dict(app='private-app', state='blocked', kind='permission', progress=0,
                        title='private-title', message='private-message')
@@ -1135,6 +1139,10 @@ with open('instructions') as commands, open('replies', 'w') as replies:
             self._report(wrong, failure='stale')
         self.assertEqual(self._report(update), dict(target=self.target, sequence='2', source='1'))
         self.assertEqual(self._report_snapshot()['active'], dict(active, status=blocked))
+        explanation = json.loads(self.cli('reports', pane, '--explain', '--screen'))
+        self.assertEqual((explanation['reporter'], explanation['source'], explanation['state'],
+                          explanation['screen']['status']), ('blocked', 'reporter', 'blocked', 'reported'))
+        self.assertNotIn('private-', json.dumps(explanation))
         self._report(dict(update, after='2', change=dict(status=dict(app='private-app', state='working'))))
         self._report(dict(update, after='3', change=dict(status=dict(app='private-app', state='done'))))
         done = dict(app='private-app', state='done', progress=None, kind=None, title='', message='')

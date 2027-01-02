@@ -114,6 +114,10 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('events.review_due', names)
         self.assertNotIn('program.reports', names)
         self.assertNotIn('program.timeline', names)
+        for capability, args in [('program.evidence', []), ('program.screen_hint', ['--screen'])]:
+            self.assertNotIn(capability, names)
+            self.assertEqual(json.loads(self.cli('reports', pane, '--explain', *args, failure='Unsupported')),
+                             {'refused': 'unsupported'})
         self.assertNotIn('program.reporter', names)
         self.assertNotIn('program.tab', names)
         old_layout = json.loads(self.cli('tabs'))['layout']

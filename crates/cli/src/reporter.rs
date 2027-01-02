@@ -2,6 +2,29 @@
 //! the claimed provider, run a command or create a native session link.
 use super::*;
 
+pub(super) fn explain(client: &mut Client, target: Target, screen: bool) -> io::Result<()> {
+    if !client.supports(if screen {
+        "program.screen_hint"
+    } else {
+        "program.evidence"
+    }) {
+        return print_outcome(Outcome::Refused(Refusal::Unsupported));
+    }
+    match client.request(Action::ProgramEvidence { target, screen })? {
+        Outcome::ProgramEvidence(cut)
+            if cut.target == target
+                && cut.working_helpers.saturating_add(cut.blocked_helpers) <= REPORT_LIMIT
+                && (cut.screen.status != ScreenCheck::NotRequested) == screen
+                && (cut.source == EvidenceSource::Screen)
+                    == (cut.screen.status == ScreenCheck::Matched) =>
+        {
+            print_private(&cut)
+        }
+        Outcome::Refused(reason) => print_outcome(Outcome::Refused(reason)),
+        _ => Err(invalid()),
+    }
+}
+
 pub(super) fn inspect(client: &mut Client, target: Target) -> io::Result<()> {
     if !client.supports("program.reporter") {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));

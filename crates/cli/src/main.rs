@@ -338,6 +338,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix ack-paste PANE WRITER_GENERATION [--target JSON]\n\
   gentrix reports PANE [--target JSON]  (private OSC 7501 claims, not verified requests)\n\
   gentrix reports PANE --timeline [--target JSON]  (private root transitions, not native turn receipts)\n\
+  gentrix reports PANE --explain [--screen] [--target JSON] [--instance BOOT KEEPER]  (compare claims; --screen opts in to one uncertain live-bottom check)\n\
   gentrix reports PANE --reporter [--target JSON]  (private caller-submitted status, session and release history)\n\
   gentrix report --caller | report --stdin  (inside the reporting terminal; submit only from the current foreground group)\n\
   gentrix completed [--instance BOOT KEEPER]  (private retained terminal turn results; does not mark read)\n\
@@ -883,6 +884,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
             | "map"
             | "directory-review"
             | "program-review"
+            | "reports"
             | "scratch"
             | "project-folder"
             | "browse"
@@ -1661,6 +1663,12 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
                     let action = match pinned(target, args)? {
                         [] => Action::Reports { target },
                         [flag] if flag == "--timeline" => Action::ReportTimeline { target },
+                        [flag] if flag == "--explain" => {
+                            return reporter::explain(&mut client, target, false);
+                        }
+                        [flag, screen] if flag == "--explain" && screen == "--screen" => {
+                            return reporter::explain(&mut client, target, true);
+                        }
                         [flag] if flag == "--reporter" => {
                             return reporter::inspect(&mut client, target);
                         }

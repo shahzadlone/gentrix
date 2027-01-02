@@ -4,6 +4,8 @@ import json
 import os
 import select
 import shlex
+import shutil
+import signal
 import socket
 import subprocess as sp
 import time
@@ -244,9 +246,9 @@ if select.select([gate], [], [], 20)[0]:
         self.assertTrue({'tab.inspect','pane.transfer','program.wait','program.exit','run.processes','task.resolve',
                          'storage.stage','storage.capacity','journal.status','layout.folder','gents.link',
                          'pane.history','pane.retention','events.subscribe','output.wait','program.reports','program.timeline','program.reporter','task.references',
-                         'terminal.controls', 'output.bells'} <= examples.keys())
+                         'terminal.controls', 'output.bells', 'program.evidence'} <= examples.keys())
         self.assertTrue({'terminal.input','terminal.resize','tab.end','pane.close','run.open','run.stop',
-                         'viewport.release','program.report'}.isdisjoint(examples))
+                         'viewport.release','program.report','program.screen_hint'}.isdisjoint(examples))
         for name, example in examples.items():
             program, *command = shlex.split(example['command'])
             self.assertEqual(program, 'gentrix')
@@ -272,6 +274,9 @@ if select.select([gate], [], [], 20)[0]:
                 self.assertEqual(json.loads(self.cli(*command, failure='NotConfigured')), {'refused': 'not_configured'})
                 continue
             result = self.cli(*command)
+            if name == 'program.evidence':
+                self.assertEqual(command[:-1], ['reports', task, '--explain', '--target'])
+                self.assertEqual(json.loads(result)['screen']['status'], 'not_requested')
             if command[0] == 'wait':
                 self.assertFalse(json.loads(result)['observed'])
                 self.assertEqual(json.loads(self.cli('observe', data=json.dumps(example['request']).encode())), json.loads(result))
@@ -372,7 +377,8 @@ if select.select([gate], [], [], 20)[0]:
                 for secret in (b'private-output', b'private-purpose', bytes(self.root), b'writer'):
                     self.assertNotIn(secret, payload)
                 result = json.loads(self.cli('observe', data=payload))
-                if name in ('task.resolve', 'task.references', 'terminal.controls', 'space.list', 'storage.stage', 'project.inspect', 'pane.history', 'output.wait', 'output.bells', 'operation.receipt'):
+                if name in ('task.resolve', 'task.references', 'terminal.controls', 'space.list', 'storage.stage', 'project.inspect',
+                            'pane.history', 'output.wait', 'output.bells', 'operation.receipt', 'program.evidence'):
                     self.assertEqual(result, json.loads(self.cli(*shlex.split(example['command'])[1:])))
                 if name == 'run.folders':
                     self.assertEqual(kind, 'task')
@@ -1946,6 +1952,229 @@ assert os.read(0, 1) == b'q'
         self.assertEqual((sample['active'], sample['events'], sample['sequence']), (None, [], '0'))
         self.assertEqual(json.loads(self.cli('reports', pane, '--reporter')), sample)
         self.assertEqual(self.status(pane), original)
+
+    def _status_feed(self, program):
+        # The executable name, not an argv alias or the original shell, is the hint.
+        shutil.copy('/bin/cat', self.root / program)
+        path = self.root / 'private-feed'
+        os.mkfifo(path)
+        feed = path.open('r+b', buffering=0)
+        self.addCleanup(feed.close)
+        return feed
+
+    def _display(self, pane, feed, text, tag):
+        # A unique marker above the sample acknowledges parsing of the entire update.
+        marker = 'private-' + tag
+        feed.write((text + '\x1b[1;1H' + marker).encode())
+        self.cli('wait-output', pane, '3', '--screen', marker)
+
+    def _explain(self, pane, *flags):
+        raw = self.cli('reports', pane, '--explain', *flags)
+        self.assertNotIn('private-', raw)
+        self.assertNotIn(str(self.root), raw)
+        return json.loads(raw)
+
+    @staticmethod
+    def _hint(status, program=None, first=None, last=None, rule=None, row=None):
+        return dict(status=status, program=program, firstRow=first, lastRow=last, rule=rule, row=row, version=1)
+
+    def test_program_evidence_separates_screen_authority_and_never_creates_requests_or_receipts(self):
+        feed = self._status_feed('codex')
+        pane = self.cli('open', '--operation', OP, '--grid', '80x12', '--purpose', 'private-task',
+                        '--', self.root / 'codex', 'private-feed')
+        other = self.cli('open', '--', '/bin/cat')
+        self._display(pane, feed, '\x1b[12;1HPress enter to confirm or esc to cancel', 'ready')
+        address = json.loads(self.cli('address', pane))
+        target = address['target']
+        task = 'task:' + address['task']
+        owner = target['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        pin = ('--target', json.dumps(target))
+        stale = dict(target, occupant='2')
+        original = self.status(pane)
+
+        def observations():
+            return (self.status(pane), self.events(), self.cli('journal'), self.cli('receipt', OP, *guard),
+                    self.cli('reports', pane), self.cli('reports', pane, '--reporter'), self.cli('reports', pane, '--timeline'),
+                    self.cli('task-references', task, *pin), self.cli('capture', pane))
+
+        before = observations()
+        claims = dict(target=target, frame=original['frame'], exit=None, eof=False, foreground=original['foreground'],
+                      reporter=None, sessionClaim=False, root=None, lastChange=None, workingHelpers=0, blockedHelpers=0,
+                      evicted=False, source='unknown', state=None, screen=self._hint('not_requested'))
+        hint = dict(claims, source='screen', state='blocked',
+                    screen=self._hint('matched', 'codex', 5, 12, 'confirmation', 12))
+        self.assertEqual(self._explain(pane), claims)
+        self.assertEqual(self._explain(task, '--screen', *pin, *guard), hint)
+        self.assertEqual(self._explain(task, *pin, *guard), claims)
+        for screen, capability, result in [(False, 'program.evidence', claims), (True, 'program.screen_hint', hint)]:
+            rpc = self.connect([capability])
+            self.assertEqual(rpc(program_evidence=dict(target=target, screen=screen)), {'program_evidence': result})
+            self.assertEqual(rpc(program_evidence=dict(target=stale, screen=screen)), {'refused': 'stale'})
+            with self.assertRaises(EOFError):
+                rpc(program_evidence=dict(target=target, screen=not screen))
+            with self.assertRaises(EOFError):
+                self.connect([capability])(capture=dict(target=target))
+            with self.assertRaises(EOFError):
+                self.connect(['program.timeline', 'program.reports', 'program.reporter', 'pane.capture'])(
+                    program_evidence=dict(target=target, screen=screen))
+        for args in [(other, *pin), (task, '--target', json.dumps(stale)), (task, *pin, *guard[:-1], '7' * 32)]:
+            self.cli('reports', args[0], '--explain', '--screen', *args[1:], failure='Stale')
+        for flags in [('--screen',), ('--reporter', '--screen'), ('--timeline', '--explain'),
+                      ('--explain', '--screen', '--screen')]:
+            self.cli('reports', pane, *flags, failure='Gentrix')
+        self.assertEqual(observations(), before)
+        self.assertEqual(self._completed()['runs'], [])
+        self.assertEqual(json.loads(self.cli('search-blocked', '--open'))['results'], [])
+        self.assertEqual(json.loads(self.cli('gents', 'inbox', failure='NotConfigured')), {'refused': 'not_configured'})
+
+    def test_program_evidence_matches_only_whole_current_rows_at_the_live_bottom(self):
+        feed = self._status_feed('codex')
+        pane = self.cli('open', '--grid', '80x12', '--', self.root / 'codex', 'private-feed')
+        confirm = 'ENTER to confirm · Esc to cancel'
+        timer = '• Working (3s • esc to interrupt)'
+
+        def check(tag, text, state=None, rule=None, row=None):
+            self._display(pane, feed, '\x1b[2J' + text, tag)
+            sample = self._explain(pane, '--screen')
+            self.assertEqual((sample['source'], sample['state']), ('screen' if state else 'unknown', state), tag)
+            self.assertEqual(sample['screen'], self._hint('matched' if state else 'no_match', 'codex', 5, 12, rule, row), tag)
+
+        check('past', '\x1b[12;1H' + confirm + '\n' * 12)
+        self.assertIn(confirm, self.cli('capture', pane, '--recent', '1'))
+        self.assertNotIn(confirm, self.cli('capture', pane))
+        check('above', '\x1b[4;1H' + confirm)
+        check('edge', '\x1b[5;1H' + confirm, 'blocked', 'confirmation', 5)
+        check('timer', '\x1b[10;1H' + timer, 'working', 'interrupt', 10)
+        for tag, text in [('reply', timer + '\nprivate-response'), ('prompt', timer + '\n>'),
+                          ('spinner', '⠋'), ('generic', 'Allow this action? [y/N]'),
+                          ('quoted', 'private-quote: ' + confirm), ('suffix', confirm + ' here'),
+                          ('wrapped', 'x' * 80 + confirm), ('split', 'x' * 60 + timer)]:
+            check(tag, '\x1b[9;1H' + text)
+        self.assertEqual(self._explain(pane)['screen'], self._hint('not_requested'))
+
+    def test_program_evidence_prefers_current_osc_over_spinners_not_retained_results_or_helpers(self):
+        feed = self._status_feed('claude-code')
+        pane = self.cli('open', '--grid', '80x12', '--', self.root / 'claude-code', 'private-feed')
+        timer = '\x1b[11;1H• Working (3s • esc to interrupt)'
+        helpers = ('\x1b]7501;state=working:id=private-worker\x07'
+                   '\x1b]7501;state=blocked:id=private-worker/sub:kind=permission:msg=U2VjcmV0\x07')
+        self._display(pane, feed, timer + helpers, 'helpers')
+        plain = self._explain(pane)
+        self.assertEqual((plain['source'], plain['state'], plain['workingHelpers'], plain['blockedHelpers']),
+                         ('unknown', None, 1, 1))
+        sample = self._explain(pane, '--screen')
+        match = self._hint('matched', 'claude-code', 5, 12, 'interrupt', 11)
+        self.assertEqual(sample, dict(plain, source='screen', state='working', screen=match))
+
+        for state in ('idle', 'working', 'done'):
+            self._display(pane, feed, f'\x1b]7501;state={state}:app=private-app:msg=U2VjcmV0\x07', state)
+            sample = self._explain(pane, '--screen')
+            self.assertEqual(sample, dict(plain, frame=self.status(pane)['frame'], root=state, lastChange=state,
+                                          source='osc', state=state, screen=self._hint('reported')))
+        self.assertNotIn('Secret', json.dumps(sample))
+        self._display(pane, feed, '\x1b]133;A\x07', 'prompt')
+        self.assertIn('done', [r['state'] for r in json.loads(self.cli('reports', pane))['osc7501']])
+        released = self._explain(pane)
+        self.assertEqual((released['root'], released['lastChange'], released['source'], released['state']),
+                         (None, 'prompt', 'unknown', None))
+        self.assertEqual(self._explain(pane, '--screen'), dict(released, screen=self._hint('released')))
+        self._display(pane, feed, '\x1b]7501;state=working\x07\x1b]7501;state=clear\x07', 'clear')
+        cleared = self._explain(pane, '--screen')
+        self.assertEqual((cleared['lastChange'], cleared['state'], cleared['screen']),
+                         ('clear', None, self._hint('released')))
+
+        # Displacing a current root from the record table does not end its timeline.
+        flood = ''.join(f'\x1b]7501;state=done:id=private-{i}\x07' for i in range(64))
+        self._display(pane, feed, '\x1b]7501;state=idle\x07' + flood, 'displaced')
+        self.assertFalse(any(not r['id'] for r in json.loads(self.cli('reports', pane))['osc7501']))
+        sample = self._explain(pane, '--screen')
+        self.assertEqual((sample['source'], sample['state'], sample['root'], sample['evicted'], sample['screen']),
+                         ('osc', 'idle', 'idle', True, self._hint('reported')))
+        feed.close()
+        self.cli('wait', pane, '3')
+        ended = self._explain(pane, '--screen')
+        self.assertEqual((ended['source'], ended['state'], ended['exit'], ended['eof'], ended['screen']),
+                         ('ended', None, 0, True, self._hint('ended')))
+
+    def test_program_evidence_rejects_argv_aliases_and_ambiguous_foreground_pipelines(self):
+        prompt = 'Press enter to confirm or esc to cancel'
+        alias = self.cli('open', '--grid', '80x6', '--', '/bin/bash', '-c',
+                         r'''stty -echo; printf '\033]2;claude\007ready\n'; exec -a codex /bin/cat''')
+        self.cli('wait-output', alias, '3', '--screen', 'ready')
+        self.cli('send', alias, data=(prompt + '\n').encode())
+        self.cli('wait-output', alias, '3', '--screen', prompt)
+        feed = self._status_feed('codex')
+        pipeline = self.cli('open', '--grid', '80x6', '--', '/bin/sh', '-i', '-c',
+                            './codex private-feed | ./codex; exit $?')
+        self._display(pipeline, feed, '\x1b[6;1H' + prompt, 'pipeline')
+        for pane, status in [(alias, 'unrecognized'), (pipeline, 'ambiguous')]:
+            sample = self._explain(pane, '--screen')
+            self.assertEqual((sample['source'], sample['state'], sample['screen']),
+                             ('unknown', None, self._hint(status)))
+
+    def test_program_evidence_releases_reporter_on_handoff_and_skips_suspended_foreground_child(self):
+        feed = self._status_feed('claude')
+        pane = self.cli('open', '--grid', '80x6', '--', '/usr/bin/python3', '-c', r'''
+import json, os, signal, subprocess, sys, tty
+tty.setraw(0)
+cli = [sys.argv[1], 'report']
+head = json.loads(subprocess.check_output([*cli, '--caller']))
+def submit(**change):
+    global head
+    body = dict(target=head['target'], source=head.get('source'), after=head['sequence'], change=change)
+    head = json.loads(subprocess.check_output([*cli, '--stdin'], input=json.dumps(body).encode()))
+submit(session=dict(adapter='gents', sessionId='private-session'))
+os.write(1, b'identity-only')
+os.read(0, 1)
+submit(status=dict(app='private-app', state='idle', title='private-title', message='private-message'))
+os.write(1, b'\x1b]7501;state=blocked:kind=permission\x07reported')
+os.read(0, 1)
+child = os.fork()
+if child:
+    os.waitpid(child, 0)
+    os._exit(0)
+os.setpgrp()
+signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+os.tcsetpgrp(0, os.getpgrp())
+os.execl('./claude', 'private-name', 'private-feed')
+''', BIN / 'gentrix')
+        self.cli('wait-output', pane, '3', '--screen', 'identity-only')
+        first = self._explain(pane, '--screen')
+        self.assertEqual((first['sessionClaim'], first['reporter'], first['source'], first['state'], first['screen']),
+                         (True, None, 'unknown', None, self._hint('unrecognized')))
+        self.cli('send', pane, data=b'a')
+        self.cli('wait-output', pane, '3', '--screen', 'reported')
+        current = self._explain(pane, '--screen')
+        self.assertEqual((current['sessionClaim'], current['reporter'], current['root'], current['source'],
+                          current['state'], current['screen']), (True, 'idle', 'blocked', 'reporter', 'idle', self._hint('reported')))
+        self.cli('send', pane, data=b'b')
+        self._display(pane, feed, '\x1b[6;1HEnter to confirm · Esc to cancel', 'handoff')
+        live = self._explain(pane, '--screen')
+        self.assertEqual((live['sessionClaim'], live['reporter'], live['root'], live['lastChange']),
+                         (False, None, None, 'foreground'))
+        self.assertEqual((live['source'], live['state'], live['screen']),
+                         ('screen', 'blocked', self._hint('matched', 'claude', 1, 6, 'confirmation', 6)))
+        pid = live['foreground']
+        self.assertNotEqual(pid, first['foreground'])
+        self.assertEqual(os.readlink(f'/proc/{pid}/exe'), str(self.root / 'claude'))
+        handle = os.pidfd_open(pid)
+        self.addCleanup(os.close, handle)
+        try:
+            signal.pidfd_send_signal(handle, signal.SIGSTOP)
+            deadline = time.monotonic() + 3
+            with open(f'/proc/{pid}/stat') as stat:
+                while stat.read().rsplit(')', 1)[1].split()[0] != 'T':
+                    self.assertLess(time.monotonic(), deadline)
+                    stat.seek(0)
+            suspended = self._explain(pane, '--screen')
+            self.assertEqual((suspended['foreground'], suspended['source'], suspended['state'], suspended['screen']['status']),
+                             (pid, 'unknown', None, 'suspended'))
+            self.assertIsNone(suspended['screen']['row'])
+        finally:
+            signal.pidfd_send_signal(handle, signal.SIGCONT)
+        self._display(pane, feed, '', 'resumed')
+        self.assertEqual(self._explain(pane, '--screen'), dict(live, frame=self.status(pane)['frame']))
 
     def test_program_reports_are_private_claims_not_requests_or_process_identity(self):
         fake = self.cli('open', '--', '/bin/bash', '-c',

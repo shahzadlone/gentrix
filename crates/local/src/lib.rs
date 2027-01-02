@@ -563,6 +563,8 @@ fn method(action: &Action) -> &'static str {
         Action::History { .. } => "pane.history",
         Action::Reports { .. } => "program.reports",
         Action::ReportTimeline { .. } => "program.timeline",
+        Action::ProgramEvidence { screen: false, .. } => "program.evidence",
+        Action::ProgramEvidence { screen: true, .. } => "program.screen_hint",
         Action::Reporter { .. } => "program.reporter",
         Action::Report { .. } => "program.report",
         Action::BlockedReports { .. } => "program.blocked",
@@ -1327,6 +1329,8 @@ impl Peer {
                         | "pane.marked"
                         | "program.reports"
                         | "program.timeline"
+                        | "program.evidence"
+                        | "program.screen_hint"
                         | "program.reporter"
                         | "program.report"
                         | "program.blocked"

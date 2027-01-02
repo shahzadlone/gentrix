@@ -1,5 +1,6 @@
 //! The only thread allowed to parse, resize or write one terminal. Clients
 //! block on their own connection, never on this owner's output path.
+mod evidence;
 pub(super) mod managed;
 mod mouse;
 mod reading;
@@ -645,6 +646,7 @@ impl Owner {
                                         | Action::Link(_)
                                         | Action::Reports { .. }
                                         | Action::ReportTimeline { .. }
+                                        | Action::ProgramEvidence { .. }
                                         | Action::Reporter { .. }
                                         | Action::Report { .. }
                                         | Action::BlockedReports { .. }
@@ -938,6 +940,7 @@ impl Owner {
                 self.paste.acknowledge(generation)
             }
             Action::Reporter { .. } => Ok(self.reporter_history()),
+            Action::ProgramEvidence { screen, .. } => self.evidence(screen),
             Action::Report { pid, update } => self.report(pid, *update),
             Action::ReportTimeline { .. } => {
                 self.check_report_group();

@@ -343,6 +343,16 @@ int gentrix_vt_link(GhosttyTerminal vt, uint16_t x, uint32_t y, uint8_t *uri, si
     return ghostty_grid_ref_hyperlink_uri(&ref, uri, capacity, len);
 }
 
+// Includes a continuation whose first part is already in scrollback.
+int gentrix_vt_continuation(GhosttyTerminal vt, uint16_t y, bool *continuation) {
+    GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_ACTIVE, .value.coordinate = {0, y}};
+    GhosttyGridRef ref = {0};
+    GhosttyRow row;
+    TRY(ghostty_terminal_grid_ref(vt, point, &ref));
+    TRY(ghostty_grid_ref_row(&ref, &row));
+    return ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP_CONTINUATION, continuation);
+}
+
 // A grid ref borrows a mutable page; resolve all fields before returning.
 int gentrix_vt_cell(GhosttyTerminal vt, uint16_t x, uint32_t y, uint8_t source, bool *wrapped,
                     uint8_t *width, uint32_t *scalars, size_t capacity, size_t *count,

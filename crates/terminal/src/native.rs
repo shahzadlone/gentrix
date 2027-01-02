@@ -148,6 +148,7 @@ unsafe extern "C" {
         visible: *mut bool,
         pending_wrap: *mut bool,
     ) -> c_int;
+    fn gentrix_vt_continuation(vt: Handle, y: u16, continuation: *mut bool) -> c_int;
     fn gentrix_vt_cell(
         vt: Handle,
         x: u16,
@@ -682,6 +683,10 @@ impl Terminal {
             .release(gentrix_protocol::ReportChange::Foreground);
     }
 
+    pub(super) fn report_evidence(&self) -> gentrix_protocol::RootEvidence {
+        self.replies.reports.evidence()
+    }
+
     pub(super) fn report_timeline(&self) -> (Vec<gentrix_protocol::ReportStep>, bool) {
         self.replies.reports.timeline()
     }
@@ -735,6 +740,13 @@ impl Terminal {
         // SAFETY: read-only row queries on the live parser.
         check(unsafe { gentrix_vt_prompt_boundary(self.handle.as_ptr(), start, cursor.y, y, x) })?;
         Ok(start)
+    }
+
+    pub(super) fn continuation(&self, y: u16) -> io::Result<bool> {
+        let mut continuation = false;
+        // SAFETY: Live handle, writable result and no grid borrow escapes.
+        check(unsafe { gentrix_vt_continuation(self.handle.as_ptr(), y, &mut continuation) })?;
+        Ok(continuation)
     }
 
     pub(super) fn size(&self) -> io::Result<(u16, u16)> {

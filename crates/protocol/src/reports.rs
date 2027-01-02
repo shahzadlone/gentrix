@@ -127,6 +127,94 @@ pub struct ReportTimeline {
     pub steps: Vec<ReportStep>,
 }
 
+/// A cut through the current root and retained helpers, not a clone of the
+/// report table. A result retained for history can outlive the active root.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct RootEvidence {
+    pub root: Option<ReportedState>,
+    pub last_change: Option<ReportChange>,
+    pub working_helpers: usize,
+    pub blocked_helpers: usize,
+    pub evicted: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum EvidenceSource {
+    Ended,
+    Reporter,
+    Osc,
+    Screen,
+    Unknown,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenCheck {
+    NotRequested,
+    Ended,
+    Reported,
+    Released,
+    ForegroundUnknown,
+    ForegroundChanged,
+    Ambiguous,
+    Suspended,
+    Unrecognized,
+    NoMatch,
+    Matched,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenProgram {
+    Codex,
+    Claude,
+    #[serde(rename = "claude-code")]
+    ClaudeCode,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenRule {
+    Confirmation,
+    Interrupt,
+}
+
+/// One-based physical rows on the live grid. No screen text, free-form
+/// strings or executable paths can be sent through this capability.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ScreenHint {
+    pub status: ScreenCheck,
+    pub program: Option<ScreenProgram>,
+    pub version: u16,
+    pub first_row: Option<u16>,
+    pub last_row: Option<u16>,
+    pub rule: Option<ScreenRule>,
+    pub row: Option<u16>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ProgramEvidence {
+    pub target: Target,
+    pub frame: Revision,
+    pub exit: Option<i32>,
+    pub eof: bool,
+    pub foreground: Option<i32>,
+    pub reporter: Option<ReportedState>,
+    pub session_claim: bool,
+    pub root: Option<ReportedState>,
+    pub last_change: Option<ReportChange>,
+    pub working_helpers: usize,
+    pub blocked_helpers: usize,
+    pub evicted: bool,
+    pub source: EvidenceSource,
+    pub state: Option<ReportedState>,
+    pub screen: ScreenHint,
+}
+
 /// Retained OSC 7501 claims, not verified work state. No record identifiers,
 /// free text or request details leave the terminal owner on this path.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]

@@ -394,6 +394,11 @@ impl Terminal {
         self.vt.report_timeline()
     }
 
+    /// Active OSC state and helper counts without copying guest strings.
+    pub fn report_evidence(&self) -> gentrix_protocol::RootEvidence {
+        self.vt.report_evidence()
+    }
+
     /// Count retained blocked claims, newest age (ms) and evidence loss.
     pub fn blocked_reports(&self) -> (usize, Option<u64>, bool) {
         self.vt.blocked_reports()
@@ -595,6 +600,25 @@ impl Terminal {
 
     pub fn row(&self, y: u16) -> io::Result<Row> {
         self.read_row(Line::Active(y), self.row_cols(y)?)
+    }
+
+    /// Last nonblank physical row of the live grid, only if the entire line
+    /// fits there. Never join a continuation to text above the inspected area.
+    pub fn live_footer(&self, depth: u16) -> io::Result<Option<(u16, String)>> {
+        let (cols, rows) = self.vt.size()?;
+        let mut text = String::with_capacity(usize::from(cols));
+        for y in (rows.saturating_sub(depth)..rows).rev() {
+            text.clear();
+            if self.append_row(Line::Active(y), cols, &mut text, |_| ())?
+                || self.vt.continuation(y)?
+            {
+                break;
+            }
+            if !text.trim_matches(' ').is_empty() {
+                return Ok(Some((y, text)));
+            }
+        }
+        Ok(None)
     }
 
     /// Read the live active row with palette colors resolved at this cut.

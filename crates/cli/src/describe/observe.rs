@@ -340,6 +340,12 @@ const TASK: &[Route] = &[
         "Private root transitions. Not verified turns, approvals or notifications.",
     ),
     Route(
+        "program.evidence",
+        "reports",
+        "--explain",
+        "Private claim provenance and helper counts. No live screen inspection, messages or session IDs.",
+    ),
+    Route(
         "program.reporter",
         "reports",
         "--reporter",

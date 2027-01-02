@@ -603,6 +603,11 @@ input()
         self.node = self.service('gentrix-node')
         self.assertEqual(json.loads(self.cli(*args))['active'], sample['active'])
         self.assertNotIn('private-session', self.cli('saved'))
+        explain = ('reports', pane, '--explain', '--screen', '--target', json.dumps(target))
+        evidence = json.loads(self.cli(*explain))
+        self.assertEqual((evidence['state'], evidence['source'], evidence['sessionClaim'], evidence['screen']['status']),
+                         ('blocked', 'reporter', True, 'reported'))
+        self.assertNotIn('private-session', json.dumps(evidence))
         self.assertEqual(self.status(pane)['grants']['writer']['owner'], before['grants']['writer']['owner'])
         owner = json.loads(self.cli('memory', pane))['managed']['ownerPid']
         cursor = json.loads(self.cli('events'))['resume']
@@ -610,6 +615,7 @@ input()
         lost, = json.loads(self.cli('events', '--after', cursor, '--wait', '3000'))['events']
         self.assertIn('ownerLoss', lost['activity']['program'])
         self.cli(*args, failure='Offline')
+        self.cli(*explain, failure='Offline')
 
     def test_blocked_scan_distinguishes_missing_owner_from_no_claim(self):
         group = self.cli('space-new', 'Separate')

@@ -4,6 +4,7 @@
 #include "filtered_tree.h"
 #include "park.h"
 #include "shelf.h"
+#include "status_evidence.h"
 #include "recovery.h"
 #include "watch.h"
 #include "task_wait.h"
@@ -302,16 +303,6 @@ private:
         QDialog::keyPressEvent(key);
     }
 
-    static QString changeLabel(const QString &change)
-    {
-        if (change == "foreground") return "Boundary · Foreground changed";
-        if (change == "app_changed") return "Boundary · App changed";
-        if (change == "prompt") return "Boundary · Prompt";
-        if (change == "clear") return "Boundary · Reports cleared";
-        if (change == "ended") return "Boundary · Leader exit or output drain";
-        return "Reported · " + change;
-    }
-
     void read()
     {
         refresh->setEnabled(false);
@@ -346,7 +337,7 @@ private:
         for (const auto &value : steps) {
             const auto step = value.toObject();
             const auto sequence = step["sequence"].toString();
-            auto *item = new QTreeWidgetItem(rows, {changeLabel(step["change"].toString()), step["turn"].toString(),
+            auto *item = new QTreeWidgetItem(rows, {rootChangeLabel(step["change"].toString()), step["turn"].toString(),
                 step["kind"].toString(), reportProgress(step), sequence, reportAge(step)});
             item->setData(0, Qt::UserRole, sequence);
             if (sequence == selected || (snapshot.isEmpty() && !match)) match = item;
@@ -612,19 +603,33 @@ public:
         jobs->setToolTip("Read the current process group and its ancestors separately. No arguments, environment or provider check.");
         actions->addWidget(jobs);
         connect(jobs, &QPushButton::clicked, this, [this] { new Foreground(this, ticket); });
+        actions->addStretch();
+        layout->addLayout(actions);
+        auto *footer = new QHBoxLayout;
+        auto *explain = new QPushButton("Explain status…");
+        explain->setObjectName("explainStatus");
+        explain->setAutoDefault(false);
+        explain->setToolTip("Compare this run’s claims. Inspecting live rows requires a separate action.");
+        footer->addWidget(explain);
+        activation.bind(explain, [this, explain] {
+            auto *dialog = openStatusEvidence(this, ticket);
+            connect(dialog, &QDialog::finished, explain, [explain] {
+                if (explain->isVisible() && explain->isEnabled()) explain->setFocus();
+            });
+        });
         blocked->setObjectName("reportNextBlocked");
         blocked->setAutoDefault(false);
         blocked->setEnabled(false);
         blocked->setToolTip("Reveal the next blocked claim in this snapshot, even in a folded group. No reply is sent.");
-        actions->addWidget(blocked);
+        footer->addWidget(blocked);
         connect(blocked, &QPushButton::clicked, this, [this] { nextBlocked(); });
-        actions->addStretch();
+        footer->addStretch();
         refresh->setAutoDefault(false);
         refresh->setObjectName("reportRefresh");
-        actions->addWidget(refresh);
+        footer->addWidget(refresh);
         auto *close = new QPushButton("Close");
-        actions->addWidget(close);
-        layout->addLayout(actions);
+        footer->addWidget(close);
+        layout->addLayout(footer);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(refresh, &QPushButton::clicked, this, &Reports::read);
         connect(rows, &QTreeWidget::currentItemChanged, this, &Reports::describe);
@@ -772,6 +777,7 @@ private:
     }
 
     const Ticket ticket;
+    ButtonActivation activation{this};
     bool initial = true;
     QPushButton *blocked = new QPushButton("Next &blocked");
     QLabel *summary = new QLabel;

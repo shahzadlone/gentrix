@@ -29224,6 +29224,75 @@ private slots:
         QTRY_VERIFY(!modal());
     }
 
+    void explainStatus()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 730);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *activity = desk->findChild<QPushButton *>("openActivity");
+        QTRY_VERIFY(activity->isEnabled() && desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo draft");
+        QTRY_VERIFY(origin->toPlainText().contains("echo draft"));
+        chooseActivity(desk.get(), activity);
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *dialog = modal();
+        QVERIFY(dialog && dialog->objectName() == "taskActivity");
+        auto *field = dialog->findChild<QLineEdit *>("activityQuery");
+        auto *programs = dialog->findChild<QTreeWidget *>("activityRows");
+        auto *reports = dialog->findChild<QPushButton *>("activityReports");
+        QTRY_VERIFY(field->hasFocus() && programs->topLevelItemCount() == 2);
+        field->setText(panes[2]);
+        QTRY_VERIFY(reports->isEnabled() && programs->currentItem() &&
+                    programs->currentItem()->data(0, Qt::UserRole) == panes[2]);
+        QTest::keyClick(reports, Qt::Key_Space);
+        auto *claims = modal();
+        QVERIFY(claims && claims->objectName() == "programReports");
+        auto *explain = claims->findChild<QPushButton *>("explainStatus");
+        QTRY_VERIFY(explain && explain->isEnabled() &&
+                    claims->findChild<QLabel *>("reportSummary")->text().contains("No current reports"));
+        QTest::keyClick(explain, Qt::Key_Space);
+        auto *evidence = modal();
+        QVERIFY(evidence && evidence->objectName() == "statusEvidence");
+        auto *details = evidence->findChild<QPlainTextEdit *>("statusDetails");
+        auto *inspect = evidence->findChild<QPushButton *>("inspectBottom");
+        auto *refresh = evidence->findChild<QPushButton *>("refreshStatus");
+        QVERIFY(details && details->isReadOnly() && inspect && refresh);
+        const auto claimsOnly = [&] {
+            const auto text = details->toPlainText();
+            return inspect->isEnabled() && text.contains("Status: unknown") && text.contains("Screen: not requested")
+                   && !text.contains("screen hint only") && !text.contains("private-screen");
+        };
+        QTRY_VERIFY(claimsOnly());
+        QTest::keyClick(inspect, Qt::Key_Space);
+        QTRY_VERIFY(refresh->isEnabled() && details->toPlainText().contains("Status: possibly blocked"));
+        const auto text = details->toPlainText();
+        QVERIFY(text.contains("Live rows 17–24") && text.contains("rule v1") && text.contains("confirmation"));
+        QVERIFY(text.contains("row 23", Qt::CaseInsensitive));
+        QVERIFY(!text.contains("private-screen") && !text.contains("Press enter to confirm", Qt::CaseInsensitive));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty())
+            QVERIFY(evidence->grab().save(capture + ".evidence.png", "PNG"));
+        QTest::keyClick(refresh, Qt::Key_Space);
+        QTRY_VERIFY(claimsOnly());
+        QTest::keyClick(evidence, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), claims);
+        QTest::keyClick(claims, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        QCOMPARE(field->text(), panes[2]);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-intact > proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFileInfo::exists("proof"));
+    }
+
     void reporterHistory()
     {
         const auto address = QJsonDocument::fromJson(panes[2].toUtf8()).object();
@@ -45644,6 +45713,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "clearActivity"});
     if (test.panes.size() == 4 && test.panes.first() == "--completed")
         return QTest::qExec(&test, QStringList{app.applicationName(), "completedTurns"});
+    if (test.panes.size() == 3 && test.panes.first() == "--evidence")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "explainStatus"});
     if (test.panes.size() == 3 && test.panes.first() == "--reporter")
         return QTest::qExec(&test, QStringList{app.applicationName(), "reporterHistory"});
     if (test.panes.size() == 6 && test.panes.first() == "--activity")

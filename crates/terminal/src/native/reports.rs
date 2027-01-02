@@ -160,6 +160,26 @@ impl Reports {
         self.root.timeline()
     }
 
+    pub(super) fn evidence(&self) -> gentrix_protocol::RootEvidence {
+        let mut sample = gentrix_protocol::RootEvidence {
+            root: self.root.state,
+            last_change: self.root.steps.back().map(|s| s.step.change),
+            working_helpers: 0,
+            blocked_helpers: 0,
+            evicted: self.evicted || self.root.evicted,
+        };
+        for record in &self.records {
+            if !record.id.is_empty() {
+                match record.state {
+                    ReportedState::Working => sample.working_helpers += 1,
+                    ReportedState::Blocked => sample.blocked_helpers += 1,
+                    _ => (),
+                }
+            }
+        }
+        sample
+    }
+
     pub(super) fn has_transients(&self) -> bool {
         // Helper traffic can displace the root from the current table
         // without closing its episode in the independent timeline.

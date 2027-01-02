@@ -939,6 +939,10 @@ pub enum Action {
     ReportTimeline {
         target: Target,
     },
+    ProgramEvidence {
+        target: Target,
+        screen: bool,
+    },
     Reporter {
         target: Target,
     },
@@ -1176,6 +1180,7 @@ pub enum Outcome {
     },
     Reports(Box<ProgramReports>),
     ReportTimeline(Box<ReportTimeline>),
+    ProgramEvidence(Box<ProgramEvidence>),
     Reporter(Box<ReporterHistory>),
     Reported {
         target: Target,

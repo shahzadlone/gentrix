@@ -4256,6 +4256,27 @@ with open('gate') as f:
         book = json.loads(self.cli('events', '--personal'))['disposition']
         self.assertEqual(book['v1'], {ids[1]: dict(state='settled', target=self.status(panes[1])['target'])})
 
+    def test_explain_status_inspects_live_rows_only_on_request_and_preserves_input(self):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        space = self.cli('space-new', 'Other')
+        shutil.copy('/bin/cat', self.root / 'codex')
+        watched = self.cli('open', '--space', space, '--', '/bin/sh', '-c',
+                           'stty raw -echo && printf ready && exec ./codex')
+        self.cli('wait-output', watched, '3', '--screen', 'ready')
+        self.cli('resize', watched, '96', '24')
+        self.cli('send', watched, data=b'\033[?25l\033[22;1Hprivate-screen\033[23;1H'
+                 b'Press enter to confirm or esc to cancel')
+        self.cli('wait-output', watched, '3', '--screen', 'esc to cancel')
+        task = json.loads(self.cli('address', watched))['task']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--evidence', origin, task],
+               cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual((self.root / 'proof').read_text(), 'draft-intact\n')
+        self.assertEqual(json.loads(self.cli('completed'))['runs'], [])
+        self.assertEqual(json.loads(self.cli('reports', watched))['osc7501'], [])
+
     def test_reporter_history_keeps_private_claims_out_of_turns_and_preserves_input(self):
         origin = self.cli('open', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Other')

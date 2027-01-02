@@ -1,7 +1,9 @@
 //! Best-effort observations on the requesting connection, never stop evidence.
 use crate::{desk::clock, job::Job};
 use gentrix_protocol::{
-    ProcessInfo, ProcessTree, ProcessUsage, Refusal, ResourceSample, Revision, valid_title,
+    Action, EvidenceSource, Outcome, ProcessInfo, ProcessTree, ProcessUsage, ProgramEvidence,
+    Refusal, ReportedState, ResourceSample, Revision, ScreenCheck, ScreenProgram, ScreenRule,
+    valid_title,
 };
 use std::{
     fs::{self, File},
@@ -65,6 +67,112 @@ pub(super) fn observe(job: &Job, resources: bool) -> Result<ProcessTree, Refusal
         processes: scan.processes,
         incomplete: scan.incomplete,
     })
+}
+
+// No /proc work on the parser thread. Names are eligibility hints, not
+// identity: the executable can be renamed and other processes can print.
+#[derive(PartialEq, Eq)]
+struct Candidate {
+    group: i32,
+    started: Revision,
+    program: ScreenProgram,
+}
+
+fn candidate(tree: &ProcessTree) -> Result<Candidate, ScreenCheck> {
+    let status = &tree.status;
+    let group = status
+        .foreground
+        .filter(|group| *group > 0)
+        .ok_or(ScreenCheck::ForegroundUnknown)?;
+    let mut members = tree.processes.iter().filter(|p| p.group == group);
+    let member = members.next().ok_or(ScreenCheck::ForegroundUnknown)?;
+    if members.next().is_some() {
+        return Err(ScreenCheck::Ambiguous);
+    }
+    if tree.incomplete || member.pid != group as u32 || member.session as u32 != status.pid {
+        return Err(ScreenCheck::ForegroundUnknown);
+    }
+    match member.state.as_str() {
+        "T" | "t" => return Err(ScreenCheck::Suspended),
+        "S" | "R" | "D" => (),
+        _ => return Err(ScreenCheck::ForegroundUnknown),
+    }
+    let program = match member.executable.as_deref() {
+        Some("codex") => ScreenProgram::Codex,
+        Some("claude") => ScreenProgram::Claude,
+        Some("claude-code") => ScreenProgram::ClaudeCode,
+        _ => return Err(ScreenCheck::Unrecognized),
+    };
+    Ok(Candidate {
+        group,
+        started: member.started_ticks,
+        program,
+    })
+}
+
+fn sample(job: &Job, screen: bool) -> Result<Box<ProgramEvidence>, Refusal> {
+    let action = Action::ProgramEvidence {
+        target: job.target,
+        screen,
+    };
+    let Outcome::ProgramEvidence(mut result) = job.request(action, Vec::new())? else {
+        return Err(Refusal::Offline);
+    };
+    if result.target != job.target {
+        return Err(Refusal::Stale);
+    }
+    result.screen.status = match result.source {
+        EvidenceSource::Ended => ScreenCheck::Ended,
+        EvidenceSource::Reporter | EvidenceSource::Osc => ScreenCheck::Reported,
+        _ if matches!(
+            result.last_change,
+            Some(gentrix_protocol::ReportChange::Prompt | gentrix_protocol::ReportChange::Clear)
+        ) =>
+        {
+            ScreenCheck::Released
+        }
+        _ if result.foreground.is_none() => ScreenCheck::ForegroundUnknown,
+        _ => result.screen.status,
+    };
+    Ok(result)
+}
+
+pub(super) fn screen_hint(job: &Job) -> Result<Outcome, Refusal> {
+    let mut initial = sample(job, false)?;
+    if initial.screen.status != ScreenCheck::NotRequested {
+        return Ok(Outcome::ProgramEvidence(initial));
+    }
+    let expected = match candidate(&observe(job, false)?) {
+        Ok(identity) if Some(identity.group) == initial.foreground => identity,
+        other => {
+            initial.screen.status = other.err().unwrap_or(ScreenCheck::ForegroundChanged);
+            return Ok(Outcome::ProgramEvidence(initial));
+        }
+    };
+    let mut cut = sample(job, true)?;
+    if !matches!(
+        cut.screen.status,
+        ScreenCheck::NoMatch | ScreenCheck::Matched
+    ) {
+        return Ok(Outcome::ProgramEvidence(cut));
+    }
+    if Some(expected.group) != cut.foreground
+        || candidate(&observe(job, false)?).as_ref() != Ok(&expected)
+    {
+        // The row may belong to either foreground. Discard even coordinates.
+        cut.screen = initial.screen;
+        cut.screen.status = ScreenCheck::ForegroundChanged;
+    } else {
+        cut.screen.program = Some(expected.program);
+        if let Some(rule) = cut.screen.rule {
+            cut.source = EvidenceSource::Screen;
+            cut.state = Some(match rule {
+                ScreenRule::Confirmation => ReportedState::Blocked,
+                ScreenRule::Interrupt => ReportedState::Working,
+            });
+        }
+    }
+    Ok(Outcome::ProgramEvidence(cut))
 }
 
 #[derive(Default)]

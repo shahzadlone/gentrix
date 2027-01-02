@@ -162,6 +162,24 @@ fn program_reports_bound_retention_by_last_update_and_surface_loss() -> io::Resu
     Ok(())
 }
 
+#[test]
+fn program_reports_live_footer_never_promotes_a_soft_wrap_or_scrollback() -> io::Result<()> {
+    let mut vt = Terminal::new(8, 3)?;
+    vt.feed(b"first\r\n12345678footer")?;
+    assert!(vt.live_footer(3)?.is_none());
+    vt.feed(b"\r\n\r\n")?;
+    assert!(vt.live_footer(3)?.is_none());
+    vt.feed(b"\x1b[2J\x1b[Hfooter")?;
+    assert!(vt.live_footer(2)?.is_none());
+    let (y, line) = vt.live_footer(3)?.unwrap();
+    assert_eq!((y, line.trim_end()), (0, "footer"));
+    vt.feed(b"\x1b[?1049h\x1b[Hother")?;
+    assert_eq!(vt.live_footer(3)?.unwrap().1.trim_end(), "other");
+    vt.feed(b"\x1b[?1049l")?;
+    assert_eq!(vt.live_footer(3)?.unwrap().1.trim_end(), "footer");
+    Ok(())
+}
+
 fn observed_steps(vt: &Terminal) -> Vec<(u64, Option<u64>, gentrix_protocol::ReportChange)> {
     vt.report_timeline()
         .0

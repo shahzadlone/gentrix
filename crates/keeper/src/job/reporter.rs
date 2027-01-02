@@ -21,6 +21,15 @@ fn label(value: &str, limit: usize) -> bool {
 }
 
 impl Ledger {
+    pub(super) fn claims(&self) -> (Option<ReportedState>, bool) {
+        self.active.as_ref().map_or((None, false), |active| {
+            (
+                active.status.as_ref().map(|s| s.state),
+                active.session.is_some(),
+            )
+        })
+    }
+
     pub(super) fn active(&self) -> bool {
         self.active.is_some()
     }

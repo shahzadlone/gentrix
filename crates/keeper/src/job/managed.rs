@@ -96,6 +96,7 @@ impl Remote {
                         | Action::Link(_)
                         | Action::Reports { .. }
                         | Action::ReportTimeline { .. }
+                        | Action::ProgramEvidence { .. }
                         | Action::Reporter { .. }
                         | Action::BlockedReports { .. }
                         | Action::Marked { .. }
