@@ -25252,7 +25252,8 @@ private slots:
         if (const auto image = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !image.isEmpty())
             QVERIFY(dialog->grab().save(image + ".activity-reveal.png", "PNG"));
         QApplication::clipboard()->setText("not copied");
-        for (auto *action : {copy, jump, wait, dialog->findChild<QPushButton *>("activityReports"),
+        for (auto *action : {copy, jump, wait, dialog->findChild<QPushButton *>("activityWatchTab"),
+                             dialog->findChild<QPushButton *>("activityReports"),
                              dialog->findChild<QPushButton *>("linkedHistory"), dialog->findChild<QPushButton *>("activityObserver"),
                              dialog->findChild<QPushButton *>("emergencyStop")}) {
             QVERIFY(action && action->isEnabled() && action->isVisible());
@@ -25676,7 +25677,7 @@ private slots:
         const auto origin = QJsonDocument::fromJson(panes[2].toUtf8()).object();
         const auto target = origin["target"].toObject();
         const auto pane = target["pane"].toString(), run = target["run"].toString();
-        watchActivity(&host, target["instance"].toObject(), panes[1]);
+        watchActivity(&host, target["instance"].toObject(), panes[1], {});
         auto *watch = host.findChild<QDialog *>("activityWatch");
         QVERIFY(watch && QTest::qWaitForWindowActive(watch));
         auto *rows = watch->findChild<QTreeWidget *>("watchRows");
@@ -25721,6 +25722,106 @@ private slots:
         if (!capture.isEmpty()) QVERIFY(watch->grab().save(capture + ".watch-pane.png", "PNG"));
         watch->findChild<QPushButton *>("watchCopy")->click();
         QCOMPARE(QApplication::clipboard()->text(), panes[7]);
+        watch->close();
+    }
+
+    void watchOneTab()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto tab = panes[3];
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 730);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *activity = desk->findChild<QPushButton *>("openActivity");
+        QTRY_VERIFY(activity && activity->isEnabled());
+        activity->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        auto *watchTab = dialog->findChild<QPushButton *>("activityWatchTab");
+        auto *query = dialog->findChild<QLineEdit *>("activityQuery");
+        const auto select = [&](const QString &pane) { query->setText("pane:" + pane); };
+        select(panes[1]);
+        QTRY_VERIFY(watchTab && watchTab->isEnabled() && watchTab->accessibleDescription().contains(tab));
+        QTest::mousePress(watchTab, Qt::LeftButton);
+        select(panes[2]);
+        QVERIFY(!watchTab->accessibleDescription().contains(tab));
+        select(panes[1]);
+        QTest::mouseRelease(watchTab, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        query->setText("missing-program");
+        QVERIFY(!watchTab->isEnabled());
+        select(panes[1]);
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".activity-tab.png", "PNG"));
+        puts("tab-cut"); fflush(stdout);
+        QTRY_VERIFY(QFile::exists("transferred"));
+        watchTab->setFocus();
+        QTest::keyClick(watchTab, Qt::Key_Space);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        auto *watch = desk->findChild<QDialog *>("activityWatch");
+        QVERIFY(watch && QTest::qWaitForWindowActive(watch));
+        auto *rows = watch->findChild<QTreeWidget *>("watchRows");
+        auto *filter = watch->findChild<QLineEdit *>("watchQuery");
+        auto *pause = watch->findChild<QPushButton *>("watchPause");
+        auto *follow = watch->findChild<QPushButton *>("watchFollow");
+        auto *reset = watch->findChild<QPushButton *>("watchReset");
+        auto *status = watch->findChild<QLabel *>("watchStatus");
+        QTRY_COMPARE(rows->topLevelItemCount(), 2);
+        QVERIFY(filter->hasFocus() && filter->accessibleDescription().contains(tab));
+        QCOMPARE(rows->topLevelItem(0)->text(1), "Pane transferred");
+        QCOMPARE(rows->topLevelItem(1)->text(1), "Program observation");
+        for (int i = 0; i < 2; ++i) QCOMPARE(rows->topLevelItem(i)->text(2), tab);
+        pause->click();
+        filter->setText("transfer");
+        QVERIFY(rows->topLevelItem(1)->isHidden());
+        follow->click();
+        QFile request("tab-next");
+        QVERIFY(request.open(QIODevice::WriteOnly));
+        QVERIFY(request.write(QApplication::clipboard()->text().toUtf8()) > 0);
+        request.close();
+        if (!capture.isEmpty()) QVERIFY(watch->grab().save(capture + ".watch-tab.png", "PNG"));
+        // Reopening this scope preserves the paused reader. A keeper-wide
+        // reader must not adopt or replace the narrower subscription.
+        for (bool all : {false, true}) {
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(activity->isEnabled());
+            activity->click();
+            auto *again = QApplication::activeModalWidget();
+            QVERIFY(again);
+            again->findChild<QLineEdit *>("activityQuery")->setText("pane:" + panes[4]);
+            auto *open = again->findChild<QPushButton *>(all ? "activityWatchOpen" : "activityWatchTab");
+            QTRY_VERIFY(open->isEnabled());
+            open->click();
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            QTRY_COMPARE(desk->findChildren<QDialog *>("activityWatch").size(), all ? 2 : 1);
+            QVERIFY(watch->isVisible() && pause->text() == "Resume" && filter->text() == "transfer");
+        }
+        for (auto *peer : desk->findChildren<QDialog *>("activityWatch"))
+            if (peer != watch) peer->close();
+        watch->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(watch));
+        puts("tab-paused"); fflush(stdout);
+        QTRY_VERIFY(QFile::exists("tab-gap"));
+        pause->click();
+        QTRY_VERIFY(reset->isVisible() && !follow->isEnabled());
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        reset->click();
+        QTRY_VERIFY(follow->isEnabled() && status->text().startsWith("New snapshot"));
+        QVERIFY(status->text().contains(tab.left(10)) && status->text().contains("Prior interval unavailable"));
+        QCOMPARE(rows->topLevelItemCount(), 0);
+        QCOMPARE(filter->text(), "transfer");
+        filter->clear();
+        puts("tab-reset"); fflush(stdout);
+        QTRY_COMPARE(rows->topLevelItemCount(), 1);
+        QCOMPARE(rows->topLevelItem(0)->text(2), tab);
+        pause->click();
+        puts("tab-replace"); fflush(stdout);
+        QTRY_VERIFY(QFile::exists("tab-replaced"));
+        pause->click();
+        QTRY_VERIFY(status->text().contains("Keeper changed"));
+        QVERIFY(!pause->isEnabled() && !follow->isEnabled() && !reset->isVisible());
+        QCOMPARE(rows->topLevelItemCount(), 1);
         watch->close();
     }
 
@@ -40281,6 +40382,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "activityWait"});
     if (test.panes.size() == 8 && test.panes.first() == "--watch-addresses")
         return QTest::qExec(&test, QStringList{app.applicationName(), "watchAddresses"});
+    if (test.panes.size() == 5 && test.panes.first() == "--watch-tab")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "watchOneTab"});
     if (test.panes.size() == 2 && test.panes.first() == "--watch-activity")
         return QTest::qExec(&test, QStringList{app.applicationName(), "watchActivityEvents"});
     if ((test.panes.size() == 4 || test.panes.size() == 3) && test.panes.first() == "--linked-activity")

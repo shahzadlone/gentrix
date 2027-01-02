@@ -4,4 +4,5 @@ class QWidget;
 class QJsonObject;
 class QString;
 
-void watchActivity(QWidget *desk, const QJsonObject &instance, const QString &cursor);
+// The Activity cut is global. A tab narrows it at the same sequence.
+void watchActivity(QWidget *desk, const QJsonObject &instance, const QString &cut, const QString &tab);

@@ -464,12 +464,23 @@ public:
         watch->setAutoDefault(false);
         heading->addWidget(watch);
         watch->setVisible(!recovery);
+        watchTab->setObjectName("activityWatchTab");
+        watchTab->setAutoDefault(false);
+        watchTab->setVisible(!recovery);
+        heading->addWidget(watchTab);
+        choice.bind(watchTab, note, [this] {
+            const auto *item = current();
+            if (!item || stale || recovery || resume.isEmpty()) return;
+            const auto tab = item->ticket.tab;
+            auto *desk = parentWidget();
+            if (acceptLayer(this)) watchActivity(desk, this->instance, resume, tab);
+        });
         reports->setVisible(!recovery);
         if (dismiss) heading->addWidget(dismiss);
         box->addLayout(heading);
         activation.bind(watch, [this] {
             auto *desk = parentWidget();
-            if (acceptLayer(this)) watchActivity(desk, this->instance, resume);
+            if (acceptLayer(this)) watchActivity(desk, this->instance, resume, {});
         });
         rows->setObjectName("activityRows");
         rows->setAccessibleName(recovery ? "Interrupted tasks across local spaces" : "Local programs grouped by leader exit and output");
@@ -1045,6 +1056,11 @@ private:
         const bool lost = item && item->group == Unavailable;
         reports->setEnabled(verified && !lost);
         wait->setEnabled(!recovery && verified);
+        watchTab->setEnabled(!recovery && verified && !resume.isEmpty());
+        watchTab->setToolTip(watchTab->isEnabled() ? "Watch tab " + item->ticket.tab +
+            " from this snapshot. Includes every pane in this tab. Does not follow a pane to a different tab." :
+            "Select a program in a verified snapshot to watch its tab.");
+        watchTab->setAccessibleDescription(watchTab->toolTip());
         wait->setToolTip(lost ? "Owner unavailable. Only pane removal and original tab End can be checked." :
                               "Check leader exit, drained output, new bytes, pane removal or original tab End without taking control");
         wait->setAccessibleDescription(wait->toolTip());
@@ -1098,6 +1114,7 @@ private:
     QPushButton *linked = new QPushButton("Linked history…");
     QPushButton *wait = new QPushButton("Wait…");
     QPushButton *watch = new QPushButton("Watch…");
+    QPushButton *watchTab = new QPushButton("Watch tab…");
     QPushButton *refresh = new QPushButton("Refresh");
     QPushButton *copy = new QPushButton("Copy task address");
     QPushButton *observer = new QPushButton("View in new window");

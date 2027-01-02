@@ -28,11 +28,13 @@
 namespace {
 class Watch final : public QDialog {
 public:
-    Watch(QWidget *desk, const QJsonObject &instance, const QString &cursor)
-        : QDialog(desk), instance(instance), cursor(cursor)
+    bool watches(const QJsonObject &owner, const QString &id) const { return owner == instance && id == tab; }
+
+    Watch(QWidget *desk, const QJsonObject &instance, const QString &snapshotCursor, const QString &tab)
+        : QDialog(desk), instance(instance), tab(tab), cursor(tab.isEmpty() ? snapshotCursor : snapshotCursor + ':' + tab)
     {
         setObjectName("activityWatch");
-        setWindowTitle("Watch · Local activity");
+        setWindowTitle(tab.isEmpty() ? "Watch · Local activity" : "Watch · Tab " + tab.left(10) + " · Local");
         setAttribute(Qt::WA_WindowPropagation);
         setAttribute(Qt::WA_DeleteOnClose);
         resize(860, 610);
@@ -50,7 +52,7 @@ public:
         reset->setObjectName("watchReset");
         copy->setObjectName("watchCopy");
         follow->setObjectName("watchFollow");
-        follow->setToolTip("Copy an all-tabs gentrix observe request. Waits for one nonempty page after this sequence. No time limit.");
+        follow->setToolTip(scopeName() + " · Copy a gentrix observe request for one nonempty page after this sequence. No time limit.");
         for (auto *button : {pause, reset, copy, follow}) {
             button->setAutoDefault(false);
             stream->addWidget(button);
@@ -63,7 +65,7 @@ public:
         query->setObjectName("watchQuery");
         query->setPlaceholderText("Filter loaded events by name, sequence, address, operation or review");
         query->setAccessibleName(query->placeholderText());
-        query->setToolTip("Use task:, pane:, run:, tab: or space: and an ID prefix, or paste a hold address. "
+        query->setToolTip(scopeName() + " · Use task:, pane:, run:, tab: or space: and an ID prefix, or paste a hold address. "
                           "Only IDs recorded in each event match. Tab means the reporting tab, not the current location.");
         query->setClearButtonEnabled(true);
         query->installEventFilter(this);
@@ -105,8 +107,9 @@ public:
         rows->installEventFilter(this);
         auto describe = [this] {
             activation.cancel();
-            notice->setText("All tabs · From the Activity snapshot. Keeper observations are not durable receipts. "
-                            "Select an event to see its scope and undo limits. No input or size control.");
+            notice->setText(scopeName() + (this->tab.isEmpty() ? " · From the Activity snapshot. " :
+                " · From the Activity snapshot. A moved pane’s later events stay with its new tab. ") +
+                "Keeper observations are not durable receipts. Select an event to see its scope and undo limits. No input or size control.");
             dismissOffer();
             delete std::exchange(checking, nullptr);
             result->clear();
@@ -162,10 +165,7 @@ public:
             copied("Cursor");
         });
         cut.bind(follow, [this] {
-            const QJsonObject request{{"version", 1}, {"capability", "events.subscribe"},
-                {"scope", QJsonObject{{"host", this->instance}}},
-                {"page", QJsonObject{{"after", this->cursor}, {"waitChange", true}}}};
-            QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
+            QApplication::clipboard()->setText(QString::fromUtf8(request()));
             copied("Watch request");
         });
         choice.bind(receipt, notice, [this] {
@@ -202,12 +202,24 @@ public:
 private:
     enum { Sequence = Qt::UserRole, Description, Record, Lookup, Receipt, Hold, HoldRevision };
     static constexpr auto hint = "Select an event. Press F1 or right-click → Explain for the exact record.";
+    QString scopeName() const { return tab.isEmpty() ? QStringLiteral("All tabs") : "Tab " + tab; }
+
+    QByteArray request() const
+    {
+        const auto scope = tab.isEmpty() ? QJsonObject{{"host", instance}} :
+            QJsonObject{{"tab", QJsonObject{{"instance", instance}, {"id", tab}}}};
+        const QJsonObject read{{"version", 1}, {"capability", "events.subscribe"}, {"scope", scope},
+                               {"page", QJsonObject{{"after", cursor}, {"waitChange", true}}}};
+        return QJsonDocument(read).toJson(QJsonDocument::Compact);
+    }
+
     QString sequence() const { return cursor.section(':', 1, 1); }
     QStringList pin() const { return {"--instance", instance["boot"].toString(), instance["keeper"].toString()}; }
 
     void copied(const QString &kind)
     {
-        handoff->setText(kind + " copied · All tabs after " + sequence() + ".");
+        handoff->setText(kind + " copied · " + (tab.isEmpty() ? QStringLiteral("All tabs") : "Tab " + tab.left(10)) +
+                         " after " + sequence() + ".");
         announce(handoff, handoff->text());
     }
 
@@ -400,10 +412,13 @@ private:
     {
         reset->setEnabled(false);
         status->setText("Reading a new snapshot. The missing interval cannot be reconstructed.");
-        fetch(this, QStringList{"events"} + pin(), [this](const QJsonObject &data) {
+        QStringList args{"events"};
+        if (!tab.isEmpty()) args << "--tab" << tab;
+        fetch(this, args + pin(), [this](const QJsonObject &data) {
             const auto snapshot = data["snapshot"].toObject();
             const auto layout = snapshot["layout"].toObject();
-            if (layout["instance"] != instance || data["resume"].toString().isEmpty() ||
+            if (layout["instance"] != instance || snapshot["cursor"].toObject()["tab"].toString() != tab ||
+                data["resume"].toString().isEmpty() ||
                 !layout["tabs"].isArray() || !snapshot["programs"].isArray()) {
                 reset->setEnabled(true);
                 if (data["refused"] == "stale") return stop("stale");
@@ -414,8 +429,9 @@ private:
             advance(data["resume"].toString());
             follow->setEnabled(true);
             handoff->clear();
-            baseline = QString("New snapshot at %1 · %2 tabs · %3 programs · Prior interval unavailable. ")
-                .arg(sequence()).arg(layout["tabs"].toArray().size()).arg(snapshot["programs"].toArray().size());
+            const auto scope = tab.isEmpty() ? QString::number(layout["tabs"].toArray().size()) + " tabs" : "Tab " + tab.left(10);
+            baseline = QString("New snapshot at %1 · %2 · %3 programs · Prior interval unavailable. ")
+                .arg(sequence(), scope).arg(snapshot["programs"].toArray().size());
             rows->clear();
             shown = 0;
             updateCount();
@@ -458,15 +474,16 @@ private:
 
     void read()
     {
-        fetch(subscription, QStringList{"events", "--after", cursor, "--wait-change", "--explain"} + pin(),
-              [this](const QJsonObject &data) {
+        // Send the same pinned request that Copy watch request exports. A
+        // cursor from a different tab or keeper is refused before following.
+        fetch(subscription, {"observe"}, [this](const QJsonObject &data) {
             const auto events = data["events"].toArray();
             const auto explanations = data["explanations"].toArray();
             const auto next = data["resume"].toString();
             if (next.isEmpty() || !data["events"].isArray() || !data["explanations"].isArray() ||
                 explanations.size() != events.size())
                 return stop(data["refused"].toString());
-            // The CLI validated global continuity. Check the projection join
+            // The CLI validated continuity in this scope. Check the projection join
             // before appending any part of the page to this window.
             for (int i = 0; i < events.size(); ++i)
                 if (events[i].toObject()["sequence"] != explanations[i].toObject()["sequence"])
@@ -484,7 +501,7 @@ private:
             status->setText(baseline + "Watching after " + sequence() +
                             (trimmed ? " · Latest 256 loaded. Earlier rows left this window." : " · Up to 256 rows."));
             QTimer::singleShot(0, subscription, [this] { read(); });
-        }, {}, FetchLifetime::Subscription);
+        }, request(), FetchLifetime::Subscription);
     }
 
     void append(const QJsonObject &event, const QJsonObject &explanation)
@@ -542,6 +559,7 @@ private:
     QLineEdit *query = new LocalField;
     QLabel *counts = new QLabel;
     const QJsonObject instance;
+    const QString tab;
     QString cursor, baseline;
     QObject *subscription = nullptr;
     bool trimmed = false;
@@ -564,15 +582,16 @@ private:
 };
 } // namespace
 
-void watchActivity(QWidget *desk, const QJsonObject &instance, const QString &cursor)
+void watchActivity(QWidget *desk, const QJsonObject &instance, const QString &cut, const QString &tab)
 {
     for (auto *window : desk->findChildren<QDialog *>("activityWatch")) {
         // A closed WA_DeleteOnClose peer may still be awaiting deferred deletion.
-        if (window->isHidden()) continue;
+        auto *watch = dynamic_cast<Watch *>(window);
+        if (window->isHidden() || !watch || !watch->watches(instance, tab)) continue;
         window->showNormal();
         window->raise();
         window->activateWindow();
         return;
     }
-    new Watch(desk, instance, cursor);
+    new Watch(desk, instance, cut, tab);
 }

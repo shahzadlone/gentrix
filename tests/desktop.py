@@ -3892,6 +3892,59 @@ with open('gate') as f:
                 anchor, peer, dest['id'], space, facts['resume']], cwd=self.root, env=env, timeout=15, check=True)
         self.assertEqual((self.cli('journal'), self.cli('events'), self.cli('list')), untouched)
 
+    def test_watch_tab_keeps_the_snapshot_subscription_after_transfer_gap_and_replacement(self):
+        from events import Events
+        from layout import transfer_args
+        anchor = self.cli('open', '--', '/bin/cat')
+        moving = self.cli('split', anchor, 'right', '1', '--', '/bin/cat')
+        peer = self.cli('open', '--', '/bin/cat')
+        source, dest = json.loads(self.cli('tabs'))['layout']['tabs']
+        tab = source['id']
+        owner = source['root']['instance']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--watch-tab', moving, peer, tab, anchor],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'tab-cut')
+        plan = json.loads(self.cli('move-pane-review', tab, '2', moving, 'beside', dest['id'], '1', peer, 'left'))
+        self.cli(*transfer_args(plan['request']))
+        self.cli('resize', moving, '113', '29')
+        self.cli('resize', anchor, '112', '31')
+        before = self.cli('journal'), self.cli('list')
+        (self.root / 'transferred').touch()
+        runtime.until(ui.stdout.fileno(), b'tab-paused')
+        self.assertEqual((self.cli('journal'), self.cli('list')), before)
+        cursor = json.loads(self.cli('events', '--tab', tab))['resume']
+        request = (self.root / 'tab-next').read_bytes()
+        self.assertEqual(json.loads(request), dict(version=1, capability='events.subscribe',
+            scope=dict(tab=dict(instance=owner, id=tab)), page=dict(after=cursor, waitChange=True)))
+        self.cli('resize', peer, '115', '28')
+        self.cli('resize', anchor, '114', '27')
+        page = json.loads(self.cli('observe', data=request))
+        self.assertEqual([event['tab'] for event in page['events']], [tab])
+        self.assertEqual(page['next']['scope'], json.loads(request)['scope'])
+        rpc = Events.connect(self, ['view.attach', 'terminal.resize'])
+        view = rpc(attach=dict(target=source['root']))['attached']['view']
+        generation = rpc(grant=dict(view=view, right='size', expected='2'))['granted']['generation']
+        for i in range(257):
+            size = dict(cols=90 + i % 2, rows=31)
+            self.assertEqual(rpc(resize=dict(view=view, generation=generation, size=size))['status']['size'], size)
+        (self.root / 'tab-gap').touch()
+        runtime.until(ui.stdout.fileno(), b'tab-reset')
+        self.cli('resize', moving, '91', '24')
+        rpc(resize=dict(view=view, generation=generation, size=dict(cols=111, rows=29)))
+        runtime.until(ui.stdout.fileno(), b'tab-replace')
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        (self.root / 'tab-replaced').touch()
+        tail, _ = ui.communicate(timeout=10)
+        self.assertEqual(ui.returncode, 0, tail)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_activity_watch_explains_without_control_and_stops_on_a_lost_interval(self):
         from events import Events
         shell = self.cli('open', '--', '/bin/sh', '-i')

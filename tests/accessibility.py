@@ -160,20 +160,26 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         self.assertEqual(self.cli('capture', other), '')
         self.assertEqual(self.status(other)['grants'], before['grants'])
 
+    def test_watch_tab_reader_knows_the_subscription_before_opening_the_first_event(self):
+        self._read_watch('watch-tab', 1)
+
     def test_watch_reader_enters_the_exact_filtered_event_without_broadcasting_live_ids(self):
+        self._read_watch('watch', 2)
+
+    def _read_watch(self, journey, resizes):
         source = self.cli('open', '--', '/bin/cat')
         group = self.cli('space-new', 'Other')
         peers = [self.cli('open', '--space', group, '--purpose', 'private-purpose', '--', '/bin/cat') for _ in range(2)]
         places = [json.loads(self.cli('address', p)) for p in peers]
         grants = [self.status(p)['grants'] for p in peers]
-        run_reader(self, 'watch', source, json.dumps(places), self.bin / 'gentrix')
+        run_reader(self, journey, source, json.dumps(places), self.bin / 'gentrix')
         self.assertEqual(self.cli('capture', source), 'ab')
         self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
         for pane, initial in zip(peers, grants, strict=True):
-            # Only the two explicit resizes per peer take size control.
+            # Only explicit resizes take size control.
             after = self.status(pane)['grants']
             self.assertEqual(after['writer'], initial['writer'])
-            self.assertEqual(after['size'], dict(owner=None, generation=str(int(initial['size']['generation']) + 2)))
+            self.assertEqual(after['size'], dict(owner=None, generation=str(int(initial['size']['generation']) + resizes)))
             self.assertEqual(self.cli('capture', pane), '')
 
     def test_actions_and_activity_focus_the_filtered_program_not_the_hidden_first_row(self):
@@ -538,19 +544,25 @@ def group_journey(screen, desk, bus, source, right, bottom):
     wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
 
 
-def watch_journey(screen, bus, events, cli, locations, focused):
+def watch_journey(screen, bus, events, cli, locations, focused, scoped):
     from input.probe import type_keys
     from observer import prop, read_node, scan
 
+    first, second = locations
+    if scoped:
+        type_keys(screen, [*'pane', 'Shift_L+semicolon', *second['target']['pane']])
+    label = 'Watch tab…' if scoped else 'Watch…'
     watch = wait_for(lambda: next((a for a, n in scan(bus)[0].items()
-                     if n.name == 'Watch…' and n.showing), None), 'Watch in Activity')
+                     if n.name == label and n.showing), None), 'Watch in Activity')
     for _ in range(16):
         type_keys(screen, ['Tab'])
         if read_node(bus, watch).focused:
             break
     assert read_node(bus, watch).focused
+    if scoped:
+        assert second['tab'] in prop(read_node(bus, watch).obj, 'Accessible', 'Description')
     type_keys(screen, ['space'])
-    focus_window(screen, 'Watch · Local activity')
+    focus_window(screen, 'Watch · Tab ' + second['tab'][:10] if scoped else 'Watch · Local activity')
     query = focused('Filter loaded events by name, sequence, address, operation or review')
 
     def count(value):
@@ -573,8 +585,16 @@ def watch_journey(screen, bus, events, cli, locations, focused):
     count('0 of 0')
     events.drain()
     events.announcements.clear()
-    first, second = locations
     a, b = resize(first, 93), resize(second, 94)
+    if scoped:
+        count('1 of 1')
+        info = prop(read_node(bus, query).obj, 'Accessible', 'Description')
+        assert second['tab'] in info and first['tab'] not in info and 'private-purpose' not in info, info
+        enter('Down', b, second, 94, 1)
+        capture_desktop(screen, '.watch-tab.png')
+        events.drain()
+        assert not events.announcements, events.announcements
+        return
     count('2 of 2')
     for place, sequence, width in ((second, b, 94), (first, a, 93)):
         type_keys(screen, ['Control_L+a', *'pane', 'Shift_L+semicolon', *place['target']['pane']])
@@ -709,9 +729,9 @@ def actions_journey(screen, desk, bus, events, source, journey, locations, cli):
     type_keys(screen, ['Return'])
     focus_window(screen, 'Activity · Local')
     query = focused('Filter local program activity')
-    if journey == 'watch':
+    if journey in ('watch', 'watch-tab'):
         wait_for(lambda: 'Program 1 of' in description(read_node(bus, query)), 'published Activity snapshot')
-        watch_journey(screen, bus, events, cli, locations, focused)
+        watch_journey(screen, bus, events, cli, locations, focused, journey == 'watch-tab')
         type_keys(screen, ['Escape'])
         desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
         screen.conn.sync()
@@ -1750,7 +1770,7 @@ def reader(binary, journey, source, tab=None, other=None):
                 return group_journey(screen, window, bus, source, tab, other)
             if journey == 'search':
                 return search_journey(screen, window, bus, events, binary, source, json.loads(tab), other)
-            if journey in ('activity', 'methods', 'tools', 'watch'):
+            if journey in ('activity', 'methods', 'tools', 'watch', 'watch-tab'):
                 return actions_journey(screen, window, bus, events, source, journey, json.loads(tab) if tab else None, other)
             if journey in ('settings', 'alternate'):
                 return settings_journey(screen, window, bus, events, source, journey == 'alternate')
