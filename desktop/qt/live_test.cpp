@@ -24988,6 +24988,113 @@ private slots:
         QTRY_VERIFY(QFile::exists("proof"));
     }
 
+    void switchScope()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1170, 675);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(search->isEnabled() && desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo scope-draft");
+        QTRY_VERIFY(origin->toPlainText().contains("scope-draft"));
+        search->click();
+        auto *regular = QApplication::activeModalWidget();
+        QVERIFY(regular && !regular->findChild<QComboBox *>("switchProject"));
+        regular->findChild<QPushButton *>("searchActions")->click();
+        auto *palette = QApplication::activeModalWidget();
+        auto *field = palette->findChild<QLineEdit *>("paletteQuery");
+        QVERIFY(field);
+        field->setText("project.switch");
+        QTest::keyClick(field, Qt::Key_F1);
+        auto *explain = QApplication::activeModalWidget();
+        QVERIFY(explain && explain->objectName() == "actionExplanation");
+        auto *details = explain->findChild<QPlainTextEdit *>("explainDetails");
+        QTRY_VERIFY(details->toPlainText().contains("Open tasks in project " + panes[5]));
+        QVERIFY(!details->toPlainText().contains(panes[6]));
+        QTest::keyClick(explain, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), palette);
+        QTest::keyClick(field, Qt::Key_Return);
+        QPointer<QWidget> picker = QApplication::activeModalWidget();
+        QVERIFY(picker && picker->windowTitle().startsWith("Switch task"));
+        auto *query = picker->findChild<QLineEdit *>("searchQuery");
+        auto *preview = picker->findChild<QPlainTextEdit *>("searchPreview");
+        auto *project = picker->findChild<QComboBox *>("switchProject");
+        auto *space = picker->findChild<QComboBox *>("searchSpace");
+        auto *jump = picker->findChild<QPushButton *>("searchJump");
+        auto *rows = picker->findChild<QTreeWidget *>("searchResults");
+        const auto visible = [&] {
+            int count = 0;
+            for (int i = 0; i < rows->topLevelItemCount(); ++i)
+                if (!rows->topLevelItem(i)->isHidden()) ++count;
+            return count;
+        };
+        QTRY_VERIFY(project && project->isEnabled() && space->isVisible() && query->hasFocus());
+        QCOMPARE(project->currentData().toString(), panes[5]);
+        QCOMPARE(visible(), 2);
+        space->setCurrentText("Studio");
+        QCOMPARE(visible(), 1);
+        QVERIFY(preview->toPlainText().contains(panes[2]));
+        QTest::keyPress(query, Qt::Key_Return);
+        project->setCurrentIndex(project->findData(panes[6]));
+        QVERIFY(preview->toPlainText().contains(panes[3]));
+        project->setCurrentIndex(project->findData(panes[5]));
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(picker && picker->isVisible() && !back->isEnabled());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(picker->grab().save(capture + ".switch-scope.png", "PNG"));
+        project->setCurrentText("No project");
+        QCOMPARE(visible(), 1);
+        QVERIFY(preview->toPlainText().contains(panes[4]));
+        query->setText("pane:" + panes[2]);
+        QVERIFY(!jump->isEnabled() && visible() == 0);
+        query->clear();
+        project->setCurrentIndex(project->findData(panes[6]));
+        QVERIFY(preview->toPlainText().contains(panes[3]));
+        QProcess client;
+        client.start(QCoreApplication::applicationDirPath() + "/gentrix", {"park", panes[7], "1", "unlimited"});
+        QVERIFY(client.waitForFinished(3000));
+        QCOMPARE(client.exitCode(), 0);
+        QTest::keyClick(query, Qt::Key_F5);
+        QVERIFY(!project->isEnabled() && !jump->isEnabled());
+        QTRY_VERIFY(project->isEnabled());
+        QCOMPARE(project->currentData().toString(), panes[6]);
+        QCOMPARE(space->currentText(), "Studio");
+        QVERIFY(project->currentText().contains("No open tasks"));
+        QVERIFY(!rows->currentItem() && visible() == 0 && !jump->isEnabled());
+        QTest::keyClick(query, Qt::Key_Return);
+        QVERIFY(picker && picker->isVisible());
+        QTest::keyClick(query, Qt::Key_Escape);
+        QTRY_VERIFY(!picker);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus() && !back->isEnabled());
+        QTest::keyClick(origin, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(origin, Qt::Key_T, Qt::ShiftModifier);
+        picker = QApplication::activeModalWidget();
+        QVERIFY(picker && picker->windowTitle().startsWith("Switch task"));
+        project = picker->findChild<QComboBox *>("switchProject");
+        space = picker->findChild<QComboBox *>("searchSpace");
+        query = picker->findChild<QLineEdit *>("searchQuery");
+        QTRY_VERIFY(project && project->isEnabled());
+        QCOMPARE(project->currentText(), "All projects");
+        QCOMPARE(space->currentIndex(), 0);
+        space->setCurrentText("Studio");
+        project->setCurrentIndex(project->findData(panes[5]));
+        QTest::keyClick(query, Qt::Key_Return);
+        QTRY_VERIFY(!picker);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(back->isEnabled() && desk->findChild<QWidget *>(panes[2]) && desk->findChild<QWidget *>(panes[2])->isVisible());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        QVERIFY(origin->toPlainText().contains("scope-draft"));
+    }
+
     void refreshSearch()
     {
         auto desk = makeDesk({}, false);
@@ -43633,6 +43740,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "historySwipes"});
     if (test.panes.size() == 2 && test.panes.first() == "--search-place")
         return QTest::qExec(&test, QStringList{app.applicationName(), "searchReturnPlace"});
+    if (test.panes.size() == 8 && test.panes.first() == "--switch-scope")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "switchScope"});
     if (test.panes.size() > 5 && test.panes.first() == "--refresh-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "refreshSearch"});
     if (test.panes.size() == 5 && test.panes.first() == "--all-tabs")

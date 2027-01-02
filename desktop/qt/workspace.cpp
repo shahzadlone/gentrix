@@ -2942,9 +2942,22 @@ private:
         return deck;
     }
 
-    void switchTask()
+    static QString boundProject(const QJsonObject &layout, const Ticket &ticket)
+    {
+        if (!ticket.task.isEmpty()) {
+            for (const auto &value : layout["tasks"].toArray()) {
+                const auto binding = value.toObject();
+                if (binding["task"] == ticket.task && binding["run"] == ticket.target["run"])
+                    return binding["project"].toString();
+            }
+        }
+        return {};
+    }
+
+    void switchTask(const QString &project = {})
     {
         SearchFilter scope{{}, {}, "Open", SearchFilter::Tasks};
+        scope.switchProject = project;
         auto &position = scope.position.emplace();
         if (const auto *previous = previousTask()) position.selected = previous->ticket;
         browseDesk(scope, TaskSearch::Switch);
@@ -3319,6 +3332,12 @@ private:
                       fence.keys->shortcut("task.switch"), search->isEnabled(), true, [this, current] {
             if (current()) switchTask();
         }});
+        if (const auto project = boundProject(layout, ticket); !project.isEmpty()) {
+            items.append({"project.switch", "Switch task in this project", "Open tasks across local spaces · Project " + project,
+                          {}, search->isEnabled(), false, [this, current, project] {
+                if (current()) switchTask(project);
+            }});
+        }
         const auto buttons = strip.ordered();
         const auto selectedTab = active() ? buttons.indexOf(active()->button) : -1;
         QHash<QString, QString> tabPanes;
@@ -3473,14 +3492,8 @@ private:
                             }
                         }
                     }
-                } else if ((id.startsWith("split.") || id == "review.open" || id == "files.open") && !target.task.isEmpty()) {
-                    for (const auto &v : layout["tasks"].toArray()) {
-                        const auto binding = v.toObject();
-                        if (binding["task"] == target.task) {
-                            project = binding["project"].toString();
-                            break;
-                        }
-                    }
+                } else if (id.startsWith("split.") || id == "review.open" || id == "files.open" || id == "project.switch") {
+                    project = boundProject(layout, target);
                 }
             }
             // Pin the recommendation from Actions, even across a window resize.
@@ -4217,16 +4230,7 @@ private:
         const auto layout = snapshot["layout"].toObject();
         const auto owner = ready && !storageBlocked && !layoutOffline ? layout["instance"].toObject() : QJsonObject{};
         const auto ticket = active() ? locate(layout, active()->current) : Ticket{};
-        QString id;
-        if (!owner.isEmpty() && !ticket.task.isEmpty() && ticket.space == currentSpace) {
-            for (const auto &value : layout["tasks"].toArray()) {
-                const auto binding = value.toObject();
-                if (binding["task"] == ticket.task && binding["run"] == ticket.target["run"]) {
-                    id = binding["project"].toString();
-                    break;
-                }
-            }
-        }
+        const auto id = !owner.isEmpty() && ticket.space == currentSpace ? boundProject(layout, ticket) : QString();
         const auto *row = rows.value(currentSpace);
         panel->follow(owner, id, row ? row->data(Qt::UserRole + 1).toString() : currentSpace, choice == files);
         // Space changes already placed focus on their destination. Never

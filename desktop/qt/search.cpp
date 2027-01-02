@@ -140,6 +140,9 @@ struct FolderSample {
     }
 };
 
+// Not a project ID. A missing root name still belongs to its saved project.
+constexpr auto unboundProject = "unbound";
+
 // Sorting must not use the previous query's ordering to break a tie.
 class Destination final : public QTreeWidgetItem {
 public:
@@ -305,6 +308,8 @@ public:
         grouping = scope.kind == SearchFilter::Tabs;
         const bool outside = scope.kind == SearchFilter::SpaceOrBlocked;
         if ((outside ? inclusion.isUndefined() : !scope.space.isEmpty() && record["space"] != scope.space) ||
+            (!scope.switchProject.isEmpty() && (scope.switchProject == unboundProject ? !record["project"].isNull() :
+                                               record["project"] != scope.switchProject)) ||
             (scope.kind == SearchFilter::Branches && !inclusion.isString()) ||
             (!scope.state.isEmpty() && placement != scope.state) ||
             (scope.kind == SearchFilter::Empty && !task.isEmpty()) ||
@@ -939,6 +944,17 @@ public:
             choice->setEnabled(false);
             connect(choice, &QComboBox::currentIndexChanged, this, &Search::filterRows);
         }
+        if (switching) {
+            project = new QComboBox;
+            project->setObjectName("switchProject");
+            project->setAccessibleName("Project for this switch");
+            project->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            project->setEnabled(false);
+            project->addItem(filter.switchProject.isEmpty() ? QString("All projects") : "Project " + filter.switchProject.left(10),
+                             filter.switchProject);
+            filters->addWidget(project, 1);
+            connect(project, &QComboBox::currentIndexChanged, this, &Search::filterRows);
+        }
         sample->setObjectName("searchSample");
         sample->setAutoDefault(false);
         sample->hide();
@@ -1107,7 +1123,7 @@ public:
             setWindowTitle("Switch task · Local · " + machine);
             query->setAccessibleName("Filter open tasks across local spaces");
             for (auto *button : {palette, output}) button->hide();
-            for (auto *choice : {kind, space, state}) choice->hide();
+            for (auto *choice : {kind, state}) choice->hide();
         } else if (!linked.isEmpty()) {
             setWindowTitle("Search · Linked task");
             query->setReadOnly(true);
@@ -1161,7 +1177,9 @@ private:
         explain->hide();
         selector.clear();
         if (refresh->hasFocus() || sample->hasFocus() || output->hasFocus() ||
-            kind->hasFocus() || space->hasFocus() || state->hasFocus() || sampleTab->hasFocus()) query->setFocus();
+            kind->hasFocus() || space->hasFocus() || state->hasFocus() || sampleTab->hasFocus() ||
+            (project && project->hasFocus())) query->setFocus();
+        if (project) project->setEnabled(false);
         sampleTab->setEnabled(false);
         sampleTab->reset();
         refresh->setEnabled(false);
@@ -1210,11 +1228,29 @@ private:
                 tabs.insert(tab["id"].toString(), tab);
                 indexDockedRoutes(tab, routes);
             }
+            const auto selectedProject = project ? project->currentData().toString() : QString();
+            const QSignalBlocker initializing(project);
+            QSet<QString> offered;
+            if (project) {
+                project->clear();
+                project->addItem("All projects");
+                project->addItem("No project", unboundProject);
+            }
             // A saved link follows the occupant across moves, never a new
             // target at the same task address. Don't populate unrelated rows.
             for (const auto &v : data["results"].toArray()) {
                 const auto record = v.toObject();
                 if (switching && (record["parked"].toBool() || record["ended"].toBool())) continue;
+                if (project && record["project"].isString()) {
+                    const auto id = record["project"].toString();
+                    if (!offered.contains(id)) {
+                        offered.insert(id);
+                        const auto root = visibleMessage(record["root"].toString("Root unavailable"));
+                        const auto name = root == "/" ? root : root.section('/', -1);
+                        project->addItem(id.left(10) + " · " + name, id);
+                        project->setItemData(project->count() - 1, root + " · " + id, Qt::AccessibleDescriptionRole);
+                    }
+                }
                 if (!this->linked.isEmpty()) {
                     if (record["task"] != this->linked["task"]) continue;
                     if (record["target"] != this->linked["target"]) {
@@ -1226,6 +1262,14 @@ private:
                 auto *entry = new Destination(rows, record, recent, names, machine,
                                               routes.value(record["target"].toObject()["pane"].toString()));
                 tasks.insert(entry->record["task"].toString(), entry);
+            }
+            if (project) {
+                if (!selectedProject.isEmpty()) {
+                    if (project->findData(selectedProject) < 0)
+                        project->addItem(selectedProject.left(10) + " · No open tasks", selectedProject);
+                    project->setCurrentIndex(project->findData(selectedProject));
+                }
+                project->setEnabled(true);
             }
             if (!switching && this->linked.isEmpty()) {
                 for (const auto &v : data["emptySpaces"].toArray())
@@ -1284,8 +1328,10 @@ private:
 
     SearchFilter scope() const
     {
-        return {query->text(), space->currentData().toString(), state->currentData().toString(),
-                SearchFilter::Kind(kind->currentIndex())};
+        SearchFilter result{query->text(), space->currentData().toString(), state->currentData().toString(),
+                            SearchFilter::Kind(kind->currentIndex())};
+        if (project) result.switchProject = project->currentData().toString();
+        return result;
     }
 
     SearchFilter::QueryRange queryRange() const
@@ -2043,6 +2089,7 @@ private:
     }
 
     QComboBox *kind = new QComboBox, *space = new QComboBox, *state = new QComboBox;
+    QComboBox *project = nullptr;
     QComboBox *pane = new QComboBox;
     QPushButton *refresh = new QPushButton("Refresh");
     QPushButton *output = new QPushButton("Find in output…");

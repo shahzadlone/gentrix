@@ -106,9 +106,10 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
     if (id == "refresh")
         return {"This desk and its profile", {"tab.inspect"}, "No shared layout edit. A refresh may reconnect views.",
                 "No automatic rollback. Refresh does not replay requests."};
-    if (id == "task.switch")
-        return {"Open tasks across local spaces", {"task.search", "tab.inspect"},
-                "Opening previews the previous task if still available. Jump rechecks the selected pane. No launch or input request.",
+    if (id == "task.switch" || id == "project.switch")
+        return {id == "project.switch" ? "Open tasks in project " + scope.project : QString("Open tasks across local spaces"),
+                {"task.search", "tab.inspect"},
+                "Preview the previous task if it matches. Space and project filters apply to this switch only. Jump rechecks the selected pane. No launch or input request.",
                 "Escape cancels. Back returns to the original visit after a jump."};
     const bool byPane = id == "pane.last" || id == "pane.next" || id == "pane.previous";
     const bool byTab = id == "tab.next" || id == "tab.previous" || id == "tab.last" || id == "tab.recent" ||

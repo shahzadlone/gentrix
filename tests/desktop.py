@@ -4617,6 +4617,31 @@ with open('typed', 'wb', buffering=0) as out:
         incoming = json.loads(self.cli('address', 'label:Incoming'))['target']['pane']
         self.assertEqual(self.status(incoming)['grants']['writer']['generation'], '0')
 
+    def test_switch_scopes_keep_project_identity_without_following_a_duplicate_folder(self):
+        def add(parent):
+            root = self.root / parent / 'Same'
+            root.mkdir(parents=True)
+            return self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+        first, second = add('east'), add('west')
+        origin = self.cli('project-open', first, json.loads(self.cli('tabs'))['layout']['space'])
+        studio = self.cli('space-new', 'Studio')
+        dest = self.cli('project-open', first, studio)
+        twin = self.cli('project-open', second, studio)
+        unbound = self.cli('open', '--space', studio, '--purpose', 'Same', '--', '/bin/cat')
+        tab = json.loads(self.cli('address', twin))['tab']
+        before = {p: self.status(p) for p in (origin, dest, twin, unbound)}
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--switch-scope', origin, dest, twin, unbound, first, second, tab],
+               cwd=self.root, env=env, timeout=25, check=True)
+        after = {s['target']['pane']: s for s in json.loads(self.cli('list'))}
+        self.assertEqual({p: s['pid'] for p, s in before.items()}, {p: s['pid'] for p, s in after.items()})
+        self.assertIn('echo scope-draft', self.cli('capture', origin))
+        self.assertEqual(after[origin]['grants']['writer']['generation'], '1')
+        for pane in (dest, twin, unbound):
+            self.assertEqual(after[pane]['grants'], before[pane]['grants'])
+
     def test_refresh_preserves_search_choice_but_never_selects_a_moved_split_or_its_successor(self):
         from layout import transfer_args
         origin = self.cli('open', '--', '/bin/cat')

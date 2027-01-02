@@ -69,6 +69,7 @@ struct SearchFilter {
     Kind kind = All;
     std::optional<Position> position;
     struct TabScope { QString id, space, revision; } tab;
+    QString switchProject; // Temporary Switch task scope, never a regular Search visit.
 };
 
 // Read-only sample. No lookup, process scan, jump or clipboard actions.
