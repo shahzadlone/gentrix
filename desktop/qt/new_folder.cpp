@@ -59,9 +59,12 @@ public:
         box->addWidget(sources);
         inherit->setObjectName("folderCurrent");
         inherit->setEnabled(!origin.task.isEmpty());
+        foreground->setObjectName("folderForeground");
+        foreground->setEnabled(inherit->isEnabled());
         auto *chosen = new QRadioButton("&Choose a directory");
         chosen->setObjectName("folderChoose");
         choices->addWidget(inherit);
+        choices->addWidget(foreground);
         choices->addWidget(chosen);
         auto *pathLine = new QHBoxLayout;
         path->setObjectName("newFolderPath");
@@ -113,11 +116,13 @@ public:
         buttons->addWidget(create);
         outer->addLayout(buttons);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        connect(inherit, &QRadioButton::toggled, this, [this, browse](bool current) {
-            browse->setEnabled(!current);
-            path->setEnabled(!current);
-            invalidate();
-        });
+        for (auto *choice : {inherit, foreground, chosen})
+            connect(choice, &QRadioButton::toggled, this, [this, browse, chosen](bool checked) {
+                if (!checked) return;
+                browse->setEnabled(chosen->isChecked());
+                path->setEnabled(chosen->isChecked());
+                invalidate();
+            });
         connect(path, &QLineEdit::textChanged, this, &NewFolder::invalidate);
         connect(path, &QLineEdit::returnPressed, review, &QPushButton::click);
         connect(browse, &QPushButton::clicked, this, [this] {
@@ -169,9 +174,11 @@ private:
                                   "Review the project root and limits before starting a shell.");
             return;
         }
-        review->setEnabled(inherit->isChecked() || (!path->text().isEmpty() && !path->text().contains(QChar::Null)));
-        details->setPlainText(inherit->isChecked()
-            ? "Review the current directory of the pane’s original process. A running child may be in a different folder."
+        review->setEnabled(inherit->isChecked() || foreground->isChecked() ||
+                           (!path->text().isEmpty() && !path->text().contains(QChar::Null)));
+        details->setPlainText(foreground->isChecked()
+            ? "Review the separate foreground group leader’s local folder. Other pipeline members may use different folders."
+            : inherit->isChecked() ? "Review the original process’s folder. If a separate foreground tool is visible, compare both folders."
             : "Review the resolved directory before starting a new shell.");
     }
 
@@ -180,8 +187,9 @@ private:
         invalidate();
         review->setEnabled(false);
         details->setPlainText("Checking the original desk and directory…");
-        const auto source = !project.isEmpty() ? QStringList{"--project", project} : inherit->isChecked()
-            ? QStringList{"--from", "task:" + origin.task, "--target", QString::fromUtf8(QJsonDocument(origin.target).toJson(QJsonDocument::Compact))}
+        const auto source = !project.isEmpty() ? QStringList{"--project", project} : (inherit->isChecked() || foreground->isChecked())
+            ? QStringList{foreground->isChecked() ? "--foreground" : "--from", "task:" + origin.task,
+                          "--target", QString::fromUtf8(QJsonDocument(origin.target).toJson(QJsonDocument::Compact))}
             : QStringList{"--cwd", path->text()};
         const auto request = limits->options() + placement + source;
         const auto args = QStringList{"directory-review", space} + request +
@@ -196,7 +204,13 @@ private:
                 return;
             }
             const auto leader = data["leader"].toObject();
-            const bool current = inherit->isChecked();
+            const bool tool = foreground->isChecked();
+            const bool current = inherit->isChecked() || tool;
+            const auto job = leader["foreground"].toObject();
+            if (tool && (job["pid"].toInteger() <= 0 || job["pid"] == leader["pid"] || job["startedTicks"].toString().isEmpty())) {
+                details->setPlainText("Cannot verify a separate foreground tool’s local folder on this pane. Review again or choose another source. Nothing started.");
+                return;
+            }
             if (!project.isEmpty() && (!limits->limited() || data["project"] != project || (!root.isEmpty() && data["cwd"] != root))) {
                 details->setPlainText("Cannot verify the selected project or its limits. Refresh Projects and check the saved root and managed shell support. Nothing started.");
                 return;
@@ -209,7 +223,8 @@ private:
                 data["layout"] != revision || data["space"] != space ||
                 (placement.isEmpty() ? data.contains("placement") : data["placement"] != expected) ||
                 !data["cwd"].toString().startsWith('/') || mode.isEmpty() ||
-                (current ? leader["task"] != origin.task || leader["target"] != origin.target || leader["tab"] != origin.tab ||
+                (current ? (!tool && leader.contains("foreground")) || leader["pid"].toInteger() <= 0 ||
+                    leader["task"] != origin.task || leader["target"] != origin.target || leader["tab"] != origin.tab ||
                     leader["tabRevision"] != origin.revision : !data["leader"].isNull())) {
                 details->setPlainText("Cannot verify this directory on the original desk. Check the pane and Host settings, choose an accessible folder or refresh the desk. Nothing started.");
                 return;
@@ -222,8 +237,17 @@ private:
             if (limits->limited()) text = managedBudgetText(data["budget"].toObject()) + '\n';
             text += "Folder: " + quote(data["cwd"]) + "\nShell: " + quote(data["program"]) + " · " + mode +
                 "\nSpace: " + quote(data["spaceName"]) + " · " + space;
-            if (current)
-                text += "\nOriginal process: PID " + QString::number(leader["pid"].toInteger()) + "\nPane: " + origin.pane() + "\nTask: " + origin.task;
+            if (current) {
+                text += (tool ? "\nUsing foreground group leader · PID " : "\nUsing original process · PID ") +
+                        QString::number((tool ? job : leader)["pid"].toInteger());
+                const auto other = data["otherProcess"].toObject();
+                if (other["pid"].toInteger() > 0 && other["cwd"].toString().startsWith('/'))
+                    text += (tool ? "\nOriginal process · PID " : "\nForeground group leader · PID ") +
+                            QString::number(other["pid"].toInteger()) + ": " + quote(other["cwd"]);
+                else if (tool)
+                    text += "\nOriginal process folder unavailable";
+                text += "\nPane: " + origin.pane() + "\nTask: " + origin.task;
+            }
             details->setPlainText(text);
             proposal = request + QStringList{"--review", token};
             create->setEnabled(true);
@@ -237,7 +261,8 @@ private:
     QStringList placement, proposal;
     QJsonObject expected;
     quint64 generation = 0;
-    QRadioButton *inherit = new QRadioButton("Use the current &pane’s directory");
+    QRadioButton *inherit = new QRadioButton("Original &process in this pane");
+    QRadioButton *foreground = new QRadioButton("&Foreground tool (separate group leader)");
     QLineEdit *path = new QLineEdit;
     ManagedBudgetEditor *limits;
     QPlainTextEdit *details = new QPlainTextEdit;

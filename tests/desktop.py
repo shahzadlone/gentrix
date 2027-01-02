@@ -4441,7 +4441,10 @@ with open('typed', 'wb', buffering=0) as out:
     def new_shell_folder(self, mode, *, split=False):
         path = self.root / 'here with spaces'
         path.mkdir()
-        pane = self.cli('open', '--cwd', path if mode == 'inherit' else self.root, '--', '/bin/sh', '-i')
+        command = ['--', '/bin/sh', '-i']
+        if mode == 'foreground':
+            command += ['-c', '''/bin/sh -c 'cd "here with spaces"; echo tool-ready; exec /bin/cat'; exit''']
+        pane = self.cli('open', '--cwd', path if mode == 'inherit' else self.root, *command)
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
@@ -4457,6 +4460,12 @@ with open('typed', 'wb', buffering=0) as out:
             tab, = json.loads(self.cli('tabs'))['layout']['tabs']
             branch, = tab['splits']
             self.assertEqual((branch['anchor'], branch['side']), (pane, 'right'))
+
+    def test_new_tab_in_foreground_tool_folder_keeps_original_input(self):
+        self.new_shell_folder('foreground')
+
+    def test_split_in_foreground_tool_folder_keeps_original_input(self):
+        self.new_shell_folder('foreground', split=True)
 
     def test_new_tab_here_preserves_the_original_draft(self):
         self.new_shell_folder('inherit')

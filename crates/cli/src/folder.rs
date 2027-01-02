@@ -14,6 +14,105 @@ struct Leader {
     tab_revision: Revision,
     project: Option<ProjectId>,
     pid: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    foreground: Option<Foreground>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Foreground {
+    pid: u32,
+    started_ticks: Revision,
+}
+
+fn live(client: &mut Client, target: Target) -> io::Result<Status> {
+    let status = client.wait(target, 0)?;
+    if status.target != target || status.exit.is_some() || status.eof {
+        return Err(io::Error::other(
+            "Original pane changed or no longer live. Review again or choose a directory.",
+        ));
+    }
+    Ok(status)
+}
+
+// Never guess at a pipeline member. Only the controlling terminal's distinct
+// foreground group leader, observed in this task's tree and session, qualifies.
+fn tool_folder(client: &mut Client, status: &Status) -> io::Result<(Folder, Foreground)> {
+    let unavailable = || {
+        io::Error::other(
+            "No separate foreground group leader with a verified folder. Review again or choose a directory.",
+        )
+    };
+    let group = status
+        .foreground
+        .filter(|&g| g > 0 && g as u32 != status.pid)
+        .filter(|_| client.supports("run.processes"))
+        .ok_or_else(unavailable)?;
+    let pid = group as u32;
+    // Pin the PID object across the keeper's ancestry check and cwd read.
+    // A recycled number cannot redirect this descriptor to the next job.
+    let handle = fs::File::open(format!("/proc/{pid}")).map_err(|_| unavailable())?;
+    let target = status.target;
+    let Outcome::Processes(tree) = tabs::checked(client, Action::Processes { target })? else {
+        return Err(unavailable());
+    };
+    if tree.status.target != target
+        || tree.status.pid != status.pid
+        || tree.status.foreground != Some(group)
+        || tree.status.exit.is_some()
+        || tree.status.eof
+    {
+        return Err(unavailable());
+    }
+    let process = tree
+        .processes
+        .iter()
+        .find(|p| {
+            p.pid == pid
+                && p.group == group
+                && p.session > 0
+                && p.session as u32 == status.pid
+                && !matches!(p.state.as_str(), "Z" | "X" | "x")
+        })
+        .ok_or_else(unavailable)?;
+    let mut directory = Folder::resolve(
+        client,
+        &format!("{}/cwd", gentrix_local::project::descriptor(&handle)),
+    )?;
+    // The descriptor number is private to this CLI invocation, not an identity.
+    directory.source = format!("/proc/{pid}/cwd");
+    Ok((
+        directory,
+        Foreground {
+            pid,
+            started_ticks: process.started_ticks,
+        },
+    ))
+}
+
+impl Leader {
+    // The other folder is context, not a second approval. Do not read it on
+    // dispatch or invalidate the selected folder just because the other moved.
+    fn alternative(&self, client: &mut Client) -> io::Result<Option<Value>> {
+        let before = live(client, self.target)?;
+        if before.pid != self.pid {
+            return Ok(None);
+        }
+        let (pid, folder) = if self.foreground.is_some() {
+            (
+                self.pid,
+                Folder::resolve(client, &format!("/proc/{}/cwd", self.pid))?,
+            )
+        } else {
+            let (folder, tool) = tool_folder(client, &before)?;
+            (tool.pid, folder)
+        };
+        let after = live(client, self.target)?;
+        Ok(
+            (after.pid == self.pid && after.foreground == before.foreground)
+                .then(|| json!({"pid":pid, "cwd":folder.root})),
+        )
+    }
 }
 
 pub(super) struct Folder {
@@ -142,15 +241,21 @@ impl Folder {
         space: SpaceId,
         source: &[String],
     ) -> io::Result<Self> {
-        let (task, target) = match source {
+        let (task, target, foreground) = match source {
             [flag, path] if flag == "--cwd" && !path.is_empty() => {
                 return Self::resolve(client, path);
             }
-            [flag, selector_text, pin, value] if flag == "--from" && pin == "--target" => {
+            [flag, selector_text, pin, value]
+                if matches!(flag.as_str(), "--from" | "--foreground") && pin == "--target" =>
+            {
                 let Selector::Task(task) = selector(selector_text, false)? else {
                     return Err(invalid());
                 };
-                (task, serde_json::from_str::<Target>(value)?)
+                (
+                    task,
+                    serde_json::from_str::<Target>(value)?,
+                    flag == "--foreground",
+                )
             }
             _ => return Err(invalid()),
         };
@@ -169,28 +274,26 @@ impl Folder {
         {
             return Err(stale());
         }
-        let live = |client: &mut Client| -> io::Result<u32> {
-            client
-                .inventory()?
-                .0
-                .iter()
-                .find(|s| s.target == target && s.exit.is_none() && !s.eof)
-                .map(|s| s.pid)
-                .ok_or_else(stale)
+        let before = live(client, target)?;
+        let pid = before.pid;
+        let (mut directory, tool) = if foreground {
+            let (folder, tool) = tool_folder(client, &before)?;
+            (folder, Some(tool))
+        } else {
+            (Self::resolve(client, &format!("/proc/{pid}/cwd"))?, None)
         };
-        // Observe only the original leader, never a foreground child, a
-        // reported path or a shell prompt. Bracket /proc access so a recycled
-        // PID cannot supply the reviewed path. The keeper pins the resulting
-        // directory again and starts via that descriptor, not via /proc/PID.
-        let pid = live(client)?;
-        let mut directory = Self::resolve(client, &format!("/proc/{pid}/cwd"))?;
-        if live(client)? != pid || tabs::tabs(client)?.0.revision != layout.revision {
+        let after = live(client, target)?;
+        if after.pid != pid
+            || (foreground && after.foreground != before.foreground)
+            || tabs::tabs(client)?.0.revision != layout.revision
+        {
             return Err(stale());
         }
         directory.leader = Some(Leader {
             task,
             target,
             pid,
+            foreground: tool,
             tab: location.tab,
             tab_revision: location.tab_revision,
             project: location.project,
@@ -390,6 +493,9 @@ pub(super) fn review(client: &mut Client, args: &[String]) -> io::Result<()> {
         "instance":layout.instance, "layout":layout.revision, "space":space, "spaceName":name,
         "cwd":directory.root, "program":program, "shell":info, "leader":directory.leader, "review":review,
     });
+    if let Some(leader) = &directory.leader {
+        preview["otherProcess"] = leader.alternative(client).ok().flatten().into();
+    }
     if let Some(placement) = directory.placement {
         preview["placement"] = json!(placement);
     }

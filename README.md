@@ -1257,7 +1257,7 @@ After **Go to original**, reopen **Projects** on that visit, including after **B
 
 For **Split**, select a side or **Window**, then **Open here… → Terminal → Choose folder…**. **Use here** updates the preview only. **Review folder…** lets you check the anchor’s current directory or choose a different one. **Open new pane** starts the shell beside that exact anchor. Project tabs use their verified project root instead. **Open host shell** on an ordinary, unbound tab defaults to Home.
 
-The current folder comes from the original process, not a foreground child, terminal title or escape sequence. It is checked again on confirmation. If the pane moved, exited or changed directory, review again. A changed folder never falls back to Home.
+**Original process** uses the folder of the program that started the pane. A foreground tool can change folders without moving its parent shell. **Review folder** shows both local paths when Gentrix can verify them. Select **Foreground tool** and review again to use that folder instead. In a pipeline this means the separate foreground process group leader, not an arbitrary child. If that leader is gone or cannot be verified, choose another source. The selection is checked again on confirmation. A changed folder never falls back to Home. Terminal titles, escape sequences and remote URIs are not folder evidence.
 
 Folder and new-space reviews identify the Host program and its source. Gentrix requests no login flag or extra arguments. Only an **unset** `SHELL` selects `/bin/sh`. An empty, relative or non-UTF-8 override never selects a substitute. An explicit command after `--` keeps its own program and arguments. The check tests whether the file is executable, not whether an interpreter or startup script will succeed. No program runs during review.
 
@@ -1267,7 +1267,9 @@ In either folder review, **Limit memory for this shell and its children** opts i
 
 For the CLI, use `gentrix directory-review SPACE --from task:ID --target JSON` with the exact address from `gentrix address PANE`, or `gentrix directory-review SPACE --cwd PATH`. Use the returned instance, space and layout revision with `gentrix allocate BOOT KEEPER SPACE LAYOUT_REV` followed by the same folder arguments and `--review TOKEN`. Directory review also accepts a trailing `--instance BOOT KEEPER`. For an interrupted request, Operations needs the reviewed folder, not a fresh lookup of the process.
 
-With `shell.split_directory`, include the same `PANE SIDE TAB_REV` before the folder arguments in both commands. The token only applies to this split, not another side, pane or new tab. For `--from`, use the anchor’s own task and target.
+Use `--foreground task:ID --target JSON` in place of `--from task:ID --target JSON` in both commands to select the foreground group leader. The review’s `cwd` is the selected location. `otherProcess` is for comparison only; it never authorizes a launch. A replacement tool needs its own review, even in the same folder.
+
+With `shell.split_directory`, include the same `PANE SIDE TAB_REV` before the folder arguments in both commands. The token only applies to this split, not another side, pane or new tab. For `--from` and `--foreground`, use the anchor’s own task and target.
 
 With `shell.managed` and `run.managed`, put `--managed HIGH_MIB MAX_MIB SWAP_MIB` immediately after `SPACE` in `directory-review` and after `LAYOUT_REV` in `allocate`, before any split arguments. The review returns `budget` in bytes. Changing or omitting the limits invalidates the review. If interrupted, check **Operations**. A verified unreserved request can only finish with its original limits and starting folder.
 

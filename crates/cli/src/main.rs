@@ -270,7 +270,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix directory-review SPACE [BUDGET] [PANE SIDE TAB_REV] FOLDER [--instance BOOT KEEPER]\n\
   gentrix allocate [--announce] BOOT KEEPER SPACE LAYOUT_REV [--project ID [ROOT] | PANE SIDE TAB_REV | [BUDGET] [PANE SIDE TAB_REV] FOLDER --review TOKEN]\n\
       BUDGET = --managed HIGH_MIB MAX_MIB SWAP_MIB (managed workload; no uncapped fallback)\n\
-      FOLDER = --cwd PATH or --from task:ID --target JSON (for splits: the exact non-project anchor)\n\
+      FOLDER = --cwd PATH or --from task:ID --target JSON or --foreground task:ID --target JSON\n\
+      --from: original process; --foreground: separate foreground group leader. Splits require the exact non-project anchor.\n\
                or --project ID with BUDGET (for splits: the anchor's project only)\n\
   gentrix browse [QUERY] [--instance BOOT KEEPER]  (read-only; / filters in place; Ctrl+] returns from preview)\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\

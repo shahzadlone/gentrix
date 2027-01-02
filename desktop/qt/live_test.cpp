@@ -31966,6 +31966,7 @@ private slots:
                     QVERIFY(dialog->findChild<QLabel *>("projectsSpace")->text().contains(panes[1]));
                 } else {
                     QVERIFY(!dialog->findChild<QRadioButton *>("folderCurrent")->isEnabled());
+                    QVERIFY(!dialog->findChild<QRadioButton *>("folderForeground")->isEnabled());
                     auto *path = dialog->findChild<QLineEdit *>("newFolderPath");
                     QTRY_VERIFY(path->hasFocus());
                     path->setText(panes[2]);
@@ -33400,6 +33401,8 @@ private slots:
         auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
         QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
         origin->setFocus();
+        const bool tool = panes[3] == "foreground";
+        if (tool) QTRY_VERIFY(origin->toPlainText().contains("tool-ready"));
         QTest::keyClicks(origin, "echo original-draft");
         QTRY_VERIFY(origin->toPlainText().contains("echo original-draft"));
         for (bool cancel : {true, false}) {
@@ -33443,6 +33446,23 @@ private slots:
                         destination->text().contains("right") && destination->text().contains("37%"));
             }
             QVERIFY(!create->isEnabled() && review->isEnabled() && !path->isEnabled());
+            auto *foreground = dialog->findChild<QRadioButton *>("folderForeground");
+            if (!cancel && tool) {
+                review->click();
+                QTRY_VERIFY(create->isEnabled());
+                QVERIFY(details->toPlainText().contains("Using original process") &&
+                        details->toPlainText().contains("Foreground group leader") && details->toPlainText().contains(panes[2]));
+                QTest::mousePress(create, Qt::LeftButton);
+                QTest::keyClick(foreground, Qt::Key_Space);
+                QVERIFY(!create->isEnabled() && !path->isEnabled());
+                QTest::mouseRelease(create, Qt::LeftButton);
+                QCOMPARE(QApplication::activeModalWidget(), dialog);
+            } else if (!project && cancel && !tool) {
+                QTest::keyClick(foreground, Qt::Key_Space);
+                review->click();
+                QTRY_VERIFY(details->toPlainText().contains("Cannot verify a separate foreground"));
+                QVERIFY(!create->isEnabled());
+            }
             if (!project && (cancel || panes[3] == "choose")) {
                 QTest::keyClick(dialog->findChild<QRadioButton *>("folderChoose"), Qt::Key_Space);
                 QVERIFY(!create->isEnabled() && !review->isEnabled() && path->isEnabled());
@@ -33522,7 +33542,13 @@ private slots:
                 QVERIFY(!holdClient(desk.get(), "allocate"));
                 QTest::keyClick(dialog, Qt::Key_Escape);
             } else {
-                if (panes[3] == "inherit") {
+                if (tool) {
+                    QVERIFY(details->toPlainText().contains("Using foreground group leader") &&
+                            details->toPlainText().contains("Original process · PID") &&
+                            details->toPlainText().contains(": \"" + QDir::homePath() + "\""));
+                    if (!capture.isEmpty())
+                        QVERIFY(dialog->grab().save(capture + (split ? ".tool-split.png" : ".tool-tab.png"), "PNG"));
+                } else if (panes[3] == "inherit") {
                     QVERIFY(details->toPlainText().contains(panes[1]));
                     if (!capture.isEmpty())
                         QVERIFY(dialog->grab().save(capture + (split ? ".split-folder.png" : ".new-folder.png"), "PNG"));

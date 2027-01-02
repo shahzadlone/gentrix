@@ -140,6 +140,59 @@ class Layout(LocalDesk):
         self.cli('directory-review', space, '--cwd', root, failure='Starting folder unavailable')
         self.assertEqual(len(json.loads(self.cli('list'))), 3)
 
+    def test_foreground_leader_folder_is_distinct_and_cannot_follow_a_replacement_job(self):
+        folder = self.root / 'foreground tool'
+        folder.mkdir()
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        address = json.loads(self.cli('address', pane))
+        space = address['space']
+        boot = address['target']['instance']
+        pin = ('task:' + address['task'], '--target', json.dumps(address['target']))
+        original, tool = ('--from', *pin), ('--foreground', *pin)
+        check = ('directory-review', space)
+        fd, _ = self.attach(pane)
+        until(fd, b'gx-ready>')
+        leader = self.status(pane)['pid']
+        self.cli(*check, *tool, failure='No separate foreground')
+        def start():
+            os.write(fd, b'''/bin/sh -c 'cd "foreground tool"; printf "\\033]7;file://remote/untrusted\\007"; echo tool"-ready"-$$; read next; cd ..; echo moved-$$; read done'\n''')
+            until(fd, b'tool-ready-')
+            return self.status(pane)['foreground']
+        pid = start()
+        first = json.loads(self.cli(*check, *original))
+        self.assertEqual(first['cwd'], str(self.root))
+        self.assertEqual(first['otherProcess'], dict(cwd=str(folder), pid=pid))
+        plan = json.loads(self.cli(*check, *tool))
+        self.assertNotIn('untrusted', json.dumps(plan))
+        self.assertEqual((plan['cwd'], plan['leader']['pid'], plan['leader']['foreground']['pid']),
+                         (str(folder), leader, pid))
+        self.assertEqual(plan['otherProcess'], dict(cwd=str(self.root), pid=leader))
+        self.assertNotEqual(pid, leader)
+        submit = ('allocate', boot['boot'], boot['keeper'], space, plan['layout'])
+        token = ('--review', plan['review'])
+        self.cli(*submit, *original, *token, failure='Review again')
+        self.cli(*submit, '--cwd', folder, *token, failure='Review again')
+        self.cli(*submit, *tool, '--review', first['review'], failure='Review again')
+        os.write(fd, b'next\n')
+        until(fd, f'moved-{pid}'.encode())
+        self.cli(*submit, *tool, *token, failure='Review again')
+        os.write(fd, b'done\n')
+        until(fd, b'gx-ready>')
+        self.cli(*submit, *tool, *token, failure='No separate foreground')
+        replacement = start()
+        self.assertNotEqual(replacement, pid)
+        self.cli(*submit, *tool, *token, failure='Review again')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        side = (pane, 'right', '1')
+        fresh = json.loads(self.cli(*check, *side, *tool))
+        self.assertEqual(fresh['leader']['foreground']['pid'], replacement)
+        creation = json.loads(self.cli(*submit, *side, *tool, '--review', fresh['review']))
+        child = self.status(creation['target']['pane'])
+        self.assertEqual(os.readlink(f"/proc/{child['pid']}/cwd"), str(folder))
+        self.assertNotIn(bytes(folder), (self.root / 'state/gentrix-desktop/reminders').read_bytes())
+        self.assertEqual(self.status(pane)['foreground'], replacement)
+        self.assertEqual(child['grants']['writer']['generation'], '0')
+
     def test_explicit_directory_review_is_bound_to_destination_and_resolved_alias(self):
         left = self.cli('space-new', 'One')
         right = self.cli('space-new', 'Two')
