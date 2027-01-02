@@ -8,6 +8,7 @@
 struct ActivityCut {
     QJsonObject instance;
     QSet<QString> cleared, undo;
+    QJsonObject listMove;
 };
 
 // A completed leader with drained output is not an interruption notice.

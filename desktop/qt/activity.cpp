@@ -416,6 +416,13 @@ public:
             putAway->setAutoDefault(false);
             putAway->setVisible(bool(control));
             filters->addWidget(putAway);
+            undoMove = new QPushButton;
+            undoMove->setObjectName("activityUndoMove");
+            undoMove->setAutoDefault(false);
+            undoMove->setToolTip("Review the last personal list change in this window, even if its task is hidden.");
+            undoMove->hide();
+            filters->addWidget(undoMove);
+            activation.bind(undoMove, [this] { reviewState(true); });
             box->addLayout(filters);
             connect(scope, &QComboBox::currentIndexChanged, this, [this] { if (loaded) filter(nullptr); });
             choice.bind(putAway, note, [this] { reviewState(); });
@@ -614,16 +621,30 @@ private:
         return loaded && item && item->isSelected() && !item->isHidden() ? item : nullptr;
     }
 
-    void reviewState()
+    // Undo belongs to the confirmed edit, not the selection. An intervening
+    // edit invalidates it even if another window put every label back.
+    const Program *lastMoved() const
     {
-        const auto *item = current();
+        const auto &move = cut.listMove;
+        if (move.isEmpty() || move["revision"] != revision) return nullptr;
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            const auto *item = static_cast<Program *>(rows->topLevelItem(i));
+            if (move["task"] == item->ticket.task && move["target"] == item->ticket.target && move["state"] == item->state &&
+                (move["previous"] == "active" || item->drained())) return item;
+        }
+        return nullptr;
+    }
+
+    void reviewState(bool restoring = false)
+    {
+        const auto *item = restoring ? lastMoved() : current();
         if (!item || stale || revision.isEmpty()) return;
         const auto ticket = item->ticket;
         const auto original = item->state;
         auto *dialog = new QDialog(this);
         dialog->setObjectName("taskDisposition");
         dialog->setAttribute(Qt::WA_DeleteOnClose);
-        dialog->setWindowTitle("Activity · Put away or reopen");
+        dialog->setWindowTitle(restoring ? "Activity · Undo personal list change" : "Activity · Put away or reopen");
         dialog->resize(590, 360);
         auto *box = new QVBoxLayout(dialog);
         auto *info = new QLabel("Only the personal list for this completed run changes. Settle means done for now. Archive keeps it in Archived. "
@@ -640,10 +661,19 @@ private:
         auto *destination = new QComboBox;
         destination->setObjectName("dispositionChoice");
         destination->setAccessibleName("Move completed task to");
-        if (original != "active") destination->addItem("Reopen · Current", "active");
+        const auto offer = [&](const QString &label, const QString &state) {
+            if (original != state && (!restoring || cut.listMove["previous"] == state)) destination->addItem(label, state);
+        };
+        offer("Reopen · Current", "active");
         if (item->drained()) {
-            if (original != "settled") destination->addItem("Settle · Done for now", "settled");
-            if (original != "archived") destination->addItem("Archive · Keep history", "archived");
+            offer("Settle · Done for now", "settled");
+            offer("Archive · Keep history", "archived");
+        }
+        if (restoring) {
+            const auto list = item->text(7).isEmpty() ? QStringLiteral("Current") : item->text(7);
+            info->setText("Undo the last list change in this window: " + list + " → " + destination->currentText() +
+                          ". Only the run below changes. Any newer list change blocks Undo. No program is started or stopped.");
+            destination->setEnabled(false);
         }
         auto *retained = new QPushButton("What stays…");
         retained->setObjectName("dispositionRetention");
@@ -654,7 +684,7 @@ private:
         });
         actions->addWidget(destination, 1);
         auto *cancel = new QPushButton("Cancel");
-        auto *apply = new QPushButton("Move task");
+        auto *apply = new QPushButton(restoring ? "Undo move" : "Move task");
         apply->setObjectName("dispositionApply");
         cancel->setAutoDefault(false);
         apply->setAutoDefault(false);
@@ -664,9 +694,12 @@ private:
         connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
         auto *gesture = new ButtonActivation(dialog);
         connect(destination, &QComboBox::currentIndexChanged, dialog, [gesture] { gesture->cancel(); });
-        gesture->bind(apply, [this, dialog, destination, ticket, original, expected = revision] {
+        gesture->bind(apply, [this, dialog, destination, ticket, original, restoring, expected = revision] {
             const auto state = destination->currentData().toString();
-            if (state.isEmpty() || !acceptLayer(dialog, this) || stale || expected != revision || !current() || current()->ticket != ticket) return;
+            if (state.isEmpty() || !acceptLayer(dialog, this) || stale || expected != revision) return;
+            const auto *source = restoring ? lastMoved() : current();
+            if (!source || source->ticket != ticket || source->state != original) return;
+            if (restoring) query->setFocus();
             stale = true;
             refresh->setEnabled(false);
             watch->setEnabled(false);
@@ -674,9 +707,10 @@ private:
             counts->setText("Saving the task list on this device…");
             const QJsonObject request{{"task", ticket.task}, {"target", ticket.target}, {"state", state}};
             fetch(this, {"task-state", expected, "--instance", instance["boot"].toString(), instance["keeper"].toString()},
-                  [this, request, original](const QJsonObject &result) {
+                  [this, request, original, restoring](const QJsonObject &result) {
                 if (result["task"] == request["task"] && result["target"] == request["target"] && result["state"] == request["state"] &&
                     result["previous"] == original && destinationId(result["revision"].toString())) {
+                    cut.listMove = restoring ? QJsonObject{} : result;
                     read();
                     return;
                 }
@@ -688,7 +722,8 @@ private:
             }, QJsonDocument(request).toJson(QJsonDocument::Compact));
         });
         dialog->open();
-        destination->setFocus();
+        if (restoring) cancel->setFocus();
+        else destination->setFocus();
     }
 
     void personal(const QJsonObject &record)
@@ -707,6 +742,12 @@ private:
             }
             ++totals[item->state];
         }
+        if (!revision.isEmpty() && !cut.listMove.isEmpty() && cut.listMove["revision"] != revision)
+            cut.listMove = {};
+        const auto *moved = lastMoved();
+        if (moved) undoMove->setText(moved->state == "archived" ? "Undo archive…" :
+                                     moved->state == "settled" ? "Undo settle…" : "Undo reopen…");
+        undoMove->setVisible(moved && !putAway->isHidden());
         rows->setColumnHidden(7, marks.isEmpty());
         scope->setEnabled(!revision.isEmpty());
         const QSignalBlocker guard(scope);
@@ -889,7 +930,7 @@ private:
         for (auto &group : groups)
             rows->addTopLevelItems(group.takeChildren());
         if (!recovery) {
-            if (cut.instance != instance) cut = {instance, {}, {}};
+            if (cut.instance != instance) cut = {instance, {}, {}, {}};
             if (!cut.cleared.isEmpty()) {
                 QSet<QString> stillDrained;
                 for (int i = 0; i < rows->topLevelItemCount(); ++i) {
@@ -990,6 +1031,7 @@ private:
         if (!recovery) {
             retained->setEnabled(verified);
             putAway->setEnabled(verified && !revision.isEmpty() && (item->drained() || item->state != "active"));
+            undoMove->setEnabled(!stale);
             putAway->setToolTip(revision.isEmpty() ? "Personal lists unavailable · Refresh to check again" :
                 "Review this task after leader exit and output drain. Reopen never starts a program.");
             clear->setEnabled(!stale && !eligible.isEmpty());
@@ -1042,7 +1084,7 @@ private:
     QSet<QString> eligible;
     QString revision;
     QComboBox *scope = nullptr;
-    QPushButton *putAway = nullptr, *retained = nullptr;
+    QPushButton *putAway = nullptr, *undoMove = nullptr, *retained = nullptr;
     QPushButton *clear = nullptr, *undo = nullptr, *restore = nullptr;
     QCheckBox *showCleared = nullptr;
     QPushButton *dismiss = nullptr;

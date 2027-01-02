@@ -1443,6 +1443,30 @@ assert os.read(0, 1) == b'q'
         self.cli(*args(dict(a, target=dict(a['target'], instance=dict(a['target']['instance'], keeper='e' * 32)))), failure='Stale')
         self.cli('task-references', first, '--target', json.dumps(a['target']), failure='Gentrix')
 
+    def test_personal_list_undo_does_not_retarget_a_replacement_keeper(self):
+        def completed():
+            pane = self.cli('open', '--', '/bin/true')
+            self.cli('wait', pane, '3')
+            return json.loads(self.cli('address', pane))
+
+        old = completed()
+        owner = old['target']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        change = dict(task=old['task'], target=old['target'], state='archived')
+        record = json.loads(self.cli('task-state', 'none', *guard, data=json.dumps(change).encode()))
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        new = completed()
+        self.assertNotEqual(owner, new['target']['instance'])
+        current = self.events('--personal')['disposition']
+        self.assertEqual(current, dict(revision=record['revision'], v1={}))
+        inverse = dict(change, state=record['previous'])
+        self.cli('task-state', record['revision'], *guard, data=json.dumps(inverse).encode(), failure='Stale')
+        self.assertEqual(self.events('--personal')['disposition'], current)
+        self.assertEqual(json.loads(self.cli('address', new['target']['pane'])), new)
+
     def test_manual_task_lists_are_private_reversible_and_pinned_to_the_exact_finished_run(self):
         live = self.cli('open', '--', '/bin/cat')
         pane = self.cli('open', '--', '/bin/sh', '-c', 'echo retained; exit 17')
