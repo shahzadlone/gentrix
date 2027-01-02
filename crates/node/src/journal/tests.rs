@@ -55,6 +55,7 @@ fn parked() -> (SavedLayout, Edit) {
                 instance,
                 space: SpaceId::new(7).unwrap(),
                 spaces: vec![],
+                renames: None,
                 revision: tab.revision,
                 tabs: vec![tab],
                 retired: None,
@@ -273,6 +274,79 @@ fn park_set_receipt_must_invert_to_the_exact_ordered_reservation() {
         mutate(&mut candidate);
         assert!(read(candidate).is_err());
     }
+}
+
+#[test]
+fn rename_receipt_cannot_substitute_a_creation_another_space_or_another_cut() {
+    let instance = parked().0.layout.instance;
+    let operation = op(12);
+    let space = SpaceId::new(10).unwrap();
+    let expected = Revision(9);
+    let action = Action::RenameSpace {
+        operation,
+        instance,
+        space,
+        expected,
+        name: "Private name".into(),
+    };
+    let mut intent = Intent {
+        rename: Some((space, expected)),
+        ..Intent::new(instance, digest(&action))
+    };
+    let saved = serde_json::to_string(&intent).unwrap();
+    assert!(!saved.contains("Private name"));
+    let receipt = RenamedSpace {
+        instance,
+        operation,
+        space,
+        revision: Revision(10),
+    };
+    let wire = |r| serde_json::to_string(&Outcome::RenamedSpace(r)).unwrap();
+    let original = Intent::parse(&saved).unwrap();
+    assert_eq!(
+        decode_receipt(&wire(receipt), &original, operation).unwrap(),
+        Outcome::RenamedSpace(receipt)
+    );
+    assert!(decode_receipt(&wire(receipt), &original, op(13)).is_err());
+    assert!(
+        decode_receipt(
+            &wire(RenamedSpace {
+                revision: expected,
+                ..receipt
+            }),
+            &original,
+            operation
+        )
+        .is_err()
+    );
+    assert!(
+        decode_receipt(
+            &wire(RenamedSpace {
+                space: SpaceId::new(11).unwrap(),
+                ..receipt
+            }),
+            &original,
+            operation
+        )
+        .is_err()
+    );
+    let created = Outcome::CreatedSpace(CreatedSpace {
+        instance,
+        space,
+        revision: receipt.revision,
+    });
+    assert!(
+        decode_receipt(
+            &serde_json::to_string(&created).unwrap(),
+            &original,
+            operation
+        )
+        .is_err()
+    );
+    intent.transfer = true;
+    assert!(Intent::parse(&serde_json::to_string(&intent).unwrap()).is_err());
+    intent.rename = None;
+    assert!(decode_receipt(&wire(receipt), &intent, operation).is_err());
 }
 
 #[test]
@@ -830,6 +904,7 @@ fn pending_reorder_is_never_dispatched_twice_or_reconciled() {
             operation,
             digest: binding,
             transfer: false,
+            rename: None,
             initial: false,
             check_only: false,
             project: None,

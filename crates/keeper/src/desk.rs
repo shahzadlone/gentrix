@@ -1,7 +1,7 @@
 use super::*;
 use gentrix_core::layout::{
     ArrangementHistory, MAX_OPERATIONS, MAX_PANES, check_park_tabs, check_split, close_pane,
-    create_space, edit, has_space, move_tab, move_tabs, park_tabs, tab_id_in_use,
+    create_space, edit, has_space, move_tab, move_tabs, park_tabs, rename_space, tab_id_in_use,
 };
 use std::{collections::BTreeSet, sync::RwLockWriteGuard};
 
@@ -27,6 +27,7 @@ enum Decision {
     Transferred(Box<TransferredPane>),
     Parked(ParkedTabs),
     Space(CreatedSpace),
+    Rename(RenamedSpace),
 }
 impl Decision {
     fn outcome(self) -> Outcome {
@@ -36,6 +37,7 @@ impl Decision {
             Self::Transferred(receipt) => Outcome::TransferredPane(receipt),
             Self::Parked(parked) => Outcome::ParkedTabs(parked),
             Self::Space(created) => Outcome::CreatedSpace(created),
+            Self::Rename(renamed) => Outcome::RenamedSpace(renamed),
         }
     }
 }
@@ -75,6 +77,7 @@ impl State {
                 instance,
                 space,
                 spaces: Vec::new(),
+                renames: None,
                 revision: Revision(0),
                 tabs: Vec::new(),
                 retired: None,
@@ -474,6 +477,36 @@ impl Keeper {
             .decisions
             .insert(operation, (fingerprint, result.map(Decision::Space)));
         result.map(Outcome::CreatedSpace)
+    }
+
+    pub fn rename(&self, action: Action) -> Result<Outcome, Refusal> {
+        let fingerprint = digest(&action);
+        let Action::RenameSpace {
+            operation,
+            instance,
+            space,
+            expected,
+            name,
+        } = action
+        else {
+            unreachable!()
+        };
+        if instance != self.instance {
+            return Err(Refusal::Stale);
+        }
+        let mut state = self.state.lock().unwrap();
+        if let Some(prior) = state.previous(operation, Some(fingerprint)) {
+            return prior;
+        }
+        state.capacity()?;
+        let result = rename_space(&mut state.layout, operation, space, expected, name);
+        if let Ok(receipt) = result {
+            self.feed.renamed(receipt);
+        }
+        state
+            .decisions
+            .insert(operation, (fingerprint, result.map(Decision::Rename)));
+        result.map(Outcome::RenamedSpace)
     }
 
     pub fn move_group(&self, action: Action) -> Result<Outcome, Refusal> {

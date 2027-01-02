@@ -203,6 +203,7 @@ fn move_selection(count: u128) -> (Layout, MoveTabs) {
             id: destination,
             name: "Work".into(),
         }],
+        renames: None,
         revision: Revision(1),
         tabs: Vec::new(),
         retired: None,
@@ -242,6 +243,40 @@ fn move_selection(count: u128) -> (Layout, MoveTabs) {
             .collect(),
     };
     (desk, request)
+}
+
+#[test]
+fn space_name_edits_conserve_the_layout_counter_without_touching_tab_versions() {
+    let (mut desk, request) = move_selection(2);
+    let rename = |desk: &mut Layout| {
+        layout::rename_space(
+            desk,
+            request.operation,
+            request.destination,
+            desk.revision,
+            "Research".into(),
+        )
+    };
+    let tabs = desk.tabs.clone();
+    let receipt = rename(&mut desk).unwrap();
+    assert_eq!(desk.tabs, tabs);
+    assert_eq!(receipt.revision, request.layout.next().unwrap());
+    assert_eq!(layout::validate(&desk), Ok(()));
+    for bad in [
+        None,
+        Some(Revision(0)),
+        Some(Revision(2)),
+        Some(Revision(u64::MAX)),
+    ] {
+        desk.renames = bad;
+        assert_eq!(layout::validate(&desk), Err(Refusal::Invalid));
+    }
+    desk.spaces[0].name = "Other".into();
+    desk.renames = Some(Revision(1));
+    desk.revision = Revision(u64::MAX);
+    let before = desk.clone();
+    assert_eq!(rename(&mut desk), Err(Refusal::Exhausted));
+    assert_eq!(desk, before);
 }
 
 fn transfer_selection() -> (Layout, TransferPane) {

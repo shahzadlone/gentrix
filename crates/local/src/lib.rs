@@ -480,6 +480,7 @@ fn method(action: &Action) -> &'static str {
         Action::OpenProject { .. } | Action::SplitProject { .. } => "project.open",
         Action::OpenIn { .. } => "space.open",
         Action::CreateSpace { .. } => "space.create",
+        Action::RenameSpace { .. } => "space.rename",
         Action::MoveTabs(_) => "tab.move_many",
         Action::ParkTabs(_) => "tab.park_many",
         Action::TransferPane(_) => "pane.transfer",
@@ -1042,6 +1043,7 @@ impl Channel {
         };
         let incompatible = |layout: &Layout| {
             (layout.retired.is_some() && !supports("pane.transfer"))
+                || (layout.renames.is_some() && !supports("space.rename"))
                 || (!layout.closed.is_empty() && !supports("pane.close"))
                 || (!supports("pane.arrange_group") && layout.tabs.iter().any(wrapped))
                 || (!supports("pane.arrange")
@@ -1075,12 +1077,14 @@ impl Channel {
             Outcome::Events { events, .. } => {
                 let arrange = supports("pane.arrange");
                 let transfer = supports("pane.transfer");
+                let rename = supports("space.rename");
                 let stop = supports("run.stop");
                 let close = supports("pane.close");
                 let emergency = supports("run.emergency");
                 let reviews = supports("events.review_due");
                 (!arrange
                     || !transfer
+                    || !rename
                     || !stop
                     || !close
                     || !emergency
@@ -1090,6 +1094,7 @@ impl Channel {
                         Activity::Program(p) => !interruptions && p.owner_loss.is_some(),
                         Activity::Rearranged { .. } => !arrange,
                         Activity::Transferred { .. } => !transfer,
+                        Activity::SpaceRenamed { .. } => !rename,
                         Activity::Signal { .. } => !stop,
                         Activity::Emergency { .. } => !emergency,
                         Activity::ReviewDue { .. } => !reviews,
@@ -1114,6 +1119,7 @@ impl Channel {
                 !supports("project.relocate") || !self.review_client()?
             }
             Outcome::TransferredPane(_) => !supports("pane.transfer"),
+            Outcome::RenamedSpace(_) => !supports("space.rename"),
             Outcome::MovedTabs(_) => !supports("tab.move_many"),
             Outcome::ParkedTabs(_) => !supports("tab.park_many"),
             _ => false,
@@ -1132,6 +1138,7 @@ impl Channel {
                     matches!(
                         e.activity,
                         Activity::SpaceCreated { .. }
+                            | Activity::SpaceRenamed { .. }
                             | Activity::Moved { .. }
                             | Activity::Opened { space: Some(_), .. }
                     )
@@ -1258,6 +1265,7 @@ impl Peer {
                         | "shell.managed"
                         | "shell.managed_project"
                         | "shell.managed_project_split"
+                        | "space.rename"
                         | "tab.move_many"
                         | "tab.park_many"
                         | "pane.transfer"

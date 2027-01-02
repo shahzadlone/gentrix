@@ -399,6 +399,7 @@ impl Keeper {
                 return self.events(after, edge::Wait::Change(channel));
             }
             Action::CreateSpace { .. } => return self.create(action),
+            Action::RenameSpace { .. } => return self.rename(action),
             Action::MoveTabs(_) => return self.move_group(action),
             Action::TransferPane(request) => return self.transfer(request),
             Action::ParkTabs(_) => return self.park_group(action),

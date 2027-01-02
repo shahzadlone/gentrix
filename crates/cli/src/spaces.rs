@@ -30,6 +30,58 @@ fn create_empty(
     Ok(created)
 }
 
+pub(super) fn rename(client: &mut Client, args: &[String]) -> io::Result<()> {
+    use gentrix_core::layout::MAX_SPACE_NAME_BYTES;
+
+    let [space, layout, options @ ..] = args else {
+        return Err(invalid());
+    };
+    let (operation, []) = operation(options)? else {
+        return Err(invalid());
+    };
+    let instance = client.instance();
+    let space = space.parse().map_err(io::Error::other)?;
+    let expected = revision(layout)?;
+    if !client.supports("space.rename") {
+        return print_outcome(Outcome::Refused(Refusal::Unsupported));
+    }
+
+    // Keep the exact bytes for replay. The keeper checks the name and its
+    // uniqueness against the pinned layout, not against a second snapshot.
+    let mut name = String::with_capacity(MAX_SPACE_NAME_BYTES + 1);
+    if io::stdin()
+        .take((MAX_SPACE_NAME_BYTES + 1) as u64)
+        .read_to_string(&mut name)
+        .is_err()
+        || name.len() > MAX_SPACE_NAME_BYTES
+    {
+        return print_outcome(Outcome::Refused(Refusal::Invalid));
+    }
+    eprintln!("operation {operation}");
+    let outcome = client.request(Action::RenameSpace {
+        operation,
+        instance,
+        space,
+        expected,
+        name,
+    })?;
+    match &outcome {
+        Outcome::RenamedSpace(receipt)
+            if receipt.operation == operation
+                && receipt.instance == instance
+                && receipt.space == space
+                && expected.next() == Ok(receipt.revision) => {}
+        Outcome::Refused(Refusal::Exhausted) => tabs::capacity_advice(instance, false),
+        Outcome::Refused(_) => {}
+        _ => {
+            return Err(io::Error::other(
+                "Unexpected space rename receipt; inspect the operation",
+            ));
+        }
+    }
+    print_outcome(outcome)
+}
+
 // Bind the displayed startup policy to the executing keeper and the actual
 // launch inputs. The operation ID is deliberately not part of the preview.
 fn startup(instance: Instance) -> io::Result<(Value, Option<(Launch, ShellProbe)>)> {

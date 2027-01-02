@@ -143,6 +143,11 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance, const QStr
                "\nRun: " + opened["run"].toString() + "\nAttempt: " + opened["attempt"].toString();
     if (created["instance"] == instance)
         return "Space creation recorded.\nSpace: " + created["space"].toString() + "\nLayout revision: " + created["revision"].toString();
+    const auto renamed = data["renamed_space"].toObject();
+    if (data.size() == 1 && renamed.size() == 4 && renamed["instance"] == instance && renamed["operation"] == operation &&
+        canonicalId(renamed["space"].toString()) && renamed["revision"].toString().toULongLong() >= 2)
+        return "Space rename recorded. Check Spaces for the current name.\nSpace: " + renamed["space"].toString() +
+               "\nLayout revision: " + renamed["revision"].toString();
     const auto transfer = data["transferred_pane"].toObject();
     const auto request = transfer["request"].toObject();
     if (request["instance"] == instance) {

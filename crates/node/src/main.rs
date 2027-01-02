@@ -31,6 +31,10 @@ struct Intent {
     // whose receipt lacks enough fields to reconstruct the original action.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     transfer: bool,
+    // The request digest covers the private name. Receipts and events
+    // identify the target and revision without repeating that name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rename: Option<(SpaceId, Revision)>,
     // Older readers deny unknown fields, so even a pending reorder cannot
     // be mistaken for a keeper operation after a rollback.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -56,6 +60,7 @@ impl Intent {
             instance,
             digest,
             transfer: false,
+            rename: None,
             gents_reorder: false,
             history_link: false,
             relocation: false,
@@ -70,6 +75,7 @@ impl Intent {
         let intent: Self = decode(json.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
         let markers = [
             intent.transfer,
+            intent.rename.is_some(),
             intent.gents_reorder,
             intent.history_link,
             intent.relocation,
@@ -104,6 +110,7 @@ enum Transaction {
         operation: OperationId,
         digest: [u8; 32],
         transfer: bool,
+        rename: Option<(SpaceId, Revision)>,
         initial: bool,
         check_only: bool,
         project: Option<(ProjectId, [u8; 32])>,
@@ -176,6 +183,7 @@ fn lookup(
         if intent.instance != expected.instance
             || intent.digest != expected.digest
             || intent.transfer != expected.transfer
+            || intent.rename != expected.rename
             || intent.gents_reorder != expected.gents_reorder
             || intent.history_link != expected.history_link
             || intent.relocation != expected.relocation
@@ -290,6 +298,23 @@ fn validate_receipt(result: &Outcome, intent: &Intent, operation: OperationId) -
             intent.gents_reorder && receipt.valid(instance, operation, intent.digest)
         }
         _ if intent.gents_reorder => matches!(result, Outcome::Refused(Refusal::Conflict)),
+        Outcome::RenamedSpace(receipt) => intent.rename.is_some_and(|(space, expected)| {
+            receipt.instance == instance
+                && receipt.operation == operation
+                && receipt.space == space
+                && expected.next() == Ok(receipt.revision)
+                && receipt.revision.0 >= 2
+        }),
+        _ if intent.rename.is_some() => matches!(
+            result,
+            Outcome::Refused(
+                Refusal::Missing
+                    | Refusal::Stale
+                    | Refusal::Invalid
+                    | Refusal::Conflict
+                    | Refusal::Exhausted
+            )
+        ),
         Outcome::Refused(e) => definitive(*e),
         Outcome::TransferredPane(receipt) => {
             let request = receipt.request;
@@ -480,6 +505,7 @@ fn transact(
             operation,
             digest,
             transfer,
+            rename,
             initial,
             check_only,
             project,
@@ -498,6 +524,7 @@ fn transact(
                 operation,
                 Intent {
                     transfer,
+                    rename,
                     ..Intent::new(instance, digest)
                 },
                 initial,
@@ -863,6 +890,7 @@ impl Writer {
                     operation,
                     digest: digest(&action),
                     transfer: false,
+                    rename: None,
                     initial: request.origin == ShellOrigin::Initial,
                     check_only: *check,
                     project: request
@@ -905,6 +933,7 @@ impl Writer {
                         operation: launch.operation,
                         digest: digest(&action),
                         transfer: false,
+                        rename: None,
                         initial: matches!(action, Action::Initialize(_)),
                         check_only: false,
                         edit: None,
@@ -922,6 +951,11 @@ impl Writer {
                 )
             }
             Action::CreateSpace {
+                operation,
+                instance,
+                ..
+            }
+            | Action::RenameSpace {
                 operation,
                 instance,
                 ..
@@ -966,6 +1000,12 @@ impl Writer {
                         operation: *operation,
                         digest: digest(&action),
                         transfer: matches!(action, Action::TransferPane(_)),
+                        rename: match &action {
+                            Action::RenameSpace {
+                                space, expected, ..
+                            } => Some((*space, *expected)),
+                            _ => None,
+                        },
                         initial: false,
                         check_only: false,
                         project: None,
@@ -979,6 +1019,7 @@ impl Writer {
             Action::Inspect { operation } => (*operation, Transaction::Inspect(*operation)),
             _ => return call(peer, action, bytes),
         };
+        let renaming = matches!(action, Action::RenameSpace { .. });
         let (intent, outcome) = match self.apply(txn)? {
             Decision::FileScope(_) => unreachable!(),
             Decision::Known(outcome) => return Ok(outcome),
@@ -998,11 +1039,19 @@ impl Writer {
             | Outcome::MovedTabs(_)
             | Outcome::ParkedTabs(_)
             | Outcome::TransferredPane(_)
+            | Outcome::RenamedSpace(_)
             | Outcome::CreatedSpace(_) => {
                 let Outcome::Tabs { layout, .. } = call(peer, Action::Tabs {}, &[])? else {
                     return Err(Refusal::Unknown);
                 };
                 if layout.instance != peer.instance {
+                    return Err(Refusal::Unknown);
+                }
+                if let Outcome::RenamedSpace(receipt) = &outcome
+                    && (layout.renames.is_none()
+                        || layout.revision < receipt.revision
+                        || !layout.spaces.iter().any(|s| s.id == receipt.space))
+                {
                     return Err(Refusal::Unknown);
                 }
                 if let Outcome::TransferredPane(receipt) = &outcome
@@ -1023,6 +1072,9 @@ impl Writer {
                 }
                 Some(layout)
             }
+            // Only a direct refusal can prove an absent rename target. A
+            // missing inspection above remains an unknown operation.
+            Outcome::Refused(Refusal::Missing) if renaming => None,
             Outcome::Refused(reason) if definitive(reason) => None,
             _ => return Ok(outcome),
         };

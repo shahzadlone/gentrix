@@ -15,6 +15,13 @@ record!(CreatedSpace {
     revision: Revision
 });
 
+record!(RenamedSpace {
+    operation: OperationId,
+    instance: Instance,
+    space: SpaceId,
+    revision: Revision
+});
+
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Member {
@@ -174,6 +181,9 @@ pub struct Layout {
     /// Additional spaces, in creation order. `space` is always Home.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spaces: Vec<Space>,
+    /// Successful name edits advance the desk, never an individual tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renames: Option<Revision>,
     pub revision: Revision,
     pub tabs: Vec<Tab>,
     /// Present after the first cross-tab transfer, even before a retirement.

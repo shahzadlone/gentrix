@@ -758,6 +758,13 @@ pub enum Action {
         instance: Instance,
         name: String,
     },
+    RenameSpace {
+        operation: OperationId,
+        instance: Instance,
+        space: SpaceId,
+        expected: Revision,
+        name: String,
+    },
     Initialize(Launch),
     Split {
         launch: Launch,
@@ -985,6 +992,7 @@ pub enum Outcome {
     RelocationReview(Box<ProjectRelocation>),
     ProjectRelocated(Box<ProjectRelocation>),
     CreatedSpace(CreatedSpace),
+    RenamedSpace(RenamedSpace),
     Tabs {
         layout: Layout,
         now_ms: Revision,

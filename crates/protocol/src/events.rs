@@ -94,6 +94,11 @@ pub enum Activity {
         operation: OperationId,
         space: SpaceId,
     },
+    SpaceRenamed {
+        operation: OperationId,
+        space: SpaceId,
+        revision: Revision,
+    },
     Moved {
         operation: OperationId,
         revision: Revision,

@@ -7,10 +7,11 @@ mod arrange;
 pub use arrange::{ArrangementHistory, arrange, close_pane, group_example, transfer_pane};
 
 pub const MAX_SPACES: usize = 64;
+pub const MAX_SPACE_NAME_BYTES: usize = 96;
 
 fn valid_name(name: &str) -> bool {
     !name.is_empty()
-        && name.len() <= 96
+        && name.len() <= MAX_SPACE_NAME_BYTES
         && name.trim() == name
         && !name.chars().any(char::is_control)
 }
@@ -39,6 +40,52 @@ pub fn create_space(layout: &mut Layout, space: Space) -> Result<CreatedSpace, R
     Ok(CreatedSpace {
         instance: layout.instance,
         space: id,
+        revision,
+    })
+}
+
+pub fn rename_space(
+    layout: &mut Layout,
+    operation: OperationId,
+    space: SpaceId,
+    expected: Revision,
+    name: String,
+) -> Result<RenamedSpace, Refusal> {
+    if expected != layout.revision {
+        return Err(Refusal::Stale);
+    }
+    if space == layout.space || !valid_name(&name) {
+        return Err(Refusal::Invalid);
+    }
+    let index = layout
+        .spaces
+        .iter()
+        .position(|s| s.id == space)
+        .ok_or(Refusal::Missing)?;
+    if layout.spaces[index].name == name {
+        return Err(Refusal::Invalid);
+    }
+    let folded = name.to_lowercase();
+    if folded == "home"
+        || layout
+            .spaces
+            .iter()
+            .any(|s| s.id != space && s.name.to_lowercase() == folded)
+    {
+        return Err(Refusal::Conflict);
+    }
+    let revision = layout.revision.next()?;
+    let renames = layout.renames.unwrap_or_default().next()?;
+    if renames.0 > MAX_OPERATIONS as u64 {
+        return Err(Refusal::Exhausted);
+    }
+    layout.spaces[index].name = name;
+    layout.renames = Some(renames);
+    layout.revision = revision;
+    Ok(RenamedSpace {
+        operation,
+        instance: layout.instance,
+        space,
         revision,
     })
 }
@@ -255,6 +302,12 @@ pub fn validate(layout: &Layout) -> Result<(), Refusal> {
         }
     }
     let mut revisions = layout.spaces.len() as u64;
+    if let Some(renames) = layout.renames {
+        if layout.spaces.is_empty() || renames.0 == 0 || renames.0 > MAX_OPERATIONS as u64 {
+            return Err(Refusal::Invalid);
+        }
+        revisions += renames.0;
+    }
     if let Some(retired) = &layout.retired {
         if retired.len() > MAX_OPERATIONS {
             return Err(Refusal::Invalid);

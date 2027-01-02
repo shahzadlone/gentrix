@@ -2228,6 +2228,150 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("heldsafe"));
     }
 
+    void sharedSpaceRename()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1240, 750);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *operations = desk->findChild<QPushButton *>("operations");
+        QTRY_VERIFY(rail->count() == 2 && rail->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *home = rail->item(0), *other = rail->item(1);
+        const auto id = other->data(Qt::UserRole).toString();
+        QCOMPARE(other->text(), "Zulu · Empty");
+        QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "draft");
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto activate = [&] {
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        };
+        rail->setFocus();
+        QTest::keyClick(rail, Qt::Key_Space);
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu && !menu->findChild<QAction *>("renameSpace")->isEnabled());
+        QTest::keyClick(menu, Qt::Key_Escape);
+        activate();
+        rail->setFocus();
+        QTest::keyClick(rail, Qt::Key_Down);
+        QTest::keyClick(rail, Qt::Key_Space);
+        menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu && home->isSelected());
+        QTest::keyClick(menu, Qt::Key_Up);
+        QTest::keyClick(menu, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "renameSpaceDialog");
+        auto *name = modal()->findChild<QLineEdit *>("renameSpaceName");
+        auto *confirm = modal()->findChild<QPushButton *>("renameSpaceConfirm");
+        QCOMPARE(name->selectedText(), "Zulu");
+        QVERIFY(!confirm->isEnabled() && modal()->findChild<QPlainTextEdit *>("renameSpaceReview")->toPlainText().contains(id));
+        for (const auto &bad : {QString("hOME"), QString(" excess"), QString(49, QChar(0x00e9))}) {
+            name->setText(bad);
+            QVERIFY(!confirm->isEnabled());
+        }
+        name->setText("zulu");
+        QVERIFY(confirm->isEnabled());
+        QTest::keyClick(name, Qt::Key_Return);
+        QVERIFY(modal() && name->isEnabled() && !holdClient(qApp, "space-rename"));
+        QTest::mousePress(confirm, Qt::LeftButton);
+        name->setText("Alpha & Co");
+        QTest::mouseRelease(confirm, Qt::LeftButton);
+        QVERIFY(confirm->isEnabled() && !holdClient(qApp, "space-rename"));
+        const auto path = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!path.isEmpty()) QVERIFY(modal()->grab().save(path + ".rename-review.png", "PNG"));
+        confirm->click();
+        auto *client = holdClient(qApp, "space-rename");
+        QVERIFY(client);
+        const auto args = client->arguments();
+        QCOMPARE(args.size(), 7);
+        QCOMPARE(args[3], id);
+        QVERIFY(!args.contains("Alpha & Co"));
+        client->closeReadChannel(QProcess::StandardOutput);
+        bool inspected = false;
+        connect(client, &QProcess::finished, desk.get(), [&] {
+            auto *lookup = holdClient(qApp, "inspect");
+            QVERIFY(lookup);
+            QCOMPARE(lookup->arguments(), QStringList({"inspect", args[6], "--instance", args[1], args[2]}));
+            inspected = true;
+        });
+        QTRY_VERIFY(inspected && !modal() && rail->item(0) == other && other->text() == "Alpha & Co · Empty");
+        QVERIFY(home->isSelected() && origin->isVisible() && !back->isEnabled());
+        activate();
+        operations->click();
+        auto *history = modal();
+        QVERIFY(history);
+        auto *requests = history->findChild<QListWidget *>("pendingOperations");
+        QTRY_VERIFY(requests->isEnabled() && requests->count() == 1);
+        QCOMPARE(requests->item(0)->data(Qt::UserRole).toString(), args[6]);
+        requests->setCurrentRow(0);
+        history->findChild<QPushButton *>("inspectOperation")->click();
+        auto *details = history->findChild<QPlainTextEdit *>("operationDetails");
+        QTRY_VERIFY(details->toPlainText().contains("Space rename recorded") && details->toPlainText().contains(id));
+        QVERIFY(!details->toPlainText().contains("Alpha & Co"));
+        QTest::keyClick(history, Qt::Key_Escape);
+        activate();
+        rail->setFocus();
+        QTest::keyClick(rail, Qt::Key_Home);
+        QTest::keyPress(rail, Qt::Key_Return);
+        QProcess peer;
+        const auto cli = QCoreApplication::applicationDirPath() + "/gentrix";
+        peer.start(cli, {"space-rename", args[1], args[2], id, QString::number(args[4].toULongLong() + 1)});
+        peer.write("Beta");
+        peer.closeWriteChannel();
+        QVERIFY(peer.waitForFinished(4000) && !peer.exitCode());
+        QTRY_COMPARE(other->text(), "Beta · Empty");
+        QTest::keyRelease(rail, Qt::Key_Return);
+        QVERIFY(home->isSelected() && !back->isEnabled() && origin->isVisible());
+        QTest::keyClick(rail, Qt::Key_Return);
+        auto *title = desk->findChild<QLabel *>("launcherTitle");
+        QTRY_VERIFY(other->isSelected() && title && title->accessibleName() == "Beta");
+        desk->findChild<QPushButton *>("launcherSearch")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+        modal()->findChild<QPushButton *>("searchActions")->click();
+        auto *palette = modal();
+        palette->findChild<QLineEdit *>("paletteQuery")->setText("space.rename");
+        palette->findChild<QPushButton *>("paletteExplain")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "actionExplanation");
+        auto *effect = modal()->findChild<QPlainTextEdit *>("explainDetails");
+        QTRY_VERIFY(effect->toPlainText().contains("space_renamed") && effect->toPlainText().contains(id));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), palette);
+        palette->findChild<QPushButton *>("paletteOpen")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "renameSpaceDialog");
+        name = modal()->findChild<QLineEdit *>("renameSpaceName");
+        name->setText("Wrong revision");
+        peer.start(cli, {"space-new", "Peer"});
+        QVERIFY(peer.waitForFinished(4000) && !peer.exitCode());
+        confirm = modal()->findChild<QPushButton *>("renameSpaceConfirm");
+        confirm->click();
+        auto *status = modal()->findChild<QLabel *>("renameSpaceStatus");
+        QTRY_VERIFY(status->text().contains("Rename refused") && status->text().contains("Stale"));
+        QVERIFY(!name->isEnabled() && !confirm->isEnabled());
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        activate();
+        QTRY_COMPARE(rail->count(), 3);
+        const auto point = rail->visualItemRect(other).center();
+        QContextMenuEvent context(QContextMenuEvent::Mouse, point, rail->viewport()->mapToGlobal(point));
+        QApplication::sendEvent(rail->viewport(), &context);
+        menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        QTest::keyClick(menu, Qt::Key_Up);
+        QTest::keyClick(menu, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "renameSpaceDialog");
+        modal()->findChild<QLineEdit *>("renameSpaceName")->setText("Zen");
+        modal()->findChild<QPushButton *>("renameSpaceConfirm")->click();
+        QTRY_VERIFY(!modal() && title->accessibleName() == "Zen" && rail->item(2) == other);
+        QVERIFY(other->isSelected() && other->data(Qt::UserRole) == id && back->isEnabled());
+        activate();
+        if (!path.isEmpty()) QVERIFY(desk->grab().save(path + ".renamed-space.png", "PNG"));
+        back->click();
+        QTRY_VERIFY(origin->hasFocus() && home->isSelected() && !back->isEnabled());
+        QTest::keyClicks(origin, "safe");
+        QTRY_VERIFY(origin->toPlainText().contains("draftsafe"));
+    }
+
     void spaceOrdering()
     {
         auto desk = makeDesk({}, false);
@@ -38844,6 +38988,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 3 && test.panes.first() == "--hidden-destination")
         return QTest::qExec(&test, QStringList{app.applicationName(), "hiddenDestination"});
+    if (test.panes.size() == 2 && test.panes.first() == "--rename-space")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "sharedSpaceRename"});
     if (test.panes.size() == 2 && test.panes.first() == "--space-order")
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceOrdering"});
     if (test.panes.size() == 2 && test.panes.first() == "--held-space")

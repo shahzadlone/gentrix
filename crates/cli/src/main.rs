@@ -102,6 +102,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix recovery-shell task:ID SERIAL OPERATION REVIEW [--managed HIGH_MIB MAX_MIB SWAP_MIB] --target JSON --instance BOOT KEEPER\n\
   gentrix spaces [--instance BOOT KEEPER]\n\
   gentrix space-new [--operation ID] NAME [--instance BOOT KEEPER]\n\
+  gentrix space-rename BOOT KEEPER SPACE LAYOUT_REV [--operation ID]\n\
+      New name on stdin: 1..96 UTF-8 bytes, no controls, newline or surrounding whitespace. Home is fixed.\n\
   gentrix spaces --explain SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix space-plan [--instance BOOT KEEPER]\n\
   gentrix space-new --review TOKEN [--remember] NAME [--instance BOOT KEEPER]\n\
@@ -711,7 +713,7 @@ fn run() -> io::Result<()> {
     // Guard the request on the same verified connection. Pinned commands
     // never bootstrap a missing authority, even for a catalog preview.
     let (rest, expected) = match (command.as_str(), rest) {
-        ("move-tabs" | "park-tabs" | "move-pane", [boot, keeper, args @ ..]) => (
+        ("move-tabs" | "park-tabs" | "move-pane" | "space-rename", [boot, keeper, args @ ..]) => (
             args,
             Some(Instance {
                 boot: boot.parse().map_err(io::Error::other)?,
@@ -1032,6 +1034,7 @@ fn run() -> io::Result<()> {
         }
         ("space-plan", []) => spaces::plan(&client)?,
         ("space-new", args) => spaces::create(&mut client, args)?,
+        ("space-rename", args) if expected.is_some() => spaces::rename(&mut client, args)?,
         ("projects", []) => projects::list(&mut client)?,
         ("projects", [flag]) if flag == "--branches" => checkout::branch::catalog(&mut client)?,
         ("projects", [flag]) if flag == "--personal" => projects::organization::list(&mut client)?,

@@ -64,6 +64,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPainter>
 #include <QProcess>
 #include <QPushButton>
@@ -2325,6 +2326,23 @@ public:
                 reviewMove({page->id}, {});
         });
         if (!readOnly) {
+            list->setAccessibleDescription(list->accessibleDescription() + " Space opens actions for the focused space.");
+            list->actions = [this](QListWidgetItem *row, QPoint point) {
+                if (QApplication::activeModalWidget() || QApplication::activePopupWidget() || !list->window()->isActiveWindow()) return;
+                const auto layout = snapshot["layout"].toObject();
+                const auto id = row->data(Qt::UserRole).toString();
+                auto *menu = new QMenu(list);
+                menu->setObjectName("spaceActions");
+                menu->setAttribute(Qt::WA_DeleteOnClose);
+                const auto name = row->data(Qt::UserRole + 1).toString();
+                menu->setAccessibleName(name + " · Space actions");
+                menu->addAction(menu->fontMetrics().elidedText(name, Qt::ElideMiddle, 245).replace('&', "&&"))->setEnabled(false);
+                menu->addSeparator();
+                auto *rename = menu->addAction("Rename space…", this, [this, layout, id] { reviewRename(layout, id); });
+                rename->setObjectName("renameSpace");
+                rename->setEnabled(addSpace->isEnabled() && id != layout["space"].toString());
+                menu->popup(point);
+            };
             spaceDrop = new SpaceDrop(list, [this](const QString &tab, const QString &initial) {
                 reviewMove({tab}, initial);
             });
@@ -3005,6 +3023,10 @@ private:
             if (current()) useBuiltins(enable);
         }});
         add(addSpace, "space.new", "Choose a space name and review its startup before creation.");
+        items.append({"space.rename", "Rename space", "Change the active space name for all windows. Home has a fixed name.",
+                      {}, addSpace->isEnabled() && space != layout["space"].toString(), false, [this, layout, space, current] {
+            if (current()) reviewRename(layout, space);
+        }});
         add(move, "tab.move", "Choose a destination and review moving this tab on the same machine.");
         add(park, "tab.close", "Review the whole tab and choose a hold. This does not end the jobs.", true);
         if (hasHolds)
@@ -3966,14 +3988,19 @@ private:
         }
     }
 
-    void orderSpaces(const QString &home, const QJsonArray &spaces, bool preferenceChanged)
+    void orderSpaces(const QJsonObject &layout, bool preferenceChanged)
     {
         // Visits include launchers, unlike task history. Keep tracking them
         // in other views so switching to Recent never fabricates a visit.
         const bool entered = !spaceVisit || lastEntered.value(currentSpace) != spaceVisit;
         if (entered) lastEntered[currentSpace] = ++spaceVisit;
         const auto mode = activeTabs["sort"].toString();
-        if (!preferenceChanged && spaces.size() + 1 == list->count() && !(entered && mode == "recent")) return;
+        const auto spaces = layout["spaces"].toArray();
+        const auto renames = layout["renames"].toString();
+        const bool renamed = renames != railRenames;
+        if (!preferenceChanged && !renamed && spaces.size() + 1 == list->count() && !(entered && mode == "recent")) return;
+        if (renamed && spaceDrop) spaceDrop->cancel();
+        railRenames = renames;
 
         struct Place {
             QListWidgetItem *item;
@@ -3987,11 +4014,11 @@ private:
             if (!row) {
                 row = new QListWidgetItem(list);
                 row->setData(Qt::UserRole, id);
-                row->setData(Qt::UserRole + 1, name);
             }
+            row->setData(Qt::UserRole + 1, name);
             order.append({row, name, lastEntered.value(id)});
         };
-        append(home, "Home");
+        append(layout["space"].toString(), "Home");
         for (const auto &value : spaces) {
             const auto space = value.toObject();
             append(space["id"].toString(), space["name"].toString());
@@ -4042,7 +4069,7 @@ private:
                 space.preview = tab;
         }
         list->setIconSize(Page::mapSize(detailed));
-        orderSpaces(home, layout["spaces"].toArray(), preferenceChanged);
+        orderSpaces(layout, preferenceChanged);
         for (int position = 0; position < list->count(); ++position) {
             auto *row = list->item(position);
             const auto id = row->data(Qt::UserRole).toString();
@@ -4098,6 +4125,20 @@ private:
     {
         if (recentLayout.size() == 16) recentLayout.removeLast();
         recentLayout.prepend({operation, action});
+    }
+
+    void reviewRename(const QJsonObject &layout, const QString &space)
+    {
+        if (!addSpace->isEnabled() || fence.composing || QApplication::activeModalWidget() ||
+            space == layout["space"].toString()) return;
+        const auto now = snapshot["layout"].toObject();
+        if (now["instance"] != layout["instance"] || now["revision"] != layout["revision"]) {
+            addNotice("Space layout changed. Choose the space again.");
+            return;
+        }
+        renameSpace(list->window(), layout, space,
+                    [this](const QString &op) { rememberRequest(op, "Rename space"); },
+                    [this] { refresh.start(0); });
     }
 
     void reviewMove(const QStringList &ids, const QString &initial)
@@ -5294,6 +5335,7 @@ private:
     QJsonObject snapshot;
     QString currentSpace;
     QHash<QString, QString> lastTab;
+    QString railRenames;
     QHash<QString, quint64> lastEntered;
     quint64 spaceVisit = 0;
     QHash<QString, QListWidgetItem *> rows;

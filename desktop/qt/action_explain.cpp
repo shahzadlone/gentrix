@@ -160,6 +160,10 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 {"tab.inspect"}, "No shared layout edit. The destination is checked again before jumping.",
                 id == "navigation.back" ? "Use Forward if still available." : "Use Back if still available."};
     }
+    if (id == "space.rename")
+        return {space + " · All windows on this keeper", {"space.rename"},
+                "space_renamed after confirmation. No names in the event. No task, placement or grant changes.",
+                "Rename again against the current layout. The earlier name may no longer be available."};
     if (id == "space.new")
         return {"Local keeper · New name pending", {"space.create", "space.open"},
                 "space_created after creation. An optional shell has a separate opened event and operation.",

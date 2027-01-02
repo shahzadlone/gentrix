@@ -42,6 +42,13 @@ QLabel *note(const QString &text)
     return label;
 }
 
+bool validSpaceName(const QString &text)
+{
+    static const QRegularExpression controls("\\p{Cc}");
+    return !text.isEmpty() && text.size() <= 96 && text.isValidUtf16() && text == text.trimmed()
+        && text.toUtf8().size() <= 96 && !text.contains(controls);
+}
+
 struct Reply {
     bool success;
     QByteArray output;
@@ -93,9 +100,9 @@ public:
 protected:
     void run(QStringList args, std::function<void(Reply)> receive, const QByteArray &input = {})
     {
-        // Group moves carry the owner positionally. Observations pin it in
-        // their JSON scope. Other commands require a trailing instance pair.
-        if (args.first() != "move-tabs" && args.first() != "observe")
+        // Group moves and renames carry the owner positionally. Observations
+        // pin it in their JSON scope. Other commands require a trailing pair.
+        if (args.first() != "move-tabs" && args.first() != "space-rename" && args.first() != "observe")
             args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
         // Superseded reviews cannot enable a move, even after selecting the same space again.
         if (active)
@@ -169,7 +176,8 @@ protected:
     }
 
     void mutate(const QStringList &args, QWidget *input, std::function<QString(const QByteArray &)> receipt,
-                const QString &operation = {}, std::function<void(const QJsonObject &)> replan = {})
+                const QString &operation = {}, std::function<void(const QJsonObject &)> replan = {},
+                const QByteArray &payload = {})
     {
         input->setEnabled(false);
         confirm->setEnabled(false);
@@ -177,7 +185,8 @@ protected:
         pending = true;
         status->setText("Waiting for the local keeper…");
         limits->hide();
-        run(args, [this, input, receipt = std::move(receipt), operation, replan = std::move(replan)](const Reply &reply) {
+        run(args, [this, input, receipt = std::move(receipt), operation, replan = std::move(replan),
+                   rename = args.first() == "space-rename"](const Reply &reply) {
             pending = false;
             cancel->setEnabled(true);
             const auto id = reply.success ? receipt(reply.output) : QString();
@@ -208,11 +217,12 @@ protected:
                 replan(refusal["plan"].toObject());
                 return;
             }
-            if (!reply.success && refusal["refused"] == "stale") {
+            if (!reply.success && refusal["refused"] == "stale" && (!rename || reason == "gentrix: Stale: local keeper changed")) {
                 status->setText("The local keeper changed. Nothing submitted. Open a new window to review this desk.");
-            } else if (!reply.success && reply.output.isEmpty() &&
+            } else if (!reply.success && (reply.output.isEmpty() || (rename && refusal["refused"].isString())) &&
                 (reason == "gentrix: Conflict" || reason == "gentrix: Invalid" || reason == "gentrix: Stale"
-                 || reason == "gentrix: Exited" || reason == "gentrix: Exhausted" || reason == "gentrix: StorageBlocked")) {
+                 || reason == "gentrix: Exited" || reason == "gentrix: Exhausted" || reason == "gentrix: StorageBlocked"
+                 || (rename && (reason == "gentrix: Missing" || reason == "gentrix: Unsupported")))) {
                 if (reason == "gentrix: Exhausted") {
                     status->setText("Limit reached. Check keeper slots and journal reserves. No retry sent.");
                     cancel->setText("Close");
@@ -224,24 +234,28 @@ protected:
                     if (QApplication::activeModalWidget() == this) limits->setFocus();
                     return;
                 }
-                if (auto *name = qobject_cast<QLineEdit *>(input)) {
+                if (rename) {
+                    status->setText("Rename refused · " + reason + "\nRefresh the desk to see the current layout. No retry sent.");
+                } else if (auto *name = qobject_cast<QLineEdit *>(input)) {
                     status->setText(reason.endsWith("Conflict") ? "Name already in use. Choose another name."
                         : reason.endsWith("Invalid") ? "Invalid space name. Choose another name."
                         : "Cannot create this space · " + reason);
                     name->setEnabled(true);
                     if (QApplication::activeModalWidget() == this) name->setFocus();
                     return;
+                } else {
+                    status->setText("Move refused. Refresh the layout and review again.\n" + reason);
                 }
-                status->setText("Move refused. Refresh the layout and review again.\n" + reason);
             } else if (!operation.isEmpty()) {
-                // An empty reply may be a committed move. Reuse the exact same
+                // An empty reply may be a committed edit. Reuse the exact same
                 // validator on one read of its reservation, never another edit.
-                status->setText("Checking move operation " + operation + "…");
+                status->setText((rename ? "Checking rename operation " : "Checking move operation ") + operation + "…");
                 cancel->setText("Close");
-                run({"inspect", operation}, [this, receipt, operation](const Reply &lookup) {
+                run({"inspect", operation}, [this, receipt, operation, rename](const Reply &lookup) {
                     const auto recorded = lookup.success ? receipt(lookup.output) : QString();
                     if (!recorded.isEmpty()) return complete(recorded);
-                    status->setText("Move not confirmed. Check Operations for " + operation + ". No retry sent.");
+                    status->setText((rename ? "Rename not confirmed. Check Operations for " : "Move not confirmed. Check Operations for ")
+                                    + operation + ". No retry sent.");
                     if (QApplication::activeModalWidget() == this) cancel->setFocus();
                 });
                 return;
@@ -255,7 +269,7 @@ protected:
             }
             cancel->setText("Close");
             if (QApplication::activeModalWidget() == this) cancel->setFocus();
-        });
+        }, payload);
     }
 
     void reject() override
@@ -302,10 +316,8 @@ public:
         policy->setMinimumHeight(4 * policy->fontMetrics().lineSpacing() + 24);
         fields->addWidget(policy, 1);
         const auto validate = [this, name] {
-            static const QRegularExpression controls("\\p{Cc}");
             const auto text = name->text();
-            const bool valid = !text.isEmpty() && text == text.trimmed() && text.toUtf8().size() <= 96
-                && !text.contains(controls);
+            const bool valid = validSpaceName(text);
             approval.cancel();
             confirm->setEnabled(valid && !review.isEmpty());
             status->setText(valid || text.isEmpty() ? QString()
@@ -367,6 +379,85 @@ public:
 private:
     QString mode, review;
     QJsonObject allocation;
+};
+
+class RenameSpaceDialog final : public SpaceDialog {
+public:
+    RenameSpaceDialog(QWidget *parent, const QJsonObject &layout, const QString &space,
+                      std::function<void(QString)> submitted, std::function<void()> renamed)
+        : SpaceDialog(parent, "renameSpace", "Rename space", layout["instance"].toObject(),
+                      [renamed = std::move(renamed)](const QString &) { renamed(); })
+    {
+        resize(520, 360);
+        const auto revision = layout["revision"].toString();
+        const auto next = revision.toULongLong() + 1;
+        QString current;
+        QStringList reserved{"home"};
+        for (const auto &value : layout["spaces"].toArray()) {
+            const auto entry = value.toObject();
+            if (entry["id"] == space)
+                current = entry["name"].toString();
+            else
+                reserved.append(entry["name"].toString().toLower());
+        }
+        if (space == layout["space"].toString() || !canonicalId(space) || current.isEmpty()
+            || !canonicalId(instance["boot"].toString()) || !canonicalId(instance["keeper"].toString())
+            || !next || revision != QString::number(next - 1)) {
+            status->setText(space == layout["space"].toString() ? "Home cannot be renamed."
+                : "Cannot verify this space. Refresh the desk to see the current layout.");
+            cancel->setText("Close");
+            open();
+            return;
+        }
+
+        auto *review = new QPlainTextEdit;
+        review->setObjectName("renameSpaceReview");
+        review->setAccessibleName("Space to rename");
+        review->setReadOnly(true);
+        review->setTabChangesFocus(true);
+        review->setPlainText("Current name: " + quotedLiteral(current) + "\nSpace ID: " + space
+                             + "\nLayout revision: " + revision);
+        fields->addWidget(review, 1);
+        fields->addWidget(note("Only the name changes in all windows. The space ID, open and parked tabs, "
+                               "tasks and input grants stay the same. Processes keep running."));
+        fields->addWidget(note("New space name"));
+        auto *name = new LocalField;
+        name->setObjectName("renameSpaceName");
+        name->setAccessibleName("New space name");
+        fields->addWidget(name);
+        cancel->setAutoDefault(false);
+        cancel->setDefault(false);
+        connect(name, &QLineEdit::textChanged, this, [this, current, reserved = std::move(reserved)](const QString &text) {
+            approval.cancel();
+            QString issue;
+            if (text == current)
+                issue = "Enter a different name.";
+            else if (!validSpaceName(text))
+                issue = "Enter a name of up to 96 UTF-8 bytes without controls or surrounding spaces.";
+            else if (reserved.contains(text.toLower()))
+                issue = "Name already in use. Choose another name.";
+            confirm->setEnabled(issue.isEmpty());
+            status->setText(issue);
+        });
+        approval.bind(confirm, [this, name, space, revision, next, submitted = std::move(submitted)] {
+            const auto operation = QUuid::createUuid().toString(QUuid::Id128);
+            const auto payload = name->text().toUtf8();
+            submitted(operation);
+            mutate({"space-rename", instance["boot"].toString(), instance["keeper"].toString(), space, revision,
+                    "--operation", operation}, name, [this, operation, space, next](const QByteArray &out) {
+                const auto outcome = QJsonDocument::fromJson(out).object();
+                const auto changed = outcome["renamed_space"].toObject();
+                if (outcome.size() != 1 || changed.size() != 4 || changed["operation"] != operation ||
+                    changed["instance"] != instance || changed["space"] != space || changed["revision"] != QString::number(next))
+                    return QString();
+                return space;
+            }, operation, {}, payload);
+        });
+        name->setText(current);
+        name->selectAll();
+        name->setFocus();
+        open();
+    }
 };
 
 class MoveDialog final : public SpaceDialog {
@@ -620,6 +711,12 @@ void SpaceDrop::release(const QString &tab, QPoint global)
 void newSpace(QWidget *parent, const QJsonObject &instance, SpaceCreated submit)
 {
     new NewSpaceDialog(parent, instance, std::move(submit));
+}
+
+void renameSpace(QWidget *parent, const QJsonObject &layout, const QString &space,
+                 std::function<void(QString)> submitted, std::function<void()> renamed)
+{
+    new RenameSpaceDialog(parent, layout, space, std::move(submitted), std::move(renamed));
 }
 
 void moveTabs(QWidget *parent, const QJsonObject &layout, const QStringList &tabs,

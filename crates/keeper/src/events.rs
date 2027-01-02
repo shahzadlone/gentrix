@@ -69,6 +69,17 @@ impl Feed {
             .append(None, Activity::SpaceCreated { operation, space });
     }
 
+    pub fn renamed(&self, receipt: RenamedSpace) {
+        self.journal.lock().unwrap().append(
+            None,
+            Activity::SpaceRenamed {
+                operation: receipt.operation,
+                space: receipt.space,
+                revision: receipt.revision,
+            },
+        );
+    }
+
     pub fn publish(&self, tab: TabId, activity: Activity) {
         let mut journal = self.journal.lock().unwrap();
         if let Activity::Opened { program, .. } = activity {
@@ -191,6 +202,7 @@ impl Keeper {
                     })
                     .cloned()
                     .collect(),
+                renames: None,
                 revision: selected.revision,
                 tabs: vec![selected.clone()],
                 // Preserve the compatibility marker, not other tabs' IDs.

@@ -2318,6 +2318,30 @@ os.write(1, b'\x1b]2;done\x07complete')
             self.assertEqual(self.cli('capture', pane), '')
             self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
 
+    def test_space_rename_keeps_identity_and_history_after_reorder_lost_reply_and_stale_review(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[navigation]\nsort="name"\n')
+        origin = self.cli('open', '--', '/bin/cat')
+        space = self.cli('space-new', 'Zulu')
+        before = json.loads(self.cli('tabs'))['layout']
+        cursor = json.loads(self.cli('events'))['resume']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--rename-space', origin], env=env,
+               cwd=self.root, timeout=35, check=True)
+        after = json.loads(self.cli('tabs'))['layout']
+        self.assertEqual(after['spaces'][0], dict(id=space, name='Zen'))
+        self.assertEqual(after['spaces'][1]['name'], 'Peer')
+        self.assertEqual(after['tabs'], before['tabs'])
+        self.assertEqual(after['renames'], '3')
+        events = json.loads(self.cli('events', '--after', cursor, '--explain'))['events']
+        changes = [e for e in events if 'space_renamed' in e['activity']]
+        self.assertEqual([e['activity']['space_renamed']['space'] for e in changes], [space] * 3)
+        self.assertEqual(self.cli('capture', origin), 'draftsafe')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
     def test_space_order_is_a_window_view_not_layout_or_focus_history(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

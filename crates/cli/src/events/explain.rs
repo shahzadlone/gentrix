@@ -89,6 +89,17 @@ pub(super) fn describe(instance: Instance, event: &Event, receipts: bool) -> Exp
             "No automatic undo. A shell launch has its own operation.",
             Some(operation),
         ),
+        Activity::SpaceRenamed {
+            operation,
+            space,
+            revision,
+        } => (
+            "Space renamed",
+            format!("Space {space} · Layout revision {}", revision.0),
+            "Only the name changed. Tabs, jobs and input grants stayed in place.",
+            "To change it back, rename the space again using the current layout revision.",
+            Some(operation),
+        ),
         Activity::Opened {
             operation,
             task,

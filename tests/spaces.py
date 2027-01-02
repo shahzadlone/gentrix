@@ -32,6 +32,11 @@ class Spaces(LocalDesk):
         failed = read()
         self.assertEqual(failed['operations']['used'], full['operations']['used'] + 1)
         self.assertEqual(failed['spaces'], full['spaces'])
+        space = self.layout()['spaces'][-1]['id']
+        self.cli('space-rename', instance['boot'], instance['keeper'], space, full['revision'],
+                 data=b'New name at capacity')
+        self.assertEqual(self.layout()['spaces'][-1], dict(id=space, name='New name at capacity'))
+        self.assertEqual(read()['spaces'], full['spaces'])
         self.cli('open', '--cwd', 'absent', '--', '/bin/sh', failure='LaunchFailed')
         self.assertEqual(read()['panes'], full['panes'])
         pane = self.cli('open', '--', '/bin/cat')
@@ -72,6 +77,138 @@ class Spaces(LocalDesk):
         longest = 'é' * 48
         other = self.cli('space-new', longest)
         self.assertIn(dict(id=other, name=longest), self.layout()['spaces'])
+
+    def test_rename_preserves_live_and_parked_work_across_node_restart(self):
+        space = self.cli('space-new', 'Work')
+        shell = self.cli('open', '--space', space, '--purpose', 'Live', '--', '/bin/sh', '-i')
+        held = self.cli('open', '--space', space, '--purpose', 'Later', '--', '/bin/cat')
+        tab = json.loads(self.cli('address', held))['tab']
+        self.cli('park', tab, '1', 'unlimited')
+        before = self.layout()
+        self.assertNotIn('renames', before)
+        locations = [json.loads(self.cli('address', pane)) for pane in (shell, held)]
+        self.assertTrue(locations[1]['parked'])
+        fd, client = self.attach(shell)
+        until(fd, b'gx-ready>')
+        os.write(fd, b'echo $$ private-draft')
+        until(fd, b'private-draft')
+
+        def runs():
+            return [{k: status[k] for k in ('target', 'pid', 'grants', 'size', 'exit')}
+                    for status in (self.status(shell), self.status(held))]
+
+        active = runs()
+        self.assertIsNotNone(active[0]['grants']['writer']['owner'])
+        owner = before['instance']
+        args = ('space-rename', owner['boot'], owner['keeper'], space, before['revision'])
+        rename = (*args, '--operation', OP)
+        name = 'Équipe privée'
+        revision = str(int(before['revision']) + 1)
+        after = dict(before, revision=revision, renames='1', spaces=[dict(id=space, name=name)])
+        receipt = dict(renamed_space=dict(operation=OP, instance=owner, space=space, revision=revision))
+        self.assertEqual(json.loads(self.cli(*rename, data=name.encode())), receipt)
+        self.assertEqual(self.layout(), after)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], after)
+        self.assertEqual(runs(), active)
+        self.cli('send', shell, data=b'wrong', failure='Busy')
+        stale = (*args, '--operation', '2' * 32)
+        self.cli(*stale, data=b'Obsolete', failure='Stale')
+        os.write(fd, b'\x1d')
+        self.assertEqual(client.wait(timeout=4), 0)
+        detached = runs()
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli('inspect', OP)), receipt)
+        self.assertEqual(json.loads(self.cli(*rename, data=name.encode())), receipt)
+        self.cli(*rename, data=b'Different', failure='Conflict')
+        self.cli(*stale, data=b'Obsolete', failure='Stale')
+        self.cli(*stale, data=b'Different', failure='Conflict')
+        self.assertEqual(self.layout(), after)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], after)
+        self.assertEqual(runs(), detached)
+        for loc in locations:
+            self.assertEqual(json.loads(self.cli('address', 'task:' + loc['task'])), loc)
+        self.cli('send', shell, data=b'-continued > receipt; exit 17\n')
+        self.assertEqual(json.loads(self.cli('wait', shell, '3'))['exit'], 17)
+        self.assertEqual((self.root / 'receipt').read_text(), f"{active[0]['pid']} private-draft-continued\n")
+
+    def test_rename_enforces_identity_name_and_byte_bounds(self):
+        space = self.cli('space-new', 'Work')
+        other = self.cli('space-new', 'Équipe')
+        before = self.layout()
+        owner, revision = before['instance'], before['revision']
+        args = ('space-rename', owner['boot'], owner['keeper'])
+        self.cli(*args, before['space'], revision, data=b'Not Home', failure='Invalid')
+        self.cli(*args, 'f' * 32, revision, data=b'Unknown', failure='Missing')
+        for boot, keeper in [('a' * 32, owner['keeper']), (owner['boot'], 'b' * 32)]:
+            self.cli('space-rename', boot, keeper, space, revision, data=b'Wrong host', failure='Stale')
+        for data in (b'', b'Work', b' leading', 'trailing\u2003'.encode(), b'name\n', b'a\x00b',
+                     b'a\x7fb', b'\xff', ('é' * 48 + 'x').encode()):
+            with self.subTest(data=data):
+                self.cli(*args, space, revision, data=data, failure='Invalid')
+        for name in ('hOmE', 'éQUIPE'):
+            self.cli(*args, space, revision, data=name.encode(), failure='Conflict')
+        self.assertEqual(self.layout(), before)
+        for count, name in enumerate(('wORK', 'é' * 48, 'X'), 1):
+            self.cli(*args, space, revision, data=name.encode())
+            revision = str(int(revision) + 1)
+            self.assertEqual(self.layout(), dict(before, revision=revision, renames=str(count),
+                             spaces=[dict(id=space, name=name), dict(id=other, name='Équipe')]))
+
+    def test_rename_private_global_event_and_legacy_negotiation(self):
+        from events import Events
+        space = self.cli('space-new', 'Old private name')
+        self.cli('open', '--space', space, '--', '/bin/cat')
+        caps = ['events.subscribe', 'tab.inspect', 'layout.saved', 'space.list', 'run.inspect', 'operation.receipt']
+        legacy = Events.connect(self, caps)
+        rpc = Events.connect(self, caps + ['space.rename'])
+        before = legacy(tabs={})['tabs']['layout']
+        tab = before['tabs'][0]['id']
+        cut = Events.events(self)
+        scoped = Events.events(self, '--tab', tab)['resume']
+        owner = before['instance']
+        request = dict(operation=OP, instance=owner, space=space, expected=before['revision'], name='New private name')
+        revision = str(int(before['revision']) + 1)
+        activity = dict(operation=OP, space=space, revision=revision)
+        receipt = dict(renamed_space=dict(activity, instance=owner))
+        self.assertEqual(rpc(rename_space=request), receipt)
+        self.assertEqual(rpc(rename_space=request), receipt)
+        self.assertEqual(rpc(inspect=dict(operation=OP)), receipt)
+        record = json.loads(self.cli('receipt', OP, '--instance', owner['boot'], owner['keeper']))
+        self.assertEqual(record['outcome'], receipt)
+        event, = Events.events(self, '--after', cut['resume'])['events']
+        self.assertIsNone(event['tab'])
+        self.assertEqual(event['activity'], dict(space_renamed=activity))
+        for name in ('Old private name', request['name']):
+            self.assertNotIn(name, str(event))
+            self.assertNotIn(name, str(record))
+        self.assertEqual(Events.events(self, '--after', scoped)['events'], [])
+        for response in (legacy(tabs={}), legacy(saved={}), legacy(observe=dict(tab=None)),
+                         legacy(inspect=dict(operation=OP)), legacy(receipt=dict(operation=OP)),
+                         legacy(events=dict(after=cut['snapshot']['cursor'], millis=0))):
+            self.assertEqual(response, {'refused': 'unsupported'})
+
+    def test_competing_renames_commit_once_without_disclosing_names(self):
+        space = self.cli('space-new', 'Private original')
+        before = self.layout()
+        owner = before['instance']
+        choices = ['Private first', 'Private second']
+
+        def attempt(name):
+            return sp.run([BIN / 'gentrix', 'space-rename', owner['boot'], owner['keeper'],
+                           space, before['revision']], input=name, text=True, capture_output=True,
+                          env=self.env, cwd=self.root, timeout=10)
+
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(attempt, choices))
+        winner, = [name for name, p in zip(choices, results) if not p.returncode]
+        loser, = [p for p in results if p.returncode]
+        self.assertIn('Stale', loser.stderr)
+        for result in results:
+            self.assertRegex(result.stderr, r'operation [0-9a-f]{32}\n')
+            self.assertNotIn('Private', result.stderr + result.stdout)
+        self.assertEqual(self.layout(), dict(before, revision=str(int(before['revision']) + 1),
+                         renames='1', spaces=[dict(id=space, name=winner)]))
 
     def test_startup_requires_review_and_a_fresh_creation(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
