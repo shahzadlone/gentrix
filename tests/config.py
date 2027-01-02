@@ -1098,6 +1098,15 @@ class Config(unittest.TestCase):
             self.assertTrue(row['held'])
             self.assertFalse(row['selected'])
             self.assertIn('Park review', row['note'])
+        for fmt, source in [('tmux', 'bind l last-pane'), ('tmux', 'bind l select-pane -l'),
+                            ('herdr', '[keys]\nlast_pane="prefix+l"')]:
+            row, = read(fmt, source)
+            self.assertEqual((row['chord'], row['action']), ('leader l', 'pane.last'))
+            self.assertTrue(row['held'] and not row['selected'])
+            self.assertIn('this tab and window', row['note'])
+        for source in ('bind l last-pane -t other', 'bind l select-pane -l -t other'):
+            row, = read('tmux', source)
+            self.assertFalse(row['selected'] or row['action'])
         remove, = read('tmux', 'bind x kill-pane')
         self.assertEqual(remove['action'], 'pane.close')
         self.assertTrue(remove['held'])

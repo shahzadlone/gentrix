@@ -672,9 +672,11 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
         return Handled;
     }
     const bool layout = change.testFlag(OrderChange::Layout);
-    if (((command.startsWith("tab.") && (layout || change.testFlag(OrderChange::Strip))) ||
-         (command.startsWith("task.") && layout)) &&
-        (command.back().isDigit() || command.endsWith(".next") || command.endsWith(".previous") || command == "tab.last")) {
+    const bool positional = !command.isEmpty() && (command.back().isDigit() || command.endsWith(".next") ||
+                            command.endsWith(".previous") || command == "tab.last");
+    if ((layout && command == "pane.last") || (positional &&
+        ((command.startsWith("tab.") && (layout || change.testFlag(OrderChange::Strip))) ||
+         (command.startsWith("task.") && layout)))) {
         message(layout ? "Layout changed · Release and repeat the shortcut · Nothing sent" :
                          "Tab order changed · Release and repeat the shortcut · Nothing sent");
         return Handled;

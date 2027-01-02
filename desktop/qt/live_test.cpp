@@ -1455,6 +1455,10 @@ private slots:
         QCOMPARE(floating->geometry(), saved);
         QVERIFY(left->isVisible() && top->isVisible());
         top->setFocus();
+        QTest::keyClick(top, Qt::Key_Q, Qt::AltModifier);
+        QTRY_VERIFY(bottom->hasFocus() && floating->geometry() == saved);
+        QTest::keyClick(bottom, Qt::Key_Q, Qt::AltModifier);
+        QTRY_VERIFY(top->hasFocus() && floating->geometry() == saved);
         QTest::keyClicks(top, "neighbor");
         QTRY_COMPARE(top->document()->firstBlock().text(), "neighbor");
         key(Qt::Key_F);
@@ -1645,6 +1649,22 @@ private slots:
         QVERIFY(tray && list && move && all);
         QTRY_VERIFY(first->hasFocus() && top->isVisible() && !bottom->isVisible());
         QVERIFY(!tab->text().contains("Zoomed") && !branch->handle(1)->isVisible());
+        // The left pane is in output Review. Inspect the choice from
+        // Actions instead of taking its keyboard away from the selection.
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        auto *search = QApplication::activeModalWidget();
+        QVERIFY(search);
+        search->findChild<QPushButton *>("searchActions")->click();
+        auto *actions = QApplication::activeModalWidget();
+        QVERIFY(actions && actions != search);
+        actions->findChild<QLineEdit *>("paletteQuery")->setText("pane.last");
+        QVERIFY(!actions->findChild<QPushButton *>("paletteOpen")->isEnabled());
+        QVERIFY(actions->findChild<QLabel *>("palettePreview")->text().contains("No previous pane"));
+        QTest::keyClick(actions, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), search);
+        QTest::keyClick(search, Qt::Key_Escape);
+        desk->activateWindow();
+        QTRY_VERIFY(first->hasFocus() && !bottom->isVisible());
         QCOMPARE(first->textCursor().selectedText(), "t");
         QCOMPARE(list->menu()->actions().size(), 1);
         QVERIFY(list->menu()->actions().first()->text().startsWith(panes[2].left(6)));
@@ -1720,6 +1740,9 @@ private slots:
         QTRY_VERIFY(!tray->isVisible() && bottom->hasFocus());
         desk->resize(1420, 800);
         QTRY_VERIFY(first->isVisible() && top->isVisible() && bottom->isVisible());
+        // Restore all cannot resurrect a pair cleared by Minimize all.
+        QTest::keyClick(bottom, Qt::Key_Q, Qt::AltModifier);
+        QVERIFY(bottom->hasFocus() && desk->findChild<QLabel *>("keyboardHelp")->text().contains("Unavailable"));
         QCOMPARE(root->sizes(), columns);
         QCOMPARE(branch->sizes(), rows);
         QCOMPARE(first->textCursor().selectedText(), "t");
@@ -1792,7 +1815,8 @@ private slots:
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(desk->grab().save(capture + ".stacked.png", "PNG"));
-        QTest::mouseClick(next, Qt::LeftButton);
+        // Previous in tree order is top. Last focused was the left pane.
+        QTest::keyClick(bottom, Qt::Key_Q, Qt::AltModifier);
         QVERIFY(left->hasFocus() && !bottom->isVisible() && !top->isVisible());
         QVERIFY(!root->handle(1)->isVisible());
         QCOMPARE(left->textCursor().selectedText(), "t");
@@ -1816,6 +1840,36 @@ private slots:
         QCOMPARE(icon(), original);
         leader(bottom, Qt::Key_Z);
         QVERIFY(tab->text().contains("Zoomed"));
+        leader(bottom, Qt::Key_Q);
+        QTRY_VERIFY(top->hasFocus() && !bottom->isVisible() && tab->text().contains("Zoomed"));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QLineEdit *field = nullptr;
+        auto palette = [&] {
+            desk->findChild<QPushButton *>("searchTasks")->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+            modal()->findChild<QPushButton *>("searchActions")->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "commandPalette");
+            field = modal()->findChild<QLineEdit *>("paletteQuery");
+            field->setText("pane.last");
+            QTRY_VERIFY(field->hasFocus() && modal()->findChild<QPushButton *>("paletteOpen")->isEnabled());
+            QVERIFY(modal()->findChild<QLabel *>("palettePreview")->text().contains(panes[2]));
+        };
+        palette();
+        if (QTest::currentTestFailed()) return;
+        auto *actions = modal();
+        QTest::keyClick(field, Qt::Key_F1);
+        QTRY_VERIFY(modal() && modal()->objectName() == "actionExplanation");
+        auto *details = modal()->findChild<QPlainTextEdit *>("explainDetails");
+        QTRY_VERIFY(details->toPlainText().contains(panes[2]) && details->toPlainText().contains("Last pane again"));
+        QVERIFY(!details->toPlainText().contains(panes[1]));
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".last-pane.png", "PNG"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), actions);
+        field->setFocus();
+        QTest::keyClick(field, Qt::Key_Return);
+        desk->activateWindow();
+        QTRY_VERIFY(bottom->hasFocus() && !top->isVisible() && tab->text().contains("Zoomed"));
+        QVERIFY(!desk->findChild<QPushButton *>("navigateBack")->isEnabled());
         desk->resize(590, 630);
         QTRY_VERIFY(pager->isVisible());
         QTest::mouseClick(previous, Qt::LeftButton);
@@ -1826,11 +1880,17 @@ private slots:
         QTRY_VERIFY(left->isVisible() && bottom->isVisible());
         desk->resize(590, 630);
         QTRY_VERIFY(pager->isVisible());
+        palette();
+        if (QTest::currentTestFailed()) return;
         QProcess client;
         client.start(QCoreApplication::applicationDirPath() + "/gentrix",
                      {"split", panes[0], "below", "3", "--", "/bin/cat"});
         QVERIFY(client.waitForFinished(3000) && !client.exitCode());
         const auto added = QString::fromUtf8(client.readAllStandardOutput()).trimmed();
+        QTest::keyClick(field, Qt::Key_Return);
+        desk->activateWindow();
+        auto *hint = desk->findChild<QLabel *>("keyboardHelp");
+        QTRY_VERIFY(hint->isVisible() && hint->text().contains("Last pane changed"));
         QTRY_VERIFY(desk->findChild<QWidget *>(added));
         QCOMPARE(label->text(), "Pane 3 of 4");
         QVERIFY(top->hasFocus() && !bottom->isVisible() && !left->isVisible());
@@ -3246,6 +3306,11 @@ private slots:
         field->setFocus();
         QTest::keyClick(field, Qt::Key_Return);
         desk->activateWindow();
+        QTRY_VERIFY(split->hasFocus() && second->isChecked());
+        auto *root = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTest::keyClick(split, Qt::Key_Q, Qt::AltModifier);
+        QTRY_VERIFY(root->hasFocus() && second->isChecked());
+        QTest::keyClick(root, Qt::Key_Q, Qt::AltModifier);
         QTRY_VERIFY(split->hasFocus() && second->isChecked());
         auto *back = desk->findChild<QPushButton *>("navigateBack");
         QTRY_VERIFY(back->isEnabled());

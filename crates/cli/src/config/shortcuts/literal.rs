@@ -337,6 +337,7 @@ fn tmux_action(words: &[&str]) -> Mapping {
             };
             (action, note)
         }
+        "select-pane" | "selectp" if args == ["-l"] => ("pane.last", ""),
         "select-pane" | "selectp" | "resize-pane" | "resizep" => {
             let resize = command.starts_with("resize");
             let Some(f) = flags(&mut args, "LRUDZ", "t") else {
@@ -390,6 +391,7 @@ fn tmux_action(words: &[&str]) -> Mapping {
         "kill-window" | "killw" => ("tab.close", ""),
         "next-window" | "next" => ("tab.next", ""),
         "previous-window" | "prev" => ("tab.previous", ""),
+        "last-pane" | "lastp" => ("pane.last", ""),
         "rotate-window" | "rotatew" => ("pane.rotate", ""),
         "send-prefix" => ("leader.send", ""),
         "choose-session" => (

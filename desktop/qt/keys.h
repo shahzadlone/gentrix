@@ -65,8 +65,9 @@ public:
     const QJsonObject &installedKeys() const { return installed; }
     QJsonObject listKeys(const QString &scope) const { return installed["lists"].toObject()[scope].toObject(); }
 
-private:
     void message(const QString &text);
+
+private:
     void showGuide(const QStringList &entries);
     bool chromeBinding(int code, Scope scope) const;
     void reset();

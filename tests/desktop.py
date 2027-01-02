@@ -2110,6 +2110,7 @@ with open('typed', 'wb', buffering=0) as f:
 "leader e" = "pane.emphasize"
 "leader u" = "pane.undoSizes"
 "leader d" = "pane.share"
+"alt+q" = "pane.last"
 "leader t" = "pane.transfer"
 "leader m" = "pane.minimize"
 "leader r" = "pane.restoreAll"
@@ -2134,6 +2135,9 @@ with open('typed', 'wb', buffering=0) as f:
             self.assertEqual(self.cli('capture', pane), text)
 
     def test_minimized_panes_remain_live_and_restore_the_same_tree(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+q"="pane.last"\n')
         os.mkfifo(self.root / 'finish')
         left = self.cli('open', '--', '/bin/cat')
         top = self.cli('split', left, 'right', '1', '--', '/usr/bin/python3', '-c', r'''
@@ -2252,6 +2256,9 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
 
     def test_stacked_panes_keep_the_original_tree_focus_and_writers(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+q"="pane.last"\n"leader q"="pane.last"\n')
         left = self.cli('open', '--', '/bin/cat')
         top = self.cli('split', left, 'right', '1', '--', '/bin/cat')
         bottom = self.cli('split', top, 'below', '2', '--', '/bin/cat')
@@ -2398,6 +2405,7 @@ os.write(1, b'\x1b]2;done\x07complete')
 "alt+3"="tab.1"
 "ctrl+a"="leader.alternate"
 "leader f"="tab.1"
+"alt+q"="pane.last"
 ''')
         origin = self.cli('open', '--purpose', 'Twin', '--', '/bin/cat')
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')

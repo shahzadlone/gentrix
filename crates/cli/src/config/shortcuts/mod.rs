@@ -69,6 +69,7 @@ impl Rows {
             ),
             "tab.close" => Some(keyboard::PARK_REVIEW),
             "pane.close" => Some(keyboard::REMOVE_REVIEW),
+            "pane.last" => Some(keyboard::LAST_PANE),
             "task.next" | "task.previous" => Some(keyboard::TASK_CYCLE),
             _ if keyboard::task_position(action) => Some(keyboard::TASK_POSITION),
             _ if action.starts_with("agent.") => Some(keyboard::AGENT_FOCUS),

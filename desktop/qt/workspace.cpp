@@ -588,6 +588,7 @@ public:
     void releasePane(const QString &pane, QWidget *waiting)
     {
         rebuilding = departed = true;
+        forgetPane(pane);
         auto *link = links.take(pane);
         auto *leaf = leaves.take(pane);
         if (focusProxy() == leaf)
@@ -758,6 +759,19 @@ public:
             savedSizes.clear();
     }
 
+    // Track committed visits, not intermediate focus events while a stack
+    // or split tree is being rebuilt. A hidden pane isn't a fallback slot.
+    void rememberPane()
+    {
+        if (!collapsed() && current != visitedPane)
+            previousPane = std::exchange(visitedPane, current);
+    }
+
+    QString lastPane() const
+    {
+        return !rebuilding && current == visitedPane ? previousPane : QString{};
+    }
+
     bool arrange(const QString &command)
     {
         const auto prior = std::exchange(previousEdge, std::nullopt);
@@ -782,6 +796,12 @@ public:
         }
         if (!command.startsWith("pane."))
             return false;
+        if (direction == "last") {
+            auto *destination = leaves.value(lastPane());
+            if (!destination) return false;
+            focusLeaf(destination);
+            return true;
+        }
         if (direction == "next" || direction == "previous" ||
             (compact && (horizontal || direction == "up" || direction == "down"))) {
             const auto count = ordered.size();
@@ -1317,6 +1337,12 @@ private:
         return tray;
     }
 
+    void forgetPane(const QString &pane)
+    {
+        if (pane == visitedPane) visitedPane.clear();
+        if (visitedPane.isEmpty() || pane == previousPane) previousPane.clear();
+    }
+
     void changeVisibility(QWidget *leaf, bool minimize)
     {
         if (!button || rebuilding || fence.composing || !isEnabled())
@@ -1334,11 +1360,15 @@ private:
         if (minimize) {
             if (leaf == leaves.value(current) && ordered.size() > 1)
                 current = ordered[(ordered.indexOf(leaf) + 1) % ordered.size()]->objectName();
-            if (leaf)
+            if (leaf) {
+                forgetPane(leaf->objectName());
                 tray->add(leaf);
-            else
+            } else {
+                visitedPane.clear();
+                previousPane.clear();
                 for (auto *pane : std::as_const(ordered))
                     tray->add(pane);
+            }
         } else if (leaf) {
             tray->remove(leaf);
             current = leaf->objectName();
@@ -1724,6 +1754,7 @@ private:
         QRect from, to;
     };
     std::optional<Edge> previousEdge;
+    QString visitedPane, previousPane;
     QHash<QString, QWidget *> leaves;
     GripHost gripHost{this, revision, leaves, [this](const QString &source, const QString &target, const QString &side) {
         QStringList args{"arrange", id, revision};
@@ -1785,7 +1816,7 @@ struct Visit {
     FocusDesk::Reading focus;
 };
 
-enum class Direction { Jump, Back, Forward, Recent, Cycle, Recover };
+enum class Direction { Jump, Back, Forward, Recent, Cycle, LastPane, Recover };
 struct Travel {
     Visit from, to;
     Direction direction;
@@ -2983,6 +3014,15 @@ private:
         const auto buttons = strip.ordered();
         const auto selectedTab = active() ? buttons.indexOf(active()->button) : -1;
         QHash<QString, QString> tabPanes;
+        const auto previousPane = active() && focusDesk->isHidden() ? active()->lastPane() : QString{};
+        const auto prior = previousPane.isEmpty() ? Ticket{} : locate(layout, previousPane);
+        tabPanes.insert("pane.last", previousPane);
+        items.append({"pane.last", "Last pane in this tab", prior.task.isEmpty() ? QString("No previous pane available in this tab.") :
+                      "Pane " + previousPane + " · This window only. Keep zoom and input ownership.",
+                      fence.keys->shortcut("pane.last"), !prior.task.isEmpty(), true, [this, current, prior] {
+            if (current() && active() && active()->lastPane() == prior.pane())
+                travel({prior, filter}, Direction::LastPane);
+        }});
         const auto offerTab = [&](const QString &step, const QString &title) {
             const auto id = "tab." + step;
             const int index = stripDestination(step, selectedTab, buttons.size());
@@ -3691,7 +3731,9 @@ private:
     void remember()
     {
         followInspector();
-        if (presenting || !active() || (!recent.isEmpty() && recent.first().ticket.pane() == active()->current))
+        if (presenting || !active()) return;
+        active()->rememberPane();
+        if (!recent.isEmpty() && recent.first().ticket.pane() == active()->current)
             return;
         const auto ticket = locate(snapshot["layout"].toObject(), active()->current);
         if (ticket.task.isEmpty())
@@ -4187,7 +4229,7 @@ private:
         }
         // Owner loss does not change the layout revision. A jump reviewed
         // before the loss must not move focus away from a surviving writer.
-        if ((route.direction == Direction::Jump || byStrip) && unavailable.isEmpty() && !ticket.tab.isEmpty()) {
+        if ((route.direction == Direction::Jump || route.direction == Direction::LastPane || byStrip) && unavailable.isEmpty() && !ticket.tab.isEmpty()) {
             for (const auto &value : snapshot["unavailable"].toArray()) {
                 const auto program = value.toObject();
                 if (program["target"] != ticket.target) continue;
@@ -4195,6 +4237,17 @@ private:
                 inspectOwnerLoss(search->window(), ticket, program);
                 return;
             }
+        }
+        if (route.direction == Direction::LastPane) {
+            // Unlike a task jump this is just a local focus toggle. Keep the
+            // projection, reading positions and Back/Forward stacks intact.
+            present(snapshot, {}, {}, false);
+            if (!unavailable.isEmpty() || found != ticket || !currentTarget(ticket.space, route.from.ticket) ||
+                !active() || active()->lastPane() != ticket.pane() || !active()->arrange("pane.last")) {
+                // A persistent banner would resize the split we just kept.
+                fence.keys->message("Last pane changed · Check the tab and choose again");
+            }
+            return;
         }
         if (ticket.tab.isEmpty()) {
             // Never redirect an empty-space preview or return point into a

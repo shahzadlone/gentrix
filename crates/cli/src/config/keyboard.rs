@@ -111,6 +111,7 @@ fn implemented(action: &str) -> bool {
             | "tab.list"
             | "tab.panes"
             | "tab.last"
+            | "pane.last"
             | "tab.close"
             | "tab.new"
             | "tab.rename"
@@ -148,6 +149,8 @@ pub(super) fn task_position(action: &str) -> bool {
         .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
 }
 
+pub(super) const LAST_PANE: &str = "Returns to the last distinct pane in this tab and window. Does not restore minimized panes or request input control.";
+
 pub(super) const AGENT_FOCUS: &str = "Focuses a visible pin in this window’s Agents list, in filtered display order. Does not inspect a session or switch terminals.";
 
 pub(super) const TASK_POSITION: &str = "Selects an open task by position across local spaces in shared tab order, root then splits. Not a workspace or conversation number.";
@@ -171,6 +174,8 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
         notes.push(TASK_POSITION);
     } else if action.starts_with("agent.") {
         notes.push(AGENT_FOCUS);
+    } else if action == "pane.last" {
+        notes.push(LAST_PANE);
     } else if action == "tab.close" {
         notes.push(PARK_REVIEW);
     } else if action == "pane.close" {

@@ -245,6 +245,7 @@ fn tui_action(id: &str) -> &'static str {
         "zoom" => "pane.zoom",
         "cycle_pane_next" => "pane.next",
         "cycle_pane_previous" => "pane.previous",
+        "last_pane" => "pane.last",
         "new_tab" => "tab.new",
         "close_tab" => "tab.close",
         "next_tab" => "tab.next",
