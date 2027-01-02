@@ -6466,6 +6466,18 @@ private slots:
         close();
     }
 
+    static bool hasBlockCaret(QPlainTextEdit *screen)
+    {
+        const auto pixels = screen->viewport()->grab().toImage();
+        auto cell = screen->cursorRect();
+        // Both cells are blank. Sample inside the program cell, not the
+        // zero-width native cursor or the preceding glyph's antialiased edge.
+        cell.setWidth(screen->fontMetrics().horizontalAdvance('M'));
+        const auto next = cell.translated(cell.width(), 0);
+        return pixels.pixelColor(cell.center() * pixels.devicePixelRatio()) !=
+               pixels.pixelColor(next.center() * pixels.devicePixelRatio());
+    }
+
     void firstFrame()
     {
         const auto mode = panes[1];
@@ -6504,6 +6516,9 @@ private slots:
         auto *hint = visible->parentWidget()->findChild<QLabel *>("hint");
         QVERIFY(retry && retry->isVisible() && retry->text() == "Reconnect view");
         QVERIFY(hint->text().contains("No frame received") && hint->text().contains(panes[2]));
+        visible->setFocus();
+        QTRY_VERIFY(visible->hasFocus());
+        QVERIFY(!hasBlockCaret(visible));
         if (mode == "replaced") QVERIFY(hint->text().contains("keeper changed"));
         QVERIFY(!view(3)->isVisible() && !view(4)->isVisible());
         for (int i : {2, 3, 4}) {
@@ -6528,6 +6543,7 @@ private slots:
         QCOMPARE(retry->isVisible(), !observer);
         if (!observer) QCOMPARE(retry->text(), "Request input");
         visible->setFocus();
+        QTRY_VERIFY(visible->hasFocus() && hasBlockCaret(visible));
         desk->findChild<QPushButton *>("refreshDesk")->click();
         QTRY_VERIFY(!hidden->accessibleName().contains("offline"));
         QVERIFY(visible->hasFocus() && current->isChecked() && !hidden->isChecked());
@@ -6574,17 +6590,7 @@ private slots:
         QVERIFY(other && retry);
         QTRY_VERIFY(other->toPlainText().contains("$$ inter"));
         other->setFocus();
-        const auto hasBlock = [other] {
-            const auto pixels = other->viewport()->grab().toImage();
-            auto cell = other->cursorRect();
-            // The native cursor is zero-width. Sample inside the program
-            // cell, not the antialiased edge of the preceding letter.
-            cell.setWidth(other->fontMetrics().horizontalAdvance('M'));
-            const auto next = cell.translated(cell.width(), 0);
-            return pixels.pixelColor(cell.center() * pixels.devicePixelRatio()) !=
-                   pixels.pixelColor(next.center() * pixels.devicePixelRatio());
-        };
-        QTRY_VERIFY(other->hasFocus() && hasBlock());
+        QTRY_VERIFY(other->hasFocus() && hasBlockCaret(other));
         QFile notify;
         QVERIFY(notify.open(stdout, QIODevice::WriteOnly));
         notify.write("draft-ready\n");
@@ -6598,7 +6604,7 @@ private slots:
         const auto cached = liveHint->text().section(" · ", 0, 1);
         QVERIFY(liveHint->text().contains("connection interrupted"));
         QVERIFY(other->hasFocus());
-        QVERIFY(!hasBlock());
+        QVERIFY(!hasBlockCaret(other));
         const auto disconnected = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!disconnected.isEmpty()) QVERIFY(reader->grab().save(disconnected + ".cached-screen.png", "PNG"));
         QElapsedTimer outage;
@@ -6616,7 +6622,7 @@ private slots:
             QVERIFY(!retry->isVisible());
             QVERIFY(!liveHint->text().contains("Cached frame"));
             other->setFocus();
-            QTRY_VERIFY(hasBlock());
+            QTRY_VERIFY(hasBlockCaret(other));
             // A reconnect can resend a full but identical frame. Entering
             // and leaving Review also rebuilds the same document.
             QTest::keyClick(other, Qt::Key_S, chord);
@@ -37356,6 +37362,7 @@ private slots:
             auto *terminal = leaf->findChild<QPlainTextEdit *>();
             QTRY_VERIFY(terminal->hasFocus());
             QVERIFY(!terminal->testAttribute(Qt::WA_InputMethodEnabled));
+            QVERIFY(!hasBlockCaret(terminal));
             QTest::keyClicks(terminal, "not-input");
             auto *review = leaf->findChild<QPushButton *>("resumeInput");
             QTRY_VERIFY(review->isVisible() && review->text() == "Recovery details…");

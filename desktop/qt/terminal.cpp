@@ -2097,7 +2097,9 @@ private:
             QPainter(viewport()).fillRect(caret, palette().link());
             return;
         }
-        if (review->isChecked() || cachedScreen() || !hasFocus() || (frame.cursor_y < 0 && preedit.isEmpty()))
+        // Before the first presentation the zeroed frame has cursor_y == 0,
+        // but there is no program cell to draw, even on a focused pane.
+        if (!shown || review->isChecked() || cachedScreen() || !hasFocus() || (frame.cursor_y < 0 && preedit.isEmpty()))
             return;
         QPainter painter(viewport());
         paintedCell = programCell();
