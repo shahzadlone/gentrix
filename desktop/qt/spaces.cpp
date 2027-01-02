@@ -1,6 +1,8 @@
 #include "colors.h"
 #include "health.h"
 #include "layout_preview.h"
+#include "launch_progress.h"
+#include "announce.h"
 #include "visible_message.h"
 #include "spaces.h"
 
@@ -101,7 +103,7 @@ protected:
         proc->setWorkingDirectory(QDir::homePath());
         if (input.isEmpty()) proc->setStandardInputFile(QProcess::nullDevice());
         connect(this, &QObject::destroyed, proc, &QProcess::kill);
-        const auto collect = [this, proc] {
+        const auto collect = [this, proc, creating = args.first() == "space-new"] {
             if (active != proc)
                 return;
             const auto out = proc->readAllStandardOutput();
@@ -113,6 +115,10 @@ protected:
             }
             output += out;
             errors += err;
+            if (creating && progress.read(errors, "space", instance)) {
+                status->setText(progress.description());
+                announce(status, status->text());
+            }
         };
         output.clear();
         errors.clear();
@@ -176,6 +182,24 @@ protected:
             cancel->setEnabled(true);
             const auto id = reply.success ? receipt(reply.output) : QString();
             if (!id.isEmpty()) return complete(id);
+            if (!progress.operation.isEmpty()) {
+                // Creation is already recorded. Inspect only the separate
+                // shell ID, never repeat creation or enter on a late lookup.
+                const auto created = "Space created · " + progress.space + "\n";
+                status->setText(created + "Checking shell operation " + progress.operation + "…");
+                cancel->setText("Close");
+                if (QApplication::activeModalWidget() == this) cancel->setFocus();
+                run({"inspect", progress.operation}, [this, created](const Reply &lookup) {
+                    const auto result = QJsonDocument::fromJson(lookup.output).object();
+                    const auto opened = result["opened"].toObject();
+                    const bool confirmed = lookup.success && result.size() == 1 && launchTarget(opened, instance);
+                    status->setText(created + (confirmed ? "Shell recorded · Pane " + opened["pane"].toString() +
+                                    "\nInput not requested." : QString("Shell not confirmed.")) +
+                                    " No retry sent.\nCheck Operations for " + progress.operation);
+                    announce(status, status->text());
+                });
+                return;
+            }
             const auto reason = reply.error.section('\n', -1);
             const auto refusal = QJsonDocument::fromJson(reply.output).object();
             if (!reply.success && replan && refusal["refused"] == "startup_changed") {
@@ -239,6 +263,7 @@ protected:
     }
 
     ButtonActivation approval{this};
+    LaunchProgress progress;
     const QJsonObject instance;
     QVBoxLayout *fields = new QVBoxLayout;
     QHBoxLayout *row = new QHBoxLayout;
@@ -306,20 +331,18 @@ public:
             validate();
         };
         approval.bind(confirm, [this, name, instance, showPlan] {
-            mutate({"space-new", "--review", review, "--remember", name->text()}, name, [this, instance](const QByteArray &out) {
-                static const QRegularExpression id("\\A(?!0{32})[0-9a-f]{32}\\z");
+            mutate({"space-new", "--announce", "--review", review, "--remember", name->text()}, name, [this, instance](const QByteArray &out) {
                 const auto data = QJsonDocument::fromJson(out).object();
                 const auto space = data["space"].toString();
-                if (data["mode"].toString() != mode || !id.match(space).hasMatch())
+                if (data["mode"].toString() != mode || !canonicalId(space))
                     return QString();
                 if (mode == "shell") {
                     allocation = data["allocation"].toObject();
                     const auto target = allocation["target"].toObject();
-                    if (target["instance"] != instance || !id.match(target["pane"].toString()).hasMatch() ||
-                        target["pane"] != data["pane"] || !id.match(allocation["operation"].toString()).hasMatch() ||
+                    if (!progress.matches(allocation, space, instance) || target["pane"] != data["pane"] ||
                         allocation["operation"] != data["startupOperation"])
                         return QString();
-                } else if (data.contains("pane") || data.contains("allocation") || data.contains("startupOperation")) {
+                } else if (!progress.operation.isEmpty() || data.contains("pane") || data.contains("allocation") || data.contains("startupOperation")) {
                     return QString();
                 }
                 return space;

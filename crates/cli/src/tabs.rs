@@ -147,7 +147,7 @@ pub(super) fn home_shell(instance: Instance, operation: OperationId) -> io::Resu
 
 pub enum Listing<'a> {
     Desk {
-        remember: bool,
+        startup: reminders::Startup,
         directory: Option<&'a folder::Folder>,
     },
     Tabs,
@@ -167,7 +167,7 @@ pub fn list(
 fn initialize(
     client: &mut Client,
     layout: &Layout,
-    remember: bool,
+    startup: reminders::Startup,
     directory: Option<&folder::Folder>,
     presentation: config::Presentation,
 ) -> io::Result<serde_json::Value> {
@@ -186,6 +186,7 @@ fn initialize(
     if let Some(folder) = directory {
         folder.apply(&mut launch);
     }
+    let remember = startup.remembers();
     let action = if remember || directory.is_some() {
         let request = Allocation {
             launch,
@@ -208,7 +209,7 @@ fn initialize(
     } else {
         Action::Initialize(launch)
     };
-    eprintln!("startup operation {id}");
+    startup.report(id, layout.instance, layout.space, "initial")?;
     match checked(client, action)? {
         Outcome::Opened(target) if target.instance == layout.instance => {
             let mut data = report(client, Listing::Tabs, presentation)?;
@@ -237,7 +238,7 @@ fn report(
     let (mut layout, mut now, mut unavailable) = snapshot(client)?;
     let (mut fault, mut stage) = storage_status(client)?;
     let mut interrupted = None;
-    let focus = if matches!(mode, Listing::Desk { remember: true, .. }) {
+    let focus = if matches!(mode, Listing::Desk { startup, .. } if startup.remembers()) {
         focus::load()
     } else {
         Ok(None)
@@ -265,10 +266,7 @@ fn report(
             // observations. Its checkpoint is not an interrupted predecessor.
             Outcome::Saved(Some(_)) => (layout, now, unavailable) = snapshot(client)?,
             Outcome::Saved(None) => {
-                if let Listing::Desk {
-                    remember,
-                    directory,
-                } = mode
+                if let Listing::Desk { startup, directory } = mode
                     && temporary_count.unwrap_or(0) == 0
                     && !reminders::initial_waiting(layout.instance).map_err(|e| {
                         io::Error::other(format!(
@@ -277,7 +275,7 @@ fn report(
                     })?
                     && matches!(focus, Ok(None))
                 {
-                    return initialize(client, &layout, remember, directory, presentation);
+                    return initialize(client, &layout, startup, directory, presentation);
                 }
             }
             Outcome::Refused(Refusal::StorageBlocked) => {

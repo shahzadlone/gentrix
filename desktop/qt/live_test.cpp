@@ -32656,6 +32656,231 @@ private slots:
         QCOMPARE(left->document()->firstBlock().text(), "draft 日本");
     }
 
+    void pendingShell()
+    {
+        const auto mode = panes[1];
+        const bool initial = mode.startsWith("initial"), split = mode == "split", lost = mode.endsWith("lost");
+        auto desk = makeDesk({}, false);
+        desk->resize(1420, 720);
+        desk->show();
+        auto *pages = desk->findChild<QStackedWidget *>();
+        auto *strip = desk->findChild<QWidget *>("tabs");
+        auto *pending = desk->findChild<QLabel *>("launchPending");
+        auto *operations = desk->findChild<QPushButton *>("operations");
+        QVERIFY(pages && strip && pending && !pending->isVisible() && operations);
+        QPlainTextEdit *origin = nullptr;
+        if (!initial) {
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+            origin = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(origin && origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+            QTest::keyClicks(origin, "draft");
+            QTRY_COMPARE(origin->document()->firstBlock().text(), "draft");
+            QTRY_VERIFY(desk->findChild<QPushButton *>(split ? "splitPane" : "newTab")->isEnabled());
+            if (mode.startsWith("space-")) {
+                auto *rail = desk->findChild<QListWidget *>("spaceList");
+                desk->findChild<QPushButton *>("newSpace")->click();
+                auto *dialog = QApplication::activeModalWidget();
+                QVERIFY(dialog && QTest::qWaitForWindowActive(dialog));
+                auto *confirm = dialog->findChild<QPushButton *>("newSpaceConfirm");
+                auto *status = dialog->findChild<QLabel *>("newSpaceStatus");
+                QTest::keyClicks(dialog->findChild<QLineEdit *>("spaceName"), "Studio");
+                QTRY_VERIFY(confirm->isEnabled());
+                confirm->click();
+                auto *client = holdClient(qApp, "space-new");
+                QVERIFY(client && client->arguments()[1] == "--announce");
+                client->closeReadChannel(QProcess::StandardOutput);
+                bool waiting = false;
+                QString id;
+                connect(client, &QProcess::readyReadStandardError, dialog, [&] {
+                    if (status->text().contains("pending")) {
+                        QVERIFY(!confirm->isEnabled() && !status->text().contains("Studio"));
+                        id = status->text().section("Operation ", 1).left(32);
+                        waiting = id.size() == 32;
+                    }
+                });
+                connect(client, &QProcess::finished, dialog, [&, client] {
+                    auto *lookup = holdClient(qApp, "inspect");
+                    QVERIFY(waiting && lookup);
+                    QCOMPARE(lookup->arguments(), QStringList({"inspect", id}) + client->arguments().last(3));
+                    if (mode == "space-unknown") lookup->closeReadChannel(QProcess::StandardOutput);
+                });
+                QTRY_VERIFY(status->text().contains("No retry sent"));
+                QVERIFY(status->text().contains(id) && !confirm->isEnabled());
+                QVERIFY(status->text().contains(mode == "space-unknown" ? "Shell not confirmed" : "Input not requested"));
+                if (mode == "space-lost") {
+                    const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                    if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".space-launch-receipt.png", "PNG"));
+                }
+                QTest::keyClick(dialog, Qt::Key_Escape);
+                desk->activateWindow();
+                QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+                QTRY_COMPARE(rail->count(), 2);
+                QCOMPARE(rail->currentRow(), 0);
+                QVERIFY(origin->isVisible());
+                origin->setFocus();
+                QTest::keyClicks(origin, "-after");
+                QTRY_COMPARE(origin->document()->firstBlock().text(), "draft-after");
+                return;
+            }
+            if (split) {
+                QTest::keyClick(origin, Qt::Key_Right, Qt::AltModifier | Qt::ShiftModifier);
+                auto *dialog = QApplication::activeModalWidget();
+                QVERIFY(dialog && dialog->objectName() == "splitPlacement");
+                QVERIFY(QTest::qWaitForWindowActive(dialog));
+                auto *open = dialog->findChild<QPushButton *>("splitOpen");
+                QVERIFY(open && open->isEnabled() && dialog->findChild<QToolButton *>("right")->isChecked());
+                open->setFocus();
+                QTest::keyClick(open, Qt::Key_Space);
+                desk->activateWindow();
+            } else {
+                QTest::keyClick(origin, Qt::Key_G, Qt::ControlModifier);
+            }
+            QVERIFY(!QApplication::activeModalWidget());
+        }
+        auto *client = holdClient(desk.get(), initial ? "desk" : "allocate");
+        QVERIFY(client && client->arguments().contains("--announce"));
+        QVERIFY(!pending->isVisible());
+        if (split)
+            QCOMPARE(client->arguments().mid(6), QStringList({panes[2], "right", "1"}));
+
+        QString operation, changedPane;
+        QByteArray discarded;
+        const auto checkWaiting = [&] {
+            QVERIFY2(pending->isVisible() && pending->text().contains(operation), qPrintable(pending->text()));
+            QVERIFY(!pending->text().contains(QDir::homePath()) && !pending->text().contains(qEnvironmentVariable("SHELL")));
+            QVERIFY(!pending->text().contains("private purpose"));
+            QCOMPARE(pages->count(), initial ? 0 : 1);
+            QCOMPARE(strip->findChildren<QPushButton *>().size(), initial ? 0 : 1);
+            QCOMPARE(pages->findChildren<QPlainTextEdit *>().size(), initial ? 0 : 1);
+        };
+        // The workspace consumes stderr first. Observe that same delivery, not a
+        // timer: even if stdout is already buffered, finished hasn't committed it.
+        QObject observer;
+        connect(client, &QProcess::readyReadStandardError, &observer, [&] {
+            if (!pending->isVisible() || !operation.isEmpty()) return;
+            QProcess book;
+            book.start(QCoreApplication::applicationDirPath() + "/gentrix", {"reminders"});
+            QVERIFY(book.waitForFinished(5000) && !book.exitCode());
+            const auto tickets = QJsonDocument::fromJson(book.readAllStandardOutput()).object()["reminders"].toArray();
+            QCOMPARE(tickets.size(), 1);
+            operation = tickets.first().toObject()["operation"].toString();
+            QCOMPARE(operation.size(), 32);
+            checkWaiting();
+            if (mode == "initial-gesture") QTest::keyClick(desk.get(), Qt::Key_Shift);
+            if (mode == "roundtrip") {
+                auto *rail = desk->findChild<QListWidget *>("spaceList");
+                QVERIFY(rail && rail->isEnabled() && rail->count() == 2);
+                for (int row : {1, 0}) {
+                    QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(row)).center());
+                    QCOMPARE(rail->currentRow(), row);
+                    QCOMPARE(origin->isVisible(), row == 0);
+                }
+                QVERIFY(pending->isVisible() && origin->hasFocus());
+            }
+            if (mode == "window") {
+                // Deliver both native activation changes without servicing
+                // the launch client's descriptors inside its own callback.
+                QWidget other;
+                other.show();
+                other.activateWindow();
+                QCoreApplication::processEvents(QEventLoop::ExcludeSocketNotifiers);
+                QCOMPARE(QApplication::activeWindow(), &other);
+                desk->activateWindow();
+                QCoreApplication::processEvents(QEventLoop::ExcludeSocketNotifiers);
+                QCOMPARE(QApplication::activeWindow(), desk.get());
+                QVERIFY(pending->isVisible() && origin->hasFocus());
+            }
+            if (mode == "typing") {
+                QVERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+                QTest::keyClicks(origin, "-during");
+            }
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (mode == "tab" && !capture.isEmpty())
+                QVERIFY(desk->grab().save(capture + ".pending-shell.png", "PNG"));
+        });
+        if (lost) {
+            connect(client, &QProcess::readyReadStandardOutput, &observer, [&] {
+                discarded += client->readAllStandardOutput();
+            });
+            connect(client, &QProcess::finished, &observer, [&] {
+                auto *lookup = holdClient(qApp, "inspect");
+                if (!lookup) lookup = holdClient(desk.get(), "inspect");
+                QVERIFY(lookup);
+                const auto owner = QJsonDocument::fromJson(discarded).object()["layout"].toObject()["instance"].toObject();
+                const auto ids = initial ? QStringList{owner["boot"].toString(), owner["keeper"].toString()} : client->arguments().mid(2, 2);
+                QCOMPARE(lookup->arguments(), QStringList({"inspect", operation, "--instance"}) + ids);
+            });
+        } else if (!initial) {
+            if (mode == "changed") {
+                // The first shell exists, but the window has not applied its
+                // result. A different client revises that exact tab in between.
+                connect(client, &QProcess::readyReadStandardOutput, &observer, [&] {
+                    if (!changedPane.isEmpty()) return;
+                    const auto reply = QJsonDocument::fromJson(client->peek(client->bytesAvailable())).object();
+                    changedPane = reply["target"].toObject()["pane"].toString();
+                    if (changedPane.isEmpty()) return;
+                    QProcess peer;
+                    peer.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                               {"split", changedPane, "right", "1", "--", "/bin/cat"});
+                    QVERIFY(peer.waitForFinished(5000) && !peer.exitCode());
+                });
+            }
+            connect(client, &QProcess::finished, &observer, [&] {
+                auto *listing = holdClient(desk.get(), "tabs");
+                QVERIFY(listing);
+                if (mode == "lost-layout") listing->closeReadChannel(QProcess::StandardOutput);
+                checkWaiting();
+                if (split) QTest::keyClick(origin, Qt::Key_Shift);
+            });
+        }
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(!operation.isEmpty() && !pending->isVisible() && operations->isEnabled());
+        if (mode == "initial" || mode == "tab") {
+            QCOMPARE(pages->count(), initial ? 1 : 2);
+            auto *added = pages->currentWidget()->findChild<QPlainTextEdit *>();
+            QVERIFY(added && added != origin);
+            QTRY_VERIFY(added->hasFocus() && added->testAttribute(Qt::WA_InputMethodEnabled));
+            QTRY_VERIFY(added->toPlainText().contains("gx-ready>"));
+            QTRY_VERIFY(!holdClient(qApp, "reminders"));
+            return;
+        }
+        if (lost) {
+            const auto reply = QJsonDocument::fromJson(discarded).object();
+            QCOMPARE((initial ? reply["allocation"].toObject() : reply)["operation"].toString(), operation);
+        } else if (!initial && mode != "lost-layout") {
+            QCOMPARE(pages->count(), split ? 1 : 2);
+            if (split) QCOMPARE(pages->findChildren<QPlainTextEdit *>().size(), 2);
+        }
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QTRY_VERIFY2(notice->isVisible() && notice->text().contains(operation), qPrintable(notice->text()));
+        if (mode == "changed") QVERIFY(!changedPane.isEmpty() && notice->text().contains(changedPane));
+        if (initial) {
+            QCOMPARE(pages->count(), 1);
+            auto *view = pages->currentWidget()->findChild<QPlainTextEdit *>();
+            QVERIFY(view && !view->testAttribute(Qt::WA_InputMethodEnabled));
+            QTRY_VERIFY(view->toPlainText().contains("gx-ready>"));
+            QVERIFY(!view->testAttribute(Qt::WA_InputMethodEnabled));
+            return;
+        }
+        QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(QApplication::focusWidget(), "-after");
+        QTRY_VERIFY(origin->document()->firstBlock().text().endsWith("-after"));
+        QTRY_VERIFY(operations->isEnabled() && desk->findChild<QToolButton *>("reviewReminders")->isVisible());
+        if (lost || mode == "changed")
+            QVERIFY2(notice->isVisible() && notice->text().contains(operation), qPrintable(notice->text()));
+        operations->click();
+        auto *history = QApplication::activeModalWidget();
+        QVERIFY(history && history->objectName() == "operationsDialog");
+        auto *rows = history->findChild<QListWidget *>("pendingOperations");
+        auto *read = history->findChild<QPushButton *>("readOperation");
+        QTRY_VERIFY(rows->count() == 1 && read->isEnabled());
+        QCOMPARE(rows->item(0)->data(Qt::UserRole).toString(), operation);
+        read->click();
+        auto *details = history->findChild<QPlainTextEdit *>("operationDetails");
+        QTRY_VERIFY(details->toPlainText().contains("Published receipt") && details->toPlainText().contains("Pane: "));
+    }
+
     void allocationReminder()
     {
         const bool review = panes[0].startsWith("review");
@@ -36616,6 +36841,8 @@ int main(int argc, char **argv)
         qFatal("Offscreen display did not use the requested scale");
     LiveTest test;
     test.panes = app.arguments().mid(1);
+    if (test.panes.size() == 3 && test.panes.first() == "--pending-shell")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "pendingShell"});
     if (test.panes.size() == 6 && test.panes.first() == "--reminder") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "allocationReminder"});

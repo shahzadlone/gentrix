@@ -137,6 +137,108 @@ class SettingsOnly(IsolatedHome):
         self.assertFalse((self.home / '.local/state/gentrix').exists())
 
 
+class PendingShell(runtime.LocalDesk):
+    def test_first_shell_waits_for_the_desk_result(self):
+        self.launch('initial')
+
+    def test_first_shell_never_claims_input_after_an_intervening_gesture(self):
+        self.launch('initial-gesture')
+
+    def test_lost_first_shell_report_recovers_a_view_not_a_writer(self):
+        self.launch('initial-lost')
+
+    def test_lost_layout_after_open_leaves_the_exact_receipt_for_review(self):
+        self.launch('lost-layout')
+
+    def test_direct_new_tab_waits_for_the_confirmed_layout(self):
+        self.launch('tab')
+
+    def test_typing_during_new_tab_keeps_the_origin_writer(self):
+        self.launch('typing')
+
+    def test_returning_to_the_launch_space_does_not_restore_the_old_input_request(self):
+        self.launch('roundtrip')
+
+    def test_returning_to_the_launch_window_does_not_restore_the_old_input_request(self):
+        self.launch('window')
+
+    def test_new_space_lost_shell_reply_does_not_repeat_creation_or_jump_on_inspection(self):
+        self.launch('space-lost')
+
+    def test_new_space_lost_shell_and_inspection_leave_manual_review(self):
+        self.launch('space-unknown')
+
+    def test_gesture_during_split_layout_read_withholds_input(self):
+        self.launch('split')
+
+    def test_another_client_splits_the_tab_before_delivery(self):
+        self.launch('changed')
+
+    def test_lost_new_tab_reply_leaves_one_reviewable_launch(self):
+        self.launch('lost')
+
+    def launch(self, mode):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        space = mode.startswith('space-')
+        profile.write_text('schema=1\n[bindings]\n"ctrl+g"="tab.new"\n' +
+                           ('[workspace]\nauto_start=true\n' if space else ''))
+        if mode == 'roundtrip':
+            self.cli('space-new', 'Elsewhere')
+        pane = ''
+        if not mode.startswith('initial'):
+            pane = self.cli('open', '--purpose', 'private purpose', '--', '/bin/cat')
+            original = self.status(pane)
+        cursor = json.loads(self.cli('events'))['resume']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--pending-shell', mode, pane],
+               cwd=self.root, env=env, timeout=25, check=True)
+        events = json.loads(self.cli('events', '--after', cursor))['events']
+        opened = [event['activity']['opened'] for event in events if 'opened' in event['activity']]
+        self.assertEqual(len(opened), 2 if mode == 'changed' else 1)
+        jobs = json.loads(self.cli('list'))
+        self.assertEqual(len(jobs), len(opened) + bool(pane))
+        shell, = [job for job in jobs if job['target'] == opened[0]['program']['target']]
+        tabs = json.loads(self.cli('tabs'))['layout']['tabs']
+        if mode == 'split':
+            tab, = tabs
+            branch, = tab['splits']
+            self.assertEqual((branch['anchor'], branch['side'], branch['target']), (pane, 'right', shell['target']))
+        else:
+            self.assertEqual(len(tabs), 2 if pane else 1)
+            self.assertEqual(tabs[-1]['root'], shell['target'])
+            if mode == 'changed':
+                branch, = tabs[-1]['splits']
+                self.assertEqual(branch['anchor'], shell['target']['pane'])
+                self.assertEqual(branch['target'], opened[1]['program']['target'])
+                other, = [job for job in jobs if job['target'] == branch['target']]
+                self.assertEqual(other['grants']['writer']['generation'], '0')
+        if pane:
+            origin, = [job for job in jobs if job['target']['pane'] == pane]
+            self.assertEqual(origin['pid'], original['pid'])
+            self.assertEqual(origin['grants']['writer']['generation'], '1')
+            self.assertEqual(origin['grants']['size'], original['grants']['size'])
+            draft = 'draft-during' if mode == 'typing' else 'draft'
+            self.assertEqual(self.cli('capture', pane), draft if mode == 'tab' else draft + '-after')
+        reminders = json.loads(self.cli('reminders'))['reminders']
+        if mode in ('initial', 'tab'):
+            self.assertEqual(shell['grants']['writer']['generation'], '1')
+            self.assertEqual(reminders, [])
+        else:
+            self.assertEqual(shell['grants']['writer']['generation'], '0')
+            ticket, = reminders
+            self.assertEqual(ticket['operation'], opened[0]['operation'])
+            if space:
+                home, created = json.loads(self.cli('spaces'))['spaces']
+                self.assertEqual((home['name'], created['name']), ('Home', 'Studio'))
+                self.assertEqual((created['id'], created['tabs']), (ticket['space'], [tabs[-1]['id']]))
+            self.assertEqual(ticket['placement'], None if mode != 'split' else
+                             dict(anchor=original['target'], tab=tab['id'], side='right', expected='1'))
+            self.assertEqual(json.loads(self.cli('inspect', ticket['operation'])), {'opened': shell['target']})
+
+
 class OperationDesk(ReceiptDesk):
     def test_finish_after_verified_absence_leaves_focus_on_the_origin(self):
         self.finish_split('direct')

@@ -368,6 +368,39 @@ class Layout(LocalDesk):
         self.assertNotIn('interrupted', json.loads(self.cli('parked')))
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_announce_initial_only_when_requesting_a_workspace_shell(self):
+        args = ('desk', '--workspace-ui', '--remember', '--announce')
+        for flags in [('--announce',), ('--remember', '--announce'),
+                      ('--local-font', '--remember', '--announce'), ('--workspace-ui', '--announce'),
+                      ('--workspace-ui', '--announce', '--remember'), (*args[1:], '--announce'),
+                      (*args[1:], '--no-launch'), ('--workspace-ui', '--no-launch', '--announce')]:
+            self.cli('desk', *flags, failure='Gentrix · local runtime')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+
+        folder = self.root / 'private initial folder'
+        folder.mkdir()
+        cmd = [self.bin / 'gentrix', *args, '--cwd', folder]
+        first = sp.run(cmd, env=self.env, cwd=self.root, capture_output=True, check=True, timeout=5)
+        report = json.loads(first.stdout)
+        ticket, = json.loads(self.cli('reminders'))['reminders']
+        target = report['layout']['tabs'][0]['root']
+        self.assertEqual(report['allocation'], dict(operation=ticket['operation'], target=target))
+        self.assertEqual(ticket['instance'], target['instance'])
+        self.assertEqual(ticket['space'], report['layout']['space'])
+        self.assertTrue(ticket['needsDirectory'])
+        self.assertEqual(first.stderr.count(b'\n'), 1)
+        self.assertEqual(json.loads(first.stderr), dict(launchPending=dict(
+            operation=ticket['operation'], instance=ticket['instance'], space=ticket['space'], kind='initial')))
+        self.assertEqual(json.loads(self.cli('inspect', ticket['operation'])), dict(opened=target))
+        self.assertEqual(self.status(target['pane'])['grants']['writer']['generation'], '0')
+
+        warm = sp.run(cmd, env=self.env, cwd=self.root, capture_output=True, check=True, timeout=5)
+        self.assertEqual(warm.stderr, b'')
+        self.assertNotIn('allocation', json.loads(warm.stdout))
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
+        self.assertEqual(len(self.tabs()), 1)
+
     def test_remember_only_the_first_shell_not_racing_windows(self):
         with ThreadPoolExecutor(4) as workers:
             reports = list(workers.map(lambda _: json.loads(self.cli('desk', '--remember')), range(4)))

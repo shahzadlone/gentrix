@@ -72,6 +72,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix build-gate [defer|allow REV] --instance BOOT KEEPER  (new Gentrix builds only; no queue)\n\
   gentrix reconnect BOOT KEEPER    (show tabs; restart only a missing coordinator)\n\
   gentrix desk [--local-font|--workspace-ui] [--remember] [--cwd PATH]  (initialize a clean local desk or review existing work)\n\
+  gentrix desk --workspace-ui --remember --announce [--cwd PATH]  (report a pending shell on stderr before dispatch)\n\
   gentrix desk [--local-font|--workspace-ui] --no-launch  (start services and show work, never request an initial shell)\n\
   gentrix tabs --workspace-ui  (includes private font family and built-in recovery shortcuts)\n\
   gentrix tabs --local-font | config desktop --local-font  (includes private font family)\n\
@@ -95,6 +96,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix spaces | space-new [--operation ID] NAME  (both accept --instance BOOT KEEPER)\n\
   gentrix spaces --explain SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix space-plan | space-new --review TOKEN [--remember] NAME  (both accept --instance BOOT KEEPER)\n\
+  gentrix space-new --announce --review TOKEN --remember NAME [--instance BOOT KEEPER]\n\
   gentrix projects [--branches|--personal] [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
   gentrix project-organize PROJECT REVISION|none [--instance BOOT KEEPER]   (JSON: root and details on stdin)\n\
   gentrix project-visibility|project-group REVISION|none [--instance BOOT KEEPER]   (JSON: changes on stdin)\n\
@@ -251,7 +253,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix reminders [count | dismiss OPERATION BOOT KEEPER]\n\
   gentrix finish-review OPERATION [--cwd PATH] | finish OPERATION REVIEW [--cwd PATH]  (original unreserved shell request only)\n\
   gentrix directory-review SPACE [BUDGET] [PANE SIDE TAB_REV] FOLDER [--instance BOOT KEEPER]\n\
-  gentrix allocate BOOT KEEPER SPACE LAYOUT_REV [--project ID [ROOT] | PANE SIDE TAB_REV | [BUDGET] [PANE SIDE TAB_REV] FOLDER --review TOKEN]\n\
+  gentrix allocate [--announce] BOOT KEEPER SPACE LAYOUT_REV [--project ID [ROOT] | PANE SIDE TAB_REV | [BUDGET] [PANE SIDE TAB_REV] FOLDER --review TOKEN]\n\
       BUDGET = --managed HIGH_MIB MAX_MIB SWAP_MIB (managed workload; no uncapped fallback)\n\
       FOLDER = --cwd PATH or --from task:ID --target JSON (for splits: the exact non-project anchor)\n\
                or --project ID with BUDGET (for splits: the anchor's project only)\n\
@@ -741,21 +743,44 @@ fn run() -> io::Result<()> {
     };
     let no_launch = command == "desk" && matches!(rest, [flag] if flag == "--no-launch");
     let desk = if command == "desk" && !no_launch {
-        let remember = rest.first().is_some_and(|arg| arg == "--remember");
-        let folder = match &rest[usize::from(remember)..] {
+        let (startup, args) = reminders::Startup::parse(rest);
+        if matches!(startup, reminders::Startup::Announce)
+            && !matches!(presentation, config::Presentation::Workspace)
+        {
+            return Err(invalid());
+        }
+        let folder = match args {
             [] => None,
             [flag, path] if flag == "--cwd" && !path.is_empty() => Some(path),
             _ => return Err(invalid()),
         };
-        Some((remember, folder))
+        Some((startup, folder))
     } else {
         None
+    };
+    // The final argument is always a literal space name, even "--announce".
+    // Only a prefix on a remembered, reviewed creation can opt in.
+    let reviewed_space = match (command.as_str(), rest) {
+        ("space-new", [flag, review, name]) if flag == "--review" => {
+            Some((review, name, reminders::Startup::Plain))
+        }
+        ("space-new", [flag, review, save, name]) if flag == "--review" && save == "--remember" => {
+            Some((review, name, reminders::Startup::Remember))
+        }
+        ("space-new", [announce, flag, review, save, name])
+            if announce == "--announce" && flag == "--review" && save == "--remember" =>
+        {
+            Some((review, name, reminders::Startup::Announce))
+        }
+        ("space-new", [flag, _, ..]) if flag == "--review" || flag == "--announce" => {
+            return Err(invalid());
+        }
+        _ => None,
     };
     let start = matches!(
         command.as_str(),
         "open" | "managed" | "project-review" | "project-add" | "project-open"
-    ) || (command == "space-new"
-        && !matches!(rest, [flag, _, ..] if flag == "--review"))
+    ) || (command == "space-new" && reviewed_space.is_none())
         || (matches!(command.as_str(), "start" | "projects") && rest.is_empty())
         || desk.is_some()
         || no_launch;
@@ -779,14 +804,17 @@ fn run() -> io::Result<()> {
     if no_launch {
         return tabs::list(&mut client, tabs::Listing::Tabs, presentation);
     }
-    if let Some((remember, path)) = desk {
+    if let Some((review, name, startup)) = reviewed_space {
+        return spaces::reviewed_create(&mut client, review, name, startup);
+    }
+    if let Some((startup, path)) = desk {
         let directory = path
             .map(|p| folder::Folder::resolve(&client, p))
             .transpose()?;
         return tabs::list(
             &mut client,
             tabs::Listing::Desk {
-                remember,
+                startup,
                 directory: directory.as_ref(),
             },
             presentation,
@@ -905,12 +933,6 @@ fn run() -> io::Result<()> {
             spaces::explain(&mut client, space, rest)?
         }
         ("space-plan", []) => spaces::plan(&client)?,
-        ("space-new", [flag, review, name]) if flag == "--review" => {
-            spaces::reviewed_create(&mut client, review, name, false)?
-        }
-        ("space-new", [flag, review, save, name]) if flag == "--review" && save == "--remember" => {
-            spaces::reviewed_create(&mut client, review, name, true)?
-        }
         ("space-new", args) => spaces::create(&mut client, args)?,
         ("projects", []) => projects::list(&mut client)?,
         ("projects", [flag]) if flag == "--branches" => checkout::branch::catalog(&mut client)?,

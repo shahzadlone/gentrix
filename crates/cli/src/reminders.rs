@@ -7,6 +7,60 @@ use std::collections::HashSet;
 
 const LIMIT: usize = 128;
 
+#[derive(Clone, Copy)]
+pub(super) enum Startup {
+    Plain,
+    Remember,
+    Announce,
+}
+
+impl Startup {
+    pub(super) fn parse(args: &[String]) -> (Self, &[String]) {
+        match args {
+            [save, flag, rest @ ..] if save == "--remember" && flag == "--announce" => {
+                (Self::Announce, rest)
+            }
+            [save, rest @ ..] if save == "--remember" => (Self::Remember, rest),
+            _ => (Self::Plain, args),
+        }
+    }
+
+    pub(super) fn remembers(self) -> bool {
+        !matches!(self, Self::Plain)
+    }
+
+    pub(super) fn report(
+        self,
+        operation: OperationId,
+        instance: Instance,
+        space: SpaceId,
+        kind: &'static str,
+    ) -> io::Result<()> {
+        if matches!(self, Self::Announce) {
+            announce(operation, instance, space, kind)
+        } else {
+            eprintln!("startup operation {operation}");
+            Ok(())
+        }
+    }
+}
+
+// Only after private publication, before dispatch. This identifies a request,
+// not a target, receipt, or permission to write to a terminal.
+fn announce(
+    operation: OperationId,
+    instance: Instance,
+    space: SpaceId,
+    kind: &'static str,
+) -> io::Result<()> {
+    let line = serde_json::json!({"launchPending": {
+        "operation": operation, "instance": instance, "space": space, "kind": kind
+    }});
+    let mut stderr = io::stderr().lock();
+    writeln!(stderr, "{line}")?;
+    stderr.flush()
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Reminder {
@@ -505,6 +559,10 @@ pub(super) fn split(
 }
 
 pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
+    let (progress, args) = match args {
+        [flag, rest @ ..] if flag == "--announce" => (true, rest),
+        _ => (false, args),
+    };
     let [boot, keeper, space, revision, rest @ ..] = args else {
         return Err(invalid());
     };
@@ -529,10 +587,11 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
         [source @ .., review, token] if review == "--review" => {
             let directory = folder::Folder::proposal(client, &layout, space, source)?;
             directory.verify(&layout, space, &launch.program, token)?;
-            return dispatch(
+            return submit(
                 client,
                 directory.allocate(launch, space, layout.revision),
                 None,
+                progress,
             );
         }
         [flag, id] | [flag, id, _] if flag == "--project" => {
@@ -558,7 +617,7 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
         }
         launch.cwd.clone_from(&root.root);
     }
-    dispatch(
+    submit(
         client,
         Allocation {
             launch,
@@ -571,6 +630,7 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
             directory: None,
         },
         None,
+        progress,
     )
 }
 
@@ -579,14 +639,30 @@ pub(super) fn dispatch(
     request: Allocation,
     recovery: Option<(TaskId, &str)>,
 ) -> io::Result<()> {
+    submit(client, request, recovery, false)
+}
+
+fn submit(
+    client: &mut Client,
+    request: Allocation,
+    recovery: Option<(TaskId, &str)>,
+    progress: bool,
+) -> io::Result<()> {
     let operation = request.launch.operation;
     let instance = request.launch.instance;
+    let space = request.space;
+    let split = request.placement.is_some();
     let action = remember_as(client, request, recovery).map_err(|e| {
         io::Error::other(format!(
             "Cannot save private reminder. Nothing started. {e}"
         ))
     })?;
-    eprintln!("operation {operation} · Check Operations before repeating this request.");
+    if progress {
+        let kind = if split { "split" } else { "tab" };
+        announce(operation, instance, space, kind)?;
+    } else {
+        eprintln!("operation {operation} · Check Operations before repeating this request.");
+    }
     let target = opened(client, action)?;
     if target.instance != instance {
         return Err(io::Error::other(

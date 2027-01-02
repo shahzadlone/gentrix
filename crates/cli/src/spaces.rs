@@ -66,7 +66,7 @@ pub(super) fn reviewed_create(
     client: &mut Client,
     review: &str,
     name: &str,
-    remember: bool,
+    mode: reminders::Startup,
 ) -> io::Result<()> {
     let (plan, launch) = startup(client.instance())?;
     if plan["review"] != review {
@@ -83,6 +83,7 @@ pub(super) fn reviewed_create(
     let mut receipt = json!({"space":space, "operation":operation, "mode":plan["mode"]});
     if let Some(launch) = launch {
         let id = launch.operation;
+        let remember = mode.remembers();
         let action = if remember {
             reminders::remember(client, Allocation {
                 launch, origin: ShellOrigin::SpaceStartup, space, layout: created.revision,
@@ -93,7 +94,7 @@ pub(super) fn reviewed_create(
         } else {
             Action::OpenIn { launch, space }
         };
-        eprintln!("startup operation {id}");
+        mode.report(id, created.instance, space, "space")?;
         receipt["startupOperation"] = json!(id);
         match opened(client, action) {
             Ok(target) => {

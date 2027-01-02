@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "confirm_choice.h"
 #include "health.h"
+#include "launch_progress.h"
 #include "recovery.h"
 #include "fetch.h"
 #include "tree_place.h"
@@ -28,13 +29,11 @@
 #include <QVBoxLayout>
 #include <utility>
 
-namespace {
 bool canonicalId(const QString &text)
 {
     static const QRegularExpression pattern("\\A[0-9a-f]{32}\\z");
     return pattern.match(text).hasMatch() && text != QStringLiteral("00000000000000000000000000000000");
 }
-} // namespace
 
 bool launchTarget(const QJsonObject &target, const QJsonObject &instance)
 {

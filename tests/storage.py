@@ -1,5 +1,6 @@
 """Loss of storage must not mean loss of a live terminal or a fresh install."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import ctypes as c
 import errno
 import fcntl
@@ -36,7 +37,8 @@ def no_space(*calls):
     sec.seccomp_release(ctx)
 
 
-def interrupt_before_dispatch(desk, *args):
+@contextmanager
+def blocked_dispatch(desk, *args):
     """Hold the real CLI at its operation announcement, after reminder publication."""
     directory = desk.root / 'state/gentrix-desktop'
     directory.mkdir(mode=0o700, exist_ok=True)
@@ -56,12 +58,17 @@ def interrupt_before_dispatch(desk, *args):
         try:
             desk.assertTrue(select.select([watch], [], [], 5)[0], args)
             desk.assertIn(b'reminders\0', os.read(watch, 4096))
+            yield client, read, size
         finally:
             stop(client)
     finally:
         for fd in (watch, read, write):
             os.close(fd)
-    ticket = json.loads(desk.cli('reminders'))['reminders'][-1]
+
+
+def interrupt_before_dispatch(desk, *args):
+    with blocked_dispatch(desk, *args):
+        ticket = json.loads(desk.cli('reminders'))['reminders'][-1]
     desk.cli('inspect', ticket['operation'], failure='Missing')
     return ticket
 
@@ -100,6 +107,110 @@ class Reminders(LocalDesk):
         self.scope = ('allocate', self.owner['boot'], self.owner['keeper'],
                       self.layout['space'], self.layout['revision'])
         self.path = self.root / 'state/gentrix-desktop/reminders'
+
+    def test_announce_project_tab_and_split_match_private_and_published_operations(self):
+        root = self.root / 'private project'
+        root.mkdir()
+        project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+        space = self.layout['space']
+        args = ('allocate', '--announce', self.owner['boot'], self.owner['keeper'], space)
+        source = ('--project', project, root)
+        for kind in ('tab', 'split'):
+            revision = json.loads(self.cli('tabs'))['layout']['revision']
+            cmd = [self.bin / 'gentrix', *args, revision, *source]
+            result = sp.run(cmd, env=self.env, cwd=self.root, capture_output=True, check=True, timeout=5)
+            allocation = json.loads(result.stdout)
+            target = allocation['target']
+            ticket = json.loads(self.cli('reminders'))['reminders'][-1]
+            self.assertEqual(ticket['operation'], allocation['operation'])
+            self.assertEqual((ticket['project'], ticket['instance'], ticket['space']), (project, self.owner, space))
+            self.assertEqual(result.stderr.count(b'\n'), 1)
+            self.assertEqual(json.loads(result.stderr), dict(launchPending=dict(
+                operation=ticket['operation'], instance=self.owner, space=space, kind=kind)))
+            self.assertEqual(json.loads(self.cli('inspect', ticket['operation'])), dict(opened=target))
+            self.assertEqual(self.status(target['pane'])['grants']['writer']['generation'], '0')
+            self.assertEqual(json.loads(self.cli('address', target['pane']))['project'], project)
+            if kind == 'tab':
+                self.assertIsNone(ticket['placement'])
+                source = (target['pane'], 'right', '1')
+            else:
+                self.assertEqual(ticket['placement']['anchor']['pane'], source[0])
+        self.assertNotIn(bytes(root), self.path.read_bytes())
+
+    def test_announce_space_shell_not_creation_or_empty_space(self):
+        guard = ('--instance', self.owner['boot'], self.owner['keeper'])
+
+        def create(name, *flags):
+            plan = json.loads(self.cli('space-plan'))
+            args = ('space-new', *flags, '--review', plan['review'], '--remember', name, *guard)
+            result = sp.run([self.bin / 'gentrix', *args], env=self.env, cwd=self.root,
+                            capture_output=True, check=True, timeout=5)
+            receipt = json.loads(result.stdout)
+            creation, *lines = result.stderr.decode().splitlines()
+            self.assertEqual(creation, 'operation ' + receipt['operation'])
+            return receipt, lines
+
+        empty, lines = create('Empty', '--announce')
+        self.assertEqual(lines, [])
+        self.assertNotIn('allocation', empty)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
+        receipt, (line,) = create('Private shell space', '--announce')
+        op = receipt['startupOperation']
+        self.assertNotEqual(op, receipt['operation'])
+        self.assertEqual(json.loads(line), dict(launchPending=dict(
+            operation=op, instance=self.owner, space=receipt['space'], kind='space')))
+        ticket, = json.loads(self.cli('reminders'))['reminders']
+        self.assertEqual((ticket['operation'], ticket['instance'], ticket['space']),
+                         (op, self.owner, receipt['space']))
+        target = json.loads(self.cli('inspect', op))['opened']
+        self.assertEqual(receipt['allocation'], dict(operation=op, target=target))
+        self.assertEqual(self.status(target['pane'])['grants']['writer']['generation'], '0')
+        self.assertNotIn(b'Private shell space', self.path.read_bytes())
+        ordinary, lines = create('--announce')
+        self.assertEqual(lines, ['startup operation ' + ordinary['startupOperation']])
+        self.assertEqual(json.loads(self.cli('spaces'))['spaces'][-1]['name'], '--announce')
+
+    def test_announce_space_name_is_literal_without_a_prefix(self):
+        space = self.cli('space-new', '--announce')
+        created, = json.loads(self.cli('spaces'))['spaces'][1:]
+        self.assertEqual(created, dict(id=space, name='--announce', tabs=[]))
+        token = json.loads(self.cli('space-plan'))['review']
+        self.cli('space-new', '--announce', '--review', token, '--remember', '--announce', failure='Conflict')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+
+    def test_announce_rejects_misplaced_flags_and_stale_scope_before_dispatch(self):
+        token = json.loads(self.cli('space-plan'))['review']
+        args = ('space-new', '--announce', '--review', token)
+        for command in [('space-new', '--announce', 'Name'), (*args, 'Name'), (*args, '--remember'),
+                        (*args, '--remember', 'Name', '--announce'), (*args, '--remember', '--announce', 'Name'),
+                        ('space-new', '--review', token, '--remember', '--announce', 'Name'),
+                        (*args, '--remember', 'Name', '--instance', self.owner['boot'], '2' * 32),
+                        ('allocate', '--announce', '--announce', *self.scope[1:]), (*self.scope, '--announce'),
+                        ('allocate', '--announce', *self.scope[1:-1], '0'),
+                        ('allocate', '--announce', *self.scope[1:], self.anchor, 'below', '2')]:
+            result = sp.run([self.bin / 'gentrix', *command], env=self.env, cwd=self.root,
+                            capture_output=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0, command)
+            self.assertNotIn(b'launchPending', result.stderr)
+        failed = sp.run([self.bin / 'gentrix', 'allocate', '--announce', *self.scope[1:]],
+                        env=self.env, cwd=self.root, capture_output=True, timeout=5,
+                        preexec_fn=lambda: no_space(b'rename'))
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn(b'Cannot save private reminder', failed.stderr)
+        self.assertNotIn(b'launchPending', failed.stderr)
+        self.assertFalse(self.path.exists())
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+
+    def test_announce_interruption_keeps_only_the_undispatched_request(self):
+        ticket = interrupt_before_dispatch(self, 'allocate', '--announce', *self.scope[1:],
+                                           self.anchor, 'below', '1')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [])
+        plan = json.loads(self.cli('finish-review', ticket['operation']))
+        self.assertEqual(plan['placement']['anchor']['pane'], self.anchor)
 
     def test_finish_competition_preserves_one_exact_split_and_no_writer(self):
         ticket = interrupt_before_dispatch(self, *self.scope, self.anchor, 'below', '1')
@@ -1024,6 +1135,31 @@ os.write(1, b'finished')
                           capture_output=True, timeout=5)
         self.assertNotEqual(rejected.returncode, 0)
         self.assertNotIn(b'opened', rejected.stdout)
+
+    def test_announce_initial_loser_dismisses_only_its_unreserved_request(self):
+        args = ('desk', '--workspace-ui', '--remember', '--announce')
+        with blocked_dispatch(self, *args) as (client, read, size):
+            ticket, = json.loads(self.cli('reminders'))['reminders']
+            self.assertEqual(json.loads(self.cli('list')), [])
+            self.cli('inspect', ticket['operation'], failure='Missing')
+            # A different request wins while the initial announcement cannot flush.
+            owner = ticket['instance']
+            winner = json.loads(self.cli('allocate', owner['boot'], owner['keeper'],
+                                         ticket['space'], ticket['layout']))
+            self.assertEqual(os.read(read, size), b'x' * size)
+            stdout, _ = client.communicate(timeout=5)
+            self.assertEqual(client.returncode, 0)
+            self.assertTrue(select.select([read], [], [], 0)[0])
+            line = os.read(read, 4096)
+        self.assertEqual(json.loads(line), dict(launchPending=dict(
+            operation=ticket['operation'], instance=ticket['instance'], space=ticket['space'], kind='initial')))
+        report = json.loads(stdout)
+        self.assertNotIn('allocation', report)
+        tab, = report['layout']['tabs']
+        self.assertEqual(tab['root'], winner['target'])
+        remaining, = json.loads(self.cli('reminders'))['reminders']
+        self.assertEqual(remaining['operation'], winner['operation'])
+        self.cli('inspect', ticket['operation'], failure='Missing')
 
     def test_finish_initial_directory_requires_the_original_folder_not_a_reused_path(self):
         folder = self.root / 'private launch folder'
