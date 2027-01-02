@@ -148,7 +148,7 @@ public:
         const auto readHex = [=, this](int size, QPushButton *bytes) {
             if (bytes) bytes->setEnabled(false);
             state->setText("Checking the selected version and reading private bytes…");
-            fetch(this, QStringList{"files-read", id, "--bytes"} + guard, [=](const QJsonObject &data) {
+            fetch(this, QStringList{"files-read", id, "--bytes"} + guard, [=, this](const QJsonObject &data) {
                 if (data["project"] != id || data["selection"] != selection || data["size"] != QString::number(size) || !data["bytes"].isString()) {
                     state->setText(data["refused"] == "stale" ? "File or root changed. Refresh Files and select the intended version." :
                                    "Cannot verify the selected file. Refresh Files before trying again.");
@@ -164,6 +164,8 @@ public:
                 pages->setCurrentWidget(hex);
                 if (bytes) bytes->hide();
                 state->setText(QString("%1 bytes · Working file · Hex").arg(size));
+                if (kept) kept->offerProjection(this, keep, state,
+                                                 {source, origin->text(), guard, id, selection, kept, scope}, "Hex");
                 note->setText(PrivateHex::description());
                 find->setEnabled(!raw.isEmpty());
                 hex->setFocus();

@@ -1170,6 +1170,8 @@ Inside a private text preview in Files, Working or Staged, switching between **R
 
 For binary or non-UTF-8 files, press Enter in **Files**, then choose **Read bytes as hex**. This separate read checks the exact file version again. It never runs or extracts the file. For scripts, pass the file’s `key` on stdin to `gentrix files-read PROJECT_ID --bytes [--instance BOOT KEEPER]`. The private result includes `project`, `selection`, `size` and the complete base64 `bytes`. Files over 64 KiB are refused, not truncated.
 
+**Keep snapshot** after **Read bytes as hex** or **Open with… → Hex** keeps the byte view and selection in the same four-view limit. **Check version** checks metadata without loading the bytes again. Text comparisons are not available for a byte read.
+
 Use **Find…** or **Ctrl+F** in a private preview to search just the displayed text, not the path or the other format. Matching is literal and ignores case. Enter or F3 moves forward; add Shift to move backward. Escape closes Find and keeps the match selected. Switching formats clears the query.
 
 Choose **CSV…** or **TSV…** to inspect a table from the same text snapshot. In **Files**, a larger file offers **Read CSV…** or **Read TSV…** instead. This checks the exact version again and reads up to 8 MiB of UTF-8 without NUL. No formulas, macros or links run. The first record is data, not a header. A quoted field can include separators and line breaks; write a literal quote inside it as `""`. Invalid quoting, uneven rows or a limit violation stops the whole preview. Limits: 200,000 records, 128 columns, 2 million cells and 16,384 source bytes per field, including quotes.

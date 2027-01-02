@@ -95,6 +95,7 @@ public:
 
 private:
     void addBrowser(QDialog *preview, const QStringList &guard, const QString &id, const FileBrowseScope &scope);
+    static std::function<void()> visiblePosition(QDialog *preview);
 
     void offerView(QDialog *preview, QPushButton *keep, QLabel *state, const QStringList &guard,
                    const QString &id, const QJsonObject &selection, const QString &source,
@@ -123,6 +124,7 @@ private:
                 return;
             }
             const auto number = QString::number(++serial);
+            const auto restore = visiblePosition(preview);
             auto *desk = window();
             preview->hide();
             // Reuse the reader and its selection, not the native modal
@@ -172,6 +174,7 @@ private:
             });
             refresh();
             preview->show();
+            if (restore) restore();
         }, Qt::SingleShotConnection);
     }
 };

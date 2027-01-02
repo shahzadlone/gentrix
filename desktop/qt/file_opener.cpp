@@ -6,6 +6,7 @@
 
 #include <QCoreApplication>
 #include <QPlainTextEdit>
+#include <QTableView>
 #include <QTreeWidget>
 
 namespace {
@@ -181,6 +182,27 @@ void FileOpeners::open(QTreeWidget *tree, const PrivateFileView &file, quint64 s
         QObject::connect(tree, &QTreeWidget::itemSelectionChanged, dialog, &QDialog::reject);
         QObject::connect(tree, &QTreeWidget::currentItemChanged, dialog, &QDialog::reject);
     }
+}
+
+// Promotion adds controls and can shorten the page. Keep a visible caret
+// or row on screen, but don't jump back to one the user scrolled away from.
+std::function<void()> KeptFiles::visiblePosition(QDialog *preview)
+{
+    auto *stack = preview->findChild<QStackedWidget *>(QString(), Qt::FindDirectChildrenOnly);
+    QWidget *page = stack ? stack->currentWidget() : preview->findChild<QTableView *>(QString(), Qt::FindDirectChildrenOnly);
+    if (!page || !page->isVisible()) return {};
+    if (auto *rows = qobject_cast<QAbstractItemView *>(page)) {
+        if (rows->viewport()->rect().intersects(rows->visualRect(rows->currentIndex())))
+            return [rows] { rows->scrollTo(rows->currentIndex()); };
+        return {};
+    }
+    const auto caret = [](auto *text) -> std::function<void()> {
+        if (text && text->viewport()->rect().intersects(text->cursorRect()))
+            return [text] { text->ensureCursorVisible(); };
+        return {};
+    };
+    if (auto *rich = qobject_cast<QTextEdit *>(page)) return caret(rich);
+    return caret(qobject_cast<QPlainTextEdit *>(page));
 }
 
 void KeptFiles::addBrowser(QDialog *preview, const QStringList &guard, const QString &id, const FileBrowseScope &scope)
