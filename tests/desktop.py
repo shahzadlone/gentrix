@@ -3803,7 +3803,9 @@ with open('gate') as f:
         self.assertEqual(read('bytes'), check)
         self.assertEqual(read('eof')['outcome'], 'eof')
         self.assertTrue(read('drain')['observed'])
-        self.assertFalse(read('pane')['observed'])
+        waiting = read('pane')
+        self.assertFalse(waiting['observed'])
+        self.assertIsNone(waiting['closure'])
         name, *args = shlex.split((self.root / 'literal-command').read_text())
         self.assertEqual(name, 'gentrix')
         self.assertNotIn('last bytes', str(args))
@@ -3828,6 +3830,7 @@ with open('gate') as f:
         for kind in ('pane', 'tab'):
             closed = read(kind)
             self.assertEqual((closed['until'], closed['observed'], closed['operation'], closed['tab']), (kind, True, runtime.OP, tab))
+            self.assertEqual(closed['closure'], 'ended')
         self.assertEqual(self.status(pane)['grants'], leader['grants'])
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
         runtime.stop(self.node)

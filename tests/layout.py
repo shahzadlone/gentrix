@@ -1881,6 +1881,8 @@ while True: signal.pause()
         self.node = self.service('gentrix-node')
         self.assertEqual(json.loads(self.cli('inspect', OP)), receipt)
         self.assertEqual(json.loads(self.cli('wait-close', '--pane', done, '0')), expected)
+        observed = json.loads(self.cli('wait-close', '--observe', '--pane', task, '0'))
+        self.assertEqual((observed['closure'], observed['operation'], observed['tab']), ('removed', OP, tab['id']))
         self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout']['closed'], [closed])
         self.assertEqual(json.loads(self.cli('address', task)), dict(location, tabRevision='3', closed=OP))
         removed = json.loads(self.cli('address', '--explain', task))
@@ -1940,7 +1942,7 @@ while True: signal.pause()
         address = json.loads(self.cli('address', done))
         key = 'task:' + address['task']
         self.cli('wait-close', '--pane', key, '0', '--target', json.dumps(tab['root']), failure='Stale')
-        wait = sp.Popen([BIN / 'gentrix', 'wait-close', '--pane', key, '6', '--target', json.dumps(address['target'])],
+        wait = sp.Popen([BIN / 'gentrix', 'wait-close', '--observe', '--pane', key, '6', '--target', json.dumps(address['target'])],
                         env=self.env, cwd=self.root, stdout=sp.PIPE)
         self.addCleanup(stop, wait)
         session, proc, _ = self.review(tab, done, command='close-pane')
@@ -1957,11 +1959,13 @@ while True: signal.pause()
         session, proc, _ = self.review(self.tabs()[1], done, command='close-pane', options=['--operation', OP])
         os.write(session, f'close {done}\n'.encode())
         self.assertEqual(proc.wait(timeout=4), 0)
-        self.assertEqual(json.loads(wait.communicate(timeout=5)[0]), dict(tab=dest['id'], pane=done, closed=OP))
+        observed = dict(until='pane', observed=True, target=address['target'], tab=dest['id'],
+                        instance=address['target']['instance'], operation=OP, closure='removed')
+        self.assertEqual(json.loads(wait.communicate(timeout=5)[0]), observed)
         pin = ['--target', json.dumps(address['target'])]
-        self.assertEqual(json.loads(self.cli('wait-close', '--observe', '--pane', key, '0', *pin)),
-                         dict(until='pane', observed=True, target=address['target'], tab=dest['id'],
-                              instance=address['target']['instance'], operation=OP))
+        self.assertEqual(json.loads(self.cli('wait-close', '--observe', '--pane', key, '0', *pin)), observed)
+        self.assertEqual(json.loads(self.cli('wait-close', '--pane', key, '0', *pin)),
+                         dict(tab=dest['id'], pane=done, closed=OP))
         refused = self.cli('wait-close', '--observe', '--pane', key, '0', '--target', json.dumps(tab['root']), failure='Stale')
         self.assertEqual(json.loads(refused), {'refused': 'stale'})
         self.assertIsNone(self.status(live)['exit'])
@@ -2002,7 +2006,7 @@ with open('release') as gate:
             self.assertEqual(json.loads(refused), {'refused': 'stale'})
             self.cli('wait', key, '0', *pin, failure='timed out')
             self.assertEqual(json.loads(self.cli('wait-close', '--observe', tab['id'], '0')),
-                             dict(until='tab', observed=False, tab=tab['id'], instance=owner, target=None, operation=None))
+                             dict(until='tab', observed=False, tab=tab['id'], instance=owner, target=None, operation=None, closure=None))
             _, proc, _ = self.review(tab, pane, b'Busy', 'close-pane')
             self.assertNotEqual(proc.wait(timeout=3), 0)
         finally:
@@ -2154,7 +2158,7 @@ while True: signal.pause()
         self.assertEqual(json.loads(closed), dict(tab=tab['id'], end=self.tabs()[0]['end']))
         self.assertEqual(json.loads(self.cli('wait-close', '--observe', tab['id'], '0')),
                          dict(until='tab', observed=True, tab=tab['id'], instance=tab['root']['instance'],
-                              target=None, operation=json.loads(closed)['end']))
+                              target=None, operation=json.loads(closed)['end'], closure='ended'))
         scan = json.loads(self.cli('search-output', '--state', 'ended', data=b'final'))
         self.assertEqual(scan['scanned'], 2)
         ended, = scan['results']
@@ -2162,6 +2166,8 @@ while True: signal.pause()
         self.assertEqual(json.loads(self.cli('search-output', '--state', 'open', data=b'final'))['eligible'], 0)
         self.assertEqual(self.cli('wait-close', tab['id'], '0'), closed.decode().strip())
         for pane in (left, right):
+            observed = json.loads(self.cli('wait-close', '--observe', '--pane', pane, '0'))
+            self.assertEqual((observed['closure'], observed['operation']), ('ended', json.loads(closed)['end']))
             self.assertEqual(json.loads(self.cli('wait-close', '--pane', pane, '0')),
                              dict(pane=pane, tab=tab['id'], closed=self.tabs()[0]['end']))
         self.assertEqual(proc.returncode, 0)

@@ -25442,8 +25442,9 @@ private slots:
         QVERIFY(cancel->isEnabled());
         puts("wait-close-ready");
         fflush(stdout);
-        QTRY_VERIFY_WITH_TIMEOUT(result->text().contains("Pane removed or its tab ended"), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(result->text().startsWith("Tab ended with this pane."), 3000);
         QVERIFY(result->text().contains(panes[3]) && result->text().contains(QString(32, '1')));
+        if (!capture.isEmpty()) QVERIFY(wait->grab().save(capture + ".wait-pane-end.png", "PNG"));
         condition->setCurrentIndex(3);
         limit->setValue(0);
         start->click();
@@ -27178,7 +27179,7 @@ private slots:
             else QCOMPARE(scope["tab"].toObject()["instance"], target["instance"]);
             begin->click();
             QTRY_VERIFY2(result->text().contains(tab), qPrintable(result->text()));
-            if (pane && !removed.isEmpty()) QVERIFY(result->text().contains("Operation " + removed));
+            if (pane && !removed.isEmpty()) QVERIFY(result->text().startsWith("Pane removed.") && result->text().contains("Operation " + removed));
             else QVERIFY(result->text().contains("Not observed") && !result->text().contains("Operation"));
             QVERIFY(!result->text().contains("Leader exited"));
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");

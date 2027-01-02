@@ -482,7 +482,9 @@ With `--observe`, a missing task or pane reports `{"refused":"missing"}`. A diff
 
 If the last pane moved away, `wait-close --observe TAB SECONDS` fails with `{"refused":"retired"}`, even when the move happened before the check. A tab absent from both the current layout and retirement records gives `{"refused":"missing"}`. Neither result means End. In **Wait**, choose **Pane is removed or its tab ends** to follow the original pane instead.
 
-The `until` field identifies `exit` (leader), `drain` (leader and output), `pane` (removal or End) or `tab` (End only). Process observations include the exact target, `exit` and `eof`, not the PID or control grants. Close observations identify the keeper, tab at the last observation, target for a pane and closing operation if observed. Append `--target JSON` to pin a task, then `--instance BOOT KEEPER` to pin any wait.
+The `until` field identifies `exit` (leader), `drain` (leader and output), `pane` (removal or End) or `tab` (End only). Process observations include the exact target, `exit` and `eof`, not the PID or control grants. Close observations identify the keeper, tab at the last observation and target for a pane. Append `--target JSON` to pin a task, then `--instance BOOT KEEPER` to pin any wait.
+
+For a close wait, `closure` tells you what actually happened: `removed` for a single pane removal, `ended` for End of the tab containing it. `operation` identifies that action. Both are `null` if the condition wasn’t observed. A later End or retirement of the former tab doesn’t change a pane’s removal result. **Activity → Wait…** shows the same distinction.
 
 In **Activity**, select a task and choose **Wait…**. In the separate read-only window choose leader exit, exit and drained output, pane removal or original tab End. **Check now** reads once. Set a time limit in seconds for **Start wait**. The pane follows moves; original tab End does not. **Cancel wait** and closing the window leave the job alone. **Copy command** copies the same pinned observation for a terminal without running it.
 

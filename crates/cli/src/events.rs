@@ -226,6 +226,13 @@ fn close_target(snapshot: &Observation, selection: Selector, report: bool) -> io
     .ok_or_else(missing)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Closure {
+    Removed,
+    Ended,
+}
+
 pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Result<()> {
     let (filter, selection, secs) = match args {
         [tab, secs] => (
@@ -277,13 +284,15 @@ pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Res
         None
     };
     let pane = target.map(|t| t.pane);
-    let (mut tab, mut end) = if let Some(c) = snapshot
+    // Keep the first closing action with its operation. A removed pane's
+    // former tab can subsequently end or retire without changing that fact.
+    let (mut tab, mut closed) = if let Some(c) = snapshot
         .layout
         .closed
         .iter()
         .find(|c| Some(c.target) == target)
     {
-        (c.tab, Some(c.operation))
+        (c.tab, Some((Closure::Removed, c.operation)))
     } else {
         let member = snapshot
             .layout
@@ -294,10 +303,10 @@ pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Res
                 None => Some(t.id) == filter,
             })
             .ok_or_else(|| io::Error::other("Missing pane or tab"))?;
-        (member.id, member.end)
+        (member.id, member.end.map(|op| (Closure::Ended, op)))
     };
     drop(snapshot);
-    while end.is_none() {
+    while closed.is_none() {
         let remaining = timeout.saturating_sub(start.elapsed());
         if remaining.is_zero() {
             if report {
@@ -328,10 +337,10 @@ pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Res
                 }
                 Activity::Closed {
                     operation,
-                    pane: closed,
+                    pane: removed,
                     ..
-                } if Some(closed) == pane && event.tab == Some(tab) => {
-                    end = Some(operation);
+                } if Some(removed) == pane && event.tab == Some(tab) => {
+                    closed = Some((Closure::Removed, operation));
                     break;
                 }
                 Activity::Changed {
@@ -339,19 +348,20 @@ pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Res
                     ended: true,
                     ..
                 } if event.tab == Some(tab) => {
-                    end = Some(operation);
+                    closed = Some((Closure::Ended, operation));
                     break;
                 }
                 _ => {}
             }
         }
     }
+    let (closure, end) = closed.unzip();
     if report {
         let until = if pane.is_some() { "pane" } else { "tab" };
         println!(
             "{}",
             serde_json::json!({"until":until,"observed":end.is_some(),"target":target,
-                "instance":client.instance(),"tab":tab,"operation":end})
+                "instance":client.instance(),"tab":tab,"operation":end,"closure":closure})
         );
     } else if let Some(pane) = pane {
         println!(

@@ -350,11 +350,15 @@ private:
         if (until == "pane" || until == "tab") {
             const auto tab = data["tab"].toString();
             const auto op = data["operation"].toString();
-            if (data["instance"] != owner || tab.isEmpty() || (until == "tab" && (tab != ticket.tab || !data["target"].isNull())) ||
-                (observed ? op.isEmpty() : !data["operation"].isNull())) return unknown;
+            const auto closure = data["closure"];
+            if (data["instance"] != owner || !destinationId(tab) ||
+                (until == "tab" && (tab != ticket.tab || !data["target"].isNull()))) return unknown;
             const auto where = "\nTab " + tab;
-            if (!observed) return pending + where;
-            return (until == "tab" ? "Original tab ended." : "Pane removed or its tab ended.") + where + "\nOperation " + op;
+            if (!observed) return data["operation"].isNull() && closure.isNull() ? pending + where : unknown;
+            if (!destinationId(op) || (closure != "ended" && !(until == "pane" && closure == "removed"))) return unknown;
+            const QString action = until == "tab" ? "Original tab ended." :
+                                   closure == "removed" ? "Pane removed." : "Tab ended with this pane.";
+            return action + where + "\nOperation " + op;
         }
         const auto code = data["exit"];
         const bool drained = data["eof"].toBool();

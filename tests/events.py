@@ -2069,7 +2069,7 @@ os.read(0, 1)
             out = self.cli('wait-close', '--observe', tab, '0', *guard, failure=reason)
             self.assertEqual(json.loads(out), {'refused': reason.lower()})
         self.assertEqual(json.loads(self.cli('wait-close', '--observe', '--pane', moved, '0', *guard)),
-                         dict(until='pane', observed=False, target=target, instance=owner, tab=dest, operation=None))
+                         dict(until='pane', observed=False, target=target, instance=owner, tab=dest, operation=None, closure=None))
         self.cli('wait-close', dest, '0', *guard, failure='timed out')
         self.cli('wait-close', '--pane', remaining, '0', *guard, failure='timed out')
         self.cli('wait-close', '3' * 32, '0', *guard, failure='Missing')
