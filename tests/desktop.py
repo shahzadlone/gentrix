@@ -5044,6 +5044,12 @@ with open('typed', 'wb', buffering=0) as out:
         action = '--split-folder' if split else '--new-folder'
         sp.run([self.bin / 'gentrix-qt-test', action, pane, path, mode], cwd=self.root,
                env=env, check=True, timeout=30)
+        if mode == 'scratch':
+            path, = path.iterdir()
+            operation, = json.loads(self.cli('scratch', 'receipts'))['receipts']
+            self.assertEqual(operation['state'], 'published')
+            self.assertTrue(path.name.endswith(operation['operation']))
+            self.assertEqual(json.loads(self.cli('starting-folder'))['mode'], 'pane')
         self.assertEqual((path / 'new-tab').read_text(), str(path) + '\n')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(len(json.loads(self.cli('list'))), 2)
@@ -5053,6 +5059,9 @@ with open('typed', 'wb', buffering=0) as out:
             tab, = json.loads(self.cli('tabs'))['layout']['tabs']
             branch, = tab['splits']
             self.assertEqual((branch['anchor'], branch['side']), (pane, 'right'))
+
+    def test_scratch_cancel_lost_reply_and_separate_shell_review_keep_the_original_draft(self):
+        self.new_shell_folder('scratch')
 
     def test_new_tab_from_private_fixed_folder_without_export_or_adoption(self):
         self.new_shell_folder('fixed')

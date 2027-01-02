@@ -39292,6 +39292,7 @@ private slots:
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
             origin->setFocus();
         }
+        QString actualFolder = panes[2];
         for (bool cancel : {true, false}) {
             if (split) {
                 desk->findChild<QPushButton *>("splitPane")->click();
@@ -39333,6 +39334,63 @@ private slots:
                         destination->text().contains("right") && destination->text().contains("37%"));
             }
             QTRY_VERIFY(!create->isEnabled() && review->isEnabled() && !path->isEnabled());
+            auto *scratch = dialog->findChild<QPushButton *>("newScratch");
+            if (split || project) QVERIFY(!scratch);
+            if (panes[3] == "scratch") {
+                QVERIFY(scratch && scratch->isEnabled());
+                QTest::keyClick(scratch, Qt::Key_Space);
+                auto *layer = QApplication::activeModalWidget();
+                QVERIFY(layer && layer->objectName() == "scratchFolder");
+                auto *base = layer->findChild<QLineEdit *>("scratchParent");
+                auto *preview = layer->findChild<QPushButton *>("scratchReview");
+                auto *make = layer->findChild<QPushButton *>("scratchCreate");
+                auto *use = layer->findChild<QPushButton *>("scratchUse");
+                auto *summary = layer->findChild<QPlainTextEdit *>("scratchDetails");
+                base->setText(panes[2]);
+                QTest::keyClick(base, Qt::Key_Return);
+                QTRY_VERIFY(make->isEnabled());
+                QVERIFY(!use->isVisible() && summary->toPlainText().contains(panes[2] + "/Scratch-"));
+                QTest::mousePress(make, Qt::LeftButton);
+                base->clear();
+                base->setText(panes[2]);
+                QVERIFY(!make->isEnabled());
+                preview->click();
+                QTRY_VERIFY(make->isEnabled());
+                QTest::mouseRelease(make, Qt::LeftButton);
+                QVERIFY(!holdClient(qApp, "scratch") && QDir(panes[2]).isEmpty());
+                if (cancel) {
+                    QTest::keyClick(layer, Qt::Key_Escape);
+                    QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+                    dialog->activateWindow();
+                    QVERIFY(QTest::qWaitForWindowActive(dialog));
+                    QTRY_VERIFY(scratch->hasFocus());
+                    QVERIFY(QDir(panes[2]).isEmpty() && !create->isEnabled());
+                } else {
+                    if (!capture.isEmpty()) QVERIFY(layer->grab().save(capture + ".scratch.png", "PNG"));
+                    make->click();
+                    auto *submit = holdClient(qApp, "scratch");
+                    QVERIFY(submit && submit->arguments().value(1) == "apply");
+                    submit->closeReadChannel(QProcess::StandardOutput);
+                    QTRY_VERIFY(use->isVisible());
+                    QCOMPARE(QDir(panes[2]).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), 1);
+                    QVERIFY(!holdClient(qApp, "allocate") && !create->isEnabled());
+                    QTest::keyClick(use, Qt::Key_Space);
+                    QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+                    dialog->activateWindow();
+                    QVERIFY(QTest::qWaitForWindowActive(dialog));
+                    QTRY_VERIFY(review->hasFocus());
+                    QVERIFY(path->isEnabled() && !create->isEnabled() && review->isEnabled());
+                    actualFolder = path->text();
+                    QVERIFY(actualFolder.startsWith(panes[2] + "/Scratch-"));
+                    QVERIFY(QDir().rename(actualFolder, actualFolder + ".old"));
+                    QVERIFY(QDir().mkdir(actualFolder));
+                    review->click();
+                    QTRY_VERIFY(details->toPlainText().contains("Cannot verify the original scratch"));
+                    QVERIFY(!create->isEnabled());
+                    QVERIFY(QDir().rmdir(actualFolder));
+                    QVERIFY(QDir().rename(actualFolder + ".old", actualFolder));
+                }
+            }
             if (fixed || missing) {
                 auto *preferred = dialog->findChild<QRadioButton *>("folderPreferred");
                 QVERIFY(preferred && preferred->isVisible() && preferred->isChecked());
@@ -39505,7 +39563,7 @@ private slots:
         }
         QTest::keyClicks(desk->focusWidget(), "pwd > new-tab");
         QTest::keyClick(desk->focusWidget(), Qt::Key_Return);
-        QTRY_VERIFY(QFile::exists(panes[2] + "/new-tab"));
+        QTRY_VERIFY(QFile::exists(actualFolder + "/new-tab"));
         QVERIFY(origin->toPlainText().contains("echo original-draft"));
     }
 

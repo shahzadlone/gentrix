@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import base64
 import ctypes
+from datetime import datetime, timezone
 import fcntl
 import gzip
 import hashlib
@@ -2036,6 +2037,137 @@ done
 ''')
         self.git(source, 'reset', '--hard', '-q')
         return source, self.add(source)
+
+    def scratch_plan(self, parent, failure=None):
+        owner = self.layout()['instance']
+        raw = self.cli('scratch', 'review', parent, '--instance', owner['boot'], owner['keeper'], failure=failure)
+        if not failure:
+            return json.loads(raw)
+
+    def scratch_action(self, offer, verb='apply', failure=None):
+        request = offer['request']
+        owner = request['instance']
+        raw = self.cli('scratch', verb, offer['review'], '--instance', owner['boot'], owner['keeper'],
+                       data=json.dumps(request).encode(), failure=failure)
+        if not failure:
+            return json.loads(raw)
+
+    def test_scratch_concurrent_creation_and_replay_never_adopt_overwrite_or_recreate(self):
+        parent = self.root / 'my trials'
+        parent.mkdir()
+        before = self.layout()
+        plan = self.scratch_plan(parent)
+        request = plan['request']
+        date = datetime.fromtimestamp(int(request['created']), timezone.utc).date()
+        path = parent / f"Scratch-{date}-{request['operation']}"
+        self.assertEqual(request['root'], str(path))
+        self.assertEqual(self.scratch_action(plan, 'inspect')['state'], 'missing')
+        self.assertFalse(path.exists())
+        with ThreadPoolExecutor(4) as pool:
+            replies = list(pool.map(self.scratch_action, [plan] * 4))
+        states = {result['state'] for result in replies}
+        self.assertIn('published', states)
+        self.assertLessEqual(states, {'published', 'unknown'})
+        self.assertEqual(list(parent.iterdir()), [path])
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o700)
+        self.assertEqual(list(path.iterdir()), [])
+        (path / 'notes').write_text('keep my edits')
+        self.restart()
+        self.assertEqual(self.scratch_action(plan), self.scratch_action(plan, 'inspect'))
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(self.projects(), [])
+        self.assertEqual(json.loads(self.cli('list')), [])
+        saved = parent / 'kept'
+        path.rename(saved)
+        self.assertEqual(self.scratch_action(plan)['state'], 'changed')
+        self.assertFalse(path.exists())
+        path.mkdir()
+        self.assertEqual(self.scratch_action(plan)['state'], 'changed')
+        self.assertEqual(list(path.iterdir()), [])
+        self.assertEqual((saved / 'notes').read_text(), 'keep my edits')
+        self.cli('scratch', 'verify', request['operation'], path, failure='Stale')
+
+    def test_scratch_rechecks_ownership_destination_and_saved_roots_before_creation(self):
+        parent = self.root / 'work'
+        parent.mkdir()
+        for protected in (self.root / 'state', self.root / 'gentrix'):
+            self.scratch_plan(protected, 'Denied')
+        link = self.root / 'shortcut'
+        link.symlink_to(parent)
+        self.scratch_plan(link, 'Denied')
+        plan = self.scratch_plan(parent)
+        parent.chmod(0o770)
+        self.scratch_action(plan, failure='Denied')
+        parent.chmod(0o700)
+        path = parent / os.path.basename(plan['request']['root'])
+        path.symlink_to(self.root / 'absent')
+        self.scratch_action(plan, failure='Conflict')
+        self.assertTrue(path.is_symlink())
+        path.unlink()
+        (self.root / '.git').write_text('untrusted marker')
+        self.scratch_action(plan, failure='Conflict')
+        (self.root / '.git').unlink()
+        wrong = dict(plan, request=dict(plan['request'], root=str(parent / 'other')))
+        self.scratch_action(wrong, failure='Stale')
+        parent.rename(self.root / 'old')
+        parent.mkdir()
+        self.scratch_action(plan, failure='Stale')
+        fresh = self.scratch_plan(parent)
+        self.add(parent)
+        self.scratch_action(fresh, failure='Conflict')
+        self.assertEqual(list(parent.iterdir()), [])
+        self.assertEqual(list((self.root / 'old').iterdir()), [])
+        self.assertEqual(json.loads(self.cli('scratch', 'receipts'))['receipts'], [])
+
+    def test_scratch_offline_unknown_witness_never_authorizes_a_shell_or_discloses_paths(self):
+        space = self.cli('space-new', 'Work')
+        plan = self.scratch_plan(self.root)
+        result = self.scratch_action(plan)
+        op, root = result['operation'], result['root']
+        record = self.root / 'state/gentrix-desktop/scratch-folders'
+        raw = record.read_bytes()
+        self.assertNotIn(str(self.root).encode(), raw)
+        self.assertNotIn(b'Scratch-', raw)
+        self.assertEqual(stat.S_IMODE(record.stat().st_mode), 0o600)
+        rows = json.loads(self.cli('footprint', '--device'))['desktop']['records']
+        self.assertEqual(next(row['state'] for row in rows if row['name'] == record.name), 'measured')
+        # Restore the durable point after identity capture but before final confirmation.
+        book = json.loads(raw[32:])
+        book['v1'][0]['state'] = 'unknown'
+        body = json.dumps(book).encode()
+        record.write_bytes(hashlib.sha256(body).digest() + body)
+        self.assertEqual(self.scratch_action(plan)['state'], 'unknown')
+        self.cli('directory-review', space, '--scratch', op, root, failure='Unknown')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        stop(self.node)
+        stop(self.keeper)
+        self.assertNotIn(str(self.root), self.cli('scratch', 'receipts'))
+        self.cli('scratch', 'verify', op, self.root, failure='Stale')
+        self.assertEqual(json.loads(self.cli('scratch', 'verify', op, root))['receipt'], 'unknown')
+        self.assertEqual(record.read_bytes()[32:], body)
+        record.write_bytes(raw[:-1])
+        self.cli('scratch', 'verify', op, root, failure='StorageBlocked')
+        self.assertEqual(record.read_bytes(), raw[:-1])
+
+    def test_scratch_directory_handoff_rechecks_the_identity_at_both_reviews(self):
+        space = self.cli('space-new', 'Work')
+        result = self.scratch_action(self.scratch_plan(self.root))
+        root = self.root / os.path.basename(result['root'])
+        source = ['--scratch', result['operation'], root]
+        review = json.loads(self.cli('directory-review', space, *source))
+        owner = review['instance']
+        args = ['allocate', owner['boot'], owner['keeper'], space, review['layout'], *source, '--review', review['review']]
+        moved = self.root / 'moved'
+        root.rename(moved)
+        root.mkdir()
+        self.cli('directory-review', space, *source, failure='Scratch folder unavailable')
+        self.cli(*args, failure='Scratch folder unavailable')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        root.rmdir()
+        moved.rename(root)
+        pane = json.loads(self.cli(*args))['target']['pane']
+        self.assertEqual(os.readlink(f"/proc/{self.status(pane)['pid']}/cwd"), str(root))
+        self.assertEqual(self.projects(), [])
 
     def clone_plan(self, project, dest, failure=None):
         owner = self.layout()['instance']

@@ -12,6 +12,7 @@ use std::{
     path::PathBuf,
 };
 
+pub(super) mod creation;
 pub(super) mod usage;
 
 const DESKTOP: &str = "gentrix-desktop";
@@ -34,6 +35,10 @@ pub(super) const READS: Kind = Kind {
 };
 pub(super) const CLONES: Kind = Kind {
     name: "project-clones",
+    limit: 48 << 10,
+};
+pub(super) const SCRATCH: Kind = Kind {
+    name: "scratch-folders",
     limit: 48 << 10,
 };
 pub(super) const DISPOSITION: Kind = Kind {
@@ -81,13 +86,16 @@ impl Kind {
     }
 }
 
-fn area_path(area: &str) -> io::Result<PathBuf> {
-    Ok(env::var_os("XDG_STATE_HOME")
+pub(super) fn state_home() -> io::Result<PathBuf> {
+    env::var_os("XDG_STATE_HOME")
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
-        .ok_or_else(|| io::Error::other("set XDG_STATE_HOME"))?
-        .join(area))
+        .ok_or_else(|| io::Error::other("set XDG_STATE_HOME"))
+}
+
+fn area_path(area: &str) -> io::Result<PathBuf> {
+    Ok(state_home()?.join(area))
 }
 
 // Read an existing private area through one directory handle. A replacement

@@ -32,6 +32,7 @@ mod recovery;
 mod recovery_folder;
 mod reminders;
 mod resources;
+mod scratch;
 mod screen;
 mod search;
 mod spaces;
@@ -292,10 +293,12 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix reminders [count | dismiss OPERATION BOOT KEEPER]\n\
   gentrix finish-review OPERATION [--cwd PATH]\n\
   gentrix finish OPERATION REVIEW [--cwd PATH]  (original unreserved shell request only)\n\
+  gentrix scratch review ABSOLUTE_PARENT | scratch apply|inspect REVIEW  (--instance BOOT KEEPER required; request JSON on stdin to apply or inspect)\n\
+  gentrix scratch receipts | scratch verify OPERATION ABSOLUTE_PATH  (offline; no shell or project created)\n\
   gentrix directory-review SPACE [BUDGET] [PANE SIDE TAB_REV] FOLDER [--instance BOOT KEEPER]\n\
   gentrix allocate [--announce] BOOT KEEPER SPACE LAYOUT_REV [--project ID [ROOT] | PANE SIDE TAB_REV | [BUDGET] [PANE SIDE TAB_REV] FOLDER --review TOKEN]\n\
       BUDGET = --managed HIGH_MIB MAX_MIB SWAP_MIB (managed workload; no uncapped fallback)\n\
-      FOLDER = --cwd PATH or --preferred REV or --from task:ID --target JSON or --foreground task:ID --target JSON\n\
+      FOLDER = --cwd PATH or --scratch OPERATION ABSOLUTE_PATH or --preferred REV or --from task:ID --target JSON or --foreground task:ID --target JSON\n\
       --from: original process; --foreground: separate foreground group leader. Splits require the exact non-project anchor.\n\
                or --project ID with BUDGET (for splits: the anchor's project only)\n\
   gentrix browse [QUERY] [--instance BOOT KEEPER]  (read-only; / filters in place; Ctrl+] returns from preview)\n\
@@ -689,11 +692,13 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
     if command == "config" {
         return config::run(rest);
     }
-    if command == "project-clone"
-        && (matches!(rest, [cmd] if cmd == "receipts")
-            || matches!(rest, [cmd, _, _] if cmd == "verify"))
+    if matches!(rest, [cmd] if cmd == "receipts") || matches!(rest, [cmd, _, _] if cmd == "verify")
     {
-        return checkout::clone::offline(rest);
+        match command.as_str() {
+            "project-clone" => return checkout::clone::offline(rest),
+            "scratch" => return scratch::offline(rest),
+            _ => (),
+        }
     }
     if command == "footprint" && rest.iter().any(|arg| arg == "--device") {
         return match rest {
@@ -840,6 +845,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
             | "move-pane-review"
             | "map"
             | "directory-review"
+            | "scratch"
             | "browse"
             | "search"
             | "search-output"
@@ -978,6 +984,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
         ("power", args) => power(&mut client, args)?,
         ("build-gate", args) => build::gate(&mut client, args)?,
+        ("scratch", args) if expected.is_some() => scratch::run(&mut client, args)?,
         ("directory-review", args) => folder::review(&mut client, args)?,
         ("allocate", args) => reminders::allocate(&mut client, args)?,
         ("recovery-folder", args) if expected.is_some() => recovery_folder::run(&mut client, args)?,

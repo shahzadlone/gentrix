@@ -383,6 +383,14 @@ impl Folder {
             [flag, path] if flag == "--cwd" && !path.is_empty() => {
                 return Self::resolve(client, path);
             }
+            [flag, operation, path] if flag == "--scratch" => {
+                let identity = scratch::identity(operation, path)?;
+                let folder = Self::resolve(client, path)?;
+                if folder.root != *path || folder.identity != identity {
+                    return Err(io::Error::other("Scratch folder changed. Nothing started."));
+                }
+                return Ok(folder);
+            }
             [flag, selector_text, pin, value]
                 if matches!(flag.as_str(), "--from" | "--foreground") && pin == "--target" =>
             {

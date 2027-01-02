@@ -6,7 +6,7 @@ mod receipts;
 
 use super::*;
 use gentrix_local::project::files::{beneath, display_control, hash};
-use receipts::State;
+use private::creation::{Approval, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -280,7 +280,7 @@ fn execute(client: &mut Client, args: &[String]) -> Result<Value, Refusal> {
                 id.parse().map_err(|_| Refusal::Invalid)?,
                 root,
                 operation,
-                receipts::revision()?,
+                receipts::LOG.revision()?,
             )?;
             Ok(json!({"review":plan.request.token()?, "request":plan.request}))
         }
@@ -289,44 +289,31 @@ fn execute(client: &mut Client, args: &[String]) -> Result<Value, Refusal> {
             if request.instance != client.instance() || request.token()? != *proof {
                 return Err(Refusal::Stale);
             }
-            let prior = receipts::lookup(&request, proof, false)?;
-            if prior.is_some() || cmd == "inspect" {
-                return result(client, &request, prior);
-            }
-            // Another client may have published this exact operation while
-            // we were checking the destination. A receipt beats a collision.
-            let plan = match prepare(
+            let key = Approval {
+                operation: request.operation,
+                previous: request.previous,
+                review: proof,
+            };
+            let state = receipts::LOG.run(
                 client,
-                request.project,
-                &request.root,
-                request.operation,
-                request.previous,
-            ) {
-                Ok(plan) => plan,
-                Err(reason) => {
-                    return match receipts::lookup(&request, proof, false)? {
-                        Some(state) => result(client, &request, Some(state)),
-                        None => Err(reason),
-                    };
-                }
-            };
-            if plan.request != request {
-                return Err(Refusal::Stale);
-            }
-            if let Some(state) = receipts::lookup(&request, proof, true)? {
-                return result(client, &request, Some(state));
-            }
-            let identity = match plan.publish(client) {
-                Ok(identity) => identity,
-                Err(Refusal::Unknown) => return Err(Refusal::Unknown),
-                Err(reason) => {
-                    receipts::finish(&request, proof, State::Failed)?;
-                    return Err(reason);
-                }
-            };
-            let state = State::Published(identity);
-            receipts::finish(&request, proof, state)?;
-            result(client, &request, Some(state))
+                key,
+                cmd == "inspect",
+                |client| {
+                    let plan = prepare(
+                        client,
+                        request.project,
+                        &request.root,
+                        request.operation,
+                        request.previous,
+                    )?;
+                    if plan.request != request {
+                        return Err(Refusal::Stale);
+                    }
+                    Ok(plan)
+                },
+                |plan, client| plan.publish(client),
+            )?;
+            result(client, &request, state)
         }
         _ => Err(Refusal::Invalid),
     }
@@ -334,7 +321,7 @@ fn execute(client: &mut Client, args: &[String]) -> Result<Value, Refusal> {
 
 pub(crate) fn offline(args: &[String]) -> io::Result<()> {
     output(match args {
-        [cmd] if cmd == "receipts" => receipts::history(),
+        [cmd] if cmd == "receipts" => receipts::LOG.history(),
         [cmd, operation, path] if cmd == "verify" => receipts::verify(operation, path, None),
         _ => Err(Refusal::Invalid),
     })

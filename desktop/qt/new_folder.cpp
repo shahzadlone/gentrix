@@ -7,6 +7,7 @@
 #include "quoted_literal.h"
 
 #include "folder_browse.h"
+#include "scratch_folder.h"
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QRadioButton>
@@ -78,6 +79,25 @@ public:
         pathLine->addWidget(path, 1);
         pathLine->addWidget(browse);
         choices->addLayout(pathLine);
+        if (project.isEmpty() && !split) {
+            auto *scratch = new QPushButton("New scratch…");
+            scratch->setObjectName("newScratch");
+            scratch->setAutoDefault(false);
+            pathLine->addWidget(scratch);
+            activation.bind(scratch, [this, chosen, scratch] {
+                invalidate();
+                auto *layer = new ScratchFolder(this, owner, [this, chosen](const QString &folder, const QString &operation) {
+                    chosen->setChecked(true);
+                    path->setText(folder);
+                    scratchOperation = operation;
+                    invalidate();
+                    review->setFocus();
+                });
+                connect(layer, &QDialog::rejected, this, [this, scratch] {
+                    if (QApplication::activeModalWidget() == this) scratch->setFocus();
+                });
+            });
+        }
         if (!project.isEmpty()) {
             sources->hide();
             sources->setEnabled(false);
@@ -126,7 +146,10 @@ public:
                 path->setEnabled(chosen->isChecked());
                 invalidate();
             });
-        connect(path, &QLineEdit::textChanged, this, &NewFolder::invalidate);
+        connect(path, &QLineEdit::textChanged, this, [this] {
+            scratchOperation.clear();
+            invalidate();
+        });
         connect(path, &QLineEdit::returnPressed, review, &QPushButton::click);
         connect(browse, &QPushButton::clicked, this, [this] { browseStartingFolder(this, path); });
         connect(review, &QPushButton::clicked, this, &NewFolder::inspect);
@@ -202,6 +225,7 @@ private:
         details->setPlainText(foreground->isChecked()
             ? "Review the separate foreground group leader’s local folder. Other pipeline members may use different folders."
             : inherit->isChecked() ? "Review the original process’s folder. If a separate foreground tool is visible, compare both folders."
+            : !scratchOperation.isEmpty() ? "Scratch folder created. Review its identity and shell before opening. Cancelling keeps the folder."
             : "Review the resolved directory before starting a new shell.");
     }
 
@@ -214,6 +238,7 @@ private:
             preferred->isChecked() ? QStringList{"--preferred", preference} : (inherit->isChecked() || foreground->isChecked())
             ? QStringList{foreground->isChecked() ? "--foreground" : "--from", "task:" + origin.task,
                           "--target", QString::fromUtf8(QJsonDocument(origin.target).toJson(QJsonDocument::Compact))}
+            : !scratchOperation.isEmpty() ? QStringList{"--scratch", scratchOperation, path->text()}
             : QStringList{"--cwd", path->text()};
         const auto request = limits->options() + placement + source;
         const auto args = QStringList{"directory-review", space} + request +
@@ -235,6 +260,10 @@ private:
             const bool tool = foreground->isChecked();
             const bool current = inherit->isChecked() || tool;
             const auto job = leader["foreground"].toObject();
+            if (!current && !preferred->isChecked() && !scratchOperation.isEmpty() && data["cwd"] != path->text()) {
+                details->setPlainText("Cannot verify the original scratch folder. Check the receipt and path. Nothing started.");
+                return;
+            }
             if (tool && (job["pid"].toInteger() <= 0 || job["pid"] == leader["pid"] || job["startedTicks"].toString().isEmpty())) {
                 details->setPlainText("Cannot verify a separate foreground tool’s local folder on this pane. Review again or choose another source. Nothing started.");
                 return;
@@ -288,7 +317,7 @@ private:
     QRadioButton *inherit = new QRadioButton("Original &process in this pane");
     QRadioButton *foreground = new QRadioButton("&Foreground tool (separate group leader)");
     QRadioButton *preferred = new QRadioButton;
-    QString preference, saved;
+    QString preference, saved, scratchOperation;
     QLineEdit *path = new QLineEdit;
     ManagedBudgetEditor *limits;
     QPlainTextEdit *details = new QPlainTextEdit;
