@@ -486,6 +486,8 @@ The `until` field identifies `exit` (leader), `drain` (leader and output), `pane
 
 For a close wait, `closure` tells you what actually happened: `removed` for a single pane removal, `ended` for End of the tab containing it. `operation` identifies that action. Both are `null` if the condition wasn’t observed. A later End or retirement of the former tab doesn’t change a pane’s removal result. **Activity → Wait…** shows the same distinction.
 
+When the host supports `operation.receipt`, an observed closure includes a `receipt` request. **Copy receipt request** copies it for `gentrix observe`, pinned to the original keeper and operation. This reads the published result without trying to finish a pending operation. The wait itself does not read the journal. Changing the condition or starting a new check clears the previous lookup.
+
 In **Activity**, select a task and choose **Wait…**. In the separate read-only window choose leader exit, exit and drained output, pane removal or original tab End. **Check now** reads once. Set a time limit in seconds for **Start wait**. The pane follows moves; original tab End does not. **Cancel wait** and closing the window leave the job alone. **Copy command** copies the same pinned observation for a terminal without running it.
 
 If Activity shows **Owner unavailable**, **Wait…** still offers pane removal and original tab End. The keeper records these changes independently of the terminal. Neither one confirms an exit or drained output. If the terminal disappears during a wait, use **Recovery details…** to check the last observations without changing the wait or repeating it.

@@ -358,11 +358,15 @@ pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Res
     let (closure, end) = closed.unzip();
     if report {
         let until = if pane.is_some() { "pane" } else { "tab" };
-        println!(
-            "{}",
-            serde_json::json!({"until":until,"observed":end.is_some(),"target":target,
-                "instance":client.instance(),"tab":tab,"operation":end,"closure":closure})
-        );
+        let instance = client.instance();
+        let mut result = serde_json::json!({"until":until,"observed":end.is_some(),"target":target,
+            "instance":instance,"tab":tab,"operation":end,"closure":closure});
+        if let Some(op) = end
+            && client.supports("operation.receipt")
+        {
+            result["receipt"] = serde_json::json!(describe::observe::receipt(instance, op));
+        }
+        println!("{result}");
     } else if let Some(pane) = pane {
         println!(
             "{}",

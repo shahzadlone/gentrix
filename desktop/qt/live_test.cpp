@@ -25248,6 +25248,8 @@ private slots:
         auto *result = wait->findChild<QLabel *>("waitResult");
         auto *copy = wait->findChild<QPushButton *>("waitCopy");
         auto *json = wait->findChild<QPushButton *>("waitRequest");
+        auto *receipt = wait->findChild<QPushButton *>("waitReceipt");
+        QVERIFY(receipt && receipt->isHidden());
         auto *address = wait->findChild<QPlainTextEdit *>("waitAddress");
         QVERIFY(condition && limit && start && cancel && result && copy && json && address);
         const auto saveRead = [json, condition, limit](const QString &name) {
@@ -25303,6 +25305,7 @@ private slots:
             QTRY_VERIFY(result->text().contains("Original tab retired"));
             QCOMPARE(condition->currentData().toString(), "tab");
             QVERIFY(result->text().contains("not End") && !cancel->isEnabled());
+            QVERIFY(receipt->isHidden());
             limit->setValue(0);
             start->click();
             QTRY_VERIFY(result->text().contains("Original tab retired"));
@@ -25444,18 +25447,32 @@ private slots:
         fflush(stdout);
         QTRY_VERIFY_WITH_TIMEOUT(result->text().startsWith("Tab ended with this pane."), 3000);
         QVERIFY(result->text().contains(panes[3]) && result->text().contains(QString(32, '1')));
+        QVERIFY(receipt->isVisible());
         if (!capture.isEmpty()) QVERIFY(wait->grab().save(capture + ".wait-pane-end.png", "PNG"));
+        QApplication::clipboard()->setText("unchanged");
+        QTest::mousePress(receipt, Qt::LeftButton);
         condition->setCurrentIndex(3);
+        QVERIFY(receipt->isHidden());
         limit->setValue(0);
         start->click();
         QTRY_VERIFY(result->text().contains("Original tab ended") && result->text().contains(QString(32, '1')));
+        QVERIFY(receipt->isVisible());
+        QTest::mouseRelease(receipt, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+        QTest::keyClick(receipt, Qt::Key_Space);
+        QFile receiptFile("end-receipt");
+        QVERIFY(receiptFile.open(QFile::WriteOnly));
+        receiptFile.write(QApplication::clipboard()->text().toUtf8());
+        receiptFile.close();
         saveRead("read-tab");
         if (!capture.isEmpty()) QVERIFY(wait->grab().save(capture + ".wait-end.png", "PNG"));
         puts("wait-restart");
         fflush(stdout);
         QTRY_VERIFY(QFile::exists("next-keeper"));
         start->click();
+        QVERIFY(receipt->isHidden());
         QTRY_VERIFY(result->text().contains("Keeper changed"));
+        QVERIFY(receipt->isHidden());
         wait->close();
         QTRY_VERIFY(!wait && !client());
     }
@@ -27179,8 +27196,27 @@ private slots:
             else QCOMPARE(scope["tab"].toObject()["instance"], target["instance"]);
             begin->click();
             QTRY_VERIFY2(result->text().contains(tab), qPrintable(result->text()));
-            if (pane && !removed.isEmpty()) QVERIFY(result->text().startsWith("Pane removed.") && result->text().contains("Operation " + removed));
-            else QVERIFY(result->text().contains("Not observed") && !result->text().contains("Operation"));
+            auto *receipt = wait->findChild<QPushButton *>("waitReceipt");
+            if (pane && !removed.isEmpty()) {
+                QVERIFY(result->text().startsWith("Pane removed.") && result->text().contains("Operation " + removed));
+                QVERIFY(receipt->isVisible());
+                const auto previous = QApplication::clipboard()->text();
+                QTest::mousePress(receipt, Qt::LeftButton);
+                QDialog cover(wait);
+                cover.open();
+                cover.reject();
+                QTest::mouseRelease(receipt, Qt::LeftButton);
+                QCOMPARE(QApplication::clipboard()->text(), previous);
+                wait->activateWindow();
+                QVERIFY(QTest::qWaitForWindowActive(wait));
+                receipt->click();
+                QFile file("removal-receipt");
+                QVERIFY(file.open(QFile::WriteOnly));
+                file.write(QApplication::clipboard()->text().toUtf8());
+            } else {
+                QVERIFY(result->text().contains("Not observed") && !result->text().contains("Operation"));
+                QVERIFY(receipt->isHidden());
+            }
             QVERIFY(!result->text().contains("Leader exited"));
             const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
             if (pane && !removed.isEmpty() && !capture.isEmpty()) QVERIFY(wait->grab().save(capture + ".wait-removed.png", "PNG"));

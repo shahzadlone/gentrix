@@ -969,6 +969,9 @@ x = bytearray(40 * 1024 * 1024)
         env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(os.environ['GENTRIX_QT_CAPTURE']).resolve()))
         sp.run([BIN / 'gentrix-qt-test', '--removed-owner', json.dumps(address), live, OP],
                cwd=self.root, env=env, timeout=20, check=True)
+        lookup = (self.root / 'removal-receipt').read_bytes()
+        self.assertEqual(json.loads(self.cli('observe', data=lookup)),
+                         dict(instance=final['target']['instance'], operation=OP, state='published', outcome=receipt))
         survivor, = json.loads(self.cli('list'))['partial_inventory']['live']
         self.assertEqual((survivor['target'], survivor['grants']), (before['target'], before['grants']))
         self.assertEqual(json.loads(self.cli('address', done)), address)

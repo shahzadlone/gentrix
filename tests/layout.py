@@ -1959,8 +1959,10 @@ while True: signal.pause()
         session, proc, _ = self.review(self.tabs()[1], done, command='close-pane', options=['--operation', OP])
         os.write(session, f'close {done}\n'.encode())
         self.assertEqual(proc.wait(timeout=4), 0)
+        owner = address['target']['instance']
+        query = dict(version=1, capability='operation.receipt', scope=dict(operation=dict(instance=owner, id=OP)))
         observed = dict(until='pane', observed=True, target=address['target'], tab=dest['id'],
-                        instance=address['target']['instance'], operation=OP, closure='removed')
+                        instance=owner, operation=OP, closure='removed', receipt=query)
         self.assertEqual(json.loads(wait.communicate(timeout=5)[0]), observed)
         pin = ['--target', json.dumps(address['target'])]
         self.assertEqual(json.loads(self.cli('wait-close', '--observe', '--pane', key, '0', *pin)), observed)
@@ -2156,9 +2158,12 @@ while True: signal.pause()
         closed, _ = watcher.communicate(timeout=5)
         self.assertEqual(watcher.returncode, 0)
         self.assertEqual(json.loads(closed), dict(tab=tab['id'], end=self.tabs()[0]['end']))
-        self.assertEqual(json.loads(self.cli('wait-close', '--observe', tab['id'], '0')),
-                         dict(until='tab', observed=True, tab=tab['id'], instance=tab['root']['instance'],
-                              target=None, operation=json.loads(closed)['end'], closure='ended'))
+        observed = json.loads(self.cli('wait-close', '--observe', tab['id'], '0'))
+        self.assertEqual(json.loads(self.cli('observe', data=json.dumps(observed.pop('receipt')).encode())),
+                         dict(instance=tab['root']['instance'], operation=json.loads(closed)['end'],
+                              state='published', outcome=json.loads(out)))
+        self.assertEqual(observed, dict(until='tab', observed=True, tab=tab['id'], instance=tab['root']['instance'],
+                                        target=None, operation=json.loads(closed)['end'], closure='ended'))
         scan = json.loads(self.cli('search-output', '--state', 'ended', data=b'final'))
         self.assertEqual(scan['scanned'], 2)
         ended, = scan['results']

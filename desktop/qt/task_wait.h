@@ -3,6 +3,7 @@
 #include "announce.h"
 #include "fetch.h"
 #include "list_activation.h"
+#include "method_scope.h"
 #include "recovery.h"
 
 #include <QCheckBox>
@@ -102,8 +103,18 @@ public:
         reading->addWidget(result, 1);
         recovery->setObjectName("waitRecovery");
         recovery->setAutoDefault(false);
-        reading->addWidget(recovery);
+        auto *checks = new QVBoxLayout;
+        checks->addWidget(recovery);
         activation.bind(recovery, [this] { inspectOwnerLoss(this, ticket); });
+        receipt->setObjectName("waitReceipt");
+        receipt->setAutoDefault(false);
+        receipt->setToolTip("Copy a JSON request for gentrix observe. Read only the closing operation’s journal entry, without reconciliation.");
+        checks->addWidget(receipt);
+        activation.bind(receipt, [this] {
+            QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(receiptRead).toJson(QJsonDocument::Compact)));
+            announce(result, "Receipt request copied for gentrix observe. Not run.");
+        });
+        reading->addLayout(checks);
         box->addLayout(reading);
         auto *bar = new QHBoxLayout;
         copy->setObjectName("waitCopy");
@@ -165,9 +176,16 @@ private:
         return value == "screen" || value == "recent";
     }
 
+    void clearReceipt()
+    {
+        receipt->hide();
+        receiptRead = {};
+    }
+
     void preview()
     {
         activation.cancel();
+        clearReceipt();
         recovery->setVisible(interrupted);
         start->setText(seconds->value() ? "Start wait" : "Check now");
         const auto until = condition->currentData().toString();
@@ -236,6 +254,7 @@ private:
 
     void begin(bool marking = false)
     {
+        clearReceipt();
         if (marking) {
             cursor.clear();
             preview();
@@ -260,7 +279,9 @@ private:
                 cursor = data["resume"].toString();
                 finish(data["eof"].toBool() ? "Marked after output closed. No more bytes expected." : "Output marked. No text read.");
             } else {
-                finish(observation(data), data["refused"] == "offline");
+                QJsonObject read;
+                const auto message = observation(data, read);
+                finish(message, data["refused"] == "offline", read);
             }
         }, textWait() ? literal->text().toUtf8() : QByteArray(), FetchLifetime::Subscription);
     }
@@ -271,7 +292,7 @@ private:
         finish(message);
     }
 
-    void finish(const QString &message, bool offline = false)
+    void finish(const QString &message, bool offline = false, const QJsonObject &read = {})
     {
         guard.stop();
         activation.cancel();
@@ -282,6 +303,10 @@ private:
         preview();
         recovery->setEnabled(true);
         if (offline) recovery->show();
+        if (!read.isEmpty()) {
+            receiptRead = read;
+            receipt->show();
+        }
         // Do not turn a held cancellation into another wait on release.
         if (stop->hasFocus()) condition->setFocus();
         stop->setEnabled(false);
@@ -301,7 +326,7 @@ private:
             ticket.target["occupant"].toString(), ticket.target["run"].toString(), ticket.target["attempt"].toString(), parsed}.join(':');
     }
 
-    QString observation(const QJsonObject &data) const
+    QString observation(const QJsonObject &data, QJsonObject &read) const
     {
         if (data["refused"] == "stale") return "Keeper changed or the original target no longer matches. Reopen Activity to choose a new target.";
         if (data["refused"] == "offline") return "Terminal unavailable. No completion inferred. Recovery details checks for last observations.";
@@ -356,6 +381,8 @@ private:
             const auto where = "\nTab " + tab;
             if (!observed) return data["operation"].isNull() && closure.isNull() ? pending + where : unknown;
             if (!destinationId(op) || (closure != "ended" && !(until == "pane" && closure == "removed"))) return unknown;
+            const auto request = data["receipt"].toObject();
+            if (exactReceipt(request, owner, op)) read = request;
             const QString action = until == "tab" ? "Original tab ended." :
                                    closure == "removed" ? "Pane removed." : "Tab ended with this pane.";
             return action + where + "\nOperation " + op;
@@ -372,6 +399,8 @@ private:
     const Ticket ticket;
     const bool interrupted;
     QPushButton *recovery = new QPushButton("Recovery details…");
+    QPushButton *receipt = new QPushButton("Copy receipt request");
+    QJsonObject receiptRead;
     const QJsonObject owner = ticket.target["instance"].toObject();
     QComboBox *condition = new QComboBox;
     QSpinBox *seconds = new QSpinBox;
