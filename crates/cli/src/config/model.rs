@@ -162,7 +162,9 @@ const BAY: Fields = &[
     ("mode", Choice(&["inherit", "original", "copy"])),
     ("suggestions", Flag(true)),
 ];
-pub(super) const STATUS_ITEMS: &[&str] = &["tabs", "panes", "parked", "view", "position", "clock"];
+pub(super) const STATUS_ITEMS: &[&str] = &[
+    "tabs", "panes", "parked", "reviews", "view", "position", "clock",
+];
 const NAVIGATION: Fields = &[
     ("tabs", Choice(&["mini_maps", "detailed_maps"])),
     (

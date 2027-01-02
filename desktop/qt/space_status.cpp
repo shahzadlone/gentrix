@@ -57,13 +57,10 @@ void SpaceStatus::setOrder(const QJsonArray &values)
         show();
 }
 
-void SpaceStatus::setCounts(int openTabs, int openPanes, int parkedTabs)
+void SpaceStatus::setCounts(std::optional<Counts> next)
 {
-    if (tabs == openTabs && panes == openPanes && parked == parkedTabs)
-        return;
-    tabs = openTabs;
-    panes = openPanes;
-    parked = parkedTabs;
+    if (counts == next) return;
+    counts = next;
     if (isVisible())
         refresh();
 }
@@ -88,7 +85,8 @@ QSize SpaceStatus::sizeHint() const
         if (!sample.isEmpty())
             sample += separator;
         sample += key == "tabs" ? "88 tabs" : key == "panes" ? "88 panes" :
-                  key == "parked" ? "88 parked" : key == "view" ? "All minimized" :
+                  key == "parked" ? "88 parked" : key == "reviews" ? "88/88 due" :
+                  key == "view" ? "All minimized" :
                   key == "position" ? "Pane 88/88" : "88:88";
     }
     return minimumSizeHint().expandedTo(text->fontMetrics().size(Qt::TextSingleLine, sample));
@@ -125,13 +123,31 @@ void SpaceStatus::refresh()
     for (const auto &value : order) {
         const auto key = value.toString();
         if (key == "tabs") {
-            items.append({key, QString::number(tabs) + (tabs == 1 ? " tab" : " tabs"),
-                          QString("Open tabs: %1").arg(tabs)});
+            if (counts)
+                items.append({key, QString::number(counts->tabs) + (counts->tabs == 1 ? " tab" : " tabs"),
+                              QString("Open tabs: %1").arg(counts->tabs)});
+            else items.append({key, "Tabs unknown", "Open tab count unavailable"});
         } else if (key == "panes") {
-            items.append({key, QString::number(panes) + (panes == 1 ? " pane" : " panes"),
-                          QString("Open panes: %1").arg(panes)});
+            if (counts)
+                items.append({key, QString::number(counts->panes) + (counts->panes == 1 ? " pane" : " panes"),
+                              QString("Open panes: %1").arg(counts->panes)});
+            else items.append({key, "Panes unknown", "Open pane count unavailable"});
         } else if (key == "parked") {
-            items.append({key, QString::number(parked) + " parked", QString("Parked tabs: %1").arg(parked)});
+            if (counts)
+                items.append({key, QString::number(counts->parked) + " parked", QString("Parked tabs: %1").arg(counts->parked)});
+            else items.append({key, "Holds unknown", "Parked tab count unavailable"});
+        } else if (key == "reviews") {
+            if (!counts)
+                items.append({key, "Check holds", "Park reviews unavailable. Refresh the desk."});
+            else if (!counts->parked)
+                items.append({key, "No holds", "Park reviews: no parked tabs in this space"});
+            else if (!counts->timed)
+                items.append({key, "No deadline", "Park reviews: no deadlines in this space"});
+            else if (!counts->due)
+                items.append({key, "Check time", "Park reviews: deadline clock unavailable"});
+            else
+                items.append({key, QString("%1/%2 due").arg(*counts->due).arg(counts->timed),
+                              QString("Park reviews: %1 of %2 timed holds due in this space").arg(*counts->due).arg(counts->timed)});
         } else if (key == "view") {
             items.append({key, view.mode, "View in this window: " + view.mode});
         } else if (key == "position") {

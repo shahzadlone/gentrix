@@ -1,5 +1,4 @@
 #include "agent_rail.h"
-#include "boot_clock.h"
 #include "card_report.h"
 #include "palette.h"
 #include "fetch.h"
@@ -1670,14 +1669,11 @@ private:
         const auto pending = data["snoozed"].toObject();
         for (const auto &value : pending)
             times.append(value.toString().toULongLong());
-        std::sort(times.begin(), times.end());
-        clock.watch(times, [this, data, times, pending, armed](std::optional<int> elapsed) {
-            const bool known = elapsed && data["snoozed"].isObject() && !data["revision"].toString().isEmpty();
-            const auto through = known && *elapsed > 0 ? times.at(*elapsed - 1) : 0;
-            // The wall clock is a display estimate only. Suspend-aware
-            // deadlines and expiry continue to come from ShelfClock.
-            const auto now = known && *elapsed < times.size() ? bootMillis() : std::nullopt;
-            const auto local = now ? QDateTime::currentDateTime() : QDateTime{};
+        clock.watch(std::move(times), [this, data, pending, armed](std::optional<ShelfClock::Reading> reading) {
+            const bool known = reading && data["snoozed"].isObject() && !data["revision"].toString().isEmpty();
+            // Wall time is only a display estimate. Use one boot-time sample
+            // for both the snooze state and the remaining interval.
+            const auto local = known && reading->due < pending.size() ? QDateTime::currentDateTime() : QDateTime{};
             revision = known ? data["revision"].toString() : QString();
             asleep.clear();
             int unverified = 0;
@@ -1689,11 +1685,9 @@ private:
                 }
                 const auto doc = row->data(0, Qt::UserRole).toJsonObject()["item"].toObject()["documentId"].toString();
                 const auto until = pending[doc].toString().toULongLong();
-                if (known && until > through) {
+                if (known && until > reading->now) {
                     asleep.insert(doc);
-                    QString label = "Snoozed";
-                    if (now && until > *now)
-                        label += " · ~" + local.addMSecs(until - *now).toString("MMM d HH:mm");
+                    const auto label = "Snoozed · ~" + local.addMSecs(until - reading->now).toString("MMM d HH:mm");
                     row->setText(4, label);
                 } else {
                     row->setText(4, known ? "Active" : "Unknown");

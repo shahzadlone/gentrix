@@ -715,7 +715,7 @@ void ShelfClock::stop()
     }
 }
 
-void ShelfClock::watch(QList<quint64> times, std::function<void(std::optional<int>)> changed)
+void ShelfClock::watch(QList<quint64> times, Report changed)
 {
     deadlines = std::move(times);
     std::sort(deadlines.begin(), deadlines.end());
@@ -754,7 +754,7 @@ void ShelfClock::update()
             return;
         }
     }
-    report(int(next - deadlines.cbegin()));
+    report(Reading{int(next - deadlines.cbegin()), *now});
 }
 
 void showShelf(QWidget *parent, const QJsonObject &layout, const QString &space, ShelfAccess access, const Ticket &target,

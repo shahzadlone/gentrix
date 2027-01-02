@@ -3643,9 +3643,21 @@ private:
         run({"tabs"}, {}, 0, {}, true);
     }
 
+    void invalidateCounts()
+    {
+        countsCurrent = false;
+        shelfClock.stop();
+        spaceStatus->setCounts(std::nullopt);
+        parked->setText("Parked · Check holds");
+        parked->setAccessibleName(parked->text());
+        parked->setToolTip("Refresh to check parked tabs and deadlines.");
+        actions->shelf(parked, hasHolds);
+    }
+
     void pauseUpdates()
     {
         layoutOffline = true;
+        invalidateCounts();
         followInspector();
         notice->setText("Live layout updates paused. Refresh to reconnect. No jobs were restarted.");
         notice->show();
@@ -3658,8 +3670,12 @@ private:
                 pauseUpdates();
             else if (armed != revision)
                 watch(); // An explicit refresh already advanced; compare the new cut.
-            else
+            else {
+                // A dialog can defer reconciliation indefinitely. Don't keep
+                // advancing deadlines from a known superseded layout behind it.
+                if (interacting(true) || busy) invalidateCounts();
                 refresh.start(20);
+            }
         });
     }
     void historyHelp()
@@ -4928,6 +4944,7 @@ private:
             if (code || status != QProcess::NormalExit) {
                 if (args.first() == "tabs" && QJsonDocument::fromJson(out).object()["refused"] == "stale")
                     layoutOffline = true;
+                if (layoutOffline || automatic) invalidateCounts();
                 if (!launch.result.isEmpty())
                     return error(launch.independent ? unconfirmedLayout : launchWarning);
                 if (transfer)
@@ -4961,6 +4978,7 @@ private:
             const auto next = layout["revision"].toString().toULongLong(&ok);
             if (!ok || peer.isEmpty() || (ready && (peer != keeper || next < revision))) {
                 layoutOffline = true;
+                invalidateCounts();
                 error("Local keeper changed or layout is stale. Reopen this window to inspect the new desk.");
                 return;
             }
@@ -4976,6 +4994,7 @@ private:
                 if (receipt.operation.isEmpty()) motion->settle();
             }
             layoutOffline = false;
+            countsCurrent = true;
             keeper = peer;
             revision = next;
             // Recovery is independent of the file watcher. A newer profile
@@ -5239,7 +5258,7 @@ private:
         }
         const bool cold = population > warmPanes;
         const bool initialInput = first && !passiveStartup && !data.contains("directory") && focus.isEmpty();
-        QList<quint64> deadlines;
+        QList<quint64> deadlines, localDeadlines;
         QSet<QString> activeIds, retainedIds;
         QHash<QString, QJsonObject> bindings;
         for (const auto &v : layout["tasks"].toArray()) {
@@ -5255,8 +5274,11 @@ private:
             if (tab["hold"].isObject()) {
                 ++held;
                 const auto deadline = tab["hold"].toObject()["deadlineMs"];
-                if (deadline.isString())
-                    deadlines.append(deadline.toString().toULongLong());
+                if (deadline.isString()) {
+                    const auto time = deadline.toString().toULongLong();
+                    deadlines.append(time);
+                    if (here) localDeadlines.append(time);
+                }
                 if (here)
                     ++localHolds;
                 retainedIds.insert(id);
@@ -5433,20 +5455,26 @@ private:
         updateRail();
         hasHolds = held > 0;
         parkedHere = localHolds;
-        shelfClock.watch(std::move(deadlines), [this, held, localHolds](std::optional<int> due) {
-            QString text = localHolds ? QString("Parked · %1").arg(localHolds) : QString("All parked · %1").arg(held);
-            if (!due)
-                text += " · Check time";
-            else if (*due)
-                text = QString("All parked · %1 · %2 due").arg(held).arg(*due);
-            parked->setText(text);
-            parked->setAccessibleName(text);
-            parked->setToolTip("Review holds across local spaces. A deadline never ends a program.");
-            actions->shelf(parked, hasHolds);
-        });
+        if (countsCurrent) {
+            std::sort(localDeadlines.begin(), localDeadlines.end());
+            shelfClock.watch(std::move(deadlines), [this, held, localHolds, localPanes, times = std::move(localDeadlines)]
+                             (std::optional<ShelfClock::Reading> reading) {
+                QString text = localHolds ? QString("Parked · %1").arg(localHolds) : QString("All parked · %1").arg(held);
+                if (!reading)
+                    text += " · Check time";
+                else if (reading->due)
+                    text = QString("All parked · %1 · %2 due").arg(held).arg(reading->due);
+                parked->setText(text);
+                parked->setAccessibleName(text);
+                parked->setToolTip("Review holds across local spaces. A deadline never ends a program.");
+                actions->shelf(parked, hasHolds);
+                std::optional<int> due;
+                if (reading) due = int(std::upper_bound(times.cbegin(), times.cend(), reading->now) - times.cbegin());
+                spaceStatus->setCounts(SpaceStatus::Counts{int(byId.size()), localPanes, localHolds, int(times.size()), due});
+            });
+        }
         const auto fault = data["storageFault"].toString();
         storageBlocked = !fault.isEmpty();
-        spaceStatus->setCounts(byId.size(), localPanes, localHolds);
         updateViewStatus();
         const auto count = data["temporaryCount"];
         temporary->setVisible(count.toInt() > 0 || (storageBlocked && !readOnly && count.isDouble()));
@@ -5610,7 +5638,7 @@ private:
     quint64 revision = 0;
     LayoutWatch watcher;
     QTimer refresh;
-    bool detailed = false, hasHolds = false;
+    bool detailed = false, hasHolds = false, countsCurrent = false;
     int parkedHere = 0;
 };
 } // namespace

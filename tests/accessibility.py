@@ -285,6 +285,9 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         self.assertEqual(json.loads(self.cli('map', 'list'))['bindings'], {})
 
     def test_park_retires_the_tab_and_preserves_the_review_selection(self):
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        path.write_text('schema=1\nnavigation.status_order=["reviews"]\n')
         source = self.cli('open', '--', '/bin/cat')
         tab = json.loads(self.cli('address', source))['tab']
         before = self.status(source)
@@ -1575,6 +1578,7 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
     wait_for(lambda: not current().showing, 'hidden parked terminal')
     return_to_desk()
     parked = find('Parked · 1')
+    indicator = find('Park reviews: 0 of 1 timed holds due in this space')
     receipts = ['Parked tab ' + tab[:8], 'Recovered tab ' + tab[:8]]
     expect(receipts[:1])
     assert button not in scan(bus)[0] and not current().focused
@@ -1593,6 +1597,7 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
     assert current().focused and current().selection() == [0, 2]
     assert find(label) != button and button not in scan(bus)[0]
     assert 'Output held' in mode()
+    assert find('Park reviews: no parked tabs in this space') == indicator
     expect(receipts)
     capture_desktop(screen, '.recovered.png')
     type_keys(screen, ['Escape'])

@@ -194,7 +194,8 @@ public:
         form->addRow("Tab strip &wheel", wheel);
         content->addLayout(form);
 
-        auto *priority = new QLabel("&Optional status · Counts are for this space. View and pane position follow the active tab. Press Space to toggle. "
+        auto *priority = new QLabel("&Optional status · Counts are for this space. Park reviews shows due holds out of those with deadlines. "
+                                    "View and pane position follow the active tab. Press Space to toggle. "
                                     "Lower items move to overflow first. The machine, warnings and pending "
                                     "actions stay visible even when tabs are hidden.");
         priority->setWordWrap(true);
@@ -216,7 +217,7 @@ public:
         controls->addWidget(new QLabel("Narrow preview"));
         preview->setObjectName("tabStatusPreview");
         preview->setFixedWidth(160);
-        preview->setCounts(2, 3, 1);
+        preview->setCounts(SpaceStatus::Counts{2, 3, 1, 1, 1});
         preview->setView({"Zoomed", 2, 2});
         controls->addWidget(preview);
         off->setObjectName("tabStatusOff");
@@ -281,6 +282,7 @@ private:
         add("tabs", "Open tabs");
         add("panes", "Open panes");
         add("parked", "Parked tabs");
+        add("reviews", "Park reviews");
         add("view", "View mode");
         add("position", "Pane position");
         add("clock", "Local clock");

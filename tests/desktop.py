@@ -1640,6 +1640,9 @@ with open('input', 'wb', buffering=0) as log:
             self.assertEqual(self.cli('capture', third), 'first-three')
 
     def reconnect_desk(self, cold):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\nnavigation.status_order=["reviews","tabs","panes","parked"]\n')
         pane = self.cli('open', '--', '/bin/sh', '-i')
         initial = self.status(pane)
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
@@ -2754,7 +2757,7 @@ with open('typed', 'xb', buffering=0) as log:
         self.assertEqual(navigation['tab_labels'], 'position')
         self.assertEqual(navigation['agents'], 'inbox')
         self.assertEqual(navigation['sort'], 'recent')
-        self.assertEqual(navigation['status_order'], ['clock', 'tabs', 'panes', 'parked', 'view', 'position'])
+        self.assertEqual(navigation['status_order'], ['clock', 'tabs', 'panes', 'parked', 'reviews', 'view', 'position'])
         self.assertEqual(self.cli('capture', pane), 'ab')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
@@ -5131,6 +5134,29 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(self.status(background['root']['pane'])['grants']['writer']['generation'], '0')
         self.assertIn('draft 日本', self.cli('capture', active))
         self.assertIn('external-local', self.cli('capture', current['splits'][0]['target']['pane']))
+
+    def test_park_reviews_count_timed_holds_in_the_active_space_only(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\nnavigation.status_order=["reviews","parked"]\n')
+        studio = self.cli('space-new', 'Studio')
+        self.cli('space-new', 'Later')
+        tabs = []
+        for duration in ('unlimited', '600s', None, 'unlimited'):
+            scope = ('--space', studio) if len(tabs) == 3 else ()
+            pane = self.cli('open', *scope, '--', '/bin/cat')
+            tabs.append(json.loads(self.cli('address', pane))['tab'])
+            if duration:
+                self.cli('park', tabs[-1], '1', duration)
+        before = json.loads(self.cli('list'))
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--park-reviews', tabs[2]], cwd=self.root, env=env, timeout=20, check=True)
+        self.assertEqual(json.loads(self.cli('list')), before)
+        review = json.loads(self.cli('parked'))
+        self.assertEqual(review['needsReview'], [tabs[2]])
+        self.assertEqual([row['id'] for row in review['layout']['tabs']], tabs)
 
     def test_park_deadline_is_review_only_even_in_observer_and_blocked_storage(self):
         local = self.cli('open', '--', '/bin/cat')

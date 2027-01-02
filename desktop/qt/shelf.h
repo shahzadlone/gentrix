@@ -14,13 +14,18 @@ class QWidget;
 class ShelfClock final : public QObject {
 public:
     ~ShelfClock() override;
-    void watch(QList<quint64> deadlines, std::function<void(std::optional<int>)> report);
+    struct Reading {
+        int due;
+        quint64 now;
+    };
+    using Report = std::function<void(std::optional<Reading>)>;
+    void watch(QList<quint64> deadlines, Report report);
+    void stop();
 
 private:
     void update();
-    void stop();
     QList<quint64> deadlines;
-    std::function<void(std::optional<int>)> report;
+    Report report;
     QSocketNotifier *alarm = nullptr;
 };
 

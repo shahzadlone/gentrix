@@ -5473,6 +5473,7 @@ private slots:
         QCOMPARE(order->item(0)->data(Qt::UserRole).toString(), QString("clock"));
         auto *preview = dialog->findChild<QWidget *>("tabStatusPreview");
         QTRY_VERIFY(preview->isVisible() && preview->findChild<QToolButton *>("spaceStatusMore")->isVisible());
+        QVERIFY(preview->findChild<QToolButton *>("spaceStatusMore")->accessibleDescription().contains("Park reviews: 1 of 1"));
         QTRY_VERIFY(stage->isEnabled());
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".tab-editor.png", "PNG"));
@@ -6623,9 +6624,15 @@ private slots:
         QTRY_VERIFY(other->hasFocus() && hasBlockCaret(other));
         QFile notify;
         QVERIFY(notify.open(stdout, QIODevice::WriteOnly));
+        auto *status = desk->findChild<QLabel *>("spaceStatusText");
+        QTRY_VERIFY(status->text().startsWith("No holds"));
         notify.write("draft-ready\n");
         notify.flush();
         QTRY_VERIFY(button->isVisible() && retry->isVisible());
+        QTRY_VERIFY(status->text().startsWith("Check holds"));
+        const auto detail = status->accessibleName() + desk->findChild<QToolButton *>("spaceStatusMore")->accessibleDescription();
+        QVERIFY(detail.contains("Open tab count unavailable") && detail.contains("Open pane count unavailable") &&
+                detail.contains("Parked tab count unavailable"));
         QCOMPARE(button->text(), "Reconnect view");
         QCOMPARE(retry->text(), "Reconnect view");
         auto *heldHint = pane->findChild<QLabel *>("hint"), *liveHint = reader->findChild<QLabel *>("hint");
@@ -6673,6 +6680,7 @@ private slots:
         QCOMPARE(pane->findChild<QPlainTextEdit *>(), terminal);
         QCOMPARE(query->text(), "inter");
         QCOMPARE(terminal->textCursor().selectedText(), "inter");
+        QTRY_VERIFY(status->text().startsWith(cold ? "Check holds" : "No holds"));
         if (cold) {
             bool stale = false;
             for (auto *label : desk->findChildren<QLabel *>())
@@ -19327,6 +19335,38 @@ private slots:
         QTRY_VERIFY(QFile::exists("after"));
         QTRY_VERIFY(desk->findChild<QWidget *>(child));
         QVERIFY(!right->testAttribute(Qt::WA_InputMethodEnabled));
+    }
+
+    void parkReviews()
+    {
+        auto desk = makeDesk({}, true);
+        desk->resize(1260, 750);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *spaces = desk->findChild<QListWidget *>("spaceList");
+        auto *status = desk->findChild<QLabel *>("spaceStatusText");
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+        QTRY_COMPARE(status->text(), "0/1 due  ·  2 parked");
+        QProcess client;
+        client.start(QCoreApplication::applicationDirPath() + "/gentrix", {"park", panes[1], "1", "2s"});
+        QVERIFY(client.waitForFinished(3000) && !client.exitCode());
+        QTRY_COMPARE(status->text(), "0/2 due  ·  3 parked");
+        QCOMPARE(shelf->text(), "Parked · 3");
+        QTRY_COMPARE(shelf->text(), "All parked · 4 · 1 due");
+        QCOMPARE(status->text(), "1/2 due  ·  3 parked");
+        QVERIFY(status->accessibleName().startsWith("Park reviews: 1 of 2 timed holds due in this space"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".park-reviews.png", "PNG"));
+        auto visit = [spaces](int index) {
+            QTest::mouseClick(spaces->viewport(), Qt::LeftButton, {}, spaces->visualItemRect(spaces->item(index)).center());
+        };
+        visit(1);
+        QTRY_COMPARE(status->text(), "No deadline  ·  1 parked");
+        QCOMPARE(shelf->text(), "All parked · 4 · 1 due");
+        visit(2);
+        QTRY_COMPARE(status->text(), "No holds  ·  0 parked");
+        visit(0);
+        QTRY_COMPARE(status->text(), "1/2 due  ·  3 parked");
     }
 
     void reviewThreshold()
@@ -40757,6 +40797,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "logicalSelection"});
     if (test.panes.size() == 2 && test.panes.first() == "--find")
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalFind"});
+    if (test.panes.size() == 2 && test.panes.first() == "--park-reviews")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "parkReviews"});
     if (test.panes.size() == 3 && test.panes.first() == "--due")
         return QTest::qExec(&test, QStringList{app.applicationName(), "reviewThreshold"});
     if (test.panes.size() == 3 && test.panes.first() == "--hold-receipt")

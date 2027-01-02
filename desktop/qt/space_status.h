@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QTimer>
 #include <QWidget>
+#include <optional>
 
 class QLabel;
 class QMenu;
@@ -12,7 +13,12 @@ class SpaceStatus final : public QWidget {
 public:
     explicit SpaceStatus(QWidget *parent = nullptr);
     void setOrder(const QJsonArray &values);
-    void setCounts(int tabs, int panes, int parked);
+    struct Counts {
+        int tabs, panes, parked, timed;
+        std::optional<int> due;
+        bool operator==(const Counts &) const = default;
+    };
+    void setCounts(std::optional<Counts> next);
     struct View {
         QString mode = QStringLiteral("No tab");
         int position = 0, count = 0;
@@ -39,7 +45,8 @@ private:
     View view;
     bool tracking = false;
     QList<Item> items;
-    int tabs = 0, panes = 0, parked = 0, shown = 0;
+    std::optional<Counts> counts;
+    int shown = 0;
     QLabel *text;
     QToolButton *more;
     QMenu *menu;

@@ -1864,7 +1864,7 @@ layout="PrivateLayout"
         formerly = self.stage_import(raw.decode(), 'schema=1\nnavigation.tab_labels="full"', 'navigation')
         self.assertEqual(formerly['source'], raw.decode().replace("'name'", "'full'"))
         self.assertEqual(self.stage_import(raw.decode(), cleared['source'], 'navigation')['source'], cleared['source'])
-        order = ['view', 'parked', 'position', 'panes', 'clock', 'tabs']
+        order = ['reviews', 'view', 'parked', 'position', 'panes', 'clock', 'tabs']
         via_inline = self.config('tab-display', 'status_order=' + ','.join(order), data=b'schema=1\nnavigation={}')
         self.assertEqual(self.config('check', '--strict', '-', data=via_inline['source'].encode())
                          ['intent']['navigation']['status_order'], order)
@@ -1900,7 +1900,8 @@ layout="PrivateLayout"
             (['status_order=clock,,tabs'], 'choice'),
             (['status_order=clock', 'status_order='], 'duplicate'),
             (['status_order=tabs,panes,clock,parked,tabs'], 'duplicate'),
-            (['status_order=tabs,panes,clock,parked,view,position,view'], 'at most'),
+            (['status_order=reviews,reviews'], 'duplicate'),
+            (['status_order=tabs,panes,clock,parked,view,position,reviews,view'], 'at most'),
             (['status_order=approval'], 'invalid entry'),
             (['status_order=tabs,"sensitive-token"'], 'choice'),
             (['tab_edge=left"\npinned=["sensitive-token"]'], 'choice'),
