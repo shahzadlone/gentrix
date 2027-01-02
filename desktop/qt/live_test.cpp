@@ -3140,6 +3140,9 @@ private slots:
         QVERIFY(first->toolTip().contains("Alt+1"));
         QVERIFY(third->accessibleDescription().contains("Alt+3") && third->toolTip().contains("Last"));
         QVERIFY(third->toolTip().contains("Alt+0") && third->toolTip().contains("Ctrl+Space"));
+        QVERIFY(third->accessibleDescription().contains("Ctrl+Space or Ctrl+A → F"));
+        QVERIFY(first->toolTip().contains("Ctrl+Space or Ctrl+A → C"));
+        QVERIFY(!second->toolTip().contains("Ctrl+A"));
         const auto bounds = third->geometry();
         const auto normal = third->grab().toImage();
         QTest::keyPress(a, Qt::Key_Alt);
@@ -3186,9 +3189,18 @@ private slots:
         QCOMPARE(row->itemAt(2)->widget(), second);
         QVERIFY(second->accessibleDescription().contains("Last") && second->toolTip().contains("Alt+3"));
         QVERIFY(!third->toolTip().contains("Last") && !third->toolTip().contains("Alt+3"));
+        QTest::keyClick(second, Qt::Key_M);
+        auto *choices = desk->findChild<QListWidget *>("moreTabsList");
+        QTRY_VERIFY(choices && choices->hasFocus());
+        QVERIFY(choices->item(2)->data(Qt::AccessibleTextRole).toString().contains("Ctrl+Space or Ctrl+A → F"));
+        QVERIFY(!choices->item(1)->text().contains("Ctrl+A"));
+        QTRY_VERIFY(choices->viewport()->width() >= choices->fontMetrics().horizontalAdvance(choices->item(2)->text())
+                    + choices->iconSize().width() + 12);
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".tab-alternates.png", "PNG"));
+        QTest::keyClick(choices, Qt::Key_Escape);
         first->click();
         QTRY_VERIFY(a->hasFocus());
-        QTest::keyClick(a, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(a, Qt::Key_A, Qt::ControlModifier);
         QTest::keyClick(a, Qt::Key_F);
         QTRY_VERIFY(b->hasFocus());
         QTest::keyPress(b, Qt::Key_Alt);
@@ -3198,6 +3210,7 @@ private slots:
         QVERIFY(profile.commit());
         QTRY_VERIFY(second->toolTip().contains("Ctrl+8"));
         QVERIFY(!second->toolTip().contains("Alt+0") && !first->toolTip().contains("Alt+1"));
+        QVERIFY(!second->accessibleDescription().contains("Ctrl+A") && !first->toolTip().contains("Ctrl+A"));
         const auto cleared = second->grab().toImage();
         auto *hint = desk->findChild<QLabel *>("keyboardHelp");
         whileAltHeld(b, Qt::Key_0); // removed; must not become terminal input
@@ -23583,6 +23596,25 @@ private slots:
         auto *editKey = palette->findChild<QPushButton *>("paletteEdit");
         auto *note = palette->findChild<QLabel *>("paletteStatus");
         QVERIFY(splitChoice && editKey && note);
+        for (const auto &binding : {"ctrl+g", "alt+shift+right", "leader y", "Ctrl+Space → Y", "ctrl+a y"}) {
+            field->setText(binding);
+            QCOMPARE(rows->currentItem(), splitChoice);
+            QVERIFY(splitChoice->data(0, Qt::AccessibleDescriptionRole).toString().contains(splitChoice->text(2)));
+            QVERIFY(field->hasFocus());
+        }
+        QCOMPARE(splitChoice->text(2), "Ctrl+A → Y");
+        if (!capture.isEmpty()) QVERIFY(palette->grab().save(capture + ".action-shortcut.png", "PNG"));
+        QTest::keyPress(field, Qt::Key_Return);
+        field->setText("ctrl+a f");
+        QVERIFY(rows->currentItem() && rows->currentItem()->data(0, Qt::AccessibleDescriptionRole).toString().contains(" · refresh · "));
+        QCOMPARE(splitChoice->text(2), "Ctrl+G");
+        field->setText("ctrl+a y");
+        QTest::keyRelease(field, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), palette);
+        QCOMPARE(rows->currentItem(), splitChoice);
+        field->setText("ctrl+q y");
+        QVERIFY(!rows->currentItem() && !openAction->isEnabled());
+        field->clear();
         rows->setCurrentItem(splitChoice);
         QVERIFY(openAction->isEnabled() && editKey->isEnabled());
         auto *scroll = rows->verticalScrollBar();

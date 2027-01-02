@@ -2391,6 +2391,8 @@ os.write(1, b'\x1b]2;done\x07complete')
 "alt+9"="tab.9"
 "alt+0"="tab.last"
 "leader f"="tab.last"
+"ctrl+a"="leader.alternate"
+"leader c"="tab.1"
 ''')
         panes = [self.cli('open', '--', '/bin/cat') for _ in range(3)]
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
@@ -3504,7 +3506,8 @@ with open('typed', 'wb', buffering=0) as record:
     def test_scoped_list_navigation_palette_and_reviewed_profile(self):
         path = self.root / '.config/gentrix/gentrix.toml'
         path.parent.mkdir(parents=True)
-        path.write_bytes(b'schema=1\r\n# retain this draft\r\n[bindings]\r\n"ctrl+g"="split.right"\r\n')
+        path.write_bytes(b'schema=1\r\n# retain this draft\r\n[bindings]\r\n"ctrl+g"="split.right"\r\n'
+                         b'"ctrl+a"="leader.alternate"\r\n"leader y"="split.right"\r\n"leader f"="refresh"\r\n')
         origin = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty
 tty.setraw(0)

@@ -491,7 +491,7 @@ def actions_journey(screen, desk, bus, events, source, locations):
     focus_window(screen, 'Search · Local')
     type_keys(screen, ['Shift_L+period'])
     focus_window(screen, 'Actions and settings')
-    query = focused('Find an action or setting by name')
+    query = focused('Find an action or setting by name or shortcut')
     if locations is None:
         type_keys(screen, [*'show', 'space', *'op', 'Return'])
         focus_window(screen, 'Show operation · Local')
@@ -535,7 +535,12 @@ def actions_journey(screen, desk, bus, events, source, locations):
         type_keys(screen, ['b'])
         wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
         return
-    type_keys(screen, [*'activity'])
+    type_keys(screen, [*'leader', 'space', 'f'])
+    files = focused_cell(screen, bus, events, 'Down', 'Files')
+    assert description(files) == 'Action · files.open · Leader → F', description(files)
+    type_keys(screen, ['Up'])
+    wait_for(lambda: read_node(bus, query).focused, 'return from shortcut match')
+    type_keys(screen, ['Control_L+a', *'activity'])
     action = focused_cell(screen, bus, events, 'Down', 'Activity')
     assert description(action) == 'Action · activity', description(action)
     type_keys(screen, ['Up'])

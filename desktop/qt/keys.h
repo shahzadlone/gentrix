@@ -37,6 +37,7 @@ struct ShortcutTrace {
 };
 ShortcutTrace traceShortcut(const QKeyEvent &event, const QJsonObject &keyboard, int prefix);
 QStringList alternateLeaders(const QJsonObject &keyboard);
+QString shortcutLegend(const QString &chord);
 
 // Positive positions are one-based; -1 is the final visible member.
 using TabBindings = QHash<int, QStringList>;

@@ -53,6 +53,9 @@ public:
                 setCurrentItem(item);
         }
         refreshBindings();
+        // Allow room for direct and leader bindings. Measure once so live
+        // revisions cannot move a chooser while someone is pointing at it.
+        preferredWidth = qBound(400, sizeHintForColumn(0) + 2 * frameWidth() + verticalScrollBar()->sizeHint().width(), 760);
         connect(this, &QListWidget::currentItemChanged, this, &TabList::cancel);
         connect(this, &QListWidget::itemSelectionChanged, this, &TabList::cancel);
         connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &TabList::cancel);
@@ -98,7 +101,7 @@ public:
     {
         auto *desk = parentWidget();
         const auto bounds = QRect(strip->mapTo(desk, QPoint()), strip->size());
-        const int width = qMin(400, desk->width() - 16);
+        const int width = qMin(preferredWidth, desk->width() - 16);
         const int height = qMin(sizeHintForRow(0) * qMin(10, count()) + 4, desk->height() - 16);
         const bool rail = tabs->direction() == QBoxLayout::TopToBottom;
         const int x = !rail ? bounds.left() : bounds.right() + width + 8 < desk->width()
@@ -210,6 +213,7 @@ private:
     }
 
     TabActivation activation;
+    int preferredWidth;
     QString help;
     QWidget *strip;
     QBoxLayout *tabs;

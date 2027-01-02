@@ -237,6 +237,11 @@ KeyTable::KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QStri
     connect(&timer, &QTimer::timeout, this, &KeyTable::reset);
 }
 
+QString shortcutLegend(const QString &chord)
+{
+    return legend(physical(chord));
+}
+
 QStringList alternateLeaders(const QJsonObject &keyboard)
 {
     QStringList result;
@@ -269,7 +274,8 @@ void KeyTable::install(const QJsonObject &keyboard)
     primary = physical(keyboard["leader"].toString());
     const auto prefix = legend(primary);
     auto alternates = alternateLeaders(keyboard);
-    for (auto &name : alternates) name = legend(physical(name));
+    for (auto &name : alternates) name = shortcutLegend(name);
+    TabBindings afterLeader;
     // Profile rules precede unclaimed defaults. Prefer a direct custom
     // shortcut to a custom sequence, and either over a built-in shortcut.
     for (const auto &value : keyboard["rules"].toArray()) {
@@ -293,7 +299,8 @@ void KeyTable::install(const QJsonObject &keyboard)
         if (enabled && command.startsWith("tab.")) {
             const int position = command == "tab.last" ? -1 : command.mid(4).toInt();
             if (position) {
-                positions[position].append(label);
+                if (leaf) afterLeader[position].append(legend(key));
+                else positions[position].append(label);
                 const int mods = key & int(Qt::KeyboardModifierMask);
                 if (!leaf && mods)
                     keycaps[mods][position].append(label);
@@ -308,7 +315,12 @@ void KeyTable::install(const QJsonObject &keyboard)
     }
     guide = "   ·   Release, then choose within " + QString::number(timeout / 1000.0) + " s   ·   Esc cancels";
     alternates.prepend(prefix);
-    terminalGuide = "Leader " + alternates.join(" or ") + guide + '\n' + entries.join('\n');
+    const auto prefixes = alternates.join(" or ");
+    // Group by position so many alternate leaders and many leaves never
+    // produce a cross product in each tab's tooltip and accessible name.
+    for (auto it = afterLeader.cbegin(); it != afterLeader.cend(); ++it)
+        positions[it.key()].append(prefixes + " → " + it.value().join(" or "));
+    terminalGuide = "Leader " + prefixes + guide + '\n' + entries.join('\n');
     hint->setToolTip(terminalGuide);
     legends(positions, {});
 }

@@ -26,6 +26,48 @@ QString words(QString text)
     return text.toLower().replace('.', ' ').replace('_', ' ').simplified();
 }
 
+// Index the physical winners at opening, not a profile draft or displaced
+// defaults. Resolve a prefix and a leaf separately; never simulate input.
+struct Trigger {
+    QString action, label;
+};
+
+class ShortcutLookup {
+public:
+    explicit ShortcutLookup(const QJsonObject &keyboard)
+    {
+        for (const auto &item : keyboard["rules"].toArray()) {
+            const auto rule = item.toObject();
+            if (!rule["available"].toBool()) continue;
+            const auto chord = rule["chord"].toString();
+            const auto action = rule["action"].toString();
+            if (action == "leader.send") continue; // Repeating a leader is not a palette action.
+            const Trigger trigger{action, shortcutLegend(chord)};
+            auto &table = rule["afterLeader"].toBool() ? leaves : direct;
+            table.insert(chord, trigger);
+            const auto label = trigger.label.toLower();
+            if (!label.isEmpty() && label != chord) table.insert(label, trigger);
+        }
+    }
+
+    Trigger find(QString text) const
+    {
+        text = text.replace(QChar(0x2192), ' ').simplified().toLower();
+        const auto at = text.indexOf(' ');
+        if (at < 0) return direct.value(text);
+        const auto leaf = leaves.value(text.mid(at + 1));
+        if (leaf.action.isEmpty()) return {};
+        const auto prefix = text.left(at);
+        if (prefix == "leader") return {leaf.action, "Leader → " + leaf.label};
+        const auto first = direct.value(prefix);
+        if (first.action != "leader" && first.action != "leader.alternate") return {};
+        return {leaf.action, first.label + " → " + leaf.label};
+    }
+
+private:
+    QHash<QString, Trigger> direct, leaves;
+};
+
 class Choice final : public QTreeWidgetItem {
 public:
     Choice(QTreeWidget *rows, DeskCommand command, bool setting, const QStringList &recent)
@@ -40,9 +82,18 @@ public:
             setForeground(0, rows->palette().color(QPalette::Light));
     }
 
-    void match(const QString &query, const QStringList &terms)
+    void match(const QString &query, const QStringList &terms, const Trigger &trigger)
     {
-        if (query.isEmpty() || title == query || id == query)
+        const bool hit = !setting && !trigger.action.isEmpty() && trigger.action == command.id;
+        if (hit || matchedShortcut) {
+            if (hit && !matchedShortcut) preferred = command.shortcut;
+            command.shortcut = hit ? trigger.label : preferred;
+            setText(2, command.shortcut);
+            matchedShortcut = hit;
+        }
+        if (hit)
+            rank = -1;
+        else if (query.isEmpty() || title == query || id == query)
             rank = 0;
         else if (title.startsWith(query) || id.startsWith(query))
             rank = 1;
@@ -67,7 +118,9 @@ public:
         if (column != 0 || role != Qt::AccessibleDescriptionRole)
             return QTreeWidgetItem::data(column, role);
         if (isHidden()) return {};
-        return text(1) + " · " + command.id + (command.available ? "" : " · Unavailable here");
+        auto description = text(1) + " · " + command.id + (command.available ? "" : " · Unavailable here");
+        if (matchedShortcut) description += " · " + text(2);
+        return description;
     }
 
     bool operator<(const QTreeWidgetItem &other) const override
@@ -76,18 +129,19 @@ public:
         return std::tie(rank, recency, order) < std::tie(item.rank, item.recency, item.order);
     }
 
-    const DeskCommand command;
+    DeskCommand command;
     const bool setting;
 private:
-    QString title, id;
+    QString title, id, preferred;
+    bool matchedShortcut = false;
     int rank = 0, recency, order;
 };
 
 class Palette final : public QDialog {
 public:
-    Palette(QDialog *search, const QJsonObject &keys, const QString &context, QList<DeskCommand> commands,
+    Palette(QDialog *search, const QJsonObject &keyboard, const QString &context, QList<DeskCommand> commands,
             QStringList &recent, SettingsRoute settings, ExplainRoute explain)
-        : QDialog(search), recent(recent), settings(std::move(settings)), explain(std::move(explain))
+        : QDialog(search), shortcuts(keyboard), recent(recent), settings(std::move(settings)), explain(std::move(explain))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -96,7 +150,7 @@ public:
         resize(760, 520);
         auto *box = new QVBoxLayout(this);
         query->setObjectName("paletteQuery");
-        query->setPlaceholderText("Find an action or setting by name");
+        query->setPlaceholderText("Find an action or setting by name or shortcut");
         query->setAccessibleName(query->placeholderText());
         query->setClearButtonEnabled(true);
         box->addWidget(query);
@@ -180,7 +234,7 @@ public:
             const auto run = command.open;
             if (acceptLayer(this, search) && acceptLayer(search)) run();
         });
-        installListKeys(query, rows, keys);
+        installListKeys(query, rows, keyboard["lists"].toObject()["palette"].toObject());
         query->installEventFilter(this);
         rows->installEventFilter(this);
         filter(nullptr);
@@ -247,11 +301,12 @@ private:
 
     void filter(Choice *keep, bool cleared = false)
     {
+        const auto trigger = shortcuts.find(query->text());
         const auto text = words(query->text());
         const auto terms = text.split(' ', Qt::SkipEmptyParts);
         const QSignalBlocker blocked(rows);
         for (int i = 0; i < rows->topLevelItemCount(); ++i)
-            static_cast<Choice *>(rows->topLevelItem(i))->match(text, terms);
+            static_cast<Choice *>(rows->topLevelItem(i))->match(text, terms, trigger);
         rows->sortItems(0, Qt::AscendingOrder);
         rows->publishOrder();
         auto *first = rows->topLevelItem(0);
@@ -278,6 +333,7 @@ private:
             (row->command.available ? QString() : QString("Unavailable here · ")) + row->command.detail);
     }
 
+    const ShortcutLookup shortcuts;
     QStringList &recent;
     SettingsRoute settings;
     ExplainRoute explain;
@@ -293,8 +349,8 @@ private:
 };
 } // namespace
 
-void openPalette(QDialog *search, const QJsonObject &keys, const QString &context, QList<DeskCommand> commands,
+void openPalette(QDialog *search, const QJsonObject &keyboard, const QString &context, QList<DeskCommand> commands,
                  QStringList &recent, SettingsRoute settings, ExplainRoute explain)
 {
-    new Palette(search, keys, context, std::move(commands), recent, std::move(settings), std::move(explain));
+    new Palette(search, keyboard, context, std::move(commands), recent, std::move(settings), std::move(explain));
 }

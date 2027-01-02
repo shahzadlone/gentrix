@@ -3068,7 +3068,7 @@ private:
             explainCommand(parent, command, setting, {layout["instance"].toObject(), layout["revision"].toString(),
                                                        target, project, observer, inspectorPin});
         };
-        openPalette(dialog, fence.keys->listKeys("palette"), context, std::move(items), recentCommands,
+        openPalette(dialog, fence.keys->installedKeys(), context, std::move(items), recentCommands,
                     std::move(route), std::move(explain));
     }
 
