@@ -3184,11 +3184,14 @@ private:
         offerPane("pane.previous", "Previous pane in this tab");
         const auto offerTab = [&](const QString &step, const QString &title) {
             const auto id = "tab." + step;
-            const int index = stripDestination(step, selectedTab, buttons.size());
+            auto *prior = step == "recent" ? recentTab() : nullptr;
+            const int index = step == "recent" ? (prior ? buttons.indexOf(prior->button) : -1) :
+                                                stripDestination(step, selectedTab, buttons.size());
             auto *button = buttons.value(index);
             const auto pane = button ? byId.value(button->id)->current : QString();
             tabPanes.insert(id, pane);
-            const auto detail = !button ? QString("No open tab at this position in this space.") :
+            const auto detail = !button ? (step == "recent" ? QString("No previous tab with the same selected pane in this space.") :
+                                                               QString("No open tab at this position in this space.")) :
                 (index == selectedTab ? QString("Already on this tab") : QString("This window · No input request")) +
                 QString(" · Tab %1 of %2 · ").arg(index + 1).arg(buttons.size()) + button->fullTitle() + "\nPane " + pane;
             items.append({id, title, detail, fence.keys->shortcut(id), button && index != selectedTab, true,
@@ -3204,6 +3207,7 @@ private:
         offerTab("next", "Next tab");
         offerTab("previous", "Previous tab");
         offerTab("last", "Last tab in this space");
+        offerTab("recent", "Last visited tab in this space");
         for (int i = 1; i <= 9; ++i)
             offerTab(QString::number(i), QString("Open tab at position %1").arg(i));
         const auto order = taskOrder(layout, ticket.pane(), 9);
@@ -3603,6 +3607,10 @@ private:
             park->click();
             return true;
         }
+        if (command == "tab.recent") {
+            auto *page = recentTab();
+            return !busy && page && visitTask(page->current, "recent");
+        }
         if (command.startsWith("tab."))
             return strip.navigate(command.mid(4));
         if (command == "sidebar.toggle") {
@@ -3905,11 +3913,24 @@ private:
         return nullptr;
     }
 
+    Page *recentTab() const
+    {
+        const auto pair = tabVisits.constFind(currentSpace);
+        if (!active() || pair == tabVisits.cend() || pair->here.tab != active()->id) return nullptr;
+        auto *page = byId.value(pair->prior.tab);
+        return page && !page->collapsed() && page->current == pair->prior.pane ? page : nullptr;
+    }
+
     void remember()
     {
         followInspector();
         if (presenting || !active()) return;
         active()->rememberPane();
+        // Tab visits are per space. Neither split focus within the same tab
+        // nor eviction from the global task history should discard the pair.
+        auto &pair = tabVisits[currentSpace];
+        if (pair.here.tab != active()->id) pair.prior = std::move(pair.here);
+        pair.here = {active()->id, active()->current};
         if (!recent.isEmpty() && recent.first().ticket.pane() == active()->current)
             return;
         const auto ticket = locate(snapshot["layout"].toObject(), active()->current);
@@ -4545,17 +4566,21 @@ private:
         controls();
     }
 
-    bool visitTask(const QString &pane)
+    bool visitTask(const QString &pane, const QString &step = {})
     {
         const auto dest = locate(snapshot["layout"].toObject(), pane);
         if (dest.task.isEmpty()) return false;
-        travel({dest, filter}, Direction::Cycle);
+        travel({dest, filter}, Direction::Cycle, step);
         return true;
     }
 
     bool atStripPosition(const QString &step, const QString &pane) const
     {
         if (!active()) return false;
+        if (step == "recent") {
+            auto *page = recentTab();
+            return page && page->current == pane;
+        }
         const auto buttons = strip.ordered();
         const auto index = stripDestination(step, buttons.indexOf(active()->button), buttons.size());
         return index >= 0 && byId.value(buttons.at(index)->id)->current == pane;
@@ -5662,6 +5687,10 @@ private:
     QJsonObject snapshot;
     QString currentSpace;
     QHash<QString, QString> lastTab;
+    struct TabVisits {
+        struct Place { QString tab, pane; } here, prior;
+    };
+    QHash<QString, TabVisits> tabVisits;
     QString railRenames;
     QHash<QString, QString> branchHints;
     QString checkingSpace;

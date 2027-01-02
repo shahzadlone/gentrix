@@ -745,7 +745,8 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
     const bool layout = change.testFlag(OrderChange::Layout);
     if (((command.startsWith("tab.") && (layout || change.testFlag(OrderChange::Strip))) ||
          (command.startsWith("task.") && layout)) &&
-        (command.back().isDigit() || command.endsWith(".next") || command.endsWith(".previous") || command == "tab.last")) {
+        (command.back().isDigit() || command.endsWith(".next") || command.endsWith(".previous") ||
+         command == "tab.last" || command == "tab.recent")) {
         message(layout ? "Layout changed · Release and repeat the shortcut · Nothing sent" :
                          "Tab order changed · Release and repeat the shortcut · Nothing sent");
         return Handled;

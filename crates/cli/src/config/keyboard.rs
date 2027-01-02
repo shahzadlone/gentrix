@@ -112,6 +112,7 @@ fn implemented(action: &str) -> bool {
             | "tab.list"
             | "tab.panes"
             | "tab.last"
+            | "tab.recent"
             | "pane.last"
             | "tab.close"
             | "tab.new"
@@ -151,6 +152,8 @@ pub(super) fn task_position(action: &str) -> bool {
         .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
 }
 
+pub(super) const RECENT_TAB: &str = "Returns to the last different tab visited in this space and window, not the last strip position. Requires the same selected pane. No recovery or input request.";
+
 pub(super) const LAST_PANE: &str = "Returns to the last distinct pane in this tab and window. Does not restore minimized panes or request input control.";
 
 pub(super) const RESIZE_MODE: &str = "In a tiled split, arrows move dividers immediately. Enter or Escape keeps the sizes and exits. Ordinary typing is blocked until you leave.";
@@ -180,6 +183,8 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
         notes.push(TASK_POSITION);
     } else if action.starts_with("agent.") {
         notes.push(AGENT_FOCUS);
+    } else if action == "tab.recent" {
+        notes.push(RECENT_TAB);
     } else if action == "pane.last" {
         notes.push(LAST_PANE);
     } else if action == "resize.mode" {

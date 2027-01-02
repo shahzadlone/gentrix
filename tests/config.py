@@ -1174,6 +1174,13 @@ class Config(unittest.TestCase):
             row = winners[chord]
             self.assertEqual((row['action'], row['contexts'], row['available']), ('resize.mode', ['terminal'], True))
             self.assertIn('Ordinary typing is blocked', ' '.join(row['warnings']))
+        for command in ('last-window', 'last'):
+            recent, = read('tmux', 'bind l ' + command)
+            self.assertEqual((recent['chord'], recent['action']), ('leader l', 'tab.recent'))
+            self.assertTrue(recent['held'] and not recent['selected'])
+            self.assertIn('not the last strip position', recent['note'])
+            targeted, = read('tmux', 'bind l ' + command + ' -t other')
+            self.assertFalse(targeted['selected'] or targeted['action'])
         for source in ('bind l last-pane -t other', 'bind l select-pane -l -t other'):
             row, = read('tmux', source)
             self.assertFalse(row['selected'] or row['action'])

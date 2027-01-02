@@ -68,6 +68,7 @@ impl Rows {
                 "Additional prefix · all leaders share the same commands. Check before including.",
             ),
             "tab.close" => Some(keyboard::PARK_REVIEW),
+            "tab.recent" => Some(keyboard::RECENT_TAB),
             "pane.close" => Some(keyboard::REMOVE_REVIEW),
             "pane.last" => Some(keyboard::LAST_PANE),
             "resize.mode" => Some(keyboard::RESIZE_MODE),

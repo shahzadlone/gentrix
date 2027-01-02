@@ -148,7 +148,7 @@ pub(in crate::config) const ACTIONS: &[&str] = &[
     "pane.rotate", "pane.transfer", "pane.equalize", "pane.emphasize", "pane.share", "pane.undoSizes",
     "pane.next", "pane.previous", "pane.last", "pane.alias",
     "tab.picker", "tab.all", "tab.list", "tab.panes", "tab.close", "tab.rename", "tab.new", "tab.next", "tab.previous",
-    "tab.1", "tab.2", "tab.3", "tab.4", "tab.5", "tab.6", "tab.7", "tab.8", "tab.9", "tab.last",
+    "tab.1", "tab.2", "tab.3", "tab.4", "tab.5", "tab.6", "tab.7", "tab.8", "tab.9", "tab.last", "tab.recent",
     "task.new", "task.last", "task.switch", "task.next", "task.previous",
     "task.1", "task.2", "task.3", "task.4", "task.5", "task.6", "task.7", "task.8", "task.9",
     "agent.next", "agent.previous",

@@ -278,6 +278,8 @@ These actions have no default shortcut. Bind them in Settings for use from a ter
 
 **More tabs** (`tab.list`) opens only the current space’s tab list even when every tab fits. Escape returns to the originating pane if it is still visible.
 
+**Last visited tab in this space** (`tab.recent`) toggles between two tabs in this window. Switching splits within a tab updates the pane you’ll return to without replacing the other tab. Pins and strip positions don’t decide the destination. If the tab left this space, was parked, has all panes minimized or no longer has the same pane selected, the jump is unavailable. **Back** returns to the original pane. Bind it in Settings, for example `"alt+u" = "tab.recent"`. Imported tmux `last-window` shortcuts start unchecked.
+
 Highlight a tab on the strip or in **More tabs** and release `J` for **Preview tab panes…**. This opens Search with the tab ID, current space and Open state already filled in. It doesn’t switch tabs or read terminal text. For a split tab, press Down to choose a pane. **Jump** rechecks the tab and pane, and **Back** returns to your draft. From a terminal, bind `tab.panes` to preview its own tab.
 
 If scrolling hides the focused destination in **More tabs**, the tab strip or **Spaces**, the first keyboard action shows it without opening it. Check the focus outline and press again. This also applies to copying a tab ID from **More tabs**, or pinning and moving the focused tab on the strip. Scrolling the destination away and back cancels a held choice.

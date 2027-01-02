@@ -3862,6 +3862,9 @@ private slots:
         auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
         QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
         QTest::keyClicks(origin, "draft");
+        auto *hint = desk->findChild<QLabel *>("keyboardHelp");
+        QTest::keyClick(origin, Qt::Key_U, Qt::AltModifier);
+        QVERIFY(hint->text().contains("Unavailable here") && origin->hasFocus());
         // A peer can park only a tab with no writer or size controller.
         const auto append = [&](const QStringList &args) {
             QProcess peer;
@@ -3882,8 +3885,11 @@ private slots:
         QTRY_VERIFY(split->hasFocus());
         first->click();
         QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClick(origin, Qt::Key_Space, Qt::ControlModifier);
         pin->trigger();
         QCOMPARE(row->itemAt(0)->widget(), second);
+        QTest::keyClick(origin, Qt::Key_U);
+        QVERIFY(hint->text().contains("Tab order changed") && origin->hasFocus());
         const auto modal = [] { return QApplication::activeModalWidget(); };
         auto *search = desk->findChild<QPushButton *>("searchTasks");
         QLineEdit *field = nullptr;
@@ -3900,6 +3906,32 @@ private slots:
             preview = modal()->findChild<QLabel *>("palettePreview");
             QTRY_VERIFY(field->hasFocus());
         };
+        open();
+        field->setText("tab.recent");
+        QVERIFY(go->isEnabled() && preview->text().contains(panes[4]) && !preview->text().contains(panes[2]));
+        auto *recentPalette = modal();
+        QTest::keyClick(field, Qt::Key_F1);
+        QTRY_VERIFY(modal() && modal()->objectName() == "actionExplanation");
+        auto *recentInfo = modal()->findChild<QPlainTextEdit *>("explainDetails");
+        QTRY_VERIFY(recentInfo->toPlainText().contains(panes[4]) && recentInfo->toPlainText().contains("not its strip position"));
+        const auto snapshot = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!snapshot.isEmpty()) QVERIFY(modal()->grab().save(snapshot + ".explain-recent-tab.png", "PNG"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), recentPalette);
+        go->click();
+        desk->activateWindow();
+        QTRY_VERIFY(split->hasFocus() && second->isChecked());
+        QTest::keyClick(split, Qt::Key_Q, Qt::AltModifier);
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2])->isAncestorOf(desk->focusWidget()));
+        QTest::keyClick(desk->focusWidget(), Qt::Key_U, Qt::AltModifier);
+        QTRY_VERIFY(origin->hasFocus() && first->isChecked());
+        QTest::keyClick(origin, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(origin, Qt::Key_U);
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2])->isAncestorOf(desk->focusWidget()));
+        split->setFocus();
+        QTRY_VERIFY(split->hasFocus());
+        desk->findChild<QPushButton *>("navigateBack")->click();
+        QTRY_VERIFY(origin->hasFocus() && first->isChecked());
         open();
         field->setText("tab.9");
         QVERIFY(!go->isEnabled() && preview->text().contains("No open tab"));
@@ -3958,6 +3990,8 @@ private slots:
         desk->activateWindow();
         QTRY_VERIFY(row->count() == 2 && notice->isVisible() && notice->text().contains("Tab order"));
         QVERIFY(first->isChecked() && origin->hasFocus());
+        QTest::keyClick(origin, Qt::Key_U, Qt::AltModifier);
+        QVERIFY(hint->text().contains("Unavailable here") && origin->hasFocus());
         QTest::keyClicks(origin, "safe");
         QTRY_VERIFY(origin->toPlainText().contains("draftsafe"));
     }
@@ -25071,8 +25105,17 @@ private slots:
         previous(origin);
         QTRY_VERIFY(terminal(4) && terminal(4)->hasFocus());
         QVERIFY(!terminal(4)->testAttribute(Qt::WA_InputMethodEnabled));
+        // Home intervened between these two visits to Other. It is not
+        // the return tab there, and Other cannot supply a tab for Home.
+        QTest::keyClick(terminal(4), Qt::Key_U, Qt::AltModifier);
+        QTRY_VERIFY(terminal(3)->hasFocus());
+        QTest::keyClick(terminal(3), Qt::Key_U, Qt::AltModifier);
+        QTRY_VERIFY(terminal(4)->hasFocus());
         next(terminal(4));
         QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClick(origin, Qt::Key_U, Qt::AltModifier);
+        QVERIFY(origin->hasFocus() && refresh->isEnabled());
+        QVERIFY(desk->findChild<QLabel *>("keyboardHelp")->text().contains("Unavailable here"));
         next(origin);
         QTRY_VERIFY(terminal(2) && terminal(2)->hasFocus());
         auto *left = terminal(2), *right = terminal(3);

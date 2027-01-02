@@ -112,7 +112,7 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 "Opening previews the previous task if still available. Jump rechecks the selected pane. No launch or input request.",
                 "Escape cancels. Back returns to the original visit after a jump."};
     const bool byPane = id == "pane.last" || id == "pane.next" || id == "pane.previous";
-    const bool byTab = id == "tab.next" || id == "tab.previous" || id == "tab.last" ||
+    const bool byTab = id == "tab.next" || id == "tab.previous" || id == "tab.last" || id == "tab.recent" ||
                        (id.startsWith("tab.") && id.size() == 5 && id.back().isDigit());
     const bool byTask = id == "task.next" || id == "task.previous" || taskPosition(id);
     const bool returning = id == "task.last" || id.startsWith("navigation.");
@@ -129,6 +129,12 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
             "Next and Previous wrap in layout order, skipping minimized panes. Reverse the step to return in an unchanged layout.";
         return {tab + " · " + pane, {"tab.inspect", "task.resolve"},
                 "Rechecks the original tab and pane. This window only. No layout edit, launch or input request.", undo, "task.resolve"};
+    }
+    if (id == "tab.recent") {
+        if (t.task.isEmpty()) return {"No previous tab with the same selected pane in this space", {}, none, close};
+        return {space + " · " + tab + " · " + pane, {"tab.inspect", "task.resolve"},
+                "This window’s last different tab in this space. Rechecks its selected pane, not its strip position. No input request or recovery.",
+                "Repeat to switch back, or use Back to return to the original pane.", "task.resolve"};
     }
     if (byTab) {
         if (t.task.isEmpty()) return {"No other open tab at this position in this space", {}, none, close};

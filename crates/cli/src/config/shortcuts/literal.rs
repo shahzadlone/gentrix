@@ -391,6 +391,7 @@ fn tmux_action(words: &[&str]) -> Mapping {
         "kill-window" | "killw" => ("tab.close", ""),
         "next-window" | "next" => ("tab.next", ""),
         "previous-window" | "prev" => ("tab.previous", ""),
+        "last-window" | "last" => ("tab.recent", ""),
         "last-pane" | "lastp" => ("pane.last", ""),
         "rotate-window" | "rotatew" => ("pane.rotate", ""),
         "send-prefix" => ("leader.send", ""),
