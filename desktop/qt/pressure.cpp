@@ -46,6 +46,39 @@ QString identity(const QJsonObject &alert)
     return group["device"].toString() + ':' + group["inode"].toString() + ':' + alert["openedMs"].toString();
 }
 
+// The peak is historical. Announce the most urgent current signal per
+// episode, even when a different scope is already at that level.
+enum class Level { Easing, Uncertain, Warning, Critical };
+
+Level level(const QJsonObject &alert)
+{
+    auto result = Level::Easing;
+    for (const auto &item : alert["reasons"].toArray()) {
+        const auto phase = item.toObject().value("phase");
+        if (phase == "critical") return Level::Critical;
+        if (phase == "warning") result = Level::Warning;
+        else if (phase != "recovering" && result == Level::Easing) result = Level::Uncertain;
+    }
+    return result;
+}
+
+bool incidentsChanged(const QJsonArray &before, const QJsonArray &after)
+{
+    if (before == after) return false;
+    if (before.size() != after.size()) return true;
+    QHash<QString, Level> prior;
+    for (const auto &value : before) {
+        const auto alert = value.toObject();
+        prior.insert(identity(alert), level(alert));
+    }
+    for (const auto &value : after) {
+        const auto alert = value.toObject();
+        const auto it = prior.constFind(identity(alert));
+        if (it == prior.cend() || it.value() != level(alert)) return true;
+    }
+    return false;
+}
+
 QString scopeName(const QJsonObject &alert)
 {
     if (alert["group"].isNull()) return "Host";
@@ -305,17 +338,19 @@ private:
         checking = feed->checking();
         if (checking) watchState = "Checking the original keeper…";
         else if (!feed->current()) watchState = alerts.isEmpty() ?
-            "Watch paused · Memory status unknown. Check the original keeper again." :
-            "Watch paused · Earlier warnings only. Check the original keeper again.";
+            "Memory watch paused · Memory status unknown. Check the original keeper again." :
+            "Memory watch paused · Earlier warnings only. Check the original keeper again.";
         else watchState = alerts.isEmpty() ?
             "No current warnings. Missing coverage or a departed group is not proof of recovery." :
-            "Watching for changes · Duration runs from signal onset to the last warning update.";
+            feed->text() + " · Duration runs from signal onset to the last warning update.";
+        const bool speaking = !initial && !checking && QAccessible::isActive() &&
+                              QApplication::activeWindow() == this && QApplication::activeModalWidget() == this;
         if (!feed->current() || completed) status->setText(watchState);
-        if (completed && isActiveWindow() && QApplication::activeModalWidget() == this)
-            announce(status, watchState);
+        if (completed && speaking) announce(status, watchState);
         // A build policy change must not close a run picker or reset its
         // reading position when the warning set itself did not change.
         if (!initial && verified == feed->current() && previous == alerts) return;
+        const bool notify = speaking && !completed && (verified != feed->current() || incidentsChanged(previous, alerts));
         previous = alerts;
         verified = feed->current();
         evidence->setVisible(!alerts.isEmpty());
@@ -353,6 +388,7 @@ private:
         rows->setCurrentItem(match, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         place.restore(rows);
         select(!initial);
+        if (notify) announce(status, feed->current() && alerts.isEmpty() ? watchState : feed->text());
     }
 
     PressureNotice *feed;
@@ -446,7 +482,8 @@ bool PressureNotice::receive(const QJsonObject &instance, const QJsonObject &dat
     snapshot = data;
     QStringList lines;
     QSet<QString> shared;
-    bool critical = false, warning = false, unknown = false;
+    Level highest = Level::Easing;
+    int affected = 0;
     for (const auto &value : alerts) {
         const auto alert = value.toObject();
         const auto group = alert["group"];
@@ -455,41 +492,36 @@ bool PressureNotice::receive(const QJsonObject &instance, const QJsonObject &dat
         if (group.isNull() || group.toObject()["keeper"].toBool() ||
             (!sharedEpisodes.isEmpty() && sharedEpisodes.contains(identity(alert))))
             shared.insert(identity(alert));
-        for (const auto &item : alert["reasons"].toArray()) {
-            const auto reason = item.toObject();
-            critical |= reason["phase"] == "critical";
-            warning |= reason["phase"] == "warning";
-            unknown |= reason["phase"] == "unknown";
-            if (lines.size() < 4)
+        const auto current = level(alert);
+        if (current > highest) {
+            highest = current;
+            affected = 0;
+        }
+        if (current == highest) ++affected;
+        if (lines.size() < 4) {
+            for (const auto &item : alert["reasons"].toArray()) {
+                const auto reason = item.toObject();
                 lines << scopeName(alert) + " · " + reasonName(reason["signal"]) + " · " + phaseName(reason["phase"]);
+                if (lines.size() == 4) break;
+            }
         }
     }
-    const QString state = critical ? "Memory critical" : warning ? "Memory pressure" : unknown ? "Memory uncertain" : "Memory easing";
+    const QString state = highest == Level::Critical ? "Memory critical" : highest == Level::Warning ? "Memory pressure" :
+                          highest == Level::Uncertain ? "Memory uncertain" : "Memory easing";
     sharedEpisodes = std::move(shared);
     if (sharedPressure()) lines << "Background and motion paused in this workspace";
     const bool deferred = snapshot["builds"].toObject()["deferred"].toBool();
     if (deferred) lines << "New Gentrix builds deferred on this keeper";
-    setText(!alerts.isEmpty() ? state + " · " + QString::number(alerts.size()) :
-            deferred ? QString("Builds deferred") : QString("Memory warnings"));
+    if (alerts.isEmpty()) setText(deferred ? "Builds deferred" : "Memory warnings");
+    else setText(state + " · " + QString::number(affected) +
+                 (affected == alerts.size() ? QString() : " of " + QString::number(alerts.size())));
     setToolTip(lines.isEmpty() ? QString("No current warnings") : lines.join('\n'));
     setAccessibleName(text() + " · " + toolTip());
     setVisible(!alerts.isEmpty() || deferred);
     // An admission change or a different list of affected runs isn't a
     // fresh incident. A new episode can have the very same badge text.
-    if (speaking && !alerts.isEmpty()) {
-        bool notify = previousText != text();
-        if (!notify && previous != alerts) {
-            QSet<QString> priorEpisodes;
-            for (const auto &value : previous) priorEpisodes.insert(identity(value.toObject()));
-            for (const auto &value : alerts) {
-                if (!priorEpisodes.contains(identity(value.toObject()))) {
-                    notify = true;
-                    break;
-                }
-            }
-        }
-        if (notify) announce(this, text());
-    }
+    if (speaking && !alerts.isEmpty() && (previousText != text() || incidentsChanged(previous, alerts)))
+        announce(this, text());
     emit changed();
     return true;
 }

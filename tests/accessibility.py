@@ -1359,6 +1359,20 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
                    check=True, timeout=2, stdout=sp.DEVNULL)
             wait_for(lambda: ('New Gentrix builds deferred' in label()) == (action == 'defer'), action)
             assert announcements() == ['Memory pressure · 1'] and current().focused, events.announcements
+        press(label())
+        focus_window(screen, 'Memory warnings · Local')
+        affected = find('Memory warnings by scope')
+        wait_for(lambda: read_node(bus, affected).focused, 'pressure rows focused')
+        # Return only the build's private allocation, not the build itself.
+        # The keeper should publish relief for the existing group, not its loss.
+        Path('release-charge').touch()
+        expect(['Memory pressure · 1', 'Memory easing · 1'])
+        assert events.announcements[-1][0] != alert and read_node(bus, affected).focused
+        assert 'Recovering' in label() and 'Build group ' + inode in label(), label()
+        capture_desktop(screen, '.memory-easing.png')
+        type_keys(screen, ['Escape'])
+        return_to_desk()
+        wait_for(lambda: current().focused, 'writer focus after memory review')
         type_keys(screen, ['b'])
         wait_for(lambda: 'ab' in current().text, 'uninterrupted draft')
         return

@@ -29644,6 +29644,9 @@ private slots:
         QCOMPARE(rows->currentItem()->text(3), "Critical");
         QCOMPARE(runs->currentText(), run);
         QVERIFY(notice->text().contains("critical"));
+        auto *summary = dialog->findChild<QLabel *>("pressureState");
+        QVERIFY(summary->text().contains("Memory critical · 1"));
+        QVERIFY(!summary->text().contains(run) && !summary->text().contains("104"));
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty())
             QVERIFY(dialog->grab().save(capture + ".memory-warning.png", "PNG"));
@@ -29692,6 +29695,8 @@ private slots:
         QVERIFY(update(3));
         QVERIFY(notice->text().contains("uncertain"));
         QVERIFY(!inspect->isEnabled() && runs->currentIndex() < 0);
+        QCOMPARE(rows->currentItem()->text(1), "Critical");
+        QVERIFY(summary->text().contains("Memory uncertain · 1"));
         QTRY_VERIFY(!holdClient(qApp, "address"));
         QCOMPARE(modal(), dialog);
         reason["phase"] = "recovering";
@@ -29727,6 +29732,23 @@ private slots:
         group["builds"] = QJsonArray{build};
         QVERIFY(update(9));
         QVERIFY(runs->currentIndex() < 0 && !inspect->isEnabled());
+        auto host = warning;
+        host["group"] = QJsonValue::Null;
+        auto combine = [&](int n, const QString &phase) {
+            host["reasons"] = QJsonArray{QJsonObject{{"signal", "available"}, {"phase", phase}, {"sinceMs", "9000"}}};
+            return notice->receive(owner, {{"instance", owner}, {"revision", QString::number(n)},
+                    {"sampledMs", "33000"}, {"alerts", QJsonArray{host, warning}}});
+        };
+        QVERIFY(combine(10, "recovering"));
+        QCOMPARE(notice->text(), "Memory critical · 1 of 2");
+        QVERIFY(summary->text().contains(notice->text()));
+        QCOMPARE(rows->currentItem()->text(0), "Build ancestor 104");
+        QVERIFY(combine(11, "critical"));
+        QCOMPARE(notice->text(), "Memory critical · 2");
+        QVERIFY(summary->text().contains(notice->text()));
+        QVERIFY(combine(12, "unknown"));
+        QCOMPARE(notice->text(), "Memory critical · 1 of 2");
+        QVERIFY(update(13));
         QVERIFY(!notice->receive(owner, {{"instance", QJsonObject{}}, {"revision", "8"}}));
         QVERIFY(!notice->current() && notice->text().contains("paused"));
         QVERIFY(!inspect->isEnabled() && rows->topLevelItemCount() == 1);

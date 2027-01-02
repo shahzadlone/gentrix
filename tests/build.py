@@ -239,6 +239,10 @@ if high == 16 << 20:
     # signal present through dwell, even if a CPU's charge stock drains.
     held, remaining = [], high
     for _ in range(50):
+        if Path('release-charge').exists():
+            held.clear()
+            assert select.select([fd], [], [], 15)[0]
+            break
         used = int((leaf / 'memory.current').read_text())
         if used < high * 96 // 100:
             amount = min(remaining, high * 98 // 100 - used)
