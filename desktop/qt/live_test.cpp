@@ -16839,12 +16839,19 @@ private slots:
         connect(transition, &QAbstractAnimation::stateChanged, transition, [transition](auto state) {
             if (state == QAbstractAnimation::Running) transition->pause();
         });
-        for (const auto &name : {"Enter space", "Park tab", "Recover tab", "End tab", "Balance splits"}) {
+        for (const auto &name : {"Enter space", "Park tab", "Recover tab", "Remove pane", "End tab", "Close window", "Balance splits"}) {
             kind->setCurrentText(name);
             QCOMPARE(transition->state(), QAbstractAnimation::Paused);
             QCOMPARE(transition->startValue().toDouble(), name == QString("Recover tab") ? 1. : 0.);
             transition->setCurrentTime(transition->duration() / 2);
             const auto halfway = example->grab().toImage();
+            const auto outcome = example->accessibleDescription();
+            QVERIFY(outcome.startsWith("After:"));
+            if (name == QString("Close window")) QVERIFY(outcome.contains("Both jobs keep running"));
+            if (name == QString("Remove pane")) QVERIFY(outcome.contains("A stays open"));
+            if (name == QString("End tab")) QVERIFY(outcome.contains("does not prove job exit"));
+            if (!capture.isEmpty() && name == QString("Remove pane"))
+                QVERIFY(dialog->grab().save(capture + ".remove-preview.png", "PNG"));
             if (!capture.isEmpty() && name == QString("Park tab"))
                 QVERIFY(dialog->grab().save(capture + ".park-preview.png", "PNG"));
             if (!capture.isEmpty() && name == QString("Balance splits"))
@@ -16855,8 +16862,12 @@ private slots:
             example->setFocus();
             QTest::keyClick(example, Qt::Key_Left);
             const auto before = example->grab().toImage();
+            QVERIFY(example->accessibleDescription().startsWith("Before:"));
             QTest::keyClick(example, Qt::Key_Right);
             const auto after = example->grab().toImage();
+            QCOMPARE(example->accessibleDescription(), outcome);
+            if (!capture.isEmpty() && name == QString("Close window"))
+                QVERIFY(dialog->grab().save(capture + ".detach-preview.png", "PNG"));
             QVERIFY(before != after && halfway != after && halfway != before);
             QCOMPARE(transition->state(), QAbstractAnimation::Stopped);
             replay->click();
@@ -20581,15 +20592,22 @@ private slots:
         QCOMPARE(motion->currentText(), "Expressive");
         motion->setCurrentText("Subtle");
         QVERIFY(!sample->running() && sample->effectiveMotion() == "Still");
+        auto *kind = customize->findChild<QComboBox *>("motionExample");
+        auto *transition = customize->findChild<QVariantAnimation *>("sampleTransition");
+        kind->setCurrentText("Close window");
+        QCOMPARE(transition->state(), QAbstractAnimation::Stopped);
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(customize->grab().save(capture + ".pressure-appearance.png", "PNG"));
         QVERIFY(publish({}));
         QCOMPARE(scene->effectiveMotion(), normal);
         QCOMPARE(sample->effectiveMotion(), reduced ? "Still" : "Subtle");
         QVERIFY(!label->text().contains("Effects paused"));
+        kind->setCurrentText("Remove pane");
+        QCOMPARE(transition->state(), reduced ? QAbstractAnimation::Stopped : QAbstractAnimation::Running);
         QVERIFY(!scene->running()); // The preview still has the active window.
         QVERIFY(publish({episode(QJsonValue::Null, "warning")}));
         QVERIFY(!sample->running() && label->text().contains("Effects paused"));
+        QCOMPARE(transition->state(), QAbstractAnimation::Stopped);
         customize->findChild<QPushButton *>("cancelAppearance")->click();
         QTRY_COMPARE(QApplication::activeModalWidget(), profile);
         QTest::keyClick(profile, Qt::Key_Escape);

@@ -210,7 +210,7 @@ The background pauses while you type, compose text, scroll or drag, and while an
 
 In **Expressive**, toggle **Pointer shadow** and **Caret echo** independently (`pointer_shadow` and `caret_echo`, both on by default). Subtle, Still and reduced motion suppress both effects without erasing your choices.
 
-In the appearance sample, choose **Cursor**, **Enter space**, **Park tab**, **Recover tab**, **End tab** or **Balance splits**. Use the arrows to move the cursor or compare before and after. **Replay** uses the selected motion preference. **Still** freezes only the example. These are sample shapes, not live tabs: no input is sent and no work is parked, recovered, ended or resized.
+In the appearance sample, use the arrows to move the **Cursor** or compare before and after for **Enter space**, **Park tab**, **Recover tab** and **Balance splits**. **Remove pane** shows a finished split disappearing while its neighbor stays open. **End tab** removes the whole parked layout but does not prove that jobs exited. **Close window** fades just the view; both jobs keep running. **Replay** uses the selected motion preference. **Still** freezes only the example. These samples never send input or change a live workspace.
 
 Traces use geometry only, in a focused terminal with input control. They require a live report of canonical PTY echo (`viewport.echo`). They stay off in raw or no-echo modes, including many interactive editors and shells, and with older hosts. Selection, composition, program mouse tracking and focus loss clear them. The PTY report is a snapshot, not a way to identify passwords.
 

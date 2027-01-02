@@ -1,4 +1,5 @@
 #include "customize.h"
+#include "announce.h"
 #include "cursor_trace.h"
 #include "colors.h"
 #include "draft_request.h"
@@ -38,7 +39,7 @@ constexpr const char *backgrounds[] = {"Matrix", "Aurora", "Constellation", "Rip
 
 class MotionSample final : public QWidget {
 public:
-    enum Kind { Cursor, Space, Park, Recover, End, Balance };
+    enum Kind { Cursor, Space, Park, Recover, Remove, End, Detach, Balance };
 
     MotionSample(QWidget *parent, DeskScene *scene) : QWidget(parent), scene(scene)
     {
@@ -78,8 +79,8 @@ public:
         const bool subtle = motion == "Subtle";
         if (kind == Space) {
             playSpaceEntry(clock, subtle);
-        } else if (kind == End) {
-            playRemoval(clock, subtle);
+        } else if (kind == End || kind == Remove || kind == Detach) {
+            playRemoval(clock, subtle || kind == Detach);
         } else if (kind == Balance) {
             DividerShape::play(clock, subtle);
         } else {
@@ -103,6 +104,21 @@ public:
             echo.follow(old, position());
         if (scene->pointerShadow())
             shadow.follow(pointer(old), pointer(position()));
+    }
+
+    QString description() const
+    {
+        switch (kind) {
+        case Cursor: return "Left and Right move the sample caret and pointer.";
+        case Space: return after ? "After: Studio opens its launcher." : "Before: Home is selected.";
+        case Park: return after ? "After: both panes parked together." : "Before: one split tab.";
+        case Recover: return after ? "After: both panes restored together." : "Before: a parked tab.";
+        case Remove: return after ? "After: finished pane B removed. A stays open." : "Before: A is running. B has finished.";
+        case End: return after ? "After: the whole tab has ended. This does not prove job exit." : "Before: a parked tab with two panes.";
+        case Detach: return after ? "After: the window is closed. Both jobs keep running." : "Before: a window showing two running jobs.";
+        case Balance: return after ? "After: both dividers centered. No terminals resize." : "Before: three uneven tiles.";
+        }
+        Q_UNREACHABLE();
     }
 
     void settle()
@@ -147,21 +163,44 @@ private:
                 paintSpaceEntry(p, row, ink, clock.currentValue().toDouble(), scene->effectiveMotion() == "Subtle", isRightToLeft());
             return;
         }
+        const auto phase = !after ? 0. : playing ? clock.currentValue().toDouble() : 1.;
+        if (kind == Detach) {
+            // Dismissing a view is not destructive. Fade only the window,
+            // leaving the two jobs visible even after it has gone.
+            label({170, 9, 86, 30}, "A running", true);
+            label({170, 43, 86, 30}, "B running", true);
+            p.save();
+            p.setOpacity(qAbs(1. - 2. * phase));
+            label(shape.full.toRect(), phase < .5 ? "Window open" : "Detached", phase < .5);
+            p.restore();
+            return;
+        }
         if (kind == Balance) {
-            const auto phase = !after ? 0. : playing ? clock.currentValue().toDouble() : 1.;
             balance.paint(p, colors, phase, playing && scene->effectiveMotion() == "Subtle");
             label({170, 9, 86, 64}, !after ? "Before" : playing ? "Balance" : "After", false);
             return;
         }
-        if (kind == End) {
-            label({170, 9, 86, 64}, after ? "Ended" : "Parked", false);
-            const auto phase = !after ? 0. : playing ? clock.currentValue().toDouble() : 1.;
+        if (kind == End || kind == Remove) {
+            const bool single = kind == Remove;
+            label({170, 9, 86, 64}, single ? (after ? "A stays" : "B finished") : (after ? "Ended" : "Parked"), false);
+            if (single && phase >= 1.) {
+                label(shape.full.toRect(), "A running", true);
+                return;
+            }
             for (const auto &pane : panes) {
                 const auto tile = sampleCell(pane);
+                if (single && pane.x() == 0.) {
+                    label(tile, "A running", true);
+                    continue;
+                }
                 p.setPen(QPen(colors.windowText(), 1., Qt::DashLine));
                 p.setBrush(Qt::NoBrush);
                 p.drawRect(tile);
                 paintRemoval(p, tile, colors.linkVisited().color(), phase, scene->effectiveMotion() == "Subtle");
+                if (single && !after) {
+                    p.setPen(colors.window().color());
+                    p.drawText(tile, Qt::AlignCenter, "B");
+                }
             }
             return;
         }
@@ -230,26 +269,13 @@ public:
         scene->setObjectName("sampleScene");
         panel = new MotionSample(this, scene);
         setFocusPolicy(Qt::StrongFocus);
-        describe(MotionSample::Cursor);
-    }
-
-    void describe(MotionSample::Kind kind)
-    {
-        switch (kind) {
-        case MotionSample::Cursor: setAccessibleDescription("Left and Right move the sample caret and pointer."); break;
-        case MotionSample::Space: setAccessibleDescription("Left: Home. Right: Studio opens its launcher."); break;
-        case MotionSample::Park: setAccessibleDescription("Left: one split tab. Right: both panes parked together."); break;
-        case MotionSample::Recover: setAccessibleDescription("Left: a parked tab. Right: both panes restored together."); break;
-        case MotionSample::End: setAccessibleDescription("Left: a parked tab. Right: its layout has ended. No jobs are signaled."); break;
-        case MotionSample::Balance: setAccessibleDescription("Left: three uneven tiles. Right: both dividers centered. No terminals resize."); break;
-        }
+        describe();
     }
 
     void choose(int index)
     {
-        const auto kind = static_cast<MotionSample::Kind>(index);
-        describe(kind);
-        panel->choose(kind);
+        panel->choose(static_cast<MotionSample::Kind>(index));
+        describe();
     }
 
     void display(const QJsonObject &look, const QPalette &colors)
@@ -281,10 +307,17 @@ public:
         p.end();
         panel->showExample(example, colors, first);
     }
-    void advance(int delta) { panel->advance(delta); }
-    void replay() { panel->replay(); }
+    void advance(int delta) { panel->advance(delta); describe(); }
+    void replay() { panel->replay(); describe(); }
     DeskScene *scene;
 private:
+    void describe()
+    {
+        const auto text = panel->description();
+        if (text == accessibleDescription()) return;
+        setAccessibleDescription(text);
+        if (isActiveWindow()) announce(this, text);
+    }
     void focusInEvent(QFocusEvent *) override { panel->update(); }
     void focusOutEvent(QFocusEvent *) override { panel->update(); }
     void keyPressEvent(QKeyEvent *key) override
@@ -453,7 +486,7 @@ public:
         auto *example = new QComboBox;
         example->setObjectName("motionExample");
         example->setAccessibleName("Motion example");
-        example->addItems({"Cursor", "Enter space", "Park tab", "Recover tab", "End tab", "Balance splits"});
+        example->addItems({"Cursor", "Enter space", "Park tab", "Recover tab", "Remove pane", "End tab", "Close window", "Balance splits"});
         connect(example, &QComboBox::currentIndexChanged, sample, &Sample::choose);
         actions->addWidget(example);
         action("sampleLeft", "←", "Move left or show before", [this] { sample->advance(-1); });
