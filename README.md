@@ -1693,6 +1693,8 @@ To size the shared grid for several readers, take size control, leave automatic 
 
 Press `F6`, then `Z` on the tab to zoom its active pane in this window. The maps still show the full layout. Repeat to restore it, or press Escape in the zoomed terminal. Escape cancels composition or exits Review first. When there’s nothing to dismiss it goes to the foreground program.
 
+With **Expressive** motion, four corners trace the pane’s expansion or return to its tile or floating frame. **Subtle** fades them in place. **Still** and system reduced motion skip them. The view changes immediately. Typing, composing, changing focus or resizing clears the cue without taking input. Try **Zoom pane** in the Appearance sample.
+
 When a screen disappears or the usable display area shrinks, Gentrix fits normal windows and open dialogs back into view, down to their minimum size. A window that still fits stays put. The window manager handles maximized and full-screen windows; Wayland controls placement. Display changes do not request a PTY resize.
 
 Right-click a terminal and choose **Float this pane**, or press `F6` then `F` for the active pane. Repeat or choose **Dock** to return it to its place. Every pane can float, even the only pane in a tab. Drag the header to move, or drag an edge or corner to resize. Escape cancels a drag. For keyboard control, press `F6` then `Shift+F`, use arrows to move or Shift+arrows to resize, and Enter to return to the terminal. Selecting a float raises it. Zoom, narrow layouts, minimizing and moving to a new tab preserve its position. Splitting beside a floating pane docks it when the split is confirmed.

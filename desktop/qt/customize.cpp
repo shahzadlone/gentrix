@@ -9,6 +9,7 @@
 #include "scene.h"
 #include "theme_gallery.h"
 #include "typography.h"
+#include "zoom_cue.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -39,7 +40,7 @@ constexpr const char *backgrounds[] = {"Matrix", "Aurora", "Constellation", "Rip
 
 class MotionSample final : public QWidget {
 public:
-    enum Kind { Cursor, Space, Park, Recover, Remove, End, Detach, Balance };
+    enum Kind { Cursor, Space, Park, Recover, Remove, End, Detach, Zoom, Balance };
 
     MotionSample(QWidget *parent, DeskScene *scene) : QWidget(parent), scene(scene)
     {
@@ -81,6 +82,8 @@ public:
             playSpaceEntry(clock, subtle);
         } else if (kind == End || kind == Remove || kind == Detach) {
             playRemoval(clock, subtle || kind == Detach);
+        } else if (kind == Zoom) {
+            ZoomShape::play(clock, subtle);
         } else if (kind == Balance) {
             DividerShape::play(clock, subtle);
         } else {
@@ -116,6 +119,7 @@ public:
         case Remove: return after ? "After: finished pane B removed. A stays open." : "Before: A is running. B has finished.";
         case End: return after ? "After: the whole tab has ended. This does not prove job exit." : "Before: a parked tab with two panes.";
         case Detach: return after ? "After: the window is closed. Both jobs keep running." : "Before: a window showing two running jobs.";
+        case Zoom: return after ? "After: B fills the view. A is still running. Input ownership is unchanged." : "Before: B is focused beside A.";
         case Balance: return after ? "After: both dividers centered. No terminals resize." : "Before: three uneven tiles.";
         }
         Q_UNREACHABLE();
@@ -173,6 +177,20 @@ private:
             p.setOpacity(qAbs(1. - 2. * phase));
             label(shape.full.toRect(), phase < .5 ? "Window open" : "Detached", phase < .5);
             p.restore();
+            return;
+        }
+        if (kind == Zoom) {
+            const auto source = sampleCell(panes.last());
+            const auto entire = shape.full.toRect();
+            if (!after) label(sampleCell(panes.first()), "A", false);
+            label(after ? entire : source, "B", true);
+            label({170, 9, 86, 64}, after ? "Zoomed" : "2 panes", false);
+            if (playing) {
+                const ZoomShape zoom{source, entire, scene->effectiveMotion() == "Subtle"};
+                p.setClipRegion(zoom.corners(phase));
+                p.setOpacity(1. - double(clock.currentTime()) / clock.duration());
+                p.fillRect(entire, ink);
+            }
             return;
         }
         if (kind == Balance) {
@@ -486,7 +504,7 @@ public:
         auto *example = new QComboBox;
         example->setObjectName("motionExample");
         example->setAccessibleName("Motion example");
-        example->addItems({"Cursor", "Enter space", "Park tab", "Recover tab", "Remove pane", "End tab", "Close window", "Balance splits"});
+        example->addItems({"Cursor", "Enter space", "Park tab", "Recover tab", "Remove pane", "End tab", "Close window", "Zoom pane", "Balance splits"});
         connect(example, &QComboBox::currentIndexChanged, sample, &Sample::choose);
         actions->addWidget(example);
         action("sampleLeft", "←", "Move left or show before", [this] { sample->advance(-1); });

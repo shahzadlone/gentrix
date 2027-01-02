@@ -2275,9 +2275,18 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
 
     def test_stacked_panes_keep_the_original_tree_focus_and_writers(self):
+        self._stacked_panes('Expressive')
+
+    def test_subtle_zoom_does_not_move_the_corners(self):
+        self._stacked_panes('Subtle')
+
+    def test_reduced_motion_keeps_zoom_instant_across_compact_and_tiled_modes(self):
+        self._stacked_panes('Expressive', reduced=True)
+
+    def _stacked_panes(self, motion, reduced=False):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
-        profile.write_text('schema=1\n[bindings]\n"alt+q"="pane.last"\n"leader q"="pane.last"\n')
+        profile.write_text(f'schema=1\n[appearance]\nmotion="{motion}"\n[bindings]\n"alt+q"="pane.last"\n"leader q"="pane.last"\n')
         left = self.cli('open', '--', '/bin/cat')
         top = self.cli('split', left, 'right', '1', '--', '/bin/cat')
         bottom = self.cli('split', top, 'below', '2', '--', '/bin/cat')
@@ -2286,7 +2295,7 @@ os.write(1, b'\x1b]2;done\x07complete')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([runtime.BIN / 'gentrix-qt-test', '--stacked', left, top, bottom],
-               env=env, cwd=self.root, timeout=30, check=True)
+               env=dict(env, GENTRIX_REDUCE_MOTION=str(int(reduced))), cwd=self.root, timeout=30, check=True)
         layout, = json.loads(self.cli('tabs'))['layout']['tabs']
         self.assertEqual(layout['revision'], '4')
         extra = layout['splits'][-1]['target']['pane']

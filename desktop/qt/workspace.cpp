@@ -49,6 +49,7 @@
 #include "tool_picker.h"
 #include "workspace_actions.h"
 #include "window_projection.h"
+#include "zoom_cue.h"
 
 #include <QAction>
 #include <QApplication>
@@ -362,7 +363,7 @@ public:
         button->addAction(zoom);
         connect(zoom, &QAction::triggered, this, [this] {
             button->click();
-            setZoom(!zoomed());
+            toggleZoom();
         });
         resizePair = new QAction("Resize beside active pane", button);
         resizePair->setShortcut(QKeySequence(Qt::Key_R));
@@ -650,12 +651,34 @@ public:
     {
         if (enabled == explicitZoom || (enabled && !canZoom()))
             return;
+        if (cue) cue->settle();
         explicitZoom = enabled;
         if (compact)
             positionFloats(leaves.value(current));
         else
             project(explicitZoom);
         updateMap();
+    }
+
+    // History and internal projections set the view directly. Only an
+    // explicit gesture on a visible pane gets a transition.
+    void toggleZoom()
+    {
+        auto *leaf = leaves.value(current);
+        auto *surface = floats.contains(leaf) ? static_cast<QWidget *>(floats.value(leaf)) : leaf;
+        if (compact || !surface || !surface->isVisible() || !isActiveWindow() || fence.composing)
+            return setZoom(!zoomed());
+        auto *scene = window()->findChild<DeskScene *>("deskScene");
+        if (scene->effectiveMotion() == "Still") return setZoom(!zoomed());
+        const auto bounds = [this, surface] {
+            return QRect(surface->mapTo(canvas, QPoint()), surface->size()).intersected(canvas->rect());
+        };
+        const auto before = bounds();
+        setZoom(!zoomed());
+        const auto after = bounds();
+        if (before == after || before.isEmpty() || after.isEmpty()) return;
+        if (!cue) cue = new ZoomCue(canvas, scene);
+        cue->reflect({before, after, scene->effectiveMotion() == "Subtle"});
     }
 
     void rememberSizes()
@@ -720,7 +743,7 @@ public:
         auto *frame = new PaneFloat(canvas, leaf, int(floats.size()), [this, leaf] { toggleFloat(leaf); }, [this, leaf] {
             if (!fence.composing) {
                 leaf->setFocus();
-                setZoom(!zoomed());
+                toggleZoom();
             }
         });
         floats.insert(leaf, frame);
@@ -913,6 +936,7 @@ public:
     {
         const auto &plan = arrival.split;
         detailed = detailedMaps;
+        if (cue && tab["revision"] != revision) cue->settle();
         if (tab["revision"] != revision)
             for (auto *link : std::as_const(links))
                 if (link->grip) placeGrip(link->grip, &gripHost);
@@ -1641,7 +1665,7 @@ private:
             auto *leaf = makePane(this, pane, access, fence, [link] {
                 if (!link->page || !link->page->zoomed())
                     return false;
-                link->page->setZoom(false);
+                link->page->toggleZoom();
                 return true;
             }, link->grip, address, hide, link->remove);
             leaf->setObjectName(pane);
@@ -1817,6 +1841,7 @@ private:
         QJsonObject receipt;
     } undoCut;
     QWidget *canvas, *pager = nullptr;
+    ZoomCue *cue = nullptr;
     QVBoxLayout *box;
     QLabel *position = nullptr;
     QList<QWidget *> ordered;

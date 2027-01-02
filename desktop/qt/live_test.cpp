@@ -1532,10 +1532,15 @@ private slots:
         key(Qt::Key_Z);
         QCOMPARE(floating->geometry(), canvas->rect());
         QVERIFY(!left->isVisible() && !top->isVisible());
+        auto *zoomCue = canvas->findChild<QWidget *>("zoomCue");
+        QVERIFY(zoomCue && zoomCue->isVisible());
+        QCOMPARE(zoomCue->mask().boundingRect(), saved);
         QTest::keyClick(bottom, Qt::Key_Escape);
         QCOMPARE(floating->geometry(), saved);
+        QCOMPARE(zoomCue->mask().boundingRect(), canvas->rect());
         QVERIFY(left->isVisible() && top->isVisible());
         top->setFocus();
+        QVERIFY(!zoomCue->isVisible());
         QTest::keyClick(top, Qt::Key_Q, Qt::AltModifier);
         QTRY_VERIFY(bottom->hasFocus() && floating->geometry() == saved);
         QTest::keyClick(bottom, Qt::Key_Q, Qt::AltModifier);
@@ -1929,7 +1934,24 @@ private slots:
         QCOMPARE(icon(), original);
         leader(bottom, Qt::Key_Z);
         QVERIFY(tab->text().contains("Zoomed"));
+        auto *cue = desk->findChild<QWidget *>("zoomCue");
+        const auto reduced = qEnvironmentVariableIntValue("GENTRIX_REDUCE_MOTION");
+        if (reduced) {
+            QVERIFY(!cue || !cue->isVisible());
+        } else {
+            QVERIFY(cue && cue->isVisible());
+            auto *clock = cue->findChild<QVariantAnimation *>("zoomTransition");
+            clock->pause();
+            if (desk->findChild<DeskScene *>("deskScene")->effectiveMotion() == "Subtle") {
+                QCOMPARE(clock->duration(), 95);
+                const auto corners = cue->mask();
+                QCOMPARE(corners.boundingRect(), cue->rect());
+                clock->setCurrentTime(50);
+                QCOMPARE(cue->mask(), corners);
+            }
+        }
         leader(bottom, Qt::Key_Q);
+        QVERIFY(!cue || !cue->isVisible());
         QTRY_VERIFY(top->hasFocus() && !bottom->isVisible() && tab->text().contains("Zoomed"));
         const auto modal = [] { return QApplication::activeModalWidget(); };
         QLineEdit *field = nullptr;
@@ -1989,8 +2011,14 @@ private slots:
         QVERIFY(tab->text().contains("Zoomed"));
         QTest::keyClick(top, Qt::Key_Escape);
         QTRY_VERIFY(left->isVisible() && bottom->isVisible());
+        if (!reduced) QVERIFY(cue->isVisible());
         desk->resize(590, 630);
         QTRY_VERIFY(pager->isVisible());
+        QVERIFY(!cue || !cue->isVisible());
+        leader(top, Qt::Key_Z);
+        QVERIFY(tab->text().contains("Zoomed") && (!cue || !cue->isVisible()));
+        QTest::keyClick(top, Qt::Key_Escape);
+        QVERIFY(!tab->text().contains("Zoomed") && (!cue || !cue->isVisible()));
         palette("pane.last", panes[2]);
         if (QTest::currentTestFailed()) return;
         QProcess client;
@@ -15065,6 +15093,16 @@ private slots:
         QTRY_VERIFY(child->toPlainText().contains("echo "));
         QTest::keyClick(child, Qt::Key_F6);
         QTest::keyClick(current, Qt::Key_Z);
+        auto *corners = desk->findChild<QWidget *>("zoomCue");
+        QVERIFY(corners && corners->isVisible() && corners->testAttribute(Qt::WA_TransparentForMouseEvents));
+        auto *zoomClock = corners->findChild<QVariantAnimation *>("zoomTransition");
+        zoomClock->pause();
+        const auto sourceTile = corners->mask().boundingRect();
+        QCOMPARE(sourceTile.size(), QSize(resized[1], vertical[1]));
+        zoomClock->setCurrentTime(zoomClock->duration() / 2);
+        const auto midway = corners->mask().boundingRect();
+        QVERIFY(midway.contains(sourceTile) && midway != sourceTile && midway != corners->rect());
+        QVERIFY(!corners->mask().contains(midway.center()));
         QTRY_VERIFY(!right->isVisible() && !split->widget(0)->isVisible());
         QVERIFY(child->hasFocus() && current->text().contains("Zoomed"));
         QTRY_VERIFY(child->width() > resized[1]);
@@ -15074,6 +15112,7 @@ private slots:
             QVERIFY(desk->grab().save(capture + ".zoom.png", "PNG"));
         QInputMethodEvent composing("に", {});
         QApplication::sendEvent(child, &composing);
+        QVERIFY(!corners->isVisible() && zoomClock->state() == QAbstractAnimation::Stopped);
         QTest::keyClick(child, Qt::Key_Escape);
         QVERIFY(!right->isVisible());
         QTest::keyClick(child, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
@@ -15087,6 +15126,14 @@ private slots:
         QCOMPARE(nested->sizes(), vertical);
         QCOMPARE(railMap(), fullMap);
         QVERIFY(child->hasFocus());
+        QVERIFY(corners->isVisible());
+        zoomClock->pause();
+        zoomClock->setCurrentTime(zoomClock->duration() / 2);
+        QCOMPARE(corners->mask().boundingRect(), midway);
+        desk->findChild<DeskScene *>("deskScene")->setMemoryPressure(true);
+        QVERIFY(!corners->isVisible() && child->hasFocus());
+        desk->findChild<DeskScene *>("deskScene")->setMemoryPressure(false);
+        QVERIFY(!corners->isVisible());
         auto *balance = current->findChild<QAction *>("balanceSplits");
         auto *undo = current->findChild<QAction *>("undoSizes");
         QVERIFY(balance && balance->isEnabled() && undo && !undo->isEnabled());
@@ -16839,7 +16886,7 @@ private slots:
         connect(transition, &QAbstractAnimation::stateChanged, transition, [transition](auto state) {
             if (state == QAbstractAnimation::Running) transition->pause();
         });
-        for (const auto &name : {"Enter space", "Park tab", "Recover tab", "Remove pane", "End tab", "Close window", "Balance splits"}) {
+        for (const auto &name : {"Enter space", "Park tab", "Recover tab", "Remove pane", "End tab", "Close window", "Zoom pane", "Balance splits"}) {
             kind->setCurrentText(name);
             QCOMPARE(transition->state(), QAbstractAnimation::Paused);
             QCOMPARE(transition->startValue().toDouble(), name == QString("Recover tab") ? 1. : 0.);
@@ -16849,6 +16896,7 @@ private slots:
             QVERIFY(outcome.startsWith("After:"));
             if (name == QString("Close window")) QVERIFY(outcome.contains("Both jobs keep running"));
             if (name == QString("Remove pane")) QVERIFY(outcome.contains("A stays open"));
+            if (name == QString("Zoom pane")) QVERIFY(outcome.contains("Input ownership is unchanged"));
             if (name == QString("End tab")) QVERIFY(outcome.contains("does not prove job exit"));
             if (!capture.isEmpty() && name == QString("Remove pane"))
                 QVERIFY(dialog->grab().save(capture + ".remove-preview.png", "PNG"));
